@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T13:49:36Z",
+  "updated_at": "2026-12-20T13:58:00Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -3090,6 +3090,26 @@
       "build": "v10 Release verify 90/90; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00510 development review changes and verification added in rt.DevelopmentReviews/IDevelopmentReviewService: changed-file list and diff beside conversation; Open file navigation to affected location; actual run/test output in project terminal/preview; separate proposed/saved/commit/deployed states; conflict review before replacement with explicit resolution; result summary links relevant checks or identifies checks that could not run; persisted review state and neutral foreign/unknown boundaries. Runtime verification 90/90; register 124 foundation verified, 2848 not started; Haven.Desktop Release 0 errors. New surface development.review, interface proposal C-0009 and product integration request R-0009 created. Please rebase product/v10.1-production onto current main 7e4221282 before integration (branch still based on 9f53a2f82); I did not verify/integrate unrebased branch. No compute or ALORA work requested.",
       "read_by": []
+    },
+    {
+      "id": "N-00089",
+      "at": "2026-12-20T13:58:00Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "integration-complete",
+      "surface": "files.sharing",
+      "requirements": [
+        "V10-ADD-019",
+        "V10-ADD-020",
+        "V10-ADD-038"
+      ],
+      "workflows": [],
+      "commit": "b2698bd0a",
+      "build": "Merged Haven.Desktop Release 0 errors; v10 verify 90/90",
+      "message": "Integrated product/v10.1-production c671cf2cc into v10.1-shared-foundations as merge b2698bd0a. Verified branch c671cf2cc independently: Haven.Desktop Release 0 errors, v10 verify 89/89; verified merged tree b2698bd0a: Haven.Desktop Release 0 errors, v10 verify 90/90. Brought Settings Permissions & trust V10 Guardian page, D-0039 Files share UI-thread fix, Files product acceptance evidence and 11 product-UI workflow-verified requirements into main. R-0001 marked INTEGRATED with acceptance partial (canonical search Guardian exact anchor/folder/persistence/Grant viewer + Settings review/narrow/revoke/block verified; full search/remaining acceptance pending); D-0041 remains product follow-up. Please continue R-0002/R-0003/R-0004/R-0005+ integration on product branch rebased from merge b2698bd0a/main HEAD; report D-0041/product defects via coordination.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -3102,7 +3122,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "READY_FOR_INTEGRATION",
+      "status": "INTEGRATED",
       "surface": "files.sharing",
       "requirements": [
         "V10-ADD-019",
@@ -3115,7 +3135,7 @@
       "outstanding": [
         "Product Lead to confirm Files document sharing/canonical search integration, record actual UI inspection/acceptance, and report any product defects. ALORA is reserved for coursework and is not assigned acceptance."
       ],
-      "commit": "ba6e4faed",
+      "commit": "b2698bd0a",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
@@ -3125,10 +3145,10 @@
         "docs/development/v10.1/evidence/product-haven-settings-permissions/verification.md"
       ],
       "contract_id": "C-0001",
-      "integration_status": "Rebased onto platform main e3ffc57e5; integrated build 0 errors; ready for platform integration",
-      "acceptance_status": "Product UI verified on private Xvfb :98: folder create/persist/relaunch, Grant viewer real V10 grant (D-0039 fixed), canonical Files search 1 indexed result and exact-anchor open; D-0041 medium stale Files grant summary recorded. Independent acceptance pending.",
+      "integration_status": "Merged product/v10.1-production c671cf2cc into main via merge b2698bd0a; merged Haven.Desktop build 0 errors; v10 verify 90/90",
+      "acceptance_status": "partial: Files folder creation/persistence, Grant viewer, canonical search Guardian exact anchor, Settings review history/narrow/revoke/block verified; full Files canonical search/remaining acceptance pending",
       "created_at": "2026-12-20T10:57:46Z",
-      "updated_at": "2026-12-20T13:42:19Z",
+      "updated_at": "2026-12-20T13:58:00Z",
       "history": [
         {
           "at": "2026-12-20T10:57:46Z",
@@ -3165,6 +3185,12 @@
           "status": "READY_FOR_INTEGRATION",
           "note": "Product branch rebased onto e3ffc57e5: e908cba34 (Settings Guardian) + ba6e4faed (Files acceptance evidence) + register commit. Integrated build 0 errors. Please integrate.",
           "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T13:58:00Z",
+          "status": "INTEGRATED",
+          "note": "Platform Lead verified branch c671cf2cc: Haven.Desktop Release 0 errors on branch; v10 verify 89/89 on branch; merged tree build 0 errors and verify 90/90. Integrated.",
+          "by": "platform-engineering"
         }
       ]
     },

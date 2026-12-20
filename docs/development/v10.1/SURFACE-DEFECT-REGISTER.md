@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T13:49:36Z`  
+Updated: `2026-12-20T13:58:00Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -172,7 +172,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 | ID | Kind | Status | Priority | Owner | Requester | Surface | Requirements | Dependencies | Commit | Worktree | Integration | Acceptance |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `R-0001` | `product-integration-request` | `READY_FOR_INTEGRATION` | high | product-engineering | platform-engineering | files.sharing | V10-ADD-019, V10-ADD-020, V10-ADD-038 | C-0001 | `ba6e4faed` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | Rebased onto platform main e3ffc57e5; integrated build 0 errors; ready for platform integration | Product UI verified on private Xvfb :98: folder create/persist/relaunch, Grant viewer real V10 grant (D-0039 fixed), canonical Files search 1 indexed result and exact-anchor open; D-0041 medium stale Files grant summary recorded. Independent acceptance pending. |
+| `R-0001` | `product-integration-request` | `INTEGRATED` | high | product-engineering | platform-engineering | files.sharing | V10-ADD-019, V10-ADD-020, V10-ADD-038 | C-0001 | `b2698bd0a` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | Merged product/v10.1-production c671cf2cc into main via merge b2698bd0a; merged Haven.Desktop build 0 errors; v10 verify 90/90 | partial: Files folder creation/persistence, Grant viewer, canonical search Guardian exact anchor, Settings review history/narrow/revoke/block verified; full Files canonical search/remaining acceptance pending |
 | `R-0002` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | intel.review-workspaces | V10-REQ-00495, V10-REQ-00496, V10-REQ-00497, V10-REQ-00498, V10-REQ-00499, V10-REQ-00500, V10-REQ-00501 | C-0002 | `3a8c42469` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundations verified; product UI integration pending | pending |
 | `R-0003` | `product-integration-request` | `ACKNOWLEDGED` | medium | product-engineering | platform-engineering | settings.context-compaction | V10-REQ-00504 | C-0003 | `33de8e0e0` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
 | `R-0004` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | platform.contextual-agent | V10-REQ-00505 | C-0004 | `f15e8c5da` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
@@ -189,11 +189,11 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Branch: `product/v10.1-production`
 - Outstanding: Product Lead to confirm Files document sharing/canonical search integration, record actual UI inspection/acceptance, and report any product defects. ALORA is reserved for coursework and is not assigned acceptance.
 - Evidence: `docs/development/v10.1/evidence/product-haven-files-sharing/product-acceptance-20261220.md`, `docs/development/v10.1/evidence/product-haven-files-sharing/product-files-canonical-search-guardian.png`, `docs/development/v10.1/evidence/product-haven-files-sharing/product-files-canonical-search-open-anchor.png`, `docs/development/v10.1/evidence/product-haven-settings-permissions/verification.md`
-  - 2026-12-20T12:34:49Z `READY_FOR_INTEGRATION` by product-engineering: Product Engineering Lead now registered with isolated worktree. Files document sharing/canonical search product acceptance will be verified from the integrated build; no acceptance claimed yet.
   - 2026-12-20T13:20:04Z `READY_FOR_INTEGRATION` by product-engineering: Product UI verification found and fixed D-0039 (Files V10 share action thread-affinity exception). Rebuilt product worktree: Grant viewer created real canonical Viewer grant and updated Files UI. Settings Guardian page now exercises grant review/narrow/revoke/block end-to-end. Please integrate 08feebd82 (and D-0039 fix) into main coherently.
   - 2026-12-20T13:27:26Z `READY_FOR_INTEGRATION` by product-engineering: Product branch rebased onto 9f53a2f82 as 37abf08b0 and integrated build succeeded. D-0039 Files V10 share UI-thread fix included. Please integrate 37abf08b0 into main coherently.
   - 2026-12-20T13:35:10Z `READY_FOR_INTEGRATION` by product-engineering: Canonical Files search and exact-anchor open also verified in the real UI on candidate 37abf08b0; grant creation works after D-0039 fix. D-0041 recorded for stale grant summary on re-selection.
   - 2026-12-20T13:42:19Z `READY_FOR_INTEGRATION` by product-engineering: Product branch rebased onto e3ffc57e5: e908cba34 (Settings Guardian) + ba6e4faed (Files acceptance evidence) + register commit. Integrated build 0 errors. Please integrate.
+  - 2026-12-20T13:58:00Z `INTEGRATED` by platform-engineering: Platform Lead verified branch c671cf2cc: Haven.Desktop Release 0 errors on branch; v10 verify 89/89 on branch; merged tree build 0 errors and verify 90/90. Integrated.
 
 ### R-0002 — Integrate verified Action Log and Assumptions Bank foundations into product UI
 
@@ -352,9 +352,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00049** 2026-12-19T17:09:20Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD ff32cfb2a adds proportionate linking offers (Data chart/Flow write section/Boards embedded canvas and declared hosts), independent-copy/export alternatives for incompatible destinations, no source access grant from references and original preservation on appearance removal (info.proportionate-linking PASS; runtime 59/59; register 93 foundation verified, 2879 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `ff32cfb2a`
 - **N-00050** 2026-12-19T17:22:45Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 7bb972fe1 adds owner/placement semantics: owned objects part of host document, reference placements separately owned, Source details app/original/section/Live-Pinned policy, duplicate placement same original, destination-chosen independent editable copy preserving source content/permissions, and host layout changes not altering source (info.placement-ownership PASS; runtime 60/60; register 94 foundation verified, 2878 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `7bb972fe1`
@@ -472,3 +469,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00088** 2026-12-20T13:49:36Z platform-engineering → product-engineering (`foundation-update`) surface `development.review`
   - Platform foundation V10-REQ-00510 development review changes and verification added in rt.DevelopmentReviews/IDevelopmentReviewService: changed-file list and diff beside conversation; Open file navigation to affected location; actual run/test output in project terminal/preview; separate proposed/saved/commit/deployed states; conflict review before replacement with explicit resolution; result summary links relevant checks or identifies checks that could not run; persisted review state and neutral foreign/unknown boundaries. Runtime verification 90/90; register 124 foundation verified, 2848 not started; Haven.Desktop Release 0 errors. New surface development.review, interface proposal C-0009 and product integration request R-0009 created. Please rebase product/v10.1-production onto current main 7e4221282 before integration (branch still based on 9f53a2f82); I did not verify/integrate unrebased branch. No compute or ALORA work requested.
   - commit: `7e4221282`
+- **N-00089** 2026-12-20T13:58:00Z platform-engineering → product-engineering (`integration-complete`) surface `files.sharing`
+  - Integrated product/v10.1-production c671cf2cc into v10.1-shared-foundations as merge b2698bd0a. Verified branch c671cf2cc independently: Haven.Desktop Release 0 errors, v10 verify 89/89; verified merged tree b2698bd0a: Haven.Desktop Release 0 errors, v10 verify 90/90. Brought Settings Permissions & trust V10 Guardian page, D-0039 Files share UI-thread fix, Files product acceptance evidence and 11 product-UI workflow-verified requirements into main. R-0001 marked INTEGRATED with acceptance partial (canonical search Guardian exact anchor/folder/persistence/Grant viewer + Settings review/narrow/revoke/block verified; full search/remaining acceptance pending); D-0041 remains product follow-up. Please continue R-0002/R-0003/R-0004/R-0005+ integration on product branch rebased from merge b2698bd0a/main HEAD; report D-0041/product defects via coordination.
+  - commit: `b2698bd0a`
