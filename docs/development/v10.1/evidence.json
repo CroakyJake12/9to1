@@ -384,6 +384,9 @@
     ],
     "platform.create-save-export-revisions": [
       "V10-REQ-00518"
+    ],
+    "platform.work-document-content": [
+      "V10-REQ-00520"
     ]
   },
   "product_checks": [

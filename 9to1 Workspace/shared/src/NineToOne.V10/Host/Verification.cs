@@ -122,6 +122,7 @@ public sealed class VerificationRunner
         await Add(checks, "platform.work-section-ownership", WorkSectionOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "intel.create-brief-candidates", CreateBriefCandidatesAsync).ConfigureAwait(false);
         await Add(checks, "platform.create-save-export-revisions", CreateSaveExportRevisionsAsync).ConfigureAwait(false);
+        await Add(checks, "platform.work-document-content", WorkDocumentContentAsync).ConfigureAwait(false);
         await Add(checks, "info.organise-conversation-items", OrganiseConversationAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
         await Add(checks, "platform.scheduled-work-management", ScheduledWorkManagementAsync).ConfigureAwait(false);
@@ -13421,6 +13422,187 @@ public sealed class VerificationRunner
             "create-workspace.not_found", "foreign Create export completion").ConfigureAwait(false);
 
         return "Selecting candidate changes only inspected revision; Save/Apply makes candidate current through exact owning-project revision and review; native save retains editable result and flattened/rendered output identifies format; export separates destination/output settings/format; generation/export failures keep last valid candidate and revision request accessible; partial render remains labelled incomplete; validation and neutral foreign boundaries verified";
+    }
+
+    private async Task<string> WorkDocumentContentAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var cases = new[]
+        {
+            (App: "write", Label: "Write", Kind: "text", SelId: "text-1", SelLabel: "Selected paragraph", SelRev: "r1",
+                Excerpt: (string?)"The quick brown fox jumps over the lazy dog.", Items: (string[]?)null,
+                Format: "markdown", Content: "Heading\nThe quick brown fox jumps over the lazy dog.\nFooter"),
+            (App: "present", Label: "Present", Kind: "slide", SelId: "slide-3", SelLabel: "Slide 3", SelRev: "r2",
+                Excerpt: (string?)null, Items: (string[]?)null, Format: "pptx", Content: "Slide 3 content"),
+            (App: "boards", Label: "Boards", Kind: "cards", SelId: "cards-1", SelLabel: "Selected cards", SelRev: "r3",
+                Excerpt: (string?)null, Items: (string[]?)["card-1", "card-2"], Format: "board-json", Content: "Cards: card-1 card-2"),
+            (App: "canvas", Label: "Canvas", Kind: "objects", SelId: "objects-1", SelLabel: "Selected objects", SelRev: "r4",
+                Excerpt: (string?)null, Items: (string[]?)["object-1", "object-2"], Format: "canvas-json", Content: "Objects: object-1 object-2"),
+            (App: "flow", Label: "Flow", Kind: "range", SelId: "range-1", SelLabel: "Steps 2-4", SelRev: "r5",
+                Excerpt: (string?)"step two -> step four", Items: (string[]?)null, Format: "flow-json", Content: "Steps: step one -> step two -> step four -> step five"),
+            (App: "decks", Label: "Decks", Kind: "slide", SelId: "slide-2", SelLabel: "Slide 2", SelRev: "r1",
+                Excerpt: (string?)null, Items: (string[]?)null, Format: "deck-json", Content: "Deck slide 2 content"),
+            (App: "forms", Label: "Forms", Kind: "cards", SelId: "card-1", SelLabel: "Question card", SelRev: "r1",
+                Excerpt: (string?)null, Items: (string[]?)["field-1"], Format: "form-schema", Content: "Form card: field-1")
+        };
+        foreach (var entry in cases)
+        {
+            var contextId = "work-ctx-" + entry.App;
+            var documentId = entry.App + "-doc-1";
+            var title = entry.Label + " document";
+            var started = await rt.WorkDocumentContexts.StartAsync(new WorkDocumentContextStartRequest(
+                contextId, entry.App, documentId, title, "doc-r7", entry.Format, entry.Content,
+                new WorkDocumentSelection(entry.Kind, entry.SelId, entry.SelLabel, entry.SelRev,
+                    entry.Excerpt, entry.Items)), owner).ConfigureAwait(false);
+            Expect(started.ContextId == contextId && started.PrincipalId == rt.Owner.PrincipalId &&
+                   started.App == entry.App && started.AppLabel == entry.Label &&
+                   started.DocumentId == documentId && started.DocumentTitle == title &&
+                   started.DocumentRevision == "doc-r7" && started.DocumentFormat == entry.Format &&
+                   started.DocumentContent == entry.Content &&
+                   started.ConversationId == $"conversation-{entry.App}-{contextId}" &&
+                   started.ConversationPosition == "beside-active-item" &&
+                   started.ConversationBesideActiveItem &&
+                   started.Selection.Kind == entry.Kind &&
+                   started.Selection.SelectionId == entry.SelId &&
+                   started.Selection.Label == entry.SelLabel &&
+                   started.Selection.Revision == entry.SelRev &&
+                   started.Selection.Excerpt == entry.Excerpt &&
+                   (entry.Items == null || (started.Selection.Items ?? []).SequenceEqual(entry.Items, StringComparer.Ordinal)) &&
+                   started.ContextPills.Count == 2 &&
+                   started.ContextPills[0].Kind == "document" &&
+                   started.ContextPills[0].ItemId == documentId &&
+                   started.ContextPills[0].Label == title &&
+                   started.ContextPills[0].Revision == "doc-r7" &&
+                   started.ContextPills[0].Icon == "document" &&
+                   started.ContextPills[0].Identity == $"document:{documentId}@doc-r7" &&
+                   started.ContextPills[1].Kind == entry.Kind &&
+                   started.ContextPills[1].ItemId == entry.SelId &&
+                   started.ContextPills[1].Label == entry.SelLabel &&
+                   started.ContextPills[1].Revision == entry.SelRev &&
+                   started.ContextPills[1].Icon == entry.Kind &&
+                   started.ContextPills[1].Identity == $"{entry.Kind}:{entry.SelId}@{entry.SelRev}" &&
+                   started.Message.Contains(entry.Label, StringComparison.Ordinal) &&
+                   started.Message.Contains("beside active item", StringComparison.OrdinalIgnoreCase),
+                $"{entry.Label} did not open the agent beside the active item with document and selected {entry.Kind} context pills");
+        }
+
+        const string originalSentence = "The quick brown fox jumps over the lazy dog.";
+        const string proposedSentence = "The quick brown fox leaps over the lazy dog.";
+        const string originalDocument = "Heading\nThe quick brown fox jumps over the lazy dog.\nFooter";
+        const string proposedDocument = "Heading\nThe quick brown fox leaps over the lazy dog.\nFooter";
+        var edit = await rt.WorkDocumentContexts.ProposeEditAsync("work-ctx-write",
+            new WorkDocumentEditRequest("edit-1", "Replace the sentence", originalSentence, proposedSentence),
+            owner).ConfigureAwait(false);
+        Expect(edit.ContextId == "work-ctx-write" && edit.EditId == "edit-1" &&
+               edit.Description == "Replace the sentence" &&
+               edit.OriginalText == originalSentence && edit.ProposedText == proposedSentence &&
+               edit.OriginalDocumentContent == originalDocument &&
+               edit.ProposedDocumentContent == proposedDocument &&
+               edit.Difference == $"- {originalSentence}\n+ {proposedSentence}" &&
+               edit.DocumentFormat == "markdown" && edit.State == "proposed" &&
+               edit.AppearsInEditor && edit.AppearsInDifferenceView &&
+               edit.PreservesSurroundingContent && edit.PreservesFormatting &&
+               edit.Message.Contains("editor and difference view", StringComparison.OrdinalIgnoreCase) &&
+               edit.Message.Contains("surrounding content", StringComparison.OrdinalIgnoreCase) &&
+               edit.Message.Contains("formatting", StringComparison.OrdinalIgnoreCase),
+            "proposed edit did not appear in editor/difference view or failed to preserve surrounding content and formatting");
+
+        var afterEdit = await rt.WorkDocumentContexts.OpenAsync("work-ctx-write", owner).ConfigureAwait(false);
+        Expect(afterEdit.DocumentContent == originalDocument &&
+               afterEdit.ProposedEdits.Count == 1 &&
+               afterEdit.ProposedEdits[0].ProposedDocumentContent == proposedDocument &&
+               afterEdit.ContextPills.Count == 2 &&
+               afterEdit.ContextPills[1].Kind == "text" &&
+               afterEdit.ContextPills[1].Label == "Selected paragraph",
+            "proposed edit mutated the document immediately or lost context pills/edit state");
+
+        var inspection = await rt.WorkDocumentContexts.InspectAtOriginalLocationAsync("work-ctx-write", "edit-1", owner).ConfigureAwait(false);
+        Expect(inspection.ContextId == "work-ctx-write" &&
+               inspection.DocumentId == "write-doc-1" &&
+               inspection.DocumentTitle == "Write document" &&
+               inspection.DocumentRevision == "doc-r7" &&
+               inspection.OriginalLocation == "write-doc-1:text:text-1@r1" &&
+               inspection.Selection.Kind == "text" &&
+               inspection.ProposedEdit.EditId == "edit-1" &&
+               inspection.ProposedEdit.ProposedDocumentContent == proposedDocument &&
+               inspection.ConversationId == afterEdit.ConversationId &&
+               inspection.CanContinueInSpaces &&
+               inspection.Message.Contains("original location", StringComparison.OrdinalIgnoreCase) &&
+               inspection.Message.Contains("same conversation", StringComparison.OrdinalIgnoreCase),
+            "inspection at original location did not reveal the proposed result or continue the same conversation identity");
+
+        var continued = await rt.WorkDocumentContexts.ContinueInSpacesAsync("work-ctx-write", owner).ConfigureAwait(false);
+        Expect(continued.ContextId == "work-ctx-write" &&
+               continued.ConversationId == afterEdit.ConversationId &&
+               continued.ConversationPosition == "beside-active-item" &&
+               continued.ContextPills.Count == 2 &&
+               continued.ProposedEdits.Count == 1 &&
+               continued.Message.Contains("same conversation", StringComparison.OrdinalIgnoreCase) &&
+               continued.Message.Contains("Spaces", StringComparison.Ordinal),
+            "continuing in Spaces did not retain the same conversation, pills and proposed edit");
+
+        await ExpectV10Async(
+            () => rt.WorkDocumentContexts.StartAsync(new WorkDocumentContextStartRequest(
+                "work-ctx-write", "write", "dup-doc", "Dup", "r1", "markdown", "content",
+                new WorkDocumentSelection("text", "text-1", "Text", "r1", "content")), owner),
+            "work-document.exists", "duplicate Work document context").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkDocumentContexts.StartAsync(new WorkDocumentContextStartRequest(
+                "work-ctx-bad-app", "terminal", "doc", "Doc", "r1", "native", "content",
+                new WorkDocumentSelection("text", "text-1", "Text", "r1", "content")), owner),
+            "work-document.app_invalid", "invalid Work document app").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkDocumentContexts.StartAsync(new WorkDocumentContextStartRequest(
+                "work-ctx-bad-kind", "write", "doc", "Doc", "r1", "markdown", "content",
+                new WorkDocumentSelection("shape", "shape-1", "Shape", "r1", "content")), owner),
+            "work-document.selection_kind_invalid", "invalid selected content kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkDocumentContexts.StartAsync(new WorkDocumentContextStartRequest(
+                "work-ctx-missing-excerpt", "write", "doc", "Doc", "r1", "markdown", "content",
+                new WorkDocumentSelection("text", "text-1", "Text", "r1")), owner),
+            "work-document.selection_invalid", "text selection without excerpt").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkDocumentContexts.StartAsync(new WorkDocumentContextStartRequest(
+                "work-ctx-missing-items", "canvas", "doc", "Doc", "r1", "canvas-json", "content",
+                new WorkDocumentSelection("objects", "objects-1", "Objects", "r1")), owner),
+            "work-document.selection_invalid", "object selection without items").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkDocumentContexts.StartAsync(new WorkDocumentContextStartRequest(
+                "work-ctx-no-content", "write", "doc", "Doc", "r1", "markdown", "",
+                new WorkDocumentSelection("text", "text-1", "Text", "r1", "content")), owner),
+            "work-document.context_invalid", "Work document context without document content").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkDocumentContexts.ProposeEditAsync("work-ctx-write",
+                new WorkDocumentEditRequest("edit-1", "Duplicate", originalSentence, "Other"), owner),
+            "work-document.edit_exists", "duplicate proposed edit identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkDocumentContexts.ProposeEditAsync("work-ctx-write",
+                new WorkDocumentEditRequest("edit-missing-original", "Missing", "Not in document", "Replacement"), owner),
+            "work-document.original_not_found", "proposed edit whose original content is absent").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkDocumentContexts.OpenAsync("work-ctx-missing", owner),
+            "work-document.not_found", "unknown Work document context").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkDocumentContexts.InspectAtOriginalLocationAsync("work-ctx-write", "edit-missing", owner),
+            "work-document.edit_not_found", "inspect unknown proposed edit").ConfigureAwait(false);
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-work-document-stranger",
+            PrincipalKind.User, "Work Document Stranger", "work-document-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkDocumentContexts.OpenAsync("work-ctx-write", stranger),
+            "work-document.not_found", "foreign Work document open").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkDocumentContexts.ProposeEditAsync("work-ctx-write",
+                new WorkDocumentEditRequest("edit-stranger", "Foreign", originalSentence, "Other"), stranger),
+            "work-document.not_found", "foreign Work document edit").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkDocumentContexts.InspectAtOriginalLocationAsync("work-ctx-write", "edit-1", stranger),
+            "work-document.not_found", "foreign Work document inspection").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkDocumentContexts.ContinueInSpacesAsync("work-ctx-write", stranger),
+            "work-document.not_found", "foreign Work document continuation").ConfigureAwait(false);
+
+        return "Write/Present/Boards/Canvas/Flow/Decks/Forms open agent beside active item with document and selected text/slide/objects/range/cards context pills; proposed edit appears in editor/difference view preserving surrounding content and formatting without mutating document; inspect at original location and continue same conversation in Spaces; validation and neutral foreign boundaries verified";
     }
 
     private async Task<string> UsefulWithoutAiAsync()
