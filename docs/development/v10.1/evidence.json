@@ -354,6 +354,9 @@
     ],
     "platform.development-design-inputs": [
       "V10-REQ-00511"
+    ],
+    "platform.organise-section-ownership": [
+      "V10-REQ-00512"
     ]
   },
   "product_checks": [
