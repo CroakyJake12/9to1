@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T22:49:18Z",
+  "updated_at": "2026-12-20T09:05:19Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -50,7 +50,7 @@
       "ownership": [
         "ALORA acceptance tasks and isolated worktree only"
       ],
-      "updated_at": "2026-12-19T22:44:56Z"
+      "updated_at": "2026-12-19T23:38:57Z"
     }
   },
   "surfaces": {
@@ -2415,6 +2415,29 @@
       "commit": "d919f3322",
       "build": "v10 Release verify 80/80; Haven.Desktop Release 0 errors",
       "message": "Main HEAD d919f3322 adds Action Log discovery and filters: task-record workspace and conversation-activity entry, heading/task scope above Search (placeholder Action, actor, target or receipt)/Task/Run/Attempt filters, initially expanded Event filters & grouping with Actor/worker, Tool/app, Outcome, Time, Group related events checkbox and X-marked Clear filters; narrower event list left of selected detail pane with bold action, smaller actor/time/attempt line, right state badge and tinted selected row; grouped operations show name/count/right-down chevron with indented visible children when expanded; Previous/Next flank page count; shield-question pending approval strip with Open pending approval stays above the list even when filters exclude it and opening does not execute; empty No matching events; read-only principal-scoped queries (info.action-log-discovery-filters PASS; runtime 80/80; register 114 foundation verified, 2858 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.",
+      "read_by": []
+    },
+    {
+      "id": "N-00071",
+      "at": "2026-12-20T09:05:19Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "surface-update",
+      "surface": "files.sharing",
+      "requirements": [
+        "V10-ADD-019",
+        "V10-ADD-020",
+        "V10-ADD-038"
+      ],
+      "workflows": [
+        "Select a Files file document and open the shared-CUI V10 access panel; type a recipient and grant Viewer; observe canonical grant summary; revoke latest grant"
+      ],
+      "commit": "03f568cd6",
+      "build": "Haven.Desktop Release 0 errors; targeted Haven.Desktop.Tests 3/3; v10 verify 80/80",
+      "message": "Files document product integration slice on branch v10.1-shared-foundations: V10FoundationService.EnsureItemAsync now creates/updates canonical files:{itemId} document/folder resources with provenance and canonical search entries, preserves metadata on rename/move, and canonical Files search admits all canonical types with Folder/Document/File/Note labels. FilesNativeBrowserSurface exposes the existing authored shared-CUI files-v10-access panel for selected file documents as well as folders and ensures the canonical item before a direct Guardian grant; no CUI/theme file was edited. Functional verification: targeted Haven.Desktop.Tests 3/3 passed (folder freshness + new document sharing/search/revoke service test + Avalonia headless shared-CUI surface workflow), Haven.Desktop Release build 0 errors, v10 verify 80/80. Evidence: docs/development/v10.1/evidence/product-haven-files-sharing/file-document-sharing-verification.md. This is not ALORA independent or native visual acceptance; actual desktop inspection and acceptance remain pending. No merge/deploy/ALORA restart/compute/RTX work.",
       "read_by": []
     }
   ],
