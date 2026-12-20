@@ -1,0 +1,140 @@
+{
+  "schema": "9to1.v10.1.product-host-verification/1.0",
+  "workflowId": "product.haven-settings-ui.v10-permissions-grants-narrow-revoke-block",
+  "verifiedAt": "2026-12-20T13:12:25.342847+00:00",
+  "product": "Haven desktop (9to1), source-built Release from isolated product worktree /home/jacob/Documents/GitHub/9to1-worktrees/product-engineering, run under private Xvfb :98 1440x920x24 with Openbox; shared desktop :0 untouched",
+  "profile": "disposable HOME=/tmp/opencode/haven-home and HAVEN_DATA_DIR=/tmp/opencode/haven-guardian-profile; isolated Files workspace under /tmp/opencode/haven-home/Documents/9to1",
+  "build": {
+    "command": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release -m:2 -p:UseSharedCompilation=false -f net10.0 -p:EnableWindowsTargeting=true",
+    "result": "OK",
+    "exit_code": 0,
+    "warning_count": 1,
+    "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
+    "log": "docs/development/v10.1/evidence/product-haven-settings-permissions/desktop-release-build.log",
+    "seconds": 111.7,
+    "integratedBase": "e3ffc57e5"
+  },
+  "workflow": [
+    "Opened Settings -> Security & Privacy -> Permissions. The V10 Guardian panel rendered Permissions & trust / Access permissions with Review history, Refresh and the Granted access / Blocked callers / Approval defaults tabs from canonical Guardian state.",
+    "Initial Grant access detail showed This device owner (user:local-owner \u00b7 Owner \u00b7 this device), Created 20 Dec 2026 12:05, Expires not set, Last used not recorded, Action * Resource *, Granted scope list of all 14 owner scopes, no exclusions, and 'Audit chain verified for 58 recorded event(s).'",
+    "Approval defaults tab exposed the shared composer levels Ask for approval (\u2713 default for new conversations), Approve for me and Run automatically, each with explanation and scope, and stated the level never widens file, app, internet, device or sandbox authority.",
+    "Files -> Boards -> New folder -> Guardian Test Folder -> Create folder -> Accept once created the folder and showed 'Files updated.'; after relaunch the folder was still present.",
+    "Selected the folder, opened Details, scrolled to the V10 access grants panel, entered user:second@example.com and clicked Grant viewer. The first attempt exposed a real thread-affinity defect (D-0039): System.InvalidOperationException 'The calling thread cannot access this object because a different thread owns it.' Fixed in FilesNativeBrowserSurface.InvokeCanonicalShareAsync by removing ConfigureAwait(false) before UI-state mutation. Rebuilt and retried: UI showed 'Granted Viewer V10 access to user:second@example.com on Guardian Test Folder.' and the grants list updated.",
+    "Returned to Settings -> Permissions and clicked Refresh: the grant table showed two active user:second@example.com User grants plus This device owner; selecting a grant opened the detail panel with exact caller, scope, Created/Expires/Last used, action/resource patterns, granted scopes, exclusions and audit chain verified for 69 events.",
+    "Clicked Narrow access. The editor showed caller, resource pattern, action pattern, allowed scope pills and preview 'Nothing changed. Remove a scope or narrow a pattern before saving.' Deselected Search: preview updated to 'After saving: resource.read on user:local-owner/folder/files:f51ebf08-d889-4059-894c-488d234a8a64 with Read, Use. The previous broader grant will be revoked after the narrower one is committed.' Save narrower access became enabled.",
+    "Clicked Save narrower access. Canonical Guardian authority recorded grant-4e13d1e14a9749daaa069c54abfabbe2 state 4 revoked with reason 'Narrowed from Settings and replaced by grant-ccc11193c7d84eb0a29f6bae35427fc0'; replacement grant-ccc11193c7d84eb0a29f6bae35427fc0 was issued with scopes [read, use] (search removed); audit chain grew to 71 events.",
+    "Selected the narrower active grant and clicked Revoke. Canonical authority recorded grant-ccc11193c7d84eb0a29f6bae35427fc0 state 4 revoked with reason 'Revoked from Settings permissions and trust'; audit chain grew to 72 events.",
+    "Selected the remaining active grant and clicked Block caller. Canonical authority revoked all remaining grants for user:second@example.com with reason 'Caller blocked from Settings permissions and trust' and persisted an access revocation for principalPattern user:second@example.com, capabilityPattern *, resourcePattern */*/*; audit chain grew to 74 events. Granted access then showed only This device owner; Blocked callers showed three revoked grants.",
+    "Clicked Review history: the panel listed Access blocked, three Grant revoked entries and issued grants. Clicking a row expanded its recorded receipt (event id, recorded time, outcome, scope) without re-executing the action or reviving a consumed approval."
+  ],
+  "canonicalState": {
+    "authorityFile": "guardian.authority.json",
+    "policyRevision": 54,
+    "grants": [
+      {
+        "grantId": "grant-a9cd42d9af214551b70442959ef4625a",
+        "principalId": "user:local-owner",
+        "capabilityPattern": "*",
+        "resourcePattern": "*",
+        "scopes": [
+          "use",
+          "read",
+          "write",
+          "create",
+          "delete",
+          "search",
+          "export",
+          "import",
+          "index",
+          "observe",
+          "act",
+          "secret",
+          "list",
+          "admin"
+        ],
+        "state": 1,
+        "revokedAt": null,
+        "reason": null
+      },
+      {
+        "grantId": "grant-a813905969354ba18b1e69c554469b37",
+        "principalId": "user:second@example.com",
+        "capabilityPattern": "resource.read",
+        "resourcePattern": "user:local-owner/folder/files:f51ebf08-d889-4059-894c-488d234a8a64",
+        "scopes": [
+          "read",
+          "search",
+          "use"
+        ],
+        "state": 4,
+        "revokedAt": "2026-12-20T13:05:48.432987+00:00",
+        "reason": "Caller blocked from Settings permissions and trust"
+      },
+      {
+        "grantId": "grant-4e13d1e14a9749daaa069c54abfabbe2",
+        "principalId": "user:second@example.com",
+        "capabilityPattern": "resource.read",
+        "resourcePattern": "user:local-owner/folder/files:f51ebf08-d889-4059-894c-488d234a8a64",
+        "scopes": [
+          "read",
+          "search",
+          "use"
+        ],
+        "state": 4,
+        "revokedAt": "2026-12-20T13:02:43.9479033+00:00",
+        "reason": "Narrowed from Settings and replaced by grant-ccc11193c7d84eb0a29f6bae35427fc0"
+      },
+      {
+        "grantId": "grant-ccc11193c7d84eb0a29f6bae35427fc0",
+        "principalId": "user:second@example.com",
+        "capabilityPattern": "resource.read",
+        "resourcePattern": "user:local-owner/folder/files:f51ebf08-d889-4059-894c-488d234a8a64",
+        "scopes": [
+          "read",
+          "use"
+        ],
+        "state": 4,
+        "revokedAt": "2026-12-20T13:04:33.919591+00:00",
+        "reason": "Revoked from Settings permissions and trust"
+      }
+    ],
+    "revocations": [
+      {
+        "id": "rev-4bd0698fad4b4b0cae241e45608937d5",
+        "principalPattern": "user:second@example.com",
+        "resourcePattern": "*/*/*",
+        "capabilityPattern": "*",
+        "reason": "Caller blocked from Settings permissions and trust",
+        "at": "2026-12-20T13:05:48.4343697+00:00"
+      }
+    ],
+    "auditEvents": 74
+  },
+  "defectsFound": [
+    {
+      "id": "D-0039",
+      "surface": "files.sharing",
+      "severity": "high",
+      "summary": "Files V10 Grant viewer/editor/revoke update of UI state after EnsureCanonicalSharingItemAsync used ConfigureAwait(false), causing InvalidOperationException on the UI thread in the real desktop; fixed by keeping the continuation on the UI thread in FilesNativeBrowserSurface.InvokeCanonicalShareAsync.",
+      "status": "verified"
+    }
+  ],
+  "screenshots": [
+    "settings-permissions-grants.png",
+    "settings-permissions-approval-defaults.png",
+    "settings-permissions-narrow-preview.png",
+    "settings-permissions-narrow-result.png",
+    "settings-permissions-revoked.png",
+    "settings-permissions-blocked-callers.png",
+    "settings-permissions-review-history.png",
+    "files-guardian-test-folder.png",
+    "files-v10-grant-viewer.png"
+  ],
+  "limitations": [
+    "Approval defaults tab is a read-only projection of the canonical shared levels and states that new conversations start at Ask for approval; selecting a conversation-specific level remains in the composer Permissions menu.",
+    "Trust duration expiry/offline revocation acknowledgement is not exercised by this UI slice.",
+    "No complete product parity claim; independent or owner acceptance remains pending for the wider requirements.",
+    "Action Log / Assumptions Bank integration (R-0002/R-0003/R-0004) is separate product work."
+  ],
+  "candidate": "product/v10.1-production rebased onto platform main e3ffc57e5 (coherent integrated build, runtime 89/89)"
+}
