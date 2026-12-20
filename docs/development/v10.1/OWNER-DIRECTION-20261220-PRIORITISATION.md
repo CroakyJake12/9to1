@@ -13,8 +13,8 @@ This is a prioritisation adjustment, not a restart or change of responsibilities
 
 1. Shared foundations and canonical services.
 2. **Home, Spaces, Files, conversations and Settings.**
-3. Write, Data, Present, Canvas and Boards.
-4. Build, Games, Automations and developer tooling.
+3. **Build, Games, Automations and developer tooling.**
+4. **Write, Data, Present, Canvas and Boards.**
 5. Pictures, Motion, Wave and remaining secondary applications.
 
 Prioritise genuinely usable, polished, end-to-end experiences in higher-priority applications. The foundations worker prioritises shared capabilities that unblock the highest-priority applications; the product worker consumes those capabilities and continues independent work while dependencies are outstanding.
