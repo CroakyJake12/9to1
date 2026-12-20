@@ -11,9 +11,11 @@ namespace NineToOne.V10.Information;
 /// as the actual item while retaining its source identity in the task.</summary>
 public sealed class OrganiseContextService : IOrganiseContextService
 {
-    private static readonly string[] Apps = ["files", "connect", "planner", "automations"];
-    private static readonly string[] AppLabels = ["Files", "Connect", "Planner", "Automations"];
+    private static readonly string[] Apps = ["files", "connect", "planner", "automations", "maps", "collection"];
+    private static readonly string[] AppLabels = ["Files", "Connect", "Planner", "Automations", "Maps", "Collection"];
     private static readonly string[] MoveRenameKinds = ["move", "rename"];
+    private static readonly string[] ComposerScopeKinds = ["folder", "schedule", "message", "route", "collection"];
+    private static readonly string[] AccessLevels = ["private", "shared", "organisation", "public"];
 
     private readonly IResourceOpenService _open;
     private readonly JsonState<OrganiseContextStore> _state;
@@ -91,6 +93,133 @@ public sealed class OrganiseContextService : IOrganiseContextService
         V10Guard.EnsureContext(ctx, ct);
         V10Guard.Required(conversationId, nameof(conversationId));
         return ToConversationView(await ReadOwnedAsync(conversationId, ctx, ct).ConfigureAwait(false));
+    }
+
+    public async Task<OrganiseComposerBindingView> BindComposerAsync(string conversationId,
+        OrganiseComposerBindingRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(conversationId, nameof(conversationId));
+        if (request is null || string.IsNullOrWhiteSpace(request.ScopeKind) ||
+            string.IsNullOrWhiteSpace(request.ScopeId) || string.IsNullOrWhiteSpace(request.ScopeLabel) ||
+            string.IsNullOrWhiteSpace(request.Purpose) || string.IsNullOrWhiteSpace(request.AccessLevel) ||
+            request.UnsentDraft is null)
+        {
+            throw V10Guard.Validation("organise-composer.binding_invalid", "F-INFO",
+                "Composer binding requires the current folder, schedule, message, route or collection, purpose, access level and unsent draft.");
+        }
+
+        var scopeKind = NormalizeComposerScopeKind(request.ScopeKind);
+        var accessLevel = NormalizeAccessLevel(request.AccessLevel);
+        StoredConversation? stored = null;
+        var updated = await MutateOwnedAsync(conversationId, ctx, current =>
+        {
+            var expectedScope = ScopeKindForApp(current.App);
+            if (expectedScope is null)
+            {
+                throw V10Guard.Validation("organise-composer.app_invalid", "F-INFO",
+                    "Organisation composer binding is available at the bottom of Files, Planner, Connect, Maps or Collection.");
+            }
+
+            if (!string.Equals(scopeKind, expectedScope, StringComparison.Ordinal))
+            {
+                throw V10Guard.Validation("organise-composer.scope_invalid", "F-INFO",
+                    $"The {current.AppLabel} composer binding must name its current {expectedScope}, not {scopeKind}.");
+            }
+
+            if (request.VoiceSupported && string.IsNullOrWhiteSpace(request.ScopeLabel))
+            {
+                throw V10Guard.Validation("organise-composer.binding_invalid", "F-INFO",
+                    "A supported Voice entry requires the current scope to be named.");
+            }
+
+            current.ComposerBinding = new StoredComposerBinding
+            {
+                ScopeKind = scopeKind,
+                ScopeId = request.ScopeId.Trim(),
+                ScopeLabel = request.ScopeLabel.Trim(),
+                Purpose = request.Purpose.Trim(),
+                AccessLevel = accessLevel,
+                UnsentDraft = request.UnsentDraft,
+                VoiceSupported = request.VoiceSupported,
+                Expanded = false,
+                At = DateTimeOffset.UtcNow
+            };
+            current.Message =
+                $"Compact contextual entry placed at the bottom of {current.AppLabel}, naming {scopeKind} '{request.ScopeLabel.Trim()}', purpose '{request.Purpose.Trim()}' and access level '{accessLevel}'; supported Voice is {(request.VoiceSupported ? "exposed" : "not exposed")}, scoped references plus unsent draft are preserved, and expansion retains the same contextual conversation/task while it never launches another task merely to expand.";
+            current.At = DateTimeOffset.UtcNow;
+            stored = current;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("organise_context.composer_bound", ctx, updated, scopeKind, ct).ConfigureAwait(false);
+        return ToComposerBindingView(stored!, stored!.Message);
+    }
+
+    public async Task<OrganiseComposerBindingView> OpenComposerBindingAsync(string conversationId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(conversationId, nameof(conversationId));
+        var current = await ReadOwnedAsync(conversationId, ctx, ct).ConfigureAwait(false);
+        if (current.ComposerBinding is null)
+        {
+            throw V10Guard.NotFound("organise-composer.binding_not_found", "F-INFO",
+                "No composer binding has been placed for this Organise conversation.");
+        }
+
+        return ToComposerBindingView(current);
+    }
+
+    public async Task<OrganiseComposerBindingView> UpdateComposerDraftAsync(string conversationId,
+        string unsentDraft, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(conversationId, nameof(conversationId));
+        if (unsentDraft is null)
+        {
+            throw V10Guard.Validation("organise-composer.draft_invalid", "F-INFO",
+                "An unsent composer draft cannot be null.");
+        }
+
+        var updated = await MutateOwnedAsync(conversationId, ctx, current =>
+        {
+            if (current.ComposerBinding is null)
+            {
+                throw V10Guard.NotFound("organise-composer.binding_not_found", "F-INFO",
+                    "No composer binding has been placed for this Organise conversation.");
+            }
+
+            current.ComposerBinding.UnsentDraft = unsentDraft;
+            current.Message =
+                "Unsent draft updated in the compact contextual entry; scoped references, conversation/task identity and current scope remain unchanged.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("organise_context.composer_draft_updated", ctx, updated, updated.ConversationId, ct).ConfigureAwait(false);
+        return ToComposerBindingView(updated, updated.Message);
+    }
+
+    public async Task<OrganiseComposerBindingView> ExpandComposerBindingAsync(string conversationId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(conversationId, nameof(conversationId));
+        var updated = await MutateOwnedAsync(conversationId, ctx, current =>
+        {
+            if (current.ComposerBinding is null)
+            {
+                throw V10Guard.NotFound("organise-composer.binding_not_found", "F-INFO",
+                    "No composer binding has been placed for this Organise conversation.");
+            }
+
+            current.ComposerBinding.Expanded = true;
+            current.Message =
+                $"Expanded the compact {current.AppLabel} composer entry for {current.ComposerBinding.ScopeLabel}; scoped references and unsent draft remain intact on the same contextual conversation/task {current.ConversationId}, and no other task is launched merely to expand it.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("organise_context.composer_expanded", ctx, updated, updated.ConversationId, ct).ConfigureAwait(false);
+        return ToComposerBindingView(updated);
     }
 
     public async Task<OrganiseConversationView> AttachItemsAsync(string conversationId,
@@ -420,6 +549,72 @@ public sealed class OrganiseContextService : IOrganiseContextService
         return ToSearchSelectionView(updated.ConversationId, stored!);
     }
 
+    private static OrganiseComposerBindingView ToComposerBindingView(StoredConversation current,
+        string? messageOverride = null)
+    {
+        var binding = current.ComposerBinding
+            ?? throw V10Guard.NotFound("organise-composer.binding_not_found", "F-INFO",
+                "No composer binding has been placed for this Organise conversation.");
+        var references = current.Items.Select(ToItemView).ToArray();
+        var voiceLabel = binding.VoiceSupported ? "Voice" : "Voice not supported";
+        var summary = $"{current.AppLabel} · {binding.ScopeLabel} · {binding.Purpose} · {binding.AccessLevel}";
+        var message = binding.Expanded
+            ? $"Expanded the compact {current.AppLabel} composer entry for {binding.ScopeLabel}; scoped references and unsent draft remain intact on the same contextual conversation/task {current.ConversationId}, and {voiceLabel} {(binding.VoiceSupported ? "is available" : "is not available")}; no other task is launched merely to expand it."
+            : $"Compact contextual entry placed at the bottom of {current.AppLabel}, naming {binding.ScopeKind} '{binding.ScopeLabel}', purpose '{binding.Purpose}' and access level '{binding.AccessLevel}'; supported Voice is {(binding.VoiceSupported ? "exposed" : "not exposed")}, scoped references plus unsent draft are preserved, and expansion retains the same contextual conversation/task while it never launches another task merely to expand.";
+        return new(
+            current.ConversationId,
+            current.PrincipalId,
+            current.App,
+            current.AppLabel,
+            current.ConversationId,
+            $"organise-composer-{current.ConversationId}",
+            "bottom",
+            IsCompactContextualEntry: true,
+            binding.ScopeKind,
+            binding.ScopeId,
+            binding.ScopeLabel,
+            binding.Purpose,
+            binding.AccessLevel,
+            summary,
+            binding.VoiceSupported,
+            voiceLabel,
+            binding.UnsentDraft,
+            references,
+            binding.Expanded,
+            PreservesScopedReferences: true,
+            PreservesUnsentDraft: true,
+            RetainsSameConversationAndTask: true,
+            LaunchesAnotherTaskOnExpand: false,
+            messageOverride ?? message,
+            current.At);
+    }
+
+    private static string? ScopeKindForApp(string app) => app switch
+    {
+        "files" => "folder",
+        "planner" => "schedule",
+        "connect" => "message",
+        "maps" => "route",
+        "collection" => "collection",
+        _ => null
+    };
+
+    private static string NormalizeComposerScopeKind(string? kind)
+    {
+        var match = ComposerScopeKinds.FirstOrDefault(value =>
+            string.Equals(value, kind?.Trim(), StringComparison.OrdinalIgnoreCase));
+        return match ?? throw V10Guard.Validation("organise-composer.scope_invalid", "F-INFO",
+            "Composer binding scope kind must be the current folder, schedule, message, route or collection.");
+    }
+
+    private static string NormalizeAccessLevel(string? level)
+    {
+        var match = AccessLevels.FirstOrDefault(value =>
+            string.Equals(value, level?.Trim(), StringComparison.OrdinalIgnoreCase));
+        return match ?? throw V10Guard.Validation("organise-composer.access_level_invalid", "F-INFO",
+            "Composer binding access level must be private, shared, organisation or public.");
+    }
+
     private static OrganiseItemView ToItemView(StoredItem item) =>
         new(item.ItemId, item.Kind, item.Title, item.Revision, item.SourceApp,
             $"{item.SourceApp}:{item.Kind}:{item.ItemId}@{item.Revision}");
@@ -518,7 +713,7 @@ public sealed class OrganiseContextService : IOrganiseContextService
         if (index < 0)
         {
             throw V10Guard.Validation("organise-context.app_invalid", "F-INFO",
-                "An Organise embedded conversation app must be Files, Connect, Planner or Automations.");
+                "An Organise embedded conversation app must be Files, Connect, Planner, Automations, Maps or Collection.");
         }
 
         return Apps[index];
@@ -710,7 +905,21 @@ public sealed class OrganiseContextService : IOrganiseContextService
         public List<StoredCalendarChange> CalendarChanges { get; set; } = [];
         public List<StoredMessageDraft> MessageDrafts { get; set; } = [];
         public List<StoredSearchSelection> SearchSelections { get; set; } = [];
+        public StoredComposerBinding? ComposerBinding { get; set; }
         public string Message { get; set; } = string.Empty;
+        public DateTimeOffset At { get; set; }
+    }
+
+    private sealed class StoredComposerBinding
+    {
+        public string ScopeKind { get; set; } = string.Empty;
+        public string ScopeId { get; set; } = string.Empty;
+        public string ScopeLabel { get; set; } = string.Empty;
+        public string Purpose { get; set; } = string.Empty;
+        public string AccessLevel { get; set; } = string.Empty;
+        public string UnsentDraft { get; set; } = string.Empty;
+        public bool VoiceSupported { get; set; } = true;
+        public bool Expanded { get; set; }
         public DateTimeOffset At { get; set; }
     }
 

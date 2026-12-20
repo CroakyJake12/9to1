@@ -129,6 +129,8 @@ public sealed class VerificationRunner
         await Add(checks, "platform.work-document-content", WorkDocumentContentAsync).ConfigureAwait(false);
         await Add(checks, "platform.editable-outputs-review", EditableOutputsReviewAsync).ConfigureAwait(false);
         await Add(checks, "info.organise-conversation-items", OrganiseConversationAsync).ConfigureAwait(false);
+        await Add(checks, "info.organise-composer-binding", OrganiseComposerBindingAsync).ConfigureAwait(false);
+        await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
         await Add(checks, "platform.scheduled-work-management", ScheduledWorkManagementAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
@@ -14873,6 +14875,556 @@ public sealed class VerificationRunner
             "development-context.not_found", "foreign Stacks write check").ConfigureAwait(false);
 
         return "Change review and verification retains Data exact-action approval (matching action, target, payload and revision) and Stacks root/Freeze boundaries even when the Agent has general write authority; unavailable/mismatched approvals and outside-root or frozen Stacks writes are refused; validation and neutral foreign boundaries verified";
+    }
+
+    private async Task<string> OrganiseComposerBindingAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var setups = new[]
+        {
+            new { App = "files", Label = "Files", ConversationId = "organise-composer-files",
+                ScopeKind = "folder", ScopeId = "folder-quarterly", ScopeLabel = "Quarterly folder",
+                Purpose = "Organise quarterly files", AccessLevel = "private",
+                UnsentDraft = "Unsent note: review the quarterly folder before filing." },
+            new { App = "planner", Label = "Planner", ConversationId = "organise-composer-planner",
+                ScopeKind = "schedule", ScopeId = "schedule-week-51", ScopeLabel = "Week 51 schedule",
+                Purpose = "Organise the week schedule", AccessLevel = "shared",
+                UnsentDraft = "Unsent note: reschedule the week 51 review." },
+            new { App = "connect", Label = "Connect", ConversationId = "organise-composer-connect",
+                ScopeKind = "message", ScopeId = "message-thread-7", ScopeLabel = "Thread 7 message",
+                Purpose = "Organise the message thread", AccessLevel = "organisation",
+                UnsentDraft = "Unsent reply: acknowledge the organisation update." },
+            new { App = "maps", Label = "Maps", ConversationId = "organise-composer-maps",
+                ScopeKind = "route", ScopeId = "route-office", ScopeLabel = "Office route",
+                Purpose = "Organise the office route", AccessLevel = "private",
+                UnsentDraft = "Unsent note: review the route to the office." },
+            new { App = "collection", Label = "Collection", ConversationId = "organise-composer-collection",
+                ScopeKind = "collection", ScopeId = "collection-research", ScopeLabel = "Research collection",
+                Purpose = "Organise the research collection", AccessLevel = "public",
+                UnsentDraft = "Unsent note: annotate the research collection." }
+        };
+        var bindings = new List<OrganiseComposerBindingView>();
+        foreach (var setup in setups)
+        {
+            var itemId = $"item-{setup.App}";
+            _ = await rt.OrganiseContexts.StartConversationAsync(new OrganiseConversationStartRequest(
+                setup.ConversationId, setup.App, "account-personal", "Personal account",
+                [new OrganiseContextItem(itemId, setup.ScopeKind, setup.ScopeLabel, "r1", setup.App)]),
+                owner).ConfigureAwait(false);
+            var binding = await rt.OrganiseContexts.BindComposerAsync(setup.ConversationId,
+                new OrganiseComposerBindingRequest(setup.ScopeKind, setup.ScopeId, setup.ScopeLabel,
+                    setup.Purpose, setup.AccessLevel, setup.UnsentDraft, VoiceSupported: true), owner).ConfigureAwait(false);
+            Expect(binding.ConversationId == setup.ConversationId &&
+                   binding.PrincipalId == rt.Owner.PrincipalId &&
+                   binding.App == setup.App && binding.AppLabel == setup.Label &&
+                   binding.TaskId == setup.ConversationId &&
+                   binding.EntryId == $"organise-composer-{setup.ConversationId}" &&
+                   binding.Position == "bottom" && binding.IsCompactContextualEntry &&
+                   binding.ScopeKind == setup.ScopeKind && binding.ScopeId == setup.ScopeId &&
+                   binding.ScopeLabel == setup.ScopeLabel && binding.Purpose == setup.Purpose &&
+                   binding.AccessLevel == setup.AccessLevel &&
+                   binding.ContextSummary == $"{setup.Label} · {setup.ScopeLabel} · {setup.Purpose} · {setup.AccessLevel}" &&
+                   binding.VoiceSupported && binding.VoiceLabel == "Voice" &&
+                   binding.UnsentDraft == setup.UnsentDraft &&
+                   binding.ScopedReferences.Count == 1 &&
+                   binding.ScopedReferences[0].ItemId == itemId &&
+                   binding.ScopedReferences[0].Kind == setup.ScopeKind &&
+                   binding.ScopedReferences[0].Title == setup.ScopeLabel &&
+                   binding.ScopedReferences[0].Revision == "r1" &&
+                   binding.ScopedReferences[0].SourceApp == setup.App &&
+                   binding.ScopedReferences[0].SourceIdentity == $"{setup.App}:{setup.ScopeKind}:{itemId}@r1" &&
+                   !binding.Expanded && binding.PreservesScopedReferences &&
+                   binding.PreservesUnsentDraft && binding.RetainsSameConversationAndTask &&
+                   !binding.LaunchesAnotherTaskOnExpand &&
+                   binding.Message.Contains($"Compact contextual entry placed at the bottom of {setup.Label}", StringComparison.Ordinal) &&
+                   binding.Message.Contains($"naming {setup.ScopeKind} '{setup.ScopeLabel}'", StringComparison.Ordinal) &&
+                   binding.Message.Contains($"purpose '{setup.Purpose}'", StringComparison.Ordinal) &&
+                   binding.Message.Contains($"access level '{setup.AccessLevel}'", StringComparison.Ordinal) &&
+                   binding.Message.Contains("supported Voice is exposed", StringComparison.Ordinal) &&
+                   binding.Message.Contains("unsent draft", StringComparison.Ordinal) &&
+                   binding.Message.Contains("same contextual conversation/task", StringComparison.Ordinal) &&
+                   binding.Message.Contains("never launches another task merely to expand", StringComparison.Ordinal),
+                $"compact contextual entry for {setup.Label} did not name its current {setup.ScopeKind}, purpose, access level and Voice while preserving scoped references and unsent draft");
+            var reopened = await rt.OrganiseContexts.OpenComposerBindingAsync(setup.ConversationId, owner).ConfigureAwait(false);
+            Expect(reopened.EntryId == binding.EntryId && reopened.UnsentDraft == setup.UnsentDraft &&
+                   reopened.ScopedReferences.Count == 1 && reopened.ScopedReferences[0].ItemId == itemId &&
+                   !reopened.Expanded && reopened.RetainsSameConversationAndTask &&
+                   !reopened.LaunchesAnotherTaskOnExpand,
+                $"{setup.Label} composer binding did not persist its scope, references and draft");
+            bindings.Add(binding);
+        }
+
+        const string updatedDraft = "Unsent note: attach the second folder item, then expand for review.";
+        var draftUpdated = await rt.OrganiseContexts.UpdateComposerDraftAsync(
+            "organise-composer-files", updatedDraft, owner).ConfigureAwait(false);
+        Expect(draftUpdated.UnsentDraft == updatedDraft &&
+               draftUpdated.ScopedReferences.Count == 1 &&
+               draftUpdated.ScopedReferences[0].ItemId == "item-files" &&
+               draftUpdated.ConversationId == "organise-composer-files" &&
+               draftUpdated.TaskId == "organise-composer-files" &&
+               draftUpdated.ScopeLabel == "Quarterly folder" &&
+               draftUpdated.Purpose == "Organise quarterly files" &&
+               draftUpdated.AccessLevel == "private" &&
+               draftUpdated.Message.Contains("Unsent draft updated", StringComparison.Ordinal) &&
+               draftUpdated.Message.Contains("scoped references", StringComparison.Ordinal) &&
+               draftUpdated.Message.Contains("remain unchanged", StringComparison.Ordinal),
+            "updating the unsent draft did not retain the scoped references, current scope and conversation/task identity");
+        _ = await rt.OrganiseContexts.AttachItemsAsync("organise-composer-files",
+            [new OrganiseContextItem("item-second", "folder", "Supporting folder", "r2", "files")],
+            owner).ConfigureAwait(false);
+
+        foreach (var initial in bindings)
+        {
+            var isFiles = initial.App == "files";
+            var expanded = await rt.OrganiseContexts.ExpandComposerBindingAsync(initial.ConversationId, owner).ConfigureAwait(false);
+            var expectedDraft = isFiles ? updatedDraft : initial.UnsentDraft;
+            var expectedReferenceCount = isFiles ? 2 : 1;
+            Expect(expanded.Expanded && expanded.PreservesScopedReferences &&
+                   expanded.PreservesUnsentDraft && expanded.RetainsSameConversationAndTask &&
+                   !expanded.LaunchesAnotherTaskOnExpand &&
+                   expanded.ConversationId == initial.ConversationId &&
+                   expanded.TaskId == initial.TaskId && expanded.Position == "bottom" &&
+                   expanded.ScopeKind == initial.ScopeKind && expanded.ScopeLabel == initial.ScopeLabel &&
+                   expanded.Purpose == initial.Purpose && expanded.AccessLevel == initial.AccessLevel &&
+                   expanded.VoiceSupported && expanded.UnsentDraft == expectedDraft &&
+                   expanded.ScopedReferences.Count == expectedReferenceCount &&
+                   expanded.ScopedReferences[0].ItemId == $"item-{initial.App}" &&
+                   expanded.ScopedReferences[isFiles ? 1 : 0].ItemId ==
+                       (isFiles ? "item-second" : $"item-{initial.App}") &&
+                   expanded.Message.Contains($"Expanded the compact {initial.AppLabel} composer entry", StringComparison.Ordinal) &&
+                   expanded.Message.Contains(initial.ScopeLabel, StringComparison.Ordinal) &&
+                   expanded.Message.Contains($"same contextual conversation/task {initial.ConversationId}", StringComparison.Ordinal) &&
+                   expanded.Message.Contains("scoped references and unsent draft remain intact", StringComparison.Ordinal) &&
+                   expanded.Message.Contains("no other task is launched merely to expand it", StringComparison.Ordinal),
+                $"{initial.AppLabel} expansion did not preserve scoped references and unsent draft on the same contextual conversation/task without launching another task");
+        }
+
+        var persistedExpansion = await rt.OrganiseContexts.OpenComposerBindingAsync("organise-composer-files", owner).ConfigureAwait(false);
+        Expect(persistedExpansion.Expanded && persistedExpansion.UnsentDraft == updatedDraft &&
+               persistedExpansion.ScopedReferences.Count == 2 &&
+               persistedExpansion.ScopedReferences[1].ItemId == "item-second" &&
+               persistedExpansion.ConversationId == "organise-composer-files" &&
+               !persistedExpansion.LaunchesAnotherTaskOnExpand,
+            "expanded composer binding did not persist its scoped references and unsent draft");
+        var conversationAfter = await rt.OrganiseContexts.OpenConversationAsync("organise-composer-files", owner).ConfigureAwait(false);
+        Expect(conversationAfter.SelectedItems.Count == 2 &&
+               conversationAfter.SelectedItems.Any(item => item.ItemId == "item-second") &&
+               conversationAfter.ConversationId == "organise-composer-files",
+            "expanding the composer binding created another task or lost the contextual conversation");
+
+        _ = await rt.OrganiseContexts.StartConversationAsync(new OrganiseConversationStartRequest(
+            "organise-composer-unbound", "files", "account-personal", "Personal account",
+            [new OrganiseContextItem("item-unbound", "folder", "Unbound folder", "r1", "files")]), owner).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.OpenComposerBindingAsync("organise-composer-unbound", owner),
+            "organise-composer.binding_not_found", "opening an unbound composer entry").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.UpdateComposerDraftAsync("organise-composer-unbound", "Draft", owner),
+            "organise-composer.binding_not_found", "updating a draft without a composer binding").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.ExpandComposerBindingAsync("organise-composer-unbound", owner),
+            "organise-composer.binding_not_found", "expanding an unbound composer entry").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.BindComposerAsync("organise-composer-unbound",
+                new OrganiseComposerBindingRequest("schedule", "schedule-1", "Schedule", "Purpose", "private", "Draft"), owner),
+            "organise-composer.scope_invalid", "Files composer binding naming a schedule instead of the current folder").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.BindComposerAsync("organise-composer-unbound",
+                new OrganiseComposerBindingRequest("calendar", "calendar-1", "Calendar", "Purpose", "private", "Draft"), owner),
+            "organise-composer.scope_invalid", "composer binding naming an unknown scope kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.BindComposerAsync("organise-composer-unbound",
+                new OrganiseComposerBindingRequest("folder", "folder-1", "Folder", "Purpose", "secret", "Draft"), owner),
+            "organise-composer.access_level_invalid", "composer binding naming an invalid access level").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.BindComposerAsync("organise-composer-unbound",
+                new OrganiseComposerBindingRequest("folder", "folder-1", "Folder", "", "private", "Draft"), owner),
+            "organise-composer.binding_invalid", "composer binding without a purpose").ConfigureAwait(false);
+
+        _ = await rt.OrganiseContexts.StartConversationAsync(new OrganiseConversationStartRequest(
+            "organise-composer-automations", "automations", "account-personal", "Personal account",
+            [new OrganiseContextItem("automation-1", "automation", "Nightly checks", "r1", "automations")]), owner).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.BindComposerAsync("organise-composer-automations",
+                new OrganiseComposerBindingRequest("folder", "folder-1", "Folder", "Purpose", "private", "Draft"), owner),
+            "organise-composer.app_invalid", "composer binding outside Files, Planner, Connect, Maps or Collection").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.StartConversationAsync(new OrganiseConversationStartRequest(
+                "organise-composer-bad-app", "terminal", "account-personal", "Personal account",
+                [new OrganiseContextItem("item-terminal", "folder", "Folder", "r1", "terminal")]), owner),
+            "organise-context.app_invalid", "Organise conversation with an invalid app").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.OpenComposerBindingAsync("organise-composer-missing", owner),
+            "organise-context.not_found", "opening a composer binding on an unknown conversation").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-organise-composer-stranger",
+            PrincipalKind.User, "Organise Composer Stranger", "organise-composer-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.BindComposerAsync("organise-composer-unbound",
+                new OrganiseComposerBindingRequest("folder", "folder-1", "Folder", "Purpose", "private", "Draft"), stranger),
+            "organise-context.not_found", "foreign composer binding").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.OpenComposerBindingAsync("organise-composer-files", stranger),
+            "organise-context.not_found", "foreign composer binding open").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.UpdateComposerDraftAsync("organise-composer-files", "Foreign draft", stranger),
+            "organise-context.not_found", "foreign composer draft update").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.ExpandComposerBindingAsync("organise-composer-files", stranger),
+            "organise-context.not_found", "foreign composer expansion").ConfigureAwait(false);
+
+        return "Organisation composer places a compact contextual entry at the bottom of Files, Planner, Connect, Maps and Collection, naming current folder/schedule/message/route/collection, purpose, access level and supported Voice; expansion preserves scoped references and unsent draft on the same contextual conversation/task and never launches another task merely to expand; validation and neutral foreign boundaries verified";
+    }
+
+    private async Task<string> OrganisationActionReviewAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var handler = new RecordingOrganisationActionHandler();
+        var actionSetup = new[]
+        {
+            new { Kind = "file-move", Label = "File move", Capability = "organisation.file.move", Scope = "edit", Effect = EffectClass.LocalWrite },
+            new { Kind = "event-change", Label = "Event change", Capability = "organisation.event.change", Scope = "edit", Effect = EffectClass.ExternalReversible },
+            new { Kind = "message-submission", Label = "Message submission", Capability = "organisation.message.submit", Scope = "send", Effect = EffectClass.ExternalIrreversible },
+            new { Kind = "automation-activation", Label = "Automation activation", Capability = "organisation.automation.activate", Scope = "edit", Effect = EffectClass.ExternalReversible },
+            new { Kind = "device-action", Label = "Device action", Capability = "organisation.device.action", Scope = "edit", Effect = EffectClass.ExternalReversible }
+        };
+        foreach (var setup in actionSetup)
+        {
+            _ = await rt.Permissions.RegisterCapabilityAsync(new CapabilityDescriptor
+            {
+                CapabilityId = setup.Capability,
+                Version = V10Contract.Version,
+                Owner = "F-TRUST",
+                Provider = "organisation-action-review",
+                Description = setup.Label,
+                Consumers = ["product-engineering"],
+                EntryPoints = ["organisation.action"],
+                Effects = [setup.Effect],
+                RequiredScopes = [setup.Scope],
+                PlatformMatrix = ["desktop", "mobile"],
+                BackendMatrix = ["local"]
+            }, owner).ConfigureAwait(false);
+            if (setup.Kind != "device-action")
+            {
+                _ = await rt.Permissions.IssueGrantAsync(new GrantInput(
+                    rt.Owner.PrincipalId, setup.Capability, "*", [setup.Scope]), owner).ConfigureAwait(false);
+            }
+        }
+
+        async Task<OrganisationActionReviewView> DraftActionAsync(string actionId, string kind,
+            string owningService, string authority, string target, string effect, string draftContent,
+            OrganisationSharedActionPolicy? sharedPolicy = null, string? parametersHash = null,
+            string expectedRevision = "rev-1")
+        {
+            return await rt.OrganisationActions.DraftAsync(new OrganisationActionDraftRequest(
+                actionId, kind, owningService, "task-org-action-review", "conversation-org-action-review",
+                authority, target, effect, draftContent,
+                parametersHash ?? $"params-{actionId}", expectedRevision, sharedPolicy), owner).ConfigureAwait(false);
+        }
+
+        var readOnlyFile = await DraftActionAsync("organisation-action-readonly-file", "file-move",
+            "file-service", "read-only", "file:report.docx", "Move report.docx to Reviewed",
+            "Move report.docx into the Reviewed folder.").ConfigureAwait(false);
+        Expect(readOnlyFile.ActionId == "organisation-action-readonly-file" && readOnlyFile.Kind == "file-move" &&
+               readOnlyFile.KindLabel == "File move" && readOnlyFile.OwningService == "file-service" &&
+               readOnlyFile.TaskId == "task-org-action-review" &&
+               readOnlyFile.ConversationId == "conversation-org-action-review" &&
+               readOnlyFile.AgentAuthority == "read-only" && readOnlyFile.Target == "file:report.docx" &&
+               readOnlyFile.ProposedEffect == "Move report.docx to Reviewed" &&
+               readOnlyFile.DraftContent == "Move report.docx into the Reviewed folder." &&
+               readOnlyFile.ExactParametersHash == "params-organisation-action-readonly-file" &&
+               readOnlyFile.ExpectedRevision == "rev-1" && readOnlyFile.State == "drafted" &&
+               readOnlyFile.IsDraft && !readOnlyFile.ExecutionAuthorised &&
+               !readOnlyFile.EditOrSendAuthorityGranted && !readOnlyFile.NewApprovalRequired &&
+               !readOnlyFile.ApprovalRequested && readOnlyFile.ApprovalRef is null &&
+               !readOnlyFile.ExistingPolicyRetained && !readOnlyFile.RedundantApprovalAvoided &&
+               readOnlyFile.PolicyRef is null && readOnlyFile.PermissionPolicyRef is null &&
+               readOnlyFile.ControlPolicyRef is null && readOnlyFile.PermissionDecisionId is null &&
+               readOnlyFile.PermissionReason is null && readOnlyFile.ExecutionReceiptId is null &&
+               readOnlyFile.ExecutionResultReference is null && readOnlyFile.ExecutionFailureReason is null &&
+               readOnlyFile.Message.Contains("Drafted File move", StringComparison.Ordinal) &&
+               readOnlyFile.Message.Contains("file-service", StringComparison.Ordinal) &&
+               readOnlyFile.Message.Contains("drafting grants no edit/send authority", StringComparison.Ordinal),
+            "draft did not keep drafting separate from edit/send authority or lost the action identity and exact target");
+        var readOnlyFileOpened = await rt.OrganisationActions.OpenAsync("organisation-action-readonly-file", owner).ConfigureAwait(false);
+        Expect(readOnlyFileOpened.State == "drafted" && readOnlyFileOpened.DraftContent == readOnlyFile.DraftContent &&
+               readOnlyFileOpened.AgentAuthority == "read-only" && readOnlyFileOpened.Target == readOnlyFile.Target &&
+               !readOnlyFileOpened.ExecutionAuthorised && !readOnlyFileOpened.EditOrSendAuthorityGranted,
+            "opened organisation action did not retain its draft and read-only authority");
+        var readOnlyFileReview = await rt.OrganisationActions.ReviewAsync("organisation-action-readonly-file", owner).ConfigureAwait(false);
+        Expect(readOnlyFileReview.State == "draft-only" && readOnlyFileReview.IsDraft &&
+               !readOnlyFileReview.ExecutionAuthorised && !readOnlyFileReview.EditOrSendAuthorityGranted &&
+               !readOnlyFileReview.NewApprovalRequired && !readOnlyFileReview.ApprovalRequested &&
+               readOnlyFileReview.ApprovalRef is null && !readOnlyFileReview.ExistingPolicyRetained &&
+               !readOnlyFileReview.RedundantApprovalAvoided &&
+               readOnlyFileReview.PermissionReason == "read-only-agent" &&
+               readOnlyFileReview.Message.Contains("Read-only agent can draft File move action", StringComparison.Ordinal) &&
+               readOnlyFileReview.Message.Contains("cannot acquire edit/send authority", StringComparison.Ordinal) &&
+               readOnlyFileReview.Message.Contains("execution is refused", StringComparison.Ordinal),
+            "read-only agent review did not keep the action as draft-only without edit/send authority");
+        await ExpectV10Async(
+            () => rt.OrganisationActions.ExecuteAsync("organisation-action-readonly-file", handler, owner),
+            "organisation-action.read_only_authority", "executing a read-only file move draft").ConfigureAwait(false);
+        Expect(handler.Executions == 0, "read-only draft executed through the owning service");
+
+        _ = await DraftActionAsync("organisation-action-readonly-message", "message-submission",
+            "message-service", "read-only", "message:draft-7", "Send the drafted message to Finance",
+            "Hello Finance, please review the latest figures.").ConfigureAwait(false);
+        var readOnlyMessageReview = await rt.OrganisationActions.ReviewAsync("organisation-action-readonly-message", owner).ConfigureAwait(false);
+        Expect(readOnlyMessageReview.State == "draft-only" && !readOnlyMessageReview.ExecutionAuthorised &&
+               !readOnlyMessageReview.EditOrSendAuthorityGranted &&
+               readOnlyMessageReview.Message.Contains("cannot acquire edit/send authority", StringComparison.Ordinal),
+            "read-only agent could acquire send authority for a message draft");
+        await ExpectV10Async(
+            () => rt.OrganisationActions.ExecuteAsync("organisation-action-readonly-message", handler, owner),
+            "organisation-action.read_only_authority", "executing a read-only message draft").ConfigureAwait(false);
+        Expect(handler.Executions == 0, "read-only message draft executed through the owning service");
+
+        var sharedPolicy = new OrganisationSharedActionPolicy(
+            "policy-org-shared-file", "permission-policy-org-shared-file", "control-policy-org-shared-file",
+            "file-move", "file:reviewed-report.docx", "Move reviewed report into Reviewed",
+            "rev-2", "params-shared-file");
+        var sharedAction = await DraftActionAsync("organisation-action-shared-file", "file-move",
+            "file-service", "edit", "file:reviewed-report.docx", "Move reviewed report into Reviewed",
+            "Move reviewed-report.docx into Reviewed", sharedPolicy, "params-shared-file", "rev-2").ConfigureAwait(false);
+        var sharedReview = await rt.OrganisationActions.ReviewAsync(sharedAction.ActionId, owner).ConfigureAwait(false);
+        Expect(sharedReview.State == "authorised" && sharedReview.ExecutionAuthorised &&
+               sharedReview.EditOrSendAuthorityGranted && !sharedReview.NewApprovalRequired &&
+               !sharedReview.ApprovalRequested && sharedReview.ApprovalRef is null &&
+               sharedReview.ExistingPolicyRetained && sharedReview.RedundantApprovalAvoided &&
+               sharedReview.PolicyRef == "policy-org-shared-file" &&
+               sharedReview.PermissionPolicyRef == "permission-policy-org-shared-file" &&
+               sharedReview.ControlPolicyRef == "control-policy-org-shared-file" &&
+               sharedReview.PermissionDecisionId is null &&
+               sharedReview.PermissionReason == "shared-policy-retained" &&
+               sharedReview.Message.Contains("Retained shared permission policy permission-policy-org-shared-file", StringComparison.Ordinal) &&
+               sharedReview.Message.Contains("Control policy control-policy-org-shared-file", StringComparison.Ordinal) &&
+               sharedReview.Message.Contains("already authorised instruction organisation-action-shared-file", StringComparison.Ordinal) &&
+               sharedReview.Message.Contains("no redundant approval was requested", StringComparison.Ordinal),
+            "already authorised instruction did not retain its shared permission/Control policy without redundant approval");
+        var sharedDispatch = await rt.OrganisationActions.ExecuteAsync(sharedAction.ActionId, handler, owner).ConfigureAwait(false);
+        Expect(sharedDispatch.Receipt.IsSuccess && !sharedDispatch.Replayed &&
+               sharedDispatch.Receipt.State == OperationState.Committed &&
+               sharedDispatch.Receipt.ApprovalRef is null &&
+               sharedDispatch.ResultReference == "result://organisation.file.move" &&
+               sharedDispatch.Data == "Move reviewed-report.docx into Reviewed" &&
+               handler.Executions == 1 &&
+               handler.LastInput == "Move reviewed-report.docx into Reviewed" &&
+               handler.LastOperation is { } sharedOperation &&
+               sharedOperation.CapabilityId == "organisation.file.move" &&
+               sharedOperation.Target.IdentityKey == "F-TRUST/file-move/file:reviewed-report.docx",
+            "authorised file move did not dispatch through the canonical operation runtime to the owning service");
+        var sharedExecuted = await rt.OrganisationActions.OpenAsync(sharedAction.ActionId, owner).ConfigureAwait(false);
+        Expect(sharedExecuted.State == "executed" && sharedExecuted.IsDraft &&
+               sharedExecuted.ExecutionAuthorised && sharedExecuted.EditOrSendAuthorityGranted &&
+               sharedExecuted.ExecutionReceiptId == sharedDispatch.Receipt.ReceiptId &&
+               sharedExecuted.ExecutionResultReference == sharedDispatch.ResultReference &&
+               sharedExecuted.ExecutionFailureReason is null &&
+               sharedExecuted.ExistingPolicyRetained && sharedExecuted.RedundantApprovalAvoided &&
+               sharedExecuted.PolicyRef == "policy-org-shared-file" &&
+               sharedExecuted.PermissionPolicyRef == "permission-policy-org-shared-file" &&
+               sharedExecuted.ControlPolicyRef == "control-policy-org-shared-file" &&
+               sharedExecuted.Message.Contains("Executed File move action organisation-action-shared-file", StringComparison.Ordinal) &&
+               sharedExecuted.Message.Contains("through the canonical operation runtime", StringComparison.Ordinal) &&
+               sharedExecuted.Message.Contains(sharedDispatch.Receipt.ReceiptId, StringComparison.Ordinal),
+            "executed file move did not retain its receipt, result reference and shared policy provenance");
+        await ExpectV10Async(
+            () => rt.OrganisationActions.ExecuteAsync(sharedAction.ActionId, handler, owner),
+            "organisation-action.already_executed", "executing an already executed organisation action").ConfigureAwait(false);
+        Expect(handler.Executions == 1, "already executed file move repeated its owning-service effect");
+
+        var messageAction = await DraftActionAsync("organisation-action-message", "message-submission",
+            "message-service", "send", "message:draft-7", "Send the approved message to Finance",
+            "Send the approved message to Finance").ConfigureAwait(false);
+        var messageReview = await rt.OrganisationActions.ReviewAsync(messageAction.ActionId, owner).ConfigureAwait(false);
+        var approvalRef = messageReview.ApprovalRef;
+        Expect(messageReview.State == "review-required" && messageReview.IsDraft &&
+               !messageReview.ExecutionAuthorised && !messageReview.EditOrSendAuthorityGranted &&
+               messageReview.NewApprovalRequired && messageReview.ApprovalRequested &&
+               approvalRef is not null && approvalRef.StartsWith("approval-", StringComparison.Ordinal) &&
+               !messageReview.ExistingPolicyRetained && !messageReview.RedundantApprovalAvoided &&
+               messageReview.PolicyRef is null && messageReview.PermissionPolicyRef is null &&
+               messageReview.ControlPolicyRef is null && messageReview.PermissionDecisionId is not null &&
+               messageReview.PermissionReason == "trust.approval_required" &&
+               messageReview.ExecutionReceiptId is null &&
+               messageReview.ExecutionResultReference is null &&
+               messageReview.ExecutionFailureReason is null &&
+               messageReview.Message.Contains("Message submission action organisation-action-message", StringComparison.Ordinal) &&
+               messageReview.Message.Contains($"exact approval {approvalRef} was requested", StringComparison.Ordinal) &&
+               messageReview.Message.Contains("Send the approved message to Finance", StringComparison.Ordinal),
+            "external message action did not require exact approval before it could be sent");
+        await ExpectV10Async(
+            () => rt.OrganisationActions.ExecuteAsync(messageAction.ActionId, handler, owner),
+            "organisation-action.authority_required", "executing a message before its exact approval").ConfigureAwait(false);
+        Expect(handler.Executions == 1, "message submission bypassed the pending approval");
+        var stillPending = await rt.OrganisationActions.ReviewAsync(messageAction.ActionId, owner).ConfigureAwait(false);
+        Expect(stillPending.State == "review-required" && stillPending.ApprovalRef == approvalRef &&
+               stillPending.NewApprovalRequired && stillPending.ApprovalRequested &&
+               stillPending.Message.Contains($"still requires the existing exact approval {approvalRef}", StringComparison.Ordinal) &&
+               stillPending.Message.Contains("no new approval was requested", StringComparison.Ordinal),
+            "reviewing a pending action requested a duplicate approval or dropped the existing approval reference");
+        var decided = await rt.Permissions.DecideApprovalAsync(approvalRef!, true, null, owner).ConfigureAwait(false);
+        Expect(decided.State == ApprovalState.Approved, "test precondition failed: exact approval was not approved");
+        var messageAuthorised = await rt.OrganisationActions.ReviewAsync(messageAction.ActionId, owner).ConfigureAwait(false);
+        Expect(messageAuthorised.State == "authorised" && messageAuthorised.ExecutionAuthorised &&
+               messageAuthorised.EditOrSendAuthorityGranted && !messageAuthorised.NewApprovalRequired &&
+               messageAuthorised.ApprovalRequested && messageAuthorised.ApprovalRef == approvalRef &&
+               messageAuthorised.PermissionDecisionId is not null &&
+               messageAuthorised.PermissionReason == "trust.allowed" &&
+               !messageAuthorised.ExistingPolicyRetained && !messageAuthorised.RedundantApprovalAvoided &&
+               messageAuthorised.Message.Contains("Guardian authorised Message submission action organisation-action-message", StringComparison.Ordinal) &&
+               messageAuthorised.Message.Contains("shared permission/Control policy remains in force before execution", StringComparison.Ordinal),
+            "approved message action was not authorised through Guardian's shared permission/Control policy");
+        var messageDispatch = await rt.OrganisationActions.ExecuteAsync(messageAction.ActionId, handler, owner).ConfigureAwait(false);
+        Expect(messageDispatch.Receipt.IsSuccess && messageDispatch.Receipt.State == OperationState.Committed &&
+               messageDispatch.Receipt.ApprovalRef == approvalRef &&
+               messageDispatch.ResultReference == "result://organisation.message.submit" &&
+               messageDispatch.Data == "Send the approved message to Finance" &&
+               handler.Executions == 2 &&
+               handler.LastInput == "Send the approved message to Finance" &&
+               handler.LastOperation is { } messageOperation &&
+               messageOperation.CapabilityId == "organisation.message.submit" &&
+               messageOperation.ApprovalRef == approvalRef &&
+               messageOperation.Target.IdentityKey == "F-TRUST/message-submission/message:draft-7",
+            "approved message submission did not consume its exact approval and dispatch through the canonical operation runtime");
+        var messageExecuted = await rt.OrganisationActions.OpenAsync(messageAction.ActionId, owner).ConfigureAwait(false);
+        Expect(messageExecuted.State == "executed" && messageExecuted.ExecutionReceiptId == messageDispatch.Receipt.ReceiptId &&
+               messageExecuted.ExecutionResultReference == "result://organisation.message.submit" &&
+               messageExecuted.ExecutionFailureReason is null &&
+               messageExecuted.ApprovalRef == approvalRef && messageExecuted.ApprovalRequested &&
+               !messageExecuted.NewApprovalRequired &&
+               messageExecuted.Message.Contains("Executed Message submission action organisation-action-message", StringComparison.Ordinal) &&
+               messageExecuted.Message.Contains("through the canonical operation runtime", StringComparison.Ordinal) &&
+               messageExecuted.Message.Contains(messageDispatch.Receipt.ReceiptId, StringComparison.Ordinal),
+            "executed message submission did not retain receipt, result reference and exact approval provenance");
+
+        var eventAction = await DraftActionAsync("organisation-action-event", "event-change",
+            "calendar-service", "edit", "event:kickoff", "Move kickoff to 10:00",
+            "Reschedule the kickoff event to 10:00").ConfigureAwait(false);
+        var eventReview = await rt.OrganisationActions.ReviewAsync(eventAction.ActionId, owner).ConfigureAwait(false);
+        Expect(eventReview.State == "review-required" && eventReview.NewApprovalRequired &&
+               eventReview.ApprovalRequested && eventReview.ApprovalRef is not null &&
+               eventReview.ApprovalRef != approvalRef && !eventReview.ExecutionAuthorised &&
+               !eventReview.EditOrSendAuthorityGranted &&
+               eventReview.Message.Contains("Event change action organisation-action-event", StringComparison.Ordinal) &&
+               eventReview.Message.Contains("requires review", StringComparison.Ordinal),
+            "event change did not use ACT-01 exact approval review for the real event action");
+        var automationAction = await DraftActionAsync("organisation-action-automation", "automation-activation",
+            "automation-service", "edit", "automation:nightly-checks", "Activate nightly checks",
+            "Activate the nightly checks automation").ConfigureAwait(false);
+        var automationReview = await rt.OrganisationActions.ReviewAsync(automationAction.ActionId, owner).ConfigureAwait(false);
+        Expect(automationReview.State == "review-required" && automationReview.NewApprovalRequired &&
+               automationReview.ApprovalRequested && automationReview.ApprovalRef is not null &&
+               automationReview.ApprovalRef != eventReview.ApprovalRef &&
+               automationReview.ApprovalRef != approvalRef && !automationReview.ExecutionAuthorised &&
+               !automationReview.EditOrSendAuthorityGranted &&
+               automationReview.Message.Contains("Automation activation action organisation-action-automation", StringComparison.Ordinal) &&
+               automationReview.Message.Contains("requires review", StringComparison.Ordinal),
+            "automation activation did not use ACT-01 exact approval review for the real automation action");
+
+        var deviceAgent = await rt.RegisterAndAuthenticateAsync("user:verify-organisation-action-device",
+            PrincipalKind.User, "Organisation Device Agent", "organisation-device-pass").ConfigureAwait(false);
+        var deviceAction = await rt.OrganisationActions.DraftAsync(new OrganisationActionDraftRequest(
+            "organisation-action-device", "device-action", "device-service", "task-org-device",
+            "conversation-org-device", "edit", "device:scanner-1", "Start scanner capture",
+            "Start the scanner capture on scanner-1", "params-organisation-action-device", "rev-1"),
+            deviceAgent).ConfigureAwait(false);
+        var deviceReview = await rt.OrganisationActions.ReviewAsync(deviceAction.ActionId, deviceAgent).ConfigureAwait(false);
+        Expect(deviceReview.State == "denied" && !deviceReview.ExecutionAuthorised &&
+               !deviceReview.EditOrSendAuthorityGranted && !deviceReview.NewApprovalRequired &&
+               !deviceReview.ApprovalRequested && deviceReview.ApprovalRef is null &&
+               deviceReview.PermissionReason == "no_matching_grant" &&
+               deviceReview.Message.Contains("Guardian denied Device action action organisation-action-device", StringComparison.Ordinal) &&
+               deviceReview.Message.Contains("no_matching_grant", StringComparison.Ordinal) &&
+               deviceReview.Message.Contains("draft remains separate", StringComparison.Ordinal) &&
+               deviceReview.Message.Contains("no edit/send authority was granted", StringComparison.Ordinal),
+            "device action without a grant was not denied with its separate draft preserved");
+        await ExpectV10Async(
+            () => rt.OrganisationActions.ExecuteAsync(deviceAction.ActionId, handler, deviceAgent),
+            "organisation-action.authority_required", "executing a denied device action").ConfigureAwait(false);
+        Expect(handler.Executions == 2, "denied device action reached the owning service");
+
+        await ExpectV10Async(
+            () => DraftActionAsync("organisation-action-shared-file", "file-move", "file-service", "edit",
+                "file:reviewed-report.docx", "Move reviewed report into Reviewed", "Duplicate", sharedPolicy,
+                "params-shared-file", "rev-2"),
+            "organisation-action.exists", "duplicate organisation action identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationActions.DraftAsync(new OrganisationActionDraftRequest(
+                "organisation-action-bad-kind", "guess", "file-service", "task-org-action-review",
+                "conversation-org-action-review", "edit", "file:report.docx", "Move", "Draft",
+                "params-bad-kind", "rev-1"), owner),
+            "organisation-action.kind_invalid", "organisation action with an invalid kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationActions.DraftAsync(new OrganisationActionDraftRequest(
+                "organisation-action-bad-authority", "file-move", "file-service", "task-org-action-review",
+                "conversation-org-action-review", "admin", "file:report.docx", "Move", "Draft",
+                "params-bad-authority", "rev-1"), owner),
+            "organisation-action.authority_invalid", "organisation action with invalid agent authority").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => DraftActionAsync("organisation-action-bad-authority-kind", "message-submission", "message-service",
+                "edit", "message:draft-7", "Send", "Draft"),
+            "organisation-action.authority_invalid", "message submission using edit authority instead of send/read-only").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => DraftActionAsync("organisation-action-bad-policy", "file-move", "file-service", "edit",
+                "file:report.docx", "Move", "Draft", new OrganisationSharedActionPolicy(
+                    "policy", "permission-policy", "", "file-move", "file:report.docx", "Move", "rev-1", "params")),
+            "organisation-action.shared_policy_invalid", "shared action policy without a Control policy reference").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationActions.DraftAsync(new OrganisationActionDraftRequest(
+                "organisation-action-bad-draft", "file-move", "file-service", "task-org-action-review",
+                "conversation-org-action-review", "edit", "file:report.docx", "Move", null!,
+                "params-bad-draft", "rev-1"), owner),
+            "organisation-action.draft_invalid", "organisation action draft without draft content").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationActions.OpenAsync("organisation-action-missing", owner),
+            "organisation-action.not_found", "opening an unknown organisation action").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationActions.ReviewAsync("organisation-action-missing", owner),
+            "organisation-action.not_found", "reviewing an unknown organisation action").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationActions.ExecuteAsync("organisation-action-missing", handler, owner),
+            "organisation-action.not_found", "executing an unknown organisation action").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-organisation-action-stranger",
+            PrincipalKind.User, "Organisation Action Stranger", "organisation-action-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationActions.OpenAsync("organisation-action-shared-file", stranger),
+            "organisation-action.not_found", "foreign organisation action open").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationActions.ReviewAsync("organisation-action-shared-file", stranger),
+            "organisation-action.not_found", "foreign organisation action review").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationActions.ExecuteAsync("organisation-action-shared-file", handler, stranger),
+            "organisation-action.not_found", "foreign organisation action execution").ConfigureAwait(false);
+        Expect(handler.Executions == 2 && handler.LastInput == "Send the approved message to Finance" &&
+               handler.LastOperation?.Purpose == "message-submission",
+            "final owning-service execution count or last message operation was not preserved");
+
+        return "ACT-01 applies to real file moves, event changes, message submission, automation activation and device actions: read-only agents can draft but cannot acquire edit/send authority; already authorised instructions retain shared permission/Control policy without redundant approval; Guardian review requests exact approval for external actions and rejects bypass/duplicates; authorised actions dispatch through the canonical operation runtime with receipts/result references; denied actions never execute; validation and neutral foreign boundaries verified";
+    }
+
+    private sealed class RecordingOrganisationActionHandler : IOperationHandler
+    {
+        public int Executions { get; private set; }
+        public OperationEnvelope? LastOperation { get; private set; }
+        public string? LastInput { get; private set; }
+
+        public Task<OperationDispatchResult> ExecuteAsync(OperationEnvelope operation, string? input,
+            RequestContext ctx, CancellationToken ct = default)
+        {
+            Executions++;
+            LastOperation = operation;
+            LastInput = input;
+            var resultReference = $"result://{operation.CapabilityId}";
+            return Task.FromResult(new OperationDispatchResult(
+                new OperationReceipt($"receipt-{operation.OperationId}", operation.OperationId,
+                    OperationState.Committed, "F-TRUST", operation.EffectClass, operation.IdempotencyKey,
+                    DateTimeOffset.UtcNow, ApprovalRef: operation.ApprovalRef),
+                false, resultReference, input));
+        }
     }
 
     private async Task<string> UsefulWithoutAiAsync()

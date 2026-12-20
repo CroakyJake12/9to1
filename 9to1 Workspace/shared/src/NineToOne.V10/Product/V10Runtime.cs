@@ -58,6 +58,7 @@ public sealed class V10Runtime
         DataExporter.Registry = Resources;
         Sandbox = new SandboxService(dataDirectory, Permissions, Audit);
         Operations = new OperationRuntime(dataDirectory, Permissions, Audit);
+        OrganisationActions = new OrganisationActionReviewService(dataDirectory, Permissions, Operations, Audit);
         var replay = new ReplayService(dataDirectory, Resources, Permissions, Audit);
         Resources.AttachReplayObserver(replay);
         Replay = replay;
@@ -194,6 +195,7 @@ public sealed class V10Runtime
     public IReplayService Replay { get; }
     public ISandboxService Sandbox { get; }
     public IOperationRuntime Operations { get; }
+    public IOrganisationActionReviewService OrganisationActions { get; }
     public ISearchService Search { get; }
     public IGroundedSearchService GroundedSearch { get; }
     public SyncCoordinator Sync { get; }

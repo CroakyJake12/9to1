@@ -410,6 +410,12 @@
     "trust.development-agent-review-boundaries": [
       "V10-REQ-00528",
       "V10-REQ-00530"
+    ],
+    "info.organise-composer-binding": [
+      "V10-REQ-00532"
+    ],
+    "trust.organisation-action-review": [
+      "V10-REQ-00533"
     ]
   },
   "product_checks": [

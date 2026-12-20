@@ -160,4 +160,54 @@ public interface IOrganiseContextService
         OrganiseMessageDraftUpdate update, RequestContext ctx, CancellationToken ct = default);
     Task<OrganiseSearchSelectionView> SelectSearchResultAsync(string conversationId,
         OrganiseSearchResultSelection request, RequestContext ctx, CancellationToken ct = default);
+    Task<OrganiseComposerBindingView> BindComposerAsync(string conversationId,
+        OrganiseComposerBindingRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<OrganiseComposerBindingView> OpenComposerBindingAsync(string conversationId, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<OrganiseComposerBindingView> UpdateComposerDraftAsync(string conversationId, string unsentDraft,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<OrganiseComposerBindingView> ExpandComposerBindingAsync(string conversationId, RequestContext ctx,
+        CancellationToken ct = default);
 }
+
+/// <summary>Organisation composer binding. A compact contextual entry sits at
+/// the bottom of Files, Planner, Connect, Maps or Collection and names the
+/// current folder, schedule, message, route or collection, its purpose and
+/// access level, exposing supported Voice. Expansion preserves the scoped
+/// references and unsent draft, retains the same contextual conversation/task
+/// and never launches another task merely to expand.</summary>
+public sealed record OrganiseComposerBindingRequest(
+    string ScopeKind,
+    string ScopeId,
+    string ScopeLabel,
+    string Purpose,
+    string AccessLevel,
+    string UnsentDraft,
+    bool VoiceSupported = true);
+
+public sealed record OrganiseComposerBindingView(
+    string ConversationId,
+    string PrincipalId,
+    string App,
+    string AppLabel,
+    string TaskId,
+    string EntryId,
+    string Position,
+    bool IsCompactContextualEntry,
+    string ScopeKind,
+    string ScopeId,
+    string ScopeLabel,
+    string Purpose,
+    string AccessLevel,
+    string ContextSummary,
+    bool VoiceSupported,
+    string VoiceLabel,
+    string UnsentDraft,
+    IReadOnlyList<OrganiseItemView> ScopedReferences,
+    bool Expanded,
+    bool PreservesScopedReferences,
+    bool PreservesUnsentDraft,
+    bool RetainsSameConversationAndTask,
+    bool LaunchesAnotherTaskOnExpand,
+    string Message,
+    DateTimeOffset At);
