@@ -341,6 +341,13 @@
     ],
     "info.development-context-conversation": [
       "V10-REQ-00509"
+    ],
+    "product.haven-settings-ui.v10-permissions-grants-narrow-revoke-block": [
+      "V10-REQ-00603",
+      "V10-REQ-00604",
+      "V10-REQ-00605",
+      "V10-REQ-00607",
+      "V10-REQ-00608"
     ]
   },
   "product_checks": [
@@ -348,6 +355,7 @@
     "product.haven-files-ui.create-rename-persist",
     "product.haven-files-ui.legal-hold-purge-gate",
     "product.haven-files-ui.lifecycle-trash-restore-purge",
-    "product.haven-files-ui.v10-sharing-grants-multi-principal-search"
+    "product.haven-files-ui.v10-sharing-grants-multi-principal-search",
+    "product.haven-settings-ui.v10-permissions-grants-narrow-revoke-block"
   ]
 }

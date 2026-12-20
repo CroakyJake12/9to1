@@ -50,6 +50,7 @@ public sealed partial class App : Avalonia.Application
         var collection = new ServiceCollection();
         collection.AddHavenInfrastructure();
         collection.AddSingleton<Haven.Desktop.Services.V10FoundationService>();
+        collection.AddSingleton<Haven.Desktop.Services.V10GuardianService>();
         collection.AddSingleton<HavenOS.Files.NativeHost.IFilesCanonicalOperationRecorder>(provider =>
             provider.GetRequiredService<Haven.Desktop.Services.V10FoundationService>());
         collection.AddHavenPlannerInfrastructure();

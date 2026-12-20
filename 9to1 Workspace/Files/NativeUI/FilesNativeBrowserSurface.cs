@@ -703,7 +703,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 var recipient = _v10ShareRecipient.Text!.Trim();
                 await _browser.EnsureCanonicalSharingItemAsync(item.Id.Value, item.Name,
                     item.ParentId?.Value, _page.StoreID,
-                    item.Kind == HostedItemKind.Folder ? "folder" : "document", linked.Token).ConfigureAwait(false);
+                    item.Kind == HostedItemKind.Folder ? "folder" : "document", linked.Token);
                 var grant = await _browser.GrantCanonicalAsync(item.Id.Value, recipient, role, linked.Token);
                 _latestCanonicalGrantId = grant.GrantId;
                 _canonicalGrantItemId = item.Id.Value;

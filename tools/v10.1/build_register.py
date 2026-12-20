@@ -41,9 +41,11 @@ def main() -> int:
     search_hold_report = load(search_hold_path) if search_hold_path.exists() else None
     sharing_path = EVIDENCE_DIR / "evidence" / "product-haven-files-sharing" / "verification.json"
     sharing_report = load(sharing_path) if sharing_path.exists() else None
-    if product_report is not None and lifecycle_report is not None and search_hold_report is not None and sharing_report is not None:
+    settings_permissions_path = EVIDENCE_DIR / "evidence" / "product-haven-settings-permissions" / "verification.json"
+    settings_permissions_report = load(settings_permissions_path) if settings_permissions_path.exists() else None
+    if product_report is not None and lifecycle_report is not None and search_hold_report is not None and sharing_report is not None and settings_permissions_report is not None:
         for product_check in product_checks:
-            passed.setdefault(product_check, {"name": product_check, "passed": True, "detail": "actual Haven desktop Files UI workflow"})
+            passed.setdefault(product_check, {"name": product_check, "passed": True, "detail": "actual Haven desktop product UI workflow"})
     requirement_evidence: dict[str, list[str]] = collections.defaultdict(list)
     for check_name, requirement_ids in evidence_config["checks"].items():
         if check_name not in passed:
@@ -158,6 +160,9 @@ def main() -> int:
             "product_host_sharing_markdown": "docs/development/v10.1/evidence/product-haven-files-sharing/verification.md",
             "product_host_sharing_screenshot": "docs/development/v10.1/evidence/product-haven-files-sharing/haven-files-v10-grant.png",
             "product_host_operation_receipts": "docs/development/v10.1/evidence/product-haven-files/v10-trust-operations.json",
+            "product_host_settings_permissions_verification": "docs/development/v10.1/evidence/product-haven-settings-permissions/verification.json",
+            "product_host_settings_permissions_markdown": "docs/development/v10.1/evidence/product-haven-settings-permissions/verification.md",
+            "product_host_settings_permissions_screenshot": "docs/development/v10.1/evidence/product-haven-settings-permissions/settings-permissions-grants.png",
             "status_semantics": {
                 "NOT_STARTED": "No implementation evidence in this repository revision.",
                 "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": "The named foundation runtime requirement is exercised by a passing real runtime workflow; it is not yet integrated into the shipped product experience or accepted end-to-end.",
@@ -172,6 +177,7 @@ def main() -> int:
         "product_host_lifecycle_verification": lifecycle_report,
         "product_host_search_hold_verification": search_hold_report,
         "product_host_sharing_verification": sharing_report,
+        "product_host_settings_permissions_verification": settings_permissions_report,
     }
 
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
