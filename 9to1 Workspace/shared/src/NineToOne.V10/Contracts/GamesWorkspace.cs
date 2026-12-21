@@ -489,4 +489,6 @@ public interface IGamesService
         CancellationToken ct = default);
     Task<GameImmersiveEditorView> OpenImmersiveEditorAsync(GameImmersiveEditorRequest request,
         RequestContext ctx, CancellationToken ct = default);
+    Task<GameImmersiveLayoutView> OpenImmersiveLayoutAsync(GameImmersiveLayoutRequest request,
+        RequestContext ctx, CancellationToken ct = default);
 }

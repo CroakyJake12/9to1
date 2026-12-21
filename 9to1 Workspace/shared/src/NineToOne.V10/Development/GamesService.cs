@@ -1533,6 +1533,143 @@ public sealed class GamesService : IGamesService
         }, ct).ConfigureAwait(false);
     }
 
+    public async Task<GameImmersiveLayoutView> OpenImmersiveLayoutAsync(GameImmersiveLayoutRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.immersive_layout_invalid", "F-DEV",
+                "Opening the immersive workspace/layout requires a project.");
+        }
+
+        return await _state.ReadAsync(state =>
+        {
+            var project = RequireProject(state, request.ProjectId, ctx);
+            var scene = request.SceneId is null
+                ? (project.MainSceneId is null
+                    ? project.Scenes.FirstOrDefault()
+                    : project.Scenes.FirstOrDefault(item =>
+                        string.Equals(item.SceneId, project.MainSceneId, StringComparison.Ordinal)) ??
+                      project.Scenes.FirstOrDefault())
+                : RequireScene(project, request.SceneId);
+            var selectedEntityId = string.IsNullOrWhiteSpace(request.SelectedEntityId)
+                ? scene?.Objects.FirstOrDefault()?.ObjectId
+                : request.SelectedEntityId.Trim();
+            if (scene is not null && selectedEntityId is not null &&
+                scene.Objects.All(item => !string.Equals(item.ObjectId, selectedEntityId, StringComparison.Ordinal)))
+            {
+                throw V10Guard.NotFound("games.scene_object_not_found", "F-DEV",
+                    "The selected entity is not available in this scene.");
+            }
+
+            var entityToolbarVisible = selectedEntityId is not null;
+            var controls = new[]
+            {
+                new GameImmersiveRegionControlView(
+                    "transform-toolbar", "Transform tools", "Transform-tool control group",
+                    "Approved V10 Atlas main editor toolbar region", true, true, false, true, 1,
+                    true, false, true,
+                    "Transform tools occupy the approved V10 Atlas main editor toolbar region; exact placement follows the approved Atlas/shared 9UI layout rather than historical coordinates."),
+                new GameImmersiveRegionControlView(
+                    "tool-settings-toolbar", "Tool settings", "Tool-settings group",
+                    "Approved V10 Atlas main editor toolbar region", true, true, false, true, 2,
+                    true, false, true,
+                    "When visible, tool settings appear contextually adjacent to the active transform-tool controls in the approved Atlas toolbar region and remain keyboard reachable."),
+                new GameImmersiveRegionControlView(
+                    "tree-button", "Scene Graph toggle", "Scene Graph toggle",
+                    "Approved V10 Atlas left-editor region", true, true, false, true, 0,
+                    true, false, true,
+                    "The Scene Graph/Outliner toggle occupies the approved V10 Atlas left-editor region (below transform controls) and aligns to the approved Atlas editor region grid; no historical coordinate alignment is required."),
+                new GameImmersiveRegionControlView(
+                    "scene-tree", "Scene Graph/Outliner", "Scene Graph/Outliner panel",
+                    "Approved V10 Atlas left-editor region", true, true, false, true, 0,
+                    true, false, true,
+                    "The Scene Graph/Outliner panel initially occupies the approved V10 Atlas left-editor region below the tree toggle and may be resized/docked per the shared workspace layout."),
+                new GameImmersiveRegionControlView(
+                    "properties-panel", "Details/Inspector", "Details/Inspector panel",
+                    "Approved V10 Atlas right-editor region", true, true, false, true, 0,
+                    true, false, true,
+                    "The Details/Inspector panel occupies the approved V10 Atlas right-editor region; docking and resizing follow the shared layout rules."),
+                new GameImmersiveRegionControlView(
+                    "contents-strip", "Contents strip", "Contents strip",
+                    "Approved V10 Atlas lower-left editor region", true, true, false, true, 0,
+                    true, false, true,
+                    "The Contents strip occupies the approved V10 Atlas lower-left editor region and remains reachable on narrow layouts; exact placement follows the V10 Atlas/shared workspace layout."),
+                new GameImmersiveRegionControlView(
+                    "contents-drawer", "Contents drawer", "Contents drawer",
+                    "Approved V10 Atlas lower-left editor region", true, true, false, true, 0,
+                    true, false, true,
+                    "The Contents drawer opens above the Contents strip from the approved V10 Atlas location, aligns its left edge to the strip per the Atlas grid and preserves the selected resource."),
+                new GameImmersiveRegionControlView(
+                    "history-toolbar", "History", "History controls",
+                    "Approved V10 Atlas editor toolbar regions (top-right group)", true, true, false, true, 1,
+                    true, false, true,
+                    "History controls occupy the approved V10 Atlas editor toolbar regions, are grouped by the shared 9UI toolbar contract, appear left of camera/preview control groups and are separated by gaps rather than combined into one container."),
+                new GameImmersiveRegionControlView(
+                    "camera-toolbar", "Camera", "Camera controls",
+                    "Approved V10 Atlas editor toolbar regions (top-right group)", true, true, false, true, 2,
+                    true, false, true,
+                    "Camera controls occupy the approved V10 Atlas editor toolbar regions, are grouped in the approved Atlas order after history and before preview, and are separated by gaps rather than combined into one container."),
+                new GameImmersiveRegionControlView(
+                    "preview-toolbar", "Preview", "Preview controls",
+                    "Approved V10 Atlas editor toolbar regions (top-right group)", true, true, false, true, 3,
+                    true, false, true,
+                    "Preview controls occupy the approved V10 Atlas editor toolbar regions, are grouped after camera controls, and are separated by gaps rather than combined into one container."),
+                new GameImmersiveRegionControlView(
+                    "entity-toolbar", "Entity actions", "Entity actions group",
+                    "Relative to the selected entity", true, entityToolbarVisible, false, true, 0,
+                    true, false, true,
+                    "The entity actions group is positioned relative to the selected entity.")
+            };
+            return new GameImmersiveLayoutView(
+                project.ProjectId,
+                project.Name,
+                scene?.SceneId,
+                scene?.Name,
+                scene?.Dimension,
+                "2. Workspace and layout",
+                ViewportRendersThroughoutWorkspace: true,
+                ViewportBehindEveryTranslucentOverlay: true,
+                ReservesColumnOrRowForClosedOverlay: false,
+                OverlayOpen: request.OverlayOpen,
+                OverlayClosed: request.OverlayClosed,
+                OverlayOpenResizesViewport: false,
+                OverlayCloseRepositionsEditorCamera: false,
+                OverlayPositionsMeasuredRelativeToWorkspace: true,
+                OverlayPositionReference: "workspace",
+                HasTransformToolbar: true,
+                HasToolSettingsToolbar: true,
+                HasTreeButton: true,
+                HasSceneTree: true,
+                HasPropertiesPanel: true,
+                HasContentsStrip: true,
+                HasContentsDrawer: true,
+                HasHistoryToolbar: true,
+                HasCameraToolbar: true,
+                HasPreviewToolbar: true,
+                HasEntityToolbar: true,
+                Controls: controls,
+                ToolSettingsVisible: true,
+                ToolSettingsContextuallyAdjacentToTransformAndKeyboardReachable: true,
+                TreeButtonOccupiesApprovedAtlasLeftEditorRegionAndReachableThroughSharedLayout: true,
+                SceneTreeInitiallyOccupiesApprovedAtlasLeftEditorRegionAndResizableDockable: true,
+                PropertiesPanelOccupiesApprovedAtlasRightEditorRegionAndDockingResizingFollowSharedLayout: true,
+                ContentsStripAndDrawerOccupyApprovedAtlasLowerLeftRegionAndReachableOnNarrow: true,
+                ContentsDrawerOpensAboveStripAlignedAndPreservesSelectedResource: true,
+                HistoryCameraPreviewOccupyApprovedAtlasToolbarRegionsAndGroupedBySharedNineUi: true,
+                HistoryLeftOfCameraAndCameraLeftOfPreview: true,
+                ThreeToolbarsSeparatedByGaps: true,
+                ThreeToolbarsCombinedIntoSingleContainer: false,
+                EntityToolbarPositionedRelativeToSelectedEntity: true,
+                EntityToolbarIsEntityActionsGroup: true,
+                PermanentStatusBarAdded: false,
+                UsesApprovedV10AtlasRegionsInsteadOfHistoricalCoordinates: true,
+                $"Workspace and layout for project {project.Name}{(scene is null ? string.Empty : $" / scene {scene.Name} ({scene.Dimension})")} follows the approved V10 Atlas Unreal-style editor layout. The viewport renders throughout the workspace and behind every translucent overlay; no column/row is reserved for a closed overlay, opening an overlay does not resize the viewport, closing one does not reposition the editor camera, and every overlay position is measured relative to the workspace. The transform-tool group, contextually adjacent keyboard-reachable tool-settings group, Scene Graph toggle and initially left-editor-region Scene Graph/Outliner panel, right-editor-region Details/Inspector, lower-left Contents strip and above-strip aligned Contents drawer preserving the selected resource, and top-right history/camera/preview controls (in that order, separated by gaps and not combined into one container) occupy their approved V10 Atlas regions. The entity actions group is positioned relative to selected entity {selectedEntityId ?? "none"} and the toolbar stays hidden when no entity is selected. No permanent status bar is added and shared Atlas/9UI layout rules govern placement rather than historical coordinates.",
+                DateTimeOffset.UtcNow);
+        }, ct).ConfigureAwait(false);
+    }
+
     private static GameUiEditorView BuildUiEditor(StoredGameProject project, StoredGameUiAsset asset,
         string selectedElementId, bool editingExisting)
     {

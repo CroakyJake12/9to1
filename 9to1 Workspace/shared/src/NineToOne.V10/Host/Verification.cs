@@ -159,6 +159,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.games-workspace", GamesWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-ui-play", GamesUiPlayAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-immersive-scope", GamesImmersiveScopeAsync).ConfigureAwait(false);
+        await Add(checks, "dev.games-immersive-layout", GamesImmersiveLayoutAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -25402,6 +25403,184 @@ public sealed class VerificationRunner
             "games.project_not_found", "opening immersive editor as another principal").ConfigureAwait(false);
 
         return "The single UE6-backed Games editor rebuilt in 9UI and laid out per the approved V10 Atlas is titled 9to1 Games — Immersive Editor. Established immersive requirements/delivery gates live in the specification; D01–D13 are open proposals (not implementation mandates), reference calibration is not a set of mandatory dimensions, explicit applicable owner instructions and established requirements outrank proposals/reference defaults/prototype limitations, prototype limitations are not production requirements, and conflicts with existing capabilities preserve the capability and record the conflict rather than quietly removing it. Scope/vocabulary defines Haven, Games hosted by Haven, the 9UI component system, C#, the historical reference as non-normative evidence only (never overriding GAMES-UE6-02/-06), workspace as Games' client area, viewport as scene rendering, overlays over the viewport, scene dimensions as 2D or 3D obtained from the scene definition, entity/component ownership, gizmos manipulating entity transforms, selection service identity, transient/pinned panel distinctions, logical-pixel units, editor cameras vs gameplay cameras and no viewport dimension-switch control. Scope implementation uses UE6 architecture in shared 9UI under GAMES-UE6-01–09, preserves compatible historical interaction, uses Verse/C# first-class roles and qualified other-language paths, uses shared 9UI runtime/components/themes, preserves Haven tabs/shared navigation/project-asset contracts, and adds no shell change, tab bar, address bar, model picker, application navigator, theme picker, window controls, HTML production editor or simulated production entities; it uses the native scene runtime, reuses existing files/entities/components/transform/persistence/history/preview services, preserves formats/editing capabilities, requires no separate donor editor and uses the same conventions for 2D/3D. Unreal layout/Atlas styling/approved overlay behaviour and separate runtime/9UI authoring remain intact without new semantics, camera/navigation or format changes, and true 3D/platform support is never inferred from the prototype. Validation and principal isolation verified";
+    }
+
+    private async Task<string> GamesImmersiveLayoutAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+
+        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+            "Immersive Layout Project", "/projects/immersive-layout"), owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+        var scene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "Layout Level", "3D", SetAsMainScene: true, Objects:
+            [
+                new GameSceneObjectInput("player-main", "Player", "Player Character",
+                    X: 1, Y: 2, Z: 3, HasMovementComponent: true, Speed: 600, JumpHeight: 120,
+                    CollisionFacts: "Capsule collision against WorldStatic")
+            ]), owner).ConfigureAwait(false);
+
+        var layout = await rt.Games.OpenImmersiveLayoutAsync(new GameImmersiveLayoutRequest(
+            projectId, scene.SceneId, OverlayOpen: true, OverlayClosed: false,
+            SelectedEntityId: "player-main", IsNarrow: false), owner).ConfigureAwait(false);
+        var controls = layout.Controls.ToDictionary(item => item.ControlId, StringComparer.Ordinal);
+        Expect(layout.ProjectId == projectId && layout.ProjectName == "Immersive Layout Project" &&
+               layout.SceneId == scene.SceneId && layout.SceneName == "Layout Level" &&
+               layout.SceneDimension == "3D" && layout.SectionHeading == "2. Workspace and layout" &&
+               layout.ViewportRendersThroughoutWorkspace &&
+               layout.ViewportBehindEveryTranslucentOverlay &&
+               !layout.ReservesColumnOrRowForClosedOverlay &&
+               layout.OverlayOpen && !layout.OverlayClosed &&
+               !layout.OverlayOpenResizesViewport &&
+               !layout.OverlayCloseRepositionsEditorCamera &&
+               layout.OverlayPositionsMeasuredRelativeToWorkspace &&
+               layout.OverlayPositionReference == "workspace" &&
+               layout.HasTransformToolbar && layout.HasToolSettingsToolbar &&
+               layout.HasTreeButton && layout.HasSceneTree &&
+               layout.HasPropertiesPanel && layout.HasContentsStrip &&
+               layout.HasContentsDrawer && layout.HasHistoryToolbar &&
+               layout.HasCameraToolbar && layout.HasPreviewToolbar &&
+               layout.HasEntityToolbar && layout.Controls.Count == 11 &&
+               controls["transform-toolbar"] is
+               {
+                   Exists: true,
+                   Visible: true,
+                   ToolbarGroupedBySharedNineUi: true,
+                   GroupOrder: 1,
+                   SeparatedByGap: true,
+                   CombinedIntoSingleContainer: false,
+                   KeyboardReachable: true
+               } &&
+               controls["transform-toolbar"].Region.Contains("Approved V10 Atlas main editor toolbar region", StringComparison.Ordinal) &&
+               controls["transform-toolbar"].PlacementReference.Contains("approved V10 Atlas", StringComparison.Ordinal) &&
+               controls["transform-toolbar"].PlacementReference.Contains("historical coordinates", StringComparison.Ordinal) &&
+               controls["tool-settings-toolbar"] is
+               {
+                   Exists: true,
+                   Visible: true,
+                   ToolbarGroupedBySharedNineUi: true,
+                   GroupOrder: 2,
+                   KeyboardReachable: true
+               } &&
+               controls["tool-settings-toolbar"].PlacementReference.Contains("contextually adjacent", StringComparison.Ordinal) &&
+               controls["tool-settings-toolbar"].PlacementReference.Contains("keyboard reachable", StringComparison.Ordinal) &&
+               controls["tree-button"] is
+               {
+                   Exists: true,
+                   Visible: true,
+                   KeyboardReachable: true
+               } &&
+               controls["tree-button"].Region.Contains("Approved V10 Atlas left-editor region", StringComparison.Ordinal) &&
+               controls["tree-button"].PlacementReference.Contains("below transform controls", StringComparison.Ordinal) &&
+               controls["tree-button"].PlacementReference.Contains("no historical coordinate alignment", StringComparison.Ordinal) &&
+               controls["scene-tree"] is
+               {
+                   Exists: true,
+                   Visible: true
+               } &&
+               controls["scene-tree"].Region.Contains("Approved V10 Atlas left-editor region", StringComparison.Ordinal) &&
+               controls["scene-tree"].PlacementReference.Contains("below the tree toggle", StringComparison.Ordinal) &&
+               controls["scene-tree"].PlacementReference.Contains("resized/docked", StringComparison.Ordinal) &&
+               controls["properties-panel"].Region.Contains("Approved V10 Atlas right-editor region", StringComparison.Ordinal) &&
+               controls["properties-panel"].PlacementReference.Contains("docking and resizing follow the shared layout rules", StringComparison.Ordinal) &&
+               controls["contents-strip"].Region.Contains("Approved V10 Atlas lower-left editor region", StringComparison.Ordinal) &&
+               controls["contents-strip"].PlacementReference.Contains("reachable on narrow layouts", StringComparison.Ordinal) &&
+               controls["contents-drawer"].Region.Contains("Approved V10 Atlas lower-left editor region", StringComparison.Ordinal) &&
+               controls["contents-drawer"].PlacementReference.Contains("above the Contents strip", StringComparison.Ordinal) &&
+               controls["contents-drawer"].PlacementReference.Contains("aligns its left edge", StringComparison.Ordinal) &&
+               controls["contents-drawer"].PlacementReference.Contains("preserves the selected resource", StringComparison.Ordinal) &&
+               controls["history-toolbar"] is
+               {
+                   Exists: true,
+                   Visible: true,
+                   ToolbarGroupedBySharedNineUi: true,
+                   GroupOrder: 1,
+                   SeparatedByGap: true,
+                   CombinedIntoSingleContainer: false,
+                   KeyboardReachable: true
+               } &&
+               controls["camera-toolbar"] is
+               {
+                   Exists: true,
+                   Visible: true,
+                   ToolbarGroupedBySharedNineUi: true,
+                   GroupOrder: 2,
+                   SeparatedByGap: true,
+                   CombinedIntoSingleContainer: false,
+                   KeyboardReachable: true
+               } &&
+               controls["preview-toolbar"] is
+               {
+                   Exists: true,
+                   Visible: true,
+                   ToolbarGroupedBySharedNineUi: true,
+                   GroupOrder: 3,
+                   SeparatedByGap: true,
+                   CombinedIntoSingleContainer: false,
+                   KeyboardReachable: true
+               } &&
+               controls["history-toolbar"].Region == controls["camera-toolbar"].Region &&
+               controls["camera-toolbar"].Region == controls["preview-toolbar"].Region &&
+               controls["history-toolbar"].PlacementReference.Contains("left of camera", StringComparison.Ordinal) &&
+               controls["camera-toolbar"].PlacementReference.Contains("after history and before preview", StringComparison.Ordinal) &&
+               controls["preview-toolbar"].PlacementReference.Contains("after camera", StringComparison.Ordinal) &&
+               controls["history-toolbar"].PlacementReference.Contains("separated by gaps", StringComparison.Ordinal) &&
+               controls["camera-toolbar"].PlacementReference.Contains("separated by gaps", StringComparison.Ordinal) &&
+               controls["preview-toolbar"].PlacementReference.Contains("separated by gaps", StringComparison.Ordinal) &&
+               controls["entity-toolbar"] is
+               {
+                   Exists: true,
+                   Visible: true,
+                   Role: "Entity actions group"
+               } &&
+               controls["entity-toolbar"].Region.Contains("Relative to the selected entity", StringComparison.Ordinal) &&
+               controls["entity-toolbar"].PlacementReference.Contains("positioned relative to the selected entity", StringComparison.Ordinal) &&
+               layout.ToolSettingsVisible &&
+               layout.ToolSettingsContextuallyAdjacentToTransformAndKeyboardReachable &&
+               layout.TreeButtonOccupiesApprovedAtlasLeftEditorRegionAndReachableThroughSharedLayout &&
+               layout.SceneTreeInitiallyOccupiesApprovedAtlasLeftEditorRegionAndResizableDockable &&
+               layout.PropertiesPanelOccupiesApprovedAtlasRightEditorRegionAndDockingResizingFollowSharedLayout &&
+               layout.ContentsStripAndDrawerOccupyApprovedAtlasLowerLeftRegionAndReachableOnNarrow &&
+               layout.ContentsDrawerOpensAboveStripAlignedAndPreservesSelectedResource &&
+               layout.HistoryCameraPreviewOccupyApprovedAtlasToolbarRegionsAndGroupedBySharedNineUi &&
+               layout.HistoryLeftOfCameraAndCameraLeftOfPreview &&
+               layout.ThreeToolbarsSeparatedByGaps &&
+               !layout.ThreeToolbarsCombinedIntoSingleContainer &&
+               layout.EntityToolbarPositionedRelativeToSelectedEntity &&
+               layout.EntityToolbarIsEntityActionsGroup &&
+               !layout.PermanentStatusBarAdded &&
+               layout.UsesApprovedV10AtlasRegionsInsteadOfHistoricalCoordinates,
+            "Immersive workspace/layout did not keep the viewport throughout/behind overlays without reserving closed-overlay space or resizing on open, measure overlays relative to workspace, define all eleven control groups, place them in approved V10 Atlas regions/order with shared 9UI grouping/gaps/keyboard reachability, or avoid a permanent status bar");
+
+        var closedLayout = await rt.Games.OpenImmersiveLayoutAsync(new GameImmersiveLayoutRequest(
+            projectId, scene.SceneId, OverlayOpen: false, OverlayClosed: true,
+            SelectedEntityId: "player-main", IsNarrow: true), owner).ConfigureAwait(false);
+        Expect(!closedLayout.OverlayOpen && closedLayout.OverlayClosed &&
+               !closedLayout.OverlayOpenResizesViewport &&
+               !closedLayout.OverlayCloseRepositionsEditorCamera &&
+               closedLayout.OverlayPositionsMeasuredRelativeToWorkspace &&
+               closedLayout.OverlayPositionReference == "workspace" &&
+               closedLayout.ContentsStripAndDrawerOccupyApprovedAtlasLowerLeftRegionAndReachableOnNarrow &&
+               closedLayout.ViewportRendersThroughoutWorkspace &&
+               closedLayout.ViewportBehindEveryTranslucentOverlay &&
+               closedLayout.HistoryLeftOfCameraAndCameraLeftOfPreview &&
+               closedLayout.Controls.Single(item => item.ControlId == "history-toolbar").GroupOrder == 1 &&
+               closedLayout.Controls.Single(item => item.ControlId == "camera-toolbar").GroupOrder == 2 &&
+               closedLayout.Controls.Single(item => item.ControlId == "preview-toolbar").GroupOrder == 3,
+            "Closing an overlay repositioned the editor camera, or the narrow layout dropped lower-left Contents access / approved toolbar grouping");
+
+        await ExpectV10Async(
+            () => rt.Games.OpenImmersiveLayoutAsync(new GameImmersiveLayoutRequest(
+                projectId, scene.SceneId, SelectedEntityId: "entity-missing"), owner),
+            "games.scene_object_not_found", "opening immersive layout with a missing selected entity").ConfigureAwait(false);
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-games-layout-stranger",
+            PrincipalKind.User, "Games Layout Stranger", "games-layout-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenImmersiveLayoutAsync(new GameImmersiveLayoutRequest(projectId), stranger),
+            "games.project_not_found", "opening immersive layout as another principal").ConfigureAwait(false);
+
+        return "Immersive workspace/layout follows the approved V10 Atlas Unreal-style layout. The viewport renders throughout the workspace and behind every translucent overlay; no column/row is reserved for closed overlays, opening an overlay does not resize the viewport, closing an overlay does not reposition the editor camera and overlay positions are measured relative to the workspace. Transform tools, contextually adjacent keyboard-reachable tool settings, Scene Graph toggle and initially left-editor-region resizable/dockable Scene Graph/Outliner, right-editor-region Details/Inspector, lower-left Contents strip and above-strip aligned Contents drawer preserving the selected resource, and top-right history/camera/preview control groups (history left of camera left of preview, separated by gaps and not combined into one container, grouped by shared 9UI toolbar) occupy approved V10 Atlas regions rather than fixed historical coordinates. The entity actions group positions relative to the selected entity; no permanent status bar is added. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
