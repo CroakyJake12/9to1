@@ -251,6 +251,197 @@ public sealed class ScheduledWorkService : IScheduledWorkService
         return ToView(updated);
     }
 
+    public async Task<RepeatDetailView> OpenRepeatDetailAsync(string workId, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(workId, nameof(workId));
+        return ToRepeatView(await ReadOwnedAsync(workId.Trim(), ctx, ct).ConfigureAwait(false));
+    }
+
+    public async Task<RepeatDetailView> SaveRepeatSettingsAsync(RepeatSettingsRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.WorkId) ||
+            string.IsNullOrWhiteSpace(request.MonitoringTarget) || request.IntervalMinutes <= 0 ||
+            string.IsNullOrWhiteSpace(request.ConditionalWork))
+        {
+            throw V10Guard.Validation("scheduled-work.repeat_settings_invalid", "F-PLAT",
+                "Repeat requires a monitoring target, a positive check interval in minutes and the work to perform when the condition is met.");
+        }
+
+        var updated = await MutateOwnedAsync(request.WorkId.Trim(), ctx, current =>
+        {
+            current.MonitoringTarget = request.MonitoringTarget.Trim();
+            current.IntervalMinutes = request.IntervalMinutes;
+            current.ConditionalWork = request.ConditionalWork.Trim();
+            current.TriggerKind = "repeat";
+            current.TriggerOrInterval = $"{request.IntervalMinutes} minutes";
+            current.RepeatSaved = true;
+            current.Message = $"Saved Repeat settings: monitor '{current.MonitoringTarget}' every {current.IntervalMinutes} minute(s) and perform '{current.ConditionalWork}' when the condition is met. Start schedule records the next check.";
+            current.UpdatedAt = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("scheduled_work.repeat_settings_saved", ctx, updated, "repeat", ct).ConfigureAwait(false);
+        return ToRepeatView(updated);
+    }
+
+    public async Task<RepeatDetailView> StartRepeatScheduleAsync(string workId, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(workId, nameof(workId));
+        var updated = await MutateOwnedAsync(workId.Trim(), ctx, current =>
+        {
+            if (current.State == "stopped")
+            {
+                throw V10Guard.Conflict("scheduled-work.stopped", "F-PLAT",
+                    "A stopped Repeat schedule cannot be started; previous checks remain retained.", ctx.TraceId);
+            }
+
+            if (!current.RepeatSaved || current.IntervalMinutes <= 0)
+            {
+                throw V10Guard.Validation("scheduled-work.repeat_settings_invalid", "F-PLAT",
+                    "Save Repeat settings with a positive interval before starting the schedule.");
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            current.SchedulerAcknowledged = true;
+            current.State = "active";
+            current.NextCheck = now.AddMinutes(current.IntervalMinutes).ToString("O");
+            current.RepeatSleeping = true;
+            current.Message = $"Start schedule recorded the next check at {current.NextCheck}; Repeat sleeps until the next scheduled check through the registered scheduler and shared recovery authority.";
+            current.UpdatedAt = now;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("scheduled_work.repeat_started", ctx, updated, "active", ct).ConfigureAwait(false);
+        return ToRepeatView(updated);
+    }
+
+    public async Task<RepeatDetailView> CheckRepeatNowAsync(string workId, string observedResult,
+        string? applicableAction, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(workId, nameof(workId));
+        V10Guard.Required(observedResult, nameof(observedResult));
+        var updated = await MutateOwnedAsync(workId.Trim(), ctx, current =>
+        {
+            if (current.State == "stopped")
+            {
+                throw V10Guard.Conflict("scheduled-work.stopped", "F-PLAT",
+                    "Stopped Repeat schedule cancels future checks while previous checks remain retained.", ctx.TraceId);
+            }
+
+            if (!current.SchedulerAcknowledged || !current.RepeatSaved || current.IntervalMinutes <= 0)
+            {
+                throw V10Guard.Conflict("scheduled-work.not_registered", "F-PLAT",
+                    "Repeat must be saved and started through the registered scheduler before Check now can run.", ctx.TraceId);
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            var action = string.IsNullOrWhiteSpace(applicableAction) ? "No action required" : applicableAction.Trim();
+            current.RepeatChecks.Add(new StoredRepeatCheck
+            {
+                CheckId = $"repeat-check-{Guid.NewGuid():N}",
+                ObservedResult = observedResult.Trim(),
+                ApplicableAction = action,
+                At = now
+            });
+            current.LastOutcome = observedResult.Trim();
+            current.LastCheckAt = now.ToString("O");
+            current.NextCheck = now.AddMinutes(current.IntervalMinutes).ToString("O");
+            current.RepeatSleeping = true;
+            current.Message = $"Check now recorded observed result '{observedResult.Trim()}' with action '{action}' at {current.LastCheckAt}; sleeping until the next scheduled check at {current.NextCheck}. A check receipt is not Goal completion.";
+            current.UpdatedAt = now;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("scheduled_work.repeat_checked", ctx, updated, observedResult.Trim(), ct).ConfigureAwait(false);
+        return ToRepeatView(updated);
+    }
+
+    public async Task<RepeatDetailView> StopRepeatScheduleAsync(string workId, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(workId, nameof(workId));
+        var updated = await MutateOwnedAsync(workId.Trim(), ctx, current =>
+        {
+            current.State = "stopped";
+            current.NextCheck = null;
+            current.RepeatSleeping = false;
+            current.Message = "Stop schedule prevents later checks while retaining previous check history and observed results; completed checks are not Goal completion.";
+            current.UpdatedAt = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("scheduled_work.repeat_stopped", ctx, updated, "stopped", ct).ConfigureAwait(false);
+        return ToRepeatView(updated);
+    }
+
+    private static RepeatDetailView ToRepeatView(StoredSchedule current)
+    {
+        var checks = current.RepeatChecks.OrderByDescending(item => item.At)
+            .ThenByDescending(item => item.CheckId, StringComparer.Ordinal)
+            .Select(item => new RepeatCheckView(item.CheckId, item.ObservedResult, item.ApplicableAction,
+                item.At, BesideShortRule: true, TimeStyle: "smaller muted")).ToArray();
+        var state = current.State switch
+        {
+            "active" => "Active",
+            "paused" => "Paused",
+            "stopped" => "Stopped",
+            _ => "Configured inactive"
+        };
+        var sleeping = current.RepeatSleeping && current.State == "active";
+        var interval = current.IntervalMinutes > 0 ? $"{current.IntervalMinutes} minute(s)" : "Not configured";
+        var message = current.State == "stopped"
+            ? "Repeat schedule is stopped; no later checks will run and prior checks remain in vertical history. Stop schedule prevents later checks while retaining history; completed checks are not Goal completion."
+            : current.RepeatSaved && current.SchedulerAcknowledged
+                ? $"Repeat monitors '{current.MonitoringTarget}' every {interval} and performs '{current.ConditionalWork}' when the condition is met. Start schedule recorded the next check through the registered scheduler and shared recovery authority. {state} with next check {current.NextCheck ?? "None"}; {(sleeping ? "Sleeping until the next scheduled check." : "Not sleeping.")} Recent checks appear latest first beside a short rule with time below in smaller muted text. A check receipt is not Goal completion."
+                : current.RepeatSaved
+                    ? $"Saved Repeat settings: monitor '{current.MonitoringTarget}' every {interval} and perform '{current.ConditionalWork}' when the condition is met. Start schedule records the next check through the registered scheduler and shared recovery authority."
+                    : "Repeat detail is open; Save Repeat settings retains the monitoring target, positive interval in minutes and conditional work with the task. Start schedule records the next check.";
+        return new(
+            current.WorkId,
+            "Repeat",
+            "repeat",
+            "two bent arrows forming a rectangular loop",
+            current.MonitoringTarget,
+            interval,
+            current.IntervalMinutes,
+            current.ConditionalWork,
+            InputsStackedAboveSave: true,
+            SaveRepeatSettingsLabel: "Save Repeat settings",
+            SaveBelowConditionalWork: true,
+            StartScheduleLabel: "Start schedule",
+            StartScheduleIcon: "play",
+            StartScheduleHasPlayTriangle: true,
+            CheckNowLabel: "Check now",
+            StopScheduleLabel: "Stop schedule",
+            ActionRowBelowForm: true,
+            StartScheduleBeforeCheckNowAndStop: true,
+            CheckNowBeforeStopSchedule: true,
+            StopScheduleBesideCheckNow: true,
+            StopScheduleNoHiddenMenu: true,
+            InputsAndActionsVisibleWhileSelected: true,
+            UsesRegisteredScheduler: true,
+            UsesSharedRecoveryAuthority: true,
+            CheckReceiptIsNotGoalCompletion: true,
+            GoalCompleted: false,
+            state,
+            sleeping,
+            current.NextCheck,
+            current.LastCheckAt,
+            ScheduleStateAndNextCheckBelowActions: true,
+            current.LastOutcome,
+            checks,
+            RecentChecksBelowStateLine: true,
+            RecentChecksLatestFirst: true,
+            RecentCheckBesideShortRule: true,
+            RecentCheckTimeBelowSmallerMuted: true,
+            message,
+            current.UpdatedAt);
+    }
+
     private static string NormalizeChoice(string? value, string[] allowed, string code, string message)
     {
         var match = allowed.FirstOrDefault(item =>
@@ -379,8 +570,23 @@ public sealed class ScheduledWorkService : IScheduledWorkService
         public string? LastOutcome { get; set; }
         public string State { get; set; } = "configured-inactive";
         public bool SchedulerAcknowledged { get; set; }
+        public string MonitoringTarget { get; set; } = string.Empty;
+        public int IntervalMinutes { get; set; }
+        public string ConditionalWork { get; set; } = string.Empty;
+        public bool RepeatSaved { get; set; }
+        public bool RepeatSleeping { get; set; }
+        public string? LastCheckAt { get; set; }
+        public List<StoredRepeatCheck> RepeatChecks { get; set; } = [];
         public List<ScheduledWorkCheckResult> Results { get; set; } = [];
         public string Message { get; set; } = string.Empty;
         public DateTimeOffset UpdatedAt { get; set; }
+    }
+
+    private sealed class StoredRepeatCheck
+    {
+        public string CheckId { get; set; } = string.Empty;
+        public string ObservedResult { get; set; } = string.Empty;
+        public string ApplicableAction { get; set; } = string.Empty;
+        public DateTimeOffset At { get; set; }
     }
 }

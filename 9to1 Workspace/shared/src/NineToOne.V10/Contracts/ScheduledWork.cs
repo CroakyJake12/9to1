@@ -41,6 +41,61 @@ public sealed record ScheduledWorkManagementView(
     string Message,
     DateTimeOffset UpdatedAt);
 
+public sealed record RepeatSettingsRequest(
+    string WorkId,
+    string MonitoringTarget,
+    int IntervalMinutes,
+    string ConditionalWork);
+
+public sealed record RepeatCheckView(
+    string CheckId,
+    string ObservedResult,
+    string ApplicableAction,
+    DateTimeOffset At,
+    bool BesideShortRule,
+    string TimeStyle);
+
+public sealed record RepeatDetailView(
+    string WorkId,
+    string Mode,
+    string Icon,
+    string IconLayout,
+    string MonitoringTarget,
+    string IntervalLabel,
+    int IntervalMinutes,
+    string ConditionalWork,
+    bool InputsStackedAboveSave,
+    string SaveRepeatSettingsLabel,
+    bool SaveBelowConditionalWork,
+    string StartScheduleLabel,
+    string StartScheduleIcon,
+    bool StartScheduleHasPlayTriangle,
+    string CheckNowLabel,
+    string StopScheduleLabel,
+    bool ActionRowBelowForm,
+    bool StartScheduleBeforeCheckNowAndStop,
+    bool CheckNowBeforeStopSchedule,
+    bool StopScheduleBesideCheckNow,
+    bool StopScheduleNoHiddenMenu,
+    bool InputsAndActionsVisibleWhileSelected,
+    bool UsesRegisteredScheduler,
+    bool UsesSharedRecoveryAuthority,
+    bool CheckReceiptIsNotGoalCompletion,
+    bool GoalCompleted,
+    string ScheduleState,
+    bool Sleeping,
+    string? NextCheck,
+    string? LastCheckAt,
+    bool ScheduleStateAndNextCheckBelowActions,
+    string? LastObservedResult,
+    IReadOnlyList<RepeatCheckView> RecentChecks,
+    bool RecentChecksBelowStateLine,
+    bool RecentChecksLatestFirst,
+    bool RecentCheckBesideShortRule,
+    bool RecentCheckTimeBelowSmallerMuted,
+    string Message,
+    DateTimeOffset At);
+
 public interface IScheduledWorkService
 {
     Task<ScheduledWorkManagementView> RegisterAsync(ScheduledWorkRegisterRequest request, RequestContext ctx,
@@ -53,4 +108,13 @@ public interface IScheduledWorkService
     Task<ScheduledWorkManagementView> StopAsync(string workId, RequestContext ctx, CancellationToken ct = default);
     Task<ScheduledWorkManagementView> RecordCheckAsync(string workId, string checkId, string outcome,
         string? detail, string? nextCheck, RequestContext ctx, CancellationToken ct = default);
+    Task<RepeatDetailView> OpenRepeatDetailAsync(string workId, RequestContext ctx, CancellationToken ct = default);
+    Task<RepeatDetailView> SaveRepeatSettingsAsync(RepeatSettingsRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<RepeatDetailView> StartRepeatScheduleAsync(string workId, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<RepeatDetailView> CheckRepeatNowAsync(string workId, string observedResult, string? applicableAction,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<RepeatDetailView> StopRepeatScheduleAsync(string workId, RequestContext ctx,
+        CancellationToken ct = default);
 }

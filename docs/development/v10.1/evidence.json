@@ -377,7 +377,10 @@
       "V10-REQ-02811"
     ],
     "platform.scheduled-work-management": [
-      "V10-REQ-00515"
+      "V10-REQ-00515",
+      "V10-REQ-00588",
+      "V10-REQ-00589",
+      "V10-REQ-00590"
     ],
     "platform.create-section-ownership": [
       "V10-REQ-00516"

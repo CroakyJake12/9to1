@@ -13481,7 +13481,99 @@ public sealed class VerificationRunner
                 null, null, stranger),
             "scheduled-work.not_found", "foreign scheduled check").ConfigureAwait(false);
 
-        return "Scheduled work management record shows objective, trigger/interval, timezone, execution location, next check and last outcome; configured but unacknowledged schedules remain visibly inactive and cannot run; Pause prevents new checks, Resume restores eligible scheduling, Stop cancels future checks while retaining previous results and last outcome; check results/next check persist; validation and neutral foreign boundaries verified";
+        _ = await rt.ScheduledWork.RegisterAsync(new ScheduledWorkRegisterRequest(
+            "repeat-detail-1", "Watch build health", "repeat", "every 5 minutes",
+            "Europe/London", "local-device", "2026-12-21T09:00:00+00:00"), owner).ConfigureAwait(false);
+        var repeatEmpty = await rt.ScheduledWork.OpenRepeatDetailAsync("repeat-detail-1", owner).ConfigureAwait(false);
+        Expect(repeatEmpty.WorkId == "repeat-detail-1" && repeatEmpty.Mode == "Repeat" &&
+               repeatEmpty.Icon == "repeat" &&
+               repeatEmpty.IconLayout.Contains("two bent arrows forming a rectangular loop", StringComparison.Ordinal) &&
+               repeatEmpty.MonitoringTarget == string.Empty && repeatEmpty.IntervalMinutes == 0 &&
+               repeatEmpty.IntervalLabel == "Not configured" && repeatEmpty.ConditionalWork == string.Empty &&
+               repeatEmpty.InputsStackedAboveSave && repeatEmpty.SaveRepeatSettingsLabel == "Save Repeat settings" &&
+               repeatEmpty.SaveBelowConditionalWork &&
+               repeatEmpty.StartScheduleLabel == "Start schedule" &&
+               repeatEmpty.StartScheduleIcon == "play" && repeatEmpty.StartScheduleHasPlayTriangle &&
+               repeatEmpty.CheckNowLabel == "Check now" && repeatEmpty.StopScheduleLabel == "Stop schedule" &&
+               repeatEmpty.ActionRowBelowForm && repeatEmpty.StartScheduleBeforeCheckNowAndStop &&
+               repeatEmpty.CheckNowBeforeStopSchedule && repeatEmpty.StopScheduleBesideCheckNow &&
+               repeatEmpty.StopScheduleNoHiddenMenu && repeatEmpty.InputsAndActionsVisibleWhileSelected &&
+               repeatEmpty.UsesRegisteredScheduler && repeatEmpty.UsesSharedRecoveryAuthority &&
+               repeatEmpty.CheckReceiptIsNotGoalCompletion && !repeatEmpty.GoalCompleted &&
+               repeatEmpty.ScheduleState == "Configured inactive" && !repeatEmpty.Sleeping &&
+               repeatEmpty.NextCheck == "2026-12-21T09:00:00+00:00" &&
+               repeatEmpty.ScheduleStateAndNextCheckBelowActions &&
+               repeatEmpty.RecentChecks.Count == 0 && repeatEmpty.RecentChecksBelowStateLine &&
+               repeatEmpty.RecentChecksLatestFirst && repeatEmpty.RecentCheckBesideShortRule &&
+               repeatEmpty.RecentCheckTimeBelowSmallerMuted,
+            "Repeat detail did not show the rectangular-loop icon, monitoring target/positive interval/conditional-work fields above Save Repeat settings, the Start schedule play-triangle/Check now/Stop schedule row below, schedule state/next check line and empty recent-check history");
+        await ExpectV10Async(
+            () => rt.ScheduledWork.SaveRepeatSettingsAsync(new RepeatSettingsRequest(
+                "repeat-detail-1", "Build status", 0, "Retry failed build"), owner),
+            "scheduled-work.repeat_settings_invalid", "Repeat settings with zero interval").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ScheduledWork.SaveRepeatSettingsAsync(new RepeatSettingsRequest(
+                "repeat-detail-1", " ", 5, "Retry failed build"), owner),
+            "scheduled-work.repeat_settings_invalid", "Repeat settings without monitoring target").ConfigureAwait(false);
+        var repeatSaved = await rt.ScheduledWork.SaveRepeatSettingsAsync(new RepeatSettingsRequest(
+            "repeat-detail-1", "Build status", 5, "Retry failed build"), owner).ConfigureAwait(false);
+        Expect(repeatSaved.MonitoringTarget == "Build status" && repeatSaved.IntervalMinutes == 5 &&
+               repeatSaved.IntervalLabel == "5 minute(s)" && repeatSaved.ConditionalWork == "Retry failed build" &&
+               repeatSaved.ScheduleState == "Configured inactive" &&
+               repeatSaved.Message.Contains("Saved Repeat settings", StringComparison.Ordinal) &&
+               repeatSaved.Message.Contains("Start schedule records the next check", StringComparison.Ordinal),
+            "Save Repeat settings did not retain the monitoring target, positive interval in minutes and conditional work");
+        var repeatStarted = await rt.ScheduledWork.StartRepeatScheduleAsync("repeat-detail-1", owner)
+            .ConfigureAwait(false);
+        Expect(repeatStarted.ScheduleState == "Active" && repeatStarted.Sleeping &&
+               !string.IsNullOrWhiteSpace(repeatStarted.NextCheck) &&
+               repeatStarted.UsesRegisteredScheduler && repeatStarted.UsesSharedRecoveryAuthority &&
+               repeatStarted.Message.Contains("Start schedule recorded the next check", StringComparison.Ordinal) &&
+               repeatStarted.Message.Contains("registered scheduler and shared recovery authority", StringComparison.Ordinal),
+            "Start schedule did not record the next check, sleeping state and registered scheduler/shared recovery authority");
+        var checkedOnce = await rt.ScheduledWork.CheckRepeatNowAsync("repeat-detail-1", "Build green", null, owner)
+            .ConfigureAwait(false);
+        Expect(checkedOnce.RecentChecks.Count == 1 && checkedOnce.LastObservedResult == "Build green" &&
+               checkedOnce.LastObservedResult == "Build green" && checkedOnce.LastCheckAt is not null &&
+               checkedOnce.RecentChecks[0].ObservedResult == "Build green" &&
+               checkedOnce.RecentChecks[0].ApplicableAction == "No action required" &&
+               checkedOnce.RecentChecks[0].BesideShortRule &&
+               checkedOnce.RecentChecks[0].TimeStyle == "smaller muted" &&
+               checkedOnce.Sleeping && checkedOnce.NextCheck is not null &&
+               checkedOnce.CheckReceiptIsNotGoalCompletion && !checkedOnce.GoalCompleted &&
+               checkedOnce.Message.Contains("A check receipt is not Goal completion", StringComparison.Ordinal),
+            "Check now did not record observed result/time and no-action result without pretending an action was required, and did not keep a check receipt distinct from Goal completion");
+        var checkedTwice = await rt.ScheduledWork.CheckRepeatNowAsync("repeat-detail-1", "Build failed",
+            "Retry failed build", owner).ConfigureAwait(false);
+        Expect(checkedTwice.RecentChecks.Count == 2 &&
+               checkedTwice.RecentChecks[0].ObservedResult == "Build failed" &&
+               checkedTwice.RecentChecks[0].ApplicableAction == "Retry failed build" &&
+               checkedTwice.RecentChecks[1].ObservedResult == "Build green" &&
+               checkedTwice.RecentChecks[0].At >= checkedTwice.RecentChecks[1].At &&
+               checkedTwice.RecentChecksLatestFirst && checkedTwice.RecentChecksBelowStateLine &&
+               checkedTwice.RecentCheckBesideShortRule && checkedTwice.RecentCheckTimeBelowSmallerMuted &&
+               checkedTwice.Sleeping && checkedTwice.LastObservedResult == "Build failed" &&
+               !checkedTwice.GoalCompleted && checkedTwice.CheckReceiptIsNotGoalCompletion,
+            "Check now did not append observed result and applicable action, keep latest-first vertical history beside a short rule with smaller muted time below, or sleep until the next check");
+        var repeatStopped = await rt.ScheduledWork.StopRepeatScheduleAsync("repeat-detail-1", owner)
+            .ConfigureAwait(false);
+        Expect(repeatStopped.ScheduleState == "Stopped" && !repeatStopped.Sleeping &&
+               repeatStopped.NextCheck is null && repeatStopped.RecentChecks.Count == 2 &&
+               repeatStopped.LastObservedResult == "Build failed" &&
+               repeatStopped.Message.Contains("Stop schedule prevents later checks while retaining history", StringComparison.Ordinal) &&
+               repeatStopped.Message.Contains("not Goal completion", StringComparison.Ordinal),
+            "Stop schedule did not prevent later checks while retaining prior check history and avoiding Goal completion confusion");
+        await ExpectV10Async(
+            () => rt.ScheduledWork.CheckRepeatNowAsync("repeat-detail-1", "Late check", null, owner),
+            "scheduled-work.stopped", "Check now after Stop schedule").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ScheduledWork.StartRepeatScheduleAsync("repeat-detail-1", owner),
+            "scheduled-work.stopped", "Start schedule after Stop schedule").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ScheduledWork.OpenRepeatDetailAsync("repeat-detail-1", stranger),
+            "scheduled-work.not_found", "foreign Repeat detail").ConfigureAwait(false);
+
+        return "Scheduled work management record shows objective, trigger/interval, timezone, execution location, next check and last outcome; configured but unacknowledged schedules remain visibly inactive and cannot run; Pause prevents new checks, Resume restores eligible scheduling, Stop cancels future checks while retaining previous results and last outcome; check results/next check persist; validation and neutral foreign boundaries verified. Repeat detail uses two bent arrows forming a rectangular loop, stacks monitoring target/positive interval/conditional work above Save Repeat settings, then a separate action row with Start schedule (play triangle) before Check now/Stop schedule, all visible while selected; Repeat saves with the task, uses the registered scheduler and shared recovery authority, Start schedule records the next check, Check now records time/observed result/applicable action (no action required when none applies) and sleeps until next check; a check receipt is never Goal completion. Detail shows Sleeping and next-check time with schedule state below the action row, prior checks beneath in latest-first vertical history beside a short rule with smaller muted time below; Stop schedule remains beside Check now, cancels later checks and retains history";
     }
 
     private async Task<string> CreateBriefCandidatesAsync()
