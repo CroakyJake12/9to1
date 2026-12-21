@@ -163,6 +163,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.games-immersive-state", GamesImmersiveStateAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-immersive-appearance", GamesImmersiveAppearanceAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-transform-tools", GamesTransformToolsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.games-input-gizmos", GamesInputGizmosAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -26199,6 +26200,332 @@ public sealed class VerificationRunner
             "games.project_not_found", "applying transform gesture as another principal").ConfigureAwait(false);
 
         return "Transform toolbar exposes Select, Pan viewport navigation (OPEN-GAMES-PAN-VIEWPORT owner approval, no authored-scene mutation), Move, Rotate and Scale controls with icons, accessible names, tooltips and shortcuts, no persistent text labels, one active mode, previous-mode deactivation, non-colour active distinction and one toolbar. Tool settings hide for Select/Pan and bind to Move/Rotate/Scale with magnet snapping/axis selector and increment field/unit only while enabled, retaining increments when disabled and remaining available without selection outside the entity toolbar. Move/Rotate/Scale configurations persist enable/increment in editor preferences with scene-unit/degree/scale-factor units, restore on reopen and survive mode changes; valid increments commit, invalid values are rejected with validation and last valid retained; snapping clicks invert enable state. Enabled transformations quantise with the saved increment (never fixed), in the transformation coordinate system, from original+current-pointer without rounding accumulation and respecting axis constraints; disabled ones do not quantise. Axis options follow 2D/3D scene dimension, expose native plane constraints where supported, preserve local/world coordinate systems and replace invalid constraints with valid ones. Validation and principal isolation verified";
+    }
+
+    private async Task<string> GamesInputGizmosAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+            "Input Gizmo Project", "/projects/input-gizmo"), owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+        var scene3d = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "Input 3D", "3D", SetAsMainScene: true, Objects:
+            [
+                new GameSceneObjectInput("player-main", "Player", "Player Character",
+                    X: 1, Y: 2, Z: 3, HasMovementComponent: true, Speed: 600, JumpHeight: 120),
+                new GameSceneObjectInput("crate-main", "Crate", "Cube", X: 4, Y: 5, Z: 6)
+            ]), owner).ConfigureAwait(false);
+        var scene2d = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "Input 2D", "2D", SetAsMainScene: false, Objects:
+            [
+                new GameSceneObjectInput("sprite-main", "Sprite", "Sprite", X: 5, Y: 6, Z: 0)
+            ]), owner).ConfigureAwait(false);
+        var scene3dId = scene3d.SceneId;
+        var scene2dId = scene2d.SceneId;
+
+        var escapePreview = await rt.Games.OpenInputSelectionAsync(new GameInputSelectionRequest(
+            projectId, scene3dId, "Select", "player-main", PreviewActive: true, GestureActive: true,
+            TransientOverlayOpen: true, PinnedPanelOpen: true), owner).ConfigureAwait(false);
+        Expect(escapePreview.SectionHeading == "5. Input, selection and native gizmos" &&
+               escapePreview.TransformationControlsHeading == "Transformation controls" &&
+               escapePreview.EscapePrecedenceHeading == "Escape precedence" &&
+               escapePreview.EscapeAction == "Exit preview" && escapePreview.EscapeExitsPreview &&
+               !escapePreview.EscapeCancelsGesture &&
+               !escapePreview.EscapeDismissesTopmostTransientOverlay &&
+               !escapePreview.EscapeDismissedPinnedPanel,
+            "Escape precedence did not exit active preview first without dismissing overlays or pinned panels");
+        var escapeGesture = await rt.Games.OpenInputSelectionAsync(new GameInputSelectionRequest(
+            projectId, scene3dId, "Select", "player-main", PreviewActive: false, GestureActive: true,
+            TransientOverlayOpen: true, PinnedPanelOpen: true), owner).ConfigureAwait(false);
+        Expect(escapeGesture.EscapeAction == "Cancel gesture" && !escapeGesture.EscapeExitsPreview &&
+               escapeGesture.EscapeCancelsGesture &&
+               !escapeGesture.EscapeDismissesTopmostTransientOverlay &&
+               !escapeGesture.EscapeDismissedPinnedPanel,
+            "Escape did not cancel an active gesture before dismissing transient overlays");
+        var escapeOverlay = await rt.Games.OpenInputSelectionAsync(new GameInputSelectionRequest(
+            projectId, scene3dId, "Select", "player-main", PreviewActive: false, GestureActive: false,
+            TransientOverlayOpen: true, PinnedPanelOpen: true), owner).ConfigureAwait(false);
+        Expect(escapeOverlay.EscapeAction == "Dismiss topmost transient overlay" &&
+               !escapeOverlay.EscapeExitsPreview && !escapeOverlay.EscapeCancelsGesture &&
+               escapeOverlay.EscapeDismissesTopmostTransientOverlay &&
+               !escapeOverlay.EscapeDismissedPinnedPanel,
+            "Escape did not dismiss the topmost transient overlay while leaving pinned panels untouched");
+        var escapePinned = await rt.Games.OpenInputSelectionAsync(new GameInputSelectionRequest(
+            projectId, scene3dId, "Select", "player-main", PinnedPanelOpen: true), owner).ConfigureAwait(false);
+        Expect(escapePinned.EscapeAction == "Not handled" && !escapePinned.EscapeDismissedPinnedPanel,
+            "Ordinary Escape dismissed a pinned panel or handled an unowned key");
+
+        var select3d = await rt.Games.OpenInputSelectionAsync(new GameInputSelectionRequest(
+            projectId, scene3dId, "Select", "player-main", ContextMenuSupported: true), owner).ConfigureAwait(false);
+        Expect(select3d.HasInteractiveOverlayRouting && select3d.OverlayOwnsInputRoutesToOverlay &&
+               !select3d.OverlayOwnedInputPansViewport &&
+               select3d.UsesPointerCaptureForViewportDrag &&
+               select3d.DistinguishesClickFromDragWithThreshold &&
+               select3d.SceneChangesOnlyAfterDragExceedsThreshold &&
+               select3d.SelectActiveClickEntitySelects && select3d.SelectActiveClickEmptyClears &&
+               select3d.SynchronizesViewportSceneTreeAndInspector &&
+               select3d.RightDragPansEditorCamera &&
+               select3d.ActiveModeDoesNotPreventRightPan && select3d.GizmoDoesNotPreventRightPan &&
+               select3d.BothButtonsWithSelectPansAndRetainsSelection &&
+               select3d.LeftBeforeRightSuppressesPendingLeftClick &&
+               select3d.PanDoesNotSelectPlaceOrTransform && select3d.PanModeLeftDragPans &&
+               select3d.RightDragSuppressesContextMenu &&
+               select3d.NonDragRightClickPreservesContextMenu &&
+               select3d.CameraPanOrZoomCreatesNoHistoryEntry &&
+               select3d.UsesActualSceneCoordinatesForEntityTransformation &&
+               select3d.ProjectsGizmoWithEditorCamera &&
+               select3d.SelectionBoundsOrOutlineDisplayed &&
+               !select3d.TransformationGizmoDisplayed && !select3d.TranslationGizmoDisplayed &&
+               !select3d.PivotMarkerDisplayed && !select3d.RotationGizmoDisplayed &&
+               !select3d.RotationAngleDisplayed && select3d.RotationAngleText is null &&
+               select3d.SelectOrPanShowsNoTransformationGizmo &&
+               select3d.Handles.Count == 0 && select3d.HandleCount == 0 &&
+               select3d.EveryGizmoHandleHitRegionMeetsNineUiTargetSize &&
+               select3d.GizmoHandleTargetSizeReference == "9UI minimum accessible target size" &&
+               select3d.GizmoUsableAtDifferentZoomLevels &&
+               select3d.SelectionOutlineAndGizmoContrastSufficient &&
+               select3d.UpdatesGizmoProjectionOnCameraEntityOrViewportChange &&
+               !select3d.GizmoProjectionUpdated && !select3d.InvalidTransformationRejected &&
+               select3d.RespectsPivotAndScaleConstraints &&
+               select3d.RejectsInvalidTransformationAccordingToNativeRuntime,
+            "Select active state did not show selection bounds without a transform gizmo, route/capture/drag/selection/pan/context-menu/history capability semantics or evaluate Escape precedence");
+        var pan = await rt.Games.OpenInputSelectionAsync(new GameInputSelectionRequest(
+            projectId, scene3dId, "Pan", "player-main"), owner).ConfigureAwait(false);
+        Expect(!pan.SelectionBoundsOrOutlineDisplayed && !pan.TransformationGizmoDisplayed &&
+               pan.Handles.Count == 0 && pan.SelectOrPanShowsNoTransformationGizmo,
+            "Pan active state displayed a transformation gizmo or selection bounds");
+
+        var move3d = await rt.Games.OpenInputSelectionAsync(new GameInputSelectionRequest(
+            projectId, scene3dId, "Move", "player-main"), owner).ConfigureAwait(false);
+        var move3dX = move3d.Handles.Single(handle => handle.HandleId == "x");
+        var move3dY = move3d.Handles.Single(handle => handle.HandleId == "y");
+        var move3dZ = move3d.Handles.Single(handle => handle.HandleId == "z");
+        Expect(move3d.TransformationGizmoDisplayed && move3d.TranslationGizmoDisplayed &&
+               !move3d.RotationGizmoDisplayed && !move3d.PivotMarkerDisplayed &&
+               move3d.TranslationGizmoProvidesDirectionalAndFreeOrPlaneHandle &&
+               move3d.DisplaysValidAxisColorsXRedYGreenZBlue &&
+               move3d.AxisHandleOmittedWhenAxisDoesNotExist &&
+               move3d.Handles.Any(handle => handle.Kind == "free") &&
+               move3d.Handles.Any(handle => handle.Plane) &&
+               move3d.Handles.All(handle => handle.Displayed && handle.Draggable &&
+                   handle.ValidForTransformation && handle.TargetSize >= 32 && handle.MeetsNineUiTargetSize) &&
+               move3dX is { Kind: "axis", Axis: "X", Color: "#ef4444" } &&
+               move3dY is { Kind: "axis", Axis: "Y", Color: "#22c55e" } &&
+               move3dZ is { Kind: "axis", Axis: "Z", Color: "#3b82f6" } &&
+               move3d.EveryGizmoHandleHitRegionMeetsNineUiTargetSize &&
+               move3d.SelectOrPanShowsNoTransformationGizmo,
+            "3D Move did not display the native translation gizmo with red X/green Y/blue Z directional handles plus free/plane handles, 9UI target sizes or no select/pan gizmo leak");
+        var move2d = await rt.Games.OpenInputSelectionAsync(new GameInputSelectionRequest(
+            projectId, scene2dId, "Move", "sprite-main"), owner).ConfigureAwait(false);
+        Expect(move2d.SceneDimension == "2D" && move2d.TranslationGizmoDisplayed &&
+               move2d.Handles.Any(handle => handle.Kind == "axis" && handle.Axis == "X") &&
+               move2d.Handles.Any(handle => handle.Kind == "axis" && handle.Axis == "Y") &&
+               move2d.Handles.All(handle => handle.Kind != "axis" || handle.Axis != "Z") &&
+               move2d.AxisHandleOmittedWhenAxisDoesNotExist &&
+               move2d.DisplaysValidAxisColorsXRedYGreenZBlue &&
+               move2d.TranslationGizmoProvidesDirectionalAndFreeOrPlaneHandle,
+            "2D Move did not omit the non-existent Z axis handle or display X/Y translation handles/colors");
+        var projectedUpdate = await rt.Games.OpenInputSelectionAsync(new GameInputSelectionRequest(
+            projectId, scene3dId, "Move", "player-main", ZoomLevel: 4,
+            CameraOrEntityOrViewportChanged: true), owner).ConfigureAwait(false);
+        Expect(projectedUpdate.GizmoProjectionUpdated &&
+               projectedUpdate.UpdatesGizmoProjectionOnCameraEntityOrViewportChange &&
+               projectedUpdate.GizmoUsableAtDifferentZoomLevels &&
+               projectedUpdate.SelectionOutlineAndGizmoContrastSufficient,
+            "Gizmo projection did not update on camera/entity/viewport change or preserve zoom usability/contrast");
+        var invalidTransform = await rt.Games.OpenInputSelectionAsync(new GameInputSelectionRequest(
+            projectId, scene3dId, "Move", "player-main", InvalidTransformation: true), owner).ConfigureAwait(false);
+        Expect(invalidTransform.InvalidTransformationRejected &&
+               invalidTransform.RejectsInvalidTransformationAccordingToNativeRuntime,
+            "Invalid transformation was not rejected according to the native scene runtime");
+
+        var rotate2d = await rt.Games.OpenInputSelectionAsync(new GameInputSelectionRequest(
+            projectId, scene2dId, "Rotate", "sprite-main", DraggingRotationHandle: true,
+            CurrentRotationAngle: 45), owner).ConfigureAwait(false);
+        Expect(rotate2d.PivotMarkerDisplayed && rotate2d.RotationGizmoDisplayed &&
+               rotate2d.TransformationGizmoDisplayed && !rotate2d.TranslationGizmoDisplayed &&
+               rotate2d.Rotation2DDisplaysDraggableRing && !rotate2d.Rotation3DDisplaysValidRings &&
+               rotate2d.Handles.Count == 1 &&
+               rotate2d.Handles.Single() is
+               {
+                   Kind: "rotation-ring",
+                   Axis: "Z",
+                   Color: "#3b82f6",
+                   Draggable: true,
+                   TargetSize: >= 32
+               } &&
+               rotate2d.RotationAngleDisplayed && rotate2d.RotationAngleText == "45°" &&
+               rotate2d.DisplaysValidAxisColorsXRedYGreenZBlue,
+            "2D Rotate did not display a pivot marker, draggable ring, current angle while dragging or correct handle color/size");
+        var rotate3d = await rt.Games.OpenInputSelectionAsync(new GameInputSelectionRequest(
+            projectId, scene3dId, "Rotate", "player-main"), owner).ConfigureAwait(false);
+        Expect(rotate3d.PivotMarkerDisplayed && rotate3d.RotationGizmoDisplayed &&
+               rotate3d.Rotation3DDisplaysValidRings && !rotate3d.Rotation2DDisplaysDraggableRing &&
+               rotate3d.Handles.Count == 3 &&
+               rotate3d.Handles.Select(handle => handle.Axis).SequenceEqual(["X", "Y", "Z"], StringComparer.Ordinal) &&
+               rotate3d.Handles.All(handle => handle.Kind == "rotation-ring" && handle.Draggable &&
+                   handle.TargetSize >= 32 && handle.MeetsNineUiTargetSize) &&
+               rotate3d.DisplaysValidAxisColorsXRedYGreenZBlue &&
+               !rotate3d.RotationAngleDisplayed && rotate3d.RotationAngleText is null,
+            "3D Rotate did not display pivot marker, valid X/Y/Z rotation rings with colors/target sizes or omit an undragged angle");
+
+        var scale2d = await rt.Games.OpenInputSelectionAsync(new GameInputSelectionRequest(
+            projectId, scene2dId, "Scale", "sprite-main", DraggingCornerHandle: true,
+            DraggingEdgeHandle: true), owner).ConfigureAwait(false);
+        Expect(scale2d.TransformationGizmoDisplayed && !scale2d.TranslationGizmoDisplayed &&
+               !scale2d.RotationGizmoDisplayed &&
+               scale2d.Scale2DDisplaysEightResizingHandles && scale2d.Handles.Count == 8 &&
+               scale2d.Scale2DCornerHandleCount == 4 && scale2d.Scale2DEdgeMidpointHandleCount == 4 &&
+               scale2d.Handles.Count(handle => handle.Corner) == 4 &&
+               scale2d.Handles.Count(handle => handle.EdgeMidpoint) == 4 &&
+               scale2d.Handles.All(handle => handle.TargetSize >= 32 && handle.MeetsNineUiTargetSize &&
+                   handle.Displayed && handle.Draggable && handle.ValidForTransformation) &&
+               scale2d.CornerHandleScalesBothAxesSubjectToConstraints &&
+               scale2d.EdgeHandleConstrainsScaleToCorrespondingAxis &&
+               scale2d.RespectsPivotAndScaleConstraints &&
+               !scale2d.Scale3DDisplaysAxisPlaneAndUniformHandles &&
+               scale2d.AxisHandleOmittedWhenAxisDoesNotExist,
+            "2D Scale did not display eight bounds handles (four corners, four edge midpoints) with corner/edge scaling semantics, pivot constraints or 9UI target sizes");
+        var scale3d = await rt.Games.OpenInputSelectionAsync(new GameInputSelectionRequest(
+            projectId, scene3dId, "Scale", "player-main"), owner).ConfigureAwait(false);
+        Expect(scale3d.TransformationGizmoDisplayed && scale3d.Scale3DDisplaysAxisPlaneAndUniformHandles &&
+               scale3d.Scale3DHasAxisPlaneAndUniformHandles &&
+               scale3d.Handles.Count(handle => handle.Kind == "scale-axis") == 3 &&
+               scale3d.Handles.Count(handle => handle.Plane) == 3 &&
+               scale3d.Handles.Count(handle => handle.Uniform) == 1 &&
+               scale3d.Handles.Count == 7 &&
+               scale3d.Handles.Select(handle => handle.Axis).Contains("X") &&
+               scale3d.Handles.Select(handle => handle.Axis).Contains("Y") &&
+               scale3d.Handles.Select(handle => handle.Axis).Contains("Z") &&
+               scale3d.Handles.Any(handle => handle.Axis == "XYZ" && handle.Uniform) &&
+               scale3d.Handles.All(handle => handle.TargetSize >= 32 && handle.MeetsNineUiTargetSize) &&
+               scale3d.DisplaysValidAxisColorsXRedYGreenZBlue &&
+               scale3d.CornerHandleScalesBothAxesSubjectToConstraints &&
+               scale3d.EdgeHandleConstrainsScaleToCorrespondingAxis &&
+               scale3d.RespectsPivotAndScaleConstraints &&
+               !scale3d.Scale2DDisplaysEightResizingHandles,
+            "3D Scale did not display valid axis/plane/uniform handles with colors, target sizes and pivot/scale constraints");
+
+        async Task<GameInputRouteView> RouteAsync(string scenario, string? entityId = null,
+            double dragDistance = 0, double threshold = 4) =>
+            await rt.Games.ProcessInputRouteAsync(new GameInputRouteRequest(
+                projectId, scenario, entityId, DragDistance: dragDistance, DragThreshold: threshold), owner)
+                .ConfigureAwait(false);
+
+        var overlayRoute = await RouteAsync("overlay-input").ConfigureAwait(false);
+        Expect(overlayRoute.RoutesToInteractiveOverlay && overlayRoute.OverlayOwnsInput &&
+               !overlayRoute.PansViewport,
+            "Overlay-owned input was not routed to the interactive overlay without panning the viewport");
+        var belowThreshold = await RouteAsync("viewport-drag-below-threshold", dragDistance: 2, threshold: 4)
+            .ConfigureAwait(false);
+        var aboveThreshold = await RouteAsync("viewport-drag-above-threshold", dragDistance: 10, threshold: 4)
+            .ConfigureAwait(false);
+        Expect(belowThreshold.UsesPointerCapture && !belowThreshold.DragExceededThreshold &&
+               !belowThreshold.SceneChangedBeforeThreshold &&
+               aboveThreshold.UsesPointerCapture && aboveThreshold.DragExceededThreshold &&
+               !aboveThreshold.SceneChangedBeforeThreshold,
+            "Viewport drag did not use pointer capture or distinguish click/drag threshold before changing the scene");
+        var clickEntity = await RouteAsync("select-click-entity", entityId: "player-main").ConfigureAwait(false);
+        var clickEmpty = await RouteAsync("select-click-empty").ConfigureAwait(false);
+        Expect(clickEntity.SelectedEntityId == "player-main" && clickEntity.SelectionChanged &&
+               !clickEntity.SelectionCleared && clickEntity.SyncsViewportSceneTreeAndInspector &&
+               clickEmpty.SelectionCleared && clickEmpty.SelectionChanged &&
+               clickEmpty.SyncsViewportSceneTreeAndInspector,
+            "Select click did not select an entity or clear on empty space while synchronizing viewport/Scene Graph/Inspector");
+        var rightPan = await RouteAsync("right-drag-pan").ConfigureAwait(false);
+        Expect(rightPan.UsesPointerCapture && rightPan.PansEditorCamera &&
+               rightPan.ActiveModeDoesNotPreventPan && rightPan.GizmoDoesNotPreventPan &&
+               rightPan.SuppressesContextMenu && !rightPan.PreservesContextMenu &&
+               rightPan.DoesNotSelectPlaceOrTransformBecauseOfPan &&
+               rightPan.CameraGestureCreatesNoHistoryEntry && !rightPan.CreatesHistoryEntry &&
+               !rightPan.SelectionChanged && !rightPan.SelectionCleared,
+            "Right-button pan did not pan regardless of active mode/gizmo, suppress the context menu or avoid selection/placement/transformation/history");
+        var bothButtons = await RouteAsync("both-buttons-select").ConfigureAwait(false);
+        Expect(bothButtons.PansEditorCamera && bothButtons.RetainsSelection &&
+               !bothButtons.SelectionChanged && bothButtons.SyncsViewportSceneTreeAndInspector &&
+               bothButtons.DoesNotSelectPlaceOrTransformBecauseOfPan &&
+               bothButtons.CameraGestureCreatesNoHistoryEntry,
+            "Both-button pan with Select active did not pan while retaining selection or created history");
+        var leftBeforeRight = await RouteAsync("left-before-right").ConfigureAwait(false);
+        Expect(leftBeforeRight.SuppressesPendingLeftClick && leftBeforeRight.PansEditorCamera &&
+               !leftBeforeRight.SelectionChanged && !leftBeforeRight.SelectionCleared,
+            "Left-then-right gesture did not suppress pending left-click selection when the pan began");
+        var panActiveDrag = await RouteAsync("pan-active-left-drag").ConfigureAwait(false);
+        Expect(panActiveDrag.PansEditorCamera && panActiveDrag.UsesPointerCapture &&
+               panActiveDrag.DoesNotSelectPlaceOrTransformBecauseOfPan &&
+               panActiveDrag.CameraGestureCreatesNoHistoryEntry,
+            "Pan active left-drag did not pan without selecting/placing/transforming or creating history");
+        var wheel = await RouteAsync("wheel-zoom").ConfigureAwait(false);
+        Expect(wheel.WheelZoomsEditorCamera && wheel.ZoomUsesDimensionAndProjection &&
+               wheel.CameraGestureCreatesNoHistoryEntry && !wheel.CreatesHistoryEntry,
+            "Wheel zoom did not zoom by dimension/projection or created history");
+        var rightDuring = await RouteAsync("right-during-transform").ConfigureAwait(false);
+        Expect(rightDuring.CancelsTransformation && rightDuring.RestoresOriginalTransformation &&
+               rightDuring.StartsPan && rightDuring.PanOriginAtCurrentPointer &&
+               rightDuring.PansEditorCamera && !rightDuring.CreatesHistoryEntry &&
+               rightDuring.CameraGestureCreatesNoHistoryEntry,
+            "Right-button during uncommitted transformation did not cancel/restore/start pan at current pointer or created history");
+        var panEndsLeftHeld = await RouteAsync("pan-ends-left-held").ConfigureAwait(false);
+        Expect(panEndsLeftHeld.PansEditorCamera &&
+               panEndsLeftHeld.DoesNotStartTransformationUntilReleaseAndRepress,
+            "Pan end with left held did not wait for release and a new press before a transformation");
+        var releaseOutside = await RouteAsync("release-outside").ConfigureAwait(false);
+        Expect(releaseOutside.EndsDrag && releaseOutside.UsesPointerCapture,
+            "Releasing the captured button outside the viewport did not end the drag");
+        var lostCaptureTransform = await RouteAsync("lost-capture-transform").ConfigureAwait(false);
+        var lostCapturePan = await RouteAsync("lost-capture-pan").ConfigureAwait(false);
+        Expect(lostCaptureTransform.CancelsTransformation &&
+               lostCaptureTransform.RestoresOriginalTransformation &&
+               !lostCaptureTransform.CreatesHistoryEntry &&
+               lostCapturePan.EndsPan,
+            "Lost pointer capture during a transformation did not cancel/restore it or failed to end a pan");
+        var rightClick = await RouteAsync("right-click-non-drag").ConfigureAwait(false);
+        Expect(rightClick.PreservesContextMenu && !rightClick.SuppressesContextMenu,
+            "A non-drag right click did not preserve the context menu");
+        var cameraHistory = await RouteAsync("camera-pan-or-zoom").ConfigureAwait(false);
+        Expect(!cameraHistory.CreatesHistoryEntry && cameraHistory.CameraGestureCreatesNoHistoryEntry,
+            "Camera pan/zoom created a scene-history entry");
+        await ExpectV10Async(
+            () => rt.Games.ProcessInputRouteAsync(new GameInputRouteRequest(projectId, "unknown"), owner),
+            "games.input_scenario_invalid", "unknown input scenario").ConfigureAwait(false);
+
+        var changedCommit = await rt.Games.CompleteTransformationAsync(
+            new GameTransformationCompletionRequest(projectId, Changed: true), owner).ConfigureAwait(false);
+        Expect(changedCommit.RecordsOriginalTransformationOnDragStart &&
+               changedCommit.CommitsExactlyOneUndoableCommand && !changedCommit.CommitsNoCommand &&
+               !changedCommit.RestoresOriginalTransformation && changedCommit.CreatesHistoryEntry &&
+               changedCommit.CommandCount == 1 && changedCommit.Undoable,
+            "Changed transformation completion did not record original, commit exactly one undoable command or create one history entry");
+        var unchangedCommit = await rt.Games.CompleteTransformationAsync(
+            new GameTransformationCompletionRequest(projectId, Changed: false), owner).ConfigureAwait(false);
+        Expect(unchangedCommit.RecordsOriginalTransformationOnDragStart &&
+               !unchangedCommit.CommitsExactlyOneUndoableCommand && unchangedCommit.CommitsNoCommand &&
+               !unchangedCommit.RestoresOriginalTransformation && !unchangedCommit.CreatesHistoryEntry &&
+               unchangedCommit.CommandCount == 0 && !unchangedCommit.Undoable,
+            "Unchanged transformation completion committed a command or created history");
+        var cancelledCommit = await rt.Games.CompleteTransformationAsync(
+            new GameTransformationCompletionRequest(projectId, Changed: true, Cancelled: true), owner).ConfigureAwait(false);
+        Expect(cancelledCommit.RecordsOriginalTransformationOnDragStart &&
+               !cancelledCommit.CommitsExactlyOneUndoableCommand && cancelledCommit.CommitsNoCommand &&
+               cancelledCommit.RestoresOriginalTransformation && !cancelledCommit.CreatesHistoryEntry &&
+               cancelledCommit.CommandCount == 0 && !cancelledCommit.Undoable,
+            "Cancelled transformation did not restore the original transformation or created history/command");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-games-input-stranger",
+            PrincipalKind.User, "Games Input Stranger", "games-input-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenInputSelectionAsync(new GameInputSelectionRequest(projectId), stranger),
+            "games.project_not_found", "opening input state as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.ProcessInputRouteAsync(new GameInputRouteRequest(projectId, "overlay-input"), stranger),
+            "games.project_not_found", "routing input as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.CompleteTransformationAsync(
+                new GameTransformationCompletionRequest(projectId, true), stranger),
+            "games.project_not_found", "completing transformation as another principal").ConfigureAwait(false);
+
+        return "Input routes overlay-owned events to the interactive overlay without panning; viewport drags use pointer capture and a drag threshold before scene changes; Select clicks select/clear and synchronize viewport/Scene Graph/Inspector; right-button pan works regardless of mode/gizmo, both-button pan retains selection, left-before-right suppresses pending click selection, pan never selects/places/transforms, Pan+left-drag pans, wheel zooms by dimension/projection, right-button during transformation cancels/restores/starts pan at current pointer without history, pan-end waits for release+press, captured release outside ends drag, lost capture cancels transform/ends pan, right-drag suppresses context menu while non-drag click preserves it, and camera pan/zoom creates no history. Escape precedence exits preview, then cancels gesture, then dismisses topmost transient overlay, never dismissing pinned panels. Native gizmos use actual scene coordinates and editor-camera projection: Select shows bounds/outline without a transform gizmo; Pan shows no transform gizmo; Move shows red X/green Y/blue Z directional handles (no missing-axis handle), free/plane handles for 3D and free for 2D; Rotate shows a pivot marker and draggable 2D ring or valid 3D rings with current angle while dragging; Scale shows eight 2D bounds handles (four corners/two-axis scaling, four midpoints/single-axis constraint) or 3D axis/plane/uniform handles; constraints/pivot are respected, invalid transformations rejected natively, hit regions meet 9UI target size, gizmos remain usable across zoom levels with contrast and update projection on camera/entity/viewport changes. Changed dragging commits one undoable command; unchanged/cancelled drags commit none and cancellation restores the original transformation. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

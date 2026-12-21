@@ -509,4 +509,10 @@ public interface IGamesService
         CancellationToken ct = default);
     Task<GameTransformGestureView> ApplyTransformGestureAsync(GameTransformGestureRequest request,
         RequestContext ctx, CancellationToken ct = default);
+    Task<GameSceneInputView> OpenInputSelectionAsync(GameInputSelectionRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<GameInputRouteView> ProcessInputRouteAsync(GameInputRouteRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<GameTransformationCompletionView> CompleteTransformationAsync(GameTransformationCompletionRequest request,
+        RequestContext ctx, CancellationToken ct = default);
 }

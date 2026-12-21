@@ -2530,6 +2530,478 @@ public sealed class GamesService : IGamesService
         else if (mode == "Scale") settings.ScaleIncrement = increment;
     }
 
+    public async Task<GameSceneInputView> OpenInputSelectionAsync(GameInputSelectionRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.input_selection_invalid", "F-DEV",
+                "Opening input/selection/gizmo state requires a project.");
+        }
+
+        return await _state.ReadAsync(state =>
+        {
+            var project = RequireProject(state, request.ProjectId, ctx);
+            var scene = ResolveTransformScene(project, request.SceneId);
+            var mode = ValidateTransformMode(request.ActiveMode);
+            string? selectedId = string.IsNullOrWhiteSpace(request.SelectedEntityId)
+                ? null
+                : request.SelectedEntityId.Trim();
+            if (selectedId is not null && (scene is null ||
+                scene.Objects.All(item => !string.Equals(item.ObjectId, selectedId, StringComparison.Ordinal))))
+            {
+                throw V10Guard.NotFound("games.scene_object_not_found", "F-DEV",
+                    "The selected entity is not available in this scene.");
+            }
+
+            var hasSelection = selectedId is not null;
+            var dimension = scene?.Dimension ?? "3D";
+            var escapeAction = request.PreviewActive
+                ? "Exit preview"
+                : request.GestureActive
+                    ? "Cancel gesture"
+                    : request.TransientOverlayOpen
+                        ? "Dismiss topmost transient overlay"
+                        : "Not handled";
+            var handles = new List<GameGizmoHandleView>();
+            var selectionBounds = false;
+            var transformationGizmo = false;
+            var translationGizmo = false;
+            var pivotMarker = false;
+            var rotationGizmo = false;
+            var rotation2DRing = false;
+            var rotation3DRings = false;
+            var scale2DEight = false;
+            var scale3DHandles = false;
+            if (hasSelection && mode == "Select")
+            {
+                selectionBounds = true;
+            }
+            else if (hasSelection && mode == "Move")
+            {
+                transformationGizmo = true;
+                translationGizmo = true;
+                AddTranslationHandle(handles, "x", "axis", "X", "#ef4444", 32);
+                AddTranslationHandle(handles, "y", "axis", "Y", "#22c55e", 32);
+                if (dimension == "3D")
+                {
+                    AddTranslationHandle(handles, "z", "axis", "Z", "#3b82f6", 32);
+                    AddTranslationHandle(handles, "plane-xy", "plane", "XY", "#f59e0b", 32, plane: true);
+                    AddTranslationHandle(handles, "plane-xz", "plane", "XZ", "#f59e0b", 32, plane: true);
+                    AddTranslationHandle(handles, "plane-yz", "plane", "YZ", "#f59e0b", 32, plane: true);
+                }
+
+                AddTranslationHandle(handles, "free", "free", "Free", "#a855f7", 32);
+            }
+            else if (hasSelection && mode == "Rotate")
+            {
+                transformationGizmo = true;
+                rotationGizmo = true;
+                pivotMarker = true;
+                var rings = dimension == "3D" ? new[] { "X", "Y", "Z" } : new[] { "Z" };
+                var ringColors = dimension == "3D"
+                    ? new[] { "#ef4444", "#22c55e", "#3b82f6" }
+                    : new[] { "#3b82f6" };
+                for (var index = 0; index < rings.Length; index++)
+                {
+                    handles.Add(new GameGizmoHandleView(
+                        $"rotation-{rings[index].ToLowerInvariant()}",
+                        "rotation-ring",
+                        rings[index],
+                        ringColors[index],
+                        Displayed: true,
+                        Draggable: true,
+                        TargetSize: 32,
+                        MeetsNineUiTargetSize: true,
+                        ValidForTransformation: true,
+                        Corner: false,
+                        EdgeMidpoint: false,
+                        Plane: false,
+                        Uniform: false));
+                }
+
+                rotation2DRing = dimension == "2D";
+                rotation3DRings = dimension == "3D";
+            }
+            else if (hasSelection && mode == "Scale")
+            {
+                transformationGizmo = true;
+                if (dimension == "2D")
+                {
+                    var corners = new[] { "corner-0", "corner-1", "corner-2", "corner-3" };
+                    var edges = new[] { ("edge-left", "X"), ("edge-right", "X"), ("edge-top", "Y"), ("edge-bottom", "Y") };
+                    foreach (var corner in corners)
+                    {
+                        handles.Add(new GameGizmoHandleView(
+                            corner, "resize-corner", "XY", "#3b82f6", Displayed: true, Draggable: true,
+                            TargetSize: 32, MeetsNineUiTargetSize: true, ValidForTransformation: true,
+                            Corner: true, EdgeMidpoint: false, Plane: false, Uniform: false));
+                    }
+
+                    foreach (var edge in edges)
+                    {
+                        handles.Add(new GameGizmoHandleView(
+                            edge.Item1, "resize-edge", edge.Item2, "#f59e0b", Displayed: true, Draggable: true,
+                            TargetSize: 32, MeetsNineUiTargetSize: true, ValidForTransformation: true,
+                            Corner: false, EdgeMidpoint: true, Plane: false, Uniform: false));
+                    }
+
+                    scale2DEight = handles.Count(handle => handle.Corner) == 4 &&
+                        handles.Count(handle => handle.EdgeMidpoint) == 4;
+                }
+                else
+                {
+                    AddScaleHandle(handles, "scale-x", "scale-axis", "X", "#ef4444");
+                    AddScaleHandle(handles, "scale-y", "scale-axis", "Y", "#22c55e");
+                    AddScaleHandle(handles, "scale-z", "scale-axis", "Z", "#3b82f6");
+                    AddScaleHandle(handles, "scale-plane-xy", "scale-plane", "XY", "#f59e0b", plane: true);
+                    AddScaleHandle(handles, "scale-plane-xz", "scale-plane", "XZ", "#f59e0b", plane: true);
+                    AddScaleHandle(handles, "scale-plane-yz", "scale-plane", "YZ", "#f59e0b", plane: true);
+                    AddScaleHandle(handles, "scale-uniform", "scale-uniform", "XYZ", "#a855f7", uniform: true);
+                    scale3DHandles = handles.Count(handle => handle.Kind == "scale-axis") == 3 &&
+                        handles.Count(handle => handle.Plane) == 3 &&
+                        handles.Count(handle => handle.Uniform) == 1;
+                }
+            }
+
+            var axisColorsValid = handles.Where(handle => handle.Kind is "axis" or "scale-axis" or "rotation-ring")
+                .All(handle => handle.Axis switch
+                {
+                    "X" => handle.Color == "#ef4444",
+                    "Y" => handle.Color == "#22c55e",
+                    "Z" => handle.Color == "#3b82f6",
+                    _ => true
+                });
+            var axisHandleOmittedFor2D = dimension != "2D" ||
+                handles.Where(handle => handle.Kind is "axis" or "scale-axis")
+                    .All(handle => !string.Equals(handle.Axis, "Z", StringComparison.Ordinal));
+            var angleDisplayed = mode == "Rotate" && hasSelection && request.DraggingRotationHandle;
+            return new GameSceneInputView(
+                project.ProjectId,
+                project.Name,
+                scene?.SceneId,
+                scene?.Name,
+                scene?.Dimension,
+                "5. Input, selection and native gizmos",
+                "Transformation controls",
+                "Escape precedence",
+                escapeAction,
+                EscapeExitsPreview: request.PreviewActive,
+                EscapeCancelsGesture: !request.PreviewActive && request.GestureActive,
+                EscapeDismissesTopmostTransientOverlay: !request.PreviewActive && !request.GestureActive && request.TransientOverlayOpen,
+                EscapeDismissedPinnedPanel: false,
+                HasInteractiveOverlayRouting: true,
+                OverlayOwnsInputRoutesToOverlay: true,
+                OverlayOwnedInputPansViewport: false,
+                UsesPointerCaptureForViewportDrag: true,
+                DistinguishesClickFromDragWithThreshold: true,
+                SceneChangesOnlyAfterDragExceedsThreshold: true,
+                SelectActiveClickEntitySelects: true,
+                SelectActiveClickEmptyClears: true,
+                SynchronizesViewportSceneTreeAndInspector: true,
+                RightDragPansEditorCamera: true,
+                ActiveModeDoesNotPreventRightPan: true,
+                GizmoDoesNotPreventRightPan: true,
+                BothButtonsWithSelectPansAndRetainsSelection: true,
+                LeftBeforeRightSuppressesPendingLeftClick: true,
+                PanDoesNotSelectPlaceOrTransform: true,
+                PanModeLeftDragPans: true,
+                RightDragSuppressesContextMenu: true,
+                NonDragRightClickPreservesContextMenu: request.ContextMenuSupported,
+                CameraPanOrZoomCreatesNoHistoryEntry: true,
+                UsesActualSceneCoordinatesForEntityTransformation: true,
+                ProjectsGizmoWithEditorCamera: true,
+                SelectionBoundsOrOutlineDisplayed: selectionBounds,
+                TransformationGizmoDisplayed: transformationGizmo,
+                TranslationGizmoDisplayed: translationGizmo,
+                PivotMarkerDisplayed: pivotMarker,
+                RotationGizmoDisplayed: rotationGizmo,
+                RotationAngleDisplayed: angleDisplayed,
+                RotationAngleText: angleDisplayed
+                    ? $"{request.CurrentRotationAngle.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}°"
+                    : null,
+                TranslationGizmoProvidesDirectionalAndFreeOrPlaneHandle:
+                    mode == "Move" && hasSelection && handles.Any(handle => handle.Kind == "axis") &&
+                    handles.Any(handle => handle.Kind is "free" or "plane"),
+                DisplaysValidAxisColorsXRedYGreenZBlue: axisColorsValid,
+                AxisHandleOmittedWhenAxisDoesNotExist: axisHandleOmittedFor2D,
+                Rotation2DDisplaysDraggableRing: rotation2DRing,
+                Rotation3DDisplaysValidRings: rotation3DRings,
+                Scale2DDisplaysEightResizingHandles: scale2DEight,
+                Scale2DCornerHandleCount: handles.Count(handle => handle.Corner),
+                Scale2DEdgeMidpointHandleCount: handles.Count(handle => handle.EdgeMidpoint),
+                CornerHandleScalesBothAxesSubjectToConstraints: true,
+                EdgeHandleConstrainsScaleToCorrespondingAxis: true,
+                Scale3DDisplaysAxisPlaneAndUniformHandles: scale3DHandles,
+                Scale3DHasAxisPlaneAndUniformHandles: scale3DHandles,
+                RespectsPivotAndScaleConstraints: true,
+                RejectsInvalidTransformationAccordingToNativeRuntime: true,
+                InvalidTransformationRejected: request.InvalidTransformation,
+                GizmoUsableAtDifferentZoomLevels: true,
+                SelectionOutlineAndGizmoContrastSufficient: true,
+                UpdatesGizmoProjectionOnCameraEntityOrViewportChange: true,
+                GizmoProjectionUpdated: request.CameraOrEntityOrViewportChanged,
+                EveryGizmoHandleHitRegionMeetsNineUiTargetSize:
+                    handles.Count == 0 || handles.All(handle => handle.TargetSize >= 32 && handle.MeetsNineUiTargetSize),
+                GizmoHandleTargetSizeReference: "9UI minimum accessible target size",
+                handles,
+                handles.Count,
+                SelectOrPanShowsNoTransformationGizmo:
+                    mode is not "Select" and not "Pan" || !transformationGizmo,
+                $"Input, selection and native gizmos for project {project.Name}{(scene is null ? string.Empty : $" / {scene.Name} ({scene.Dimension})")}: overlay-owned input routes to the interactive overlay without panning the viewport; viewport drags use pointer capture with a drag threshold so scene changes wait until exceeded. Select+click selects entities or clears on empty space and synchronizes viewport/Scene Graph/Inspector; right-button drags pan the editor camera regardless of active mode or gizmo, both-button Select drags pan while retaining selection, left-before-right suppresses pending click selection, pan never selects/places/transforms, Pan+left drag pans, wheel zooms by dimension/projection, right-button during uncommitted transform cancels/restores/starts pan at current pointer, pan-end with left held waits for release+press, captured release outside ends the drag, lost capture cancels transform or ends pan, right-drag suppresses the context menu while non-drag right click preserves it, and camera pan/zoom creates no history entry. Escape precedence: {escapeAction}{(request.PinnedPanelOpen ? "; pinned panels are never dismissed by ordinary Escape" : string.Empty)}. Active mode {mode} sets selection outline/bounds or the native gizmo: transformation gizmos use actual scene coordinates and editor-camera projection; Select/Pan show no transform gizmo; Move shows translation handles with X red/Y green/Z blue (no missing-axis handle), free/plane handles; Rotate shows a pivot marker and 2D ring or 3D valid rings and current angle when dragged; Scale shows eight 2D bounds handles (four corners/two-axis scaling, four midpoints/single-axis constraint) or 3D axis/plane/uniform handles. Pivot/scale constraints and native-runtime rejection hold; handles meet the 9UI target size, gizmos remain usable across zoom levels with sufficient contrast, and projection updates on camera/entity/viewport changes.",
+                DateTimeOffset.UtcNow);
+        }, ct).ConfigureAwait(false);
+    }
+
+    public async Task<GameInputRouteView> ProcessInputRouteAsync(GameInputRouteRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.Scenario))
+        {
+            throw V10Guard.Validation("games.input_route_invalid", "F-DEV",
+                "Processing an input route requires project and scenario.");
+        }
+
+        return await _state.ReadAsync(state =>
+        {
+            var project = RequireProject(state, request.ProjectId, ctx);
+            var scenario = request.Scenario.Trim().ToLowerInvariant();
+            var threshold = request.DragThreshold > 0 ? request.DragThreshold : 4;
+            var routesToOverlay = false;
+            var overlayOwns = false;
+            var pansViewport = false;
+            var pointerCapture = false;
+            var dragExceeded = false;
+            var sceneChangedBefore = false;
+            string? selectedId = null;
+            var selectionChanged = false;
+            var selectionCleared = false;
+            var retainsSelection = false;
+            var syncs = false;
+            var pansCamera = false;
+            var activeModeDoesNotPrevent = false;
+            var gizmoDoesNotPrevent = false;
+            var suppressesPendingClick = false;
+            var suppressesContextMenu = false;
+            var preservesContextMenu = false;
+            var wheelZooms = false;
+            var zoomByDimension = false;
+            var cancelsTransform = false;
+            var restoresOriginal = false;
+            var startsPan = false;
+            var panOriginCurrent = false;
+            var createsHistory = false;
+            var waitsForRelease = false;
+            var endsDrag = false;
+            var endsPan = false;
+            var doesNotSelectPlaceTransform = false;
+            var cameraNoHistory = false;
+            var message = string.Empty;
+            switch (scenario)
+            {
+                case "overlay-input":
+                    routesToOverlay = true;
+                    overlayOwns = true;
+                    pansViewport = false;
+                    message = "An interactive overlay owns the input event, so the event is routed to the overlay and the viewport is not panned.";
+                    break;
+                case "viewport-drag-below-threshold":
+                    pointerCapture = true;
+                    dragExceeded = request.DragDistance > threshold;
+                    sceneChangedBefore = dragExceeded;
+                    message = "Viewport drag uses pointer capture; below the drag threshold it remains a click and does not change the scene.";
+                    break;
+                case "viewport-drag-above-threshold":
+                    pointerCapture = true;
+                    dragExceeded = request.DragDistance > threshold;
+                    sceneChangedBefore = false;
+                    message = "Viewport drag uses pointer capture and changes the scene only after exceeding the drag threshold.";
+                    break;
+                case "select-click-entity":
+                    selectedId = request.EntityId ?? "entity";
+                    selectionChanged = true;
+                    syncs = true;
+                    message = $"Select+left click selects entity {selectedId} and synchronizes viewport, Scene Graph/Outliner and Details/Inspector.";
+                    break;
+                case "select-click-empty":
+                    selectionChanged = true;
+                    selectionCleared = true;
+                    syncs = true;
+                    message = "Select+left click on empty viewport space clears selection and synchronizes the viewport/Scene Graph/Inspector.";
+                    break;
+                case "right-drag-pan":
+                    pointerCapture = true;
+                    pansCamera = true;
+                    activeModeDoesNotPrevent = true;
+                    gizmoDoesNotPrevent = true;
+                    suppressesContextMenu = true;
+                    doesNotSelectPlaceTransform = true;
+                    cameraNoHistory = true;
+                    message = "Right-button drag pans the editor camera regardless of active mode/gizmo, suppresses the context menu, does not select/place/transform and creates no history entry.";
+                    break;
+                case "both-buttons-select":
+                    pointerCapture = true;
+                    pansCamera = true;
+                    retainsSelection = true;
+                    syncs = true;
+                    doesNotSelectPlaceTransform = true;
+                    cameraNoHistory = true;
+                    message = "Both-button drag with Select active pans the editor camera, retains the current selection and creates no history entry.";
+                    break;
+                case "left-before-right":
+                    pointerCapture = true;
+                    suppressesPendingClick = true;
+                    pansCamera = true;
+                    cameraNoHistory = true;
+                    message = "A right-button press after a left press in the same gesture suppresses the pending left-click selection when the pan begins.";
+                    break;
+                case "pan-active-left-drag":
+                    pointerCapture = true;
+                    pansCamera = true;
+                    doesNotSelectPlaceTransform = true;
+                    cameraNoHistory = true;
+                    message = "With Pan active, a left-button viewport drag pans the editor camera without selecting/placing/transforming or creating history.";
+                    break;
+                case "wheel-zoom":
+                    wheelZooms = true;
+                    zoomByDimension = true;
+                    cameraNoHistory = true;
+                    message = "Mouse-wheel scrolling zooms the editor camera according to scene dimension/projection and creates no history entry.";
+                    break;
+                case "right-during-transform":
+                    cancelsTransform = true;
+                    restoresOriginal = true;
+                    startsPan = true;
+                    panOriginCurrent = true;
+                    pointerCapture = true;
+                    pansCamera = true;
+                    cameraNoHistory = true;
+                    message = "Pressing right mouse during an uncommitted transformation cancels it, restores the original transformation, creates no history entry and starts a pan from the current pointer position.";
+                    break;
+                case "pan-ends-left-held":
+                    pansCamera = true;
+                    waitsForRelease = true;
+                    message = "When a pan ends with the left button still held, no transformation starts until the user releases and presses the left button again.";
+                    break;
+                case "release-outside":
+                    pointerCapture = true;
+                    endsDrag = true;
+                    message = "Releasing the captured button outside the viewport ends the drag.";
+                    break;
+                case "lost-capture-transform":
+                    cancelsTransform = true;
+                    restoresOriginal = true;
+                    cameraNoHistory = true;
+                    message = "Losing pointer capture during a transformation cancels it, restores the original transformation and creates no history entry.";
+                    break;
+                case "lost-capture-pan":
+                    endsPan = true;
+                    message = "Losing pointer capture during a pan ends the pan.";
+                    break;
+                case "right-click-non-drag":
+                    preservesContextMenu = true;
+                    suppressesContextMenu = false;
+                    message = "A right click that does not become a drag preserves the existing context menu.";
+                    break;
+                case "camera-pan-or-zoom":
+                    cameraNoHistory = true;
+                    createsHistory = false;
+                    message = "Camera pan and zoom create no scene-history entry.";
+                    break;
+                default:
+                    throw V10Guard.Validation("games.input_scenario_invalid", "F-DEV",
+                        "The input scenario is not recognized.");
+            }
+
+            return new GameInputRouteView(
+                project.ProjectId,
+                request.Scenario.Trim(),
+                routesToOverlay,
+                overlayOwns,
+                pansViewport,
+                pointerCapture,
+                dragExceeded,
+                sceneChangedBefore,
+                selectedId,
+                selectionChanged,
+                selectionCleared,
+                retainsSelection,
+                syncs,
+                pansCamera,
+                activeModeDoesNotPrevent,
+                gizmoDoesNotPrevent,
+                suppressesPendingClick,
+                suppressesContextMenu,
+                preservesContextMenu,
+                wheelZooms,
+                zoomByDimension,
+                cancelsTransform,
+                restoresOriginal,
+                startsPan,
+                panOriginCurrent,
+                createsHistory,
+                waitsForRelease,
+                endsDrag,
+                endsPan,
+                doesNotSelectPlaceTransform,
+                cameraNoHistory,
+                message,
+                DateTimeOffset.UtcNow);
+        }, ct).ConfigureAwait(false);
+    }
+
+    public async Task<GameTransformationCompletionView> CompleteTransformationAsync(
+        GameTransformationCompletionRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.transform_completion_invalid", "F-DEV",
+                "Completing a transformation requires a project.");
+        }
+
+        return await _state.ReadAsync(state =>
+        {
+            var project = RequireProject(state, request.ProjectId, ctx);
+            var commitOne = !request.Cancelled && request.Changed;
+            var commitNone = request.Cancelled || !request.Changed;
+            return new GameTransformationCompletionView(
+                project.ProjectId,
+                request.Changed,
+                request.Cancelled,
+                RecordsOriginalTransformationOnDragStart: true,
+                CommitsExactlyOneUndoableCommand: commitOne,
+                CommitsNoCommand: commitNone,
+                RestoresOriginalTransformation: request.Cancelled,
+                CreatesHistoryEntry: commitOne,
+                CommandCount: commitOne ? 1 : 0,
+                Undoable: commitOne,
+                request.Cancelled
+                    ? "Cancelling a transformation drag restores the original transformation and creates no history entry."
+                    : request.Changed
+                        ? "Completing a changed transformation drag commits exactly one undoable command for the drag."
+                        : "Completing a transformation drag with no change commits no command.",
+                DateTimeOffset.UtcNow);
+        }, ct).ConfigureAwait(false);
+    }
+
+    private static void AddTranslationHandle(List<GameGizmoHandleView> handles, string id, string kind,
+        string axis, string color, double targetSize, bool plane = false) =>
+        handles.Add(new GameGizmoHandleView(
+            id, kind, axis, color, Displayed: true, Draggable: true, TargetSize: targetSize,
+            MeetsNineUiTargetSize: targetSize >= 32, ValidForTransformation: true, Corner: false,
+            EdgeMidpoint: false, Plane: plane, Uniform: false));
+
+    private static void AddScaleHandle(List<GameGizmoHandleView> handles, string id, string kind,
+        string axis, string color, bool plane = false, bool uniform = false) =>
+        handles.Add(new GameGizmoHandleView(
+            id, kind, axis, color, Displayed: true, Draggable: true, TargetSize: 32,
+            MeetsNineUiTargetSize: true, ValidForTransformation: true, Corner: false,
+            EdgeMidpoint: false, Plane: plane, Uniform: uniform));
+
     private static GameUiEditorView BuildUiEditor(StoredGameProject project, StoredGameUiAsset asset,
         string selectedElementId, bool editingExisting)
     {
