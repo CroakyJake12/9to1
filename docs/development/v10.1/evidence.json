@@ -547,6 +547,13 @@
       "V10-REQ-00642",
       "V10-REQ-00643",
       "V10-REQ-00644"
+    ],
+    "trust.organisation-jobs-audit-lifecycle": [
+      "V10-REQ-00645",
+      "V10-REQ-00646",
+      "V10-REQ-00647",
+      "V10-REQ-00648",
+      "V10-REQ-00649"
     ]
   },
   "product_checks": [

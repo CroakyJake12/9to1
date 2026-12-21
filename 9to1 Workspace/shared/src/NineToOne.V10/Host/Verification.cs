@@ -146,6 +146,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.organisation-policy-delivery", OrganisationPolicyDeliveryAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-resources-billing", OrganisationResourcesBillingAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-shared-services", OrganisationSharedServicesAsync).ConfigureAwait(false);
+        await Add(checks, "trust.organisation-jobs-audit-lifecycle", OrganisationJobsAuditLifecycleAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -20896,6 +20897,270 @@ public sealed class VerificationRunner
             "organisation-admin.not_found", "foreign team agents view").ConfigureAwait(false);
 
         return "Team Space & Drive and Connect manage access/configuration through canonical owning services, showing selected shared resource, responsible people and effective scope with Open in owning app beside supported configuration actions; administrative access does not automatically expose private conversations, personal files or personal memory. Devices & Mesh lists enrolled devices and policy acknowledgement independently of reachability; Team Agents show each shared Assistant/Specialist, responsible owner, configured scope and operational state, preview affected schedules/resources/pending work on responsibility change, and viewing never grants private sources or restarts the task. Suspension/removal review covers organisation-funded admission, shared assets, schedules and team-AI responsibilities; supported transfers resolve to eligible owners before commit; new applicable access is blocked when the operation applies, offline cleanup remains pending, and completed work/personal data retain original identities and histories. Validation and neutral foreign ownership boundaries verified";
+    }
+
+    private async Task<string> OrganisationJobsAuditLifecycleAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        _ = await rt.OrganisationLifecycle.StartAsync(new OrganisationLifecycleStartRequest(
+            "org-lifecycle-1", ["asset-1", "asset-2"], ["schedule-1"], ["record-1", "record-2"],
+            ["job-active-1"], "team"), owner).ConfigureAwait(false);
+
+        var bulkRequest = new OrganisationBulkJobRequest("org-lifecycle-1", "Bulk suspend",
+            "Suspend selected members", "policy-revision-7",
+            [
+                new OrganisationBulkJobTargetInput("t-accepted", true, null, "Accepted", "Accepted for bulk apply", false),
+                new OrganisationBulkJobTargetInput("t-applying", true, null, "Applying", "Applying change", false),
+                new OrganisationBulkJobTargetInput("t-completed", true, null, "Completed", "Change completed", true),
+                new OrganisationBulkJobTargetInput("t-failed", true, null, "Failed", "Target rejected change", false),
+                new OrganisationBulkJobTargetInput("t-skipped", false, "Policy disallows target", "Completed", null, true)
+            ]);
+        var bulkReview = await rt.OrganisationLifecycle.ReviewBulkJobAsync(bulkRequest, owner).ConfigureAwait(false);
+        Expect(bulkReview.Action == "Bulk suspend" && bulkReview.RequestedChange == "Suspend selected members" &&
+               bulkReview.PolicyRevision == "policy-revision-7" &&
+               bulkReview.SelectedTargetCount == 5 && bulkReview.EligibleCount == 4 &&
+               bulkReview.IneligibleCount == 1 && bulkReview.PerTargetEligibilityBeforeConfirmation &&
+               bulkReview.PolicyRevisionShown && bulkReview.ConfirmLabel == "Confirm bulk job" &&
+               bulkReview.Targets.Single(target => target.TargetId == "t-skipped") is
+                   { Eligible: false, Reason: "Policy disallows target" } &&
+               bulkReview.Targets.Single(target => target.TargetId == "t-accepted") is
+                   { Eligible: true, Reason: null } &&
+               bulkReview.Message.Contains("before confirmation", StringComparison.Ordinal),
+            "Bulk-job review did not show selected targets, requested change, policy revision and per-target eligibility before confirmation");
+        var bulkRun = await rt.OrganisationLifecycle.RunBulkJobAsync(bulkRequest, owner).ConfigureAwait(false);
+        Expect(!string.IsNullOrWhiteSpace(bulkRun.JobId) && bulkRun.Action == "Bulk suspend" &&
+               bulkRun.RequestedChange == "Suspend selected members" && bulkRun.PolicyRevision == "policy-revision-7" &&
+               bulkRun.State == "Completed" && bulkRun.Items.Count == 5 &&
+               bulkRun.AcceptedCount == 1 && bulkRun.ApplyingCount == 1 && bulkRun.CompletedCount == 1 &&
+               bulkRun.FailedCount == 1 && bulkRun.SkippedCount == 1 &&
+               bulkRun.Items.Single(item => item.TargetId == "t-accepted") is
+                   { State: "Accepted", Detail: "Accepted for bulk apply", EffectCommitted: false } &&
+               bulkRun.Items.Single(item => item.TargetId == "t-applying") is
+                   { State: "Applying", Detail: "Applying change", EffectCommitted: false } &&
+               bulkRun.Items.Single(item => item.TargetId == "t-completed") is
+                   { State: "Completed", Detail: "Change completed", EffectCommitted: true } &&
+               bulkRun.Items.Single(item => item.TargetId == "t-failed") is
+                   { State: "Failed", Detail: "Target rejected change", EffectCommitted: false } &&
+               bulkRun.Items.Single(item => item.TargetId == "t-skipped") is
+                   { State: "Skipped", Detail: "Policy disallows target", EffectCommitted: false } &&
+               bulkRun.Message.Contains("1 Accepted, 1 Applying, 1 Completed, 1 Failed and 1 Skipped", StringComparison.Ordinal),
+            "Running bulk job did not display accepted/applying/completed/failed/skipped items with counts and per-target detail");
+        var bulkCancel = await rt.OrganisationLifecycle.CancelBulkJobAsync(
+            new OrganisationBulkJobCancelRequest("org-lifecycle-1", bulkRun.JobId), owner).ConfigureAwait(false);
+        Expect(bulkCancel.State == "Cancelled" &&
+               bulkCancel.CancellableUnstartedTargets.SequenceEqual(["t-accepted"], StringComparer.Ordinal) &&
+               bulkCancel.ItemsInProgress.SequenceEqual(["t-applying"], StringComparer.Ordinal) &&
+               bulkCancel.AlreadyCommittedTargets.SequenceEqual(["t-completed"], StringComparer.Ordinal) &&
+               bulkCancel.ExplainsWhichUnstartedItemsCanStop && !bulkCancel.ClaimsToReverseCommittedEffects &&
+               bulkCancel.Message.Contains("unstarted accepted item(s) [t-accepted] can stop", StringComparison.Ordinal) &&
+               bulkCancel.Message.Contains("effects already committed on [t-completed] are not reversed", StringComparison.Ordinal),
+            "Cancelling a bulk job did not explain which unstarted items can stop or falsely claimed to reverse committed effects");
+        await ExpectV10Async(
+            () => rt.OrganisationLifecycle.RunBulkJobAsync(new OrganisationBulkJobRequest(
+                "org-lifecycle-1", "Bulk", "Change", "rev-1",
+                [new OrganisationBulkJobTargetInput("t1", true, null, "Unknown")]), owner),
+            "organisation-lifecycle.bulk_outcome_invalid", "bulk target with unknown outcome").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationLifecycle.ReviewBulkJobAsync(new OrganisationBulkJobRequest(
+                "org-lifecycle-1", "Bulk", "Change", "rev-1", []), owner),
+            "organisation-lifecycle.bulk_invalid", "bulk action without selected targets").ConfigureAwait(false);
+
+        var ev1Time = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var ev2Time = DateTimeOffset.UtcNow.AddHours(-2);
+        var ev1 = await rt.OrganisationLifecycle.RecordAuditAsync(new OrganisationAuditRecordRequest(
+            "org-lifecycle-1", "audit-ev-1", ev1Time, "owner@example.com", "delegate@example.com",
+            "org-lifecycle-1/policy/policy-1", "policy.publish", "success", "3",
+            "before-secret", "after-secret"), owner).ConfigureAwait(false);
+        _ = await rt.OrganisationLifecycle.RecordAuditAsync(new OrganisationAuditRecordRequest(
+            "org-lifecycle-1", "audit-ev-2", ev2Time, "member@example.com", null,
+            "org-lifecycle-1/member/mem-1", "member.suspend", "success", "4",
+            "before-member", "after-member"), owner).ConfigureAwait(false);
+        Expect(ev1.EventId == "audit-ev-1" && ev1.Revision == "3" &&
+               ev1.RedactedBefore == "before-secret" && ev1.RedactedAfter == "after-secret" &&
+               ev1.PreservesRelevantRevisionAndRedactedBeforeAfter &&
+               !ev1.AuditVisibilityGrantsMessageBodyAccess && !ev1.AuditVisibilityGrantsDocumentBodyAccess &&
+               ev1.Message.Contains("Audit visibility does not confer access to underlying messages or document bodies", StringComparison.Ordinal),
+            "Audit detail did not preserve revision/redacted before-and-after or avoid granting underlying message/document access");
+        var audit = await rt.OrganisationLifecycle.OpenAuditAsync(
+            new OrganisationAuditRequest("org-lifecycle-1"), owner).ConfigureAwait(false);
+        Expect(audit.Columns.SequenceEqual(
+                   ["Time", "Actor or delegated actor", "Target", "Action", "Outcome"], StringComparer.Ordinal) &&
+               audit.Entries.Count == 2 && audit.Entries[0].EventId == "audit-ev-1" &&
+               audit.Entries[0].Actor == "owner@example.com" &&
+               audit.Entries[0].DelegatedActor == "delegate@example.com" &&
+               audit.Entries[0].ActorOrDelegatedActor == "owner@example.com (delegated: delegate@example.com)" &&
+               audit.Entries[0].Target == "org-lifecycle-1/policy/policy-1" &&
+               audit.Entries[0].Action == "policy.publish" && audit.Entries[0].Outcome == "success" &&
+               audit.Entries[0].DetailsActionLabel == "Details" && audit.Entries[0].AccessibleDetailsAction &&
+               audit.Entries[0].DetailsAction is { Label: "Details", Enabled: true } &&
+               audit.Entries[1].ActorOrDelegatedActor == "member@example.com" &&
+               audit.Message.Contains("Audit visibility does not confer access to underlying messages or document bodies", StringComparison.Ordinal),
+            "Audit & activity did not provide time/actor or delegated actor/target/action/outcome columns, accessible details action or non-message access boundary");
+        var actorFiltered = await rt.OrganisationLifecycle.OpenAuditAsync(new OrganisationAuditRequest(
+            "org-lifecycle-1", ActorFilter: "delegate"), owner).ConfigureAwait(false);
+        var targetFiltered = await rt.OrganisationLifecycle.OpenAuditAsync(new OrganisationAuditRequest(
+            "org-lifecycle-1", TargetFilter: "member"), owner).ConfigureAwait(false);
+        var actionFiltered = await rt.OrganisationLifecycle.OpenAuditAsync(new OrganisationAuditRequest(
+            "org-lifecycle-1", ActionFilter: "policy"), owner).ConfigureAwait(false);
+        Expect(actorFiltered.Entries.Count == 1 && actorFiltered.Entries[0].EventId == "audit-ev-1" &&
+               targetFiltered.Entries.Count == 1 && targetFiltered.Entries[0].EventId == "audit-ev-2" &&
+               actionFiltered.Entries.Count == 1 && actionFiltered.Entries[0].EventId == "audit-ev-1",
+            "Audit filters by actor, target or action did not narrow entries");
+        var auditDetail = await rt.OrganisationLifecycle.OpenAuditDetailAsync(
+            new OrganisationAuditDetailRequest("org-lifecycle-1", "audit-ev-1"), owner).ConfigureAwait(false);
+        Expect(auditDetail.EventId == "audit-ev-1" && auditDetail.Revision == "3" &&
+               auditDetail.RedactedBefore == "before-secret" && auditDetail.RedactedAfter == "after-secret" &&
+               auditDetail.PreservesRelevantRevisionAndRedactedBeforeAfter &&
+               !auditDetail.AuditVisibilityGrantsMessageBodyAccess &&
+               !auditDetail.AuditVisibilityGrantsDocumentBodyAccess,
+            "Opening an audit entry did not preserve revision/redacted before-and-after or access boundaries");
+        var auditExport = await rt.OrganisationLifecycle.ExportAuditAsync(new OrganisationAuditExportRequest(
+            "org-lifecycle-1", "Last 7 days", "delegate", null, "policy", null), owner).ConfigureAwait(false);
+        Expect(auditExport.UsesSelectedFilters && auditExport.ReviewOfIncludedFieldsBeforeExport &&
+               auditExport.EntryCount == 1 &&
+               auditExport.AppliedFilters.Contains("time=Last 7 days") &&
+               auditExport.AppliedFilters.Contains("actor=delegate") &&
+               auditExport.AppliedFilters.Contains("action=policy") &&
+               auditExport.IncludedFields.SequenceEqual(
+                   ["Time", "Actor or delegated actor", "Target", "Action", "Outcome"], StringComparer.Ordinal) &&
+               auditExport.Message.Contains("does not grant underlying message or document body access", StringComparison.Ordinal),
+            "Audit export did not use selected filters and review included fields or preserve non-access boundary");
+        await ExpectV10Async(
+            () => rt.OrganisationLifecycle.OpenAuditDetailAsync(
+                new OrganisationAuditDetailRequest("org-lifecycle-1", "audit-missing"), owner),
+            "organisation-lifecycle.audit_not_found", "unknown audit entry").ConfigureAwait(false);
+
+        var configExport = await rt.OrganisationLifecycle.ExportConfigurationAsync(
+            new OrganisationConfigExportRequest("org-lifecycle-1",
+                ["configuration", "membership", "policy"], "organisation admin export",
+                ["personal.settings", "private.messages"], ["secret-policy"]), owner).ConfigureAwait(false);
+        Expect(configExport.ExportId.StartsWith("config-export", StringComparison.Ordinal) &&
+               configExport.IncludedCategories.SequenceEqual(["configuration", "membership", "policy"], StringComparer.Ordinal) &&
+               configExport.PermissionScope == "organisation admin export" &&
+               configExport.IdentifiesCategoriesAndScopeBeforeJob && configExport.BoundedJob &&
+               configExport.State == "Completed" &&
+               configExport.OmittedRecords.SequenceEqual(["personal.settings", "private.messages"], StringComparer.Ordinal) &&
+               configExport.WithheldRecords.SequenceEqual(["secret-policy"], StringComparer.Ordinal) &&
+               configExport.ReportsCompletionAndOmittedOrWithheldRecords &&
+               configExport.Message.Contains("identified included categories", StringComparison.Ordinal) &&
+               configExport.Message.Contains("omitted", StringComparison.Ordinal) &&
+               configExport.Message.Contains("withheld", StringComparison.Ordinal),
+            "Configuration export did not identify categories/permission scope before a bounded job or report completion with omitted/withheld records");
+        await ExpectV10Async(
+            () => rt.OrganisationLifecycle.ExportConfigurationAsync(
+                new OrganisationConfigExportRequest("org-lifecycle-1", [], "scope"), owner),
+            "organisation-lifecycle.export_invalid", "configuration export without categories").ConfigureAwait(false);
+        var importPreview = await rt.OrganisationLifecycle.PreviewImportAsync(
+            new OrganisationConfigImportRequest("org-lifecycle-1", "2.1.0", ["core@1.0", "policy-schema@2"],
+                "org-lifecycle-1", "team", "team", ["Role: Analyst", "Policy: Default"]), owner).ConfigureAwait(false);
+        Expect(importPreview.VersionValidated && importPreview.DependenciesValidated &&
+               importPreview.TargetOrganisationValidated &&
+               importPreview.Dependencies.SequenceEqual(["core@1.0", "policy-schema@2"], StringComparer.Ordinal) &&
+               importPreview.PreviewedChanges.SequenceEqual(["Role: Analyst", "Policy: Default"], StringComparer.Ordinal) &&
+               importPreview.DelegationWithinActorBoundary &&
+               importPreview.CannotBypassActorDelegationLimit &&
+               importPreview.CannotOverwritePersonalSettings && importPreview.PreviewBeforeApply &&
+               importPreview.Message.Contains("previewed changes", StringComparison.Ordinal) &&
+               importPreview.Message.Contains("cannot overwrite personal settings", StringComparison.Ordinal),
+            "Import preview did not validate version/dependencies/target organisation or preview changes within actor delegation/personal-settings boundaries");
+        var overDelegationPreview = await rt.OrganisationLifecycle.PreviewImportAsync(
+            new OrganisationConfigImportRequest("org-lifecycle-1", "2.1.0", ["core@1.0"],
+                "org-lifecycle-1", "team", "organisation", ["Role: Owner"]), owner).ConfigureAwait(false);
+        Expect(!overDelegationPreview.DelegationWithinActorBoundary &&
+               overDelegationPreview.CannotBypassActorDelegationLimit &&
+               overDelegationPreview.Message.Contains("would exceed", StringComparison.Ordinal),
+            "Import preview did not identify requested delegation beyond actor boundary");
+        await ExpectV10Async(
+            () => rt.OrganisationLifecycle.ApplyImportAsync(new OrganisationConfigImportRequest(
+                "org-lifecycle-1", "2.1.0", ["core@1.0"], "org-lifecycle-1", "team", "organisation",
+                ["Role: Owner"]), owner),
+            "organisation-lifecycle.import_delegation_exceeded", "import bypassing actor delegation limit").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationLifecycle.ApplyImportAsync(new OrganisationConfigImportRequest(
+                "org-lifecycle-1", "2.1.0", ["core@1.0"], "org-lifecycle-1", "team", "team",
+                ["Personal preference"], true), owner),
+            "organisation-lifecycle.personal_settings_overwrite_denied", "import overwriting personal settings").ConfigureAwait(false);
+        var importApplied = await rt.OrganisationLifecycle.ApplyImportAsync(
+            new OrganisationConfigImportRequest("org-lifecycle-1", "2.1.0", ["core@1.0"], "org-lifecycle-1",
+                "team", "team", ["Role: Analyst"]), owner).ConfigureAwait(false);
+        Expect(importApplied.Applied && importApplied.VersionValidated && importApplied.DependenciesValidated &&
+               importApplied.TargetOrganisationValidated && importApplied.PreviewedChanges &&
+               importApplied.ActorDelegationRespected && !importApplied.PersonalSettingsOverwritten &&
+               importApplied.Message.Contains("personal settings were not overwritten", StringComparison.Ordinal),
+            "Import apply did not validate version/dependencies/target, respect delegation limit or protect personal settings");
+        await ExpectV10Async(
+            () => rt.OrganisationLifecycle.PreviewImportAsync(new OrganisationConfigImportRequest(
+                "org-lifecycle-1", "2.1.0", ["core@1.0"], "org-other", "team", "team", ["Change"]), owner),
+            "organisation-lifecycle.import_target_invalid", "import targeting another organisation").ConfigureAwait(false);
+
+        var transfer = await rt.OrganisationLifecycle.RequestOwnershipTransferAsync(
+            new OrganisationOwnershipTransferRequest("org-lifecycle-1", "user:recipient-lifecycle"), owner)
+            .ConfigureAwait(false);
+        Expect(!string.IsNullOrWhiteSpace(transfer.TransferId) && transfer.RecipientPrincipalId == "user:recipient-lifecycle" &&
+               transfer.State == "Pending acceptance" && transfer.PendingRecipientAcceptance &&
+               transfer.RequiresRecipientAcceptanceUnderOrganisationRules &&
+               transfer.DoesNotDiscloseProtectedObjectContent &&
+               transfer.Message.Contains("Pending acceptance", StringComparison.Ordinal) &&
+               transfer.Message.Contains("no protected object content is disclosed", StringComparison.Ordinal),
+            "Ownership transfer did not name authenticated recipient, remain pending acceptance or avoid content disclosure");
+        await ExpectV10Async(
+            () => rt.OrganisationLifecycle.AcceptOwnershipTransferAsync(new OrganisationOwnershipAcceptRequest(
+                "org-lifecycle-1", transfer.TransferId, "user:other"), owner),
+            "organisation-lifecycle.transfer_recipient_mismatch", "ownership acceptance by non-recipient").ConfigureAwait(false);
+        var acceptedTransfer = await rt.OrganisationLifecycle.AcceptOwnershipTransferAsync(
+            new OrganisationOwnershipAcceptRequest("org-lifecycle-1", transfer.TransferId, "user:recipient-lifecycle"), owner)
+            .ConfigureAwait(false);
+        Expect(acceptedTransfer.State == "Accepted" && !acceptedTransfer.PendingRecipientAcceptance &&
+               acceptedTransfer.RequiresRecipientAcceptanceUnderOrganisationRules &&
+               acceptedTransfer.DoesNotDiscloseProtectedObjectContent &&
+               acceptedTransfer.Message.Contains("accepted by named authenticated recipient", StringComparison.Ordinal),
+            "Ownership transfer acceptance did not require the named recipient or complete under organisation rules");
+        var closure = await rt.OrganisationLifecycle.PreviewClosureAsync(
+            new OrganisationClosureRequest("org-lifecycle-1", "Archive"), owner).ConfigureAwait(false);
+        Expect(closure.Operation == "Archive" &&
+               closure.SupportedOperations.SequenceEqual(["Archive", "Recovery", "Delete"], StringComparer.Ordinal) &&
+               closure.SeparateOperations && closure.PreviewBeforeCommit &&
+               closure.Assets.SequenceEqual(["asset-1", "asset-2"], StringComparer.Ordinal) &&
+               closure.Schedules.SequenceEqual(["schedule-1"], StringComparer.Ordinal) &&
+               closure.RetainedRecords.SequenceEqual(["record-1", "record-2"], StringComparer.Ordinal) &&
+               closure.ActiveJobs.SequenceEqual(["job-active-1"], StringComparer.Ordinal) &&
+               !closure.DeletingOrganisationDeletesMemberPersonalAccounts &&
+               !closure.RecoveryRecreatesRevokedExternalAccessWithoutRevalidation &&
+               closure.DoesNotDiscloseProtectedObjectContent && closure.DoesNotRestoreRevokedPermissions &&
+               closure.Message.Contains("Archive, Recovery and Delete remain separate", StringComparison.Ordinal) &&
+               closure.Message.Contains("does not delete members' personal accounts", StringComparison.Ordinal) &&
+               closure.Message.Contains("does not recreate revoked external access without revalidation", StringComparison.Ordinal) &&
+               closure.Message.Contains("do not disclose protected object content or restore revoked permissions", StringComparison.Ordinal),
+            "Closure preview did not keep Archive/Recovery/Delete separate, preview assets/schedules/retained records/active jobs or preserve personal-account/revalidation/non-disclosure boundaries");
+        var recovery = await rt.OrganisationLifecycle.PreviewClosureAsync(
+            new OrganisationClosureRequest("org-lifecycle-1", "Recovery"), owner).ConfigureAwait(false);
+        var deletion = await rt.OrganisationLifecycle.PreviewClosureAsync(
+            new OrganisationClosureRequest("org-lifecycle-1", "Delete"), owner).ConfigureAwait(false);
+        Expect(recovery.Operation == "Recovery" && deletion.Operation == "Delete" &&
+               !recovery.RecoveryRecreatesRevokedExternalAccessWithoutRevalidation &&
+               !deletion.DeletingOrganisationDeletesMemberPersonalAccounts,
+            "Recovery or Delete preview did not preserve separate operation boundaries");
+        await ExpectV10Async(
+            () => rt.OrganisationLifecycle.PreviewClosureAsync(
+                new OrganisationClosureRequest("org-lifecycle-1", "Transfer"), owner),
+            "organisation-lifecycle.closure_operation_invalid", "invalid closure operation").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.OrganisationLifecycle.StartAsync(new OrganisationLifecycleStartRequest(
+                "org-lifecycle-1", [], [], [], []), owner),
+            "organisation-lifecycle.exists", "duplicate lifecycle organisation identity").ConfigureAwait(false);
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-org-lifecycle-stranger",
+            PrincipalKind.User, "Org Lifecycle Stranger", "org-lifecycle-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationLifecycle.OpenAuditAsync(new OrganisationAuditRequest("org-lifecycle-1"), stranger),
+            "organisation-lifecycle.not_found", "foreign audit list").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationLifecycle.PreviewClosureAsync(
+                new OrganisationClosureRequest("org-lifecycle-1", "Delete"), stranger),
+            "organisation-lifecycle.not_found", "foreign closure preview").ConfigureAwait(false);
+
+        return "Bulk-job review shows selected targets, requested change, applicable policy revision and per-target eligibility before confirmation; running jobs report Accepted/Applying/Completed/Failed/Skipped items with counts and detail; Cancel explains which unstarted items can stop and never claims to reverse committed effects. Audit & activity lists time, actor/delegated actor, target, action and outcome with filters and accessible Details; detail preserves revision and redacted before/after, and audit visibility never grants underlying messages or document bodies; export uses selected filters and reviews included fields. Organisation export identifies included configuration/membership/policy categories and permission scope before a bounded job and reports completion with omitted/withheld records; import validates version, dependencies and target organisation, previews changes, cannot bypass actor delegation or overwrite personal settings. Ownership transfer names the authenticated recipient and stays Pending until that recipient accepts under organisation rules; Archive/Recovery/Delete are separate previewed operations; deleting an organisation never deletes members' personal accounts, recovery never recreates revoked external access without revalidation, and transfer/recovery previews disclose no protected object content or restore revoked permissions. Validation and neutral foreign ownership boundaries verified";
     }
 
     private async Task<string> McpConnectorsAsync()
