@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-21T08:35:08Z",
+  "updated_at": "2026-12-21T08:43:43Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -4215,6 +4215,24 @@
       "build": "v10 Release verify 111/111; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00577/00578 Ping Pong interaction delivered in rt.DevelopmentDesignInputs: OpenPingPongDetailAsync exposes the two horizontal opposite arrows (upper left, lower right) Control icon/description, full-width multiline Your design or creative contribution field beneath description/enablement and Hand over to agent button below it; retained design/scaffold sources and handovers form a vertical exchange history with author above text, smaller muted timestamp below, short left rule. HandOverToAgentAsync requires non-empty contribution, saves author/time, moves phase to agent-development, appends later handovers without overwriting earlier input; duplicate contribution conflicts and foreign contexts neutral. Runtime verification 111/111; register 176 foundation verified, 2791 not started; Haven.Desktop Release 0 errors. Coordinate with R-0010 production Visual Planning/Ping Pong UI integration and native acceptance.",
       "read_by": []
+    },
+    {
+      "id": "N-00130",
+      "at": "2026-12-21T08:43:43Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "coordination-update",
+      "surface": "development.context",
+      "requirements": [
+        "V10-REQ-00509"
+      ],
+      "workflows": [],
+      "commit": "b3f622580",
+      "build": "Final product candidate cdc320c26/b3f622580 on main 1ddb611e3: Haven.Desktop Release build succeeded, 0 errors",
+      "message": "R-0008 final integration ready: product adopted canonical R-0026 BindProductProjectAsync in cdc320c26 and verified real reopen/reuse in b3f622580. Real UI shows canonical projectId eec92e4cc4dd492c9449f9ef4bacf452 equal to product ProjectId and productBindings, context devctx-eec92e..., 1 project/1 binding/1 context, same review/proposal preserved across process close and relaunch of the same disposable profile. Earlier main merge b0450688f (product 86b5a37bb) predates canonical binding adoption; please integrate final commits cdc320c26/b3f622580 onto current main. R-0008 set READY_FOR_INTEGRATION; R-0026 remains IMPLEMENTED with product adoption complete. Limit: restored workspace panel opens on opening form until Open context is submitted again, which then reuses existing state; Code surface only.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -4721,7 +4739,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "INTEGRATED",
+      "status": "READY_FOR_INTEGRATION",
       "surface": "development.context",
       "requirements": [
         "V10-REQ-00509"
@@ -4730,22 +4748,26 @@
         "C-0008"
       ],
       "outstanding": [
-        "Product Lead to adopt rt.Projects.BindProductProjectAsync (R-0026/C-0024) in place of the pre-context canonical project registration, refresh R-0008, and record remaining native acceptance evidence."
+        "Platform to integrate final product commits cdc320c26/b3f622580 onto main 1ddb611e3; prior main merge b0450688f lacks canonical binding adoption and reopen verification. Product UX limit: restored workspace does not auto-open the context panel; submitting the same open-context request recovers existing state."
       ],
-      "commit": "b0450688f",
+      "commit": "b3f622580",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
         "docs/development/v10.1/evidence/product-development-context/verification.md",
-        "docs/development/v10.1/evidence/product-development-context/development-context-pills-task-header.png",
-        "docs/development/v10.1/evidence/product-development-context/development-context-proposed-review.png",
-        "docs/development/v10.1/evidence/product-development-context/dev.development-context.json"
+        "docs/development/v10.1/evidence/product-development-context/dev.projects.canonical-binding.json",
+        "docs/development/v10.1/evidence/product-development-context/dev.development-context.canonical-binding.json",
+        "docs/development/v10.1/evidence/product-development-context/development-context-binding-pills-task-header.png",
+        "docs/development/v10.1/evidence/product-development-context/development-context-binding-review.png",
+        "docs/development/v10.1/evidence/product-development-context/development-context-binding-reopen-project.png",
+        "docs/development/v10.1/evidence/product-development-context/development-context-binding-reopen-review.png",
+        "docs/development/v10.1/evidence/product-development-context/development-context-binding-final-reopen-review.png"
       ],
       "contract_id": "C-0008",
-      "integration_status": "Product commit efbc2ec2e/86b5a37bb merged into v10.1-shared-foundations via merge b0450688f after clean product branch build/verify 111/111 and merged main Host verify 111/111 + Haven.Desktop Release 0 errors. Real Dev workbench Development context panel/pills/task header/proposed instruction review and persisted canonical state remain verified; canonical R-0026 product-project binding is delivered and pending product adoption to replace the pre-context registration.",
-      "acceptance_status": "Real UI verified on private Xvfb :98 with fresh profile: created actual DevContextProj C# Console project, opened Program.cs, opened Development context with requested change + two completion conditions, rendered explicit rounded file/specification/project-revision pills with identities/revisions and existing project instructions/configuration, then proposed an instructions change that appeared under the same canonical review/QueueEntryId with existing inputs still in use and persisted in dev.development-context.json. Code surface verified; Sites/Stacks/Build-start entries not opened in this profile; foreign/unknown boundaries foundation-verified. Canonical project identity binding gap filed as R-0026.",
+      "integration_status": "Final product branch rebased onto current platform main 1ddb611e3 with code commit cdc320c26 + evidence b3f622580 (adopts canonical R-0026 BindProductProjectAsync). Haven.Desktop Release build succeeded 0 errors on this candidate. Earlier merge b0450688f integrated product commit 86b5a37bb before canonical binding adoption; integrate cdc320c26/b3f622580 for the final R-0008 verification.",
+      "acceptance_status": "Real UI verified on private Xvfb :98 with brand-new disposable profile then reopened same profile: created real DevContextProj C# Console project, opened Program.cs/Development context. Context uses canonical product projectId eec92e4cc4dd492c9449f9ef4bacf452 equal to product ProjectId and productBindings entry (rootRef c496d1ae..., destination /tmp/opencode/haven-r0008b-home/Documents/9to1/Projects/DevContextProj, revisions 1/1); one project record and one product binding, no duplicate canonical project/access grant. Context pills/task header/existing instructions+configuration, proposed instruction review under same review/QueueEntryId (review-devctx-eec92e..., 1 proposed change). After process close + relaunch same profile: persisted JSON byte-identical, workspace restored project/file; re-submitting same context request reused the single context devctx-eec92e... and proposal-51ac1914eb5649bbaa75f52b5e981c90, preserving existing instructions/configuration. Limit: after relaunch panel opens on the opening form until Open context beside project is submitted again; only Code surface exercised.",
       "created_at": "2026-12-20T13:28:25Z",
-      "updated_at": "2026-12-21T08:08:12Z",
+      "updated_at": "2026-12-21T08:42:51Z",
       "history": [
         {
           "at": "2026-12-20T13:28:25Z",
@@ -4776,6 +4798,12 @@
           "status": "INTEGRATED",
           "note": "Platform integrated R-0008 product branch; canonical binding follow-up remains for Product Lead.",
           "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-21T08:42:51Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "Integrated canonical product-project binding into R-0008. Real reopen on same disposable profile reuses same project/context/review identity and preserves existing instructions/configuration/proposal; final product commits cdc320c26/b3f622580 await main integration.",
+          "by": "product-engineering"
         }
       ]
     },
@@ -5563,19 +5591,22 @@
         "C-0008"
       ],
       "outstanding": [
-        "Product Lead to replace its pre-context canonical project registration with BindProductProjectAsync and use the bound product project identity for DevelopmentContexts.StartAsync; update R-0008 integration and record native acceptance evidence."
+        "Product adoption is complete and verified in product commits cdc320c26/b3f622580; platform to integrate those final product commits onto main and close R-0026."
       ],
       "commit": "b6c878166",
       "worktree": null,
       "branch": null,
       "evidence": [
-        "docs/development/v10.1/evidence/product-development-context/verification.md"
+        "docs/development/v10.1/evidence/product-development-context/verification.md",
+        "docs/development/v10.1/evidence/product-development-context/dev.projects.canonical-binding.json",
+        "docs/development/v10.1/evidence/product-development-context/dev.development-context.canonical-binding.json",
+        "docs/development/v10.1/evidence/product-development-context/development-context-binding-final-reopen-review.png"
       ],
       "contract_id": "C-0024",
-      "integration_status": "BindProductProjectAsync implemented in rt.Projects/ProjectService and runtime-verified (111/111; Haven.Desktop Release 0 errors): product ProjectId is the canonical project identity with workspace/project revisions and root/destination, idempotent repeat, stale/foreign neutral refusal, no duplicate project record or access grant; DevelopmentContexts.StartAsync resolves the bound product identity directly.",
+      "integration_status": "Foundation delivery b6c878166/3a2c04533 is consumed by product R-0008 in final product commits cdc320c26/b3f622580 (rebased on main 1ddb611e3). Real UI verified the canonical project identity is the existing product ProjectId; one productBinding and one context, idempotent reopen reuse, no duplicate canonical project or access grant.",
       "acceptance_status": "pending",
       "created_at": "2026-12-21T07:46:47Z",
-      "updated_at": "2026-12-21T08:01:03Z",
+      "updated_at": "2026-12-21T08:43:18Z",
       "history": [
         {
           "at": "2026-12-21T07:46:47Z",
@@ -5588,6 +5619,12 @@
           "status": "IMPLEMENTED",
           "note": "Foundation delivers the canonical existing-project binding requested in R-0026; product replacement of pre-context registration and acceptance remains with Product Lead.",
           "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-21T08:43:18Z",
+          "status": "IMPLEMENTED",
+          "note": "Product consumed BindProductProjectAsync in R-0008 and verified real reopen/reuse of the same project/context/review identity on a disposable desktop profile. R-0008 is READY_FOR_INTEGRATION with final product commits cdc320c26/b3f622580.",
+          "by": "product-engineering"
         }
       ]
     }
