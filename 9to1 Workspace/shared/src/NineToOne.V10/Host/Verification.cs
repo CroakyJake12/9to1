@@ -140,6 +140,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.development-combined-controls", DevelopmentCombinedControlsAsync).ConfigureAwait(false);
         await Add(checks, "trust.permissions-trust", PermissionsTrustAsync).ConfigureAwait(false);
         await Add(checks, "trust.privacy-personal-data", PrivacyPersonalDataAsync).ConfigureAwait(false);
+        await Add(checks, "trust.sandbox-execution-settings", SandboxExecutionSettingsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -19480,6 +19481,104 @@ public sealed class VerificationRunner
             "privacy.replica_not_found", "acknowledging unknown associated replica").ConfigureAwait(false);
 
         return "Privacy and data groups AI processing, Optional diagnostics, Memory and learning and Your information with short explanations beside controls and quiet Account/This device badges; flow explanation references selected context and chosen processor only on the current authorised route without implying all personal information is sent. Cloud processing offers Ask before cloud/Local only with visible selected state, constrains future affected requests without altering existing record storage; processor inspection shows purpose/categories/location/known retention and keeps missing information unknown without guarantees. Product analytics is an explicit switch for declared minimised measurements with message/document content excluded and no retrospective upload; Crash reports offer Ask each time/Never send and prepared reports are inspectable with content/exclusions before sending. Manage memory opens scoped inspection/correction/deletion through canonical GMP/Guardian with actual inspected scope and personal vs organisation-owned distinction; Background Learning remains separate from Memory frequency and memory display preferences do not enable training or widen access. Prepare export selects records/authorised attachments/destination/format with inclusion preview identifying unavailable sources/redactions/dependent attachments before Create export; preparation and completion are separate, export opens only after file exists, and partial packages name missing selected items. Review deletion shows exact records/replicas/retention/pending cleanup; confirmation names chosen scope without affecting unrelated accounts/organisations, offline replicas remain Pending removal until acknowledged, and failed deletion preserves attributable outcome and retry path without claiming every copy removed. Validation verified";
+    }
+
+    private async Task<string> SandboxExecutionSettingsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var page = await rt.SandboxSettings.OpenPageAsync(new SandboxPageRequest("machine-alpha"), owner)
+            .ConfigureAwait(false);
+        Expect(page.Heading == "Sandbox" &&
+               page.SupportedBoundaries.SequenceEqual(["Local only", "Managed sandbox"], StringComparer.Ordinal) &&
+               page.DestinationLinks.Count == 4 &&
+               page.DestinationLinks.Select(link => link.Label).SequenceEqual(
+                   ["Agent test permissions", "Command review", "Virtual Device", "Shared permission registry"], StringComparer.Ordinal) &&
+               page.DestinationLinks.All(link => !string.IsNullOrWhiteSpace(link.ControlsDescription) &&
+                   link.OpensDestinationOnly && !link.CreatesSandbox && !link.ActivatesTest) &&
+               page.UsesSameRuntimeAndMachineSettingsAsS4AndS5 &&
+               !page.OpeningDestinationCreatesSandbox && !page.OpeningDestinationActivatesTest &&
+               page.MachineSettingsApplyToExactSelectedMachine && page.MachineId == "machine-alpha" &&
+               page.SelectedBoundary == "Local only" &&
+               !page.HumanFacingSettingGrantsBlitzLease && !page.ModelSideAvailabilityGrantsBlitzLease &&
+               !page.HumanFacingSettingAcceptsCommandExecution && !page.ModelSideAvailabilityAcceptsCommandExecution &&
+               page.Message.Contains("exact machine machine-alpha", StringComparison.Ordinal) &&
+               page.Message.Contains("does not create a sandbox or activate a test", StringComparison.Ordinal),
+            "Sandbox page did not identify supported boundaries, direct destination links and their controlled scope, exact-machine application, or truthful non-creation/non-activation/non-lease semantics");
+
+        var compact = await rt.SandboxSettings.OpenCompactAsync(new SandboxCompactRequest("local-runtime"), owner)
+            .ConfigureAwait(false);
+        Expect(compact.Runtime == "local-runtime" && compact.SandboxRowLabel == "Sandbox" &&
+               compact.SandboxRowExpandsControlsInSameCompactPopup && !compact.SendsUserToSettingsPage &&
+               compact.ImmediateAdjustmentRouteRetained &&
+               compact.SandboxOptions.SequenceEqual(["Local only", "Managed sandbox"], StringComparer.Ordinal) &&
+               compact.ManageMayExposeFullerExplanationsAndDefaults &&
+               compact.ManageDoesNotRemoveImmediateAdjustmentRoute &&
+               !compact.PermissionSelectorChangesRunningJobSilently &&
+               compact.Message.Contains("same compact pop-up", StringComparison.Ordinal) &&
+               compact.Message.Contains("never alters a running job silently", StringComparison.Ordinal),
+            "Composer permissions pop-up did not keep the Sandbox row expanding controls inline without sending to Settings or silently changing a running job");
+
+        var localApplied = await rt.SandboxSettings.ApplyBoundaryChangeAsync(new SandboxBoundaryChangeRequest(
+            "machine-alpha", "local-runtime", "Local only"), owner).ConfigureAwait(false);
+        Expect(localApplied.IsSupported && !localApplied.Disabled && localApplied.UnsupportedReason is null &&
+               localApplied.Applied && localApplied.MachineId == "machine-alpha" &&
+               localApplied.TargetRuntime == "local-runtime" && localApplied.RequestedBoundary == "Local only" &&
+               localApplied.PreviousBoundary == "Local only" && localApplied.AppliesToFutureWork &&
+               !localApplied.RequiresSupportedRestart && !localApplied.RequiresOwningAuthority &&
+               !localApplied.RequiresReview && localApplied.AuthoritySatisfied && localApplied.ReviewSatisfied &&
+               !localApplied.SandboxLabelIsEvidenceOfOsIsolation &&
+               localApplied.Message.Contains("targets runtime local-runtime", StringComparison.Ordinal) &&
+               localApplied.Message.Contains("requested boundary Local only", StringComparison.Ordinal) &&
+               localApplied.Message.Contains("applies to future work", StringComparison.Ordinal) &&
+               localApplied.Message.Contains("not evidence that the operating system has applied isolation", StringComparison.Ordinal),
+            "Supported sandbox boundary change did not show target runtime/requested boundary/future-work effect or disclaim OS isolation evidence");
+        await ExpectV10Async(
+            () => rt.SandboxSettings.ApplyBoundaryChangeAsync(new SandboxBoundaryChangeRequest(
+                "machine-alpha", "local-runtime", "Managed sandbox", IsLessRestrictive: true), owner),
+            "trust.sandbox.review_required", "less restrictive boundary change without review").ConfigureAwait(false);
+        var widened = await rt.SandboxSettings.ApplyBoundaryChangeAsync(new SandboxBoundaryChangeRequest(
+            "machine-alpha", "local-runtime", "Managed sandbox", IsLessRestrictive: true, ReviewApproved: true), owner)
+            .ConfigureAwait(false);
+        Expect(widened.Applied && widened.IsSupported && widened.RequestedBoundary == "Managed sandbox" &&
+               widened.RequiresOwningAuthority && widened.RequiresReview &&
+               widened.AuthoritySatisfied && widened.ReviewSatisfied &&
+               widened.RequiresSupportedRestart && !widened.AppliesToFutureWork &&
+               !widened.SandboxLabelIsEvidenceOfOsIsolation &&
+               widened.Message.Contains("less restrictive selection was authorised and reviewed", StringComparison.Ordinal) &&
+               widened.Message.Contains("requires a supported restart", StringComparison.Ordinal),
+            "Less restrictive boundary selection did not require owning authority/review or report its supported-restart effect");
+        var unsupported = await rt.SandboxSettings.ApplyBoundaryChangeAsync(new SandboxBoundaryChangeRequest(
+            "machine-alpha", "local-runtime", "Kernel isolation"), owner).ConfigureAwait(false);
+        Expect(!unsupported.IsSupported && unsupported.Disabled && !unsupported.Applied &&
+               unsupported.UnsupportedReason is not null &&
+               unsupported.UnsupportedReason.Contains("not supported by target runtime", StringComparison.Ordinal) &&
+               !unsupported.AppliesToFutureWork && !unsupported.RequiresSupportedRestart &&
+               !unsupported.AuthoritySatisfied && !unsupported.ReviewSatisfied &&
+               !unsupported.SandboxLabelIsEvidenceOfOsIsolation &&
+               unsupported.Message.Contains("disabled with its reason", StringComparison.Ordinal) &&
+               unsupported.Message.Contains("no boundary change was applied", StringComparison.Ordinal),
+            "Unsupported sandbox boundary was not disabled with a reason or still reported as applied");
+        var pageAfter = await rt.SandboxSettings.OpenPageAsync(new SandboxPageRequest("machine-alpha"), owner)
+            .ConfigureAwait(false);
+        Expect(pageAfter.SelectedBoundary == "Managed sandbox" &&
+               pageAfter.MachineId == "machine-alpha" &&
+               pageAfter.MachineSettingsApplyToExactSelectedMachine &&
+               !pageAfter.HumanFacingSettingGrantsBlitzLease &&
+               !pageAfter.ModelSideAvailabilityGrantsBlitzLease &&
+               !pageAfter.HumanFacingSettingAcceptsCommandExecution &&
+               !pageAfter.ModelSideAvailabilityAcceptsCommandExecution,
+            "Sandbox page lost the applied boundary or overwrote exact-machine application semantics");
+        await ExpectV10Async(
+            () => rt.SandboxSettings.ApplyBoundaryChangeAsync(new SandboxBoundaryChangeRequest(
+                "   ", "local-runtime", "Local only"), owner),
+            "sandbox.boundary_invalid", "sandbox boundary change without exact machine").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.SandboxSettings.ApplyBoundaryChangeAsync(new SandboxBoundaryChangeRequest(
+                "machine-alpha", "   ", "Local only"), owner),
+            "sandbox.boundary_invalid", "sandbox boundary change without target runtime").ConfigureAwait(false);
+
+        return "Sandbox identifies supported testing and execution boundaries with direct links to Agent test permissions, command review, Virtual Device and the shared permission registry; each row describes what its destination controls, opening is a view of the same runtime/machine settings without creating a sandbox or activating a test, machine settings apply only to the exact selected machine, and neither human-facing nor model-side availability grants a Blitz capture/input lease or accepts command execution. The composer permissions pop-up keeps the Sandbox row expanding controls in the same compact pop-up instead of sending to Settings; Manage may expose fuller explanations/defaults without removing the immediate route, and a permission selector never alters a running job silently. Boundary changes report target runtime, requested boundary and future-work or supported-restart effect; unsupported boundaries are disabled with their reason; less restrictive selection requires owning authority and applicable review; the sandbox label is never evidence that the operating system applied isolation. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

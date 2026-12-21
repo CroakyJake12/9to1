@@ -996,7 +996,7 @@ public sealed class PrivacyService : IPrivacyService, IRetentionGuard, IPrivacyP
 }
 
 /// <summary>Sandbox policy lease authority. Widening always requires a new Guardian decision.</summary>
-public sealed class SandboxService : ISandboxService
+public sealed class SandboxService : ISandboxService, ISandboxExecutionSettingsService
 {
     private readonly JsonState<SandboxState> _state;
     private readonly IPermissionAuthority _permissions;
@@ -1209,6 +1209,164 @@ public sealed class SandboxService : ISandboxService
         }
     }
 
+    public async Task<SandboxPageView> OpenPageAsync(SandboxPageRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var machineId = string.IsNullOrWhiteSpace(request?.MachineId) ? null : request!.MachineId.Trim();
+        string? selected = null;
+        if (machineId is not null)
+        {
+            selected = await _state.ReadAsync(state =>
+                state.SelectedBoundaries.TryGetValue(machineId, out var boundary) ? boundary : "Local only", ct)
+                .ConfigureAwait(false);
+        }
+
+        var links = new[]
+        {
+            new SandboxDestinationLinkView("agent-test-permissions", "Agent test permissions", "shield",
+                "Controls which testing actions an agent may request; opens the existing permission view only.",
+                OpensDestinationOnly: true, CreatesSandbox: false, ActivatesTest: false),
+            new SandboxDestinationLinkView("command-review", "Command review", "terminal",
+                "Controls command review before execution; opening does not accept command execution.",
+                OpensDestinationOnly: true, CreatesSandbox: false, ActivatesTest: false),
+            new SandboxDestinationLinkView("virtual-device", "Virtual Device", "monitor",
+                "Controls the selected virtual device and exact machine settings; opening does not activate a test.",
+                OpensDestinationOnly: true, CreatesSandbox: false, ActivatesTest: false),
+            new SandboxDestinationLinkView("shared-permission-registry", "Shared permission registry", "shield-check",
+                "Controls shared runtime permissions used by Agent test permissions, command review and Virtual Device.",
+                OpensDestinationOnly: true, CreatesSandbox: false, ActivatesTest: false)
+        };
+        return new(
+            "Sandbox",
+            ["Local only", "Managed sandbox"],
+            links,
+            UsesSameRuntimeAndMachineSettingsAsS4AndS5: true,
+            OpeningDestinationCreatesSandbox: false,
+            OpeningDestinationActivatesTest: false,
+            MachineSettingsApplyToExactSelectedMachine: true,
+            machineId,
+            selected,
+            HumanFacingSettingGrantsBlitzLease: false,
+            ModelSideAvailabilityGrantsBlitzLease: false,
+            HumanFacingSettingAcceptsCommandExecution: false,
+            ModelSideAvailabilityAcceptsCommandExecution: false,
+            machineId is null
+                ? "Sandbox identifies supported testing/execution boundaries and links to Agent test permissions, command review, Virtual Device and the shared permission registry; opening a destination does not create a sandbox or activate a test, and a human-facing or model-side setting never grants a Blitz capture/input lease or accepts command execution."
+                : $"Sandbox for exact machine {machineId} shows selected boundary {selected}; machine settings apply only to this exact selected machine, and opening a destination does not create a sandbox or activate a test.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public Task<SandboxCompactView> OpenCompactAsync(SandboxCompactRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var runtime = string.IsNullOrWhiteSpace(request?.Runtime) ? "local-runtime" : request!.Runtime.Trim();
+        return Task.FromResult(new SandboxCompactView(
+            runtime,
+            "Sandbox",
+            SandboxRowExpandsControlsInSameCompactPopup: true,
+            SendsUserToSettingsPage: false,
+            ImmediateAdjustmentRouteRetained: true,
+            ["Local only", "Managed sandbox"],
+            ManageMayExposeFullerExplanationsAndDefaults: true,
+            ManageDoesNotRemoveImmediateAdjustmentRoute: true,
+            PermissionSelectorChangesRunningJobSilently: false,
+            "Composer permissions pop-up keeps the Sandbox row expanding controls in the same compact pop-up without sending the user to the Settings page; Manage may expose fuller explanations/defaults but the immediate adjustment route remains, and a permission selector never alters a running job silently.",
+            DateTimeOffset.UtcNow));
+    }
+
+    public async Task<SandboxBoundaryChangeView> ApplyBoundaryChangeAsync(SandboxBoundaryChangeRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.MachineId) ||
+            string.IsNullOrWhiteSpace(request.Runtime) || string.IsNullOrWhiteSpace(request.RequestedBoundary))
+        {
+            throw V10Guard.Validation("sandbox.boundary_invalid", "F-TRUST",
+                "A sandbox boundary change requires the exact machine, target runtime and requested boundary.");
+        }
+
+        var machineId = request.MachineId.Trim();
+        var runtime = request.Runtime.Trim();
+        var requested = request.RequestedBoundary.Trim();
+        var supported = requested is "Local only" or "Managed sandbox";
+        var current = await _state.ReadAsync(state =>
+            state.SelectedBoundaries.TryGetValue(machineId, out var boundary) ? boundary : "Local only", ct)
+            .ConfigureAwait(false);
+        var now = DateTimeOffset.UtcNow;
+        if (!supported)
+        {
+            return new(
+                $"sandbox-change-{Guid.NewGuid():N}",
+                machineId,
+                runtime,
+                requested,
+                current,
+                IsSupported: false,
+                Disabled: true,
+                UnsupportedReason: $"Boundary '{requested}' is not supported by target runtime '{runtime}'.",
+                Applied: false,
+                AppliesToFutureWork: false,
+                RequiresSupportedRestart: false,
+                RequiresOwningAuthority: false,
+                RequiresReview: false,
+                AuthoritySatisfied: false,
+                ReviewSatisfied: false,
+                SandboxLabelIsEvidenceOfOsIsolation: false,
+                $"Unsupported boundary '{requested}' for target runtime '{runtime}' on machine {machineId} is disabled with its reason; no boundary change was applied and a sandbox label is not evidence that the operating system applied isolation.",
+                now);
+        }
+
+        if (request.IsLessRestrictive)
+        {
+            if (!request.ReviewApproved)
+            {
+                throw V10Guard.Validation("trust.sandbox.review_required", "F-TRUST",
+                    "A less restrictive sandbox boundary still requires the owning authority and applicable review.");
+            }
+
+            await RequireAsync("sandbox.widen", machineId, ctx, ct).ConfigureAwait(false);
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await _state.MutateAsync(state =>
+            {
+                state.SelectedBoundaries[machineId] = requested;
+                return state;
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        await AuditAsync("sandbox.boundary_changed", ctx, machineId, requested, ct).ConfigureAwait(false);
+        var future = requested == "Local only";
+        var restart = requested == "Managed sandbox";
+        return new(
+            $"sandbox-change-{Guid.NewGuid():N}",
+            machineId,
+            runtime,
+            requested,
+            current,
+            IsSupported: true,
+            Disabled: false,
+            UnsupportedReason: null,
+            Applied: true,
+            AppliesToFutureWork: future,
+            RequiresSupportedRestart: restart,
+            RequiresOwningAuthority: request.IsLessRestrictive,
+            RequiresReview: request.IsLessRestrictive,
+            AuthoritySatisfied: true,
+            ReviewSatisfied: true,
+            SandboxLabelIsEvidenceOfOsIsolation: false,
+            $"Sandbox boundary change for exact machine {machineId} targets runtime {runtime} with requested boundary {requested}; {(future ? "it applies to future work" : restart ? "it requires a supported restart" : "it applies within the current runtime")}.{(request.IsLessRestrictive ? " The less restrictive selection was authorised and reviewed." : string.Empty)} The sandbox label is not evidence that the operating system has applied isolation.",
+            now);
+    }
+
     private async Task RequireAsync(string capability, string targetId, RequestContext ctx, CancellationToken ct)
     {
         var decision = await _permissions.EvaluateAsync(
@@ -1241,5 +1399,6 @@ public sealed class SandboxService : ISandboxService
     {
         public Dictionary<string, SandboxLease> Leases { get; set; } = new(StringComparer.Ordinal);
         public List<SandboxViolation> Violations { get; set; } = [];
+        public Dictionary<string, string> SelectedBoundaries { get; set; } = new(StringComparer.Ordinal);
     }
 }

@@ -205,6 +205,7 @@ public sealed class V10Runtime
     public IReferenceService References { get; }
     public IReplayService Replay { get; }
     public ISandboxService Sandbox { get; }
+    public ISandboxExecutionSettingsService SandboxSettings => (ISandboxExecutionSettingsService)Sandbox;
     public IOperationRuntime Operations { get; }
     public IOrganisationActionReviewService OrganisationActions { get; }
     public IIntegrationPackageService Integrations { get; }

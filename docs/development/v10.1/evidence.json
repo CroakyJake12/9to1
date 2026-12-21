@@ -506,6 +506,12 @@
       "V10-REQ-00613",
       "V10-REQ-00614",
       "V10-REQ-00615"
+    ],
+    "trust.sandbox-execution-settings": [
+      "V10-REQ-00616",
+      "V10-REQ-00617",
+      "V10-REQ-00618",
+      "V10-REQ-00619"
     ]
   },
   "product_checks": [
