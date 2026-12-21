@@ -391,6 +391,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         DataContext = this;
 
         WireShellControls();
+        InitialiseOrganiseConversationOverlay();
         SplitDivider.DragCompleted += (_, _) =>
         {
             if (IsSplitView) QueueWorkspaceSessionSave();
