@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-21T11:02:09Z",
+  "updated_at": "2026-12-21T12:43:32Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -4371,6 +4371,24 @@
       "build": "Final product candidate 95e0787ea on main db887d3b5: Haven.Desktop Release build succeeded, 0 errors",
       "message": "R-0024 product integration complete and ready for main integration (95e0787ea, rebased on db887d3b5). Shared browser context composer now exposes the real +/Attach control backed by canonical AddTargetAsync and coalesces typed draft through UpdateDraftInstructionAsync. Real UI verified with controlled local fixture URLs only (127.0.0.1:8765) on fresh disposable profile: added alpha tab target (3 pills, 'No more browser targets are available to attach.'), retained unsent draft 'Review alpha fixture before navigating', navigated selected tab to gamma.html -> canonical target_stale, stale message/fresh chooser and draft preserved; stale Details shows target-only available scope with Read the page selected and Control current tab / Operate selected tabs still unselected; canonical controlCurrentTab=false/operateSelectedTabs=false and audit opened/target_added/draft_instruction_updated/target_stale only. Limits: private environment lacks Firefox/Gecko and Chromium failed to start, so fixture DOM text not captured (tab identity/address metadata and captured URL sources used); owner-profile has no resource-scoped denied account/revoked grant, so neutral denied-source rendering remains foundation-verified. R-0024 set READY_FOR_INTEGRATION; R-0005's previously withheld +/Attach composer control is now filled by this change. Evidence under docs/development/v10.1/evidence/product-browser-contextual-agent/.",
       "read_by": []
+    },
+    {
+      "id": "N-00137",
+      "at": "2026-12-21T12:43:32Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "coordination-update",
+      "surface": "composer.scheduled-work",
+      "requirements": [
+        "V10-REQ-00515"
+      ],
+      "workflows": [],
+      "commit": "41afa7819",
+      "build": "Final product commit 41afa7819 on main efd057ba7: Haven.Desktop Release build succeeded, 0 errors; fresh-profile smoke confirmed Settings -> Local -> Scheduled work renders",
+      "message": "R-0015 integrated and real-UI verified over canonical IScheduledWorkService: Settings -> Local -> Scheduled work with register/open, Configured inactive -> Acknowledge Active, Pause/Resume, Stop retaining history, Repeat Save settings, Start schedule (registered scheduler/shared recovery, Sleeping + next check), two Check now receipts (Build green/No action required; Build failed/Retry failed build) shown latest-first, Stop schedule cancelling future checks while retaining checks/last outcome and showing check receipt is not Goal completion. Real UI verified on fresh disposable profile then reopened; canonical platform.scheduled-work.json and audit actions registered/acknowledged/paused/resumed/repeat_settings_saved/repeat_started/repeat_checked/repeat_stopped copied. Branch head 41afa7819 is rebased onto efd057ba7 and also carries R-0024 commit d4584c7b8 (previously 95e0787ea; same product diff/evidence, Release rebuilt 0 errors). Both R-0015 and R-0024 are READY_FOR_INTEGRATION. Limits: no canonical list operation (reopen requires entering existing work ID + Open schedule, which reused same record); CUI Repeat row template for individual check rows rendered blank, so verified history is canonical latest-first text block with short rule glyph and muted 12px timestamps rather than distinct smaller timestamp token; zero-interval/timezone validation and stopped checks remain canonical/foundation verified. Evidence under docs/development/v10.1/evidence/product-settings-scheduled-work/.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -5211,7 +5229,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "ACKNOWLEDGED",
+      "status": "READY_FOR_INTEGRATION",
       "surface": "composer.scheduled-work",
       "requirements": [
         "V10-REQ-00515"
@@ -5220,19 +5238,30 @@
         "C-0014"
       ],
       "outstanding": [
-        "Product Lead to rebase onto current main, integrate scheduled-work management UI and record native UI acceptance evidence."
+        "Platform to integrate final product commit 41afa7819 onto current main efd057ba7. Limits recorded: no canonical list operation, so reopening Settings requires entering the existing work ID and Open schedule to reload the same record; CUI Repeat row template for individual check rows rendered no row text, so history is currently a canonical latest-first text block with short rule glyph and timestamp shares muted 12px style; zero-interval/timezone/canonical validation and stopped-check refusal remain foundation-verified/canonical error displayed."
       ],
-      "commit": "4c0ad96cb",
+      "commit": "41afa7819",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/product-settings-scheduled-work/verification.md",
+        "docs/development/v10.1/evidence/product-settings-scheduled-work/scheduled-work-form.png",
+        "docs/development/v10.1/evidence/product-settings-scheduled-work/scheduled-work-configured-inactive.png",
+        "docs/development/v10.1/evidence/product-settings-scheduled-work/scheduled-work-active.png",
+        "docs/development/v10.1/evidence/product-settings-scheduled-work/scheduled-work-repeat-saved.png",
+        "docs/development/v10.1/evidence/product-settings-scheduled-work/scheduled-work-paused.png",
+        "docs/development/v10.1/evidence/product-settings-scheduled-work/scheduled-work-repeat-started.png",
+        "docs/development/v10.1/evidence/product-settings-scheduled-work/scheduled-work-repeat-checked.png",
+        "docs/development/v10.1/evidence/product-settings-scheduled-work/scheduled-work-repeat-history.png",
+        "docs/development/v10.1/evidence/product-settings-scheduled-work/scheduled-work-stopped.png",
+        "docs/development/v10.1/evidence/product-settings-scheduled-work/scheduled-work-final-settings.png",
+        "docs/development/v10.1/evidence/product-settings-scheduled-work/platform.scheduled-work.json"
       ],
       "contract_id": "C-0014",
-      "integration_status": "foundation verified; product UI integration pending",
-      "acceptance_status": "pending",
+      "integration_status": "Production Settings -> Local -> Scheduled work integrated over canonical IScheduledWorkService (R-0015/C-0014) plus Repeat detail. Final product commit 41afa7819 is rebased onto platform main efd057ba7; Haven.Desktop Release build succeeded 0 errors. Fresh-profile smoke on the final candidate confirmed Settings -> Local -> Scheduled work renders; full real interaction sequence was captured on the identical product diff at 70efd665d before the base rebase.",
+      "acceptance_status": "Real UI verified on private Xvfb :98 with fresh disposable profile /tmp/opencode/haven-r0015-home + profile and then reopened: registered repeat-r0015 (Watch build health, trigger repeat, every 5 minutes, Europe/London, local-device, next check 2026-12-21T11:30:00+00:00) through Settings -> Local -> Scheduled work. Record opened Configured inactive with 'waiting for scheduler acknowledgement' and Acknowledge enabled, Pause/Resume/Stop disabled, Repeat detail showing rectangular-loop icon and empty target/interval/work. Acknowledge changed state to Active and enabled Pause/Stop (audit scheduled_work.acknowledged). Save Repeat settings retained Build status / 5 minute(s) / Retry failed build. Pause showed Paused and no new checks (audit paused); Resume restored Active (audit resumed). Start schedule recorded next check now+5 minutes, Sleeping=true and registered scheduler/shared recovery message (audit repeat_started). Check now recorded 'Build green' with 'No action required' and updated next/last check, sleeping true, message 'A check receipt is not Goal completion' (audit repeat_checked). Second Check now recorded 'Build failed' with 'Retry failed build'; management Last outcome became Build failed; Repeat detail showed Active · 2 recorded checks and latest-first history: Build failed / Retry failed build / 11:57 AM then Build green / No action required / 11:44 AM beside short left rule glyph. Stop schedule changed state to Stopped, Sleeping false, Next check None, retained both checks and last outcome Build failed, disabled Start/Check now/Stop and management actions, and showed 'Stop schedule prevents later checks while retaining previous check history and observed results; completed checks are not Goal completion.' Audit has registered/acknowledged/paused/resumed/repeat_settings_saved/repeat_started/repeat_checked/repeat_stopped. Canonical platform.scheduled-work.json copied alongside.",
       "created_at": "2026-12-20T16:54:20Z",
-      "updated_at": "2026-12-21T10:48:35Z",
+      "updated_at": "2026-12-21T12:41:38Z",
       "history": [
         {
           "at": "2026-12-20T16:54:20Z",
@@ -5244,6 +5273,12 @@
           "at": "2026-12-21T10:48:35Z",
           "status": "ACKNOWLEDGED",
           "note": "Product-engineering claims R-0015 for production Settings scheduled-work/Repeat management UI over canonical IScheduledWorkService; will verify real UI records, configured-inactive state, Pause/Resume/Stop retention and Repeat controls on a disposable profile.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-21T12:41:38Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0015 product integration complete and real-UI verified over canonical IScheduledWorkService: register/open, configured-inactive -> Acknowledge active, Pause/Resume, Stop retaining history, Repeat Save/Start/Check now/Stop with canonical latest-first check receipts and Sleeping/next-check state. Ready for main integration.",
           "by": "product-engineering"
         }
       ]
@@ -5626,7 +5661,7 @@
       "outstanding": [
         "Platform to integrate final product commit 95e0787ea onto main db887d3b5. Limits recorded: private runtime lacks Firefox/Gecko and Chromium failed to start, so tab identity/address metadata and local fixture URLs were used without DOM text capture; owner-profile cannot exercise resource-scoped denied source access, while unselected Control/Operate capabilities remained false in canonical state and unselected in Details."
       ],
-      "commit": "95e0787ea",
+      "commit": "d4584c7b8",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
@@ -5640,10 +5675,10 @@
         "docs/development/v10.1/evidence/product-browser-contextual-agent/intel.haven-browser-context.final.json"
       ],
       "contract_id": "C-0023",
-      "integration_status": "Product consumed canonical AddTargetAsync and UpdateDraftInstructionAsync in shared browser contextual-agent composer. Final product commit 95e0787ea rebased onto platform main db887d3b5; Haven.Desktop Release build succeeded 0 errors; full real UI sequence re-run and verified on the final candidate.",
+      "integration_status": "Rebased onto platform main efd057ba7 as commit d4584c7b8 (branch head 41afa7819 also includes R-0015); Haven.Desktop Release build succeeded 0 errors; full real UI verification remains in the R-0024 evidence.",
       "acceptance_status": "Real UI verified on private Xvfb :98 with fresh disposable profile /tmp/opencode/haven-r0024c-home + profile and controlled local fixture URLs only (127.0.0.1:8765 alpha/beta/gamma). Context agent opened with beta tab + Browse workspace pills and the new +/Attach button. + opened the attach panel with remaining explicit alpha-tab candidate; typed draft 'Review alpha fixture before navigating' synchronized through canonical UpdateDraftInstructionAsync; clicking the candidate appended the alpha tab via canonical AddTargetAsync while retaining existing pills, draft, and Read-only operation selection (3 pills, 'No more browser targets are available to attach.'). Navigating selected beta tab to gamma.html triggered canonical target_stale, preserved the unsent draft and displayed stale message/fresh chooser; stale Details shows Stale state, stale explanation, target-only available scope, Read the page selected and Control current tab / Operate selected tabs still unselected. Canonical intel.haven-browser-context.json confirms 3 targets, retained draft, stale beta tab, freshTargetRequested=true, readPage=true, controlCurrentTab=false, operateSelectedTabs=false; audit has opened/target_added/draft_instruction_updated/target_stale and no send.",
       "created_at": "2026-12-20T20:38:02Z",
-      "updated_at": "2026-12-21T10:05:31Z",
+      "updated_at": "2026-12-21T12:42:52Z",
       "history": [
         {
           "at": "2026-12-20T20:38:02Z",
@@ -5667,6 +5702,12 @@
           "at": "2026-12-21T10:05:31Z",
           "status": "READY_FOR_INTEGRATION",
           "note": "R-0024 product integration complete and real-UI verified: expose shared-composer +/Attach target addition over canonical AddTargetAsync and typed draft coalesced through UpdateDraftInstructionAsync; draft retained across target addition and navigation stale; Read-only operation selection stayed intact with Control/Operate unselected. Ready for main integration and Foundations notification.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-21T12:42:52Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0024 rebased after R-0015 work; same product change and evidence, now commit d4584c7b8 on main efd057ba7. Awaiting main integration.",
           "by": "product-engineering"
         }
       ]
