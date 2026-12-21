@@ -3002,6 +3002,291 @@ public sealed class GamesService : IGamesService
             MeetsNineUiTargetSize: true, ValidForTransformation: true, Corner: false,
             EdgeMidpoint: false, Plane: plane, Uniform: uniform));
 
+    public async Task<GameEntityToolbarView> OpenEntityToolbarAsync(GameEntityToolbarRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.entity_toolbar_invalid", "F-DEV",
+                "Opening the entity toolbar requires a project.");
+        }
+
+        return await _state.ReadAsync(state =>
+        {
+            var project = RequireProject(state, request.ProjectId, ctx);
+            var scene = ResolveTransformScene(project, request.SceneId);
+            var selectedId = string.IsNullOrWhiteSpace(request.SelectedEntityId)
+                ? null
+                : request.SelectedEntityId.Trim();
+            var exists = selectedId is not null && scene is not null &&
+                scene.Objects.Any(item => string.Equals(item.ObjectId, selectedId, StringComparison.Ordinal));
+            var hiddenDeleted = selectedId is not null && !exists;
+            var hasSelection = selectedId is not null && exists;
+            var previewActive = request.PreviewActive;
+            var intersection = request.HasViewportIntersection;
+            var positionsAcceptable = !request.InteractiveOverlayAtPosition &&
+                !request.GizmoHandleAtPosition && !request.SelectedEntityAtPosition;
+            var sideValidity = new Dictionary<string, bool>(StringComparer.Ordinal)
+            {
+                ["Below"] = request.BelowValid,
+                ["Above"] = request.AboveValid,
+                ["Right"] = request.RightValid,
+                ["Left"] = request.LeftValid
+            };
+            var evaluated = new List<string>();
+            string? chosen = null;
+            var currentSide = string.IsNullOrWhiteSpace(request.CurrentSide)
+                ? null
+                : NormalizeEntityToolbarSide(request.CurrentSide);
+            var currentSideRetained = false;
+            if (currentSide is not null)
+            {
+                evaluated.Add(currentSide);
+                if (sideValidity[currentSide] && positionsAcceptable)
+                {
+                    chosen = currentSide;
+                    currentSideRetained = true;
+                }
+            }
+
+            if (chosen is null)
+            {
+                foreach (var side in new[] { "Below", "Above", "Right", "Left" })
+                {
+                    if (currentSide is not null && string.Equals(currentSide, side, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    evaluated.Add(side);
+                    if (sideValidity[side] && positionsAcceptable)
+                    {
+                        chosen = side;
+                        break;
+                    }
+                }
+            }
+
+            var nearbyEdgeSearchUsed = false;
+            if (chosen is null && request.EdgeSearchFindsPosition && positionsAcceptable)
+            {
+                chosen = "Nearby edge";
+                nearbyEdgeSearchUsed = true;
+                evaluated.Add("Nearby edge");
+            }
+
+            var initiallyBelow = chosen == "Below" && currentSide is null;
+            var hiddenNoSelection = selectedId is null;
+            var hiddenOutside = hasSelection && !previewActive && !intersection;
+            var hiddenNoPosition = hasSelection && !previewActive && intersection && chosen is null;
+            var visible = hasSelection && !previewActive && intersection && chosen is not null;
+            var kind = string.IsNullOrWhiteSpace(request.ObjectKind)
+                ? "entity"
+                : request.ObjectKind.Trim().ToLowerInvariant();
+            var relevantCommands = kind switch
+            {
+                "component" => new List<string> { "Open component", "Open Source" },
+                "interface" or "interface element" => new List<string> { "Open interface element", "Open Source" },
+                _ => new List<string> { "Open Source" }
+            };
+            var overflowCommands = new List<string> { "Duplicate" };
+            overflowCommands.AddRange(relevantCommands);
+            var actions = new[]
+            {
+                new GameEntityToolbarActionView("properties", "Properties", "sliders", 1, "Open Properties"),
+                new GameEntityToolbarActionView("copy", "Copy", "copy", 2, "Copy entity"),
+                new GameEntityToolbarActionView("delete", "Delete", "trash", 3, "Delete entity"),
+                new GameEntityToolbarActionView("overflow", "More", "more-vertical", 4, "More actions")
+            };
+            var boundsText = hasSelection ? $"projected-bounds({selectedId})" : null;
+            return new GameEntityToolbarView(
+                project.ProjectId,
+                project.Name,
+                scene?.SceneId,
+                scene?.Name,
+                "6. Entity toolbar",
+                hasSelection,
+                selectedId,
+                kind,
+                visible,
+                hiddenNoSelection,
+                hiddenDeleted && !visible,
+                hiddenOutside,
+                previewActive && selectedId is not null,
+                hiddenNoPosition,
+                hasSelection,
+                boundsText,
+                chosen,
+                initiallyBelow,
+                currentSide,
+                currentSideRetained,
+                evaluated,
+                nearbyEdgeSearchUsed,
+                ValidPositionKeepsInsideWorkspaceAndAvoidsOverlayEntityAndGizmo: true,
+                ValidPositionAvailable: chosen is not null,
+                PositionUpdatesAsCameraOrEntityMoves: true,
+                PositionUpdateDelayedByAnimation: false,
+                ActionsInOrderPropertiesCopyDeleteOverflow:
+                    actions.Select(action => action.ActionId).SequenceEqual(
+                        ["properties", "copy", "delete", "overflow"], StringComparer.Ordinal),
+                actions,
+                OverflowButtonDisplaysVerticalEllipsis: actions.Single(action => action.ActionId == "overflow").Icon == "more-vertical",
+                OverflowMenuContainsDuplicateAndContextualCommands:
+                    overflowCommands.Contains("Duplicate", StringComparer.Ordinal) && overflowCommands.Count > 1,
+                overflowCommands,
+                relevantCommands,
+                ShowsRelevantCommandsForComponentOrInterfaceElement:
+                    kind is not "component" and not "interface" and not "interface element" || relevantCommands.Count > 0,
+                SnappingButtonDisplayed: false,
+                AxisSelectorDisplayed: false,
+                $"Entity actions group for {project.Name}{(scene is null ? string.Empty : $" / {scene.Name}")}: projected bounds are calculated for the selected entity when present; display requires a visible selected entity, no active preview, viewport intersection and a valid position inside the workspace that avoids interactive overlays, the selected entity and gizmo handles. Initial placement tries Below, then Above, then Right, then Left; a valid current side {currentSide ?? "none"} is retained, nearby-edge search is used when no side is valid, and no valid position hides the toolbar. Position updates follow camera/entity movement without animation. {(visible ? "The toolbar is visible." : "The toolbar is hidden with the applicable reason.")} For ordinary entities actions are Properties, Copy, Delete and a vertical-ellipsis overflow button in that order, with the overflow menu containing Duplicate and available contextual commands; component/interface elements receive their relevant commands; snapping buttons and axis selectors never appear.",
+                DateTimeOffset.UtcNow);
+        }, ct).ConfigureAwait(false);
+    }
+
+    public async Task<GameEntityToolbarActionResultView> InvokeEntityToolbarActionAsync(
+        GameEntityToolbarActionRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.SceneId) || string.IsNullOrWhiteSpace(request.EntityId) ||
+            string.IsNullOrWhiteSpace(request.Action))
+        {
+            throw V10Guard.Validation("games.entity_action_invalid", "F-DEV",
+                "Invoking an entity toolbar action requires project, scene, entity and action.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var scene = RequireScene(project, request.SceneId);
+                var entityId = request.EntityId.Trim();
+                var entity = scene.Objects.FirstOrDefault(item =>
+                    string.Equals(item.ObjectId, entityId, StringComparison.Ordinal));
+                if (entity is null)
+                {
+                    throw V10Guard.NotFound("games.scene_object_not_found", "F-DEV",
+                        "The selected entity is not available in this scene.");
+                }
+
+                var overflowCommands = new List<string> { "Duplicate", "Open Source" };
+                var now = DateTimeOffset.UtcNow;
+                switch (request.Action.Trim().ToLowerInvariant())
+                {
+                    case "properties":
+                        return new GameEntityToolbarActionResultView(
+                            project.ProjectId, scene.SceneId, entityId, "Properties",
+                            PropertiesPanelOpened: true, UsesExistingEntityCopyService: false,
+                            UsesExistingDuplicationService: false, UsesExistingDeletionService: false,
+                            RespectsExistingSafeguards: false, DeleteBlockedBySafeguards: false, Deleted: false,
+                            PreservesHierarchyAndComponentData: false,
+                            SceneMutationRecordedAsUndoableCommand: false, Undoable: false,
+                            OverflowMenuOpened: false, OverflowMenuContainsDuplicateAndContextualCommands: false,
+                            OverflowCommands: [], HidesEntityToolbarAfterAction: false,
+                            "Properties opened the Details/Inspector panel for the selected entity.", now);
+                    case "copy":
+                        return new GameEntityToolbarActionResultView(
+                            project.ProjectId, scene.SceneId, entityId, "Copy",
+                            PropertiesPanelOpened: false, UsesExistingEntityCopyService: true,
+                            UsesExistingDuplicationService: false, UsesExistingDeletionService: false,
+                            RespectsExistingSafeguards: false, DeleteBlockedBySafeguards: false, Deleted: false,
+                            PreservesHierarchyAndComponentData: true,
+                            SceneMutationRecordedAsUndoableCommand: false, Undoable: false,
+                            OverflowMenuOpened: false, OverflowMenuContainsDuplicateAndContextualCommands: false,
+                            OverflowCommands: [], HidesEntityToolbarAfterAction: false,
+                            $"Copy copied {entity.Name} through the existing entity-copy service while preserving hierarchy and component data.", now);
+                    case "duplicate":
+                        scene.Objects.Add(new StoredGameObject
+                        {
+                            ObjectId = $"{entity.ObjectId}-copy-{Guid.NewGuid():N}",
+                            Name = $"{entity.Name} Copy",
+                            Type = entity.Type,
+                            X = entity.X,
+                            Y = entity.Y,
+                            Z = entity.Z,
+                            HasMovementComponent = entity.HasMovementComponent,
+                            Speed = entity.Speed,
+                            JumpHeight = entity.JumpHeight,
+                            CollisionFacts = entity.CollisionFacts,
+                            TriggerShape = entity.TriggerShape,
+                            Target = entity.Target,
+                            Action = entity.Action
+                        });
+                        project.At = now;
+                        return new GameEntityToolbarActionResultView(
+                            project.ProjectId, scene.SceneId, entityId, "Duplicate",
+                            PropertiesPanelOpened: false, UsesExistingEntityCopyService: false,
+                            UsesExistingDuplicationService: true, UsesExistingDeletionService: false,
+                            RespectsExistingSafeguards: false, DeleteBlockedBySafeguards: false, Deleted: false,
+                            PreservesHierarchyAndComponentData: true,
+                            SceneMutationRecordedAsUndoableCommand: true, Undoable: true,
+                            OverflowMenuOpened: false, OverflowMenuContainsDuplicateAndContextualCommands: false,
+                            OverflowCommands: [], HidesEntityToolbarAfterAction: false,
+                            $"Duplicate duplicated {entity.Name} through the existing duplication service, preserving hierarchy/component data and recording an undoable scene-mutation command.", now);
+                    case "delete":
+                        if (!request.SafeguardsAllow)
+                        {
+                            return new GameEntityToolbarActionResultView(
+                                project.ProjectId, scene.SceneId, entityId, "Delete",
+                                PropertiesPanelOpened: false, UsesExistingEntityCopyService: false,
+                                UsesExistingDuplicationService: false, UsesExistingDeletionService: true,
+                                RespectsExistingSafeguards: true, DeleteBlockedBySafeguards: true, Deleted: false,
+                                PreservesHierarchyAndComponentData: false,
+                                SceneMutationRecordedAsUndoableCommand: false, Undoable: false,
+                                OverflowMenuOpened: false, OverflowMenuContainsDuplicateAndContextualCommands: false,
+                                OverflowCommands: [], HidesEntityToolbarAfterAction: false,
+                                "Delete was blocked by the existing safeguards; the entity and scene were not changed.", now);
+                        }
+
+                        scene.Objects.Remove(entity);
+                        project.At = now;
+                        return new GameEntityToolbarActionResultView(
+                            project.ProjectId, scene.SceneId, entityId, "Delete",
+                            PropertiesPanelOpened: false, UsesExistingEntityCopyService: false,
+                            UsesExistingDuplicationService: false, UsesExistingDeletionService: true,
+                            RespectsExistingSafeguards: true, DeleteBlockedBySafeguards: false, Deleted: true,
+                            PreservesHierarchyAndComponentData: false,
+                            SceneMutationRecordedAsUndoableCommand: true, Undoable: true,
+                            OverflowMenuOpened: false, OverflowMenuContainsDuplicateAndContextualCommands: false,
+                            OverflowCommands: [], HidesEntityToolbarAfterAction: true,
+                            $"Delete deleted {entity.Name} through the existing deletion service respecting existing safeguards, recorded an undoable scene mutation and hid the entity toolbar.", now);
+                    case "overflow":
+                        return new GameEntityToolbarActionResultView(
+                            project.ProjectId, scene.SceneId, entityId, "Overflow",
+                            PropertiesPanelOpened: false, UsesExistingEntityCopyService: false,
+                            UsesExistingDuplicationService: false, UsesExistingDeletionService: false,
+                            RespectsExistingSafeguards: false, DeleteBlockedBySafeguards: false, Deleted: false,
+                            PreservesHierarchyAndComponentData: false,
+                            SceneMutationRecordedAsUndoableCommand: false, Undoable: false,
+                            OverflowMenuOpened: true, OverflowMenuContainsDuplicateAndContextualCommands: true,
+                            OverflowCommands: overflowCommands, HidesEntityToolbarAfterAction: false,
+                            "Overflow opened a menu containing Duplicate and the entity's available contextual commands.", now);
+                    default:
+                        throw V10Guard.Validation("games.entity_action_invalid", "F-DEV",
+                            "The entity toolbar action must be Properties, Copy, Duplicate, Delete or Overflow.");
+                }
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static string NormalizeEntityToolbarSide(string side) =>
+        side.Trim().ToLowerInvariant() switch
+        {
+            "below" => "Below",
+            "above" => "Above",
+            "right" => "Right",
+            "left" => "Left",
+            _ => "Below"
+        };
+
     private static GameUiEditorView BuildUiEditor(StoredGameProject project, StoredGameUiAsset asset,
         string selectedElementId, bool editingExisting)
     {

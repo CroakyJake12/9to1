@@ -515,4 +515,8 @@ public interface IGamesService
         CancellationToken ct = default);
     Task<GameTransformationCompletionView> CompleteTransformationAsync(GameTransformationCompletionRequest request,
         RequestContext ctx, CancellationToken ct = default);
+    Task<GameEntityToolbarView> OpenEntityToolbarAsync(GameEntityToolbarRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<GameEntityToolbarActionResultView> InvokeEntityToolbarActionAsync(GameEntityToolbarActionRequest request,
+        RequestContext ctx, CancellationToken ct = default);
 }

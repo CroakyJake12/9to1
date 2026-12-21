@@ -1,0 +1,96 @@
+namespace NineToOne.V10.Contracts;
+
+/// <summary>Immersive entity actions group: visibility, projected-bounds
+/// placement/fallback, actions order and copy/duplicate/delete/undo results.</summary>
+public sealed record GameEntityToolbarRequest(
+    string ProjectId,
+    string? SceneId = null,
+    string? SelectedEntityId = null,
+    bool PreviewActive = false,
+    string ObjectKind = "entity",
+    bool HasViewportIntersection = true,
+    string? CurrentSide = null,
+    bool BelowValid = true,
+    bool AboveValid = true,
+    bool RightValid = true,
+    bool LeftValid = true,
+    bool EdgeSearchFindsPosition = false,
+    bool CameraOrEntityMoved = false,
+    bool InteractiveOverlayAtPosition = false,
+    bool GizmoHandleAtPosition = false,
+    bool SelectedEntityAtPosition = false);
+
+public sealed record GameEntityToolbarActionView(
+    string ActionId,
+    string Label,
+    string Icon,
+    int Order,
+    string? Tooltip);
+
+public sealed record GameEntityToolbarView(
+    string ProjectId,
+    string ProjectName,
+    string? SceneId,
+    string? SceneName,
+    string SectionHeading,
+    bool HasSelection,
+    string? SelectedEntityId,
+    string SelectedObjectKind,
+    bool Visible,
+    bool HiddenBecauseNoSelection,
+    bool HiddenBecauseDeleted,
+    bool HiddenBecauseProjectedBoundsOutsideViewport,
+    bool HiddenBecausePreviewActive,
+    bool HiddenBecauseNoValidPosition,
+    bool ProjectedBoundsCalculated,
+    string? ProjectedBoundsText,
+    string? PlacementSide,
+    bool InitiallyPlacedBelowWhenValid,
+    string? CurrentSide,
+    bool CurrentSideRetained,
+    IReadOnlyList<string> EvaluatedSides,
+    bool NearbyEdgeSearchUsed,
+    bool ValidPositionKeepsInsideWorkspaceAndAvoidsOverlayEntityAndGizmo,
+    bool ValidPositionAvailable,
+    bool PositionUpdatesAsCameraOrEntityMoves,
+    bool PositionUpdateDelayedByAnimation,
+    bool ActionsInOrderPropertiesCopyDeleteOverflow,
+    IReadOnlyList<GameEntityToolbarActionView> Actions,
+    bool OverflowButtonDisplaysVerticalEllipsis,
+    bool OverflowMenuContainsDuplicateAndContextualCommands,
+    IReadOnlyList<string> OverflowCommands,
+    IReadOnlyList<string> RelevantObjectCommands,
+    bool ShowsRelevantCommandsForComponentOrInterfaceElement,
+    bool SnappingButtonDisplayed,
+    bool AxisSelectorDisplayed,
+    string Message,
+    DateTimeOffset At);
+
+public sealed record GameEntityToolbarActionRequest(
+    string ProjectId,
+    string SceneId,
+    string EntityId,
+    string Action,
+    bool SafeguardsAllow = true);
+
+public sealed record GameEntityToolbarActionResultView(
+    string ProjectId,
+    string SceneId,
+    string EntityId,
+    string Action,
+    bool PropertiesPanelOpened,
+    bool UsesExistingEntityCopyService,
+    bool UsesExistingDuplicationService,
+    bool UsesExistingDeletionService,
+    bool RespectsExistingSafeguards,
+    bool DeleteBlockedBySafeguards,
+    bool Deleted,
+    bool PreservesHierarchyAndComponentData,
+    bool SceneMutationRecordedAsUndoableCommand,
+    bool Undoable,
+    bool OverflowMenuOpened,
+    bool OverflowMenuContainsDuplicateAndContextualCommands,
+    IReadOnlyList<string> OverflowCommands,
+    bool HidesEntityToolbarAfterAction,
+    string Message,
+    DateTimeOffset At);

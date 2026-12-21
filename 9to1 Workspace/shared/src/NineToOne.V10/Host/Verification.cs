@@ -164,6 +164,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.games-immersive-appearance", GamesImmersiveAppearanceAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-transform-tools", GamesTransformToolsAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-input-gizmos", GamesInputGizmosAsync).ConfigureAwait(false);
+        await Add(checks, "dev.games-entity-toolbar", GamesEntityToolbarAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -26526,6 +26527,213 @@ public sealed class VerificationRunner
             "games.project_not_found", "completing transformation as another principal").ConfigureAwait(false);
 
         return "Input routes overlay-owned events to the interactive overlay without panning; viewport drags use pointer capture and a drag threshold before scene changes; Select clicks select/clear and synchronize viewport/Scene Graph/Inspector; right-button pan works regardless of mode/gizmo, both-button pan retains selection, left-before-right suppresses pending click selection, pan never selects/places/transforms, Pan+left-drag pans, wheel zooms by dimension/projection, right-button during transformation cancels/restores/starts pan at current pointer without history, pan-end waits for release+press, captured release outside ends drag, lost capture cancels transform/ends pan, right-drag suppresses context menu while non-drag click preserves it, and camera pan/zoom creates no history. Escape precedence exits preview, then cancels gesture, then dismisses topmost transient overlay, never dismissing pinned panels. Native gizmos use actual scene coordinates and editor-camera projection: Select shows bounds/outline without a transform gizmo; Pan shows no transform gizmo; Move shows red X/green Y/blue Z directional handles (no missing-axis handle), free/plane handles for 3D and free for 2D; Rotate shows a pivot marker and draggable 2D ring or valid 3D rings with current angle while dragging; Scale shows eight 2D bounds handles (four corners/two-axis scaling, four midpoints/single-axis constraint) or 3D axis/plane/uniform handles; constraints/pivot are respected, invalid transformations rejected natively, hit regions meet 9UI target size, gizmos remain usable across zoom levels with contrast and update projection on camera/entity/viewport changes. Changed dragging commits one undoable command; unchanged/cancelled drags commit none and cancellation restores the original transformation. Validation and principal isolation verified";
+    }
+
+    private async Task<string> GamesEntityToolbarAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+            "Entity Toolbar Project", "/projects/entity-toolbar"), owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+        var scene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "Toolbar 3D", "3D", SetAsMainScene: true, Objects:
+            [
+                new GameSceneObjectInput("player-main", "Player", "Player Character", X: 1, Y: 2, Z: 3,
+                    HasMovementComponent: true, Speed: 600, JumpHeight: 120),
+                new GameSceneObjectInput("crate-main", "Crate", "Cube", X: 4, Y: 5, Z: 6),
+                new GameSceneObjectInput("checkpoint-main", "Checkpoint", "Checkpoint", X: 10, Y: 20, Z: 0,
+                    TriggerShape: "Box", Target: "Level2", Action: "Save progress")
+            ]), owner).ConfigureAwait(false);
+        var sceneId = scene.SceneId;
+
+        async Task<GameEntityToolbarView> ToolbarAsync(string? selectedId = "player-main",
+            bool previewActive = false, string objectKind = "entity", bool intersection = true,
+            string? currentSide = null, bool below = true, bool above = true, bool right = true,
+            bool left = true, bool edgeSearch = false, bool moved = false,
+            bool overlayAt = false, bool gizmoAt = false, bool entityAt = false) =>
+            await rt.Games.OpenEntityToolbarAsync(new GameEntityToolbarRequest(
+                projectId, sceneId, selectedId, previewActive, objectKind, intersection, currentSide,
+                below, above, right, left, edgeSearch, moved, overlayAt, gizmoAt, entityAt), owner)
+                .ConfigureAwait(false);
+
+        var initial = await ToolbarAsync().ConfigureAwait(false);
+        Expect(initial.ProjectId == projectId && initial.ProjectName == "Entity Toolbar Project" &&
+               initial.SceneId == sceneId && initial.SceneName == "Toolbar 3D" &&
+               initial.SectionHeading == "6. Entity toolbar" && initial.HasSelection &&
+               initial.SelectedEntityId == "player-main" && initial.SelectedObjectKind == "entity" &&
+               initial.Visible && !initial.HiddenBecauseNoSelection && !initial.HiddenBecauseDeleted &&
+               !initial.HiddenBecauseProjectedBoundsOutsideViewport && !initial.HiddenBecausePreviewActive &&
+               !initial.HiddenBecauseNoValidPosition && initial.ProjectedBoundsCalculated &&
+               initial.ProjectedBoundsText is not null &&
+               initial.ProjectedBoundsText.Contains("player-main", StringComparison.Ordinal) &&
+               initial.PlacementSide == "Below" && initial.InitiallyPlacedBelowWhenValid &&
+               initial.CurrentSide is null && !initial.CurrentSideRetained &&
+               initial.EvaluatedSides.SequenceEqual(["Below"], StringComparer.Ordinal) &&
+               !initial.NearbyEdgeSearchUsed && initial.ValidPositionKeepsInsideWorkspaceAndAvoidsOverlayEntityAndGizmo &&
+               initial.ValidPositionAvailable && initial.PositionUpdatesAsCameraOrEntityMoves &&
+               !initial.PositionUpdateDelayedByAnimation &&
+               initial.ActionsInOrderPropertiesCopyDeleteOverflow && initial.Actions.Count == 4 &&
+               initial.Actions.Select(action => action.ActionId).SequenceEqual(
+                   ["properties", "copy", "delete", "overflow"], StringComparer.Ordinal) &&
+               initial.Actions.Select(action => action.Label).SequenceEqual(
+                   ["Properties", "Copy", "Delete", "More"], StringComparer.Ordinal) &&
+               initial.Actions.Select(action => action.Icon).SequenceEqual(
+                   ["sliders", "copy", "trash", "more-vertical"], StringComparer.Ordinal) &&
+               initial.Actions.Select(action => action.Order).SequenceEqual([1, 2, 3, 4]) &&
+               initial.Actions.All(action => !string.IsNullOrWhiteSpace(action.Tooltip)) &&
+               initial.OverflowButtonDisplaysVerticalEllipsis &&
+               initial.OverflowMenuContainsDuplicateAndContextualCommands &&
+               initial.OverflowCommands.SequenceEqual(["Duplicate", "Open Source"], StringComparer.Ordinal) &&
+               initial.RelevantObjectCommands.SequenceEqual(["Open Source"], StringComparer.Ordinal) &&
+               initial.ShowsRelevantCommandsForComponentOrInterfaceElement &&
+               !initial.SnappingButtonDisplayed && !initial.AxisSelectorDisplayed,
+            "Entity toolbar initial state did not show below valid bounds with calculated projected bounds, ordered Properties/Copy/Delete/vertical-ellipsis Overflow actions, Duplicate/context commands, no snapping/axis or movement-update semantics");
+
+        var noSelection = await ToolbarAsync(selectedId: null).ConfigureAwait(false);
+        var deleted = await ToolbarAsync(selectedId: "deleted-entity").ConfigureAwait(false);
+        var outside = await ToolbarAsync(intersection: false).ConfigureAwait(false);
+        var preview = await ToolbarAsync(previewActive: true).ConfigureAwait(false);
+        Expect(!noSelection.Visible && noSelection.HiddenBecauseNoSelection &&
+               !noSelection.ProjectedBoundsCalculated &&
+               !deleted.Visible && deleted.HiddenBecauseDeleted && !deleted.HasSelection &&
+               !outside.Visible && outside.HiddenBecauseProjectedBoundsOutsideViewport &&
+               !preview.Visible && preview.HiddenBecausePreviewActive,
+            "Entity toolbar did not hide for cleared selection, deleted entity, non-intersecting projected bounds or active preview");
+
+        var noPosition = await ToolbarAsync(below: false, above: false, right: false, left: false)
+            .ConfigureAwait(false);
+        var edgePosition = await ToolbarAsync(below: false, above: false, right: false, left: false,
+            edgeSearch: true).ConfigureAwait(false);
+        var blockedByOverlay = await ToolbarAsync(overlayAt: true).ConfigureAwait(false);
+        Expect(!noPosition.Visible && noPosition.HiddenBecauseNoValidPosition &&
+               !noPosition.ValidPositionAvailable && noPosition.PlacementSide is null &&
+               noPosition.EvaluatedSides.SequenceEqual(["Below", "Above", "Right", "Left"], StringComparer.Ordinal) &&
+               !noPosition.NearbyEdgeSearchUsed &&
+               edgePosition.Visible && edgePosition.ValidPositionAvailable &&
+               edgePosition.PlacementSide == "Nearby edge" && edgePosition.NearbyEdgeSearchUsed &&
+               edgePosition.EvaluatedSides.SequenceEqual(
+                   ["Below", "Above", "Right", "Left", "Nearby edge"], StringComparer.Ordinal) &&
+               !blockedByOverlay.Visible && blockedByOverlay.HiddenBecauseNoValidPosition &&
+               !blockedByOverlay.ValidPositionAvailable,
+            "Entity toolbar did not hide when no valid position existed, search nearby edges when enabled, or reject a position covering an interactive overlay");
+
+        var above = await ToolbarAsync(below: false).ConfigureAwait(false);
+        var right = await ToolbarAsync(below: false, above: false).ConfigureAwait(false);
+        var left = await ToolbarAsync(below: false, above: false, right: false).ConfigureAwait(false);
+        Expect(above.Visible && above.PlacementSide == "Above" &&
+               above.EvaluatedSides.SequenceEqual(["Below", "Above"], StringComparer.Ordinal) &&
+               right.Visible && right.PlacementSide == "Right" &&
+               right.EvaluatedSides.SequenceEqual(["Below", "Above", "Right"], StringComparer.Ordinal) &&
+               left.Visible && left.PlacementSide == "Left" &&
+               left.EvaluatedSides.SequenceEqual(["Below", "Above", "Right", "Left"], StringComparer.Ordinal),
+            "Entity toolbar placement fallback did not evaluate Above, then Right, then Left after Below was invalid");
+
+        var retained = await ToolbarAsync(currentSide: "Right", below: true, right: true).ConfigureAwait(false);
+        var currentInvalid = await ToolbarAsync(currentSide: "Right", below: true, right: false).ConfigureAwait(false);
+        Expect(retained.Visible && retained.PlacementSide == "Right" && retained.CurrentSide == "Right" &&
+               retained.CurrentSideRetained && retained.EvaluatedSides.SequenceEqual(["Right"], StringComparer.Ordinal) &&
+               currentInvalid.Visible && currentInvalid.PlacementSide == "Below" &&
+               !currentInvalid.CurrentSideRetained &&
+               currentInvalid.EvaluatedSides.SequenceEqual(["Right", "Below"], StringComparer.Ordinal),
+            "Entity toolbar did not retain the current valid side or fall back when the current side became invalid");
+
+        var moved = await ToolbarAsync(moved: true).ConfigureAwait(false);
+        Expect(moved.Visible && moved.PositionUpdatesAsCameraOrEntityMoves &&
+               !moved.PositionUpdateDelayedByAnimation,
+            "Entity toolbar position did not follow camera/entity movement without animation");
+        var component = await ToolbarAsync(objectKind: "component").ConfigureAwait(false);
+        var interfaceElement = await ToolbarAsync(objectKind: "interface element").ConfigureAwait(false);
+        Expect(component.Visible && component.ShowsRelevantCommandsForComponentOrInterfaceElement &&
+               component.RelevantObjectCommands.SequenceEqual(["Open component", "Open Source"], StringComparer.Ordinal) &&
+               component.OverflowCommands.SequenceEqual(
+                   ["Duplicate", "Open component", "Open Source"], StringComparer.Ordinal) &&
+               interfaceElement.Visible &&
+               interfaceElement.ShowsRelevantCommandsForComponentOrInterfaceElement &&
+               interfaceElement.RelevantObjectCommands.SequenceEqual(
+                   ["Open interface element", "Open Source"], StringComparer.Ordinal) &&
+               interfaceElement.OverflowCommands.SequenceEqual(
+                   ["Duplicate", "Open interface element", "Open Source"], StringComparer.Ordinal),
+            "Component/interface element selection did not display the relevant commands in the toolbar/overflow menu");
+
+        var properties = await rt.Games.InvokeEntityToolbarActionAsync(new GameEntityToolbarActionRequest(
+            projectId, sceneId, "player-main", "Properties"), owner).ConfigureAwait(false);
+        Expect(properties.Action == "Properties" && properties.PropertiesPanelOpened &&
+               !properties.UsesExistingEntityCopyService && !properties.UsesExistingDuplicationService &&
+               !properties.UsesExistingDeletionService && !properties.Undoable &&
+               !properties.HidesEntityToolbarAfterAction,
+            "Properties action did not open the properties panel or incorrectly claimed other services/mutations");
+        var copied = await rt.Games.InvokeEntityToolbarActionAsync(new GameEntityToolbarActionRequest(
+            projectId, sceneId, "player-main", "Copy"), owner).ConfigureAwait(false);
+        Expect(copied.Action == "Copy" && copied.UsesExistingEntityCopyService &&
+               copied.PreservesHierarchyAndComponentData &&
+               !copied.UsesExistingDuplicationService && !copied.UsesExistingDeletionService &&
+               !copied.PropertiesPanelOpened && !copied.Undoable &&
+               !copied.SceneMutationRecordedAsUndoableCommand,
+            "Copy action did not use the existing copy service or preserve hierarchy/component data without claiming a scene mutation");
+        var overflow = await rt.Games.InvokeEntityToolbarActionAsync(new GameEntityToolbarActionRequest(
+            projectId, sceneId, "player-main", "Overflow"), owner).ConfigureAwait(false);
+        Expect(overflow.Action == "Overflow" && overflow.OverflowMenuOpened &&
+               overflow.OverflowMenuContainsDuplicateAndContextualCommands &&
+               overflow.OverflowCommands.SequenceEqual(["Duplicate", "Open Source"], StringComparer.Ordinal) &&
+               !overflow.Undoable && !overflow.SceneMutationRecordedAsUndoableCommand,
+            "Overflow action did not open a menu containing Duplicate and available contextual commands");
+        var duplicated = await rt.Games.InvokeEntityToolbarActionAsync(new GameEntityToolbarActionRequest(
+            projectId, sceneId, "player-main", "Duplicate"), owner).ConfigureAwait(false);
+        Expect(duplicated.Action == "Duplicate" && duplicated.UsesExistingDuplicationService &&
+               duplicated.PreservesHierarchyAndComponentData &&
+               duplicated.SceneMutationRecordedAsUndoableCommand && duplicated.Undoable &&
+               !duplicated.PropertiesPanelOpened && !duplicated.UsesExistingDeletionService &&
+               !duplicated.HidesEntityToolbarAfterAction,
+            "Duplicate action did not use the existing duplication service, preserve hierarchy/component data or record an undoable scene mutation");
+        var afterDuplicate = await rt.Games.OpenSceneAsync(new GameSceneOpenRequest(projectId, sceneId), owner)
+            .ConfigureAwait(false);
+        Expect(afterDuplicate.SceneGraph.Count == 4,
+            "Duplicate action did not add the duplicated entity to the scene");
+        var blockedDelete = await rt.Games.InvokeEntityToolbarActionAsync(new GameEntityToolbarActionRequest(
+            projectId, sceneId, "player-main", "Delete", SafeguardsAllow: false), owner).ConfigureAwait(false);
+        Expect(blockedDelete.Action == "Delete" && blockedDelete.UsesExistingDeletionService &&
+               blockedDelete.RespectsExistingSafeguards && blockedDelete.DeleteBlockedBySafeguards &&
+               !blockedDelete.Deleted && !blockedDelete.Undoable &&
+               !blockedDelete.SceneMutationRecordedAsUndoableCommand &&
+               !blockedDelete.HidesEntityToolbarAfterAction,
+            "Delete action ignored existing safeguards or changed the scene when blocked");
+        var afterBlockedDelete = await rt.Games.OpenSceneAsync(new GameSceneOpenRequest(projectId, sceneId), owner)
+            .ConfigureAwait(false);
+        Expect(afterBlockedDelete.SceneGraph.Count == 4,
+            "Blocked delete changed the scene");
+        var deletedAction = await rt.Games.InvokeEntityToolbarActionAsync(new GameEntityToolbarActionRequest(
+            projectId, sceneId, "player-main", "Delete"), owner).ConfigureAwait(false);
+        Expect(deletedAction.Action == "Delete" && deletedAction.UsesExistingDeletionService &&
+               deletedAction.RespectsExistingSafeguards && !deletedAction.DeleteBlockedBySafeguards &&
+               deletedAction.Deleted && deletedAction.SceneMutationRecordedAsUndoableCommand && deletedAction.Undoable &&
+               deletedAction.HidesEntityToolbarAfterAction,
+            "Delete action did not delete through the existing service, record an undoable scene mutation or hide the toolbar");
+        var afterDelete = await rt.Games.OpenSceneAsync(new GameSceneOpenRequest(projectId, sceneId), owner)
+            .ConfigureAwait(false);
+        Expect(afterDelete.SceneGraph.Count == 3 &&
+               afterDelete.SceneGraph.All(item => item.ObjectId != "player-main"),
+            "Delete action did not remove the selected entity from the scene");
+        var deletedToolbar = await ToolbarAsync().ConfigureAwait(false);
+        Expect(!deletedToolbar.Visible && deletedToolbar.HiddenBecauseDeleted &&
+               !deletedToolbar.HasSelection,
+            "Entity toolbar was not hidden after deleting the selected entity");
+        await ExpectV10Async(
+            () => rt.Games.InvokeEntityToolbarActionAsync(new GameEntityToolbarActionRequest(
+                projectId, sceneId, "crate-main", "Unknown"), owner),
+            "games.entity_action_invalid", "unknown entity toolbar action").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-games-toolbar-stranger",
+            PrincipalKind.User, "Games Toolbar Stranger", "games-toolbar-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenEntityToolbarAsync(new GameEntityToolbarRequest(projectId), stranger),
+            "games.project_not_found", "opening entity toolbar as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.InvokeEntityToolbarActionAsync(new GameEntityToolbarActionRequest(
+                projectId, sceneId, "crate-main", "Copy"), stranger),
+            "games.project_not_found", "invoking entity action as another principal").ConfigureAwait(false);
+
+        return "Entity toolbar calculates projected bounds for the selected visible entity and shows when preview is inactive, bounds intersect the viewport and a valid workspace position avoids overlays/entity/gizmo handles; it hides on cleared selection, deleted entity, no viewport intersection, active preview or no valid position. Initial placement is below when valid, then evaluates above, right and left, retains a valid current side, searches nearby edges when no side works, displays when a valid position returns, updates with camera/entity movement without animation, and never shows snapping/axis controls. Ordinary entities show Properties, Copy, Delete and vertical-ellipsis Overflow in order with Duplicate/context commands in the overflow menu; component/interface selections show relevant commands. Properties opens the panel, Copy/Duplicate use existing services and preserve hierarchy/component data, Duplicate/Delete record undoable scene mutations, Delete respects safeguards and hides the toolbar, and deleted/blocked cases behave correctly. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
