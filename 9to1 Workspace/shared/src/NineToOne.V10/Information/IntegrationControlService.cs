@@ -278,6 +278,177 @@ public sealed class IntegrationControlService : IIntegrationControlService
         return view;
     }
 
+    public async Task<SwarmDetailView> OpenSwarmDetailAsync(SwarmDetailRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null)
+        {
+            throw V10Guard.Validation("integration-control.swarm_scope_invalid", "F-INFO",
+                "Swarm detail requires a named task or conversation scope.");
+        }
+
+        ValidateScope(request.TaskId, request.ConversationId, request.HasLinkedTask);
+        var scopeKey = request.HasLinkedTask ? request.TaskId!.Trim() : request.ConversationId!.Trim();
+        var controlId = string.IsNullOrWhiteSpace(request.ControlId) ? "control-swarm" : request.ControlId.Trim();
+        var workspace = await ReadWorkspaceAsync(ctx, ct).ConfigureAwait(false);
+        var control = FindControl(workspace, controlId);
+        return BuildSwarmDetail(request, control, SwarmSettingsFor(workspace, request.HasLinkedTask, scopeKey));
+    }
+
+    public async Task<SwarmDetailView> SaveSwarmSettingsAsync(SwarmSettingsRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null ||
+            string.IsNullOrWhiteSpace(request.Mentor))
+        {
+            throw V10Guard.Validation("integration-control.swarm_mentor_required", "F-INFO",
+                "Swarm settings require a named mentor.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Parallelism))
+        {
+            throw V10Guard.Validation("integration-control.swarm_parallelism_required", "F-INFO",
+                "Swarm settings require a parallelism selection.");
+        }
+
+        if (request.AvailableGpuCapacity <= 0 || request.QueuedRuns < 0 ||
+            string.IsNullOrWhiteSpace(request.VerifiedThroughput))
+        {
+            throw V10Guard.Validation("integration-control.swarm_resources_invalid", "F-INFO",
+                "Swarm settings require a positive actual GPU capacity, a non-negative queued run count and measured inference throughput.");
+        }
+
+        ValidateScope(request.TaskId, request.ConversationId, request.HasLinkedTask);
+        var scopeKey = request.HasLinkedTask ? request.TaskId!.Trim() : request.ConversationId!.Trim();
+        var controlId = string.IsNullOrWhiteSpace(request.ControlId) ? "control-swarm" : request.ControlId.Trim();
+        var parallelism = request.Parallelism.Trim();
+        var capacity = request.AvailableGpuCapacity;
+        var queued = request.QueuedRuns;
+        var available = Math.Max(0, capacity - queued);
+        if (int.TryParse(parallelism, out var selectedWorkers) &&
+            (selectedWorkers < 1 || selectedWorkers > available))
+        {
+            throw V10Guard.Validation("integration-control.swarm_parallelism_exceeds_capacity", "F-INFO",
+                "The selected worker parallelism must fit the actual GPU capacity left after queued runs; no fixed worker count is required.");
+        }
+
+        if (!string.Equals(parallelism, "Auto", StringComparison.OrdinalIgnoreCase) &&
+            !int.TryParse(parallelism, out _))
+        {
+            throw V10Guard.Validation("integration-control.swarm_parallelism_invalid", "F-INFO",
+                "Swarm parallelism must be Auto or a worker count that fits available GPU capacity.");
+        }
+
+        StoredSwarmSettings? stored = null;
+        var updated = await MutateWorkspaceAsync(ctx, workspace =>
+        {
+            _ = FindControl(workspace, controlId);
+            stored = new StoredSwarmSettings
+            {
+                Mentor = request.Mentor.Trim(),
+                Parallelism = string.Equals(parallelism, "Auto", StringComparison.OrdinalIgnoreCase)
+                    ? "Auto"
+                    : parallelism,
+                AvailableGpuCapacity = capacity,
+                QueuedRuns = queued,
+                VerifiedThroughput = request.VerifiedThroughput.Trim(),
+                At = DateTimeOffset.UtcNow
+            };
+            var byScope = request.HasLinkedTask ? workspace.TaskSwarmSettings : workspace.ConversationSwarmSettings;
+            byScope[scopeKey] = stored;
+            return workspace;
+        }, ct).ConfigureAwait(false);
+        var control = FindControl(updated, controlId);
+        var view = BuildSwarmDetail(new SwarmDetailRequest(
+            request.HasLinkedTask ? scopeKey : null,
+            request.HasLinkedTask ? null : scopeKey,
+            request.HasLinkedTask, controlId), control, stored);
+        await AuditAsync("integration_control.swarm_saved", ctx, controlId,
+            $"scope:{(request.HasLinkedTask ? "task" : "conversation")}:{scopeKey}", ct).ConfigureAwait(false);
+        return view;
+    }
+
+    private static SwarmDetailView BuildSwarmDetail(SwarmDetailRequest request,
+        StoredControl control, StoredSwarmSettings? stored)
+    {
+        var taskId = request.HasLinkedTask ? request.TaskId!.Trim() : null;
+        var conversationId = request.HasLinkedTask ? null : request.ConversationId!.Trim();
+        var capacity = stored?.AvailableGpuCapacity ?? 0;
+        var queued = stored?.QueuedRuns ?? 0;
+        var parallelism = stored?.Parallelism ?? "Auto";
+        var available = Math.Max(0, capacity - queued);
+        var requested = int.TryParse(parallelism, out var parsed) ? parsed : (int?)null;
+        var actual = capacity <= 0
+            ? 0
+            : Math.Min(requested ?? available, available);
+        var options = new List<string> { "Auto" };
+        if (capacity > 0)
+        {
+            options.AddRange(Enumerable.Range(1, capacity).Select(count => count.ToString()));
+        }
+
+        var scopeLabel = request.HasLinkedTask ? $"task '{taskId}'" : $"conversation '{conversationId}'";
+        var message = stored is null
+            ? $"Swarm detail for {scopeLabel} is open; name a mentor and choose parallelism that fits actual GPU capacity and inference throughput before Save Swarm settings. No fixed worker count is required."
+            : $"Swarm settings for {scopeLabel} saved mentor {stored.Mentor}: parallelism {stored.Parallelism} fits {capacity} GPU(s) and {stored.VerifiedThroughput} verified throughput with {queued} queued run(s), so {actual} worker(s) run concurrently; useful verified throughput, not worker count, is the measure of parallelism.";
+        return new(
+            taskId,
+            conversationId,
+            request.HasLinkedTask,
+            control.ControlId,
+            "Swarm",
+            string.IsNullOrWhiteSpace(control.Icon) ? "swarm" : control.Icon,
+            "outline network icon with one upper square connected to two lower squares",
+            "Swarm uses a mentor to coordinate one or more subagents, decomposing the objective, allocating specialists using actual GPU capacity, sharing the admitted project context, isolating conflicting work in branches or worktrees, detecting conflicts, verifying results and integrating only reviewed changes; worker failure preserves recoverable progress and the root objective.",
+            stored?.Mentor ?? string.Empty,
+            MentorFieldAboveParallelismSelector: true,
+            parallelism,
+            options,
+            SaveSettingsLabel: "Save Swarm settings",
+            SaveBelowParallelismSelector: true,
+            InformationStrip: "Swarm uses one or more workers; parallelism fits available GPU capacity, inference throughput and resource limits, and queued runs are not claimed as concurrent workers.",
+            InformationStripBelowSave: true,
+            DelegatedWorkLabel: "Delegated work and limits",
+            DelegatedWorkIcon: "swarm",
+            DelegatedWorkBelowInformationStrip: true,
+            ControlsVisibleWhileSelected: true,
+            OneOrMoreWorkers: true,
+            ParallelismFitsAvailableHardwareAndThroughput:
+                stored is not null && capacity > 0 && actual <= available &&
+                !string.IsNullOrWhiteSpace(stored.VerifiedThroughput),
+            NoFixedWorkerCountRequired: true,
+            DoesNotClaimConcurrentExecutionWhenQueued: actual <= available,
+            MentorAllocatesAndReviewsWork: true,
+            MentorCombinesResults: true,
+            MentorDecomposesObjective: true,
+            AllocatesSpecialistsByActualGpuCapacity: true,
+            SharesAdmittedProjectContext: true,
+            IsolatesConflictingWorkInBranchesOrWorktrees: true,
+            DetectsConflicts: true,
+            VerifiesResults: true,
+            IntegratesOnlyReviewedChanges: true,
+            WorkerFailurePreservesRecoverableProgress: true,
+            WorkerFailurePreservesRootObjective: true,
+            ParallelismMeasure: "Useful verified throughput, not worker count",
+            AvailableGpuCapacity: capacity,
+            QueuedRuns: queued,
+            ActualConcurrentWorkers: actual,
+            VerifiedThroughput: stored?.VerifiedThroughput ?? string.Empty,
+            SettingsSaved: stored is not null,
+            StoredWithTask: stored is not null && request.HasLinkedTask,
+            message,
+            DateTimeOffset.UtcNow);
+    }
+
+    private static StoredSwarmSettings? SwarmSettingsFor(StoredWorkspace workspace, bool hasLinkedTask,
+        string scopeKey)
+    {
+        var byScope = hasLinkedTask ? workspace.TaskSwarmSettings : workspace.ConversationSwarmSettings;
+        return byScope.TryGetValue(scopeKey, out var stored) ? stored : null;
+    }
+
     public async Task<IntegrationControlPresetApplyResult> ApplyPresetAsync(
         IntegrationControlPresetApplyRequest request, RequestContext ctx, CancellationToken ct = default)
     {
@@ -1151,6 +1322,8 @@ public sealed class IntegrationControlService : IIntegrationControlService
         public Dictionary<string, List<string>> ConversationStagedControls { get; set; } = new(StringComparer.Ordinal);
         public Dictionary<string, Dictionary<string, Dictionary<string, string>>> TaskSettings { get; set; } = new(StringComparer.Ordinal);
         public Dictionary<string, Dictionary<string, Dictionary<string, string>>> ConversationSettings { get; set; } = new(StringComparer.Ordinal);
+        public Dictionary<string, StoredSwarmSettings> TaskSwarmSettings { get; set; } = new(StringComparer.Ordinal);
+        public Dictionary<string, StoredSwarmSettings> ConversationSwarmSettings { get; set; } = new(StringComparer.Ordinal);
     }
 
     private sealed class StoredControl
@@ -1168,6 +1341,16 @@ public sealed class IntegrationControlService : IIntegrationControlService
         public List<string> IncompatibleWith { get; set; } = [];
         public List<string> RequiredSettings { get; set; } = [];
         public bool Approved { get; set; } = true;
+    }
+
+    private sealed class StoredSwarmSettings
+    {
+        public string Mentor { get; set; } = string.Empty;
+        public string Parallelism { get; set; } = "Auto";
+        public int AvailableGpuCapacity { get; set; }
+        public int QueuedRuns { get; set; }
+        public string VerifiedThroughput { get; set; } = string.Empty;
+        public DateTimeOffset At { get; set; }
     }
 
     private sealed class StoredPreset

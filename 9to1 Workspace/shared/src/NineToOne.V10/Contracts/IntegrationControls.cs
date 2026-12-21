@@ -307,6 +307,69 @@ public sealed record IntegrationControlPresetApplyResult(
     string Message,
     DateTimeOffset At);
 
+public sealed record SwarmDetailRequest(
+    string? TaskId,
+    string? ConversationId,
+    bool HasLinkedTask,
+    string? ControlId = null);
+
+public sealed record SwarmSettingsRequest(
+    string? TaskId,
+    string? ConversationId,
+    bool HasLinkedTask,
+    string Mentor,
+    string Parallelism,
+    int AvailableGpuCapacity,
+    int QueuedRuns,
+    string VerifiedThroughput,
+    string? ControlId = null);
+
+public sealed record SwarmDetailView(
+    string? TaskId,
+    string? ConversationId,
+    bool HasLinkedTask,
+    string ControlId,
+    string Mode,
+    string Icon,
+    string IconLayout,
+    string Description,
+    string Mentor,
+    bool MentorFieldAboveParallelismSelector,
+    string Parallelism,
+    IReadOnlyList<string> ParallelismOptions,
+    string SaveSettingsLabel,
+    bool SaveBelowParallelismSelector,
+    string InformationStrip,
+    bool InformationStripBelowSave,
+    string DelegatedWorkLabel,
+    string DelegatedWorkIcon,
+    bool DelegatedWorkBelowInformationStrip,
+    bool ControlsVisibleWhileSelected,
+    bool OneOrMoreWorkers,
+    bool ParallelismFitsAvailableHardwareAndThroughput,
+    bool NoFixedWorkerCountRequired,
+    bool DoesNotClaimConcurrentExecutionWhenQueued,
+    bool MentorAllocatesAndReviewsWork,
+    bool MentorCombinesResults,
+    bool MentorDecomposesObjective,
+    bool AllocatesSpecialistsByActualGpuCapacity,
+    bool SharesAdmittedProjectContext,
+    bool IsolatesConflictingWorkInBranchesOrWorktrees,
+    bool DetectsConflicts,
+    bool VerifiesResults,
+    bool IntegratesOnlyReviewedChanges,
+    bool WorkerFailurePreservesRecoverableProgress,
+    bool WorkerFailurePreservesRootObjective,
+    string ParallelismMeasure,
+    int AvailableGpuCapacity,
+    int QueuedRuns,
+    int ActualConcurrentWorkers,
+    string VerifiedThroughput,
+    bool SettingsSaved,
+    bool StoredWithTask,
+    string Message,
+    DateTimeOffset At);
+
 public interface IIntegrationControlService
 {
     Task<IntegrationControlDetailView> RegisterControlAsync(IntegrationControlRegisterRequest request,
@@ -333,4 +396,8 @@ public interface IIntegrationControlService
         string controlId, bool staged, RequestContext ctx, CancellationToken ct = default);
     Task<IntegrationControlDraftRemovalView> RemoveDraftControlReferenceAsync(
         IntegrationControlDraftReferenceRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<SwarmDetailView> OpenSwarmDetailAsync(SwarmDetailRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<SwarmDetailView> SaveSwarmSettingsAsync(SwarmSettingsRequest request, RequestContext ctx,
+        CancellationToken ct = default);
 }

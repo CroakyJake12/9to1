@@ -17178,6 +17178,91 @@ public sealed class VerificationRunner
                 new IntegrationControlDraftReferenceRequest("No pill here", "@control:control-timer"), owner),
             "integration-control.draft_reference_invalid", "removing a draft reference not present in the draft").ConfigureAwait(false);
 
+        var swarmInitial = await rt.IntegrationControls.OpenSwarmDetailAsync(
+            new SwarmDetailRequest("task-swarm-detail", null, true), owner).ConfigureAwait(false);
+        Expect(swarmInitial.TaskId == "task-swarm-detail" && swarmInitial.ControlId == "control-swarm" &&
+               swarmInitial.Mode == "Swarm" && swarmInitial.Icon == "swarm" &&
+               swarmInitial.IconLayout.Contains("outline network icon", StringComparison.Ordinal) &&
+               swarmInitial.IconLayout.Contains("one upper square connected to two lower squares", StringComparison.Ordinal) &&
+               swarmInitial.Mentor == string.Empty && swarmInitial.Parallelism == "Auto" &&
+               swarmInitial.ParallelismOptions.SequenceEqual(["Auto"], StringComparer.Ordinal) &&
+               swarmInitial.MentorFieldAboveParallelismSelector &&
+               swarmInitial.SaveSettingsLabel == "Save Swarm settings" &&
+               swarmInitial.SaveBelowParallelismSelector &&
+               swarmInitial.InformationStrip.Contains("one or more workers", StringComparison.Ordinal) &&
+               swarmInitial.InformationStrip.Contains("resource limits", StringComparison.OrdinalIgnoreCase) &&
+               swarmInitial.InformationStripBelowSave &&
+               swarmInitial.DelegatedWorkLabel == "Delegated work and limits" &&
+               swarmInitial.DelegatedWorkIcon == "swarm" &&
+               swarmInitial.DelegatedWorkBelowInformationStrip &&
+               swarmInitial.ControlsVisibleWhileSelected &&
+               swarmInitial.OneOrMoreWorkers && swarmInitial.NoFixedWorkerCountRequired &&
+               swarmInitial.MentorAllocatesAndReviewsWork && swarmInitial.MentorCombinesResults &&
+               swarmInitial.MentorDecomposesObjective &&
+               swarmInitial.AllocatesSpecialistsByActualGpuCapacity &&
+               swarmInitial.SharesAdmittedProjectContext &&
+               swarmInitial.IsolatesConflictingWorkInBranchesOrWorktrees &&
+               swarmInitial.DetectsConflicts && swarmInitial.VerifiesResults &&
+               swarmInitial.IntegratesOnlyReviewedChanges &&
+               swarmInitial.WorkerFailurePreservesRecoverableProgress &&
+               swarmInitial.WorkerFailurePreservesRootObjective &&
+               swarmInitial.ParallelismMeasure == "Useful verified throughput, not worker count" &&
+               !swarmInitial.ParallelismFitsAvailableHardwareAndThroughput &&
+               !swarmInitial.SettingsSaved && !swarmInitial.StoredWithTask &&
+               swarmInitial.AvailableGpuCapacity == 0 && swarmInitial.QueuedRuns == 0 &&
+               swarmInitial.ActualConcurrentWorkers == 0 &&
+               swarmInitial.Message.Contains("No fixed worker count is required", StringComparison.Ordinal),
+            "Swarm detail did not show the network icon, stacked Mentor field/Parallelism selector/Save Swarm settings, information strip and Delegated work and limits with truthful unsaved state");
+        await ExpectV10Async(
+            () => rt.IntegrationControls.SaveSwarmSettingsAsync(new SwarmSettingsRequest(
+                "task-swarm-detail", null, true, "   ", "Auto", 2, 0, "40 tokens/s"), owner),
+            "integration-control.swarm_mentor_required", "saving Swarm settings without a mentor").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.SaveSwarmSettingsAsync(new SwarmSettingsRequest(
+                "task-swarm-detail", null, true, "mentor-1", " ", 2, 0, "40 tokens/s"), owner),
+            "integration-control.swarm_parallelism_required", "saving Swarm settings without parallelism").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.SaveSwarmSettingsAsync(new SwarmSettingsRequest(
+                "task-swarm-detail", null, true, "mentor-1", "Auto", 0, 0, "40 tokens/s"), owner),
+            "integration-control.swarm_resources_invalid", "saving Swarm settings without actual GPU capacity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.SaveSwarmSettingsAsync(new SwarmSettingsRequest(
+                "task-swarm-detail", null, true, "mentor-1", "Auto", 2, 0, " "), owner),
+            "integration-control.swarm_resources_invalid", "saving Swarm settings without measured inference throughput").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.SaveSwarmSettingsAsync(new SwarmSettingsRequest(
+                "task-swarm-detail", null, true, "mentor-1", "2", 2, 1, "40 tokens/s"), owner),
+            "integration-control.swarm_parallelism_exceeds_capacity", "Swarm parallelism exceeding actual GPU capacity left after queued runs").ConfigureAwait(false);
+        var swarmSaved = await rt.IntegrationControls.SaveSwarmSettingsAsync(new SwarmSettingsRequest(
+            "task-swarm-detail", null, true, "mentor-1", "Auto", 2, 1, "40 tokens/s"), owner).ConfigureAwait(false);
+        Expect(swarmSaved.Mentor == "mentor-1" && swarmSaved.Parallelism == "Auto" &&
+               swarmSaved.ParallelismOptions.SequenceEqual(["Auto", "1", "2"], StringComparer.Ordinal) &&
+               swarmSaved.AvailableGpuCapacity == 2 && swarmSaved.QueuedRuns == 1 &&
+               swarmSaved.ActualConcurrentWorkers == 1 && swarmSaved.VerifiedThroughput == "40 tokens/s" &&
+               swarmSaved.ParallelismFitsAvailableHardwareAndThroughput &&
+               swarmSaved.NoFixedWorkerCountRequired && swarmSaved.DoesNotClaimConcurrentExecutionWhenQueued &&
+               swarmSaved.SettingsSaved && swarmSaved.StoredWithTask &&
+               swarmSaved.Message.Contains("useful verified throughput, not worker count", StringComparison.Ordinal) &&
+               swarmSaved.Message.Contains("1 worker(s) run concurrently", StringComparison.Ordinal) &&
+               swarmSaved.Message.Contains("queued run(s)", StringComparison.Ordinal),
+            "saving Swarm settings did not retain the mentor, capacity-bounded parallelism, verified throughput and queued-run concurrency limits");
+        var swarmReopened = await rt.IntegrationControls.OpenSwarmDetailAsync(
+            new SwarmDetailRequest("task-swarm-detail", null, true), owner).ConfigureAwait(false);
+        Expect(swarmReopened.Mentor == "mentor-1" && swarmReopened.Parallelism == "Auto" &&
+               swarmReopened.AvailableGpuCapacity == 2 && swarmReopened.QueuedRuns == 1 &&
+               swarmReopened.ActualConcurrentWorkers == 1 &&
+               swarmReopened.SettingsSaved && swarmReopened.StoredWithTask &&
+               swarmReopened.ParallelismFitsAvailableHardwareAndThroughput,
+            "reopening Swarm detail did not retain the saved mentor and resource-bounded parallelism with the task");
+        var swarmQueued = await rt.IntegrationControls.SaveSwarmSettingsAsync(new SwarmSettingsRequest(
+            "task-swarm-detail", null, true, "mentor-1", "Auto", 2, 2, "35 tokens/s"), owner).ConfigureAwait(false);
+        Expect(swarmQueued.AvailableGpuCapacity == 2 && swarmQueued.QueuedRuns == 2 &&
+               swarmQueued.ActualConcurrentWorkers == 0 &&
+               swarmQueued.DoesNotClaimConcurrentExecutionWhenQueued &&
+               swarmQueued.VerifiedThroughput == "35 tokens/s" &&
+               swarmQueued.Message.Contains("0 worker(s) run concurrently", StringComparison.Ordinal),
+            "Swarm detail claimed concurrent execution while runs were queued for all actual GPU capacity");
+
         var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-integration-control-stranger",
             PrincipalKind.User, "Integration Control Stranger", "integration-control-stranger-pass").ConfigureAwait(false);
         await ExpectV10Async(
@@ -17197,12 +17282,20 @@ public sealed class VerificationRunner
                 "task-controls-1", null, true, "control-timer",
                 new Dictionary<string, string> { ["timer"] = "5m" }), stranger),
             "integration-control.not_found", "foreign Control settings save").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.OpenSwarmDetailAsync(
+                new SwarmDetailRequest("task-swarm-detail", null, true), stranger),
+            "integration-control.not_found", "foreign Swarm detail").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.SaveSwarmSettingsAsync(new SwarmSettingsRequest(
+                "task-swarm-detail", null, true, "mentor-foreign", "Auto", 1, 0, "10 tokens/s"), stranger),
+            "integration-control.not_found", "foreign Swarm settings save").ConfigureAwait(false);
         var strangerSearch = await rt.IntegrationControls.SearchControlsAsync(new IntegrationControlSearchRequest(
             "task-controls-1", null, true, "timer", "draft", []), stranger).ConfigureAwait(false);
         Expect(strangerSearch.Rows.Count == 0,
             "Attach Control search leaked another principal's Controls");
 
-        return "Controls are organised under Planning, Execution, Collaboration and Review and exposed through Attach and Advanced -> Controls with the dedicated task view, Back to task, categorised list/right detail, row icon/name/outcome/description/enabled indicator, separate selection highlight and enable/disable controls; selecting a row or pill never changes enablement. Presets are explicit, detect missing prerequisites and incompatible combinations with resolutions without silently removing chosen Controls or granting permission, and preserve task-specific overrides. Timer/deadline, Repeat target/interval and Swarm mentor or at least two Team members gate readiness; settings have explicit Save actions and truthful missing messages, never new access or publishing authority. Attach Controls sits below Skills and above Actions with three slider tracks/chevron, expanded add-plus rows, newly-entered-query search, checkmarks for enabled/staged Controls, query-only inline pill replacement/retention, repeated-selection no-switch/no-duplicate, pill details/actions and draft X removal. Mobile/persistence preserve Navigation drawer, two-column grid, bottom navigation, focus/touch dimensions, each task's own selections/settings and no silent preset on new tasks; validation and neutral foreign boundaries verified";
+        return "Controls are organised under Planning, Execution, Collaboration and Review and exposed through Attach and Advanced -> Controls with the dedicated task view, Back to task, categorised list/right detail, row icon/name/outcome/description/enabled indicator, separate selection highlight and enable/disable controls; selecting a row or pill never changes enablement. Presets are explicit, detect missing prerequisites and incompatible combinations with resolutions without silently removing chosen Controls or granting permission, and preserve task-specific overrides. Timer/deadline, Repeat target/interval and Swarm mentor or at least two Team members gate readiness; settings have explicit Save actions and truthful missing messages, never new access or publishing authority. Swarm detail uses the outline network icon (one upper square connected to two lower squares), stacks the Mentor text field above the Parallelism selector and Save Swarm settings, then an information strip about one or more workers and resource limits followed by Delegated work and limits with the same icon, all visible while selected. Swarm settings name the mentor, require parallelism that fits actual GPU capacity and measured inference throughput rather than a fixed worker count, never claim concurrent execution when runs are queued, and record that the mentor decomposes the objective, allocates specialists by actual GPU capacity, shares admitted project context, isolates conflicting work in branches/worktrees, detects conflicts, verifies results and integrates only reviewed changes while worker failure preserves recoverable progress and the root objective; useful verified throughput, not worker count, measures parallelism. Attach Controls sits below Skills and above Actions with three slider tracks/chevron, expanded add-plus rows, newly-entered-query search, checkmarks for enabled/staged Controls, query-only inline pill replacement/retention, repeated-selection no-switch/no-duplicate, pill details/actions and draft X removal. Mobile/persistence preserve Navigation drawer, two-column grid, bottom navigation, focus/touch dimensions, each task's own selections/settings and no silent preset on new tasks; validation and neutral foreign boundaries verified";
     }
 
     private async Task<string> McpConnectorsAsync()
