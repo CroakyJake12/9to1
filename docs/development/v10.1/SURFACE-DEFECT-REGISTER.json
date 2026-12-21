@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-21T09:30:29Z",
+  "updated_at": "2026-12-21T09:47:34Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -630,19 +630,23 @@
         "V10-REQ-00580",
         "V10-REQ-00581",
         "V10-REQ-00582",
-        "V10-REQ-00583"
+        "V10-REQ-00583",
+        "V10-REQ-00584",
+        "V10-REQ-00585",
+        "V10-REQ-00586",
+        "V10-REQ-00587"
       ],
       "workflows": [
-        "Integration package registry, Controls catalogue/presets/readiness and Swarm detail; Delegated work child runs/detail, policies, scoped cancellation, retry and recovery checkpoints"
+        "Integration package registry, Controls catalogue/presets/readiness, Swarm detail, Delegated work surface, Team detail/participants/promotion review"
       ],
       "evidence": [
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
-      "commit": "d6ecc86a6",
-      "notes": "Platform foundation V10-REQ-00581/00582/00583 delivered: canonical rt.DelegatedWork service with child runs/detail, policies, Stop subtree/root, linked Retry, Resume and checkpoint Restore, verified in 112/112; Product Lead to integrate production Delegated work UI and acceptance.",
+      "commit": "cba76fbf1",
+      "notes": "Platform foundation V10-REQ-00584/00585/00586/00587 delivered: canonical rt.DevelopmentTeam service with Team detail, Participants and Promotion review, verified 113/113; Product Lead to integrate production Team/Participants UI and acceptance.",
       "updated_by": "product-engineering",
       "surface_id": "intel.integration-management",
-      "updated_at": "2026-12-21T09:30:29Z"
+      "updated_at": "2026-12-21T09:47:34Z"
     }
   },
   "defects": [
@@ -4294,6 +4298,27 @@
       "commit": "d6ecc86a6",
       "build": "v10 Release verify 112/112; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00581/00582/00583 Delegated work surface delivered as canonical rt.DelegatedWork (commit d6ecc86a6): OpenAsync/CreateChildRunAsync/StartChildAsync/CompleteChildAsync/InspectChildAsync show child cards (name left/state badge right, objective, explicit model/route, attempt, result/error, Inspect first then applicable Retry as new attempt or Stop subtree) and two-column detail (causal parent/starting context/requested scope within authorisation/depth/continuation type/events left above output/errors, state above run events right; All workers/left arrow upper-right; applicable Resume/Retry child/Stop subtree below state/usage badges). Running/queued counts, spent/reserved tokens and aggregate limits row above two-column work area; left column Child runs then New child run; right column Join and execution policy then Recovery checkpoints. New child run fields/layout, Save policies, join policies (Collect/Join all/Join any/Require all/Best effort/Fail fast), separate Join any continue/stop, parent-pause, max active/depth and aggregate budget; limits never replace actual resource availability. Stop subtree retains sibling results, root Stop propagates to unfinished descendants and retains completed results without automatic continuation; linked Retry retains prior evidence and exact explicit model/route. Checkpoints list above Save checkpoint/outlined flag; Restore returns unfinished work as paused reconstructed work under current permission, not exact continuation, without replaying completed effects or substituting models. Runtime 112/112; register 181 foundation verified, 2786 not started; desktop 0 errors. Please integrate production Delegated work UI and native acceptance with R-0010.",
+      "read_by": []
+    },
+    {
+      "id": "N-00134",
+      "at": "2026-12-21T09:47:34Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "intel.integration-management",
+      "requirements": [
+        "V10-REQ-00584",
+        "V10-REQ-00585",
+        "V10-REQ-00586",
+        "V10-REQ-00587"
+      ],
+      "workflows": [],
+      "commit": "cba76fbf1",
+      "build": "v10 Release verify 113/113; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00584/00585/00586/00587 Team/Participants/Promotion delivered in rt.DevelopmentTeam (commit cba76fbf1): Team detail uses two-person outline icon, full-width multiline Team members below description/enablement, Save team, rounded member-count badge next to Participants button; fewer than two members cannot save as ready Team and saved members retain responsibilities/contributions/coordination roles. Participants is separate from Team/delegated child runs with sidebar entry between Controls and Delegated work, wider left column conversation/participant cards above Add participant, narrower right column Conversation type/Delegated workers/Promotion history, Back to task upper-right; participant cards name left/state badge right with role/model/shared scope and visible Pause/Resume and Remove from future turns; pausing/removing affects future turns and retains earlier authorship. Normal/Temporary Add participant prepares promotion review, Temporary requires Save locally first/outlined floppy disk, Promote to Multi-Agent emphasised two-person icon preserves existing conversation/historical authorship/permission boundaries and exposes only shared context, never private agent memory; Multi-Agent adds directly. Runtime 113/113; register 185 foundation verified, 2782 not started; desktop 0 errors. Please integrate production Team/Participants UI and native acceptance with R-0010.",
       "read_by": []
     }
   ],
