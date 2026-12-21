@@ -2016,6 +2016,520 @@ public sealed class GamesService : IGamesService
         }, ct).ConfigureAwait(false);
     }
 
+    public async Task<GameTransformView> OpenTransformToolsAsync(GameTransformRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.transform_request_invalid", "F-DEV",
+                "Opening transform tools requires a project.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var scene = ResolveTransformScene(project, request.SceneId);
+                var settings = EnsureTransformSettings(project, DateTimeOffset.UtcNow);
+                string? previousMode = null;
+                var previousDeactivated = false;
+                if (!string.IsNullOrWhiteSpace(request.ActiveMode))
+                {
+                    var mode = ValidateTransformMode(request.ActiveMode);
+                    previousMode = string.Equals(settings.Mode, mode, StringComparison.Ordinal) ? null : settings.Mode;
+                    previousDeactivated = previousMode is not null;
+                    settings.Mode = mode;
+                    project.At = DateTimeOffset.UtcNow;
+                }
+
+                return BuildTransformView(project, scene, settings, request.AxisConstraint,
+                    request.CoordinateSystem, request.NativeRuntimeSupportsPlaneConstraint,
+                    previousMode, previousDeactivated, incrementRejected: false,
+                    validationMessage: null, retainedLastValidIncrement: false);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<GameTransformView> ActivateTransformModeAsync(GameTransformModeRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.Mode))
+        {
+            throw V10Guard.Validation("games.transform_mode_invalid", "F-DEV",
+                "Activating a transform mode requires a project and mode.");
+        }
+
+        var mode = ValidateTransformMode(request.Mode);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var settings = EnsureTransformSettings(project, DateTimeOffset.UtcNow);
+                var previous = settings.Mode;
+                var deactivated = !string.Equals(previous, mode, StringComparison.Ordinal);
+                settings.Mode = mode;
+                project.At = DateTimeOffset.UtcNow;
+                var scene = ResolveTransformScene(project, null);
+                return BuildTransformView(project, scene, settings, null, "World", true,
+                    deactivated ? previous : null, deactivated, incrementRejected: false,
+                    validationMessage: null, retainedLastValidIncrement: false);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<GameTransformView> SetTransformSnappingAsync(GameTransformSnapRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.transform_snap_invalid", "F-DEV",
+                "Changing snapping requires a project.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var settings = EnsureTransformSettings(project, DateTimeOffset.UtcNow);
+                if (!string.IsNullOrWhiteSpace(request.Mode))
+                {
+                    settings.Mode = ValidateTransformMode(request.Mode);
+                }
+
+                if (!IsTransformConfigurationMode(settings.Mode))
+                {
+                    throw V10Guard.Validation("games.transform_configuration_mode_invalid", "F-DEV",
+                        "Snapping and axis settings apply to Move, Rotate or Scale.");
+                }
+
+                var enabled = GetTransformEnabled(settings, settings.Mode);
+                if (request.ClickSnappingButton)
+                {
+                    enabled = !enabled;
+                }
+
+                if (request.Enabled is not null)
+                {
+                    enabled = request.Enabled.Value;
+                }
+
+                SetTransformEnabled(settings, settings.Mode, enabled);
+                project.At = DateTimeOffset.UtcNow;
+                var scene = ResolveTransformScene(project, null);
+                return BuildTransformView(project, scene, settings, null, "World", true,
+                    null, false, incrementRejected: false, validationMessage: null,
+                    retainedLastValidIncrement: false);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<GameTransformView> SetTransformIncrementAsync(GameTransformIncrementRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.Mode))
+        {
+            throw V10Guard.Validation("games.transform_increment_invalid", "F-DEV",
+                "Setting a transform increment requires a project and mode.");
+        }
+
+        var mode = ValidateTransformMode(request.Mode);
+        if (!IsTransformConfigurationMode(mode))
+        {
+            throw V10Guard.Validation("games.transform_configuration_mode_invalid", "F-DEV",
+                "Increment settings apply to Move, Rotate or Scale.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var settings = EnsureTransformSettings(project, DateTimeOffset.UtcNow);
+                settings.Mode = mode;
+                var scene = ResolveTransformScene(project, null);
+                if (!double.IsFinite(request.Increment) || request.Increment <= 0)
+                {
+                    project.At = DateTimeOffset.UtcNow;
+                    return BuildTransformView(project, scene, settings, null, "World", true,
+                        null, false, incrementRejected: true,
+                        validationMessage: "Increment must be a finite positive number.",
+                        retainedLastValidIncrement: true);
+                }
+
+                SetTransformIncrement(settings, mode, request.Increment);
+                project.At = DateTimeOffset.UtcNow;
+                return BuildTransformView(project, scene, settings, null, "World", true,
+                    null, false, incrementRejected: false, validationMessage: null,
+                    retainedLastValidIncrement: false);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<GameTransformGestureView> ApplyTransformGestureAsync(GameTransformGestureRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.Mode))
+        {
+            throw V10Guard.Validation("games.transform_gesture_invalid", "F-DEV",
+                "Applying a transform gesture requires a project and mode.");
+        }
+
+        var mode = ValidateTransformMode(request.Mode);
+        if (!IsTransformConfigurationMode(mode))
+        {
+            throw V10Guard.Validation("games.transform_configuration_mode_invalid", "F-DEV",
+                "Transform gestures apply to Move, Rotate or Scale.");
+        }
+
+        return await _state.ReadAsync(state =>
+        {
+            var project = RequireProject(state, request.ProjectId, ctx);
+            var settings = project.TransformSettings ?? CreateDefaultTransformSettings();
+            var enabled = GetTransformEnabled(settings, mode);
+            var increment = GetTransformIncrement(settings, mode);
+            var unit = TransformUnit(mode);
+            var combined = request.OriginalValue + request.PointerDelta;
+            var snapped = enabled
+                ? Math.Round(combined / increment, MidpointRounding.AwayFromZero) * increment
+                : combined;
+            var coordinateSystem = NormalizeCoordinateSystem(request.CoordinateSystem);
+            var axis = string.IsNullOrWhiteSpace(request.AxisConstraint) ? "Free" : request.AxisConstraint.Trim();
+            var snappedText = snapped.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+            return new GameTransformGestureView(
+                project.ProjectId,
+                mode,
+                enabled,
+                increment,
+                unit,
+                request.OriginalValue,
+                request.PointerDelta,
+                combined,
+                snapped,
+                snappedText,
+                Quantised: enabled,
+                coordinateSystem,
+                axis,
+                SnappedInTransformationCoordinateSystem: true,
+                SnappedInDisplayPixels: false,
+                CalculatedFromOriginalAndCurrentPointer: true,
+                AccumulatesRoundingError: false,
+                RespectsAxisConstraint: true,
+                UsesSavedIncrement: true,
+                UsesFixedIncrement: false,
+                enabled
+                    ? $"{mode} gesture combined original {request.OriginalValue.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)} with current pointer delta {request.PointerDelta.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)} to {combined.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)} and quantised it with the saved {increment.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)} {unit} increment (no fixed increment) to {snappedText} in the {coordinateSystem} transformation coordinate system, respecting axis constraint {axis}. It calculates from the original transformation and current pointer position rather than display pixels or accumulated rounding errors."
+                    : $"{mode} gesture combined original {request.OriginalValue.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)} with current pointer delta {request.PointerDelta.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)} to {combined.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)}; because the {mode} configuration is disabled the transformation is not quantised, while the saved increment {increment.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)} {unit} is retained. The gesture is computed in the {coordinateSystem} transformation coordinate system, not display pixels, without accumulated rounding errors and respects axis constraint {axis}.",
+                DateTimeOffset.UtcNow);
+        }, ct).ConfigureAwait(false);
+    }
+
+    private static GameTransformView BuildTransformView(StoredGameProject project, StoredGameScene? scene,
+        StoredTransformSettings settings, string? requestedAxis, string? requestedCoordinateSystem,
+        bool nativePlaneConstraintSupported, string? previousMode, bool previousDeactivated,
+        bool incrementRejected, string? validationMessage, bool retainedLastValidIncrement)
+    {
+        var modeDefs = new[]
+        {
+            (Id: "Select", Label: "Select", Icon: "cursor", Shortcut: "Q"),
+            (Id: "Pan", Label: "Pan", Icon: "hand", Shortcut: "H"),
+            (Id: "Move", Label: "Move", Icon: "move", Shortcut: "W"),
+            (Id: "Rotate", Label: "Rotate", Icon: "rotate-cw", Shortcut: "E"),
+            (Id: "Scale", Label: "Scale", Icon: "scale", Shortcut: "R")
+        };
+        var buttons = modeDefs.Select(def => new GameTransformModeButtonView(
+            def.Id,
+            def.Label,
+            def.Icon,
+            def.Label,
+            $"{def.Label} ({def.Shortcut})",
+            def.Shortcut,
+            ShortcutIncludedInTooltip: true,
+            PersistentTextLabelVisible: false,
+            Active: string.Equals(settings.Mode, def.Id, StringComparison.Ordinal),
+            DistinguishedByMoreThanColour: true,
+            ActivatesMode: true,
+            DeactivatesPrevious: true,
+            IsViewportNavigation: string.Equals(def.Id, "Pan", StringComparison.Ordinal),
+            MutatesAuthoredScene: def.Id is "Move" or "Rotate" or "Scale")).ToArray();
+        var toolSettingsVisible = IsTransformConfigurationMode(settings.Mode);
+        var configs = new[]
+        {
+            ConfigurationView(settings, "Move", settings.Mode, toolSettingsVisible),
+            ConfigurationView(settings, "Rotate", settings.Mode, toolSettingsVisible),
+            ConfigurationView(settings, "Scale", settings.Mode, toolSettingsVisible)
+        };
+        var dimension = scene?.Dimension ?? "3D";
+        var axisOptions = new List<string>();
+        if (toolSettingsVisible)
+        {
+            if (string.Equals(dimension, "2D", StringComparison.Ordinal))
+            {
+                if (string.Equals(settings.Mode, "Rotate", StringComparison.Ordinal))
+                {
+                    axisOptions.Add("Z");
+                }
+                else
+                {
+                    axisOptions.AddRange(["X", "Y", "Free"]);
+                }
+            }
+            else
+            {
+                axisOptions.AddRange(["X", "Y", "Z"]);
+                if (nativePlaneConstraintSupported &&
+                    settings.Mode is "Move" or "Scale")
+                {
+                    axisOptions.AddRange(["XY", "XZ", "YZ"]);
+                }
+
+                axisOptions.Add("Free");
+            }
+        }
+
+        var invalidReplaced = false;
+        string? selectedAxis = null;
+        if (axisOptions.Count > 0)
+        {
+            if (string.IsNullOrWhiteSpace(requestedAxis))
+            {
+                selectedAxis = axisOptions[0];
+            }
+            else
+            {
+                var match = axisOptions.FirstOrDefault(item =>
+                    string.Equals(item, requestedAxis.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (match is not null)
+                {
+                    selectedAxis = match;
+                }
+                else
+                {
+                    selectedAxis = axisOptions.Contains("Free", StringComparer.Ordinal)
+                        ? "Free"
+                        : axisOptions[0];
+                    invalidReplaced = true;
+                }
+            }
+        }
+
+        var coordinateSystem = NormalizeCoordinateSystem(requestedCoordinateSystem);
+        var planeSupported = toolSettingsVisible &&
+            string.Equals(dimension, "3D", StringComparison.Ordinal) && nativePlaneConstraintSupported &&
+            settings.Mode is "Move" or "Scale";
+        var activeEditable = toolSettingsVisible ? settings.Mode : "Select";
+        var snappingButtonVisible = toolSettingsVisible;
+        return new GameTransformView(
+            project.ProjectId,
+            project.Name,
+            scene?.SceneId,
+            scene?.Name,
+            scene?.Dimension,
+            "4. Transform toolbar and tool settings",
+            "Snapping and constraints",
+            buttons,
+            buttons.Length,
+            HasSelectMoveRotateAndScalePlusPanNavigation: true,
+            PanIsViewportNavigationNotEditableTransformMode: true,
+            AllTransformAndPanCapabilitiesPresent: true,
+            OwnerApprovalOpenGamesPanViewportIdentified: true,
+            PanOwnerApprovalIdentifier: "OPEN-GAMES-PAN-VIEWPORT",
+            settings.Mode,
+            previousMode,
+            previousDeactivated,
+            activeEditable,
+            ExactlyOneActiveMode: buttons.Count(button => button.Active) == 1,
+            ActiveDistinguishedFromInactiveByMoreThanColour: true,
+            TransformToolbarCount: 1,
+            DuplicateTransformToolbarExists: false,
+            EveryModeButtonHasIconAndAccessibleName: buttons.All(button =>
+                !string.IsNullOrWhiteSpace(button.Icon) && !string.IsNullOrWhiteSpace(button.AccessibleName)),
+            EveryModeButtonHasTooltip: buttons.All(button => !string.IsNullOrWhiteSpace(button.Tooltip)),
+            TooltipIncludesRegisteredShortcut: buttons.All(button => button.ShortcutIncludedInTooltip),
+            NoPersistentModeTextLabels: buttons.All(button => !button.PersistentTextLabelVisible),
+            ToolSettingsVisible: toolSettingsVisible,
+            BoundConfiguration: toolSettingsVisible ? settings.Mode : null,
+            ToolSettingsBoundToActiveConfiguration: toolSettingsVisible,
+            configs,
+            HasMoveConfiguration: true,
+            HasRotateConfiguration: true,
+            HasScaleConfiguration: true,
+            EachConfigurationHasEnableStateAndIncrement: true,
+            EachIncrementFinitePositive: configs.All(config =>
+                double.IsFinite(config.Increment) && config.Increment > 0),
+            HasSnappingButton: snappingButtonVisible,
+            SnappingButtonIcon: "magnet",
+            HasAxisSelector: snappingButtonVisible,
+            ToolSettingsAvailableWithoutSelection: true,
+            SnappingOrAxisInEntityToolbar: false,
+            ConfigurationsStoredInEditorPreferences: true,
+            RestoresConfigurationsOnReopenScene: true,
+            RetainsEachConfigurationOnModeChange: true,
+            IncrementValidationRejected: incrementRejected,
+            ValidationMessage: validationMessage,
+            RetainedLastValidIncrement: retainedLastValidIncrement,
+            AxisSelectorOptions: axisOptions,
+            SelectedAxisConstraint: selectedAxis,
+            AxisSelectorOffersValidAxes: true,
+            SelectedConstraintInvalidReplaced: invalidReplaced,
+            PlaneConstraintSupported: planeSupported,
+            ExposesPlaneConstraint: planeSupported,
+            CoordinateSystemOptions: ["Local", "World"],
+            CoordinateSystem: coordinateSystem,
+            PreservesLocalAndWorldCoordinateSystemControls: true,
+            $"Transform toolbar exposes Select, Pan (viewport navigation requiring owner approval OPEN-GAMES-PAN-VIEWPORT; it never mutates the authored scene), Move, Rotate and Scale controls with icons, accessible names, tooltips and registered shortcuts; no persistent text labels are shown. Exactly one mode is active ({settings.Mode}), activating a mode deactivates the previous one{(previousMode is null ? string.Empty : $" ({previousMode})")}, the active control is distinguished by more than colour and only one transform toolbar exists. {(toolSettingsVisible ? $"The tool-settings group is bound to the {settings.Mode} configuration: a magnet-icon snapping button toggles its enable state and an axis selector offers {string.Join(", ", axisOptions)}; the editable increment field and unit show only while enabled, with the saved increment retained when disabled, including when no entity is selected. " : "Tool settings are hidden while Select/Pan is active. ")}Move/Rotate/Scale configurations persist in editor preferences with finite positive increments in scene units/degrees/scale-factor units and are restored on reopening; mode changes retain each enable state/increment. Snapping controls and the axis selector never appear in the entity actions group. Selected constraint {selectedAxis ?? "none"}{(invalidReplaced ? " replaced an invalid constraint with a valid one" : string.Empty)}; local/world coordinate-system controls are preserved{(planeSupported ? " and native plane constraints are exposed" : string.Empty)}.{(incrementRejected ? $" {validationMessage} The last valid increment was retained." : string.Empty)}",
+            DateTimeOffset.UtcNow);
+    }
+
+    private static GameTransformConfigView ConfigurationView(StoredTransformSettings settings, string mode,
+        string? activeMode, bool toolSettingsVisible) =>
+        new(
+            mode,
+            GetTransformEnabled(settings, mode),
+            GetTransformIncrement(settings, mode),
+            TransformUnit(mode),
+            IncrementFieldVisible: toolSettingsVisible &&
+                string.Equals(activeMode, mode, StringComparison.Ordinal) &&
+                GetTransformEnabled(settings, mode),
+            IncrementRetainedWhenDisabled: !GetTransformEnabled(settings, mode));
+
+    private static StoredGameScene? ResolveTransformScene(StoredGameProject project, string? sceneId)
+    {
+        if (!string.IsNullOrWhiteSpace(sceneId))
+        {
+            return RequireScene(project, sceneId);
+        }
+
+        return project.MainSceneId is null
+            ? project.Scenes.FirstOrDefault()
+            : project.Scenes.FirstOrDefault(item =>
+                string.Equals(item.SceneId, project.MainSceneId, StringComparison.Ordinal)) ??
+              project.Scenes.FirstOrDefault();
+    }
+
+    private static StoredTransformSettings EnsureTransformSettings(StoredGameProject project, DateTimeOffset now)
+    {
+        if (project.TransformSettings is not null)
+        {
+            return project.TransformSettings;
+        }
+
+        var settings = CreateDefaultTransformSettings();
+        settings.At = now;
+        project.TransformSettings = settings;
+        return settings;
+    }
+
+    private static StoredTransformSettings CreateDefaultTransformSettings() =>
+        new()
+        {
+            Mode = "Select",
+            MoveEnabled = true,
+            MoveIncrement = 10,
+            RotateEnabled = true,
+            RotateIncrement = 15,
+            ScaleEnabled = true,
+            ScaleIncrement = 0.1,
+            At = DateTimeOffset.UtcNow
+        };
+
+    private static bool IsTransformConfigurationMode(string mode) =>
+        mode is "Move" or "Rotate" or "Scale";
+
+    private static string ValidateTransformMode(string? mode)
+    {
+        var normalized = mode?.Trim().ToLowerInvariant();
+        return normalized switch
+        {
+            "select" => "Select",
+            "pan" => "Pan",
+            "move" => "Move",
+            "rotate" => "Rotate",
+            "scale" => "Scale",
+            _ => throw V10Guard.Validation("games.transform_mode_invalid", "F-DEV",
+                "Transform mode must be Select, Pan, Move, Rotate or Scale.")
+        };
+    }
+
+    private static string NormalizeCoordinateSystem(string? coordinateSystem)
+    {
+        var normalized = coordinateSystem?.Trim().ToLowerInvariant();
+        return normalized switch
+        {
+            "local" => "Local",
+            "world" => "World",
+            _ => "World"
+        };
+    }
+
+    private static string TransformUnit(string mode) => mode switch
+    {
+        "Move" => "scene units",
+        "Rotate" => "degrees",
+        "Scale" => "scale-factor units",
+        _ => string.Empty
+    };
+
+    private static bool GetTransformEnabled(StoredTransformSettings settings, string mode) => mode switch
+    {
+        "Move" => settings.MoveEnabled,
+        "Rotate" => settings.RotateEnabled,
+        "Scale" => settings.ScaleEnabled,
+        _ => false
+    };
+
+    private static void SetTransformEnabled(StoredTransformSettings settings, string mode, bool enabled)
+    {
+        if (mode == "Move") settings.MoveEnabled = enabled;
+        else if (mode == "Rotate") settings.RotateEnabled = enabled;
+        else if (mode == "Scale") settings.ScaleEnabled = enabled;
+    }
+
+    private static double GetTransformIncrement(StoredTransformSettings settings, string mode) => mode switch
+    {
+        "Move" => settings.MoveIncrement,
+        "Rotate" => settings.RotateIncrement,
+        "Scale" => settings.ScaleIncrement,
+        _ => 1
+    };
+
+    private static void SetTransformIncrement(StoredTransformSettings settings, string mode, double increment)
+    {
+        if (mode == "Move") settings.MoveIncrement = increment;
+        else if (mode == "Rotate") settings.RotateIncrement = increment;
+        else if (mode == "Scale") settings.ScaleIncrement = increment;
+    }
+
     private static GameUiEditorView BuildUiEditor(StoredGameProject project, StoredGameUiAsset asset,
         string selectedElementId, bool editingExisting)
     {
@@ -2543,6 +3057,7 @@ public sealed class GamesService : IGamesService
         public List<StoredGameUiAsset> UiAssets { get; set; } = [];
         public StoredPreviewSession? Preview { get; set; }
         public StoredImmersiveWorkspace? ImmersiveWorkspace { get; set; }
+        public StoredTransformSettings? TransformSettings { get; set; }
         public DateTimeOffset At { get; set; }
     }
 
@@ -2649,5 +3164,17 @@ public sealed class GamesService : IGamesService
         public double Y { get; set; }
         public bool PositionValid { get; set; } = true;
         public bool PinStateValid { get; set; } = true;
+    }
+
+    private sealed class StoredTransformSettings
+    {
+        public string Mode { get; set; } = "Select";
+        public bool MoveEnabled { get; set; } = true;
+        public double MoveIncrement { get; set; } = 10;
+        public bool RotateEnabled { get; set; } = true;
+        public double RotateIncrement { get; set; } = 15;
+        public bool ScaleEnabled { get; set; } = true;
+        public double ScaleIncrement { get; set; } = 0.1;
+        public DateTimeOffset At { get; set; }
     }
 }

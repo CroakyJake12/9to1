@@ -499,4 +499,14 @@ public interface IGamesService
         RequestContext ctx, CancellationToken ct = default);
     Task<GameImmersiveAppearanceView> OpenImmersiveAppearanceAsync(GameImmersiveAppearanceRequest request,
         RequestContext ctx, CancellationToken ct = default);
+    Task<GameTransformView> OpenTransformToolsAsync(GameTransformRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<GameTransformView> ActivateTransformModeAsync(GameTransformModeRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<GameTransformView> SetTransformSnappingAsync(GameTransformSnapRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<GameTransformView> SetTransformIncrementAsync(GameTransformIncrementRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<GameTransformGestureView> ApplyTransformGestureAsync(GameTransformGestureRequest request,
+        RequestContext ctx, CancellationToken ct = default);
 }

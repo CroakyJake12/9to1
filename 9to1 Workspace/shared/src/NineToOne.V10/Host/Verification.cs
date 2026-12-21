@@ -162,6 +162,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.games-immersive-layout", GamesImmersiveLayoutAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-immersive-state", GamesImmersiveStateAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-immersive-appearance", GamesImmersiveAppearanceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.games-transform-tools", GamesTransformToolsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -25873,6 +25874,331 @@ public sealed class VerificationRunner
             "games.project_not_found", "opening immersive appearance as another principal").ConfigureAwait(false);
 
         return "Immersive 9UI/visual appearance follows the shared theme: toolbars and floating panels use rounded semantic radius/elevation surfaces; transient menus and overlays inherit the current Haven host theme; shared tokens determine tint, opacity, blur, corner shape, typography, icon/text colours and shadows. Where permitted, overlays use translucent surfaces preserving scene visibility; blur is limited to the viewport area behind blur-requiring surfaces and never a whole-viewport blur for a floating panel. Without backend backdrop blur, a readable theme-tinted fallback surface is used and the fallback is reported. Interface labels use shared 9UI typography including Montserrat where specified with readable weights and the shared line-icon system; every icon-only button has a tooltip and accessible name and every active control has a non-colour-only visual state. Depth uses shared contrast/elevation tokens, with no square background behind rounded surfaces, partial border, glass bevel, arbitrary thin outline as contrast substitute or separate theme system. 9UI accessibility conventions and overlay primitives are preserved/reused, and the scene renderer composes with 9UI layout/hit testing through engine viewport integration without either owning the other's state. Validation and principal isolation verified";
+    }
+
+    private async Task<string> GamesTransformToolsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+            "Transform Tools Project", "/projects/transform-tools"), owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+        var scene3d = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "Transform 3D", "3D", SetAsMainScene: true), owner).ConfigureAwait(false);
+        var scene2d = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "Transform 2D", "2D", SetAsMainScene: false,
+            Objects: [new GameSceneObjectInput("sprite-main", "Sprite", "Sprite")]), owner).ConfigureAwait(false);
+
+        var initial = await rt.Games.OpenTransformToolsAsync(new GameTransformRequest(
+            projectId, scene3d.SceneId, CoordinateSystem: "World"), owner).ConfigureAwait(false);
+        Expect(initial.SectionHeading == "4. Transform toolbar and tool settings" &&
+               initial.SnappingHeading == "Snapping and constraints" &&
+               initial.SceneDimension == "3D" && initial.ModeButtonCount == 5 &&
+               initial.ModeButtons.Select(button => button.ModeId).SequenceEqual(
+                   ["Select", "Pan", "Move", "Rotate", "Scale"], StringComparer.Ordinal) &&
+               initial.ModeButtons.Select(button => button.Icon).SequenceEqual(
+                   ["cursor", "hand", "move", "rotate-cw", "scale"], StringComparer.Ordinal) &&
+               initial.ModeButtons.Select(button => button.Shortcut).SequenceEqual(
+                   ["Q", "H", "W", "E", "R"], StringComparer.Ordinal) &&
+               initial.ModeButtons.All(button => !string.IsNullOrWhiteSpace(button.AccessibleName) &&
+                   !string.IsNullOrWhiteSpace(button.Tooltip) && button.Shortcut is not null &&
+                   button.ShortcutIncludedInTooltip &&
+                   button.Tooltip.Contains(button.Shortcut, StringComparison.Ordinal) &&
+                   !button.PersistentTextLabelVisible && button.DistinguishedByMoreThanColour &&
+                   button.ActivatesMode && button.DeactivatesPrevious) &&
+               initial.ModeButtons.Single(button => button.Active).ModeId == "Select" &&
+               initial.ModeButtons.Single(button => button.ModeId == "Pan") is
+                   { IsViewportNavigation: true, MutatesAuthoredScene: false } &&
+               initial.ModeButtons.Single(button => button.ModeId == "Select").MutatesAuthoredScene == false &&
+               initial.ModeButtons.Single(button => button.ModeId == "Move").MutatesAuthoredScene &&
+               initial.ModeButtons.Single(button => button.ModeId == "Rotate").MutatesAuthoredScene &&
+               initial.ModeButtons.Single(button => button.ModeId == "Scale").MutatesAuthoredScene &&
+               initial.HasSelectMoveRotateAndScalePlusPanNavigation &&
+               initial.PanIsViewportNavigationNotEditableTransformMode &&
+               initial.AllTransformAndPanCapabilitiesPresent &&
+               initial.OwnerApprovalOpenGamesPanViewportIdentified &&
+               initial.PanOwnerApprovalIdentifier == "OPEN-GAMES-PAN-VIEWPORT" &&
+               initial.ActiveMode == "Select" && initial.ActiveEditableTransformMode == "Select" &&
+               initial.ExactlyOneActiveMode && initial.ActiveDistinguishedFromInactiveByMoreThanColour &&
+               initial.TransformToolbarCount == 1 && !initial.DuplicateTransformToolbarExists &&
+               initial.EveryModeButtonHasIconAndAccessibleName && initial.EveryModeButtonHasTooltip &&
+               initial.TooltipIncludesRegisteredShortcut && initial.NoPersistentModeTextLabels &&
+               !initial.ToolSettingsVisible && initial.BoundConfiguration is null &&
+               !initial.ToolSettingsBoundToActiveConfiguration &&
+               initial.Configurations.Count == 3 && initial.HasMoveConfiguration &&
+               initial.HasRotateConfiguration && initial.HasScaleConfiguration &&
+               initial.EachConfigurationHasEnableStateAndIncrement && initial.EachIncrementFinitePositive &&
+               initial.Configurations.Single(config => config.Mode == "Move") is
+                   { Enabled: true, Increment: 10d, Unit: "scene units", IncrementFieldVisible: false } &&
+               initial.Configurations.Single(config => config.Mode == "Rotate") is
+                   { Enabled: true, Increment: 15d, Unit: "degrees", IncrementFieldVisible: false } &&
+               initial.Configurations.Single(config => config.Mode == "Scale") is
+                   { Enabled: true, Increment: 0.1d, Unit: "scale-factor units", IncrementFieldVisible: false } &&
+               !initial.HasSnappingButton && initial.SnappingButtonIcon == "magnet" &&
+               !initial.HasAxisSelector && initial.ToolSettingsAvailableWithoutSelection &&
+               !initial.SnappingOrAxisInEntityToolbar &&
+               initial.ConfigurationsStoredInEditorPreferences &&
+               initial.RestoresConfigurationsOnReopenScene &&
+               initial.RetainsEachConfigurationOnModeChange &&
+               !initial.IncrementValidationRejected && initial.ValidationMessage is null &&
+               !initial.RetainedLastValidIncrement && initial.AxisSelectorOptions.Count == 0 &&
+               initial.SelectedAxisConstraint is null && initial.AxisSelectorOffersValidAxes &&
+               !initial.SelectedConstraintInvalidReplaced && !initial.PlaneConstraintSupported &&
+               !initial.ExposesPlaneConstraint &&
+               initial.CoordinateSystemOptions.SequenceEqual(["Local", "World"], StringComparer.Ordinal) &&
+               initial.CoordinateSystem == "World" &&
+               initial.PreservesLocalAndWorldCoordinateSystemControls,
+            "Transform toolbar/tool settings initial state did not show the headings, five icon/shortcut controls, tooltip/accessibility/no-text-label/active-distinction rules, Pan navigation approval, single toolbar, hidden Select tool settings, three finite-positive configurations with units, magnet snapping/axis semantics or coordinate-system defaults");
+
+        var pan = await rt.Games.ActivateTransformModeAsync(new GameTransformModeRequest(projectId, "Pan"), owner)
+            .ConfigureAwait(false);
+        Expect(pan.ActiveMode == "Pan" && pan.PreviousMode == "Select" && pan.PreviousModeDeactivated &&
+               pan.ModeButtons.Single(button => button.Active).ModeId == "Pan" &&
+               pan.ActiveEditableTransformMode == "Select" && pan.ExactlyOneActiveMode &&
+               !pan.ToolSettingsVisible && pan.BoundConfiguration is null &&
+               !pan.HasSnappingButton && !pan.HasAxisSelector,
+            "Activating Pan did not deactivate Select, activate only Pan viewport navigation or hide tool settings");
+        var move = await rt.Games.ActivateTransformModeAsync(new GameTransformModeRequest(projectId, "Move"), owner)
+            .ConfigureAwait(false);
+        Expect(move.ActiveMode == "Move" && move.PreviousMode == "Pan" && move.PreviousModeDeactivated &&
+               move.ActiveEditableTransformMode == "Move" && move.ExactlyOneActiveMode &&
+               move.ToolSettingsVisible && move.BoundConfiguration == "Move" &&
+               move.ToolSettingsBoundToActiveConfiguration && move.HasSnappingButton &&
+               move.SnappingButtonIcon == "magnet" && move.HasAxisSelector &&
+               move.AxisSelectorOptions.SequenceEqual(
+                   ["X", "Y", "Z", "XY", "XZ", "YZ", "Free"], StringComparer.Ordinal) &&
+               move.SelectedAxisConstraint == "X" && move.AxisSelectorOffersValidAxes &&
+               !move.SelectedConstraintInvalidReplaced && move.PlaneConstraintSupported &&
+               move.ExposesPlaneConstraint && move.ToolSettingsAvailableWithoutSelection &&
+               !move.SnappingOrAxisInEntityToolbar &&
+               move.Configurations.Single(config => config.Mode == "Move").IncrementFieldVisible &&
+               !move.Configurations.Single(config => config.Mode == "Rotate").IncrementFieldVisible &&
+               !move.Configurations.Single(config => config.Mode == "Scale").IncrementFieldVisible,
+            "Activating Move did not show/bind Move tool settings with magnet snapping/axis selector, 3D/plane axes or editable increment field outside the entity toolbar");
+
+        var twoDMoveInvalid = await rt.Games.OpenTransformToolsAsync(new GameTransformRequest(
+            projectId, scene2d.SceneId, ActiveMode: "Move", AxisConstraint: "Z"), owner).ConfigureAwait(false);
+        Expect(twoDMoveInvalid.SceneDimension == "2D" && twoDMoveInvalid.ToolSettingsVisible &&
+               twoDMoveInvalid.BoundConfiguration == "Move" &&
+               twoDMoveInvalid.AxisSelectorOptions.SequenceEqual(["X", "Y", "Free"], StringComparer.Ordinal) &&
+               twoDMoveInvalid.SelectedAxisConstraint == "Free" &&
+               twoDMoveInvalid.SelectedConstraintInvalidReplaced &&
+               twoDMoveInvalid.AxisSelectorOffersValidAxes &&
+               !twoDMoveInvalid.PlaneConstraintSupported && !twoDMoveInvalid.ExposesPlaneConstraint,
+            "2D Move did not offer X/Y/Free or replace the invalid Z constraint with a valid one");
+        var twoDRotate = await rt.Games.OpenTransformToolsAsync(new GameTransformRequest(
+            projectId, scene2d.SceneId, ActiveMode: "Rotate"), owner).ConfigureAwait(false);
+        Expect(twoDRotate.ActiveEditableTransformMode == "Rotate" &&
+               twoDRotate.ToolSettingsVisible && twoDRotate.BoundConfiguration == "Rotate" &&
+               twoDRotate.AxisSelectorOptions.SequenceEqual(["Z"], StringComparer.Ordinal) &&
+               twoDRotate.SelectedAxisConstraint == "Z" && !twoDRotate.PlaneConstraintSupported,
+            "2D Rotate did not identify the perpendicular Z rotation axis");
+        var twoDScale = await rt.Games.OpenTransformToolsAsync(new GameTransformRequest(
+            projectId, scene2d.SceneId, ActiveMode: "Scale"), owner).ConfigureAwait(false);
+        Expect(twoDScale.ActiveEditableTransformMode == "Scale" &&
+               twoDScale.AxisSelectorOptions.SequenceEqual(["X", "Y", "Free"], StringComparer.Ordinal) &&
+               !twoDScale.PlaneConstraintSupported,
+            "2D Scale did not offer X/Y/Free");
+        var threeDRotate = await rt.Games.OpenTransformToolsAsync(new GameTransformRequest(
+            projectId, scene3d.SceneId, ActiveMode: "Rotate"), owner).ConfigureAwait(false);
+        Expect(threeDRotate.SceneDimension == "3D" &&
+               threeDRotate.AxisSelectorOptions.SequenceEqual(["X", "Y", "Z", "Free"], StringComparer.Ordinal) &&
+               !threeDRotate.PlaneConstraintSupported && threeDRotate.ToolSettingsVisible &&
+               threeDRotate.BoundConfiguration == "Rotate",
+            "3D Rotate did not offer X/Y/Z/Free or misapplied plane constraints");
+        var noPlane = await rt.Games.OpenTransformToolsAsync(new GameTransformRequest(
+            projectId, scene3d.SceneId, ActiveMode: "Move", NativeRuntimeSupportsPlaneConstraint: false), owner)
+            .ConfigureAwait(false);
+        Expect(noPlane.AxisSelectorOptions.SequenceEqual(["X", "Y", "Z", "Free"], StringComparer.Ordinal) &&
+               !noPlane.PlaneConstraintSupported && !noPlane.ExposesPlaneConstraint,
+            "3D Move exposed unsupported plane constraints");
+        var localCoordinate = await rt.Games.OpenTransformToolsAsync(new GameTransformRequest(
+            projectId, scene3d.SceneId, ActiveMode: "Move", CoordinateSystem: "Local"), owner)
+            .ConfigureAwait(false);
+        Expect(localCoordinate.CoordinateSystem == "Local" &&
+               localCoordinate.CoordinateSystemOptions.SequenceEqual(["Local", "World"], StringComparer.Ordinal) &&
+               localCoordinate.PreservesLocalAndWorldCoordinateSystemControls,
+            "Local/world coordinate-system controls were not preserved");
+
+        var movedIncrement = await rt.Games.SetTransformIncrementAsync(new GameTransformIncrementRequest(
+            projectId, "Move", 25), owner).ConfigureAwait(false);
+        Expect(!movedIncrement.IncrementValidationRejected && movedIncrement.ValidationMessage is null &&
+               movedIncrement.Configurations.Single(config => config.Mode == "Move") is
+                   { Enabled: true, Increment: 25d, Unit: "scene units", IncrementFieldVisible: true } &&
+               movedIncrement.Configurations.Single(config => config.Mode == "Rotate").Increment == 15d &&
+               movedIncrement.Configurations.Single(config => config.Mode == "Scale").Increment == 0.1d,
+            "Committing a valid Move increment did not save it only on Move");
+        var rejectedIncrement = await rt.Games.SetTransformIncrementAsync(new GameTransformIncrementRequest(
+            projectId, "Move", -5), owner).ConfigureAwait(false);
+        Expect(rejectedIncrement.IncrementValidationRejected &&
+               rejectedIncrement.ValidationMessage == "Increment must be a finite positive number." &&
+               rejectedIncrement.RetainedLastValidIncrement &&
+               rejectedIncrement.Configurations.Single(config => config.Mode == "Move").Increment == 25d,
+            "Non-positive increment was not rejected with validation while retaining the last valid increment");
+        var rejectedNaN = await rt.Games.SetTransformIncrementAsync(new GameTransformIncrementRequest(
+            projectId, "Move", double.NaN), owner).ConfigureAwait(false);
+        Expect(rejectedNaN.IncrementValidationRejected &&
+               rejectedNaN.Configurations.Single(config => config.Mode == "Move").Increment == 25d,
+            "Non-finite increment was not rejected while retaining the last valid increment");
+        var rotateIncrement = await rt.Games.SetTransformIncrementAsync(new GameTransformIncrementRequest(
+            projectId, "Rotate", 30), owner).ConfigureAwait(false);
+        var scaleIncrement = await rt.Games.SetTransformIncrementAsync(new GameTransformIncrementRequest(
+            projectId, "Scale", 0.25), owner).ConfigureAwait(false);
+        Expect(rotateIncrement.Configurations.Single(config => config.Mode == "Rotate").Increment == 30d &&
+               scaleIncrement.Configurations.Single(config => config.Mode == "Scale").Increment == 0.25d &&
+               scaleIncrement.Configurations.Single(config => config.Mode == "Move").Increment == 25d,
+            "Valid Rotate/Scale increments did not persist with other configurations retained");
+
+        var selectAgain = await rt.Games.ActivateTransformModeAsync(new GameTransformModeRequest(projectId, "Select"), owner)
+            .ConfigureAwait(false);
+        Expect(selectAgain.ActiveMode == "Select" && selectAgain.PreviousModeDeactivated &&
+               selectAgain.Configurations.Single(config => config.Mode == "Move") is { Enabled: true, Increment: 25d } &&
+               selectAgain.Configurations.Single(config => config.Mode == "Rotate") is { Enabled: true, Increment: 30d } &&
+               selectAgain.Configurations.Single(config => config.Mode == "Scale") is { Enabled: true, Increment: 0.25d } &&
+               !selectAgain.ToolSettingsVisible,
+            "Changing mode did not retain each enable state/increment");
+        await rt.Games.ActivateTransformModeAsync(new GameTransformModeRequest(projectId, "Move"), owner)
+            .ConfigureAwait(false);
+        var disabledMove = await rt.Games.SetTransformSnappingAsync(new GameTransformSnapRequest(
+            projectId, Mode: "Move", ClickSnappingButton: true), owner).ConfigureAwait(false);
+        Expect(disabledMove.ToolSettingsVisible && disabledMove.BoundConfiguration == "Move" &&
+               disabledMove.HasSnappingButton && disabledMove.SnappingButtonIcon == "magnet" &&
+               disabledMove.HasAxisSelector &&
+               disabledMove.Configurations.Single(config => config.Mode == "Move") is
+                   { Enabled: false, Increment: 25d, Unit: "scene units", IncrementFieldVisible: false, IncrementRetainedWhenDisabled: true } &&
+               disabledMove.Configurations.Single(config => config.Mode == "Rotate").Enabled &&
+               disabledMove.Configurations.Single(config => config.Mode == "Scale").Enabled,
+            "Magnet click did not invert Move enable state, hide increment while retaining it or preserve other configurations");
+        var disabledMoveGesture = await rt.Games.ApplyTransformGestureAsync(new GameTransformGestureRequest(
+            projectId, "Move", OriginalValue: 10, PointerDelta: 17, CoordinateSystem: "Local",
+            AxisConstraint: "X"), owner).ConfigureAwait(false);
+        Expect(!disabledMoveGesture.Enabled && disabledMoveGesture.Increment == 25d &&
+               disabledMoveGesture.Unit == "scene units" &&
+               disabledMoveGesture.CombinedValue == 27d && disabledMoveGesture.SnappedValue == 27d &&
+               !disabledMoveGesture.Quantised && disabledMoveGesture.CoordinateSystem == "Local" &&
+               disabledMoveGesture.AxisConstraint == "X" &&
+               disabledMoveGesture.SnappedInTransformationCoordinateSystem &&
+               !disabledMoveGesture.SnappedInDisplayPixels &&
+               disabledMoveGesture.CalculatedFromOriginalAndCurrentPointer &&
+               !disabledMoveGesture.AccumulatesRoundingError &&
+               disabledMoveGesture.RespectsAxisConstraint &&
+               disabledMoveGesture.UsesSavedIncrement && !disabledMoveGesture.UsesFixedIncrement,
+            "Disabled Move quantised translation or failed coordinate-system/axis/saved-increment semantics");
+        var enabledMove = await rt.Games.SetTransformSnappingAsync(new GameTransformSnapRequest(
+            projectId, Mode: "Move", ClickSnappingButton: true), owner).ConfigureAwait(false);
+        var enabledMoveGesture = await rt.Games.ApplyTransformGestureAsync(new GameTransformGestureRequest(
+            projectId, "Move", OriginalValue: 10, PointerDelta: 17, CoordinateSystem: "Local",
+            AxisConstraint: "X", PreviousAccumulatedError: 0.35), owner).ConfigureAwait(false);
+        Expect(enabledMove.Configurations.Single(config => config.Mode == "Move").Enabled &&
+               enabledMove.Configurations.Single(config => config.Mode == "Move").IncrementFieldVisible &&
+               enabledMoveGesture.Enabled && enabledMoveGesture.Increment == 25d &&
+               enabledMoveGesture.SnappedValue == 25d && enabledMoveGesture.Quantised &&
+               enabledMoveGesture.SnappedInTransformationCoordinateSystem &&
+               !enabledMoveGesture.SnappedInDisplayPixels &&
+               enabledMoveGesture.CalculatedFromOriginalAndCurrentPointer &&
+               !enabledMoveGesture.AccumulatesRoundingError &&
+               enabledMoveGesture.RespectsAxisConstraint &&
+               enabledMoveGesture.UsesSavedIncrement && !enabledMoveGesture.UsesFixedIncrement,
+            "Enabled Move did not quantise with saved increment in transformation coordinate system without rounding accumulation/axis violation");
+
+        var rotateMode = await rt.Games.ActivateTransformModeAsync(new GameTransformModeRequest(projectId, "Rotate"), owner)
+            .ConfigureAwait(false);
+        Expect(rotateMode.ActiveMode == "Rotate" && rotateMode.ToolSettingsVisible &&
+               rotateMode.BoundConfiguration == "Rotate",
+            "Activating Rotate did not bind tool settings to Rotate");
+        var rotateEnabledGesture = await rt.Games.ApplyTransformGestureAsync(new GameTransformGestureRequest(
+            projectId, "Rotate", OriginalValue: 11.5, PointerDelta: 20, CoordinateSystem: "World",
+            AxisConstraint: "Y"), owner).ConfigureAwait(false);
+        Expect(rotateEnabledGesture.Enabled && rotateEnabledGesture.Increment == 30d &&
+               rotateEnabledGesture.Unit == "degrees" &&
+               rotateEnabledGesture.CombinedValue == 31.5d && rotateEnabledGesture.SnappedValue == 30d &&
+               rotateEnabledGesture.Quantised && rotateEnabledGesture.UsesSavedIncrement &&
+               !rotateEnabledGesture.UsesFixedIncrement &&
+               rotateEnabledGesture.SnappedInTransformationCoordinateSystem &&
+               !rotateEnabledGesture.SnappedInDisplayPixels &&
+               rotateEnabledGesture.RespectsAxisConstraint,
+            "Enabled Rotate did not quantise rotation with saved degree increment");
+        var disabledRotate = await rt.Games.SetTransformSnappingAsync(new GameTransformSnapRequest(
+            projectId, Mode: "Rotate", ClickSnappingButton: true), owner).ConfigureAwait(false);
+        var disabledRotateGesture = await rt.Games.ApplyTransformGestureAsync(new GameTransformGestureRequest(
+            projectId, "Rotate", OriginalValue: 11.5, PointerDelta: 20, CoordinateSystem: "World",
+            AxisConstraint: "Y"), owner).ConfigureAwait(false);
+        Expect(!disabledRotate.Configurations.Single(config => config.Mode == "Rotate").Enabled &&
+               disabledRotate.Configurations.Single(config => config.Mode == "Rotate") is
+                   { Increment: 30d, IncrementFieldVisible: false, IncrementRetainedWhenDisabled: true } &&
+               !disabledRotateGesture.Enabled && disabledRotateGesture.Increment == 30d &&
+               disabledRotateGesture.CombinedValue == 31.5d &&
+               disabledRotateGesture.SnappedValue == 31.5d && !disabledRotateGesture.Quantised &&
+               disabledRotateGesture.UsesSavedIncrement && !disabledRotateGesture.UsesFixedIncrement,
+            "Disabled Rotate quantised rotation or lost retained increment");
+        await rt.Games.SetTransformSnappingAsync(new GameTransformSnapRequest(
+            projectId, Mode: "Rotate", ClickSnappingButton: true), owner).ConfigureAwait(false);
+
+        var scaleMode = await rt.Games.ActivateTransformModeAsync(new GameTransformModeRequest(projectId, "Scale"), owner)
+            .ConfigureAwait(false);
+        Expect(scaleMode.ActiveMode == "Scale" && scaleMode.ToolSettingsVisible &&
+               scaleMode.BoundConfiguration == "Scale",
+            "Activating Scale did not bind tool settings to Scale");
+        var scaleEnabledGesture = await rt.Games.ApplyTransformGestureAsync(new GameTransformGestureRequest(
+            projectId, "Scale", OriginalValue: 1.0, PointerDelta: 0.37, CoordinateSystem: "Local",
+            AxisConstraint: "Free"), owner).ConfigureAwait(false);
+        Expect(scaleEnabledGesture.Enabled && scaleEnabledGesture.Increment == 0.25d &&
+               scaleEnabledGesture.Unit == "scale-factor units" &&
+               Math.Abs(scaleEnabledGesture.CombinedValue - 1.37d) < 0.000001d &&
+               Math.Abs(scaleEnabledGesture.SnappedValue - 1.25d) < 0.000001d &&
+               scaleEnabledGesture.Quantised && scaleEnabledGesture.UsesSavedIncrement &&
+               !scaleEnabledGesture.UsesFixedIncrement &&
+               scaleEnabledGesture.SnappedInTransformationCoordinateSystem &&
+               !scaleEnabledGesture.SnappedInDisplayPixels &&
+               scaleEnabledGesture.RespectsAxisConstraint,
+            "Enabled Scale did not quantise with saved scale-factor increment");
+        var disabledScale = await rt.Games.SetTransformSnappingAsync(new GameTransformSnapRequest(
+            projectId, Mode: "Scale", ClickSnappingButton: true), owner).ConfigureAwait(false);
+        var disabledScaleGesture = await rt.Games.ApplyTransformGestureAsync(new GameTransformGestureRequest(
+            projectId, "Scale", OriginalValue: 1.0, PointerDelta: 0.37, CoordinateSystem: "Local",
+            AxisConstraint: "Free"), owner).ConfigureAwait(false);
+        Expect(!disabledScale.Configurations.Single(config => config.Mode == "Scale").Enabled &&
+               disabledScale.Configurations.Single(config => config.Mode == "Scale") is
+                   { Increment: 0.25d, IncrementFieldVisible: false, IncrementRetainedWhenDisabled: true } &&
+               !disabledScaleGesture.Enabled && disabledScaleGesture.Increment == 0.25d &&
+               Math.Abs(disabledScaleGesture.SnappedValue - 1.37d) < 0.000001d &&
+               !disabledScaleGesture.Quantised && disabledScaleGesture.UsesSavedIncrement &&
+               !disabledScaleGesture.UsesFixedIncrement,
+            "Disabled Scale quantised or lost retained increment");
+        var scaleBackOn = await rt.Games.SetTransformSnappingAsync(new GameTransformSnapRequest(
+            projectId, Mode: "Scale", ClickSnappingButton: true), owner).ConfigureAwait(false);
+        Expect(scaleBackOn.Configurations.Single(config => config.Mode == "Scale").Enabled,
+            "Clicking snapping again did not re-enable Scale");
+
+        var reopened = await rt.Games.OpenTransformToolsAsync(new GameTransformRequest(
+            projectId, scene3d.SceneId), owner).ConfigureAwait(false);
+        Expect(reopened.ActiveMode == "Scale" && reopened.ToolSettingsVisible &&
+               reopened.BoundConfiguration == "Scale" &&
+               reopened.ConfigurationsStoredInEditorPreferences &&
+               reopened.RestoresConfigurationsOnReopenScene &&
+               reopened.Configurations.Single(config => config.Mode == "Move") is
+                   { Enabled: true, Increment: 25d, IncrementFieldVisible: false } &&
+               reopened.Configurations.Single(config => config.Mode == "Rotate") is
+                   { Enabled: true, Increment: 30d, IncrementFieldVisible: false } &&
+               reopened.Configurations.Single(config => config.Mode == "Scale") is
+                   { Enabled: true, Increment: 0.25d, IncrementFieldVisible: true } &&
+               reopened.ToolSettingsAvailableWithoutSelection &&
+               !reopened.SnappingOrAxisInEntityToolbar,
+            "Reopening the scene did not restore each configuration from editor preferences");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-games-transform-stranger",
+            PrincipalKind.User, "Games Transform Stranger", "games-transform-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenTransformToolsAsync(new GameTransformRequest(projectId), stranger),
+            "games.project_not_found", "opening transform tools as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.ActivateTransformModeAsync(new GameTransformModeRequest(projectId, "Move"), stranger),
+            "games.project_not_found", "activating transform mode as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.ApplyTransformGestureAsync(new GameTransformGestureRequest(projectId, "Move", 0, 1), stranger),
+            "games.project_not_found", "applying transform gesture as another principal").ConfigureAwait(false);
+
+        return "Transform toolbar exposes Select, Pan viewport navigation (OPEN-GAMES-PAN-VIEWPORT owner approval, no authored-scene mutation), Move, Rotate and Scale controls with icons, accessible names, tooltips and shortcuts, no persistent text labels, one active mode, previous-mode deactivation, non-colour active distinction and one toolbar. Tool settings hide for Select/Pan and bind to Move/Rotate/Scale with magnet snapping/axis selector and increment field/unit only while enabled, retaining increments when disabled and remaining available without selection outside the entity toolbar. Move/Rotate/Scale configurations persist enable/increment in editor preferences with scene-unit/degree/scale-factor units, restore on reopen and survive mode changes; valid increments commit, invalid values are rejected with validation and last valid retained; snapping clicks invert enable state. Enabled transformations quantise with the saved increment (never fixed), in the transformation coordinate system, from original+current-pointer without rounding accumulation and respecting axis constraints; disabled ones do not quantise. Axis options follow 2D/3D scene dimension, expose native plane constraints where supported, preserve local/world coordinate systems and replace invalid constraints with valid ones. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
