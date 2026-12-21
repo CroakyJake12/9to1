@@ -163,6 +163,7 @@ public sealed class V10Runtime
         Extensions = new ExtensionHost(dataDirectory, Signatures, Audit);
         Sources = new SourceWorkspace(Resources);
         Sites = new SitesService(dataDirectory, Sources);
+        Data = new DataService(dataDirectory);
         Builds = new BuildService(dataDirectory);
         Tests = new TestService(dataDirectory);
         Deployments = new DeploymentService(dataDirectory, Permissions, [new LocalDeploymentTarget()]);
@@ -309,6 +310,7 @@ public sealed class V10Runtime
     public IExtensionHost Extensions { get; }
     public ISourceWorkspace Sources { get; }
     public ISitesService Sites { get; }
+    public IDataService Data { get; }
     public ICodeWorkspaceService CodeWorkspace => (ICodeWorkspaceService)Sources;
     public IBuildService Builds { get; }
     public ITestService Tests { get; }

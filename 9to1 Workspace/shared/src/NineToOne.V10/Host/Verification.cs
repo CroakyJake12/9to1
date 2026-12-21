@@ -154,6 +154,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.build-setup-flow", BuildSetupFlowAsync).ConfigureAwait(false);
         await Add(checks, "dev.code-workspace", CodeWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.sites-workspace", SitesWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.data-workspace", DataWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -23230,6 +23231,448 @@ public sealed class VerificationRunner
             "sites.site_not_found", "publishing a site as another principal").ConfigureAwait(false);
 
         return "Sites section names page/component editing, responsive layout, source/publication and preview with existing registered owners and no competing authority. Page editor shows the page list and indented Page outline with layout/text/image/pointer icons, highlighted selected component identified on canvas/inspector, Add section plus insertion for registered sections/components, and status distinguishing draft/staging with unpublished state. Toolbar places Select/Insert component/Undo left with page/component breadcrumb, Desktop/Tablet/Mobile icons and numeric width right; canvas is bounded, selected region outlined/labelled at edge and footer shows breakpoint/zoom/fit; selection changes inspector and preview size creates no page. Inspector shows selected name/type, Layout controls with paired numeric values, Appearance token/swatch/value/authored swatches, responsive rules and Open source at bottom; page fonts/colours/imagery stay isolated. Responsive inspector retains preview with selected-section header/X, Desktop/Tablet/Mobile choices, paired preview width/orientation row, active breakpoint, override/base help, inherited Layout values with Reset, narrow navigation options retaining links, Reset overrides/Done bottom row and draft-only state. Overrides change only one breakpoint rule and remain undoable; Reset/Undo restore inheritance without copying a mobile page; Done returns to editor with shared state. Open source opens the page's actual source within same project/revision, links visual/source views and never substitutes last-viewed Code project; returning restores page context. Preview opens current responsive page with separate draft/staging/production states and no publish; Publish reviews environment/proposed changes, keeps draft on failure without labelling updated or using preview as success, associates revision with same site/project and leaves new drafts unpublished. Validation and principal isolation verified";
+    }
+
+    private async Task<string> DataWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+
+        var section = await rt.Data.GetDataSectionAsync(new DataSectionRequest(), owner).ConfigureAwait(false);
+        Expect(section.SectionId == "data" && section.Title == "Data" &&
+               section.WriteAuthority == "Data" &&
+               section.DataIsWriteAuthorityForWorkbookAndRecordResources &&
+               section.Capabilities.All(item => item.Registered && !string.IsNullOrWhiteSpace(item.OwnerService)) &&
+               section.Capabilities.Any(item => item.CapabilityId == "workbooks" && item.OwnerService == "Data") &&
+               section.Capabilities.Any(item => item.CapabilityId == "formulas" && item.OwnerService == "Data") &&
+               section.Capabilities.Any(item => item.CapabilityId == "charts" && item.OwnerService == "Data") &&
+               section.Capabilities.Any(item => item.CapabilityId == "ai-review" && item.OwnerService == "Data") &&
+               section.EveryNamedCapabilityHasRegisteredOwner &&
+               !section.IntroducesUnregisteredCompetingCapability && !section.IntroducesCompetingAuthority,
+            "Data section did not identify Data as write authority for workbook/record resources, register workbook/formula/chart/AI-review owners or avoid competing authority");
+
+        var sheetInputs = new[]
+        {
+            new DataSheetInput("sheet-1", "Sheet1",
+            [
+                new DataCellInput("A1", null, "Category"),
+                new DataCellInput("B1", null, "Value"),
+                new DataCellInput("A2", null, "North"),
+                new DataCellInput("B2", null, "10"),
+                new DataCellInput("A3", null, "South"),
+                new DataCellInput("B3", null, "20"),
+                new DataCellInput("A4", null, "East"),
+                new DataCellInput("B4", null, "30"),
+                new DataCellInput("C1", null, "Total"),
+                new DataCellInput("C2", "=SUM(B2:B4)"),
+                new DataCellInput("C3", "=B2/0"),
+                new DataCellInput("D2", "", "")
+            ]),
+            new DataSheetInput("sheet-2", "Summary",
+            [
+                new DataCellInput("A1", null, "Note"),
+                new DataCellInput("A2", null, "10")
+            ])
+        };
+        var projections = new[]
+        {
+            new DataProjectionInput("proj-db", "Database", "connection:bank-db",
+                ["Sheet1!A1:B4"], ["rec-1", "rec-2", "rec-3"], "Bank DB")
+        };
+        var created = await rt.Data.CreateWorkbookAsync(new DataCreateWorkbookRequest(
+            "project-data-verify", "Budget Workbook", sheetInputs, projections), owner).ConfigureAwait(false);
+        var workbookId = created.WorkbookId;
+        var formulaCell = created.Cells.Single(cell => cell.Address == "C2");
+        var errorCell = created.Cells.Single(cell => cell.Address == "C3");
+        Expect(!string.IsNullOrWhiteSpace(workbookId) && created.SectionId == "data" &&
+               created.Title == "Data" && created.ProjectId == "project-data-verify" &&
+               created.WorkbookName == "Budget Workbook" && created.Revision == "1" &&
+               created.Sheets.Count == 2 &&
+               created.Sheets.Select(item => item.Name).SequenceEqual(["Sheet1", "Summary"], StringComparer.Ordinal) &&
+               created.Sheets.Count(item => item.Active) == 1 &&
+               created.ActiveSheetId == "sheet-1" && created.ActiveSheetName == "Sheet1" &&
+               formulaCell.Expression == "=SUM(B2:B4)" && formulaCell.Value == "60" && formulaCell.Error is null &&
+               errorCell.Expression == "=B2/0" && errorCell.Error == "#DIV/0!" &&
+               errorCell.Value == "#DIV/0!" &&
+               created.Columns.SequenceEqual(["A", "B", "C", "D", "E"], StringComparer.Ordinal) &&
+               created.Rows.SequenceEqual(["1", "2", "3", "4", "5"], StringComparer.Ordinal) &&
+               created.FormulaBarFxMark == "fx" && created.FormulaBarFxItalic &&
+               created.SelectedRangeTintedFill && created.ActiveCellStrongerOutline &&
+               created.CellAndRangeStatesDistinguishable &&
+               created.SelectingAnotherRangePreservesUnderlyingData &&
+               created.NewSheetLabel == "New sheet" && created.NewSheetIcon == "plus" &&
+               created.ActiveSheetVisibleTreatment && created.SummaryDerivedFromSelectedData &&
+               created.GridIndependentlyScrollable &&
+               created.NarrowRetainsLegibleCellsAndScrollsHorizontally &&
+               !created.SqueezesEveryColumnToScreen && created.SheetStripScrollsWhenNamesExceedSpace &&
+               created.DataIsWriteAuthority,
+            "Creating a workbook did not compute formula/error results, show named sheets with an active-sheet treatment, New sheet plus action, lettered columns/numbered rows, formula-bar fx/active expression, distinguishable cell/range states, derived selection summary, independent/narrow grid scrolling or Data write authority");
+
+        var view = await rt.Data.OpenWorkbookAsync(new DataWorkbookRequest(
+            workbookId, "sheet-1", SelectedRange: "B2:B4", ActiveCell: "B3",
+            Narrow: false, EditingFormula: true), owner).ConfigureAwait(false);
+        var activeCell = view.Cells.Single(cell => cell.IsActive);
+        Expect(view.WorkbookId == workbookId && view.WorkbookName == "Budget Workbook" &&
+               view.ActiveSheetName == "Sheet1" && view.Revision == "1" &&
+               view.NameBoxText == "B2:B4" && view.ActiveCellAddressRight == "B3" &&
+               view.ActiveCell == "B3" && view.SelectedRange == "B2:B4" &&
+               view.FormulaBarFxMark == "fx" && view.FormulaBarFxItalic &&
+               view.ActiveExpression == "20" && view.SelectedRangeTintedFill &&
+               view.ActiveCellStrongerOutline && view.EditingUsesOwnExpressionState &&
+               view.CellAndRangeStatesDistinguishable &&
+               view.SelectingAnotherRangePreservesUnderlyingData &&
+               view.Cells.Count(cell => cell.IsSelected) == 3 &&
+               activeCell is { Value: "20", IsActive: true, IsEditing: true } &&
+               view.SelectedCellCount == 3 && view.AggregateSum == 60 &&
+               view.AggregateAverage == 20 && view.SummaryDerivedFromSelectedData &&
+               view.GridIndependentlyScrollable &&
+               view.NarrowRetainsLegibleCellsAndScrollsHorizontally &&
+               !view.SqueezesEveryColumnToScreen && view.SheetStripScrollsWhenNamesExceedSpace &&
+               view.Cells.Single(cell => cell.Address == "C2").Value == "60",
+            "Workbook view did not show the formula bar with selected range name box, fx mark, active expression and active-cell address at right, tinted range/stronger active outline/own editing state, derived count/sum/average from selected cells B2:B4, or independent scroll/legibility semantics");
+
+        var narrow = await rt.Data.OpenWorkbookAsync(new DataWorkbookRequest(
+            workbookId, "sheet-1", SelectedRange: "A2:B3", ActiveCell: "B2",
+            Narrow: true, EditingFormula: false), owner).ConfigureAwait(false);
+        Expect(narrow.NarrowRetainsLegibleCellsAndScrollsHorizontally &&
+               !narrow.SqueezesEveryColumnToScreen && narrow.NameBoxText == "A2:B3" &&
+               narrow.ActiveCell == "B2" && narrow.SelectedCellCount == 4 &&
+               narrow.AggregateSum == 30 && narrow.AggregateAverage == 15 &&
+               narrow.SummaryDerivedFromSelectedData &&
+               narrow.Cells.Single(cell => cell.Address == "B2") is { IsSelected: true, IsActive: true, IsEditing: false } &&
+               narrow.Cells.Single(cell => cell.Address == "C2").Value == "60" &&
+               narrow.Cells.Single(cell => cell.Address == "B3").Value == "20",
+            "Narrow workbook selection did not retain legible horizontally scrolling cells, derive count/sum/average from the new A2:B3 range, switch active/editing cell state or preserve the underlying formula cell data");
+
+        var addedSheet = await rt.Data.AddSheetAsync(new DataAddSheetRequest(workbookId, "Forecast"), owner)
+            .ConfigureAwait(false);
+        Expect(addedSheet.Revision == "2" && addedSheet.Sheets.Count == 3 &&
+               addedSheet.ActiveSheetName == "Forecast" &&
+               addedSheet.Sheets.Any(sheet => sheet.Name == "Forecast" && sheet.Active) &&
+               addedSheet.Sheets.Count(sheet => sheet.Active) == 1,
+            "Adding a sheet through New sheet did not give it a named active-sheet treatment in the sheet strip");
+        await ExpectV10Async(
+            () => rt.Data.AddSheetAsync(new DataAddSheetRequest(workbookId, "Sheet1"), owner),
+            "data.sheet_duplicate", "adding a duplicate sheet name").ConfigureAwait(false);
+
+        var spreadsheetView = await rt.Data.OpenProjectionViewAsync(new DataProjectionViewRequest(
+            workbookId, "Spreadsheet", "sheet-1", "B2:B4"), owner).ConfigureAwait(false);
+        var databaseView = await rt.Data.OpenProjectionViewAsync(new DataProjectionViewRequest(
+            workbookId, "Database", "sheet-1", "B2:B4"), owner).ConfigureAwait(false);
+        var sqlView = await rt.Data.OpenProjectionViewAsync(new DataProjectionViewRequest(
+            workbookId, "SQL", "sheet-1", "B2:B4"), owner).ConfigureAwait(false);
+        Expect(spreadsheetView.ViewKind == "Spreadsheet" && databaseView.ViewKind == "Database" &&
+               sqlView.ViewKind == "SQL" && sqlView.ViewLabel == "SQL" &&
+               sqlView.SqlIsSeparatelyLabelledToolbarEntry &&
+               !sqlView.SqlIsOrdinaryConversationalPrompt &&
+               spreadsheetView.SharesRecordsOnlyWhereExplicitProjectionConnects &&
+               databaseView.SharesRecordsOnlyWhereExplicitProjectionConnects &&
+               sqlView.SharesRecordsOnlyWhereExplicitProjectionConnects &&
+               spreadsheetView.SharedRecords.Count == 1 &&
+               databaseView.SharedRecords.Count == 1 && sqlView.SharedRecords.Count == 1 &&
+               spreadsheetView.SharedRecords[0].ProjectionId == "proj-db" &&
+               databaseView.SharedRecords[0].TargetConnection == "connection:bank-db" &&
+               sqlView.SharedRecords[0].RecordIds.SequenceEqual(["rec-1", "rec-2", "rec-3"], StringComparer.Ordinal) &&
+               spreadsheetView.SharedRecords[0].RecordIds.SequenceEqual(
+                   databaseView.SharedRecords[0].RecordIds, StringComparer.Ordinal) &&
+               databaseView.SharedRecords[0].RecordIds.SequenceEqual(
+                   sqlView.SharedRecords[0].RecordIds, StringComparer.Ordinal) &&
+               spreadsheetView.SelectionAndEditingContextIdentifiable &&
+               databaseView.SelectionAndEditingContextIdentifiable &&
+               sqlView.SelectionAndEditingContextIdentifiable &&
+               !spreadsheetView.ChangingVisibleViewSilentlyDuplicatesRecords &&
+               !databaseView.ChangingVisibleViewSilentlyDuplicatesRecords &&
+               !sqlView.ChangingVisibleViewSilentlyDuplicatesRecords &&
+               sqlView.TargetConnection == "connection:bank-db" &&
+               sqlView.AffectedRecords.SequenceEqual(["rec-1", "rec-2", "rec-3"], StringComparer.Ordinal) &&
+               sqlView.ConnectedDataReviewIdentifiesTargetConnectionAndAffectedRecords &&
+               sqlView.ChartSourceAddress == "Sheet1!B2:B4" &&
+               sqlView.ChartSourceAddressableBindingNotAnonymousCopy &&
+               spreadsheetView.ChartSourceAddress == "Sheet1!B2:B4" &&
+               spreadsheetView.ChartSourceAddressableBindingNotAnonymousCopy,
+            "Spreadsheet/Database/SQL views did not share explicit-projection records, keep selection/edit context and target connection/affected records, label SQL as a toolbar entry rather than a prompt, avoid silent duplication when switching view, or keep chart source as an addressable binding");
+
+        var formulaEditor = await rt.Data.OpenFormulaEditorAsync(new DataFormulaEditorRequest(
+            workbookId, "sheet-1", "C2"), owner).ConfigureAwait(false);
+        Expect(formulaEditor.IsOpen && formulaEditor.WorkbookId == workbookId &&
+               formulaEditor.SheetId == "sheet-1" && formulaEditor.TargetCellAtLeft == "C2" &&
+               formulaEditor.FormulaAndCaretCentral == "=SUM(B2:B4)" &&
+               formulaEditor.CaretColumn == 12 &&
+               formulaEditor.RightActions.SequenceEqual(["Cancel", "Commit"], StringComparer.Ordinal) &&
+               formulaEditor.CancelLabel == "Cancel" && formulaEditor.CancelIcon == "x" &&
+               formulaEditor.CommitLabel == "Commit" && formulaEditor.CommitIcon == "check" &&
+               formulaEditor.Expression == "=SUM(B2:B4)" &&
+               formulaEditor.ReferencedRanges.Count == 1 &&
+               formulaEditor.ReferencedRanges[0] is
+               {
+                   Reference: "B2:B4",
+                   ColourToken: "range-1",
+                   Geometry: "Sheet1!B2:B4",
+                   MatchingColourTokenInSheet: true
+               } && formulaEditor.ReferencedRangesUseMatchingColoursAndSelectionGeometry &&
+               formulaEditor.FunctionHelp is
+               {
+                   FunctionName: "SUM",
+                   TabHint: "Tab to complete",
+                   ArgumentSignature: "SUM(number1, [number2], ...)",
+                   DirectlyBelowExpression: true,
+                   LeavesRestOfSheetInspectable: true
+               } && formulaEditor.FunctionHelp.Description.Contains("Adds", StringComparison.Ordinal) &&
+               formulaEditor.HelpBesideActiveExpression && formulaEditor.RestOfSheetInspectable &&
+               formulaEditor.AnchorPosition == "Anchored above the sheet",
+            "Formula editor did not anchor above the sheet with target cell left, formula/caret central, X/checkmark Cancel/Commit right, coloured referenced-range tokens/geometry, or function-help card with Tab hint/signature/description beside the expression leaving the sheet inspectable");
+
+        var committed = await rt.Data.CommitFormulaAsync(new DataFormulaCommitRequest(
+            workbookId, "sheet-1", "C2", "=B2+B3", PressEnter: true, CommitBeforeNavigation: true),
+            owner).ConfigureAwait(false);
+        Expect(committed.AppliedToSameCell && committed.ReturnsToWorkbook &&
+               committed.EnterCommitsCellBeforeNavigation &&
+               committed.Value == "30" && committed.Error is null &&
+               committed.ValueFromCalculationResult && !committed.ValueFromCalculationError &&
+               committed.ManualEditingSeparateFromAiMutation &&
+               committed.Address == "C2" && committed.Expression == "=B2+B3",
+            "Committing a formula with Enter did not apply to the same cell, return to the workbook, commit before navigation or show the calculation result");
+        var committedError = await rt.Data.CommitFormulaAsync(new DataFormulaCommitRequest(
+            workbookId, "sheet-1", "C3", "=B2/0"), owner).ConfigureAwait(false);
+        Expect(committedError.AppliedToSameCell && committedError.ReturnsToWorkbook &&
+               committedError.Value == "#DIV/0!" && committedError.Error == "#DIV/0!" &&
+               committedError.ValueFromCalculationError && !committedError.ValueFromCalculationResult &&
+               committedError.ManualEditingSeparateFromAiMutation,
+            "A formula error was not reported from the calculation result rather than fabricated text");
+        var cancelled = await rt.Data.CancelFormulaAsync(new DataFormulaCancelRequest(
+            workbookId, "sheet-1", "C2", ClosingEdit: true), owner).ConfigureAwait(false);
+        Expect(!cancelled.PendingExpressionApplied && cancelled.PendingExpressionApplied == false &&
+               cancelled.ReturnsToWorkbook && cancelled.CellExpressionUnchanged &&
+               cancelled.CellValueUnchanged && cancelled.Address == "C2" &&
+               cancelled.Expression == "=B2+B3" && cancelled.Value == "30",
+            "Cancel/closing formula editing did not return without applying the pending expression or preserve the committed cell expression/value");
+        var completion = await rt.Data.InsertFunctionCompletionAsync(new DataFunctionCompletionRequest(
+            workbookId, "sheet-1", "D2", "=B2+", 5, "SUM("), owner).ConfigureAwait(false);
+        Expect(completion.Address == "D2" && completion.ExpressionBefore == "=B2+" &&
+               completion.ExpressionAfter == "=B2+SUM(" && completion.CaretColumn == 9 &&
+               completion.InsertedIntoCurrentExpression && !completion.UnrelatedCellsReplaced,
+            "Function completion did not insert the selected function into the current expression at the caret or replaced unrelated cells");
+
+        var panel = await rt.Data.OpenChartPanelAsync(new DataChartPanelRequest(
+            workbookId, "sheet-1", "A1:B4", "Column", "A", "B", true, true), owner).ConfigureAwait(false);
+        Expect(panel.IsOpen && panel.RoundedPanelOnRight && panel.WorkbookVisibleBehind &&
+               panel.HeaderLeftTitle == "Insert chart" &&
+               panel.HeaderLeftWorkbookSelectionDescription.Contains("Budget Workbook / Sheet1!A1:B4", StringComparison.Ordinal) &&
+               panel.CloseIcon == "X" && panel.CloseAction.Contains("Close", StringComparison.Ordinal) &&
+               panel.ChartType == "Column" && panel.ChartTypeFirstInBody && panel.BoundedChartPreview &&
+               panel.ChartPreviewText.Contains("North", StringComparison.Ordinal) &&
+               panel.ChartPreviewText.Contains("South", StringComparison.Ordinal) &&
+               panel.ChartPreviewText.Contains("East", StringComparison.Ordinal) &&
+               panel.SourceRangeLabel == "Source range" && panel.SourceRange == "A1:B4" &&
+               panel.CategoryAxisLabel == "Category axis" && panel.CategoryAxis == "A" &&
+               panel.SeriesLabel == "Series" && panel.Series == "B" &&
+               panel.MappingControlsStackedBelowPreview &&
+               panel.PreviewRetainsLiveBindingToSourceRange &&
+               panel.PreviewIncludesHeadersAndSeries &&
+               !panel.PreviewIsPastedPictureOfCurrentCells &&
+               panel.UseFirstRowAsHeadersLabel == "Use first row as headers" &&
+               panel.UseFirstRowAsHeaders && panel.ShowLegendLabel == "Show legend" &&
+               panel.ShowLegend && panel.SwitchStatesVisible &&
+               panel.FooterActions.SequenceEqual(["Cancel", "Insert chart"], StringComparer.Ordinal) &&
+               panel.CancelBeforeFilledInsertChart && panel.InsertChartFilled &&
+               !panel.PreviewingSettingsInsertsPersistentChart &&
+               panel.CancelOrXLeavesSheetWithoutNewChart,
+            "Insert chart panel did not open rounded on the right over the visible workbook with header/close, chart type first, bounded live preview, stacked source/category/series controls, visible labelled switches, Cancel/filled Insert chart footer or no-insert preview/cancel semantics");
+        var panelSwitchesOff = await rt.Data.OpenChartPanelAsync(new DataChartPanelRequest(
+            workbookId, "sheet-1", "A1:B4", "Bar", "A", "B", false, false), owner).ConfigureAwait(false);
+        Expect(!panelSwitchesOff.UseFirstRowAsHeaders && !panelSwitchesOff.ShowLegend &&
+               panelSwitchesOff.SwitchStatesVisible && panelSwitchesOff.ChartType == "Bar" &&
+               !panelSwitchesOff.PreviewingSettingsInsertsPersistentChart &&
+               panelSwitchesOff.CancelOrXLeavesSheetWithoutNewChart,
+            "Switch on/off states were not retained and visible in the chart panel");
+
+        var chart = await rt.Data.InsertChartAsync(new DataInsertChartRequest(
+            workbookId, "sheet-1", "Column", "A1:B4", "A", "B",
+            UseFirstRowAsHeaders: true, ShowLegend: true,
+            AuthoredColours: ["#ff0000", "#00ff00", "#0000ff"]), owner).ConfigureAwait(false);
+        Expect(!string.IsNullOrWhiteSpace(chart.ChartId) && chart.ChartType == "Column" &&
+               chart.SheetId == "sheet-1" && chart.SourceRange == "A1:B4" &&
+               chart.CategoryAxis == "A" && chart.Series == "B" &&
+               chart.SourceSheetName == "Sheet1" && chart.SourceBinding == "Sheet1!A1:B4" &&
+               chart.UsesReviewedSourceCategoryAndSeries && chart.LiveBindingToSourceRange &&
+               chart.IncludesHeadersAndSeries && !chart.IsPastedPicture &&
+               chart.Headers.SequenceEqual(["Category", "Value"], StringComparer.Ordinal) &&
+               chart.SeriesValues.SequenceEqual([10d, 20d, 30d]) &&
+               chart.Categories.SequenceEqual(["North", "South", "East"], StringComparer.Ordinal) &&
+               chart.UsesFirstRowAsHeaders && chart.ShowLegend &&
+               chart.AuthoredColours.SequenceEqual(["#ff0000", "#00ff00", "#0000ff"], StringComparer.Ordinal) &&
+               chart.ApplicationTheme is null && !chart.ApplicationThemeChangeReplacedAuthoredColours,
+            "Insert chart did not create a live-bound chart from the reviewed source/category/series, headers and legend with authored colours and no pasted-picture behaviour");
+
+        var changedSource = await rt.Data.CommitFormulaAsync(new DataFormulaCommitRequest(
+            workbookId, "sheet-1", "B2", "=5+10"), owner).ConfigureAwait(false);
+        Expect(changedSource.Value == "15" && changedSource.ValueFromCalculationResult,
+            "Updating the chart source cell did not calculate its new value");
+        var reboundChart = await rt.Data.GetChartAsync(new DataChartRequest(
+            workbookId, "sheet-1", chart.ChartId), owner).ConfigureAwait(false);
+        Expect(reboundChart.SeriesValues.SequenceEqual([15d, 20d, 30d]) &&
+               reboundChart.Categories.SequenceEqual(["North", "South", "East"], StringComparer.Ordinal) &&
+               reboundChart.LiveBindingToSourceRange && !reboundChart.IsPastedPicture &&
+               reboundChart.SourceBinding == "Sheet1!A1:B4",
+            "The bound chart did not update its series values when the source range changed");
+        var themedChart = await rt.Data.ApplyChartThemeAsync(new DataChartThemeRequest(
+            workbookId, "sheet-1", chart.ChartId, "Dark"), owner).ConfigureAwait(false);
+        Expect(themedChart.ApplicationTheme == "Dark" &&
+               themedChart.AuthoredColours.SequenceEqual(["#ff0000", "#00ff00", "#0000ff"], StringComparer.Ordinal) &&
+               !themedChart.ApplicationThemeChangeReplacedAuthoredColours &&
+               themedChart.SeriesValues.SequenceEqual([15d, 20d, 30d]),
+            "Application theme change replaced the chart's authored colours");
+
+        var review = await rt.Data.OpenAiActionReviewAsync(new DataAiReviewRequest(
+            workbookId,
+            "Customers",
+            "connection:crm-db",
+            "Production",
+            MatchingRecordCount: 2,
+            AgentHasWritePermission: true,
+            RequireRecoverableBackup: true,
+            BackupReady: true,
+            Changes:
+            [
+                new DataRecordChange("rec-1", "Email", "old@example.com", "new@example.com"),
+                new DataRecordChange("rec-2", "Tier", "Silver", "Gold")
+            ],
+            ProposedOperation: "Update",
+            TablesAffected: true,
+            SchemaAffected: false,
+            BeforeChangeCheckpoint: "checkpoint-2026-12-21-before-change",
+            RestorationLocation: "Production point-in-time restore window"), owner).ConfigureAwait(false);
+        var reviewId = review.ReviewId;
+        Expect(!string.IsNullOrWhiteSpace(reviewId) && review.WorkbookId == workbookId &&
+               review.CentredRoundedDialogOverDimmedWorkbook &&
+               review.Eyebrow == "DATA · ACTION REVIEW" && review.Heading == "Approve this change?" &&
+               review.ProposedOperationDescription.Contains("Update", StringComparison.Ordinal) &&
+               review.ProposedOperationDescription.Contains("Customers", StringComparison.Ordinal) &&
+               review.CloseIcon == "X" && review.ResourceIcon == "database" &&
+               review.TargetName == "Customers" && review.ConnectionName == "connection:crm-db" &&
+               review.Environment == "Production" && review.MatchingRecordCount == 2 &&
+               review.WriteAccessBadge == "Agent has write access" &&
+               review.AgentHasWritePermission && review.RequiresSeparateReviewOfExactAction &&
+               review.DifferenceBlockCompactMonospace && review.DiffRows.Count == 4 &&
+               review.RemovedAndAddedRowsVisiblyDistinguished &&
+               review.DiffRows.Count(row => row.Removed) == 2 &&
+               review.DiffRows.Count(row => row.Added) == 2 &&
+               review.DiffRows.All(row => row.TintedBackground && row.EdgeMarker) &&
+               review.ScopeCardTitle == "Scope" &&
+               review.ScopeText.Contains("2 records", StringComparison.Ordinal) &&
+               review.ScopeText.Contains("2 fields", StringComparison.Ordinal) &&
+               review.ScopeText.Contains("tables affected", StringComparison.Ordinal) &&
+               review.ScopeText.Contains("no schema change", StringComparison.Ordinal) &&
+               review.AffectedRecordCount == 2 && review.AffectedFieldCount == 2 &&
+               review.TablesAffected && !review.SchemaAffected &&
+               review.ScopeNamesRecordsFieldsAndTableSchemaEffect &&
+               review.RecoveryCardTitle == "Recovery" &&
+               review.BeforeChangeCheckpoint == "checkpoint-2026-12-21-before-change" &&
+               review.RestorationLocation == "Production point-in-time restore window" &&
+               review.RequiresRecoverableBackup && review.BackupReady &&
+               review.BackupBlockedReason is null && review.ApprovalAvailable &&
+               review.ApprovalLimitLine == "Approval applies only to the change displayed." &&
+               review.FooterActions.SequenceEqual(["Reject", "Approve change to 2 records"], StringComparer.Ordinal) &&
+               review.RejectFirst && review.ApproveEmphasised &&
+               review.ApproveLabel == "Approve change to 2 records" &&
+               review.ApprovalLabelIncludesAffectedScope &&
+               review.DiffAndExecutionRemainSeparateStates &&
+               review.ApproveAuthorisesExactChangeOnly &&
+               !review.ApproveClaimsDatabaseOperationSucceeded &&
+               !review.ProposedAfterValuesPresentedAsSaved &&
+               review.RejectLeavesDataUnchanged && review.ClosingLeavesActionUnapproved &&
+               review.State == "Pending" && review.ExecutionStatus is null &&
+               review.OperationSucceeded is null,
+            "Review AI edit did not open the centred rounded dialog over the dimmed workbook with DATA · ACTION REVIEW/Approve this change?, target/connection/environment/matching-record count/write-access badge, exact-change review requirement, monospace removed/added diff, scope/recovery cards, backup-ready approval gating, scoped Approve label after Reject, or separate unapproved/diff/execution states");
+
+        var rejected = await rt.Data.RejectAiActionAsync(new DataAiReviewDecisionRequest(workbookId, reviewId), owner)
+            .ConfigureAwait(false);
+        Expect(rejected.State == "Rejected" && rejected.ExecutionStatus == "Not executed" &&
+               rejected.OperationSucceeded is null && rejected.RejectLeavesDataUnchanged &&
+               rejected.ClosingLeavesActionUnapproved &&
+               !rejected.ApproveClaimsDatabaseOperationSucceeded &&
+               !rejected.ProposedAfterValuesPresentedAsSaved,
+            "Reject did not leave the data unchanged, return with the action unapproved and avoid presenting proposed after-values as saved");
+
+        var blocked = await rt.Data.OpenAiActionReviewAsync(new DataAiReviewRequest(
+            workbookId,
+            "Invoices",
+            "connection:billing-db",
+            "Production",
+            MatchingRecordCount: 1,
+            AgentHasWritePermission: true,
+            RequireRecoverableBackup: true,
+            BackupReady: false,
+            BackupReason: "Checkpoint restore is still preparing.",
+            Changes: [new DataRecordChange("rec-9", "Status", "Draft", "Sent")],
+            ProposedOperation: "Update"), owner).ConfigureAwait(false);
+        Expect(!blocked.ApprovalAvailable && blocked.BackupBlockedReason == "Checkpoint restore is still preparing." &&
+               blocked.RequiresRecoverableBackup && !blocked.BackupReady &&
+               blocked.State == "Pending" &&
+               !blocked.ApproveClaimsDatabaseOperationSucceeded &&
+               !blocked.ProposedAfterValuesPresentedAsSaved,
+            "A required but unready recoverable backup did not keep approval unavailable with the visible reason");
+        await ExpectV10Async(
+            () => rt.Data.ApproveAiActionAsync(new DataAiReviewApproveRequest(workbookId, blocked.ReviewId), owner),
+            "data.ai_approval_blocked", "approving while recoverable backup is not ready").ConfigureAwait(false);
+
+        var approved = await rt.Data.ApproveAiActionAsync(
+            new DataAiReviewApproveRequest(workbookId, reviewId), owner).ConfigureAwait(false);
+        Expect(approved.State == "Approved" && approved.ExecutionStatus == "Pending" &&
+               approved.OperationSucceeded is null &&
+               !approved.ApproveClaimsDatabaseOperationSucceeded &&
+               !approved.ProposedAfterValuesPresentedAsSaved &&
+               approved.ApproveAuthorisesExactChangeOnly,
+            "Approving did not authorise exactly the displayed change while leaving execution status pending and not claiming the operation already succeeded");
+        var succeeded = await rt.Data.CompleteAiExecutionAsync(
+            new DataAiExecutionCompleteRequest(workbookId, reviewId, Succeeded: true), owner).ConfigureAwait(false);
+        Expect(succeeded.State == "Execution completed" && succeeded.ExecutionStatus == "Succeeded" &&
+               succeeded.OperationSucceeded == true &&
+               !succeeded.ProposedAfterValuesPresentedAsSaved &&
+               !succeeded.ApproveClaimsDatabaseOperationSucceeded &&
+               succeeded.DiffAndExecutionRemainSeparateStates,
+            "Successful execution status was not reported separately from the proposal after-values");
+        var failed = await rt.Data.CompleteAiExecutionAsync(
+            new DataAiExecutionCompleteRequest(workbookId, reviewId, Succeeded: false), owner).ConfigureAwait(false);
+        Expect(failed.State == "Execution completed" && failed.ExecutionStatus == "Failed" &&
+               failed.OperationSucceeded == false &&
+               !failed.ProposedAfterValuesPresentedAsSaved &&
+               !failed.ApproveClaimsDatabaseOperationSucceeded &&
+               failed.DiffAndExecutionRemainSeparateStates,
+            "Failed execution status was not reported without presenting proposed after-values as saved");
+
+        var closed = await rt.Data.CloseAiActionReviewAsync(new DataAiReviewDecisionRequest(workbookId, reviewId), owner)
+            .ConfigureAwait(false);
+        Expect(closed.State == "Closed" && closed.ClosingLeavesActionUnapproved &&
+               !closed.ApproveClaimsDatabaseOperationSucceeded &&
+               !closed.ProposedAfterValuesPresentedAsSaved,
+            "Closing review did not leave the action unapproved");
+
+        var unchangedWorkbook = await rt.Data.OpenWorkbookAsync(new DataWorkbookRequest(
+            workbookId, "sheet-1", SelectedRange: "B2:B4", ActiveCell: "B2"), owner).ConfigureAwait(false);
+        var unchangedSheet2 = await rt.Data.OpenWorkbookAsync(new DataWorkbookRequest(
+            workbookId, "sheet-2"), owner).ConfigureAwait(false);
+        Expect(unchangedWorkbook.Revision == "6" &&
+               unchangedWorkbook.Cells.Single(cell => cell.Address == "B2").Value == "15" &&
+               unchangedWorkbook.Cells.Single(cell => cell.Address == "B3").Value == "20" &&
+               unchangedWorkbook.Cells.Single(cell => cell.Address == "B4").Value == "30" &&
+               unchangedWorkbook.Cells.Single(cell => cell.Address == "C2").Value == "35" &&
+               unchangedWorkbook.Cells.Single(cell => cell.Address == "C3").Error == "#DIV/0!" &&
+               unchangedSheet2.ActiveSheetName == "Summary" &&
+               unchangedSheet2.Cells.Single(cell => cell.Address == "A1").Value == "Note",
+            "AI reviews or execution status changed the workbook data, formula recalculation or sheets");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-data-stranger",
+            PrincipalKind.User, "Data Stranger", "data-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Data.OpenWorkbookAsync(new DataWorkbookRequest(workbookId), stranger),
+            "data.workbook_not_found", "opening a workbook as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Data.OpenAiActionReviewAsync(new DataAiReviewRequest(
+                workbookId, "Customers", "connection:crm-db", "Production", 2), stranger),
+            "data.workbook_not_found", "opening AI review as another principal").ConfigureAwait(false);
+
+        return "Data section establishes Data as write authority for workbook and record resources with registered owners and no competing authority. Workbook workspace shows formula bar name box, italic fx and active expression/address; lettered columns and numbered rows frame a sheet with tinted selected range, stronger active-cell outline, own editing expression state and distinguishable states; selecting another range preserves underlying data. Sheet strip shows New sheet plus, named sheets with active treatment and a derived selected-cell count/sum/average; the grid scrolls independently/horizontally at narrow widths without squeezing columns and the strip scrolls on overflow. Spreadsheet/Database/SQL views share records only through explicit projections, keep selection/edit/target connection/affected-record context, never silently duplicate on view change, label SQL separately as a toolbar entry and keep chart sources addressable. Formula editor anchors above the sheet with target cell left, formula/caret central, X/checkmark Cancel/Commit right, coloured referenced-range geometry and function help with Tab hint/signature/description. Commit applies to the same cell, Enter commits before navigation, calculation results/errors populate values, Cancel/closing does not apply, manual editing remains separate from AI mutation and function completion inserts at the caret without replacing unrelated cells. Insert chart opens a rounded right panel over the workbook with header/close, chart type first, bounded live preview, stacked source/category/series controls, visible labelled switches and Cancel/filled Insert chart footer; previewing/cancel inserts nothing, Insert creates a live-bound chart with reviewed mappings/headers/series/authored colours, source edits update the chart and theme changes preserve authored colours. AI action review opens a centred rounded dialog over the dimmed workbook with DATA · ACTION REVIEW, target/connection/environment/matching-record count/write-access badge, exact-action review requirement, monospace removed/added diff, scope/recovery cards and backup-ready approval gating; Reject/close/Approve/execution status stay separate, proposed after-values are never presented as saved and data remains unchanged. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
