@@ -88,7 +88,7 @@ Private Xvfb `:98`; source-built Haven Release binary; disposable profile
   identity. Product currently registers the canonical Project record from the actual
   active project name, type, destination, environment and targets before starting
   the context, so the context's `ProjectId` is the canonical owner ID rather than
-  the product workspace Guid. Filed as **R-0025** for an idempotent project
+  the product workspace Guid. Filed as **R-0026** for an idempotent project
   identity bridge/registration.
 - Verified surface is **Code** in the workbench. Sites, Stacks and the Build landing
   start entry were not opened in this fresh profile; all use the same canonical
