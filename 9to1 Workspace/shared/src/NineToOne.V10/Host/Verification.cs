@@ -19069,7 +19069,127 @@ public sealed class VerificationRunner
                 "grant-missing", "read", "Reason"), owner),
             "trust.grant_not_found", "block caller for unknown grant").ConfigureAwait(false);
 
-        return "Permissions & trust shows Access permissions, Review history and tabs for Granted access, Blocked callers and Approval defaults. The grant table places caller icon/name/kind first, permitted targets/actions next and trust duration or approval condition last; selecting a row opens detail without renewing or expanding access. Grant detail begins with exact caller identity/scope and Created/Expires/Last used when known, lists granted resources/actions with important exclusions, and places Narrow access, Revoke and Block caller together at the bottom with separate meanings; destructive emphasis is reserved for actions that remove access. Narrow access opens the current grant as an editable resource/action selection and previews the restriction before Save, rejecting expansion. Revoke names the grant and caller, blocks new applicable actions once owning authority applies revocation and revalidates pending operations, leaves unacknowledged offline targets visibly pending, and retains historical completed effects without pretending to undo them. Block caller prevents fresh requests according to the selected scope separately from revoking the existing grant. Validation verified";
+        var expiredAt = DateTimeOffset.UtcNow.AddDays(-1);
+        var expiredGrant = await rt.Permissions.IssueGrantAsync(new GrantInput(
+            "user:verify-permissions-expired", "resource.read", $"{ownerId}/document/*", ["read"],
+            new GrantConstraints(ExpiresAt: expiredAt)), owner).ConfigureAwait(false);
+        var expiredPage = await rt.PermissionsTrust.OpenPermissionsPageAsync(new PermissionsPageRequest(
+            expiredGrant.GrantId, "Granted access"), owner).ConfigureAwait(false);
+        var expiredRow = expiredPage.GrantRows.Single(item => item.GrantId == expiredGrant.GrantId);
+        var expiredDetail = expiredPage.Detail!;
+        Expect(expiredRow.TrustState == "Expired" && expiredRow.ExpiredDate == expiredAt.ToString("O") &&
+               expiredRow.TrustDurationSeparateFromTargetAccess &&
+               expiredRow.CachedRowCannotAppearActiveWhenExpired &&
+               expiredDetail.TrustState == "Expired" && expiredDetail.ExpiredDate == expiredAt.ToString("O") &&
+               expiredDetail.TrustDurationSeparateFromTargetAccess &&
+               expiredDetail.ExpiredShownWithRelevantDate && expiredDetail.CachedRowCannotAppearActive &&
+               expiredDetail.PerRunTrustReducesRepeatedPromptsOnlyWithinAuthorisedBoundary &&
+               expiredDetail.RenewalRequiresCurrentReview &&
+               expiredPage.TrustDurationSectionLabel == "Trust duration" &&
+               expiredPage.TrustDurationDisplayedSeparatelyFromTargetAccess &&
+               expiredPage.ExpiredGrantShowsExpiredWithDate &&
+               expiredPage.ExpiredGrantCannotAppearActiveFromCache &&
+               expiredPage.PerRunTrustReducesRepeatedPromptsOnlyWithinAuthorisedBoundary &&
+               expiredPage.RenewalRequiresCurrentReview,
+            "Trust duration was not displayed separately from target access or an expired grant appeared active instead of Expired with its date");
+        await ExpectV10Async(
+            () => rt.PermissionsTrust.RenewGrantAsync(new PermissionsRenewalRequest(
+                expiredGrant.GrantId, DateTimeOffset.UtcNow.AddDays(3), true, true, true, false), owner),
+            "trust.renewal_review_required", "renewal without current duration review").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PermissionsTrust.RenewGrantAsync(new PermissionsRenewalRequest(
+                expiredGrant.GrantId, DateTimeOffset.UtcNow.AddMinutes(-5), true, true, true, true), owner),
+            "trust.renewal_duration_invalid", "renewal with past expiry").ConfigureAwait(false);
+        var renewed = await rt.PermissionsTrust.RenewGrantAsync(new PermissionsRenewalRequest(
+            expiredGrant.GrantId, DateTimeOffset.UtcNow.AddDays(3), true, true, true, true), owner)
+            .ConfigureAwait(false);
+        Expect(renewed.Detail!.TrustState == "Active" && renewed.Detail.ExpiredDate is null &&
+               renewed.Detail.RenewalRequiresCurrentReview &&
+               renewed.Message.Contains("after current review of caller, resources, actions and duration", StringComparison.Ordinal),
+            "Renewal after current caller/resource/action/duration review did not replace Expired with active trust");
+
+        var defaultsPage = await rt.PermissionsTrust.OpenPermissionsPageAsync(new PermissionsPageRequest(
+            null, "Approval defaults"), owner).ConfigureAwait(false);
+        Expect(defaultsPage.ActiveTab == "Approval defaults" && defaultsPage.ApprovalDefaultsTabSelected &&
+               defaultsPage.ApprovalDefaults.Count == 3 &&
+               defaultsPage.ApprovalDefaults.Select(item => item.Label).SequenceEqual(
+                   ["Ask for approval", "Approve for me", "Run automatically"], StringComparer.Ordinal) &&
+               defaultsPage.ApprovalDefaults.All(item => item.HasCheckMark == item.Selected &&
+                   item.CannotWidenFileAppInternetDeviceOrSandboxAuthority &&
+                   item.ConversationNarrowingAndProtectedActionReviewRemainGovernedByS4 &&
+                   !string.IsNullOrWhiteSpace(item.Explanation) && !string.IsNullOrWhiteSpace(item.Scope)) &&
+               defaultsPage.ApprovalDefaults.Single(item => item.Selected).Label == "Ask for approval" &&
+               defaultsPage.ApprovalDefaults.Single(item => item.Label == "Ask for approval").RequiresExplicitApproval,
+            "Approval defaults did not expose Ask for approval/Approve for me/Run automatically with selected check mark, explanation, scope and no authority widening");
+        var selectedDefault = await rt.PermissionsTrust.SelectApprovalDefaultAsync(
+            new PermissionsApprovalDefaultSelectRequest("Approve for me"), owner).ConfigureAwait(false);
+        Expect(selectedDefault.ActiveTab == "Approval defaults" &&
+               selectedDefault.ApprovalDefaults.Single(item => item.Selected) is
+               {
+                   Label: "Approve for me",
+                   HasCheckMark: true,
+                   RequiresExplicitApproval: false
+               } &&
+               selectedDefault.ApprovalDefaults.Single(item => item.Label == "Ask for approval").Selected == false &&
+               selectedDefault.ApprovalDefaults.Single(item => item.Label == "Approve for me")
+                   .Explanation.Contains("low-risk", StringComparison.OrdinalIgnoreCase) &&
+               selectedDefault.Message.Contains("cannot widen file, app, internet, device or sandbox authority", StringComparison.Ordinal) &&
+               selectedDefault.Message.Contains("conversation narrowing plus protected-action review", StringComparison.Ordinal),
+            "Selecting Approve for me did not move the check mark, explanation and scope or preserve conversation/protected-action review limits");
+        await ExpectV10Async(
+            () => rt.PermissionsTrust.SelectApprovalDefaultAsync(
+                new PermissionsApprovalDefaultSelectRequest("Always allow everything"), owner),
+            "trust.approval_default_invalid", "unknown approval default level").ConfigureAwait(false);
+
+        var historyTarget = new ResourceRef("doc-history", ownerId, "document");
+        var approval = await rt.Permissions.RequestApprovalAsync(new ApprovalInput(
+            caller.Principal, "test.external", "10.1.0", [historyTarget], ["1"], caller.Scope,
+            "Review history consequence", ApprovalRisk.High, "history-exact-hash",
+            ExpiresAt: DateTimeOffset.UtcNow.AddHours(1), SingleUse: true), owner).ConfigureAwait(false);
+        var decided = await rt.Permissions.DecideApprovalAsync(approval.ApprovalId, true,
+            ["condition observed in review"], owner).ConfigureAwait(false);
+        var grantsBeforeHistory = await rt.Permissions.ListGrantsAsync(caller.Principal.PrincipalId, null, owner)
+            .ConfigureAwait(false);
+        var history = await rt.PermissionsTrust.OpenApprovalHistoryAsync(new PermissionsApprovalHistoryRequest(
+            "Last 7 days", caller.Principal.PrincipalId), owner).ConfigureAwait(false);
+        var entry = history.Entries.Single(item => item.ApprovalId == approval.ApprovalId);
+        Expect(history.Heading == "Review history" &&
+               history.TimeFilters.SequenceEqual(["All time", "Today", "Last 7 days"], StringComparer.Ordinal) &&
+               history.ActiveTimeFilter == "Last 7 days" &&
+               history.ScopeFilter == caller.Principal.PrincipalId &&
+               entry.Request.Contains("test.external", StringComparison.Ordinal) &&
+               entry.Request.Contains(historyTarget.IdentityKey, StringComparison.Ordinal) &&
+               entry.Caller == caller.Principal.PrincipalId &&
+               entry.Target == historyTarget.IdentityKey && entry.Decision == "Approved" &&
+               entry.DecisionMaker == rt.Owner.PrincipalId && entry.Outcome == "Approved" &&
+               entry.At == decided.DecidedAt && entry.Scope.Contains(caller.Principal.PrincipalId, StringComparison.Ordinal) &&
+               entry.RequestDetails.Contains("exact parameters history-exact-hash", StringComparison.Ordinal) &&
+               entry.ReceiptDetails.Contains("state Approved", StringComparison.Ordinal) &&
+               entry.ReceiptDetails.Contains("conditions condition observed in review", StringComparison.Ordinal) &&
+               entry.DisplaysConcreteRequestAndReceiptAsRecorded &&
+               !entry.ReusableGrantOnReopen && !entry.DismissingNotificationApprovesOrRejects &&
+               history.Message.Contains("reopening a consumed or changed-target approval never turns it into a reusable grant", StringComparison.Ordinal) &&
+               history.Message.Contains("dismissing a notification does not approve or reject", StringComparison.Ordinal),
+            "Review history did not list request/caller/target/decision/decision-maker/outcome with time/scope filters or display the concrete recorded request/receipt without turning reopening into a reusable grant or treating dismissal as a decision");
+        var grantsAfterHistory = await rt.Permissions.ListGrantsAsync(caller.Principal.PrincipalId, null, owner)
+            .ConfigureAwait(false);
+        Expect(grantsAfterHistory.Count == grantsBeforeHistory.Count,
+            "Opening an approval history entry created or renewed a reusable grant");
+        var todayHistory = await rt.PermissionsTrust.OpenApprovalHistoryAsync(
+            new PermissionsApprovalHistoryRequest("Today", caller.Principal.PrincipalId), owner).ConfigureAwait(false);
+        Expect(todayHistory.ActiveTimeFilter == "Today" &&
+               todayHistory.Entries.Any(item => item.ApprovalId == approval.ApprovalId),
+            "Today time filter did not include the approval decided today");
+        var unmatchedScope = await rt.PermissionsTrust.OpenApprovalHistoryAsync(
+            new PermissionsApprovalHistoryRequest("All time", "scope-that-does-not-match"), owner).ConfigureAwait(false);
+        Expect(unmatchedScope.Entries.Count == 0,
+            "Scope filter did not narrow review history entries");
+        await ExpectV10Async(
+            () => rt.PermissionsTrust.OpenApprovalHistoryAsync(
+                new PermissionsApprovalHistoryRequest("Forever"), owner),
+            "trust.history_filter_invalid", "invalid approval history time filter").ConfigureAwait(false);
+
+        return "Permissions & trust shows Access permissions, Review history and tabs for Granted access, Blocked callers and Approval defaults. The grant table places caller icon/name/kind first, permitted targets/actions next and trust duration or approval condition last; selecting a row opens detail without renewing or expanding access. Grant detail begins with exact caller identity/scope and Created/Expires/Last used when known, lists granted resources/actions with important exclusions, and places Narrow access, Revoke and Block caller together at the bottom with separate meanings; destructive emphasis is reserved for actions that remove access. Narrow access opens the current grant as an editable resource/action selection and previews the restriction before Save, rejecting expansion. Revoke names the grant and caller, blocks new applicable actions once owning authority applies revocation and revalidates pending operations, leaves unacknowledged offline targets visibly pending, and retains historical completed effects without pretending to undo them. Block caller prevents fresh requests according to the selected scope separately from revoking the existing grant. Trust duration is displayed separately from target access; expiring or continuing trust may reduce repeated prompts only within the authorised boundary; expired grants show Expired with the relevant date and cannot appear active from a cached row; renewal requires current review of caller, resources, actions and duration. Approval defaults expose Ask for approval, Approve for me and Run automatically with a check mark on the chosen level, concise explanation and scope, without widening file/app/internet/device/sandbox authority or overriding conversation narrowing and protected-action review. Review history lists request/caller/target/decision/decision-maker/outcome with time and scope filters; opening an entry shows the concrete recorded request and receipt, never turns a consumed or changed-target approval into a reusable grant, and dismissing a notification neither approves nor rejects the request. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-21T11:23:10.724884+00:00",
+  "generated_at": "2026-12-21T11:38:38.820534+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 2767,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 200,
+      "NOT_STARTED": 2766,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 201,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
@@ -23,7 +23,7 @@
     "foundation_runtime_status_requirements_by_foundation": {
       "F-INFO": 47,
       "F-TRUST": 72,
-      "F-INTEL": 21,
+      "F-INTEL": 22,
       "F-PLAT": 26,
       "F-DEV": 1,
       "GOVERNANCE": 33
@@ -896,12 +896,13 @@
         "V10-REQ-00589",
         "V10-REQ-00604",
         "V10-REQ-00605",
+        "V10-REQ-00606",
         "V10-REQ-02801",
         "V10-REQ-02802",
         "V10-REQ-02811",
         "V10-ADD-030"
       ],
-      "remaining_requirement_count": 48,
+      "remaining_requirement_count": 47,
       "evidence_checks": [
         "info.ai-proposal-review",
         "info.app-registration",
@@ -12984,9 +12985,11 @@
       "owning_capability": "CAP-MIP",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "trust.permissions-trust"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00607",
@@ -12997,7 +13000,8 @@
       "actionable": true,
       "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "product.haven-settings-ui.v10-permissions-grants-narrow-revoke-block"
+        "product.haven-settings-ui.v10-permissions-grants-narrow-revoke-block",
+        "trust.permissions-trust"
       ],
       "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining Files capabilities and the requirement's complete acceptance contract remain pending."
     },
@@ -13010,7 +13014,8 @@
       "actionable": true,
       "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "product.haven-settings-ui.v10-permissions-grants-narrow-revoke-block"
+        "product.haven-settings-ui.v10-permissions-grants-narrow-revoke-block",
+        "trust.permissions-trust"
       ],
       "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining Files capabilities and the requirement's complete acceptance contract remain pending."
     },

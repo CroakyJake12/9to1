@@ -27,7 +27,11 @@ public sealed record PermissionsGrantRowView(
     bool TrustDurationOrApprovalConditionLast,
     bool Selected,
     bool OpensDetail,
-    bool RenewsOrExpandsAccess);
+    bool RenewsOrExpandsAccess,
+    string TrustState,
+    string? ExpiredDate,
+    bool TrustDurationSeparateFromTargetAccess,
+    bool CachedRowCannotAppearActiveWhenExpired);
 
 public sealed record PermissionsGrantScopeView(
     string ResourcePattern,
@@ -64,6 +68,13 @@ public sealed record PermissionsGrantDetailView(
     bool BlockCallerDestructiveEmphasis,
     bool DestructiveEmphasisOnlyOnRemoveAccess,
     bool RowSelectionRenewsOrExpandsAccess,
+    string TrustState,
+    string? ExpiredDate,
+    bool TrustDurationSeparateFromTargetAccess,
+    bool ExpiredShownWithRelevantDate,
+    bool CachedRowCannotAppearActive,
+    bool PerRunTrustReducesRepeatedPromptsOnlyWithinAuthorisedBoundary,
+    bool RenewalRequiresCurrentReview,
     string Message,
     DateTimeOffset At);
 
@@ -81,7 +92,13 @@ public sealed record PermissionsApprovalDefaultView(
     string DefaultId,
     string Label,
     string Condition,
-    bool RequiresExplicitApproval);
+    bool RequiresExplicitApproval,
+    bool Selected,
+    bool HasCheckMark,
+    string Explanation,
+    string Scope,
+    bool CannotWidenFileAppInternetDeviceOrSandboxAuthority,
+    bool ConversationNarrowingAndProtectedActionReviewRemainGovernedByS4);
 
 public sealed record PermissionsPendingTargetView(
     string TargetId,
@@ -109,6 +126,12 @@ public sealed record PermissionsTrustPageView(
     IReadOnlyList<PermissionsBlockedCallerView> BlockedCallers,
     IReadOnlyList<PermissionsApprovalDefaultView> ApprovalDefaults,
     IReadOnlyList<PermissionsPendingTargetView> PendingOfflineTargets,
+    string TrustDurationSectionLabel,
+    bool TrustDurationDisplayedSeparatelyFromTargetAccess,
+    bool ExpiredGrantShowsExpiredWithDate,
+    bool ExpiredGrantCannotAppearActiveFromCache,
+    bool PerRunTrustReducesRepeatedPromptsOnlyWithinAuthorisedBoundary,
+    bool RenewalRequiresCurrentReview,
     bool RowSelectionDoesNotRenewOrExpandAccess,
     string Message,
     DateTimeOffset At);
@@ -172,6 +195,46 @@ public sealed record PermissionsBlockCallerResultView(
     DateTimeOffset BlockedAt,
     string Message);
 
+public sealed record PermissionsRenewalRequest(
+    string GrantId,
+    DateTimeOffset? ExpiresAt,
+    bool CallerReviewed,
+    bool ResourcesReviewed,
+    bool ActionsReviewed,
+    bool DurationReviewed);
+
+public sealed record PermissionsApprovalDefaultSelectRequest(
+    string Level);
+
+public sealed record PermissionsApprovalHistoryRequest(
+    string? TimeFilter = null,
+    string? ScopeFilter = null);
+
+public sealed record PermissionsApprovalHistoryEntryView(
+    string ApprovalId,
+    string Request,
+    string Caller,
+    string Target,
+    string Decision,
+    string DecisionMaker,
+    string Outcome,
+    DateTimeOffset At,
+    string Scope,
+    string RequestDetails,
+    string ReceiptDetails,
+    bool DisplaysConcreteRequestAndReceiptAsRecorded,
+    bool ReusableGrantOnReopen,
+    bool DismissingNotificationApprovesOrRejects);
+
+public sealed record PermissionsApprovalHistoryView(
+    string Heading,
+    IReadOnlyList<PermissionsApprovalHistoryEntryView> Entries,
+    IReadOnlyList<string> TimeFilters,
+    string ActiveTimeFilter,
+    string? ScopeFilter,
+    string Message,
+    DateTimeOffset At);
+
 public interface IPermissionsTrustService
 {
     Task<PermissionsTrustPageView> OpenPermissionsPageAsync(PermissionsPageRequest request,
@@ -183,5 +246,11 @@ public interface IPermissionsTrustService
     Task<PermissionsRevokeResultView> RevokeFromPermissionsAsync(PermissionsRevokeRequest request,
         RequestContext ctx, CancellationToken ct = default);
     Task<PermissionsBlockCallerResultView> BlockCallerAsync(PermissionsBlockCallerRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<PermissionsTrustPageView> RenewGrantAsync(PermissionsRenewalRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<PermissionsTrustPageView> SelectApprovalDefaultAsync(PermissionsApprovalDefaultSelectRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<PermissionsApprovalHistoryView> OpenApprovalHistoryAsync(PermissionsApprovalHistoryRequest request,
         RequestContext ctx, CancellationToken ct = default);
 }

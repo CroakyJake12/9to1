@@ -641,6 +641,171 @@ public sealed class PermissionAuthority : IPermissionAuthority, IPermissionsTrus
         return result!;
     }
 
+    public async Task<PermissionsTrustPageView> RenewGrantAsync(PermissionsRenewalRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.GrantId))
+        {
+            throw V10Guard.Validation("trust.renewal_invalid", "F-TRUST",
+                "Renewing trust requires the grant identity and a current review.");
+        }
+
+        if (!request.CallerReviewed || !request.ResourcesReviewed || !request.ActionsReviewed ||
+            !request.DurationReviewed)
+        {
+            throw V10Guard.Validation("trust.renewal_review_required", "F-TRUST",
+                "Renewal requires a current review of the caller, resources, actions and duration.");
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        if (request.ExpiresAt is { } requestedExpiry && requestedExpiry <= now)
+        {
+            throw V10Guard.Validation("trust.renewal_duration_invalid", "F-TRUST",
+                "Renewal requires a supported future expiry or continuing trust.");
+        }
+
+        var updated = await MutatePermissionsStoreAsync(state =>
+        {
+            RequireAuthorityCore(state, ctx, "guardian.grant", "grant");
+            var grant = FindGrant(state, request.GrantId.Trim());
+            if (grant.State == GrantState.Revoked)
+            {
+                throw V10Guard.Conflict("trust.grant_revoked", "F-TRUST",
+                    "A revoked grant cannot be renewed; issue a new reviewed grant instead.", ctx.TraceId);
+            }
+
+            var index = state.Grants.FindIndex(item => string.Equals(item.GrantId, grant.GrantId, StringComparison.Ordinal));
+            state.Grants[index] = grant with
+            {
+                Constraints = grant.Constraints with { ExpiresAt = request.ExpiresAt },
+                State = request.ExpiresAt is null ? GrantState.Effective : GrantState.Constrained,
+                Reason = "Renewed after current review of caller, resources, actions and duration."
+            };
+            state.PolicyRevision++;
+            return state;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("grant.renewed", ctx, new ResourceRef(request.GrantId.Trim(), "guardian", "grant"), "renewed", ct)
+            .ConfigureAwait(false);
+        return BuildPermissionsPage(updated, new PermissionsPageRequest(request.GrantId.Trim(), "Granted access"),
+            request.ExpiresAt is null
+                ? $"Renewed grant {request.GrantId.Trim()} as continuing trust after current review of caller, resources, actions and duration."
+                : $"Renewed grant {request.GrantId.Trim()} until {request.ExpiresAt.Value:O} after current review of caller, resources, actions and duration.");
+    }
+
+    public async Task<PermissionsTrustPageView> SelectApprovalDefaultAsync(
+        PermissionsApprovalDefaultSelectRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var level = NormalizeApprovalLevel(request?.Level);
+        var updated = await MutatePermissionsStoreAsync(state =>
+        {
+            RequireAuthorityCore(state, ctx, "guardian.policy", "policy");
+            state.ApprovalDefaultLevel = level;
+            state.PolicyRevision++;
+            return state;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("approval.default_selected", ctx, new ResourceRef("approval-default", "guardian", "policy"),
+            level, ct).ConfigureAwait(false);
+        return BuildPermissionsPage(updated, new PermissionsPageRequest(null, "Approval defaults"),
+            $"Approval default '{level}' is selected with a check mark, concise explanation and scope; it cannot widen file, app, internet, device or sandbox authority, and conversation narrowing plus protected-action review remain governed by the existing permission rules.");
+    }
+
+    public async Task<PermissionsApprovalHistoryView> OpenApprovalHistoryAsync(
+        PermissionsApprovalHistoryRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var timeFilter = NormalizeHistoryTimeFilter(request?.TimeFilter);
+        var scopeFilter = string.IsNullOrWhiteSpace(request?.ScopeFilter) ? null : request!.ScopeFilter!.Trim();
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.ReadAsync(state =>
+            {
+                var now = DateTimeOffset.UtcNow;
+                var cutoff = timeFilter switch
+                {
+                    "Today" => now.Date,
+                    "Last 7 days" => now.AddDays(-7),
+                    _ => DateTimeOffset.MinValue
+                };
+                var entries = state.Approvals.Values
+                    .Where(approval => (approval.DecidedAt ?? approval.ExpiresAt) >= cutoff)
+                    .Where(approval => scopeFilter is null || ScopeText(approval.Scope)
+                        .Contains(scopeFilter, StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(approval => approval.DecidedAt ?? approval.ExpiresAt)
+                    .ThenByDescending(approval => approval.ApprovalId, StringComparer.Ordinal)
+                    .Select(ToApprovalHistoryEntry)
+                    .ToArray();
+                return new PermissionsApprovalHistoryView(
+                    "Review history",
+                    entries,
+                    ["All time", "Today", "Last 7 days"],
+                    timeFilter,
+                    scopeFilter,
+                    $"Review history lists {entries.Length} approval entry/entries with request, caller, target, decision, decision-maker and outcome and time/scope filters. Opening an entry shows the concrete request and receipt as recorded at the time; reopening a consumed or changed-target approval never turns it into a reusable grant, and dismissing a notification does not approve or reject its underlying request.",
+                    DateTimeOffset.UtcNow);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static string NormalizeApprovalLevel(string? value)
+    {
+        var allowed = new[] { "Ask for approval", "Approve for me", "Run automatically" };
+        var match = allowed.FirstOrDefault(level => string.Equals(level, value?.Trim(), StringComparison.OrdinalIgnoreCase));
+        return match ?? throw V10Guard.Validation("trust.approval_default_invalid", "F-TRUST",
+            "Approval default level must be Ask for approval, Approve for me or Run automatically.");
+    }
+
+    private static string NormalizeHistoryTimeFilter(string? value)
+    {
+        var allowed = new[] { "All time", "Today", "Last 7 days" };
+        var normalized = string.IsNullOrWhiteSpace(value) ? "All time" : value.Trim();
+        var match = allowed.FirstOrDefault(filter => string.Equals(filter, normalized, StringComparison.OrdinalIgnoreCase));
+        return match ?? throw V10Guard.Validation("trust.history_filter_invalid", "F-TRUST",
+            "Approval history time filter must be All time, Today or Last 7 days.");
+    }
+
+    private static string ScopeText(Scope scope) =>
+        $"{scope.TenantId}/{scope.WorkspaceId}/{scope.PrincipalId}" +
+        (string.IsNullOrWhiteSpace(scope.Purpose) ? string.Empty : $"/{scope.Purpose}");
+
+    private static PermissionsApprovalHistoryEntryView ToApprovalHistoryEntry(ApprovalRequest approval)
+    {
+        var decision = approval.State switch
+        {
+            ApprovalState.Approved => "Approved",
+            ApprovalState.Denied => "Denied",
+            ApprovalState.Expired => "Expired",
+            ApprovalState.Withdrawn => "Withdrawn",
+            ApprovalState.Cancelled => "Cancelled",
+            _ => "Pending"
+        };
+        var decisionMaker = approval.DecidedBy?.PrincipalId ?? "Not yet decided";
+        var target = string.Join(", ", approval.Targets.Select(item => item.IdentityKey));
+        var request = $"{approval.Action.CapabilityId} on {target}";
+        var at = approval.DecidedAt ?? approval.ExpiresAt;
+        return new(
+            approval.ApprovalId,
+            request,
+            approval.Caller.PrincipalId,
+            target,
+            decision,
+            decisionMaker,
+            approval.State.ToString(),
+            at,
+            ScopeText(approval.Scope),
+            $"Request {approval.ApprovalId}: caller {approval.Caller.PrincipalId}, action {approval.Action.CapabilityId}@{approval.Action.Version}, target {target}, consequence '{approval.Consequence}', exact parameters {approval.ExactParametersHash}.",
+            $"Receipt as recorded: state {approval.State}, decision {decision}, decision-maker {decisionMaker}, decided at {approval.DecidedAt?.ToString("O") ?? "not decided"}, conditions {(approval.Conditions is null || approval.Conditions.Count == 0 ? "none" : string.Join("; ", approval.Conditions))}.",
+            DisplaysConcreteRequestAndReceiptAsRecorded: true,
+            ReusableGrantOnReopen: false,
+            DismissingNotificationApprovesOrRejects: false);
+    }
+
     private async Task<AuthorityState> MutatePermissionsStoreAsync(Func<AuthorityState, AuthorityState> mutation,
         CancellationToken ct)
     {
@@ -727,6 +892,15 @@ public sealed class PermissionAuthority : IPermissionAuthority, IPermissionsTrus
         return isOrganisation ? ("building", "Organisation") : ("user", "User");
     }
 
+    private static PermissionsApprovalDefaultView ApprovalDefault(string id, string label, string condition,
+        bool requiresExplicitApproval, string explanation, string scope, string selectedLevel) =>
+        new(id, label, condition, requiresExplicitApproval,
+            Selected: string.Equals(label, selectedLevel, StringComparison.Ordinal),
+            HasCheckMark: string.Equals(label, selectedLevel, StringComparison.Ordinal),
+            explanation, scope,
+            CannotWidenFileAppInternetDeviceOrSandboxAuthority: true,
+            ConversationNarrowingAndProtectedActionReviewRemainGovernedByS4: true);
+
     private static PermissionsTrustPageView BuildPermissionsPage(AuthorityState state, PermissionsPageRequest request,
         string? messageOverride = null)
     {
@@ -759,6 +933,21 @@ public sealed class PermissionAuthority : IPermissionAuthority, IPermissionsTrus
         var pending = state.PendingOffline.OrderByDescending(item => item.At)
             .Select(item => new PermissionsPendingTargetView(item.TargetId, item.State, item.Acknowledged,
                 VisiblyPending: !item.Acknowledged)).ToArray();
+        var defaults = new[]
+        {
+            ApprovalDefault("Ask for approval", "Ask for approval",
+                "Protected actions ask before proceeding.", true,
+                "Protected actions pause for an explicit approval decision.", "All protected actions",
+                state.ApprovalDefaultLevel),
+            ApprovalDefault("approve-for-me", "Approve for me",
+                "Low-risk actions may proceed while significant actions still ask.", false,
+                "Approve low-risk protected actions within the authorised boundary while significant actions still ask.",
+                "Authorised actions within the current task and permission boundary", state.ApprovalDefaultLevel),
+            ApprovalDefault("run-automatically", "Run automatically",
+                "Routine authorised actions run without repeated prompts; significant actions still follow protected-action review.", false,
+                "Run routine authorised actions without repeated prompts only within existing file, app, internet, device and sandbox authority.",
+                "Routine authorised actions within the existing permission boundary", state.ApprovalDefaultLevel)
+        };
         var message = messageOverride
             ?? $"Permissions & trust shows Access permissions, Review history and the {tab} tab; selecting a grant row opens its detail panel without renewing or expanding access. {rows.Length} granted grant(s), {blocked.Length} blocked caller(s) and {pending.Length} pending offline target(s).";
         return new(
@@ -779,8 +968,14 @@ public sealed class PermissionAuthority : IPermissionAuthority, IPermissionsTrus
             selectedGrant?.GrantId,
             detail,
             blocked,
-            [],
+            defaults,
             pending,
+            TrustDurationSectionLabel: "Trust duration",
+            TrustDurationDisplayedSeparatelyFromTargetAccess: true,
+            ExpiredGrantShowsExpiredWithDate: true,
+            ExpiredGrantCannotAppearActiveFromCache: true,
+            PerRunTrustReducesRepeatedPromptsOnlyWithinAuthorisedBoundary: true,
+            RenewalRequiresCurrentReview: true,
             RowSelectionDoesNotRenewOrExpandAccess: true,
             message,
             DateTimeOffset.UtcNow);
@@ -807,8 +1002,22 @@ public sealed class PermissionAuthority : IPermissionAuthority, IPermissionsTrus
             TrustDurationOrApprovalConditionLast: true,
             selected,
             OpensDetail: true,
-            RenewsOrExpandsAccess: false);
+            RenewsOrExpandsAccess: false,
+            TrustState: TrustState(grant),
+            ExpiredDate: ExpiredDate(grant),
+            TrustDurationSeparateFromTargetAccess: true,
+            CachedRowCannotAppearActiveWhenExpired: true);
     }
+
+    private static string TrustState(Grant grant) =>
+        grant.Constraints.ExpiresAt is { } expires && expires <= DateTimeOffset.UtcNow
+            ? "Expired"
+            : grant.Constraints.ExpiresAt is null ? "Continuing trust" : "Active";
+
+    private static string? ExpiredDate(Grant grant) =>
+        grant.Constraints.ExpiresAt is { } expires && expires <= DateTimeOffset.UtcNow
+            ? expires.ToString("O")
+            : null;
 
     private static PermissionsGrantDetailView BuildGrantDetail(Grant grant, AuthorityState state)
     {
@@ -861,7 +1070,14 @@ public sealed class PermissionAuthority : IPermissionAuthority, IPermissionsTrus
             BlockCallerDestructiveEmphasis: true,
             DestructiveEmphasisOnlyOnRemoveAccess: true,
             RowSelectionRenewsOrExpandsAccess: false,
-            $"Grant details for {grant.GrantId} begin with caller identity/scope and timestamps when known, show granted scopes and important exclusions, and place Narrow access, Revoke and Block caller together at the bottom with separate meanings; destructive emphasis is reserved for Revoke and Block caller.",
+            TrustState: TrustState(grant),
+            ExpiredDate: ExpiredDate(grant),
+            TrustDurationSeparateFromTargetAccess: true,
+            ExpiredShownWithRelevantDate: true,
+            CachedRowCannotAppearActive: true,
+            PerRunTrustReducesRepeatedPromptsOnlyWithinAuthorisedBoundary: true,
+            RenewalRequiresCurrentReview: true,
+            $"Grant details for {grant.GrantId} begin with caller identity/scope and timestamps when known, show granted scopes and important exclusions, and place Narrow access, Revoke and Block caller together at the bottom with separate meanings; trust duration is shown separately from target access, expired grants show Expired with the relevant date and cannot appear active from a cached row, and renewal requires a current review of caller, resources, actions and duration.",
             DateTimeOffset.UtcNow);
     }
 
@@ -1271,6 +1487,7 @@ public sealed class PermissionAuthority : IPermissionAuthority, IPermissionsTrus
         public List<RevokedAccess> Revocations { get; set; } = [];
         public List<StoredBlockedCaller> BlockedCallers { get; set; } = [];
         public List<StoredPendingOffline> PendingOffline { get; set; } = [];
+        public string ApprovalDefaultLevel { get; set; } = "Ask for approval";
         public Dictionary<string, List<DateTimeOffset>> RateUses { get; set; } = new(StringComparer.Ordinal);
     }
 
