@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-21T10:19:56Z",
+  "updated_at": "2026-12-21T10:40:07Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -640,19 +640,21 @@
         "V10-REQ-00587",
         "V10-REQ-00591",
         "V10-REQ-00592",
-        "V10-REQ-00593"
+        "V10-REQ-00593",
+        "V10-REQ-00594",
+        "V10-REQ-00595"
       ],
       "workflows": [
-        "Integration package registry, Controls catalogue/presets/readiness, Swarm detail, Delegated work surface, Team detail/participants/promotion review, Autonomous control/Question batch"
+        "Integration package registry, Controls catalogue/presets/readiness, Swarm detail, Delegated work surface, Team detail/participants/promotion review, Autonomous control/Question batch, No Assumptions clarification lifecycle"
       ],
       "evidence": [
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
-      "commit": "dbde04323",
-      "notes": "Platform foundation V10-REQ-00591/00592/00593 delivered: canonical rt.DevelopmentAutonomous autonomous control detail and Question batch for ordinary owner-authorised task lifecycle only, verified 114/114; Product Lead to integrate production Autonomous UI and native acceptance (runtime only; no UI acceptance claimed).",
+      "commit": "d25dff697",
+      "notes": "Platform foundation V10-REQ-00594/00595 delivered: canonical rt.DevelopmentNoAssumptions No Assumptions control and Received/Applied clarification lifecycle for ordinary owner-authorised task lifecycle only, verified 115/115; Product Lead to integrate production No Assumptions UI and native acceptance (runtime only; no UI acceptance claimed).",
       "updated_by": "product-engineering",
       "surface_id": "intel.integration-management",
-      "updated_at": "2026-12-21T10:19:56Z"
+      "updated_at": "2026-12-21T10:40:07Z"
     }
   },
   "defects": [
