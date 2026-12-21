@@ -155,6 +155,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.code-workspace", CodeWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.sites-workspace", SitesWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.data-workspace", DataWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.stacks-workspace", StacksWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -23673,6 +23674,413 @@ public sealed class VerificationRunner
             "data.workbook_not_found", "opening AI review as another principal").ConfigureAwait(false);
 
         return "Data section establishes Data as write authority for workbook and record resources with registered owners and no competing authority. Workbook workspace shows formula bar name box, italic fx and active expression/address; lettered columns and numbered rows frame a sheet with tinted selected range, stronger active-cell outline, own editing expression state and distinguishable states; selecting another range preserves underlying data. Sheet strip shows New sheet plus, named sheets with active treatment and a derived selected-cell count/sum/average; the grid scrolls independently/horizontally at narrow widths without squeezing columns and the strip scrolls on overflow. Spreadsheet/Database/SQL views share records only through explicit projections, keep selection/edit/target connection/affected-record context, never silently duplicate on view change, label SQL separately as a toolbar entry and keep chart sources addressable. Formula editor anchors above the sheet with target cell left, formula/caret central, X/checkmark Cancel/Commit right, coloured referenced-range geometry and function help with Tab hint/signature/description. Commit applies to the same cell, Enter commits before navigation, calculation results/errors populate values, Cancel/closing does not apply, manual editing remains separate from AI mutation and function completion inserts at the caret without replacing unrelated cells. Insert chart opens a rounded right panel over the workbook with header/close, chart type first, bounded live preview, stacked source/category/series controls, visible labelled switches and Cancel/filled Insert chart footer; previewing/cancel inserts nothing, Insert creates a live-bound chart with reviewed mappings/headers/series/authored colours, source edits update the chart and theme changes preserve authored colours. AI action review opens a centred rounded dialog over the dimmed workbook with DATA · ACTION REVIEW, target/connection/environment/matching-record count/write-access badge, exact-action review requirement, monospace removed/added diff, scope/recovery cards and backup-ready approval gating; Reject/close/Approve/execution status stay separate, proposed after-values are never presented as saved and data remains unchanged. Validation and principal isolation verified";
+    }
+
+    private async Task<string> StacksWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+
+        var section = await rt.Stacks.GetStacksSectionAsync(new StacksSectionRequest(), owner).ConfigureAwait(false);
+        Expect(section.SectionId == "stacks" && section.Title == "Stacks" &&
+               section.StacksOwnsHistoryAndBranchFreeze && !section.CreatesAnotherAuthoringOrFileAuthority &&
+               section.Capabilities.All(item => item.Registered && !string.IsNullOrWhiteSpace(item.OwnerService)) &&
+               section.Capabilities.Any(item => item.CapabilityId == "history" && item.OwnerService == "Stacks") &&
+               section.Capabilities.Any(item => item.CapabilityId == "freeze" && item.OwnerService == "Stacks") &&
+               section.Capabilities.Any(item => item.CapabilityId == "conflicts" && item.OwnerService == "Stacks") &&
+               section.Capabilities.Any(item => item.CapabilityId == "source" && item.OwnerService == "SourceWorkspace") &&
+               section.Capabilities.Any(item => item.CapabilityId == "data" && item.OwnerService == "Data") &&
+               section.Capabilities.Any(item => item.CapabilityId == "sites" && item.OwnerService == "Sites") &&
+               section.EveryNamedCapabilityHasRegisteredOwner &&
+               !section.IntroducesUnregisteredCompetingCapability && !section.IntroducesCompetingAuthority,
+            "Stacks section did not own history/branch/freeze/conflicts while preserving Source/Data/Sites ownership and avoiding a competing authoring or file authority");
+
+        var domains = new[]
+        {
+            new StacksDomainInput("domain-orders", "order-service", "Branch", LocalChanges: 2, IncomingChanges: 1),
+            new StacksDomainInput("domain-api", "api", "Twig", ParentId: "domain-orders", LocalChanges: 1, IncomingChanges: 1),
+            new StacksDomainInput("domain-handler", "handler", "Leaf", ParentId: "domain-api", LocalChanges: 1, IncomingChanges: 0),
+            new StacksDomainInput("domain-billing", "billing", "Branch", LocalChanges: 0, IncomingChanges: 1)
+        };
+        var queues = new[]
+        {
+            new StacksQueuedChange("change-1", "Update engine shim", "incoming-rev-9", "Waiting for thaw"),
+            new StacksQueuedChange("change-2", "Regenerate bindings", "incoming-rev-10", "Waiting for reconciliation")
+        };
+        var freezeDescendants = new[]
+        {
+            new StacksDescendantInput("domain-orders", "order-service", "Scope parent", InheritsFreeze: true, EffectiveState: "Frozen"),
+            new StacksDescendantInput("domain-api", "api", "Descendant", InheritsFreeze: true, EffectiveState: "Frozen"),
+            new StacksDescendantInput("domain-handler", "handler", "Descendant", InheritsFreeze: true, EffectiveState: "Frozen"),
+            new StacksDescendantInput("domain-api/hotfix", "hotfix", "Descendant", InheritsFreeze: true, EffectiveState: "Frozen", NewlyCreated: true),
+            new StacksDescendantInput("domain-billing", "billing", "Neighbour", InheritsFreeze: false, EffectiveState: "Editable")
+        };
+        var boundaries = new[]
+        {
+            new StacksBoundaryInput("bound-root", "core", "core contracts", "Root",
+                TargetDomainId: "domain-orders", CreatedBy: "Owner", Revision: "2",
+                NewDescendantsTreatment: "Inherit protection", Reason: "Protect core contracts"),
+            new StacksBoundaryInput("bound-freeze", "vendor/engine", "vendor/engine", "Frozen",
+                TargetDomainId: "domain-orders", Descendants: freezeDescendants, CreatedBy: "Owner", Revision: "4",
+                ExpiryCondition: "Expires 2027-01-15T00:00:00Z", NewDescendantsTreatment: "Inherit Freeze",
+                Reason: "Protect engine during migration", QueuedChanges: queues)
+        };
+        var conflicts = new[]
+        {
+            new StacksConflictInput("conflict-1", "src/order-service/api/handler.ts",
+                DomainId: "domain-api",
+                ProposedResolutionDescription: "Keep local handler and apply incoming validation field",
+                BaseRevision: "base-abc123", LocalRevision: "local-def456", IncomingRevision: "incoming-789ghi",
+                LocalContent: "export function handler() {\n  const limit = 10;\n  return limit;\n}",
+                ProposedContent: "export function handler() {\n  const limit = 20;\n  return limit + 1;\n}",
+                ProposalExplanation: "Proposed resolution keeps the local handler and applies the incoming validation field.",
+                ValidationPassed: true,
+                ValidationResult: "Schema valid; protected scopes clear; no unresolved markers.",
+                ValidationChecks: ["Schema", "Protected scopes", "Unresolved markers"])
+        };
+        var created = await rt.Stacks.CreateProjectAsync(new StacksProjectCreateRequest(
+            "project-stacks-verify", "Order Platform", "main", "Protected branch", "Review pending",
+            domains, boundaries, conflicts), owner).ConfigureAwait(false);
+        var projectId = created.ProjectId;
+        var ordersRow = created.DomainRows.Single(row => row.DomainId == "domain-orders");
+        var apiRow = created.DomainRows.Single(row => row.DomainId == "domain-api");
+        var handlerRow = created.DomainRows.Single(row => row.DomainId == "domain-handler");
+        var billingRow = created.DomainRows.Single(row => row.DomainId == "domain-billing");
+        var rootBoundary = created.Boundaries.Single(item => item.BoundaryId == "bound-root");
+        var frozenBoundary = created.Boundaries.Single(item => item.BoundaryId == "bound-freeze");
+        Expect(created.SectionId == "stacks" && created.Title == "Stacks" &&
+               created.ProjectId == projectId && created.ProjectName == "Order Platform" &&
+               created.HeaderReviewState == "Review pending" &&
+               created.ViewHistoryLabel == "View history" && created.ViewHistoryIcon == "history" &&
+               created.ReviewChangesLabel == "Review changes" &&
+               created.ReviewChangesIcon == "comparison-arrows" &&
+               created.ProjectSelector == "Order Platform" && created.MainBranch == "main" &&
+               created.MainBranchProtectionLabel == "Protected branch" &&
+               created.DomainRows.Count == 4 && created.DomainRows.Count(row => row.Selected) == 1 &&
+               created.ActiveDomainId == "domain-orders" && created.ActiveDomainSelectedRowTreatment &&
+               ordersRow is { Kind: "Branch", Depth: 0, ParentId: null, Selected: true, Identity: "project-stacks-verify/domain-orders" } &&
+               ordersRow.Ancestry.Count == 0 && ordersRow.RetainsOwnIdentityAndAncestry &&
+               apiRow is { Kind: "Twig", Depth: 1, ParentId: "domain-orders", ParentName: "order-service", Selected: false } &&
+               apiRow.Ancestry.SequenceEqual(["order-service"], StringComparer.Ordinal) &&
+               apiRow.Identity == "project-stacks-verify/domain-api" &&
+               handlerRow is { Kind: "Leaf", Depth: 2, ParentId: "domain-api", ParentName: "api", Selected: false } &&
+               handlerRow.Ancestry.SequenceEqual(["order-service", "api"], StringComparer.Ordinal) &&
+               handlerRow.Identity == "project-stacks-verify/domain-handler" &&
+               billingRow is { Kind: "Branch", Depth: 0, ParentId: null, Selected: false } &&
+               created.CurrentDomainCard is
+               {
+                   DomainId: "domain-orders",
+                   Name: "order-service",
+                   DomainType: "Branch",
+                   ParentName: null,
+                   LocalChangeCount: 2,
+                   IncomingChangeCount: 1,
+                   ActiveBadge: true,
+                   RepeatsActiveDomain: true
+               } &&
+               created.BoundariesFollowCurrentDomainCard &&
+               created.RootAndFrozenAreSeparatelyNamedRestrictions &&
+               created.Boundaries.Count == 2 &&
+               rootBoundary is
+               {
+                   Kind: "Root",
+                   Icon: "lock",
+                   Label: "Root",
+                   RestrictionName: "Root protection",
+                   TargetDomainId: "domain-orders",
+                   IsFrozen: false,
+                   AgentInstructionOrDescendantEditCannotBypass: true,
+                   OrdinaryFilesOutsideRemainEditable: true
+               } &&
+               frozenBoundary is
+               {
+                   Kind: "Frozen",
+                   Icon: "snowflake",
+                   Label: "Frozen",
+                   RestrictionName: "Freeze",
+                   TargetDomainId: "domain-orders",
+                   IsFrozen: true,
+                   SelectingFreezeOpensTargetAndDescendantScope: true,
+                   AgentInstructionOrDescendantEditCannotBypass: true,
+                   OrdinaryFilesOutsideRemainEditable: true
+               } && created.ConflictCount == 1 && created.HasConflicts,
+            "Stacks workspace did not show header project/review state with View history (history icon) and Review changes (comparison arrows), sidebar project selector/main branch/protection and indented Branch/Twig/Leaf hierarchy with identity/ancestry, selected active domain with current-domain card (type/parent/local/incoming/Active badge), or separately named Root/lock and Frozen/snowflake boundaries following the card");
+
+        var switchedDomain = await rt.Stacks.OpenWorkspaceAsync(
+            new StacksWorkspaceRequest(projectId, "domain-api"), owner).ConfigureAwait(false);
+        var switchedCard = switchedDomain.CurrentDomainCard;
+        Expect(switchedDomain.ActiveDomainId == "domain-api" &&
+               switchedDomain.DomainRows.Single(row => row.Selected).DomainId == "domain-api" &&
+               switchedDomain.DomainRows.Single(row => row.DomainId == "domain-billing").Selected == false &&
+               switchedCard is
+               {
+                   DomainId: "domain-api",
+                   Name: "api",
+                   DomainType: "Twig",
+                   ParentName: "order-service",
+                   LocalChangeCount: 1,
+                   IncomingChangeCount: 1,
+                   ActiveBadge: true,
+                   RepeatsActiveDomain: true
+               },
+            "Selecting another domain did not apply the selected-row treatment and repeat the correct name/type/parent/change counts in the Current domain card");
+
+        var freeze = await rt.Stacks.OpenFreezeDetailsAsync(new StacksFreezeDetailsRequest(
+            projectId, "bound-freeze", HasManagementPermission: true), owner).ConfigureAwait(false);
+        var parentScope = freeze.ScopeRows.Single(row => row.Relation == "Scope parent");
+        var newlyCreated = freeze.ScopeRows.Single(row => row.NewlyCreated);
+        var neighbourScope = freeze.ScopeRows.Single(row => row.Relation == "Neighbour");
+        Expect(freeze.IsOpen && freeze.ProjectId == projectId && freeze.BoundaryId == "bound-freeze" &&
+               freeze.ResourceName == "vendor/engine" &&
+               freeze.RetainsProjectSidebar && freeze.ReplacesMainReviewArea &&
+               freeze.BoundaryDetailsCaption == "Boundary details" &&
+               freeze.FrozenBadge == "Frozen" && freeze.CloseLabel == "Close" &&
+               freeze.CloseIcon == "X" &&
+               freeze.Breadcrumb.Contains("Order Platform", StringComparison.Ordinal) &&
+               freeze.Breadcrumb.Contains("order-service", StringComparison.Ordinal) &&
+               freeze.ScopeParent == "order-service" && freeze.ScopeRows.Count == 5 &&
+               parentScope is { DomainId: "domain-orders", EffectiveState: "Frozen", InheritsFreeze: true } &&
+               newlyCreated is { DomainId: "domain-api/hotfix", NewlyCreated: true, InheritsFreeze: true, EffectiveState: "Frozen" } &&
+               neighbourScope is { DomainId: "domain-billing", InheritsFreeze: false, EffectiveState: "Editable" } &&
+               freeze.WiderScopeAreaLeft && freeze.PolicyAndHistoryRight &&
+               freeze.CloseReturnsToExistingReviewWithoutThawingOrChangingBoundary &&
+               freeze.TableIdentifiesScopeParentDescendantsAndNeighbours &&
+               freeze.SupportingSentenceDistinguishesNamedSubtreeFreezeFromEveryFileInActiveLeaf &&
+               freeze.SupportingSentence.Contains("named resource vendor/engine", StringComparison.Ordinal) &&
+               freeze.SupportingSentence.Contains("does not freeze every file in an active Leaf", StringComparison.Ordinal) &&
+               freeze.CreatedBy == "Owner" && freeze.Revision == "4" &&
+               freeze.ExpiryCondition == "Expires 2027-01-15T00:00:00Z" && freeze.HasOptionalExpiryCondition &&
+               freeze.NewDescendantsTreatment == "Inherit Freeze" &&
+               freeze.ReasonLabel == "Reason" && freeze.Reason == "Protect engine during migration" &&
+               freeze.EditScopeLabel == "Edit scope" &&
+               freeze.EditingRequiresManagementPermission && freeze.HasManagementPermission &&
+               freeze.CanEditScope && freeze.CanRequestThaw &&
+               freeze.QueuedUpstreamChanges.Count == 2 && freeze.QueuedChangeCount == 2 &&
+               freeze.QueuedUpstreamChanges[0] is
+               {
+                   ChangeId: "change-1",
+                   Description: "Update engine shim",
+                   UpstreamRevision: "incoming-rev-9",
+                   WaitingState: "Waiting for thaw"
+               } && freeze.QueuedUpstreamChanges[1].ChangeId == "change-2" &&
+               freeze.ViewHistoryLabel == "View history" && freeze.ReviewThawLabel == "Review thaw" &&
+               freeze.ExplicitActions && freeze.ThawOrExpiryRechecksActiveWorkAndQueuedChanges &&
+               !freeze.RequestingThawAppliesChanges && !freeze.RequestingThawReportsChangesCompleted,
+            "Freeze details did not replace the main review area while retaining the sidebar, show snowflake/Boundary details/resource name/Frozen badge/X, project-and-scope breadcrumb, wider left scope table with parent/descendants/newly-created/neighbour rows, policy/reason/Edit scope/queued changes/actions on the right, or recheck semantics without thawing");
+
+        var noPermission = await rt.Stacks.OpenFreezeDetailsAsync(new StacksFreezeDetailsRequest(
+            projectId, "bound-freeze", HasManagementPermission: false), owner).ConfigureAwait(false);
+        Expect(!noPermission.HasManagementPermission && !noPermission.CanEditScope &&
+               !noPermission.CanRequestThaw && noPermission.EditingRequiresManagementPermission,
+            "Freeze details exposed Edit scope/Review thaw without the boundary management permission");
+
+        var thaw = await rt.Stacks.ReconcileFreezeAsync(new StacksFreezeReconcileRequest(
+            projectId, "bound-freeze", IsExpiry: false, ManagementPermission: true,
+            ActiveWorkRechecked: true, QueuedChangesRechecked: true), owner).ConfigureAwait(false);
+        Expect(thaw.Requested && !thaw.IsExpiry && thaw.HasManagementPermission &&
+               thaw.RechecksActiveWork && thaw.RechecksQueuedChanges &&
+               !thaw.AppliesQueuedChanges && !thaw.ReportsQueuedChangesCompleted &&
+               thaw.State.Contains("Thaw reconciliation requested", StringComparison.Ordinal) &&
+               thaw.State.Contains("queued changes remain waiting", StringComparison.Ordinal) &&
+               thaw.Message.Contains("does not silently apply", StringComparison.Ordinal),
+            "Requesting thaw did not recheck active work/queued changes or silently applied/reported queued changes as completed");
+        var expiry = await rt.Stacks.ReconcileFreezeAsync(new StacksFreezeReconcileRequest(
+            projectId, "bound-freeze", IsExpiry: true, ManagementPermission: true,
+            ActiveWorkRechecked: true, QueuedChangesRechecked: true), owner).ConfigureAwait(false);
+        Expect(expiry.Requested && expiry.IsExpiry && expiry.RechecksActiveWork && expiry.RechecksQueuedChanges &&
+               !expiry.AppliesQueuedChanges && !expiry.ReportsQueuedChangesCompleted &&
+               expiry.State.Contains("Expiry reconciliation requested", StringComparison.Ordinal),
+            "Expiry reconciliation did not recheck active work/queued changes or silently applied them");
+        await ExpectV10Async(
+            () => rt.Stacks.ReconcileFreezeAsync(new StacksFreezeReconcileRequest(
+                projectId, "bound-freeze", ManagementPermission: false), owner),
+            "stacks.boundary_permission_denied", "thaw without management permission").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Stacks.ReconcileFreezeAsync(new StacksFreezeReconcileRequest(
+                projectId, "bound-freeze", ManagementPermission: true,
+                ActiveWorkRechecked: false, QueuedChangesRechecked: true), owner),
+            "stacks.freeze_recheck_required", "thaw without active-work recheck").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Stacks.OpenFreezeDetailsAsync(new StacksFreezeDetailsRequest(projectId, "bound-root"), owner),
+            "stacks.boundary_not_frozen", "freeze details for a root-protected boundary").ConfigureAwait(false);
+
+        var conflict = await rt.Stacks.OpenConflictAsync(new StacksConflictRequest(
+            projectId, "conflict-1", ActiveDomainId: "domain-billing", Narrow: false), owner).ConfigureAwait(false);
+        var localRemoved = conflict.LocalPane.Lines.Single(line => line.LineNumber == 2);
+        var proposedAdded = conflict.ProposedPane.Lines.Single(line => line.LineNumber == 2);
+        Expect(conflict.ProjectId == projectId && conflict.ConflictId == "conflict-1" &&
+               conflict.ActiveDomainId == "domain-api" &&
+               conflict.AlertIcon == "alert" && conflict.ConflictCount == 1 &&
+               conflict.FileName == "src/order-service/api/handler.ts" &&
+               conflict.AddedLines == 2 && conflict.RemovedLines == 2 &&
+               conflict.LinesBadge == "+2 / -2" &&
+               conflict.ReviewHeading == "Review proposed resolution" &&
+               conflict.ProposedResolutionDescription == "Keep local handler and apply incoming validation field" &&
+               conflict.BaseRevision == "base-abc123" &&
+               conflict.LocalRevision == "local-def456" &&
+               conflict.IncomingRevision == "incoming-789ghi" &&
+               conflict.ResolutionDetailsLabel == "Resolution details" &&
+               conflict.ResolutionDetailsIcon == "chevron-down" &&
+               conflict.ResolutionDetailsOpensSourceAndDependencyScope &&
+               conflict.IdentifiersRemainAttachedDuringReview &&
+               !conflict.SelectingDifferentDomainSilentlyRetargetsProposal &&
+               conflict.LocalPane.Heading == "Local" &&
+               conflict.ProposedPane.Heading == "Proposed resolution · preview" &&
+               conflict.LocalPane.LineNumberedMonospace && conflict.ProposedPane.LineNumberedMonospace &&
+               conflict.LocalPane.Lines.Count == 4 && conflict.ProposedPane.Lines.Count == 4 &&
+               conflict.LocalPane.Lines.Select(line => line.LineNumber).SequenceEqual([1, 2, 3, 4]) &&
+               conflict.ProposedPane.Lines.Select(line => line.LineNumber).SequenceEqual([1, 2, 3, 4]) &&
+               localRemoved is { Removed: true, Added: false, TintBackground: "removed", EdgeMarker: true, Monospace: true } &&
+               proposedAdded is { Removed: false, Added: true, TintBackground: "added", EdgeMarker: true, Monospace: true } &&
+               conflict.LocalPane.Lines.Count(line => line.Removed) == 2 &&
+               conflict.ProposedPane.Lines.Count(line => line.Added) == 2 &&
+               conflict.LocalPane.AvailabilityNote is not null &&
+               conflict.LocalPane.AvailabilityNote.Contains("The source remains available until the merge is committed.", StringComparison.Ordinal) &&
+               conflict.ProposedPane.Explanation is not null &&
+               conflict.ProposalExplanation is not null &&
+               conflict.TwoEqualSourcePanes && conflict.LocalLeftProposedRight &&
+               conflict.EachPaneOwnHeadingAndLineNumberedMonospace &&
+               conflict.RemovedAndAddedTintedWithEdgeMarkers &&
+               conflict.LocalRemainsAvailableUntilMergeCommitted &&
+               conflict.ExactConflictingFile == "src/order-service/api/handler.ts" &&
+               !conflict.NarrowPanesStackVertically && conflict.RetainsHorizontalSourceScrolling &&
+               !conflict.AltersSourceText &&
+               conflict.ProtectedBoundaryNoticeVisible &&
+               conflict.ProtectedBoundaryName == "vendor/engine" &&
+               conflict.ValidationStateDot == "valid" &&
+               conflict.ValidationResult == "Schema valid; protected scopes clear; no unresolved markers." &&
+               conflict.ValidationChecks.SequenceEqual(["Schema", "Protected scopes", "Unresolved markers"], StringComparer.Ordinal) &&
+               conflict.ValidationSchemaCheck == "Schema: valid" &&
+               conflict.ProtectedScopesCheck is not null &&
+               conflict.ProtectedScopesCheck.Contains("vendor/engine", StringComparison.Ordinal) &&
+               conflict.ProtectedScopesCheck.Contains("remains visible", StringComparison.Ordinal) &&
+               conflict.UnresolvedMarkersCheck == "Unresolved markers: none" &&
+               conflict.UnresolvedMarkers.Count == 0 &&
+               conflict.BottomActions.SequenceEqual(
+                   ["Reject", "Accept without Merging", "Accept and Merge"], StringComparer.Ordinal) &&
+               conflict.RejectOnLeft && conflict.AcceptWithoutMergingBeforeAcceptAndMerge &&
+               conflict.AcceptAndMergeFilledWithBranchMergeIcon &&
+               conflict.BranchMergeIcon == "branch-merge" &&
+               conflict.OutcomeState == "Unresolved" &&
+               !conflict.CommitState && !conflict.PushState && !conflict.MergeState &&
+               !conflict.DeploymentState && conflict.StatesNotInferredFromClosingReview,
+            "Conflict view did not show alert/count/file/+added/-removed badge, proposed-resolution heading with Base/Local/Incoming, Resolution details chevron, attached identifiers without domain retargeting, equal Local/Proposed panes with headings/line numbers/monospace and tinted edge-marked diff lines, local availability note, proposal explanation, exact file, protected-boundary notice, validation strip checks, or Reject/Accept without Merging/filled branch-merge Accept and Merge with distinct states");
+
+        var narrowConflict = await rt.Stacks.OpenConflictAsync(new StacksConflictRequest(
+            projectId, "conflict-1", ActiveDomainId: "domain-billing", Narrow: true), owner).ConfigureAwait(false);
+        Expect(narrowConflict.NarrowPanesStackVertically &&
+               narrowConflict.RetainsHorizontalSourceScrolling &&
+               !narrowConflict.AltersSourceText &&
+               narrowConflict.ActiveDomainId == "domain-api" &&
+               narrowConflict.ExactConflictingFile == "src/order-service/api/handler.ts" &&
+               narrowConflict.LocalPane.Lines.Count == 4 && narrowConflict.ProposedPane.Lines.Count == 4 &&
+               narrowConflict.ProtectedBoundaryNoticeVisible &&
+               narrowConflict.ProtectedBoundaryName == "vendor/engine",
+            "Narrow conflict review did not stack panes vertically while retaining horizontal source scrolling and exact text/domain/boundary context");
+
+        var rejected = await rt.Stacks.ResolveConflictAsync(new StacksConflictResolveRequest(
+            projectId, "conflict-1", "Reject"), owner).ConfigureAwait(false);
+        Expect(rejected.Outcome == "Reject" && rejected.RejectRetainsOriginalSource &&
+               !rejected.AcceptWithoutMergingSavesReviewedResolution &&
+               !rejected.AcceptAndMergeCommitsAndMerges && rejected.MergeOnlyWhenAuthorisedAndValid &&
+               !rejected.CommitState && !rejected.PushState && !rejected.MergeState &&
+               !rejected.DeploymentState && rejected.StatesNotInferredFromClosingReview &&
+               !rejected.ReviewedResolutionSavedForLaterUse &&
+               rejected.State.Contains("Rejected", StringComparison.Ordinal),
+            "Reject did not retain the original source and keep commit/push/merge/deployment separate");
+        var afterReject = await rt.Stacks.OpenConflictAsync(new StacksConflictRequest(projectId, "conflict-1"), owner)
+            .ConfigureAwait(false);
+        Expect(afterReject.OutcomeState == "Reject" && !afterReject.CommitState &&
+               !afterReject.PushState && !afterReject.MergeState && !afterReject.DeploymentState &&
+               !afterReject.AltersSourceText &&
+               afterReject.LocalPane.Lines.Count(line => line.Removed) == 2,
+            "Reject did not persist the rejected outcome or retain the original source/diff states");
+
+        var acceptedWithoutMerge = await rt.Stacks.ResolveConflictAsync(new StacksConflictResolveRequest(
+            projectId, "conflict-1", "Accept without Merging"), owner).ConfigureAwait(false);
+        Expect(acceptedWithoutMerge.Outcome == "AcceptWithoutMerging" &&
+               acceptedWithoutMerge.AcceptWithoutMergingSavesReviewedResolution &&
+               !acceptedWithoutMerge.RejectRetainsOriginalSource &&
+               !acceptedWithoutMerge.AcceptAndMergeCommitsAndMerges &&
+               acceptedWithoutMerge.ReviewedResolutionSavedForLaterUse &&
+               !acceptedWithoutMerge.CommitState && !acceptedWithoutMerge.PushState &&
+               !acceptedWithoutMerge.MergeState && !acceptedWithoutMerge.DeploymentState &&
+               acceptedWithoutMerge.State.Contains("saved for later use", StringComparison.Ordinal),
+            "Accept without Merging did not save the reviewed resolution for later use without committing or merging");
+        var afterAcceptWithoutMerge = await rt.Stacks.OpenConflictAsync(
+            new StacksConflictRequest(projectId, "conflict-1"), owner).ConfigureAwait(false);
+        Expect(afterAcceptWithoutMerge.OutcomeState == "AcceptWithoutMerging" &&
+               !afterAcceptWithoutMerge.CommitState && !afterAcceptWithoutMerge.MergeState &&
+               !afterAcceptWithoutMerge.PushState && !afterAcceptWithoutMerge.DeploymentState,
+            "Accept without Merging did not persist its reviewed state without a merge");
+
+        var unauthorisedMerge = await rt.Stacks.ResolveConflictAsync(new StacksConflictResolveRequest(
+            projectId, "conflict-1", "Accept and Merge", Authorised: false, ValidationPassed: true), owner)
+            .ConfigureAwait(false);
+        Expect(unauthorisedMerge.Outcome == "AcceptAndMerge" &&
+               !unauthorisedMerge.AcceptAndMergeCommitsAndMerges &&
+               unauthorisedMerge.MergeOnlyWhenAuthorisedAndValid &&
+               !unauthorisedMerge.CommitState && !unauthorisedMerge.PushState &&
+               !unauthorisedMerge.MergeState && !unauthorisedMerge.DeploymentState &&
+               unauthorisedMerge.StatesNotInferredFromClosingReview &&
+               !unauthorisedMerge.ReviewedResolutionSavedForLaterUse &&
+               unauthorisedMerge.State.Contains("Not merged", StringComparison.Ordinal),
+            "Accept and Merge merged or committed without authorisation, or inferred states from closing");
+        var invalidMerge = await rt.Stacks.ResolveConflictAsync(new StacksConflictResolveRequest(
+            projectId, "conflict-1", "Accept and Merge", Authorised: true, ValidationPassed: false), owner)
+            .ConfigureAwait(false);
+        Expect(!invalidMerge.AcceptAndMergeCommitsAndMerges && invalidMerge.MergeOnlyWhenAuthorisedAndValid &&
+               !invalidMerge.CommitState && !invalidMerge.MergeState && !invalidMerge.PushState &&
+               !invalidMerge.DeploymentState && invalidMerge.State.Contains("Not merged", StringComparison.Ordinal),
+            "Accept and Merge merged without a valid reviewed resolution");
+        var afterBlockedMerge = await rt.Stacks.OpenConflictAsync(
+            new StacksConflictRequest(projectId, "conflict-1"), owner).ConfigureAwait(false);
+        Expect(afterBlockedMerge.OutcomeState == "AcceptWithoutMerging" &&
+               !afterBlockedMerge.CommitState && !afterBlockedMerge.MergeState,
+            "A blocked Accept and Merge changed the reviewed outcome into a merged state");
+
+        var merged = await rt.Stacks.ResolveConflictAsync(new StacksConflictResolveRequest(
+            projectId, "conflict-1", "Accept and Merge", Authorised: true, ValidationPassed: true,
+            MergeAuthorised: true), owner).ConfigureAwait(false);
+        Expect(merged.Outcome == "AcceptAndMerge" && merged.AcceptAndMergeCommitsAndMerges &&
+               merged.MergeOnlyWhenAuthorisedAndValid &&
+               !merged.RejectRetainsOriginalSource &&
+               !merged.AcceptWithoutMergingSavesReviewedResolution &&
+               merged.CommitState && merged.MergeState && !merged.PushState &&
+               !merged.DeploymentState && merged.StatesNotInferredFromClosingReview &&
+               merged.ReviewedResolutionSavedForLaterUse &&
+               merged.State.Contains("Merged", StringComparison.Ordinal),
+            "Accept and Merge did not commit/merge an authorised valid reviewed resolution or left commit/push/merge/deployment states distinct");
+        var afterMerge = await rt.Stacks.OpenConflictAsync(new StacksConflictRequest(projectId, "conflict-1"), owner)
+            .ConfigureAwait(false);
+        Expect(afterMerge.OutcomeState == "AcceptAndMerge" && afterMerge.CommitState &&
+               afterMerge.MergeState && !afterMerge.PushState && !afterMerge.DeploymentState &&
+               afterMerge.ProtectedBoundaryNoticeVisible &&
+               afterMerge.ProtectedBoundaryName == "vendor/engine" &&
+               afterMerge.ExactConflictingFile == "src/order-service/api/handler.ts" &&
+               afterMerge.IdentifiersRemainAttachedDuringReview,
+            "Merged conflict did not persist its outcome, keep deployment/push separate or retain protected-boundary/file identity context");
+        await ExpectV10Async(
+            () => rt.Stacks.ResolveConflictAsync(new StacksConflictResolveRequest(
+                projectId, "conflict-1", "force push"), owner),
+            "stacks.conflict_outcome_invalid", "unknown conflict outcome").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-stacks-stranger",
+            PrincipalKind.User, "Stacks Stranger", "stacks-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Stacks.OpenWorkspaceAsync(new StacksWorkspaceRequest(projectId), stranger),
+            "stacks.project_not_found", "opening Stacks as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Stacks.OpenFreezeDetailsAsync(new StacksFreezeDetailsRequest(projectId, "bound-freeze"), stranger),
+            "stacks.project_not_found", "opening freeze details as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Stacks.OpenConflictAsync(new StacksConflictRequest(projectId), stranger),
+            "stacks.project_not_found", "opening conflict as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Stacks.ResolveConflictAsync(new StacksConflictResolveRequest(projectId, "conflict-1", "Reject"), stranger),
+            "stacks.project_not_found", "resolving conflict as another principal").ConfigureAwait(false);
+
+        return "Stacks owns history, branch ancestry, freeze boundaries and conflict resolution without creating another authoring or file authority. Workspace places project/review state in header with View history (history icon) and Review changes (comparison arrows); sidebar shows project selector, protected main branch and indented Branch/Twig/Leaf hierarchy where each level retains identity/ancestry, active domain has selected-row treatment and Current domain card repeats name/type/parent/local-incoming counts/Active badge. Protected boundaries follow the card with separate Root/lock and Frozen/snowflake restrictions; selecting Freeze opens target/descendant scope, boundary rules cannot be bypassed by Agent instructions/descendant views, and ordinary files outside remain editable. Freeze details replace the main review area while retaining the sidebar, show Boundary details/frozen resource/Frozen badge/X close and project/scope breadcrumb, a wider left Domain/Relation/Effective state table covering scope parent, inheriting descendants including newly created and neighbours outside scope while distinguishing named-subtree freeze from every file in an active Leaf, and right policy/history with creator/time/revision/expiry/new-descendant treatment/labelled Reason/Edit scope plus queued upstream changes and explicit View history/Review thaw; editing/thawing needs management permission and thaw/expiry recheck active work and queued changes without silently applying or completing them; Close returns without thawing. Conflict review shows alert/count/file/+added/-removed badge, proposed resolution with Base/Local/Incoming and Resolution details chevron, identifiers stay attached and domain selection never retargets; equal Local/Proposed panes have headings/line-numbered monospace, tinted edge-marked removed/added lines, local availability note and proposal explanation; narrow stacks panes while retaining horizontal scrolling without altering text; validation strip lists state dot/result/schema/protected scopes/unresolved markers; bottom Reject/Accept without Merging/filled branch-merge Accept and Merge keep commit/push/merge/deployment distinct and never inferred from closing. Reject retains source, Accept without Merging saves for later, Accept and Merge commits/merges only when authorised and valid. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
