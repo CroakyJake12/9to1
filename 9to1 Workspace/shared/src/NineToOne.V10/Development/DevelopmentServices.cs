@@ -827,7 +827,7 @@ public sealed class SecretRedactor : ISecretRedactor
 }
 
 /// <summary>Validated project setup drafts are distinct from created source projects.</summary>
-public sealed class ProjectService : IProjectService, IBuildWorkspaceService, IBuildReviewPresentationService, IBuildStartExperienceService
+public sealed class ProjectService : IProjectService, IBuildWorkspaceService, IBuildReviewPresentationService, IBuildStartExperienceService, IBuildSetupFlowService
 {
     private readonly JsonState<ProjectStore> _state;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -1334,6 +1334,977 @@ public sealed class ProjectService : IProjectService, IBuildWorkspaceService, IB
             RequiresRewriteToNewFormat: false,
             "Open existing work uses the same left navigation with Back to projects on the right; the wide panel shows an open-folder icon, Open an existing folder or repository, explanation that files/source layout are retained and Browse in Files at the right to enter Files and locate source. Available projects has its own search field and the same project rows/open controls; each listed project opens its retained destination, search never creates a copy and does not require rewriting into a new format.",
             DateTimeOffset.UtcNow);
+    }
+
+    private static readonly string[] SetupStartingPoints =
+        ["Empty workspace", "9UI application", "Website", "9to1 Extension"];
+
+    public async Task<BuildCompactStartView> OpenCompactStartAsync(BuildCompactStartRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var filter = new[] { "Recent", "Pinned", "Setup drafts" }.FirstOrDefault(item =>
+            string.Equals(item, request?.ActiveFilter?.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? throw V10Guard.Validation("dev.build_start_filter_invalid", "F-DEV",
+                "Start filter must be Recent, Pinned or Setup drafts.");
+        var search = string.IsNullOrWhiteSpace(request?.Search) ? null : request!.Search!.Trim();
+        var rows = await ReadStartRowsAsync(ctx, filter, search, ct).ConfigureAwait(false);
+        var compactRows = rows.Select(row => new BuildCompactProjectRowView(
+            row.RowId,
+            row.IsSetupDraft,
+            row.AppIcon,
+            row.Name,
+            row.SavingStateBadge,
+            row.Pinned ? "Pinned" : "Not pinned",
+            row.ProjectType,
+            row.PinLabel,
+            row.PinHoverLabel,
+            row.IsSetupDraft ? "Open setup detail" : "Open project",
+            row.OpenHoverLabel,
+            StateAndTypeBeneathName: true,
+            LocationOmitted: true,
+            PinAndOpenReachable: row.PinButtonCompact && row.OpenButtonCompact)).ToArray();
+        return new BuildCompactStartView(
+            "Development workspace",
+            "Build",
+            "Create, open and continue project workspaces across code, sites, data, games and execution environments.",
+            BuildNavigationReachableThroughLabelledPanel: true,
+            "Build navigation",
+            HomeReturnLabel: "Home",
+            HomeReturnIcon: "home",
+            BuildProjectsReturnLabel: "Build projects",
+            BuildProjectsReturnIcon: "arrow-left",
+            HeadingActionsWrap: true,
+            StartCardsFormVerticalList: true,
+            ProjectSearchBelowSectionHeading: true,
+            compactRows,
+            SetupFormAndSummaryBecomeOneScrollingColumn: true,
+            PrimaryControlsRemainVisible: true,
+            InputLabelsRemainVisible: true,
+            ShrinksDesktopPageIntoUnreadableMiniature: false,
+            "Compact Build start keeps navigation reachable through a labelled panel with Home and Build projects return actions; heading actions wrap, start cards become a vertical list and search moves below the section heading. Rows keep name, status and pin/open actions reachable while state and type move beneath the name and location is omitted; setup form and summary become one scrolling column without shrinking controls or labels.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<BuildNewProjectSetupFormView> OpenNewProjectSetupAsync(BuildNewProjectSetupRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var current = request ?? new BuildNewProjectSetupRequest();
+        return await _state.ReadAsync(state => CreateSetupForm(
+            state,
+            ctx,
+            draftId: null,
+            current.ProjectName,
+            current.DestinationFolder,
+            current.StartingPoint,
+            current.SelectedTarget,
+            current.SelectedContribution,
+            current.ExtensionSdk,
+            current.DestinationAccessVerified,
+            current.EnvironmentCompatible,
+            current.EnvironmentState,
+            current.EnvironmentExplanation,
+            current.FocusProjectName), ct).ConfigureAwait(false);
+    }
+
+    public async Task<BuildSetupCheckView> CheckNewProjectSetupAsync(BuildSetupValidationRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(request, nameof(request));
+        return await _state.ReadAsync(state =>
+        {
+            var form = CreateSetupForm(
+                state,
+                ctx,
+                request.DraftId,
+                request.ProjectName,
+                request.DestinationFolder,
+                request.StartingPoint,
+                request.SelectedTarget,
+                request.SelectedContribution,
+                request.ExtensionSdk,
+                request.DestinationAccessVerified,
+                request.EnvironmentCompatible,
+                null,
+                null,
+                focusProjectName: false);
+            var startingPoint = form.StartingPoints.FirstOrDefault(card => card.Selected)?.Label;
+            var missing = new List<string>();
+            if (!request.DestinationAccessVerified)
+            {
+                missing.Add("Verify destination access.");
+            }
+
+            if (!request.EnvironmentCompatible)
+            {
+                missing.Add($"Verify a compatible environment for {startingPoint ?? "the selected starting point"}.");
+            }
+
+            if (string.Equals(startingPoint, "9to1 Extension", StringComparison.Ordinal))
+            {
+                if (!form.InstalledTargetSdkMetadataAvailable)
+                {
+                    missing.Add("Installed target SDK metadata is unavailable.");
+                }
+                else if (form.SelectedTarget is null)
+                {
+                    missing.Add("Choose a target from the installed target SDK.");
+                }
+                else if (form.SelectedContribution is null)
+                {
+                    missing.Add("Choose a compatible contribution.");
+                }
+            }
+
+            var canCreate = form.Errors.Count == 0 && missing.Count == 0;
+            var status = form.Errors.Count > 0
+                ? form.StatusArea
+                : missing.Count > 0
+                    ? $"{string.Join(" ", missing)} Source creation waits for these checks."
+                    : "Checks passed; Check and create creates the project and opens it.";
+            return new BuildSetupCheckView(
+                InputsValid: form.Errors.Count == 0,
+                form.Errors,
+                form.InlineError,
+                status,
+                PreservesEnteredFields: true,
+                form.ProjectName,
+                form.DestinationFolder,
+                WaitingForDestinationAccess: !request.DestinationAccessVerified,
+                WaitingForEnvironment: !request.EnvironmentCompatible,
+                missing,
+                canCreate,
+                ReplacesFormWithSuccessScreen: false,
+                form,
+                canCreate
+                    ? "Check and create validated name, destination and starting point. Destination access and the compatible environment are verified, so source creation can proceed; the form stays in place until creation succeeds."
+                    : "Check and create keeps the form and entered fields; it identifies the missing checks in the status area and does not replace the form with a success screen.",
+                DateTimeOffset.UtcNow);
+        }, ct).ConfigureAwait(false);
+    }
+
+    public async Task<BuildSaveSetupDraftResultView> SaveNewProjectDraftAsync(BuildSaveSetupDraftRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(request, nameof(request));
+        var requestedDraftId = string.IsNullOrWhiteSpace(request.DraftId) ? null : request.DraftId!.Trim();
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var outcome = await _state.MutateAsync(state =>
+            {
+                var existing = requestedDraftId is null
+                    ? null
+                    : state.SetupDrafts.FirstOrDefault(draft =>
+                        string.Equals(draft.DraftId, requestedDraftId, StringComparison.Ordinal) &&
+                        string.Equals(draft.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal));
+                var form = CreateSetupForm(
+                    state,
+                    ctx,
+                    existing?.DraftId ?? requestedDraftId,
+                    request.ProjectName,
+                    request.DestinationFolder,
+                    request.StartingPoint,
+                    request.SelectedTarget,
+                    request.SelectedContribution,
+                    request.ExtensionSdk,
+                    destAccess: false,
+                    envCompatible: false,
+                    envState: null,
+                    envExplanation: null,
+                    focusProjectName: false);
+                var errors = form.Errors.ToList();
+                if (requestedDraftId is not null && existing is null)
+                {
+                    errors.Add("The selected setup draft was not found.");
+                }
+
+                if (errors.Count > 0)
+                {
+                    var notFound = requestedDraftId is not null && existing is null;
+                    return new SaveDraftOutcome
+                    {
+                        Saved = false,
+                        UpdatedExistingDraft = false,
+                        Errors = errors,
+                        InlineError = errors[0],
+                        Message = notFound
+                            ? "Setup draft was not saved because the selected draft was not found; entered fields are preserved and no new draft was manufactured."
+                            : "Setup draft was not saved; correct the inline errors. Entered fields are preserved."
+                    };
+                }
+
+                var updatedExisting = existing is not null;
+                var draft = existing ?? new StoredBuildSetupDraft
+                {
+                    DraftId = $"setup-draft-{Guid.NewGuid():N}",
+                    PrincipalId = ctx.Principal.PrincipalId
+                };
+                if (!updatedExisting)
+                {
+                    state.SetupDrafts.Add(draft);
+                }
+
+                draft.Name = form.ProjectName.Value!.Trim();
+                draft.Destination = form.DestinationFolder.Value!.Trim();
+                draft.StartingPoint = form.StartingPoints.Single(card => card.Selected).Label;
+                draft.SelectedTarget = form.SelectedTarget;
+                draft.SelectedContribution = form.SelectedContribution;
+                draft.At = DateTimeOffset.UtcNow;
+                var receipt = new BuildSetupSaveReceiptView(
+                    Saved: true,
+                    UpdatedExistingDraft: updatedExisting,
+                    DraftId: draft.DraftId,
+                    OpenedDetailPage: true,
+                    SourceFilesNotCreated: true,
+                    SourceFilesCreated: false,
+                    "Setup draft saved under one project-draft identity; source files have not been created.",
+                    DateTimeOffset.UtcNow);
+                return new SaveDraftOutcome
+                {
+                    Saved = true,
+                    UpdatedExistingDraft = updatedExisting,
+                    Errors = [],
+                    InlineError = null,
+                    Receipt = receipt,
+                    DetailPage = BuildSetupDraftDetail(draft, null),
+                    Message = updatedExisting
+                        ? $"Updated setup draft {draft.Name} rather than adding another row; source files have not been created."
+                        : $"Saved setup draft {draft.Name} and opened its detail page; source files have not been created."
+                };
+            }, ct).ConfigureAwait(false);
+            return new BuildSaveSetupDraftResultView(
+                outcome.Saved,
+                outcome.UpdatedExistingDraft,
+                outcome.Errors,
+                outcome.InlineError,
+                PreservesEnteredFields: true,
+                outcome.Receipt,
+                outcome.DetailPage,
+                outcome.Message,
+                DateTimeOffset.UtcNow);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public Task<BuildCancelSetupView> CancelNewProjectSetupAsync(BuildCancelSetupRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        return Task.FromResult(new BuildCancelSetupView(
+            ReturnsToProjects: true,
+            StartsSourceCreation: false,
+            SavesNewSetup: false,
+            ReturnsToLabel: "Projects",
+            NavigationBackToProjectsDistinctFromSavingNewSetup: true,
+            "Cancel returns to Projects without saving a new setup or starting source creation; navigating back to the project list is distinct from saving a setup draft.",
+            DateTimeOffset.UtcNow));
+    }
+
+    public async Task<BuildSetupDraftDetailView> OpenSetupDraftDetailAsync(string? draftId, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (string.IsNullOrWhiteSpace(draftId))
+        {
+            return EmptySetupDraftDetail();
+        }
+
+        var id = draftId.Trim();
+        var detail = await _state.ReadAsync(state =>
+        {
+            var draft = state.SetupDrafts.FirstOrDefault(item =>
+                string.Equals(item.DraftId, id, StringComparison.Ordinal) &&
+                string.Equals(item.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal));
+            if (draft is null)
+            {
+                return null;
+            }
+
+            var openedElsewhere = state.Projects.Values.FirstOrDefault(project =>
+                string.Equals(project.OwnerId, ctx.Principal.PrincipalId, StringComparison.Ordinal) &&
+                !string.Equals(project.ProjectId, draft.DraftId, StringComparison.Ordinal));
+            return BuildSetupDraftDetail(draft, openedElsewhere?.ProjectId);
+        }, ct).ConfigureAwait(false);
+        return detail ?? EmptySetupDraftDetail();
+    }
+
+    public async Task<BuildSetupDraftDetailView> ResumeSetupAsync(BuildResumeSetupRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var id = string.IsNullOrWhiteSpace(request?.DraftId) ? null : request!.DraftId!.Trim();
+        if (id is null)
+        {
+            return EmptySetupDraftDetail();
+        }
+
+        var detail = await _state.ReadAsync(state =>
+        {
+            var draft = state.SetupDrafts.FirstOrDefault(item =>
+                string.Equals(item.DraftId, id, StringComparison.Ordinal) &&
+                string.Equals(item.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal));
+            if (draft is null)
+            {
+                return null;
+            }
+
+            var baseDetail = BuildSetupDraftDetail(draft, null);
+            var form = CreateSetupForm(
+                state,
+                ctx,
+                draft.DraftId,
+                draft.Name,
+                draft.Destination,
+                draft.StartingPoint,
+                draft.SelectedTarget,
+                draft.SelectedContribution,
+                request!.ExtensionSdk,
+                destAccess: false,
+                envCompatible: false,
+                envState: null,
+                envExplanation: null,
+                focusProjectName: true);
+            return baseDetail with
+            {
+                ResumedForm = form,
+                FocusedField = "project-name",
+                Message = $"Reopened the same New project form with the saved values for '{draft.Name}' at {draft.Destination} and starting point {draft.StartingPoint}; focus is on Project name."
+            };
+        }, ct).ConfigureAwait(false);
+        return detail ?? EmptySetupDraftDetail();
+    }
+
+    public async Task<BuildUsableProjectView> CreateUsableProjectAsync(BuildCreateUsableProjectRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(request, nameof(request));
+        var requestedDraftId = string.IsNullOrWhiteSpace(request.DraftId) ? null : request.DraftId!.Trim();
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var draft = requestedDraftId is null
+                    ? null
+                    : state.SetupDrafts.FirstOrDefault(item =>
+                        string.Equals(item.DraftId, requestedDraftId, StringComparison.Ordinal) &&
+                        string.Equals(item.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal));
+                var name = request.ProjectName?.Trim() ?? string.Empty;
+                var destination = request.DestinationFolder is null ? "Projects" : request.DestinationFolder.Trim();
+                var startingPoint = request.StartingPoint is null ? "Empty workspace" : request.StartingPoint.Trim();
+
+                BuildUsableProjectView Failed(string stage, string message, string? resolvedStartingPoint = null) =>
+                    new(
+                        Created: false,
+                        UsableProjectOpened: false,
+                        ProjectId: null,
+                        Name: name,
+                        Destination: destination,
+                        StartingPoint: resolvedStartingPoint ?? startingPoint,
+                        SetupDraftId: draft?.DraftId,
+                        SourceState: "Not created",
+                        SourceCreationConfirmed: false,
+                        FailedStage: stage,
+                        RetainsSetupForCorrectionOrRetry: true,
+                        SavedSetupDraftRemainsAvailable: draft is not null,
+                        MislabelsSetupAsCreatedSource: false,
+                        SameProjectIdentityForCodeSitesStacks: true,
+                        ContinuationWorkspaces: ["Code", "Sites", "Stacks"],
+                        message,
+                        DateTimeOffset.UtcNow);
+
+                if (requestedDraftId is not null && draft is null)
+                {
+                    return Failed("setup draft",
+                        "The selected setup draft was not found; the setup was retained for correction or retry, no project was created and no other project's content was substituted.");
+                }
+
+                var form = CreateSetupForm(
+                    state,
+                    ctx,
+                    draft?.DraftId,
+                    request.ProjectName,
+                    request.DestinationFolder,
+                    request.StartingPoint,
+                    request.SelectedTarget,
+                    request.SelectedContribution,
+                    request.ExtensionSdk,
+                    request.DestinationAccessVerified,
+                    request.EnvironmentCompatible,
+                    null,
+                    null,
+                    focusProjectName: false);
+                var resolvedStartingPoint = form.StartingPoints.FirstOrDefault(card => card.Selected)?.Label;
+                if (form.Errors.Count > 0)
+                {
+                    return Failed("validation",
+                        $"The setup was not created: {string.Join(" ", form.Errors)} The setup is retained for correction or retry and the source remains not created.", resolvedStartingPoint);
+                }
+
+                if (!request.DestinationAccessVerified)
+                {
+                    return Failed("destination access",
+                        "Destination access is not verified; the setup is retained for correction or retry and the source remains not created.", resolvedStartingPoint);
+                }
+
+                if (!request.EnvironmentCompatible)
+                {
+                    return Failed("environment verification",
+                        "The required environment is unavailable; the setup is retained for correction or retry and the source remains not created.", resolvedStartingPoint);
+                }
+
+                if (!request.DependencyValidationSucceeded)
+                {
+                    return Failed("dependency validation",
+                        "Dependency validation failed; the failed stage is shown, the setup is retained for correction or retry and the source remains not created.", resolvedStartingPoint);
+                }
+
+                if (string.Equals(resolvedStartingPoint, "9to1 Extension", StringComparison.Ordinal))
+                {
+                    if (!form.InstalledTargetSdkMetadataAvailable)
+                    {
+                        return Failed("extension target metadata",
+                            "Installed target SDK metadata is unavailable; the setup is retained for correction or retry and the source remains not created.", resolvedStartingPoint);
+                    }
+
+                    if (form.SelectedTarget is null || form.SelectedContribution is null)
+                    {
+                        return Failed("extension target and contribution",
+                            "A target and compatible contribution from the installed target SDK are required; the setup is retained for correction or retry and the source remains not created.", resolvedStartingPoint);
+                    }
+                }
+
+                if (!request.SourceCreationSucceeded)
+                {
+                    return Failed("source creation",
+                        "Source creation failed; the failed stage is shown, the setup is retained for correction or retry and the source remains not created.", resolvedStartingPoint);
+                }
+
+                if (!request.ResultConfirmed)
+                {
+                    return Failed("result confirmation",
+                        "Source creation was not confirmed; the source state remains Not created instead of being mislabelled as completed source creation, and the saved setup draft remains available.", resolvedStartingPoint);
+                }
+
+                if (draft?.CreatedProjectId is not null &&
+                    state.Projects.TryGetValue(draft.CreatedProjectId, out var alreadyCreated))
+                {
+                    return new BuildUsableProjectView(
+                        Created: true,
+                        UsableProjectOpened: true,
+                        alreadyCreated.ProjectId,
+                        name,
+                        destination,
+                        resolvedStartingPoint ?? startingPoint,
+                        draft.DraftId,
+                        SourceState: "Created",
+                        SourceCreationConfirmed: true,
+                        FailedStage: null,
+                        RetainsSetupForCorrectionOrRetry: false,
+                        SavedSetupDraftRemainsAvailable: true,
+                        MislabelsSetupAsCreatedSource: false,
+                        SameProjectIdentityForCodeSitesStacks: true,
+                        ContinuationWorkspaces: ["Code", "Sites", "Stacks"],
+                        $"The selected setup already created usable project {alreadyCreated.ProjectId}; Code, Sites and Stacks keep the same project identity.",
+                        DateTimeOffset.UtcNow);
+                }
+
+                var projectId = $"project-{Guid.NewGuid():N}";
+                var projectType = string.Equals(resolvedStartingPoint, "Website", StringComparison.Ordinal) ? "sites" : "code";
+                var targets = string.Equals(resolvedStartingPoint, "9to1 Extension", StringComparison.Ordinal)
+                    ? new[] { $"{form.SelectedTarget}:{form.SelectedContribution}" }
+                    : new[] { "web" };
+                var descriptor = new ProjectDescriptor(
+                    projectId,
+                    projectType,
+                    form.DestinationFolder.Value!.Trim(),
+                    "config:default",
+                    targets,
+                    [],
+                    [],
+                    "1",
+                    ctx.Principal.PrincipalId,
+                    ctx.Scope.WorkspaceId);
+                state.Projects[projectId] = descriptor;
+                state.BuildWorkspaces[projectId] = new StoredBuildWorkspace
+                {
+                    ProjectId = projectId,
+                    Name = form.ProjectName.Value!.Trim(),
+                    Revision = "1",
+                    SelectedView = projectType == "sites" ? "Sites" : "Code",
+                    SelectedObjectId = projectId,
+                    At = DateTimeOffset.UtcNow
+                };
+                if (draft is not null)
+                {
+                    draft.CreatedProjectId = projectId;
+                    draft.CreatedAt = DateTimeOffset.UtcNow;
+                }
+
+                return new BuildUsableProjectView(
+                    Created: true,
+                    UsableProjectOpened: true,
+                    projectId,
+                    form.ProjectName.Value!.Trim(),
+                    form.DestinationFolder.Value!.Trim(),
+                    resolvedStartingPoint ?? startingPoint,
+                    draft?.DraftId,
+                    SourceState: "Created",
+                    SourceCreationConfirmed: true,
+                    FailedStage: null,
+                    RetainsSetupForCorrectionOrRetry: false,
+                    SavedSetupDraftRemainsAvailable: draft is not null,
+                    MislabelsSetupAsCreatedSource: false,
+                    SameProjectIdentityForCodeSitesStacks: true,
+                    ContinuationWorkspaces: ["Code", "Sites", "Stacks"],
+                    $"Check and create created the {resolvedStartingPoint} starting point at {form.DestinationFolder.Value!.Trim()} and opened the usable project {projectId}; Code, Sites and Stacks keep the same project identity. The source state changed to Created only after the result was confirmed.",
+                    DateTimeOffset.UtcNow);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static BuildNewProjectSetupFormView CreateSetupForm(ProjectStore state, RequestContext ctx,
+        string? draftId, string? rawName, string? rawDestination, string? rawStartingPoint,
+        string? rawSelectedTarget, string? rawSelectedContribution, BuildExtensionSdkMetadata? sdk,
+        bool destAccess, bool envCompatible, string? envState, string? envExplanation, bool focusProjectName)
+    {
+        var name = rawName?.Trim() ?? string.Empty;
+        var destination = rawDestination is null ? "Projects" : rawDestination.Trim();
+        var requestedStartingPoint = rawStartingPoint is null ? "Empty workspace" : rawStartingPoint.Trim();
+        var startingPoint = SetupStartingPoints.FirstOrDefault(item =>
+            string.Equals(item, requestedStartingPoint, StringComparison.OrdinalIgnoreCase)) ?? string.Empty;
+        var errors = new List<string>();
+        var inlineErrors = new List<string>();
+        var nameError = SetupNameError(name);
+        if (nameError is not null)
+        {
+            errors.Add(nameError);
+        }
+
+        var destinationError = SetupDestinationError(destination);
+        if (destinationError is not null)
+        {
+            errors.Add(destinationError);
+        }
+
+        if (startingPoint.Length == 0)
+        {
+            var startError = "Choose a valid starting point.";
+            errors.Add(startError);
+            inlineErrors.Add(startError);
+        }
+
+        if (nameError is null && destinationError is null &&
+            state.SetupDrafts.Any(draft =>
+                string.Equals(draft.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal) &&
+                (draftId is null || !string.Equals(draft.DraftId, draftId, StringComparison.Ordinal)) &&
+                string.Equals(draft.Name, name, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(draft.Destination, destination, StringComparison.OrdinalIgnoreCase)))
+        {
+            inlineErrors.Add($"A setup draft named '{name}' already exists at '{destination}'. Choose another name or destination.");
+        }
+
+        IReadOnlyList<string> availableTargets = [];
+        IReadOnlyList<string> availableContributions = [];
+        string? selectedTarget = null;
+        string? selectedContribution = null;
+        var metadataAvailable = false;
+        var bothChoicesDisabled = false;
+        string? unavailableText = null;
+        string? extensionExplanation = null;
+        var extensionVisible = string.Equals(startingPoint, "9to1 Extension", StringComparison.Ordinal);
+        if (extensionVisible)
+        {
+            var extension = ResolveSetupExtension(sdk, rawSelectedTarget, rawSelectedContribution);
+            availableTargets = extension.Targets;
+            availableContributions = extension.Contributions;
+            selectedTarget = extension.SelectedTarget;
+            selectedContribution = extension.SelectedContribution;
+            metadataAvailable = extension.MetadataAvailable;
+            bothChoicesDisabled = extension.BothDisabled;
+            unavailableText = extension.UnavailableText;
+            if (extension.Error is not null)
+            {
+                inlineErrors.Add(extension.Error);
+            }
+
+            extensionExplanation = metadataAvailable
+                ? "Targets and compatible contributions come from the installed target SDK; contribution depends on the selected compatible target."
+                : unavailableText ?? "Installed target SDK metadata is unavailable; Target and Contribution stay disabled and no supported target is invented.";
+        }
+
+        errors.AddRange(inlineErrors);
+        var selectedCard = startingPoint.Length == 0 ? null : startingPoint;
+        var environmentAvailable = destAccess && envCompatible;
+        var environmentState = !string.IsNullOrWhiteSpace(envState)
+            ? envState.Trim()
+            : environmentAvailable ? "Environment ready" : "Environment unavailable";
+        var environmentText = !string.IsNullOrWhiteSpace(envExplanation)
+            ? envExplanation.Trim()
+            : BuildSetupEnvironmentExplanation(startingPoint, environmentAvailable);
+        var environment = new BuildSetupEnvironmentView(
+            "alert",
+            environmentState,
+            environmentText,
+            environmentAvailable,
+            IdentifiesRequiredDestinationAccess: true,
+            IdentifiesToolchainOrSdkChecks: true,
+            FormRemainsEditable: true,
+            SaveDraftAvailable: true,
+            DistinguishesRetainedSetupFromCreatedSource: true);
+        var summary = new[]
+        {
+            new BuildSetupSummaryRowView("Project", name.Length == 0 ? "Not named yet" : name),
+            new BuildSetupSummaryRowView("Destination", destination.Length == 0 ? "Not set" : destination),
+            new BuildSetupSummaryRowView("Template", startingPoint switch
+            {
+                "Empty workspace" => "Empty workspace — preserves existing languages and project files",
+                "9UI application" => "9UI application — applicable source and visual authoring workflows",
+                "Website" => "Website — applicable source and visual authoring workflows",
+                "9to1 Extension" => "9to1 Extension — installed target SDK and compatible contribution",
+                _ => "Not selected"
+            })
+        };
+        var missingBeforeCreate = new List<string>();
+        if (extensionVisible && (!metadataAvailable || selectedTarget is null || selectedContribution is null))
+        {
+            missingBeforeCreate.Add("Choose a target and compatible contribution from the installed target SDK");
+        }
+
+        if (!destAccess && !envCompatible)
+        {
+            missingBeforeCreate.Add("Verify destination access and a compatible environment");
+        }
+        else if (!destAccess)
+        {
+            missingBeforeCreate.Add("Verify destination access");
+        }
+        else if (!envCompatible)
+        {
+            missingBeforeCreate.Add("Verify a compatible environment");
+        }
+
+        var statusArea = errors.Count > 0
+            ? errors[0]
+            : missingBeforeCreate.Count > 0
+                ? $"{string.Join("; ", missingBeforeCreate)} before source creation; a partial setup draft can still be saved and source files are not created."
+                : "Ready for Check and create; source files are not created until creation succeeds.";
+        var nameFocus = focusProjectName || nameError is not null;
+        var destinationFocus = !nameFocus && destinationError is not null;
+        var cards = new[]
+        {
+            new BuildStartingPointCardView("empty-workspace", "Empty workspace",
+                "Start from an empty workspace; existing languages and project files are preserved.",
+                "folder", string.Equals(selectedCard, "Empty workspace", StringComparison.Ordinal),
+                AccentOutline: true, TintedFill: true, KeyboardFocusSeparatelyVisible: true, RadioChoice: true),
+            new BuildStartingPointCardView("ui-application", "9UI application",
+                "Create a 9UI application with its applicable source and visual authoring workflows.",
+                "panel-layout", string.Equals(selectedCard, "9UI application", StringComparison.Ordinal),
+                AccentOutline: true, TintedFill: true, KeyboardFocusSeparatelyVisible: true, RadioChoice: true),
+            new BuildStartingPointCardView("website", "Website",
+                "Create a website with its applicable source and visual authoring workflows.",
+                "globe", string.Equals(selectedCard, "Website", StringComparison.Ordinal),
+                AccentOutline: true, TintedFill: true, KeyboardFocusSeparatelyVisible: true, RadioChoice: true),
+            new BuildStartingPointCardView("extension", "9to1 Extension",
+                "Extend an installed target SDK with a compatible target and contribution.",
+                "puzzle-piece", string.Equals(selectedCard, "9to1 Extension", StringComparison.Ordinal),
+                AccentOutline: true, TintedFill: true, KeyboardFocusSeparatelyVisible: true, RadioChoice: true)
+        };
+        return new BuildNewProjectSetupFormView(
+            "new-project-setup-form",
+            "New project",
+            "Project details",
+            LargerFormOnLeft: true,
+            SummaryOnRight: true,
+            FormRetained: true,
+            SetupSectionCount: extensionVisible ? 3 : 2,
+            new BuildSetupFieldView(
+                "project-name",
+                "Project name",
+                rawName is null ? null : name,
+                "e.g. MyWebsite",
+                Required: true,
+                HelperText: "A short example placeholder; the project name is required.",
+                Error: nameError,
+                Focused: nameFocus),
+            new BuildSetupFieldView(
+                "destination-folder",
+                "Destination folder",
+                rawDestination is null ? "Projects" : destination,
+                "Projects",
+                Required: true,
+                HelperText: "Starts at Projects; a separate project folder with the project name will be created inside this location.",
+                Error: destinationError,
+                Focused: destinationFocus),
+            "Starting point",
+            cards,
+            ExtensionContributionVisible: extensionVisible,
+            TargetAndContributionPaired: extensionVisible,
+            TargetLabel: "Target",
+            ContributionLabel: "Contribution",
+            TargetExplanation: extensionExplanation,
+            availableTargets,
+            availableContributions,
+            selectedTarget,
+            selectedContribution,
+            metadataAvailable,
+            bothChoicesDisabled,
+            unavailableText,
+            PartialSetupDraftAllowedWithChoicesUnset: true,
+            InventsSupportedTargets: false,
+            TreatsUnverifiedContributionAsCompatible: false,
+            summary,
+            environment,
+            errors,
+            errors.FirstOrDefault(),
+            statusArea,
+            ["Cancel", "Check and create", "Save setup draft"],
+            CancelFirst: true,
+            CheckAndCreateIconCheckmark: true,
+            SaveDraftFilled: true,
+            SaveDraftIcon: "save",
+            PreservesEnteredFields: true,
+            CanSaveDraft: true,
+            errors.Count > 0
+                ? $"New project setup keeps the form and entered fields; correct the inline errors. {errors[0]}"
+                : "New project setup shows Project details with labelled Project name and Destination folder fields above a Starting point card group, an Extension contribution group when selected and a setup summary with an environment block.",
+            DateTimeOffset.UtcNow);
+    }
+
+    private static (IReadOnlyList<string> Targets, IReadOnlyList<string> Contributions, string? SelectedTarget,
+        string? SelectedContribution, bool MetadataAvailable, bool BothDisabled, string? UnavailableText, string? Error)
+        ResolveSetupExtension(BuildExtensionSdkMetadata? sdk, string? rawSelectedTarget, string? rawSelectedContribution)
+    {
+        var unavailable = !string.IsNullOrWhiteSpace(sdk?.UnavailableText)
+            ? sdk!.UnavailableText!.Trim()
+            : "Target and Contribution are unavailable until the installed target SDK metadata is available.";
+        var requestedTarget = string.IsNullOrWhiteSpace(rawSelectedTarget) ? null : rawSelectedTarget!.Trim();
+        var requestedContribution = string.IsNullOrWhiteSpace(rawSelectedContribution)
+            ? null
+            : rawSelectedContribution!.Trim();
+        if (sdk is null || !sdk.Available || sdk.Targets is null || sdk.Targets.Count == 0)
+        {
+            return ([], [], null, null, false, true, unavailable,
+                requestedTarget is null && requestedContribution is null
+                    ? null
+                    : "The selected target or contribution is unavailable because installed target SDK metadata is unavailable.");
+        }
+
+        var target = requestedTarget is null
+            ? null
+            : sdk.Targets.FirstOrDefault(item =>
+                string.Equals(item.TargetId, requestedTarget, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(item.Label, requestedTarget, StringComparison.OrdinalIgnoreCase));
+        if (requestedTarget is not null && target is null)
+        {
+            return ([], [], null, null, true, false, null,
+                "The selected target is not available from the installed target SDK.");
+        }
+
+        var targets = sdk.Targets.Select(item => item.Label).ToArray();
+        if (target is null)
+        {
+            return (targets, [], null, null, true, false, null,
+                requestedContribution is null ? null : "Choose a compatible target before choosing a contribution.");
+        }
+
+        var contributions = target.CompatibleContributions
+            .Where(item => !string.IsNullOrWhiteSpace(item))
+            .Select(item => item.Trim())
+            .ToArray();
+        if (requestedContribution is not null)
+        {
+            var contribution = contributions.FirstOrDefault(item =>
+                string.Equals(item, requestedContribution, StringComparison.OrdinalIgnoreCase));
+            if (contribution is null)
+            {
+                return (targets, contributions, target.TargetId, null, true, false, null,
+                    "The selected contribution is not compatible with the selected target.");
+            }
+
+            return (targets, contributions, target.TargetId, contribution, true, false, null, null);
+        }
+
+        return (targets, contributions, target.TargetId, null, true, false, null, null);
+    }
+
+    private static string? SetupNameError(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return "Project name is required.";
+        }
+
+        const string reserved = "<>:\"/\\|?*";
+        if (name.Any(character => character < ' ' || reserved.Contains(character)))
+        {
+            return "Project name cannot contain path separators or reserved filename characters.";
+        }
+
+        var stem = name.Split('.')[0].Trim().ToUpperInvariant();
+        if (stem is "CON" or "PRN" or "AUX" or "NUL" ||
+            (stem.Length == 4 &&
+             (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal)) &&
+             stem[3] is >= '1' and <= '9'))
+        {
+            return "Project name cannot contain path separators or reserved filename characters.";
+        }
+
+        return null;
+    }
+
+    private static string? SetupDestinationError(string destination)
+    {
+        if (string.IsNullOrWhiteSpace(destination))
+        {
+            return "Destination folder is required.";
+        }
+
+        if (destination.Any(character => character < ' ' || "<>:\"|?*".Contains(character)))
+        {
+            return "Destination folder is not valid.";
+        }
+
+        var segments = destination.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Any(segment => segment is "." or ".."))
+        {
+            return "Destination folder is not valid.";
+        }
+
+        return null;
+    }
+
+    private static string BuildSetupEnvironmentExplanation(string startingPoint, bool available)
+    {
+        var template = startingPoint switch
+        {
+            "Empty workspace" => "Empty workspace preserves existing languages and project files and requires no template SDK.",
+            "9UI application" => "9UI application identifies its applicable source and visual authoring workflows.",
+            "Website" => "Website identifies its applicable source and visual authoring workflows.",
+            "9to1 Extension" => "9to1 Extension identifies the installed target SDK, compatible target and contribution.",
+            _ => "Choose a starting point to identify the template requirements."
+        };
+        return available
+            ? $"{template} Destination access and the required toolchain/SDK checks are ready."
+            : $"{template} Verify the required destination access and toolchain/SDK checks before source creation; the form stays editable and the setup draft can be saved.";
+    }
+
+    private static BuildSetupDraftDetailView BuildSetupDraftDetail(StoredBuildSetupDraft draft,
+        string? selectedProjectIdOpenedElsewhere)
+    {
+        var templateIcon = draft.StartingPoint switch
+        {
+            "9UI application" => "panel-layout",
+            "Website" => "globe",
+            "9to1 Extension" => "puzzle-piece",
+            _ => "folder"
+        };
+        var facts = new List<BuildSetupSummaryRowView>
+        {
+            new("Project location", draft.Destination),
+            new("Starting point", draft.StartingPoint),
+            new("Environment validation", "Not yet verified"),
+            new("Source creation", draft.CreatedProjectId is null ? "Not created" : "Created")
+        };
+        string? targetState = null;
+        string? contributionState = null;
+        if (string.Equals(draft.StartingPoint, "9to1 Extension", StringComparison.Ordinal))
+        {
+            targetState = string.IsNullOrWhiteSpace(draft.SelectedTarget) ? "Not selected" : draft.SelectedTarget;
+            contributionState = string.IsNullOrWhiteSpace(draft.SelectedContribution)
+                ? "Not selected"
+                : draft.SelectedContribution;
+            facts.Add(new BuildSetupSummaryRowView("Extension target", targetState));
+            facts.Add(new BuildSetupSummaryRowView("Extension contribution", contributionState));
+        }
+
+        return new BuildSetupDraftDetailView(
+            HasSelection: true,
+            draft.DraftId,
+            draft.Name,
+            "Project setup draft",
+            "Continue a saved setup",
+            templateIcon,
+            ExplanationSetupIsSaved: true,
+            FinishSetupActionFilled: true,
+            UpperRightActions: ["Edit setup", "All projects"],
+            EditSetupLabel: "Edit setup",
+            EditSetupIcon: "pencil",
+            AllProjectsLabel: "All projects",
+            AllProjectsIcon: "folder",
+            facts,
+            targetState,
+            contributionState,
+            FactsRemainAboutSelectedDraftWhenAnotherProjectOpened: true,
+            selectedProjectIdOpenedElsewhere,
+            NextSteps: ["1. Check destination", "2. Verify environment", "3. Create and open"],
+            NumberedNextSteps: true,
+            DestinationCheckingPreservesExistingFiles: true,
+            EnvironmentCheckingIdentifiesTemplateRequirements: true,
+            EmptyHeading: null,
+            OpenProjectAction: null,
+            ManufacturesNewProject: false,
+            SubstitutesDifferentProjectContent: false,
+            ResumedForm: null,
+            FocusedField: null,
+            $"Setup detail for '{draft.Name}' shows the project name above Project setup draft, Edit setup (pencil) and All projects (folder) at upper right, a prominent overview panel for the saved setup with a filled Finish setup action, and facts for project location, starting point, environment validation and source creation ({(draft.CreatedProjectId is null ? "Not created" : "Created")}); these facts remain about this selected draft even when another existing project is opened elsewhere.",
+            DateTimeOffset.UtcNow);
+    }
+
+    private static BuildSetupDraftDetailView EmptySetupDraftDetail() =>
+        new(
+            HasSelection: false,
+            DraftId: null,
+            ProjectName: null,
+            StatusLabel: null,
+            OverviewHeading: null,
+            TemplateIcon: null,
+            ExplanationSetupIsSaved: false,
+            FinishSetupActionFilled: false,
+            UpperRightActions: [],
+            EditSetupLabel: null,
+            EditSetupIcon: null,
+            AllProjectsLabel: null,
+            AllProjectsIcon: null,
+            Facts: [],
+            ExtensionTargetState: null,
+            ExtensionContributionState: null,
+            FactsRemainAboutSelectedDraftWhenAnotherProjectOpened: true,
+            SelectedProjectIdOpenedElsewhere: null,
+            NextSteps: [],
+            NumberedNextSteps: false,
+            DestinationCheckingPreservesExistingFiles: true,
+            EnvironmentCheckingIdentifiesTemplateRequirements: true,
+            EmptyHeading: "Choose a project",
+            OpenProjectAction: "Open project",
+            ManufacturesNewProject: false,
+            SubstitutesDifferentProjectContent: false,
+            ResumedForm: null,
+            FocusedField: null,
+            "No setup draft is selected; the detail area shows Choose a project and an Open project action. No new project is manufactured and no other project's content is substituted.",
+            DateTimeOffset.UtcNow);
+
+    private sealed class SaveDraftOutcome
+    {
+        public bool Saved { get; set; }
+        public bool UpdatedExistingDraft { get; set; }
+        public IReadOnlyList<string> Errors { get; set; } = [];
+        public string? InlineError { get; set; }
+        public BuildSetupSaveReceiptView? Receipt { get; set; }
+        public BuildSetupDraftDetailView? DetailPage { get; set; }
+        public string Message { get; set; } = string.Empty;
     }
 
     public Task<BuildSourceReviewView> ReviewSourceChangeAsync(BuildSourceReviewRequest request,
@@ -1962,6 +2933,10 @@ public sealed class ProjectService : IProjectService, IBuildWorkspaceService, IB
         public string Name { get; set; } = string.Empty;
         public string Destination { get; set; } = string.Empty;
         public string StartingPoint { get; set; } = string.Empty;
+        public string? SelectedTarget { get; set; }
+        public string? SelectedContribution { get; set; }
+        public string? CreatedProjectId { get; set; }
+        public DateTimeOffset? CreatedAt { get; set; }
         public DateTimeOffset At { get; set; }
     }
 

@@ -315,6 +315,7 @@ public sealed class V10Runtime
     public IBuildWorkspaceService BuildWorkspace => (IBuildWorkspaceService)Projects;
     public IBuildReviewPresentationService BuildReviewPresentation => (IBuildReviewPresentationService)Projects;
     public IBuildStartExperienceService BuildStartExperience => (IBuildStartExperienceService)Projects;
+    public IBuildSetupFlowService BuildSetupFlow => (IBuildSetupFlowService)Projects;
     public IDevelopmentContextService DevelopmentContexts { get; }
     public IDevelopmentReviewService DevelopmentReviews { get; }
     public IDevelopmentDesignInputsService DevelopmentDesignInputs { get; }

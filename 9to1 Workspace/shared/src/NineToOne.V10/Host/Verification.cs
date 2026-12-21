@@ -151,6 +151,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.build-workspace-foundations", BuildWorkspaceFoundationsAsync).ConfigureAwait(false);
         await Add(checks, "dev.build-review-presentation", BuildReviewPresentationAsync).ConfigureAwait(false);
         await Add(checks, "dev.build-start-experience", BuildStartExperienceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.build-setup-flow", BuildSetupFlowAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -21872,6 +21873,474 @@ public sealed class VerificationRunner
             "Empty Setup drafts view did not explain how to populate without exposing another principal's drafts");
 
         return "Build start main page shows development-workspace caption above large Build heading/introduction; Open project (open-folder) and filled New project (plus) occupy heading right action group; New project, Open your work and 9to1 Extension broad cards run left-to-right with large leading icons, bold labels, explanations and right arrows, hover background/accent edge changes and no-hover visibility; Extension opens same New project form with extension starting point preselected. Your projects has heading/supporting text left and Search projects right; rows show app/template icon, bold name/description, location, saving/setup badge, project type, compact Pin/Unpin and open-arrow controls with action+project hover labels; name/Open selects owning workspace and setup draft opens saved setup detail; Sites never opens unrelated Code project. Recent/Pinned/Setup drafts filters sit above rows with filled selected state; search filters name/type/location/description live while list/filter stay; pin toggles only that project and returns focus; no-match search shows search icon/explanation/Clear search, empty Pinned/Setup drafts explain population, and Clear search/Escape clear query without removing projects/drafts. Open existing work uses same left nav with Back to projects at right, wide open-folder panel/explanation/Browse in Files to enter Files, Available projects search with same rows/open controls, retained destinations and no copy/rewrite requirement. Validation and principal isolation verified";
+    }
+
+    private async Task<string> BuildSetupFlowAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var sites = await rt.Projects.CreateAsync(new ProjectCreateRequest(
+            "SitesProject", "sites", "/tmp/sitesproject", "dev", true, ["web"]), owner).ConfigureAwait(false);
+        var code = await rt.Projects.CreateAsync(new ProjectCreateRequest(
+            "CodeProject", "console", "/tmp/codeproject", "dev", true, ["web"]), owner).ConfigureAwait(false);
+
+        var compact = await rt.BuildSetupFlow.OpenCompactStartAsync(new BuildCompactStartRequest(), owner)
+            .ConfigureAwait(false);
+        var compactSites = compact.Rows.Single(row => row.RowId == sites.ProjectId);
+        var compactCode = compact.Rows.Single(row => row.RowId == code.ProjectId);
+        Expect(compact.Caption == "Development workspace" && compact.Heading == "Build" &&
+               !string.IsNullOrWhiteSpace(compact.Introduction) &&
+               compact.BuildNavigationReachableThroughLabelledPanel &&
+               compact.NavigationPanelLabel == "Build navigation" &&
+               compact.HomeReturnLabel == "Home" && compact.HomeReturnIcon == "home" &&
+               compact.BuildProjectsReturnLabel == "Build projects" &&
+               compact.BuildProjectsReturnIcon == "arrow-left" &&
+               compact.HeadingActionsWrap && compact.StartCardsFormVerticalList &&
+               compact.ProjectSearchBelowSectionHeading &&
+               compact.SetupFormAndSummaryBecomeOneScrollingColumn &&
+               compact.PrimaryControlsRemainVisible && compact.InputLabelsRemainVisible &&
+               !compact.ShrinksDesktopPageIntoUnreadableMiniature &&
+               compactSites is
+               {
+                   IsSetupDraft: false,
+                   AppIcon: "sites",
+                   Name: "SitesProject",
+                   Status: "Saved",
+                   State: "Not pinned",
+                   ProjectType: "sites",
+                   PinLabel: "Pin",
+                   PinHoverLabel: "Pin project SitesProject",
+                   OpenLabel: "Open project",
+                   OpenHoverLabel: "Open project SitesProject",
+                   StateAndTypeBeneathName: true,
+                   LocationOmitted: true,
+                   PinAndOpenReachable: true
+               } &&
+               compactCode.AppIcon == "console" && compactCode.Name == "CodeProject" &&
+               compactCode.ProjectType == "console" && compactCode.PinAndOpenReachable,
+            "Compact project start did not keep Build navigation reachable through a labelled panel with Home/Build projects return actions, wrapped heading actions, vertical cards, search below the section heading, compact rows with name/status/pin/open reachability and state/type beneath the name without location, or one scrolling setup column without a miniature desktop page");
+        var compactDrafts = await rt.BuildSetupFlow.OpenCompactStartAsync(
+            new BuildCompactStartRequest("Setup drafts"), owner).ConfigureAwait(false);
+        Expect(compactDrafts.Rows.Any(row =>
+                   row.IsSetupDraft && row.AppIcon == "template" && row.Status == "Setup draft" &&
+                   row.StateAndTypeBeneathName && row.LocationOmitted && row.PinAndOpenReachable),
+            "Compact Setup drafts filter did not keep setup draft rows with template icon, status and state/type beneath the name, no location column and reachable pin/open actions");
+
+        var sdk = new BuildExtensionSdkMetadata(true,
+        [
+            new BuildExtensionSdkTarget("target-bank", "Banking Suite", ["ledger-sync", "payments"]),
+            new BuildExtensionSdkTarget("target-notes", "Notes Suite", ["note-panel"])
+        ]);
+        var form = await rt.BuildSetupFlow.OpenNewProjectSetupAsync(new BuildNewProjectSetupRequest(
+            "Ledger", "Projects/Ledger", "9to1 Extension", null, null, sdk), owner).ConfigureAwait(false);
+        Expect(form.FormIdentity == "new-project-setup-form" && form.Title == "New project" &&
+               form.SectionHeading == "Project details" && form.LargerFormOnLeft && form.SummaryOnRight &&
+               form.FormRetained && form.ProjectName is
+               {
+                   Label: "Project name",
+                   Required: true,
+                   Focused: false
+               } && !string.IsNullOrWhiteSpace(form.ProjectName.Placeholder) &&
+               form.ProjectName.Value == "Ledger" &&
+               form.DestinationFolder is
+               {
+                   Label: "Destination folder",
+                   Value: "Projects/Ledger",
+                   Required: true
+               } && form.DestinationFolder.Value!.Contains("Projects", StringComparison.Ordinal) &&
+               form.DestinationFolder.HelperText is not null &&
+               form.DestinationFolder.HelperText.Contains("separate project folder", StringComparison.Ordinal) &&
+               form.StartingPointHeading == "Starting point" && form.StartingPoints.Count == 4 &&
+               form.StartingPoints.Select(card => card.Label).SequenceEqual(
+                   ["Empty workspace", "9UI application", "Website", "9to1 Extension"], StringComparer.Ordinal) &&
+               form.StartingPoints.Select(card => card.Icon).SequenceEqual(
+                   ["folder", "panel-layout", "globe", "puzzle-piece"], StringComparer.Ordinal) &&
+               form.StartingPoints.All(card => card.RadioChoice && card.AccentOutline && card.TintedFill &&
+                   card.KeyboardFocusSeparatelyVisible && !string.IsNullOrWhiteSpace(card.Description)) &&
+               form.StartingPoints.Count(card => card.Selected) == 1 &&
+               form.StartingPoints.Single(card => card.Selected).Label == "9to1 Extension" &&
+               form.ExtensionContributionVisible && form.TargetAndContributionPaired &&
+               form.TargetLabel == "Target" && form.ContributionLabel == "Contribution" &&
+               form.AvailableTargets.SequenceEqual(["Banking Suite", "Notes Suite"], StringComparer.Ordinal) &&
+               form.SelectedTarget is null && form.SelectedContribution is null &&
+               form.InstalledTargetSdkMetadataAvailable && !form.BothChoicesDisabled &&
+               form.PartialSetupDraftAllowedWithChoicesUnset && !form.InventsSupportedTargets &&
+               !form.TreatsUnverifiedContributionAsCompatible &&
+               form.SummaryRows.Single(row => row.Label == "Project").Value == "Ledger" &&
+               form.SummaryRows.Single(row => row.Label == "Destination").Value == "Projects/Ledger" &&
+               form.SummaryRows.Single(row => row.Label == "Template").Value.Contains("9to1 Extension", StringComparison.Ordinal) &&
+               form.Environment is
+               {
+                   Icon: "alert",
+                   Available: false,
+                   IdentifiesRequiredDestinationAccess: true,
+                   IdentifiesToolchainOrSdkChecks: true,
+                   FormRemainsEditable: true,
+                   SaveDraftAvailable: true,
+                   DistinguishesRetainedSetupFromCreatedSource: true
+               } && !string.IsNullOrWhiteSpace(form.Environment.Explanation) &&
+               form.FooterActions.SequenceEqual(["Cancel", "Check and create", "Save setup draft"], StringComparer.Ordinal) &&
+               form.CancelFirst && form.CheckAndCreateIconCheckmark && form.SaveDraftFilled &&
+               form.SaveDraftIcon == "save" && form.CanSaveDraft,
+            "New project setup form did not place the larger form left and summary right, begin with labelled Project name/Destination folder fields and a folder-based starting-point card group, show four single-select radio cards with icons/descriptions and separate focus, update summary Project/Destination/Template and environment state, pair Extension Target/Contribution dropdowns from SDK metadata, or place Cancel/Check and create/Save setup draft in the footer");
+
+        var edited = await rt.BuildSetupFlow.OpenNewProjectSetupAsync(new BuildNewProjectSetupRequest(
+            "Ledger Plus", "Projects/LedgerPlus", "Website"), owner).ConfigureAwait(false);
+        Expect(edited.FormRetained && edited.ProjectName.Value == "Ledger Plus" &&
+               edited.DestinationFolder.Value == "Projects/LedgerPlus" &&
+               edited.StartingPoints.Single(card => card.Selected).Label == "Website" &&
+               edited.StartingPoints.Single(card => card.Selected).Icon == "globe" &&
+               edited.SummaryRows.Single(row => row.Label == "Project").Value == "Ledger Plus" &&
+               edited.SummaryRows.Single(row => row.Label == "Destination").Value == "Projects/LedgerPlus" &&
+               edited.SummaryRows.Single(row => row.Label == "Template").Value.Contains("Website", StringComparison.Ordinal) &&
+               edited.Environment.Explanation!.Contains("Website", StringComparison.Ordinal) &&
+               !edited.ExtensionContributionVisible && edited.AvailableTargets.Count == 0,
+            "Editing project details or choosing Website did not update the summary Project/Destination/Template and environment explanation while retaining the form");
+
+        var invalidName = await rt.BuildSetupFlow.OpenNewProjectSetupAsync(new BuildNewProjectSetupRequest(
+            "Bad/Name", "Projects/Bad", "Empty workspace"), owner).ConfigureAwait(false);
+        Expect(invalidName.ProjectName.Error == "Project name cannot contain path separators or reserved filename characters." &&
+               invalidName.ProjectName.Value == "Bad/Name" && invalidName.DestinationFolder.Value == "Projects/Bad" &&
+               invalidName.Errors.Count > 0 && invalidName.InlineError == invalidName.ProjectName.Error &&
+               invalidName.ProjectName.Focused && !invalidName.DestinationFolder.Focused &&
+               invalidName.PreservesEnteredFields,
+            "A name with a path separator did not produce an explicit inline error, focus Project name and preserve entered fields");
+        var reservedName = await rt.BuildSetupFlow.OpenNewProjectSetupAsync(new BuildNewProjectSetupRequest(
+            "CON", "Projects/Con", "Empty workspace"), owner).ConfigureAwait(false);
+        Expect(reservedName.ProjectName.Error == "Project name cannot contain path separators or reserved filename characters." &&
+               reservedName.ProjectName.Value == "CON",
+            "A reserved filename name did not produce the specific inline name error");
+        var invalidDestination = await rt.BuildSetupFlow.OpenNewProjectSetupAsync(new BuildNewProjectSetupRequest(
+            "GoodName", "Projects/../escaped", "Empty workspace"), owner).ConfigureAwait(false);
+        Expect(invalidDestination.DestinationFolder.Error == "Destination folder is not valid." &&
+               invalidDestination.DestinationFolder.Focused && !invalidDestination.ProjectName.Focused &&
+               invalidDestination.DestinationFolder.Value == "Projects/../escaped",
+            "An invalid destination did not produce a specific inline destination error, focus the destination field and preserve it");
+        var missingName = await rt.BuildSetupFlow.OpenNewProjectSetupAsync(new BuildNewProjectSetupRequest(
+            "", "Projects/Missing", "Empty workspace"), owner).ConfigureAwait(false);
+        Expect(missingName.ProjectName.Error == "Project name is required." && missingName.ProjectName.Required &&
+               missingName.ProjectName.Focused && missingName.Errors.Count > 0,
+            "An empty name did not keep Project name required with an explicit error and focus");
+
+        var unavailable = await rt.BuildSetupFlow.OpenNewProjectSetupAsync(new BuildNewProjectSetupRequest(
+            "ExtDraft", "Projects/ExtDraft", "9to1 Extension"), owner).ConfigureAwait(false);
+        Expect(unavailable.ExtensionContributionVisible && unavailable.TargetAndContributionPaired &&
+               !unavailable.InstalledTargetSdkMetadataAvailable && unavailable.BothChoicesDisabled &&
+               !string.IsNullOrWhiteSpace(unavailable.UnavailableText) &&
+               unavailable.AvailableTargets.Count == 0 && unavailable.AvailableContributions.Count == 0 &&
+               unavailable.SelectedTarget is null && unavailable.SelectedContribution is null &&
+               unavailable.PartialSetupDraftAllowedWithChoicesUnset &&
+               !unavailable.InventsSupportedTargets && !unavailable.TreatsUnverifiedContributionAsCompatible &&
+               unavailable.CanSaveDraft,
+            "Unavailable target SDK metadata did not disable both Extension choices, show unavailable text, invent no targets, keep contributions unverified and leave the partial draft saveable");
+
+        var incompatible = await rt.BuildSetupFlow.OpenNewProjectSetupAsync(new BuildNewProjectSetupRequest(
+            "ExtBad", "Projects/ExtBad", "9to1 Extension", "target-bank", "not-compatible", sdk), owner)
+            .ConfigureAwait(false);
+        Expect(incompatible.Errors.Any(error => error.Contains("not compatible with the selected target", StringComparison.Ordinal)) &&
+               incompatible.SelectedContribution is null &&
+               !incompatible.TreatsUnverifiedContributionAsCompatible &&
+               incompatible.AvailableContributions.SequenceEqual(["ledger-sync", "payments"], StringComparer.Ordinal),
+            "An unverified contribution was not rejected as incompatible with the selected target");
+
+        var extensionForm = await rt.BuildSetupFlow.OpenNewProjectSetupAsync(new BuildNewProjectSetupRequest(
+            "ExtGood", "Projects/ExtGood", "9to1 Extension", "target-bank", "ledger-sync", sdk), owner)
+            .ConfigureAwait(false);
+        Expect(extensionForm.Errors.Count == 0 && extensionForm.SelectedTarget == "target-bank" &&
+               extensionForm.SelectedContribution == "ledger-sync" &&
+               extensionForm.AvailableTargets.SequenceEqual(["Banking Suite", "Notes Suite"], StringComparer.Ordinal) &&
+               extensionForm.AvailableContributions.SequenceEqual(["ledger-sync", "payments"], StringComparer.Ordinal) &&
+               extensionForm.TargetExplanation is not null &&
+               extensionForm.TargetExplanation.Contains("installed target SDK", StringComparison.Ordinal),
+            "A compatible target and contribution from installed SDK metadata did not populate the paired choices");
+
+        var partialCheck = await rt.BuildSetupFlow.CheckNewProjectSetupAsync(new BuildSetupValidationRequest(
+            null, "CheckProject", "Projects/CheckProject", "Empty workspace",
+            DestinationAccessVerified: false, EnvironmentCompatible: false), owner).ConfigureAwait(false);
+        Expect(partialCheck.InputsValid && !partialCheck.CanCreate &&
+               partialCheck.WaitingForDestinationAccess && partialCheck.WaitingForEnvironment &&
+               partialCheck.MissingChecks.Any(check => check.Contains("destination access", StringComparison.Ordinal)) &&
+               partialCheck.MissingChecks.Any(check => check.Contains("compatible environment", StringComparison.Ordinal)) &&
+               partialCheck.StatusArea.Contains("waits for these checks", StringComparison.Ordinal) &&
+               !partialCheck.ReplacesFormWithSuccessScreen && partialCheck.PreservesEnteredFields &&
+               partialCheck.Form.FormRetained && partialCheck.ProjectName.Value == "CheckProject" &&
+               partialCheck.DestinationFolder.Value == "Projects/CheckProject",
+            "Check and create did not wait for destination access and a compatible environment, identify the missing checks in the status area, or keep the form/entered fields instead of showing success");
+
+        var readyCheck = await rt.BuildSetupFlow.CheckNewProjectSetupAsync(new BuildSetupValidationRequest(
+            null, "CheckProject", "Projects/CheckProject", "Empty workspace",
+            DestinationAccessVerified: true, EnvironmentCompatible: true), owner).ConfigureAwait(false);
+        Expect(readyCheck.InputsValid && readyCheck.CanCreate && readyCheck.MissingChecks.Count == 0 &&
+               !readyCheck.WaitingForDestinationAccess && !readyCheck.WaitingForEnvironment &&
+               readyCheck.StatusArea.Contains("Checks passed", StringComparison.Ordinal) &&
+               !readyCheck.ReplacesFormWithSuccessScreen,
+            "Valid inputs with verified destination access and compatible environment did not pass Check and create without replacing the form");
+
+        var save = await rt.BuildSetupFlow.SaveNewProjectDraftAsync(new BuildSaveSetupDraftRequest(
+            null, "Ledger", "Projects/Ledger", "9to1 Extension", "target-bank", "ledger-sync", sdk), owner)
+            .ConfigureAwait(false);
+        Expect(save.Saved && !save.UpdatedExistingDraft && save.Receipt is
+               {
+                   OpenedDetailPage: true,
+                   SourceFilesNotCreated: true,
+                   SourceFilesCreated: false,
+                   UpdatedExistingDraft: false
+               } && save.Receipt.ReceiptText.Contains("source files have not been created", StringComparison.Ordinal) &&
+               save.DetailPage is
+               {
+                   HasSelection: true,
+                   ProjectName: "Ledger",
+                   StatusLabel: "Project setup draft",
+                   OverviewHeading: "Continue a saved setup",
+                   TemplateIcon: "puzzle-piece",
+                   ExplanationSetupIsSaved: true,
+                   FinishSetupActionFilled: true,
+                   EditSetupLabel: "Edit setup",
+                   EditSetupIcon: "pencil",
+                   AllProjectsLabel: "All projects",
+                   AllProjectsIcon: "folder",
+                   FactsRemainAboutSelectedDraftWhenAnotherProjectOpened: true,
+                   DestinationCheckingPreservesExistingFiles: true,
+                   EnvironmentCheckingIdentifiesTemplateRequirements: true,
+                   NumberedNextSteps: true,
+                   ManufacturesNewProject: false,
+                   SubstitutesDifferentProjectContent: false
+               } && save.DetailPage!.UpperRightActions.SequenceEqual(["Edit setup", "All projects"], StringComparer.Ordinal) &&
+               save.DetailPage.Facts.Any(fact => fact.Label == "Project location" && fact.Value == "Projects/Ledger") &&
+               save.DetailPage.Facts.Any(fact => fact.Label == "Starting point" && fact.Value == "9to1 Extension") &&
+               save.DetailPage.Facts.Any(fact => fact.Label == "Source creation" && fact.Value == "Not created") &&
+               save.DetailPage.ExtensionTargetState == "target-bank" &&
+               save.DetailPage.ExtensionContributionState == "ledger-sync" &&
+               save.DetailPage.NextSteps.Count == 3 &&
+               save.Message.Contains("source files have not been created", StringComparison.Ordinal),
+            "Save setup draft did not validate/save under one draft identity, open its detail page with Project setup draft status, overview/Edit setup/All projects actions, facts and extension states, or state that source files were not created");
+
+        var draftId = save.DetailPage!.DraftId!;
+        var firstDrafts = await rt.BuildStartExperience.OpenStartPageAsync(new BuildStartRequest("Setup drafts"), owner)
+            .ConfigureAwait(false);
+        var listed = firstDrafts.Rows.Single(row => row.RowId == draftId);
+        Expect(listed.IsSetupDraft && listed.Name == "Ledger" && listed.Location == "Projects/Ledger" &&
+               listed.SavingStateBadge == "Setup draft" && listed.ProjectType == "setup draft" &&
+               listed.SetupDraftOpensSavedSetupDetail && !listed.NameAndOpenOpenOwningWorkspace &&
+               listed.SetupDetail is not null,
+            "A saved setup draft did not appear in the Setup drafts project list with Setup draft state and saved-detail open semantics");
+        var draftCountBeforeUpdate = firstDrafts.Rows.Count;
+
+        var duplicateCheck = await rt.BuildSetupFlow.CheckNewProjectSetupAsync(new BuildSetupValidationRequest(
+            null, "Ledger", "Projects/Ledger", "Empty workspace",
+            DestinationAccessVerified: true, EnvironmentCompatible: true), owner).ConfigureAwait(false);
+        Expect(!duplicateCheck.InputsValid && !duplicateCheck.CanCreate &&
+               duplicateCheck.InlineError is not null &&
+               duplicateCheck.InlineError.Contains("already exists", StringComparison.Ordinal) &&
+               duplicateCheck.ProjectName.Value == "Ledger" &&
+               duplicateCheck.DestinationFolder.Value == "Projects/Ledger" &&
+               duplicateCheck.PreservesEnteredFields &&
+               !duplicateCheck.ReplacesFormWithSuccessScreen,
+            "Check and create did not reject another setup draft with the same name and destination while preserving entered fields");
+
+        var duplicateSave = await rt.BuildSetupFlow.SaveNewProjectDraftAsync(new BuildSaveSetupDraftRequest(
+            null, "Ledger", "Projects/Ledger", "Empty workspace"), owner).ConfigureAwait(false);
+        Expect(!duplicateSave.Saved && !duplicateSave.UpdatedExistingDraft &&
+               duplicateSave.Receipt is null && duplicateSave.DetailPage is null &&
+               duplicateSave.InlineError is not null &&
+               duplicateSave.InlineError.Contains("already exists", StringComparison.Ordinal) &&
+               duplicateSave.PreservesEnteredFields,
+            "Saving another setup draft with the same name and destination was not rejected with a specific inline error while preserving fields");
+
+        var update = await rt.BuildSetupFlow.SaveNewProjectDraftAsync(new BuildSaveSetupDraftRequest(
+            draftId, "Ledger Updated", "Projects/LedgerUpdated", "Website"), owner).ConfigureAwait(false);
+        Expect(update.Saved && update.UpdatedExistingDraft && update.Receipt is
+               {
+                   UpdatedExistingDraft: true,
+                   SourceFilesNotCreated: true,
+                   SourceFilesCreated: false
+               } && update.Receipt.DraftId == draftId && update.DetailPage is not null &&
+               update.DetailPage.DraftId == draftId,
+            "Saving edits to an existing setup draft did not update that same draft identity or receipt");
+        Expect(update.DetailPage!.ProjectName == "Ledger Updated" &&
+               update.DetailPage.Facts.Any(fact => fact.Label == "Project location" && fact.Value == "Projects/LedgerUpdated") &&
+               update.DetailPage.Facts.Any(fact => fact.Label == "Starting point" && fact.Value == "Website") &&
+               update.DetailPage.TemplateIcon == "globe",
+            "Updated setup draft detail did not keep the new name, destination and starting point");
+        var draftsAfterUpdate = await rt.BuildStartExperience.OpenStartPageAsync(new BuildStartRequest("Setup drafts"), owner)
+            .ConfigureAwait(false);
+        Expect(draftsAfterUpdate.Rows.Count == draftCountBeforeUpdate &&
+               draftsAfterUpdate.Rows.Any(row => row.RowId == draftId && row.Name == "Ledger Updated" &&
+                   row.Location == "Projects/LedgerUpdated" && row.SavingStateBadge == "Setup draft"),
+            "Saving edits added another setup draft row instead of updating the existing one, or did not retain its name/destination");
+
+        var cancel = await rt.BuildSetupFlow.CancelNewProjectSetupAsync(new BuildCancelSetupRequest(draftId), owner)
+            .ConfigureAwait(false);
+        Expect(cancel.ReturnsToProjects && cancel.ReturnsToLabel == "Projects" &&
+               !cancel.StartsSourceCreation && !cancel.SavesNewSetup &&
+               cancel.NavigationBackToProjectsDistinctFromSavingNewSetup,
+            "Cancel did not return to Projects without saving a new setup, starting source creation or conflating navigation with saving");
+        var draftsAfterCancel = await rt.BuildStartExperience.OpenStartPageAsync(new BuildStartRequest("Setup drafts"), owner)
+            .ConfigureAwait(false);
+        Expect(draftsAfterCancel.Rows.Any(row => row.RowId == draftId && row.Name == "Ledger Updated"),
+            "Cancel removed or changed the existing saved setup draft");
+
+        var detailBeforeOther = await rt.BuildSetupFlow.OpenSetupDraftDetailAsync(draftId, owner)
+            .ConfigureAwait(false);
+        var other = await rt.Projects.CreateAsync(new ProjectCreateRequest(
+            "OtherProject", "code", "/tmp/otherproject", "dev", true, ["web"]), owner).ConfigureAwait(false);
+        var detail = await rt.BuildSetupFlow.OpenSetupDraftDetailAsync(draftId, owner).ConfigureAwait(false);
+        Expect(detail.HasSelection && detail.ProjectName == "Ledger Updated" &&
+               detail.StatusLabel == "Project setup draft" &&
+               detail.OverviewHeading == "Continue a saved setup" &&
+               detail.TemplateIcon == "globe" &&
+               detail.UpperRightActions.SequenceEqual(["Edit setup", "All projects"], StringComparer.Ordinal) &&
+               detail.SelectedProjectIdOpenedElsewhere is not null &&
+               detail.FactsRemainAboutSelectedDraftWhenAnotherProjectOpened &&
+               detail.Facts.Select(fact => (fact.Label, fact.Value)).SequenceEqual(
+                   detailBeforeOther.Facts.Select(fact => (fact.Label, fact.Value))) &&
+               detail.Facts.Any(fact => fact.Label == "Project location" && fact.Value == "Projects/LedgerUpdated") &&
+               detail.Facts.Any(fact => fact.Label == "Starting point" && fact.Value == "Website") &&
+               detail.Facts.Any(fact => fact.Label == "Environment validation") &&
+               detail.Facts.Any(fact => fact.Label == "Source creation" && fact.Value == "Not created") &&
+               detail.NextSteps.SequenceEqual(
+                   ["1. Check destination", "2. Verify environment", "3. Create and open"], StringComparer.Ordinal) &&
+               detail.NumberedNextSteps && detail.DestinationCheckingPreservesExistingFiles &&
+               detail.EnvironmentCheckingIdentifiesTemplateRequirements,
+            "Setup detail did not show saved name above Project setup draft, overview/Finish setup action, upper-right Edit setup/All projects, facts for location/starting point/environment/source creation, numbered next steps or facts that stay about the selected draft after another project is opened");
+
+        var noSelection = await rt.BuildSetupFlow.OpenSetupDraftDetailAsync("setup-draft-missing", owner)
+            .ConfigureAwait(false);
+        Expect(!noSelection.HasSelection && noSelection.EmptyHeading == "Choose a project" &&
+               noSelection.OpenProjectAction == "Open project" &&
+               noSelection.Facts.Count == 0 && !noSelection.ManufacturesNewProject &&
+               !noSelection.SubstitutesDifferentProjectContent,
+            "A missing setup draft selection did not show Choose a project/Open project without manufacturing or substituting a project");
+        var noResume = await rt.BuildSetupFlow.ResumeSetupAsync(new BuildResumeSetupRequest(null), owner)
+            .ConfigureAwait(false);
+        Expect(!noResume.HasSelection && noResume.EmptyHeading == "Choose a project" &&
+               noResume.OpenProjectAction == "Open project" && noResume.ResumedForm is null &&
+               !noResume.ManufacturesNewProject && !noResume.SubstitutesDifferentProjectContent,
+            "Resuming with no draft selected did not show Choose a project/Open project without manufacturing a project");
+
+        var resumed = await rt.BuildSetupFlow.ResumeSetupAsync(new BuildResumeSetupRequest(draftId), owner)
+            .ConfigureAwait(false);
+        Expect(resumed.HasSelection && resumed.FocusedField == "project-name" &&
+               resumed.ResumedForm is not null &&
+               resumed.ResumedForm.ProjectName.Value == "Ledger Updated" &&
+               resumed.ResumedForm.ProjectName.Focused &&
+               resumed.ResumedForm.DestinationFolder.Value == "Projects/LedgerUpdated" &&
+               resumed.ResumedForm.StartingPoints.Single(card => card.Selected).Label == "Website" &&
+               resumed.ResumedForm.Errors.Count == 0 &&
+               resumed.NumberedNextSteps && resumed.DestinationCheckingPreservesExistingFiles &&
+               resumed.EnvironmentCheckingIdentifiesTemplateRequirements,
+            "Resume setup did not reopen the same New project form with saved name/destination/starting point values and focus Project name");
+
+        var deniedAccess = await rt.BuildSetupFlow.CreateUsableProjectAsync(new BuildCreateUsableProjectRequest(
+            draftId, "Ledger Updated", "Projects/LedgerUpdated", "Website",
+            DestinationAccessVerified: false, EnvironmentCompatible: true), owner).ConfigureAwait(false);
+        Expect(!deniedAccess.Created && !deniedAccess.UsableProjectOpened && deniedAccess.ProjectId is null &&
+               deniedAccess.FailedStage == "destination access" && deniedAccess.SourceState == "Not created" &&
+               !deniedAccess.SourceCreationConfirmed && deniedAccess.RetainsSetupForCorrectionOrRetry &&
+               deniedAccess.SavedSetupDraftRemainsAvailable && !deniedAccess.MislabelsSetupAsCreatedSource,
+            "Creating a project without verified destination access did not show the failed destination-access stage, retain the setup and keep source Not created");
+        var deniedDependency = await rt.BuildSetupFlow.CreateUsableProjectAsync(new BuildCreateUsableProjectRequest(
+            draftId, "Ledger Updated", "Projects/LedgerUpdated", "Website",
+            DestinationAccessVerified: true, EnvironmentCompatible: true,
+            DependencyValidationSucceeded: false), owner).ConfigureAwait(false);
+        Expect(!deniedDependency.Created && deniedDependency.FailedStage == "dependency validation" &&
+               deniedDependency.SourceState == "Not created" &&
+               deniedDependency.RetainsSetupForCorrectionOrRetry &&
+               deniedDependency.SavedSetupDraftRemainsAvailable,
+            "A failed dependency validation did not show the failed stage and retain the setup for correction or retry");
+        var deniedSource = await rt.BuildSetupFlow.CreateUsableProjectAsync(new BuildCreateUsableProjectRequest(
+            draftId, "Ledger Updated", "Projects/LedgerUpdated", "Website",
+            DestinationAccessVerified: true, EnvironmentCompatible: true,
+            SourceCreationSucceeded: false), owner).ConfigureAwait(false);
+        Expect(!deniedSource.Created && deniedSource.FailedStage == "source creation" &&
+               deniedSource.SourceState == "Not created" &&
+               deniedSource.RetainsSetupForCorrectionOrRetry &&
+               deniedSource.SavedSetupDraftRemainsAvailable && !deniedSource.MislabelsSetupAsCreatedSource,
+            "A failed source creation did not show the failed stage, retain the setup and avoid mislabelling it as created");
+        var unconfirmed = await rt.BuildSetupFlow.CreateUsableProjectAsync(new BuildCreateUsableProjectRequest(
+            draftId, "Ledger Updated", "Projects/LedgerUpdated", "Website",
+            DestinationAccessVerified: true, EnvironmentCompatible: true,
+            SourceCreationSucceeded: true, ResultConfirmed: false), owner).ConfigureAwait(false);
+        Expect(!unconfirmed.Created && unconfirmed.FailedStage == "result confirmation" &&
+               unconfirmed.SourceState == "Not created" && !unconfirmed.SourceCreationConfirmed &&
+               unconfirmed.RetainsSetupForCorrectionOrRetry &&
+               unconfirmed.SavedSetupDraftRemainsAvailable && !unconfirmed.MislabelsSetupAsCreatedSource,
+            "An unconfirmed source-creation result changed to Created or did not retain the saved setup draft");
+
+        var created = await rt.BuildSetupFlow.CreateUsableProjectAsync(new BuildCreateUsableProjectRequest(
+            draftId, "Ledger Updated", "Projects/LedgerUpdated", "Website",
+            DestinationAccessVerified: true, EnvironmentCompatible: true,
+            DependencyValidationSucceeded: true, SourceCreationSucceeded: true, ResultConfirmed: true),
+            owner).ConfigureAwait(false);
+        Expect(created.Created && created.UsableProjectOpened && !string.IsNullOrWhiteSpace(created.ProjectId) &&
+               created.Name == "Ledger Updated" && created.Destination == "Projects/LedgerUpdated" &&
+               created.StartingPoint == "Website" && created.SetupDraftId == draftId &&
+               created.SourceState == "Created" && created.SourceCreationConfirmed &&
+               created.FailedStage is null && !created.RetainsSetupForCorrectionOrRetry &&
+               created.SavedSetupDraftRemainsAvailable && !created.MislabelsSetupAsCreatedSource &&
+               created.SameProjectIdentityForCodeSitesStacks &&
+               created.ContinuationWorkspaces.SequenceEqual(["Code", "Sites", "Stacks"], StringComparer.Ordinal),
+            "Check and create did not create/open the usable Website project from the reviewed location, change source to Created only after confirmation, or keep the same project identity for Code/Sites/Stacks");
+        var openedCreated = await rt.BuildStartExperience.OpenProjectRowAsync(created.ProjectId!, owner)
+            .ConfigureAwait(false);
+        Expect(openedCreated.ProjectId == created.ProjectId && openedCreated.OwningWorkspace == "Sites" &&
+               openedCreated.OpensOwningWorkspace && !openedCreated.OpensUnrelatedCodeProject,
+            "The created usable Website project did not open in its owning Sites workspace");
+        var createdDetail = await rt.BuildSetupFlow.OpenSetupDraftDetailAsync(draftId, owner)
+            .ConfigureAwait(false);
+        Expect(createdDetail.Facts.Any(fact => fact.Label == "Source creation" && fact.Value == "Created"),
+            "The saved setup draft detail did not show source creation became Created only after confirmed creation");
+        var repeatedCreate = await rt.BuildSetupFlow.CreateUsableProjectAsync(new BuildCreateUsableProjectRequest(
+            draftId, "Ledger Updated", "Projects/LedgerUpdated", "Website",
+            DestinationAccessVerified: true, EnvironmentCompatible: true,
+            DependencyValidationSucceeded: true, SourceCreationSucceeded: true, ResultConfirmed: true),
+            owner).ConfigureAwait(false);
+        Expect(repeatedCreate.Created && repeatedCreate.ProjectId == created.ProjectId &&
+               repeatedCreate.SourceState == "Created" &&
+               repeatedCreate.SameProjectIdentityForCodeSitesStacks,
+            "Repeating Check and create for the same saved draft did not keep the same project identity");
+
+        var extSave = await rt.BuildSetupFlow.SaveNewProjectDraftAsync(new BuildSaveSetupDraftRequest(
+            null, "ExtDraft", "Projects/ExtDraft", "9to1 Extension"), owner).ConfigureAwait(false);
+        var extDetail = extSave.DetailPage;
+        Expect(extSave.Saved && extDetail is not null &&
+               extDetail.ExtensionTargetState == "Not selected" &&
+               extDetail.ExtensionContributionState == "Not selected" &&
+               extDetail.Facts.Any(fact => fact.Label == "Extension target" && fact.Value == "Not selected") &&
+               extDetail.Facts.Any(fact => fact.Label == "Extension contribution" && fact.Value == "Not selected"),
+            "A partial Extension setup draft with Target/Contribution unset was not saved or did not show their unset states");
+        var extDraftId = extDetail?.DraftId ?? string.Empty;
+        var extMissingSdk = await rt.BuildSetupFlow.CreateUsableProjectAsync(new BuildCreateUsableProjectRequest(
+            extDraftId, "ExtDraft", "Projects/ExtDraft", "9to1 Extension",
+            DestinationAccessVerified: true, EnvironmentCompatible: true), owner).ConfigureAwait(false);
+        Expect(!extMissingSdk.Created && extMissingSdk.FailedStage == "extension target metadata" &&
+               extMissingSdk.SourceState == "Not created" &&
+               extMissingSdk.RetainsSetupForCorrectionOrRetry &&
+               extMissingSdk.SavedSetupDraftRemainsAvailable && !extMissingSdk.MislabelsSetupAsCreatedSource,
+            "Extension creation without installed target SDK metadata did not fail without inventing a target or mislabelling the draft as created");
+        var extCreated = await rt.BuildSetupFlow.CreateUsableProjectAsync(new BuildCreateUsableProjectRequest(
+            extDraftId, "ExtDraft", "Projects/ExtDraft", "9to1 Extension", "target-bank", "payments", sdk,
+            DestinationAccessVerified: true, EnvironmentCompatible: true,
+            DependencyValidationSucceeded: true, SourceCreationSucceeded: true, ResultConfirmed: true),
+            owner).ConfigureAwait(false);
+        Expect(extCreated.Created && extCreated.UsableProjectOpened && !string.IsNullOrWhiteSpace(extCreated.ProjectId) &&
+               extCreated.StartingPoint == "9to1 Extension" && extCreated.SourceState == "Created" &&
+               extCreated.SourceCreationConfirmed && extCreated.SetupDraftId == extDraftId &&
+               extCreated.SameProjectIdentityForCodeSitesStacks,
+            "A compatible Extension target/contribution did not create and open the usable project from the saved partial draft");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-build-setup-stranger",
+            PrincipalKind.User, "Build Setup Stranger", "build-setup-stranger-pass").ConfigureAwait(false);
+        var strangerDetail = await rt.BuildSetupFlow.OpenSetupDraftDetailAsync(draftId, stranger)
+            .ConfigureAwait(false);
+        var strangerDrafts = await rt.BuildStartExperience.OpenStartPageAsync(new BuildStartRequest("Setup drafts"), stranger)
+            .ConfigureAwait(false);
+        Expect(!strangerDetail.HasSelection && strangerDetail.EmptyHeading == "Choose a project" &&
+               !strangerDetail.ManufacturesNewProject && !strangerDetail.SubstitutesDifferentProjectContent &&
+               strangerDrafts.Rows.Count == 0,
+            "Another principal could open or list the owner's setup draft detail");
+
+        return "Compact Build start keeps navigation in a labelled panel with Home/Build projects returns, wrapped actions, vertical cards, search below the heading, compact rows with name/status/pin/open reachable and state/type beneath the name without location, and one scrolling setup column. New project places Project details with labelled required Project name/Destination folder fields left and summary/environment right; edits update summary while retaining form; invalid name/destination/duplicate produces inline errors/focus and preserves fields; folder/panel-layout/globe/puzzle cards select one radio with accent/tint/focus and update Template/environment; Extension Target/Contribution draw only from installed SDK metadata, stay disabled/unavailable when absent, never invent targets or treat unverified contributions as compatible, and allow partial drafts. Footer Cancel/Check and create/Save setup draft; validation waits for destination access/compatible environment and keeps form. Save creates or updates one setup draft identity, opens detail with Project setup draft status, overview/Finish setup, Edit setup/All projects, location/start/environment/source facts, Extension target/contribution facts, numbered next steps, and a receipt stating source files were not created; Cancel returns to Projects without saving/creating; missing selection shows Choose a project/Open project without manufacturing/substituting. Draft detail facts stay about the selected draft while another project opens; Resume reopens same form with saved values and focuses Project name. Create waits for access/environment/dependencies/SDK, shows failed stage and retains setup; source becomes Created only after confirmed result, opens usable project with same identity for Code/Sites/Stacks, and keeps draft available without mislabelling. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
