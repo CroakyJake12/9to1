@@ -10,7 +10,11 @@ public sealed record OrganisationMemberInput(
     string Address,
     string Role,
     string State = "Active",
-    IReadOnlyList<string>? Assignments = null);
+    IReadOnlyList<string>? Assignments = null,
+    bool OrganisationFundedAdmission = false,
+    IReadOnlyList<string>? SharedAssets = null,
+    IReadOnlyList<string>? Schedules = null,
+    IReadOnlyList<string>? TeamAiResponsibilities = null);
 
 public sealed record OrganisationInvitationInput(
     string InvitationId,
@@ -31,7 +35,10 @@ public sealed record OrganisationAdminStartRequest(
     IReadOnlyList<string>? ActorCapabilities = null,
     string? ActorDelegationLimit = null,
     IReadOnlyList<OrganisationFeatureChoiceInput>? Features = null,
-    IReadOnlyList<OrganisationRequiredPackageInput>? RequiredPackages = null);
+    IReadOnlyList<OrganisationRequiredPackageInput>? RequiredPackages = null,
+    IReadOnlyList<OrganisationSharedResourceInput>? SharedResources = null,
+    IReadOnlyList<OrganisationDeviceInput>? EnrolledDevices = null,
+    IReadOnlyList<OrganisationTeamAgentInput>? TeamAgents = null);
 
 public sealed record OrganisationAdminOpenRequest(
     string OrganisationId,

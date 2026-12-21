@@ -542,6 +542,11 @@
       "V10-REQ-00639",
       "V10-REQ-00640",
       "V10-REQ-00641"
+    ],
+    "trust.organisation-shared-services": [
+      "V10-REQ-00642",
+      "V10-REQ-00643",
+      "V10-REQ-00644"
     ]
   },
   "product_checks": [

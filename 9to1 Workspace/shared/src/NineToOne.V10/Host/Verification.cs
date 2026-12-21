@@ -145,6 +145,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.organisation-roles-policies", OrganisationRolesPoliciesAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-policy-delivery", OrganisationPolicyDeliveryAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-resources-billing", OrganisationResourcesBillingAsync).ConfigureAwait(false);
+        await Add(checks, "trust.organisation-shared-services", OrganisationSharedServicesAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -20668,6 +20669,233 @@ public sealed class VerificationRunner
             "organisation-billing.not_found", "foreign billing view").ConfigureAwait(false);
 
         return "Usage & credits displays Allocated, Available, Reserved, Consumed, Rolled-over and Expired as distinct labelled values with observation time; filters identify resource type, period and eligible member/team; selecting a value opens attributable ledger entries; seat count or role label does not create resources and missing commercial data does not become a guessed allowance. Allocation editor shows source pool, recipient scope, current ceiling, proposed amount, unspent/reserved state and resulting available balance; Apply revalidates unspent/reservation state, preserves existing admitted work allocation, reports partial/rejected reasons without double-counting credits. Rollover shows source lot, eligible amount, policy and expiry where contract permits; calculated amount is inspectable separately from completed credit operation; no hard-coded carryover duration or silent conversion of expired credits. Organisation billing identifies billed organisation, payer scope, subscription/allocations, invoices and payment state; changes require current itemised quote with currency/recurrence/effective date/charge consequences; estimated usage, quoted charge, settled and failed payments remain separate; organisation subscription changes never modify personal billing. Validation and neutral foreign ownership boundaries verified";
+    }
+
+    private async Task<string> OrganisationSharedServicesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        _ = await rt.OrganisationAdmin.StartAsync(new OrganisationAdminStartRequest(
+            "org-shared-1", "Harbor Collective", "Owner", 6,
+            [
+                new OrganisationMemberInput("mem-owner", "Alex Owner", "alex@example.com", "Owner", "Active"),
+                new OrganisationMemberInput("mem-coordinator", "Sam Coordinator", "sam@example.com", "Admin", "Active"),
+                new OrganisationMemberInput("mem-leave", "Pat Leaving", "pat@example.com", "Member", "Active",
+                    ["Team Space & Drive"],
+                    OrganisationFundedAdmission: true,
+                    SharedAssets: ["asset-leave-1"],
+                    Schedules: ["schedule-leave-1"],
+                    TeamAiResponsibilities: ["agent-leave-1"])
+            ],
+            ["org-shared-1"], null, null, null,
+            null, null,
+            null, null,
+            [
+                new OrganisationSharedResourceInput("res-drive", "Shared Team Drive", "Team Space & Drive",
+                    "Alex Owner; Sam Coordinator", "Shared drive access for project team", "FilesService/Drive", "Files", true),
+                new OrganisationSharedResourceInput("res-connect", "Team Connect Channel", "Connect",
+                    "Alex Owner", "Messages channel for project team", "ConnectService", "Connect", false)
+            ],
+            [
+                new OrganisationDeviceInput("device-reachable", "Laptop 1", true, true, true, "3"),
+                new OrganisationDeviceInput("device-offline", "Laptop 2", true, true, false, "3"),
+                new OrganisationDeviceInput("device-unacked", "Tablet 1", true, false, true, null)
+            ],
+            [
+                new OrganisationTeamAgentInput("agent-shared-1", "Shared Assistant", "Assistant", "mem-owner",
+                    "Project team workspace", "Available",
+                    ["schedule-weekly-1"], ["asset-shared-1"], ["pending-review-1"]),
+                new OrganisationTeamAgentInput("agent-leave-1", "Leaving Specialist", "Specialist", "mem-leave",
+                    "Leaving member scope", "Available",
+                    ["schedule-leave-1"], ["asset-leave-1"], ["pending-leave-1"])
+            ]), owner).ConfigureAwait(false);
+
+        var drive = await rt.OrganisationSharedServices.OpenSharedResourcesAsync(
+            new OrganisationSharedResourcesRequest("org-shared-1", "Team Space & Drive", "res-drive"), owner)
+            .ConfigureAwait(false);
+        var selectedDrive = drive.SelectedResource!;
+        Expect(drive.Surface == "Team Space & Drive" && drive.Resources.Count == 1 &&
+               drive.AdministrativeAccessDoesNotAutomaticallyExposePrivateData &&
+               drive.SelectedResourceLabel is not null &&
+               drive.SelectedResourceLabel.Contains("Shared Team Drive", StringComparison.Ordinal) &&
+               drive.SelectedResourceLabel.Contains("FilesService/Drive", StringComparison.Ordinal) &&
+               drive.SelectedResourceLabel.Contains("Shared drive access for project team", StringComparison.Ordinal) &&
+               selectedDrive.ResourceId == "res-drive" && selectedDrive.Name == "Shared Team Drive" &&
+               selectedDrive.ResponsiblePeople == "Alex Owner; Sam Coordinator" &&
+               selectedDrive.EffectiveScope == "Shared drive access for project team" &&
+               selectedDrive.OwningService == "FilesService/Drive" &&
+               selectedDrive.OpenInOwningAppLabel == "Open in owning app" &&
+               selectedDrive.OpenInOwningAppAction is { Label: "Open in owning app", Enabled: true } &&
+               selectedDrive.SupportedConfigurationActions.Count == 1 &&
+               selectedDrive.OpenInOwningAppBesideConfigurationActions &&
+               selectedDrive.AccessAndConfigurationManagedThroughOwningService &&
+               selectedDrive.AdministrativeAccessDoesNotExposePrivateConversations &&
+               selectedDrive.AdministrativeAccessDoesNotExposePersonalFiles &&
+               selectedDrive.AdministrativeAccessDoesNotExposePersonalMemory &&
+               drive.Message.Contains("Open in owning app sits beside supported configuration actions", StringComparison.Ordinal) &&
+               drive.Message.Contains("does not automatically expose private conversations, personal files or personal memory", StringComparison.Ordinal),
+            "Team Space & Drive shared page did not show selected resource/responsible people/effective scope, Open in owning app beside configuration actions, or restrict administrative access from private data");
+        var connect = await rt.OrganisationSharedServices.OpenSharedResourcesAsync(
+            new OrganisationSharedResourcesRequest("org-shared-1", "Connect", "res-connect"), owner).ConfigureAwait(false);
+        Expect(connect.Resources.Count == 1 && connect.SelectedResource!.ResourceId == "res-connect" &&
+               connect.SelectedResource.SupportedConfigurationActions.Count == 0 &&
+               connect.SelectedResource.OpenInOwningAppBesideConfigurationActions &&
+               connect.SelectedResource.AdministrativeAccessDoesNotExposePrivateConversations &&
+               connect.SelectedResource.AdministrativeAccessDoesNotExposePersonalMemory,
+            "Connect shared page did not show the selected channel with owning-app action and private-data boundaries");
+        await ExpectV10Async(
+            () => rt.OrganisationSharedServices.OpenSharedResourcesAsync(
+                new OrganisationSharedResourcesRequest("org-shared-1", "Billing"), owner),
+            "organisation-shared.surface_invalid", "invalid shared resources surface").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationSharedServices.OpenSharedResourcesAsync(
+                new OrganisationSharedResourcesRequest("org-shared-1", "Connect", "res-drive"), owner),
+            "organisation-shared.resource_not_found", "shared resource selected on wrong surface").ConfigureAwait(false);
+
+        var mesh = await rt.OrganisationSharedServices.OpenDevicesMeshAsync(
+            new OrganisationDevicesMeshRequest("org-shared-1"), owner).ConfigureAwait(false);
+        var offlineDevice = mesh.Devices.Single(device => device.DeviceId == "device-offline");
+        var unackedDevice = mesh.Devices.Single(device => device.DeviceId == "device-unacked");
+        Expect(mesh.Devices.Count == 3 && mesh.EnrolledCount == 3 && mesh.PolicyAcknowledgedCount == 2 &&
+               mesh.ReachableCount == 2 && mesh.PolicyAcknowledgementIndependentOfReachability &&
+               offlineDevice is
+               {
+                   Enrolled: true,
+                   PolicyAcknowledged: true,
+                   Reachable: false,
+                   PolicyRevision: "3",
+                   StateLabel: "Offline",
+                   PolicyAcknowledgementListedIndependentlyOfReachability: true
+               } &&
+               unackedDevice is
+               {
+                   Enrolled: true,
+                   PolicyAcknowledged: false,
+                   Reachable: true,
+                   StateLabel: "Reachable",
+                   PolicyAcknowledgementListedIndependentlyOfReachability: true
+               } &&
+               mesh.Message.Contains("policy acknowledgement is shown independently of reachability", StringComparison.Ordinal),
+            "Devices & Mesh did not list enrolled devices and policy acknowledgement independently of reachability");
+
+        var agents = await rt.OrganisationSharedServices.OpenTeamAgentsAsync(
+            new OrganisationTeamAgentsRequest("org-shared-1", "agent-shared-1"), owner).ConfigureAwait(false);
+        var sharedDetail = agents.Detail!;
+        Expect(agents.Agents.Count == 2 && agents.SelectedAgentId == "agent-shared-1" &&
+               agents.ViewingDoesNotGrantPrivateSourcesOrRestartTask &&
+               sharedDetail.AgentId == "agent-shared-1" && sharedDetail.Name == "Shared Assistant" &&
+               sharedDetail.Kind == "Assistant" && sharedDetail.ResponsibleOwner == "Alex Owner" &&
+               sharedDetail.ConfiguredScope == "Project team workspace" &&
+               sharedDetail.OperationalState == "Available" &&
+               sharedDetail.AffectedSchedules.SequenceEqual(["schedule-weekly-1"], StringComparer.Ordinal) &&
+               sharedDetail.AffectedResources.SequenceEqual(["asset-shared-1"], StringComparer.Ordinal) &&
+               sharedDetail.PendingWork.SequenceEqual(["pending-review-1"], StringComparer.Ordinal) &&
+               sharedDetail.ChangeResponsibilityAction is { Label: "Change responsibility", Enabled: true } &&
+               sharedDetail.ViewingDoesNotGrantPrivateSources && sharedDetail.ViewingDoesNotRestartTask &&
+               sharedDetail.Message.Contains("does not grant its private sources or restart its task", StringComparison.Ordinal),
+            "Team Agents did not show shared Assistant/Specialist, responsible owner, configured scope, operational state or non-grant/non-restart viewing boundaries");
+        var responsibility = await rt.OrganisationSharedServices.PreviewTeamAgentResponsibilityAsync(
+            new OrganisationTeamAgentResponsibilityRequest("org-shared-1", "agent-leave-1", "mem-coordinator"), owner)
+            .ConfigureAwait(false);
+        Expect(responsibility.CurrentOwner == "Pat Leaving" && responsibility.ProposedOwner == "Sam Coordinator" &&
+               responsibility.AffectedSchedules.SequenceEqual(["schedule-leave-1"], StringComparer.Ordinal) &&
+               responsibility.AffectedResources.SequenceEqual(["asset-leave-1"], StringComparer.Ordinal) &&
+               responsibility.PendingWork.SequenceEqual(["pending-leave-1"], StringComparer.Ordinal) &&
+               responsibility.PreviewsAffectedSchedulesResourcesPendingWork &&
+               responsibility.RequiresEligibleOwner &&
+               responsibility.ViewingDoesNotGrantPrivateSources && responsibility.ViewingDoesNotRestartTask &&
+               responsibility.Message.Contains("previews affected schedules [schedule-leave-1]", StringComparison.Ordinal) &&
+               responsibility.Message.Contains("does not grant its private sources or restart its task", StringComparison.Ordinal),
+            "Changing team-agent responsibility did not preview affected schedules/resources/pending work, require eligible owner or retain non-grant/non-restart semantics");
+        await ExpectV10Async(
+            () => rt.OrganisationSharedServices.PreviewTeamAgentResponsibilityAsync(
+                new OrganisationTeamAgentResponsibilityRequest("org-shared-1", "agent-leave-1", "mem-missing"), owner),
+            "organisation-shared.owner_ineligible", "ineligible team-agent owner").ConfigureAwait(false);
+
+        var handoverReview = await rt.OrganisationSharedServices.ReviewSuspensionHandoverAsync(
+            new OrganisationSuspensionHandoverRequest("org-shared-1", "mem-leave", "Suspend"), owner).ConfigureAwait(false);
+        Expect(handoverReview.MemberName == "Pat Leaving" && handoverReview.Action == "Suspend" &&
+               handoverReview.OrganisationFundedAdmission.SequenceEqual(
+                   ["Organisation-funded admission for Pat Leaving (Member)"], StringComparer.Ordinal) &&
+               handoverReview.SharedAssets.SequenceEqual(["asset-leave-1"], StringComparer.Ordinal) &&
+               handoverReview.Schedules.SequenceEqual(["schedule-leave-1"], StringComparer.Ordinal) &&
+               handoverReview.TeamAiResponsibilities.SequenceEqual(["agent-leave-1"], StringComparer.Ordinal) &&
+               handoverReview.EligibleTransferOwners.Contains("mem-owner") &&
+               handoverReview.EligibleTransferOwners.Contains("mem-coordinator") &&
+               handoverReview.CanResolveTransfersBeforeCommit &&
+               handoverReview.OfflineCleanupPending.SequenceEqual(["device-offline"], StringComparer.Ordinal) &&
+               handoverReview.BlockNewApplicableAccessOnApply &&
+               handoverReview.CompletedWorkRetainsOriginalIdentity &&
+               handoverReview.PersonalDataRetainsOriginalHistory &&
+               handoverReview.Message.Contains("new applicable access is blocked", StringComparison.Ordinal) &&
+               handoverReview.Message.Contains("offline cleanup remains pending", StringComparison.Ordinal) &&
+               handoverReview.Message.Contains("completed work/personal data retain original identities and histories", StringComparison.Ordinal),
+            "Suspension/handover review did not show organisation-funded admission, shared assets, schedules, team-AI responsibilities, eligible transfer owners, offline cleanup and retained identities/histories");
+        await ExpectV10Async(
+            () => rt.OrganisationSharedServices.ApplySuspensionHandoverAsync(
+                new OrganisationSuspensionHandoverApplyRequest("org-shared-1", "mem-leave", "Suspend", [], false), owner),
+            "organisation-shared.suspension_confirmation_required", "suspension handover without confirmation").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationSharedServices.ApplySuspensionHandoverAsync(
+                new OrganisationSuspensionHandoverApplyRequest("org-shared-1", "mem-leave", "Suspend",
+                    [new HandoverTransferInput("asset-leave-1", "mem-leave")]), owner),
+            "organisation-shared.transfer_owner_ineligible", "transfer to the suspended member").ConfigureAwait(false);
+        var handoverApplied = await rt.OrganisationSharedServices.ApplySuspensionHandoverAsync(
+            new OrganisationSuspensionHandoverApplyRequest("org-shared-1", "mem-leave", "Suspend",
+                [
+                    new HandoverTransferInput("asset-leave-1", "mem-coordinator"),
+                    new HandoverTransferInput("agent-leave-1", "mem-coordinator")
+                ]), owner).ConfigureAwait(false);
+        Expect(handoverApplied.Applied && handoverApplied.Action == "Suspend" &&
+               handoverApplied.Transfers.Count == 2 &&
+               handoverApplied.Transfers.All(transfer => transfer.Applied && transfer.ToOwnerMemberId == "mem-coordinator" &&
+                   transfer.ToOwnerName == "Sam Coordinator") &&
+               handoverApplied.BlockedNewApplicableAccess &&
+               handoverApplied.OfflineCleanupPending.SequenceEqual(["device-offline"], StringComparer.Ordinal) &&
+               handoverApplied.OfflineCleanupRemainsPending &&
+               handoverApplied.CompletedWorkRetainsOriginalIdentity &&
+               handoverApplied.PersonalDataRetainsOriginalHistory &&
+               handoverApplied.Message.Contains("New applicable access is blocked", StringComparison.Ordinal) &&
+               handoverApplied.Message.Contains("offline cleanup remains pending", StringComparison.Ordinal) &&
+               handoverApplied.Message.Contains("original identities and histories", StringComparison.Ordinal),
+            "Suspension/handover apply did not resolve supported transfers, block new applicable access, keep offline cleanup pending or retain completed work/personal data identities");
+        var agentAfterHandover = await rt.OrganisationSharedServices.OpenTeamAgentsAsync(
+            new OrganisationTeamAgentsRequest("org-shared-1", "agent-leave-1"), owner).ConfigureAwait(false);
+        Expect(agentAfterHandover.Detail!.ResponsibleOwner == "Sam Coordinator",
+            "Team-agent handover transfer did not update the responsible owner");
+        var suspendedPeople = await rt.OrganisationAdmin.OpenPeopleAsync(new PeopleOpenRequest(
+            "org-shared-1", "Suspended"), owner).ConfigureAwait(false);
+        Expect(suspendedPeople.Rows.Any(row => row.RowId == "mem-leave" && row.State == "Suspended"),
+            "Suspending a member did not move them to the Suspended People view");
+        await ExpectV10Async(
+            () => rt.OrganisationSharedServices.ApplySuspensionHandoverAsync(
+                new OrganisationSuspensionHandoverApplyRequest("org-shared-1", "mem-owner", "Remove", []), owner),
+            "organisation-shared.last_owner_blocked", "removing the last active owner").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationSharedServices.ReviewSuspensionHandoverAsync(
+                new OrganisationSuspensionHandoverRequest("org-shared-1", "mem-leave", "Pause"), owner),
+            "organisation-shared.action_invalid", "invalid suspension action").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationSharedServices.ReviewSuspensionHandoverAsync(
+                new OrganisationSuspensionHandoverRequest("org-shared-1", "mem-missing"), owner),
+            "organisation-shared.member_not_found", "suspension review for unknown member").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-org-shared-stranger",
+            PrincipalKind.User, "Org Shared Stranger", "org-shared-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationSharedServices.OpenSharedResourcesAsync(
+                new OrganisationSharedResourcesRequest("org-shared-1", "Connect"), stranger),
+            "organisation-admin.not_found", "foreign shared resources view").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationSharedServices.OpenDevicesMeshAsync(
+                new OrganisationDevicesMeshRequest("org-shared-1"), stranger),
+            "organisation-admin.not_found", "foreign devices view").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationSharedServices.OpenTeamAgentsAsync(
+                new OrganisationTeamAgentsRequest("org-shared-1"), stranger),
+            "organisation-admin.not_found", "foreign team agents view").ConfigureAwait(false);
+
+        return "Team Space & Drive and Connect manage access/configuration through canonical owning services, showing selected shared resource, responsible people and effective scope with Open in owning app beside supported configuration actions; administrative access does not automatically expose private conversations, personal files or personal memory. Devices & Mesh lists enrolled devices and policy acknowledgement independently of reachability; Team Agents show each shared Assistant/Specialist, responsible owner, configured scope and operational state, preview affected schedules/resources/pending work on responsibility change, and viewing never grants private sources or restarts the task. Suspension/removal review covers organisation-funded admission, shared assets, schedules and team-AI responsibilities; supported transfers resolve to eligible owners before commit; new applicable access is blocked when the operation applies, offline cleanup remains pending, and completed work/personal data retain original identities and histories. Validation and neutral foreign ownership boundaries verified";
     }
 
     private async Task<string> McpConnectorsAsync()

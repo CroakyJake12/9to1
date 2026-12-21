@@ -7,7 +7,7 @@ namespace NineToOne.V10.Trust;
 /// organisations. Layout/navigation destinations retain organisation identity;
 /// People table/filter/search/selection supports membership/invitation actions,
 /// authoritative seat capacity and per-recipient outcomes.</summary>
-public sealed class OrganisationAdminService : IOrganisationAdminService, IOrganisationRolesPoliciesService, IOrganisationPolicyDeliveryService
+public sealed class OrganisationAdminService : IOrganisationAdminService, IOrganisationRolesPoliciesService, IOrganisationPolicyDeliveryService, IOrganisationSharedServicesService
 {
     private static readonly (string Label, string Icon)[] DestinationOrder =
     [
@@ -116,6 +116,10 @@ public sealed class OrganisationAdminService : IOrganisationAdminService, IOrgan
                     State = state,
                     Assignments = (input.Assignments ?? []).Where(item => !string.IsNullOrWhiteSpace(item))
                         .Select(item => item.Trim()).ToList(),
+                    OrganisationFundedAdmission = input.OrganisationFundedAdmission,
+                    SharedAssets = (input.SharedAssets ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
+                    Schedules = (input.Schedules ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
+                    TeamAiResponsibilities = (input.TeamAiResponsibilities ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
                     At = DateTimeOffset.UtcNow
                 });
             }
@@ -281,6 +285,82 @@ public sealed class OrganisationAdminService : IOrganisationAdminService, IOrgan
                 });
             }
 
+            var sharedResources = new List<StoredSharedResource>();
+            foreach (var input in request.SharedResources ?? [])
+            {
+                if (input is null || string.IsNullOrWhiteSpace(input.ResourceId) ||
+                    string.IsNullOrWhiteSpace(input.Name) || string.IsNullOrWhiteSpace(input.Surface) ||
+                    string.IsNullOrWhiteSpace(input.ResponsiblePeople) || string.IsNullOrWhiteSpace(input.EffectiveScope) ||
+                    string.IsNullOrWhiteSpace(input.OwningService) || string.IsNullOrWhiteSpace(input.OwningApp))
+                {
+                    throw V10Guard.Validation("organisation-shared.resource_invalid", "F-TRUST",
+                        "Every shared resource requires identity, name, surface, responsible people, effective scope and owning service/app.");
+                }
+
+                sharedResources.Add(new StoredSharedResource
+                {
+                    ResourceId = input.ResourceId.Trim(),
+                    Name = input.Name.Trim(),
+                    Surface = input.Surface.Trim(),
+                    ResponsiblePeople = input.ResponsiblePeople.Trim(),
+                    EffectiveScope = input.EffectiveScope.Trim(),
+                    OwningService = input.OwningService.Trim(),
+                    OwningApp = input.OwningApp.Trim(),
+                    SupportsConfiguration = input.SupportsConfiguration
+                });
+            }
+
+            var devices = new List<StoredEnrolledDevice>();
+            foreach (var input in request.EnrolledDevices ?? [])
+            {
+                if (input is null || string.IsNullOrWhiteSpace(input.DeviceId) || string.IsNullOrWhiteSpace(input.Name))
+                {
+                    throw V10Guard.Validation("organisation-shared.device_invalid", "F-TRUST",
+                        "Every enrolled device requires identity and name.");
+                }
+
+                devices.Add(new StoredEnrolledDevice
+                {
+                    DeviceId = input.DeviceId.Trim(),
+                    Name = input.Name.Trim(),
+                    Enrolled = input.Enrolled,
+                    PolicyAcknowledged = input.PolicyAcknowledged,
+                    Reachable = input.Reachable,
+                    PolicyRevision = input.PolicyRevision?.Trim()
+                });
+            }
+
+            var teamAgents = new List<StoredTeamAgent>();
+            foreach (var input in request.TeamAgents ?? [])
+            {
+                if (input is null || string.IsNullOrWhiteSpace(input.AgentId) || string.IsNullOrWhiteSpace(input.Name) ||
+                    string.IsNullOrWhiteSpace(input.Kind) || string.IsNullOrWhiteSpace(input.ResponsibleOwnerMemberId) ||
+                    string.IsNullOrWhiteSpace(input.ConfiguredScope) || string.IsNullOrWhiteSpace(input.OperationalState))
+                {
+                    throw V10Guard.Validation("organisation-shared.agent_invalid", "F-TRUST",
+                        "Every Team Agent requires identity, name, kind, responsible owner, configured scope and operational state.");
+                }
+
+                if (!members.Any(member => string.Equals(member.MemberId, input.ResponsibleOwnerMemberId.Trim(), StringComparison.Ordinal) && member.State == "Active"))
+                {
+                    throw V10Guard.Validation("organisation-shared.owner_ineligible", "F-TRUST",
+                        "A Team Agent responsible owner must be an active member of the organisation.");
+                }
+
+                teamAgents.Add(new StoredTeamAgent
+                {
+                    AgentId = input.AgentId.Trim(),
+                    Name = input.Name.Trim(),
+                    Kind = input.Kind.Trim(),
+                    ResponsibleOwnerMemberId = input.ResponsibleOwnerMemberId.Trim(),
+                    ConfiguredScope = input.ConfiguredScope.Trim(),
+                    OperationalState = input.OperationalState.Trim(),
+                    AffectedSchedules = (input.AffectedSchedules ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
+                    AffectedResources = (input.AffectedResources ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
+                    PendingWork = (input.PendingWork ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList()
+                });
+            }
+
             var actorCapabilities = (request.ActorCapabilities ?? CapabilityCatalog.Keys.ToList())
                 .Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).Distinct(StringComparer.Ordinal).ToList();
             var actorDelegation = string.IsNullOrWhiteSpace(request.ActorDelegationLimit)
@@ -305,6 +385,9 @@ public sealed class OrganisationAdminService : IOrganisationAdminService, IOrgan
                 ActorDelegationLimit = actorDelegation,
                 Features = features,
                 RequiredPackages = requiredPackages,
+                SharedResources = sharedResources,
+                EnrolledDevices = devices,
+                TeamAgents = teamAgents,
                 At = DateTimeOffset.UtcNow
             };
             store.Organisations[key] = created;
@@ -1556,6 +1639,335 @@ public sealed class OrganisationAdminService : IOrganisationAdminService, IOrgan
         policy.RequiredDenial = snapshot.RequiredDenial;
     }
 
+    public async Task<OrganisationSharedResourcesView> OpenSharedResourcesAsync(
+        OrganisationSharedResourcesRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId))
+        {
+            throw V10Guard.Validation("organisation-shared.request_invalid", "F-TRUST",
+                "Shared resources require the selected organisation.");
+        }
+
+        var surface = request.Surface?.Trim() ?? string.Empty;
+        if (surface is not ("Team Space & Drive" or "Connect"))
+        {
+            throw V10Guard.Validation("organisation-shared.surface_invalid", "F-TRUST",
+                "Shared surface must be Team Space & Drive or Connect.");
+        }
+
+        var org = await ReadOwnedAsync(request.OrganisationId.Trim(), ctx, ct).ConfigureAwait(false);
+        var resources = org.SharedResources.Where(item => string.Equals(item.Surface, surface, StringComparison.OrdinalIgnoreCase))
+            .Select(ToSharedResourceView).ToArray();
+        OrganisationSharedResourceView? selected = null;
+        if (!string.IsNullOrWhiteSpace(request.SelectedResourceId))
+        {
+            selected = resources.FirstOrDefault(item =>
+                string.Equals(item.ResourceId, request.SelectedResourceId.Trim(), StringComparison.Ordinal))
+                ?? throw V10Guard.NotFound("organisation-shared.resource_not_found", "F-TRUST",
+                    "The selected shared resource does not exist on this surface in the organisation.");
+        }
+
+        return new(
+            org.OrganisationId,
+            surface,
+            resources,
+            selected is null ? null : $"{selected.Name} — owning service {selected.OwningService}, effective scope {selected.EffectiveScope}",
+            selected,
+            AdministrativeAccessDoesNotAutomaticallyExposePrivateData: true,
+            $"{surface} shows {resources.Length} selected shared resource(s) with responsible people and effective scope; Open in owning app sits beside supported configuration actions. Access and configuration are managed through canonical owning services, and administrative access does not automatically expose private conversations, personal files or personal memory.",
+            DateTimeOffset.UtcNow);
+    }
+
+    private static OrganisationSharedResourceView ToSharedResourceView(StoredSharedResource resource) => new(
+        resource.ResourceId,
+        resource.Name,
+        resource.Surface,
+        resource.ResponsiblePeople,
+        resource.EffectiveScope,
+        resource.OwningService,
+        "Open in owning app",
+        new AssumptionActionView("open-in-owning-app", "Open in owning app", "external-link", true, false),
+        resource.SupportsConfiguration
+            ? [new AssumptionActionView("configure", "Configure", "settings", true, false)]
+            : [],
+        OpenInOwningAppBesideConfigurationActions: true,
+        AccessAndConfigurationManagedThroughOwningService: true,
+        AdministrativeAccessDoesNotExposePrivateConversations: true,
+        AdministrativeAccessDoesNotExposePersonalFiles: true,
+        AdministrativeAccessDoesNotExposePersonalMemory: true);
+
+    public async Task<OrganisationDevicesMeshView> OpenDevicesMeshAsync(OrganisationDevicesMeshRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId))
+        {
+            throw V10Guard.Validation("organisation-shared.request_invalid", "F-TRUST",
+                "Devices & Mesh requires the selected organisation.");
+        }
+
+        var org = await ReadOwnedAsync(request.OrganisationId.Trim(), ctx, ct).ConfigureAwait(false);
+        var devices = org.EnrolledDevices.Select(device => new OrganisationDeviceMeshView(
+            device.DeviceId,
+            device.Name,
+            device.Enrolled,
+            device.PolicyAcknowledged,
+            device.Reachable,
+            device.PolicyRevision,
+            PolicyAcknowledgementListedIndependentlyOfReachability: true,
+            StateLabel: device.Reachable ? "Reachable" : "Offline")).ToArray();
+        return new(
+            org.OrganisationId,
+            devices,
+            devices.Count(device => device.Enrolled),
+            devices.Count(device => device.PolicyAcknowledged),
+            devices.Count(device => device.Reachable),
+            PolicyAcknowledgementIndependentOfReachability: true,
+            $"Devices & Mesh lists {devices.Length} device(s): {devices.Count(device => device.Enrolled)} enrolled and {devices.Count(device => device.PolicyAcknowledged)} policy-acknowledged; policy acknowledgement is shown independently of reachability ({devices.Count(device => device.Reachable)} reachable).",
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<OrganisationTeamAgentsView> OpenTeamAgentsAsync(OrganisationTeamAgentsRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId))
+        {
+            throw V10Guard.Validation("organisation-shared.request_invalid", "F-TRUST",
+                "Team Agents requires the selected organisation.");
+        }
+
+        var org = await ReadOwnedAsync(request.OrganisationId.Trim(), ctx, ct).ConfigureAwait(false);
+        var agents = org.TeamAgents.Select(agent => ToTeamAgentView(org, agent)).ToArray();
+        var selectedId = string.IsNullOrWhiteSpace(request.SelectedAgentId)
+            ? null
+            : request.SelectedAgentId.Trim();
+        StoredTeamAgent? selected = null;
+        if (selectedId is not null)
+        {
+            selected = org.TeamAgents.FirstOrDefault(item => string.Equals(item.AgentId, selectedId, StringComparison.Ordinal))
+                ?? throw V10Guard.NotFound("organisation-shared.agent_not_found", "F-TRUST",
+                    "The selected Team Agent does not exist in the organisation.");
+        }
+
+        var detail = selected is null ? null : ToTeamAgentDetail(org, selected);
+        return new(
+            org.OrganisationId,
+            agents,
+            selectedId,
+            detail,
+            ViewingDoesNotGrantPrivateSourcesOrRestartTask: true,
+            $"Team Agents shows {agents.Length} shared Assistant/Specialist agent(s) with responsible owner, configured scope and operational state. Viewing a team-agent record does not grant its private sources or restart its task.",
+            DateTimeOffset.UtcNow);
+    }
+
+    private static OrganisationTeamAgentView ToTeamAgentView(StoredOrg org, StoredTeamAgent agent)
+    {
+        var owner = org.Members.FirstOrDefault(member => string.Equals(member.MemberId, agent.ResponsibleOwnerMemberId, StringComparison.Ordinal));
+        return new(agent.AgentId, agent.Name, agent.Kind, agent.ResponsibleOwnerMemberId, owner?.Name ?? agent.ResponsibleOwnerMemberId, agent.ConfiguredScope, agent.OperationalState);
+    }
+
+    private static OrganisationTeamAgentDetailView ToTeamAgentDetail(StoredOrg org, StoredTeamAgent agent)
+    {
+        var view = ToTeamAgentView(org, agent);
+        return new(
+            view.AgentId,
+            view.Name,
+            view.Kind,
+            view.ResponsibleOwnerName,
+            view.ConfiguredScope,
+            view.OperationalState,
+            agent.AffectedSchedules,
+            agent.AffectedResources,
+            agent.PendingWork,
+            new AssumptionActionView("change-responsibility", "Change responsibility", "user-cog", true, false),
+            ViewingDoesNotGrantPrivateSources: true,
+            ViewingDoesNotRestartTask: true,
+            $"Team Agent {view.Name} is a shared {view.Kind} owned by {view.ResponsibleOwnerName}, scope {view.ConfiguredScope} and state {view.OperationalState}; viewing does not grant its private sources or restart its task.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<OrganisationTeamAgentResponsibilityPreviewView> PreviewTeamAgentResponsibilityAsync(
+        OrganisationTeamAgentResponsibilityRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId) ||
+            string.IsNullOrWhiteSpace(request.AgentId) || string.IsNullOrWhiteSpace(request.NewOwnerMemberId))
+        {
+            throw V10Guard.Validation("organisation-shared.responsibility_invalid", "F-TRUST",
+                "Changing team-agent responsibility requires organisation, agent and new owner.");
+        }
+
+        var org = await ReadOwnedAsync(request.OrganisationId.Trim(), ctx, ct).ConfigureAwait(false);
+        var agent = org.TeamAgents.FirstOrDefault(item => string.Equals(item.AgentId, request.AgentId.Trim(), StringComparison.Ordinal))
+            ?? throw V10Guard.NotFound("organisation-shared.agent_not_found", "F-TRUST", "The Team Agent does not exist in the organisation.");
+        var owner = org.Members.FirstOrDefault(member => string.Equals(member.MemberId, request.NewOwnerMemberId.Trim(), StringComparison.Ordinal) && member.State == "Active");
+        if (owner is null)
+        {
+            throw V10Guard.Validation("organisation-shared.owner_ineligible", "F-TRUST",
+                "The new Team Agent responsible owner must be an active member of the organisation.");
+        }
+
+        var current = ToTeamAgentView(org, agent);
+        return new(
+            org.OrganisationId,
+            agent.AgentId,
+            agent.Name,
+            current.ResponsibleOwnerName,
+            owner.Name,
+            agent.AffectedSchedules,
+            agent.AffectedResources,
+            agent.PendingWork,
+            PreviewsAffectedSchedulesResourcesPendingWork: true,
+            RequiresEligibleOwner: true,
+            ViewingDoesNotGrantPrivateSources: true,
+            ViewingDoesNotRestartTask: true,
+            $"Changing responsibility for Team Agent {agent.Name} from {current.ResponsibleOwnerName} to {owner.Name} previews affected schedules [{string.Join(", ", agent.AffectedSchedules)}], resources [{string.Join(", ", agent.AffectedResources)}] and pending work [{string.Join(", ", agent.PendingWork)}]; viewing the record does not grant its private sources or restart its task.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<OrganisationSuspensionHandoverReviewView> ReviewSuspensionHandoverAsync(
+        OrganisationSuspensionHandoverRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId) ||
+            string.IsNullOrWhiteSpace(request.MemberId))
+        {
+            throw V10Guard.Validation("organisation-shared.suspension_invalid", "F-TRUST",
+                "Suspension/handover review requires organisation and member identities.");
+        }
+
+        var action = NormalizeSuspensionAction(request.Action);
+        var org = await ReadOwnedAsync(request.OrganisationId.Trim(), ctx, ct).ConfigureAwait(false);
+        var member = org.Members.FirstOrDefault(item => string.Equals(item.MemberId, request.MemberId.Trim(), StringComparison.Ordinal))
+            ?? throw V10Guard.NotFound("organisation-shared.member_not_found", "F-TRUST", "The member does not exist in the organisation.");
+        var eligible = org.Members.Where(item => item.State == "Active" && !string.Equals(item.MemberId, member.MemberId, StringComparison.Ordinal))
+            .Select(item => item.MemberId).ToArray();
+        var pending = org.EnrolledDevices.Where(device => !device.Reachable).Select(device => device.DeviceId).ToArray();
+        var admission = member.OrganisationFundedAdmission
+            ? new[] { $"Organisation-funded admission for {member.Name} ({member.Role})" }
+            : Array.Empty<string>();
+        var transferable = member.SharedAssets.Concat(member.Schedules).Concat(member.TeamAiResponsibilities).ToArray();
+        return new(
+            org.OrganisationId,
+            member.MemberId,
+            member.Name,
+            action,
+            admission,
+            member.SharedAssets,
+            member.Schedules,
+            member.TeamAiResponsibilities,
+            eligible,
+            CanResolveTransfersBeforeCommit: eligible.Length > 0 && transferable.Length > 0,
+            pending,
+            BlockNewApplicableAccessOnApply: true,
+            CompletedWorkRetainsOriginalIdentity: true,
+            PersonalDataRetainsOriginalHistory: true,
+            $"Suspension/handover review for {member.Name} ({action}) in organisation {org.OrganisationName}: organisation-funded admission [{string.Join(", ", admission)}], shared assets [{string.Join(", ", member.SharedAssets)}], schedules [{string.Join(", ", member.Schedules)}] and team-AI responsibilities [{string.Join(", ", member.TeamAiResponsibilities)}]. Supported transfers can be resolved to eligible owners [{string.Join(", ", eligible)}] before committing; new applicable access is blocked when the operation applies, offline cleanup remains pending [{string.Join(", ", pending)}], and completed work/personal data retain original identities and histories.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<OrganisationSuspensionHandoverResultView> ApplySuspensionHandoverAsync(
+        OrganisationSuspensionHandoverApplyRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId) ||
+            string.IsNullOrWhiteSpace(request.MemberId) || request.Transfers is null)
+        {
+            throw V10Guard.Validation("organisation-shared.suspension_invalid", "F-TRUST",
+                "Suspension/handover apply requires organisation, member, action and transfer list.");
+        }
+
+        if (!request.Confirmed)
+        {
+            throw V10Guard.Validation("organisation-shared.suspension_confirmation_required", "F-TRUST",
+                "Suspension/handover requires confirmation.");
+        }
+
+        var action = NormalizeSuspensionAction(request.Action);
+        var appliedTransfers = new List<OrganisationHandoverTransferView>();
+        var org = await MutateOwnedAsync(request.OrganisationId.Trim(), ctx, current =>
+        {
+            var member = current.Members.FirstOrDefault(item => string.Equals(item.MemberId, request.MemberId.Trim(), StringComparison.Ordinal))
+                ?? throw V10Guard.NotFound("organisation-shared.member_not_found", "F-TRUST", "The member does not exist in the organisation.");
+            if (action == "Remove" && IsLastActiveOwner(current, member))
+            {
+                throw V10Guard.Validation("organisation-shared.last_owner_blocked", "F-TRUST",
+                    "Last active owner removal is blocked; assign another owner before removing this member.");
+            }
+
+            foreach (var transfer in request.Transfers)
+            {
+                if (transfer is null || string.IsNullOrWhiteSpace(transfer.Item) || string.IsNullOrWhiteSpace(transfer.ToOwnerMemberId))
+                {
+                    throw V10Guard.Validation("organisation-shared.transfer_invalid", "F-TRUST",
+                        "A supported transfer requires item and eligible owner.");
+                }
+
+                var owner = current.Members.FirstOrDefault(item => item.State == "Active" &&
+                    string.Equals(item.MemberId, transfer.ToOwnerMemberId.Trim(), StringComparison.Ordinal) &&
+                    !string.Equals(item.MemberId, member.MemberId, StringComparison.Ordinal));
+                if (owner is null)
+                {
+                    throw V10Guard.Validation("organisation-shared.transfer_owner_ineligible", "F-TRUST",
+                        "A transfer owner must be an active member other than the suspended/removed member.");
+                }
+
+                var agent = current.TeamAgents.FirstOrDefault(item =>
+                    string.Equals(item.AgentId, transfer.Item.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(item.Name, transfer.Item.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (agent is not null)
+                {
+                    agent.ResponsibleOwnerMemberId = owner.MemberId;
+                }
+
+                appliedTransfers.Add(new OrganisationHandoverTransferView(transfer.Item.Trim(), owner.MemberId, owner.Name, Applied: true));
+            }
+
+            if (action == "Suspend")
+            {
+                member.State = "Suspended";
+                member.At = DateTimeOffset.UtcNow;
+            }
+            else
+            {
+                current.Members.Remove(member);
+            }
+
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        var pending = org.EnrolledDevices.Where(device => !device.Reachable).Select(device => device.DeviceId).ToArray();
+        var memberName = org.Members.FirstOrDefault(item => string.Equals(item.MemberId, request.MemberId.Trim(), StringComparison.Ordinal))?.Name
+                         ?? appliedTransfers.FirstOrDefault()?.ToOwnerName
+                         ?? request.MemberId.Trim();
+        await AuditAsync("organisation_shared.suspension_handover", ctx, org.OrganisationId, $"{request.MemberId.Trim()}:{action}", ct)
+            .ConfigureAwait(false);
+        return new(
+            org.OrganisationId,
+            request.MemberId.Trim(),
+            memberName,
+            action,
+            Applied: true,
+            appliedTransfers,
+            BlockedNewApplicableAccess: true,
+            pending,
+            OfflineCleanupRemainsPending: pending.Length > 0,
+            CompletedWorkRetainsOriginalIdentity: true,
+            PersonalDataRetainsOriginalHistory: true,
+            $"{action} applied for member {request.MemberId.Trim()}; {appliedTransfers.Count} supported transfer(s) resolved to eligible owners. New applicable access is blocked, offline cleanup remains pending [{string.Join(", ", pending)}], and completed work plus personal data retain their original identities and histories.",
+            DateTimeOffset.UtcNow);
+    }
+
+    private static string NormalizeSuspensionAction(string? action)
+    {
+        var match = new[] { "Suspend", "Remove" }.FirstOrDefault(item =>
+            string.Equals(item, action?.Trim(), StringComparison.OrdinalIgnoreCase));
+        return match ?? throw V10Guard.Validation("organisation-shared.action_invalid", "F-TRUST",
+            "Suspension/handover action must be Suspend or Remove.");
+    }
+
     private static string RequireOrgId(MembershipActionReviewRequest? request)
     {
         if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId) ||
@@ -2025,6 +2437,9 @@ public sealed class OrganisationAdminService : IOrganisationAdminService, IOrgan
         public List<StoredOrgPolicy> Policies { get; set; } = [];
         public List<StoredFeatureChoice> Features { get; set; } = [];
         public List<StoredRequiredPackage> RequiredPackages { get; set; } = [];
+        public List<StoredSharedResource> SharedResources { get; set; } = [];
+        public List<StoredEnrolledDevice> EnrolledDevices { get; set; } = [];
+        public List<StoredTeamAgent> TeamAgents { get; set; } = [];
         public List<string> ActorCapabilities { get; set; } = [];
         public string ActorDelegationLimit { get; set; } = "organisation";
         public StoredRoleSaveResult LastRoleSave { get; set; } = new();
@@ -2151,7 +2566,46 @@ public sealed class OrganisationAdminService : IOrganisationAdminService, IOrgan
         public string Role { get; set; } = string.Empty;
         public string State { get; set; } = "Active";
         public List<string> Assignments { get; set; } = [];
+        public bool OrganisationFundedAdmission { get; set; }
+        public List<string> SharedAssets { get; set; } = [];
+        public List<string> Schedules { get; set; } = [];
+        public List<string> TeamAiResponsibilities { get; set; } = [];
         public DateTimeOffset At { get; set; }
+    }
+
+    private sealed class StoredSharedResource
+    {
+        public string ResourceId { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Surface { get; set; } = string.Empty;
+        public string ResponsiblePeople { get; set; } = string.Empty;
+        public string EffectiveScope { get; set; } = string.Empty;
+        public string OwningService { get; set; } = string.Empty;
+        public string OwningApp { get; set; } = string.Empty;
+        public bool SupportsConfiguration { get; set; }
+    }
+
+    private sealed class StoredEnrolledDevice
+    {
+        public string DeviceId { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public bool Enrolled { get; set; }
+        public bool PolicyAcknowledged { get; set; }
+        public bool Reachable { get; set; }
+        public string? PolicyRevision { get; set; }
+    }
+
+    private sealed class StoredTeamAgent
+    {
+        public string AgentId { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Kind { get; set; } = string.Empty;
+        public string ResponsibleOwnerMemberId { get; set; } = string.Empty;
+        public string ConfiguredScope { get; set; } = string.Empty;
+        public string OperationalState { get; set; } = string.Empty;
+        public List<string> AffectedSchedules { get; set; } = [];
+        public List<string> AffectedResources { get; set; } = [];
+        public List<string> PendingWork { get; set; } = [];
     }
 
     private sealed class StoredOrgInvitation

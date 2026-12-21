@@ -320,6 +320,7 @@ public sealed class V10Runtime
     public IOrganisationBillingService OrganisationBilling { get; }
     public IOrganisationRolesPoliciesService OrganisationRolesPolicies => (IOrganisationRolesPoliciesService)OrganisationAdmin;
     public IOrganisationPolicyDeliveryService OrganisationPolicyDelivery => (IOrganisationPolicyDeliveryService)OrganisationAdmin;
+    public IOrganisationSharedServicesService OrganisationSharedServices => (IOrganisationSharedServicesService)OrganisationAdmin;
     public IDelegatedWorkService DelegatedWork { get; }
     public IDevelopmentTeamService DevelopmentTeam { get; }
     public IDevelopmentAutonomousControlService DevelopmentAutonomous { get; }
