@@ -137,6 +137,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.development-autonomous", DevelopmentAutonomousAsync).ConfigureAwait(false);
         await Add(checks, "info.development-no-assumptions", DevelopmentNoAssumptionsAsync).ConfigureAwait(false);
         await Add(checks, "info.development-self-reflection", DevelopmentSelfReflectionAsync).ConfigureAwait(false);
+        await Add(checks, "info.development-combined-controls", DevelopmentCombinedControlsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -18745,6 +18746,112 @@ public sealed class VerificationRunner
             "development-self-reflection.task_not_found", "foreign Self-Reflection save without an opened task").ConfigureAwait(false);
 
         return "Self-Reflection detail begins with Agent identity and Save destination dropdowns, followed by a status row naming the selected memory destination or explaining unavailability, then stacked labelled multiline Mistake, Correction and Lesson for future work fields and a submit button matching the destination (Save lesson to agent memory or Save task-only lesson). Saving requires mistake and reusable lesson; Agent memory retains the lesson with time, agent identity and originating task in permitted persistent memory for later applicable work, while This task only does not claim future retention. Each saved card shows mistake heading, correction beneath, lesson in heavier text, then scope, time and originating task; available Agent memory and This task's records are separate below the form, and task-only records are never retroactively presented as Agent memory. Temporary conversations, unavailable memory and read-only memory cannot produce a successful persistent save; the draft remains and a task-only record is labelled accordingly. Later work with the same agent identity receives available lessons with source task provenance, and retained lessons are retrieved only through authorised GMP/Guardian admission with the same identity alone not widening access; Self-Reflection memory remains separate from Dreaming and model-parameter training. Notebook icon uses left-edge binding marks and right-edge tabs. Validation and neutral foreign ownership boundaries verified";
+    }
+
+    private async Task<string> DevelopmentCombinedControlsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var bothAutonomous = await rt.DevelopmentCombinedControls.OpenAsync(new ControlsCombinationRequest(
+            "Autonomous", ["Autonomous", "No Assumptions"]), owner).ConfigureAwait(false);
+        Expect(bothAutonomous.SelectedControlId == "Autonomous" &&
+               bothAutonomous.EnabledControlIds.SequenceEqual(["Autonomous", "No Assumptions"], StringComparer.Ordinal) &&
+               bothAutonomous.CombinedBehaviourCardLabel == "Combined behaviour" &&
+               bothAutonomous.SeparateRoundedBorderedCardBelowSelectedControlSettings &&
+               bothAutonomous.CombinedRuleVisible && bothAutonomous.CombinedRuleExplicit &&
+               bothAutonomous.CombinedRuleVisibleWithoutOpeningAnotherMenu &&
+               bothAutonomous.CombinedRule.Contains("Only when Autonomous and No Assumptions are both selected", StringComparison.Ordinal) &&
+               bothAutonomous.CombinedRule.Contains("independently follow clear prior instructions", StringComparison.Ordinal) &&
+               bothAutonomous.CombinedRule.Contains("clarify unresolved user-facing or significant decisions", StringComparison.Ordinal) &&
+               bothAutonomous.CombinedRule.Contains("Batch related questions", StringComparison.Ordinal) &&
+               bothAutonomous.CombinedRule.Contains("retain settled answers", StringComparison.Ordinal) &&
+               bothAutonomous.CombinedRule.Contains("continue routine authorised work within the existing specification", StringComparison.Ordinal) &&
+               bothAutonomous.CombinedRule.Contains("Only dependent work waits", StringComparison.Ordinal) &&
+               bothAutonomous.AutonomousAndNoAssumptionsCompatible &&
+               bothAutonomous.ShowAutonomousNoAssumptionsBadge &&
+               bothAutonomous.AutonomousNoAssumptionsBadgeLabel == "Autonomous + No Assumptions" &&
+               bothAutonomous.BadgeAccentTinted && bothAutonomous.BadgeFollowsCombinedRule &&
+               bothAutonomous.LeftListSeparateEnabledIndicators &&
+               bothAutonomous.SelectingEitherRowDoesNotSwitchOtherOff &&
+               bothAutonomous.Rows.Count == 2 &&
+               bothAutonomous.Rows.All(row => row.Enabled && row.SeparateEnabledIndicator) &&
+               bothAutonomous.Rows.Single(row => row.ControlId == "Autonomous").Selected &&
+               !bothAutonomous.Rows.Single(row => row.ControlId == "No Assumptions").Selected &&
+               bothAutonomous.NoAdditionalAuthorityGranted && bothAutonomous.AdditionalStrips.Count == 0,
+            "Autonomous + No Assumptions did not show the combined rule and accent badge on a separate rounded bordered card below settings with separate enabled rows and no additional authority");
+        var bothNoAssumptions = await rt.DevelopmentCombinedControls.OpenAsync(new ControlsCombinationRequest(
+            "No Assumptions", ["Autonomous", "No Assumptions"]), owner).ConfigureAwait(false);
+        Expect(bothNoAssumptions.SelectedControlId == "No Assumptions" &&
+               bothNoAssumptions.CombinedRuleVisible && bothNoAssumptions.ShowAutonomousNoAssumptionsBadge &&
+               bothNoAssumptions.Rows.All(row => row.Enabled) &&
+               bothNoAssumptions.Rows.Single(row => row.ControlId == "No Assumptions").Selected &&
+               !bothNoAssumptions.Rows.Single(row => row.ControlId == "Autonomous").Selected,
+            "selecting the other Control row changed the inspected detail but switched off or lost the separate enabled indicator of the other Control");
+        var alone = await rt.DevelopmentCombinedControls.OpenAsync(new ControlsCombinationRequest(
+            "No Assumptions", ["No Assumptions"]), owner).ConfigureAwait(false);
+        Expect(!alone.CombinedRuleVisible && !alone.CombinedRuleExplicit &&
+               !alone.AutonomousAndNoAssumptionsCompatible && !alone.ShowAutonomousNoAssumptionsBadge &&
+               alone.CombinedRule == string.Empty && alone.Rows.Count == 1 &&
+               alone.AdditionalStrips.Count == 0 && alone.NoAdditionalAuthorityGranted,
+            "No Assumptions alone incorrectly applied the combined Autonomous + No Assumptions rule or badge");
+
+        var allCombined = await rt.DevelopmentCombinedControls.OpenAsync(new ControlsCombinationRequest(
+            "Plan", ["Goal", "Timed Objective", "Plan", "In-Depth Plan", "Team", "Swarm", "Autonomous", "No Assumptions"],
+            true), owner).ConfigureAwait(false);
+        Expect(allCombined.CombinedRuleVisible && allCombined.ShowAutonomousNoAssumptionsBadge &&
+               allCombined.Rows.Count == 8 && allCombined.Rows.All(row => row.Enabled && row.SeparateEnabledIndicator) &&
+               allCombined.Rows.Single(row => row.Selected).ControlId == "Plan" &&
+               allCombined.GoalIncompleteStopReviewAppliesWithOtherControls &&
+               allCombined.TimedObjectiveDeadlineActionRequired && allCombined.TimedObjectiveDeadlineActionSelected &&
+               allCombined.TimedObjectiveDeadlineActionLabel == "Set explicit deadline" &&
+               allCombined.WithoutPlanAndInDepthPlanFullSpecificationPlanningPhase &&
+               allCombined.WithTeamAndSwarmCoordinationRolesVisibleAndSwarmMentorSubagentRequirementsApply &&
+               allCombined.NoAdditionalAuthorityGranted &&
+               allCombined.AdditionalStripsBelowGeneralClarificationRule &&
+               allCombined.OnlyEnabledCombinationStripsVisible &&
+               allCombined.AdditionalStrips.Count == 3 &&
+               allCombined.AdditionalStrips.Select(strip => strip.Kind).SequenceEqual(
+                   ["Goal/Timed Objective", "Plan/In-Depth Plan", "Team/Swarm"], StringComparer.Ordinal) &&
+               allCombined.AdditionalStrips.All(strip => strip.TintedStrip && strip.CircledInfoIconLeft &&
+                   strip.ExplanatoryTextRight && strip.VisibilityDrivenBySelectionNotHover) &&
+               allCombined.AdditionalStrips[0].Text.Contains("explicit deadline action", StringComparison.Ordinal) &&
+               allCombined.AdditionalStrips[0].Text.Contains("incomplete-stop review remains applicable", StringComparison.Ordinal) &&
+               allCombined.AdditionalStrips[1].Text.Contains("full product specification supplies the planning phase before implementation", StringComparison.Ordinal) &&
+               allCombined.AdditionalStrips[2].Text.Contains("coordination roles remain visible", StringComparison.Ordinal) &&
+               allCombined.AdditionalStrips[2].Text.Contains("Swarm's mentor/subagent requirements apply", StringComparison.Ordinal),
+            "Combined behaviour did not show all enabled combination strips below the general clarification rule with circled info icons, nor preserve Goal/Timed Objective, Plan/In-Depth Plan and Team/Swarm behaviour without granting authority");
+        var partial = await rt.DevelopmentCombinedControls.OpenAsync(new ControlsCombinationRequest(
+            "Goal", ["Goal", "Timed Objective", "Plan"]), owner).ConfigureAwait(false);
+        Expect(partial.AdditionalStrips.Count == 1 &&
+               partial.AdditionalStrips[0].Kind == "Goal/Timed Objective" &&
+               partial.TimedObjectiveDeadlineActionRequired && !partial.TimedObjectiveDeadlineActionSelected &&
+               partial.GoalIncompleteStopReviewAppliesWithOtherControls &&
+               !partial.WithoutPlanAndInDepthPlanFullSpecificationPlanningPhase &&
+               !partial.WithTeamAndSwarmCoordinationRolesVisibleAndSwarmMentorSubagentRequirementsApply &&
+               partial.NoAdditionalAuthorityGranted,
+            "partial combination showed non-enabled strips or lost the Goal/Timed Objective explanation and deadline requirement");
+        var teamSwarm = await rt.DevelopmentCombinedControls.OpenAsync(new ControlsCombinationRequest(
+            "Team", ["Team", "Swarm"]), owner).ConfigureAwait(false);
+        Expect(teamSwarm.AdditionalStrips.Count == 1 && teamSwarm.AdditionalStrips[0].Kind == "Team/Swarm" &&
+               teamSwarm.WithTeamAndSwarmCoordinationRolesVisibleAndSwarmMentorSubagentRequirementsApply &&
+               !teamSwarm.WithoutPlanAndInDepthPlanFullSpecificationPlanningPhase &&
+               !teamSwarm.TimedObjectiveDeadlineActionRequired && teamSwarm.NoAdditionalAuthorityGranted,
+            "Team/Swarm combination did not show only its coordination-role/Swarm mentor explanation without granting authority");
+
+        await ExpectV10Async(
+            () => rt.DevelopmentCombinedControls.OpenAsync(new ControlsCombinationRequest("", ["Goal"]), owner),
+            "development-combined-controls.selection_invalid", "missing selected Control").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentCombinedControls.OpenAsync(new ControlsCombinationRequest("Goal", []), owner),
+            "development-combined-controls.selection_invalid", "no enabled Controls").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentCombinedControls.OpenAsync(new ControlsCombinationRequest("Swarm", ["Goal"]), owner),
+            "development-combined-controls.selection_invalid", "selected Control not enabled").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentCombinedControls.OpenAsync(new ControlsCombinationRequest("Broadcast", ["Broadcast"]), owner),
+            "development-combined-controls.selection_invalid", "unknown Control in combination").ConfigureAwait(false);
+
+        return "Confirmed combination behaviour: only Autonomous + No Assumptions applies the combined rule (independently follow clear prior instructions, clarify unresolved user-facing or significant decisions, batch related questions, retain settled answers, continue routine authorised work within the existing specification, only dependent work waits). Its Combined behaviour panel is a separate rounded bordered card directly below the selected Control's settings, showing the combined rule followed by the accent-tinted Autonomous + No Assumptions badge, visible without another menu; each Control row keeps a separate enabled indicator and selecting either row changes the inspected detail without switching the other off. Goal's independent incomplete-stop review remains applicable with other Controls; Timed Objective requires its explicit deadline action. Plan + In-Depth Plan supply the full-specification planning phase before implementation; Team + Swarm keep coordination roles visible and apply Swarm's mentor/subagent requirements to delegated work. Additional applicable explanations appear below the general clarification rule as tinted strips with circled info icons left and text right, only for enabled combinations and without hover. None of these combinations grants additional authority. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

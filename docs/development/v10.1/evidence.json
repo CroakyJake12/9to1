@@ -482,6 +482,11 @@
     "info.development-self-reflection": [
       "V10-REQ-00596",
       "V10-REQ-00597"
+    ],
+    "info.development-combined-controls": [
+      "V10-REQ-00598",
+      "V10-REQ-00599",
+      "V10-REQ-00600"
     ]
   },
   "product_checks": [
