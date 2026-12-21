@@ -153,6 +153,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.build-start-experience", BuildStartExperienceAsync).ConfigureAwait(false);
         await Add(checks, "dev.build-setup-flow", BuildSetupFlowAsync).ConfigureAwait(false);
         await Add(checks, "dev.code-workspace", CodeWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.sites-workspace", SitesWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -22780,6 +22781,455 @@ public sealed class VerificationRunner
             "dev.target_unavailable", "updating the preview as another principal").ConfigureAwait(false);
 
         return "Code section names projects/source/Sites/Data/Games/execution with existing registered owners and no competing authority. Source workspace opens one document identity across single tab strip/active file/tree/breadcrumb/outline with line-number gutter, monospace/syntax colours, differentiated current line, pending/unsaved indicator, labelled split-editor affordance and project-path breadcrumb with encoding/line endings; split changes only arrangement. Explorer tile shows project root/branch, indented folder/file rows with icons and accent-filled current file, Source control below tree with branch/changed count, configurable Outline with layout/text/image/pointer icons and selected file/item addressing the same location plus canvas/property inspector. Console has Output/Problems with count/Terminal/Tests tabs, selected configuration at right, chronological output with results and earlier logs distinct from draft diagnostics; separately labelled preview shows source/configuration/viewport with Viewport/State controls and Current or Last valid without mandatory right position or Test masquerade. Narrow layouts keep a real scrolling editor with intact line numbers/whitespace, scrolling long lines, own output scrolling and labelled bounded Explorer/Preview panels with titles/close actions without discarding file/selection/revision. Completion opens a compact rounded card beside the expression with symbol icon/name/kind, qualified symbol/explanation/fragment and Tab/Enter/Escape footer; accepting is one undoable edit at the current expression, dismissing leaves unrelated text unchanged, and semantic symbols follow the current source/draft revision. Diagnostics select Problems with updated count, mark the affected expression, show error icon/bold message/file-line-column/quick-fix button, navigate to actual source retaining file/selection, and keep the error until resolved/checked; quick fixes are explicit undoable edits with descriptive labels. Invalid drafts keep Last-valid preview and Problems error without presenting earlier output as validation; valid confirmed updates return Current and clear Problems; missing dependencies/unavailable runs stay visible Unavailable limits rather than success. Embedded Sites uses the canonical Sites domain/presentation with responsive markup and publication intent. Validation and principal isolation verified";
+    }
+
+    private async Task<string> SitesWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+
+        var section = await rt.Sites.GetSitesSectionAsync(new SitesSectionRequest(), owner).ConfigureAwait(false);
+        Expect(section.SectionId == "sites" && section.Title == "Sites" &&
+               section.Capabilities.Count >= 6 &&
+               section.Capabilities.All(item => item.Registered && !string.IsNullOrWhiteSpace(item.OwnerService)) &&
+               section.Capabilities.Any(item => item.CapabilityId == "pages" && item.OwnerService == "Sites") &&
+               section.Capabilities.Any(item => item.CapabilityId == "responsive" && item.OwnerService == "Sites") &&
+               section.Capabilities.Any(item => item.CapabilityId == "publication" && item.OwnerService == "Sites") &&
+               section.Capabilities.Any(item => item.CapabilityId == "source" && item.OwnerService == "SourceWorkspace") &&
+               section.Capabilities.Any(item => item.CapabilityId == "data" && item.OwnerService == "Data") &&
+               section.EveryNamedCapabilityHasRegisteredOwner &&
+               !section.IntroducesUnregisteredCompetingCapability && !section.IntroducesCompetingAuthority,
+            "Sites section did not show existing registered owners for page editing/responsive/publication/source/Data without an unregistered competing capability or authority");
+
+        await rt.Resources.RegisterTypeAsync(new ResourceTypeDescriptor(
+            "site-source", "1.0.0", "site-source", ownerId, ["path"], ["resource.read", "resource.write"]),
+            owner).ConfigureAwait(false);
+        var pageRef = new ResourceRef("pages/home.html", ownerId, "site-source");
+        await rt.Resources.RegisterAsync(new RegisterResourceRequest(
+            pageRef, "Home page source", "site-source", "1.0.0", "site-source", Classification.Private,
+            "<main><h1>Welcome</h1><p>{{value}}</p></main>", null, null, ["site"]), owner).ConfigureAwait(false);
+
+        var inputs = new[]
+        {
+            new SiteComponentInput("section-hero", "Hero", "section",
+                Depth: 0, Display: "stack", ContentOrder: "text-before-image", Gap: 24, MaxWidth: 1120,
+                Alignment: "center", PaddingHorizontal: 32, PaddingVertical: 24,
+                BackgroundToken: "surface", BackgroundValue: "#ffffff",
+                Swatches: ["#ffffff", "#111827"],
+                ResponsiveRulesDescription: "Desktop base layout; Tablet and Mobile inherit Desktop values unless overridden."),
+            new SiteComponentInput("text-heading", "Heading", "text", ParentId: "section-hero",
+                Gap: 12, MaxWidth: 720, Alignment: "start", PaddingHorizontal: 8, PaddingVertical: 4,
+                BackgroundToken: "accent", BackgroundValue: "#0f172a",
+                Swatches: ["#ffffff", "#0f172a"]),
+            new SiteComponentInput("image-logo", "Logo", "image", ParentId: "section-hero"),
+            new SiteComponentInput("control-button", "Button", "control", ParentId: "section-hero")
+        };
+        var created = await rt.Sites.CreateSiteAsync(new SiteCreateRequest(
+            "project-site-verify", "Marketing Site", inputs, pageRef), owner).ConfigureAwait(false);
+        var siteId = created.SiteId;
+        Expect(!string.IsNullOrWhiteSpace(siteId) && created.ProjectId == "project-site-verify" &&
+               created.Name == "Marketing Site" && created.PageId == "page-home" &&
+               created.PageName == "Home" && created.Revision == "1" &&
+               created.DraftSavingLabel == "Saved" && created.StagingState == "Not staged" &&
+               created.ProductionPublicationState == "Not published" &&
+               created.Pages.Count == 1 && created.Pages.Single().Active &&
+               created.Components.Count == 4 &&
+               created.Components.Select(item => item.Kind).SequenceEqual(
+                   ["section", "text", "image", "control"], StringComparer.Ordinal) &&
+               created.Components.Single(item => item.ComponentId == "text-heading") is
+               {
+                   Depth: 1,
+                   ParentId: "section-hero",
+                   Display: "stack",
+                   ContentOrder: "text-before-image",
+                   Gap: 12,
+                   MaxWidth: 720,
+                   Alignment: "start",
+                   PaddingHorizontal: 8,
+                   PaddingVertical: 4,
+                   BackgroundToken: "accent",
+                   BackgroundValue: "#0f172a"
+               } &&
+               created.Components.Single(item => item.ComponentId == "text-heading").Swatches.SequenceEqual(
+                   ["#ffffff", "#0f172a"], StringComparer.Ordinal) &&
+               created.SourceResource is not null &&
+               created.SourceResource.IdentityKey == pageRef.IdentityKey,
+            "Creating a site did not store the page/component hierarchy, component appearance and isolated responsive rules, source link, or separate draft/staging/production states");
+
+        var editor = await rt.Sites.OpenPageEditorAsync(new SitePageEditorRequest(
+            siteId, "page-home", SelectedComponentId: "text-heading",
+            PreviewDevice: "Tablet", PreviewWidth: 820, Breakpoint: "Tablet", ZoomOrFit: "125%"),
+            owner).ConfigureAwait(false);
+        var selectedRow = editor.OutlineRows.Single(row => row.Selected);
+        var inspector = editor.Inspector;
+        Expect(editor.SectionId == "sites" && editor.Title == "Sites" &&
+               editor.SiteId == siteId && editor.ProjectId == "project-site-verify" &&
+               editor.SiteName == "Marketing Site" && editor.PageId == "page-home" &&
+               editor.PageTitle == "Home" && editor.Revision == "1" &&
+               editor.Pages.Count == 1 && editor.SelectedPageId == "page-home" &&
+               editor.OutlineRows.Select(row => row.ComponentId).SequenceEqual(
+                   ["section-hero", "text-heading", "image-logo", "control-button"], StringComparer.Ordinal) &&
+               editor.OutlineRows.Select(row => row.Icon).SequenceEqual(
+                   ["panel-top", "text", "image", "pointer"], StringComparer.Ordinal) &&
+               editor.OutlineRows.Select(row => row.Depth).SequenceEqual([0, 1, 1, 1]) &&
+               editor.OutlineRows.All(row => row.Indented == (row.Depth > 0)) &&
+               selectedRow is
+               {
+                   ComponentId: "text-heading",
+                   HighlightedInOutline: true,
+                   IdentifiedOnCanvas: true,
+                   IdentifiedInPropertyInspector: true
+               } && editor.OutlineRows.Count(row => row.Selected) == 1 &&
+               editor.OutlineTitle == "Page outline" &&
+               editor.AddSectionLabel == "Add section" && editor.AddSectionIcon == "plus" &&
+               editor.AddSectionIsLabelledPlusButtonBeneathHierarchy && editor.AddSectionOpensInsertion &&
+               editor.RegisteredInsertions.SequenceEqual(
+                   ["Section", "Text", "Image", "Interactive control"], StringComparer.Ordinal) &&
+               editor.StatusDistinguishesDraftFromStaging && editor.NewDraftHasNotBeenPublished &&
+               editor.StatusNote.Contains("Draft revision 1", StringComparison.Ordinal) &&
+               editor.StatusNote.Contains("Not staged", StringComparison.Ordinal) &&
+               editor.StatusNote.Contains("Not published", StringComparison.Ordinal) &&
+               editor.StatusNote.Contains("new draft has not been published", StringComparison.Ordinal) &&
+               inspector is not null &&
+               inspector.ComponentId == "text-heading" && inspector.ComponentName == "Heading" &&
+               inspector.TypeBadge == "Text" && inspector.LayoutHeading == "Layout" &&
+               inspector.LayoutControlsOrder.SequenceEqual(
+                   ["Display", "Content order", "Gap", "Max width", "Padding horizontal", "Padding vertical"], StringComparer.Ordinal) &&
+               inspector.Display == "stack" && inspector.ContentOrder == "text-before-image" &&
+               inspector.Gap == 12 && inspector.MaxWidth == 720 && inspector.Alignment == "start" &&
+               inspector.PaddingHorizontal == 8 && inspector.PaddingVertical == 4 &&
+               inspector.RelatedNumericValuesPairedOnRow &&
+               inspector.AppearanceHeading == "Appearance" &&
+               inspector.BackgroundToken == "accent" && inspector.BackgroundValue == "#0f172a" &&
+               inspector.CurrentSwatch == "#0f172a" &&
+               inspector.AvailableAuthoredSwatches.SequenceEqual(["#ffffff", "#0f172a"], StringComparer.Ordinal) &&
+               inspector.ResponsiveRulesDescription.Contains("Desktop base layout", StringComparison.Ordinal) &&
+               inspector.ResponsiveRulesDescription.Contains("Tablet and Mobile inherit", StringComparison.Ordinal) &&
+               inspector.PageFontsColoursAndImageryIsolatedFromEditorChrome &&
+               inspector.ControlsAddressSelectedComponent && inspector.ConsistentWithVisualPreview &&
+               inspector.OpenSourceLabel == "Open source" && inspector.OpenSourceIcon == "code" &&
+               inspector.OpenSourceAtBottomOfComponentInspector &&
+               editor.ToolbarLeftActions.Select(action => action.ActionId).SequenceEqual(
+                   ["select", "insert", "undo"], StringComparer.Ordinal) &&
+               editor.ToolbarLeftActions.Select(action => action.Icon).SequenceEqual(
+                   ["cursor", "plus-square", "undo"], StringComparer.Ordinal) &&
+               editor.Breadcrumb == "Marketing Site / Home" &&
+               editor.PageComponentBreadcrumb == "Marketing Site / Home / Heading" &&
+               editor.PreviewDeviceOptions.SequenceEqual(["Desktop", "Tablet", "Mobile"], StringComparer.Ordinal) &&
+               editor.PreviewDevice == "Tablet" && editor.PreviewWidth == 820 &&
+               editor.PreviewDeviceIconsBesideNumericWidth && editor.BoundedCanvas &&
+               editor.SelectedComponentOutline == "region-text-heading" &&
+               editor.SelectedComponentTypeLabel == "Heading · Text" &&
+               editor.SelectedComponentTypeLabelPosition is not null &&
+               editor.SelectedComponentTypeLabelPosition.Contains("edge", StringComparison.Ordinal) &&
+               editor.FooterBreakpoint == "Tablet" && editor.FooterZoomState == "125%" &&
+               editor.SelectionChangesInspectedComponent && !editor.PreviewSizeChangeCreatesAnotherPage &&
+               editor.PageCount == 1,
+            "Page editor did not show the page list and indented Page outline with layout/text/image/pointer icons, highlighted selected component identified on canvas/inspector, Add section plus insertion for registered components, draft/staging/unpublished status note, right inspector with name/type/Layout/Appearance/paired values/authored swatches/responsive description/Open source, toolbar Select/Insert/Undo and breadcrumb, device icons/numeric width, bounded canvas/region outline/edge label, footer breakpoint/zoom, or selection/preview-size semantics");
+
+        var wideEditor = await rt.Sites.OpenPageEditorAsync(new SitePageEditorRequest(
+            siteId, "page-home", SelectedComponentId: "text-heading",
+            PreviewDevice: "Desktop", PreviewWidth: 1400, Breakpoint: "Desktop", ZoomOrFit: "Fit width"),
+            owner).ConfigureAwait(false);
+        Expect(wideEditor.PreviewWidth == 1400 && wideEditor.PreviewDevice == "Desktop" &&
+               wideEditor.PageCount == 1 && wideEditor.PageId == "page-home" &&
+               wideEditor.OutlineRows.Single(row => row.Selected).ComponentId == "text-heading" &&
+               !wideEditor.PreviewSizeChangeCreatesAnotherPage,
+            "Changing preview size/device created another page or changed the inspected component");
+
+        await ExpectV10Async(
+            () => rt.Sites.InsertComponentAsync(new SiteInsertComponentRequest(
+                siteId, "page-home", "video", "Clip"), owner),
+            "sites.insertion_invalid", "unregistered component insertion").ConfigureAwait(false);
+        var inserted = await rt.Sites.InsertComponentAsync(new SiteInsertComponentRequest(
+            siteId, "page-home", "image", "Banner", ParentId: "section-hero"), owner).ConfigureAwait(false);
+        var insertedRow = inserted.OutlineRows.Single(row => row.Selected);
+        Expect(inserted.Revision == "2" && inserted.OutlineRows.Count == 5 &&
+               inserted.OutlineRows.Single(row => row.ComponentId == insertedRow.ComponentId) is
+               {
+                   Name: "Banner",
+                   Kind: "image",
+                   Icon: "image",
+                   Depth: 1,
+                   ParentId: "section-hero",
+                   HighlightedInOutline: true,
+                   IdentifiedOnCanvas: true,
+                   IdentifiedInPropertyInspector: true
+               } && inserted.Inspector is not null &&
+               inserted.Inspector.ComponentName == "Banner" &&
+               inserted.Inspector.TypeBadge == "Image" &&
+               inserted.NewDraftHasNotBeenPublished &&
+               inserted.StatusNote.Contains("Draft revision 2", StringComparison.Ordinal),
+            "Inserting a registered component from the Add section insertion did not add it under the hierarchy, select/inspect it or mark the new draft unpublished");
+
+        await ExpectV10Async(
+            () => rt.Sites.UpdateComponentAsync(new SiteUpdateComponentRequest(
+                siteId, "page-home", "text-heading", Display: "flex"), owner),
+            "sites.display_invalid", "unsupported display value").ConfigureAwait(false);
+        var updated = await rt.Sites.UpdateComponentAsync(new SiteUpdateComponentRequest(
+            siteId, "page-home", "text-heading",
+            Display: "grid", ContentOrder: "image-before-text", Gap: 20, MaxWidth: 800,
+            Alignment: "end", PaddingHorizontal: 10, PaddingVertical: 6,
+            BackgroundToken: "brand", BackgroundValue: "#123456"), owner).ConfigureAwait(false);
+        Expect(updated.Revision == "3" && updated.Inspector is not null &&
+               updated.Inspector.Display == "grid" && updated.Inspector.ContentOrder == "image-before-text" &&
+               updated.Inspector.Gap == 20 && updated.Inspector.MaxWidth == 800 &&
+               updated.Inspector.Alignment == "end" && updated.Inspector.PaddingHorizontal == 10 &&
+               updated.Inspector.PaddingVertical == 6 && updated.Inspector.BackgroundToken == "brand" &&
+               updated.Inspector.BackgroundValue == "#123456" &&
+               updated.Inspector.CurrentSwatch == "#123456" &&
+               updated.Inspector.AvailableAuthoredSwatches.Contains("#123456", StringComparer.Ordinal) &&
+               updated.Inspector.OpenSourceAtBottomOfComponentInspector &&
+               updated.NewDraftHasNotBeenPublished &&
+               updated.StatusNote.Contains("Not published", StringComparison.Ordinal),
+            "Updating component appearance/layout did not keep controls on the selected component, update the inspector/preview values, add the authored swatch or keep the new draft unpublished");
+
+        var responsive = await rt.Sites.OpenResponsiveInspectorAsync(new SiteResponsiveInspectorRequest(
+            siteId, "page-home", "text-heading", Breakpoint: "Mobile", Device: "Mobile",
+            PreviewWidth: 390, Orientation: "Portrait"), owner).ConfigureAwait(false);
+        Expect(responsive.SiteId == siteId && responsive.PageId == "page-home" &&
+               responsive.ComponentId == "text-heading" &&
+               responsive.SelectedSectionName == "Heading" &&
+               responsive.HeaderCloseIcon == "X" && responsive.HeaderCloseAction == "Close responsive inspector" &&
+               responsive.DeviceOptions.SequenceEqual(["Desktop", "Tablet", "Mobile"], StringComparer.Ordinal) &&
+               responsive.ActiveDevice == "Mobile" && responsive.Breakpoint == "Mobile" &&
+               responsive.ActiveBreakpointSelected && responsive.WidthLabel == "Preview width" &&
+               responsive.PreviewWidth == 390 && responsive.OrientationLabel == "Orientation" &&
+               responsive.Orientation == "Portrait" &&
+               responsive.OrientationOptions.SequenceEqual(["Portrait", "Landscape"], StringComparer.Ordinal) &&
+               responsive.PreviewWidthAndOrientationPairedRow &&
+               responsive.HelpLine.Contains("Mobile layout", StringComparison.Ordinal) &&
+               responsive.HelpLine.Contains("inherited values", StringComparison.Ordinal) &&
+               responsive.HelpLine.Contains("Desktop base layout", StringComparison.Ordinal) &&
+               responsive.HelpStatesWhichOverridesAreEditedAndWhichBaseLayoutIsRetained &&
+               responsive.LayoutGroupHeading == "Layout" &&
+               responsive.LayoutControlsOrder.SequenceEqual(
+                   ["Display", "Content order", "Gap", "Max width", "Padding horizontal", "Padding vertical"], StringComparer.Ordinal) &&
+               responsive.Display == "grid" && responsive.ContentOrder == "image-before-text" &&
+               responsive.Gap == 20 && responsive.MaxWidth == 800 &&
+               responsive.PaddingHorizontal == 10 && responsive.PaddingVertical == 6 &&
+               responsive.RelatedNumericFieldsPaired &&
+               !responsive.IsOverridingInheritedValue && responsive.InheritedValue is null &&
+               responsive.InheritedOriginalValueVisible && responsive.ResetActionLabel is null &&
+               responsive.ActiveOverrideFields.Count == 0 &&
+               responsive.HeaderNavigationBelowLayoutFields &&
+               responsive.NarrowNavigationLabel == "Narrow navigation" &&
+               responsive.NarrowNavigationOptions.SequenceEqual(["Menu button", "Inline links"], StringComparer.Ordinal) &&
+               responsive.NarrowNavigation == "Menu button" &&
+               responsive.ExistingLinkLabelsAndDestinationsRetained &&
+               responsive.BottomActions.SequenceEqual(["Reset overrides", "Done"], StringComparer.Ordinal) &&
+               responsive.ResetOverridesAndDoneFormBottomActionRow &&
+               responsive.PreviewState == "Not published" && responsive.BreakpointCaption == "Mobile" &&
+               responsive.PreviewCaptionInspectorDescribeSameResponsiveState &&
+               responsive.StillDraftEdit && !responsive.PublishesSite &&
+               responsive.UndoToken is null && !responsive.Undoable &&
+               !responsive.OnlyThatBreakpointRuleChanged && responsive.BaseLayoutRetained &&
+               !responsive.CopiesSeparateMobilePage && !responsive.RestoresInheritance,
+            "Responsive inspector did not show the header/close, device choices, paired preview width/orientation, active breakpoint, override/base help line, Layout fields inherited from Desktop, narrow navigation options with link retention, bottom Reset overrides/Done row or draft-only state");
+
+        var overridden = await rt.Sites.UpdateResponsiveOverrideAsync(new SiteResponsiveEditRequest(
+            siteId, "page-home", "text-heading", "Mobile", "display", "stack"), owner).ConfigureAwait(false);
+        Expect(overridden.Display == "stack" && overridden.IsOverridingInheritedValue &&
+               overridden.InheritedValue == "grid" && overridden.InheritedOriginalValueVisible &&
+               overridden.ResetActionLabel == "Reset" &&
+               overridden.ActiveOverrideFields.SequenceEqual(["display"], StringComparer.Ordinal) &&
+               overridden.Undoable && !string.IsNullOrWhiteSpace(overridden.UndoToken) &&
+               overridden.OnlyThatBreakpointRuleChanged && overridden.BaseLayoutRetained &&
+               !overridden.CopiesSeparateMobilePage &&
+               overridden.HelpLine.Contains("Editing Mobile overrides", StringComparison.Ordinal) &&
+               overridden.HelpLine.Contains("Desktop base layout is retained", StringComparison.Ordinal) &&
+               overridden.BreakpointCaption == "Mobile" && overridden.StillDraftEdit &&
+               !overridden.PublishesSite && overridden.PreviewState == "Not published",
+            "Editing a Mobile override did not change only that breakpoint rule, keep the inherited Desktop value visible with Reset, remain undoable or stay a draft edit");
+        var desktopResponsive = await rt.Sites.OpenResponsiveInspectorAsync(new SiteResponsiveInspectorRequest(
+            siteId, "page-home", "text-heading", Breakpoint: "Desktop", Device: "Desktop"),
+            owner).ConfigureAwait(false);
+        var tabletResponsive = await rt.Sites.OpenResponsiveInspectorAsync(new SiteResponsiveInspectorRequest(
+            siteId, "page-home", "text-heading", Breakpoint: "Tablet", Device: "Tablet"),
+            owner).ConfigureAwait(false);
+        Expect(desktopResponsive.Display == "grid" && !desktopResponsive.IsOverridingInheritedValue &&
+               tabletResponsive.Display == "grid" && !tabletResponsive.IsOverridingInheritedValue &&
+               desktopResponsive.BaseLayoutRetained && tabletResponsive.BaseLayoutRetained,
+            "A Mobile override changed the Desktop base layout or another breakpoint's inherited value");
+
+        var undoOverride = await rt.Sites.UndoResponsiveEditAsync(new SiteResponsiveUndoRequest(
+            siteId, "page-home", "text-heading", "Mobile", overridden.UndoToken!), owner).ConfigureAwait(false);
+        Expect(undoOverride.Display == "grid" && !undoOverride.IsOverridingInheritedValue &&
+               undoOverride.ResetActionLabel is null && undoOverride.ActiveOverrideFields.Count == 0 &&
+               !undoOverride.Undoable && undoOverride.OnlyThatBreakpointRuleChanged &&
+               !undoOverride.RestoresInheritance && undoOverride.BaseLayoutRetained &&
+               !undoOverride.CopiesSeparateMobilePage,
+            "Undo did not restore inheritance after a responsive override edit");
+        var afterUndoEditor = await rt.Sites.OpenPageEditorAsync(new SitePageEditorRequest(
+            siteId, "page-home", SelectedComponentId: "text-heading"), owner).ConfigureAwait(false);
+        Expect(afterUndoEditor.Revision == "3" && afterUndoEditor.PageCount == 1,
+            "Undoing a responsive override did not restore the previous draft revision or created a mobile page");
+
+        await ExpectV10Async(
+            () => rt.Sites.UpdateResponsiveOverrideAsync(new SiteResponsiveEditRequest(
+                siteId, "page-home", "text-heading", "Desktop", "display", "grid"), owner),
+            "sites.responsive_base", "overriding the Desktop base layout").ConfigureAwait(false);
+        var overrideAgain = await rt.Sites.UpdateResponsiveOverrideAsync(new SiteResponsiveEditRequest(
+            siteId, "page-home", "text-heading", "Mobile", "display", "stack"), owner).ConfigureAwait(false);
+        var reset = await rt.Sites.ResetResponsiveOverridesAsync(new SiteResponsiveResetRequest(
+            siteId, "page-home", "text-heading", "Mobile"), owner).ConfigureAwait(false);
+        Expect(reset.Display == "grid" && reset.ContentOrder == "image-before-text" &&
+               !reset.IsOverridingInheritedValue && reset.ActiveOverrideFields.Count == 0 &&
+               reset.ResetActionLabel is null && reset.RestoresInheritance &&
+               reset.ResetRestoresIdentifiedValueWithoutCopyingMobilePage &&
+               !reset.CopiesSeparateMobilePage && reset.BaseLayoutRetained &&
+               reset.OnlyThatBreakpointRuleChanged && !reset.PublishesSite &&
+               overrideAgain.UndoToken is not null,
+            "Reset overrides did not restore table/desktop inheritance for Mobile without copying a separate mobile page");
+        var afterResetEditor = await rt.Sites.OpenPageEditorAsync(new SitePageEditorRequest(
+            siteId, "page-home", SelectedComponentId: "text-heading"), owner).ConfigureAwait(false);
+        Expect(afterResetEditor.Revision == "5" && afterResetEditor.PageCount == 1,
+            "Reset overrides did not keep a single page or draft revision continuity");
+
+        await ExpectV10Async(
+            () => rt.Sites.FinishResponsiveAsync(new SiteResponsiveFinishRequest(
+                siteId, "page-home", "text-heading", "Mobile", "Tabs"), owner),
+            "sites.narrow_navigation_invalid", "unsupported narrow navigation").ConfigureAwait(false);
+        var finished = await rt.Sites.FinishResponsiveAsync(new SiteResponsiveFinishRequest(
+            siteId, "page-home", "text-heading", "Mobile", "Inline links"), owner).ConfigureAwait(false);
+        Expect(finished.ActionRowLabel == "Layout / Header navigation / Reset overrides / Done" &&
+               finished.BottomActions.SequenceEqual(["Reset overrides", "Done"], StringComparer.Ordinal) &&
+               finished.ResetOverridesAndDoneFormBottomActionRow &&
+               finished.NarrowNavigation == "Inline links" &&
+               finished.NarrowNavigationOptions.SequenceEqual(["Menu button", "Inline links"], StringComparer.Ordinal) &&
+               finished.ExistingLinkLabelsAndDestinationsRetained &&
+               finished.BreakpointCaption == "Mobile" && finished.PreviewState == "Not published" &&
+               finished.PreviewCaptionInspectorDescribeSameResponsiveState &&
+               finished.ReturnsToPageEditor && finished.StillDraftEdit && !finished.PublishesSite,
+            "Done did not return to the page editor with matching preview/breakpoint/inspector state, retain link labels/destinations, keep the change a draft and avoid publishing");
+
+        var afterFinishResponsive = await rt.Sites.OpenResponsiveInspectorAsync(new SiteResponsiveInspectorRequest(
+            siteId, "page-home", "text-heading", Breakpoint: "Mobile", Device: "Mobile"), owner).ConfigureAwait(false);
+        Expect(afterFinishResponsive.NarrowNavigation == "Inline links" &&
+               afterFinishResponsive.ExistingLinkLabelsAndDestinationsRetained &&
+               afterFinishResponsive.HeaderNavigationBelowLayoutFields &&
+               afterFinishResponsive.PreviewCaptionInspectorDescribeSameResponsiveState,
+            "Reopened responsive inspector did not retain the chosen narrow navigation and shared responsive state");
+
+        var source = await rt.Sites.OpenSourceAsync(new SiteOpenSourceRequest(
+            siteId, "page-home", "text-heading", LastViewedCodeProjectId: "project-code-other"),
+            owner).ConfigureAwait(false);
+        Expect(source.ActionLabel == "Open source" && source.ActionIcon == "code" &&
+               source.SelectedComponentId == "text-heading" && source.SiteId == siteId &&
+               source.PageId == "page-home" && source.ProjectId == "project-site-verify" &&
+               source.Revision == "6" && !string.IsNullOrWhiteSpace(source.SourceIdentity) &&
+               source.OpensWithinSameProjectAndRevision && !source.SubstitutesOtherProject &&
+               source.VisualHierarchyRetained && source.EditableSourceLinked &&
+               source.ReturningRestoresVisualPageContext && source.SharesProjectReview &&
+               source.SourceAndSitesLinkedViews && source.LastViewedCodeProjectId == "project-code-other",
+            "Open source did not open the page source within the same project and revision, link visual/source views, restore visual context on return, share review or avoid substituting the last-viewed Code project");
+        var returnedEditor = await rt.Sites.OpenPageEditorAsync(new SitePageEditorRequest(
+            siteId, "page-home", SelectedComponentId: "text-heading"), owner).ConfigureAwait(false);
+        Expect(returnedEditor.PageId == "page-home" && returnedEditor.Revision == "6" &&
+               returnedEditor.OutlineRows.Single(row => row.Selected).ComponentId == "text-heading" &&
+               returnedEditor.PageCount == 1,
+            "Returning to Sites did not restore the same visual page context, selected component and revision");
+        var sourceDoc = await rt.Sources.GetAsync(pageRef, owner).ConfigureAwait(false);
+        Expect(sourceDoc.DocumentId == source.SourceIdentity &&
+               sourceDoc.Content.Contains("<h1>Welcome</h1>", StringComparison.Ordinal),
+            "Opening site source did not open the page's actual source document");
+
+        var preview = await rt.Sites.OpenPreviewAsync(new SitePreviewRequest(
+            siteId, "page-home", "Mobile", 430), owner).ConfigureAwait(false);
+        Expect(preview.IsOpen && preview.ShowsResponsiveViewOfCurrentPage &&
+               preview.SiteId == siteId && preview.PageId == "page-home" &&
+               preview.Device == "Mobile" && preview.Width == 430 &&
+               preview.DraftSavingLabel == "Saved" && preview.StagingState == "Not staged" &&
+               preview.ProductionPublicationState == "Not published" &&
+               preview.DraftSavingStagingProductionSeparateAndReadable &&
+               !preview.SelectingViewportPublishes && !preview.EditingComponentPublishes &&
+               !preview.ClosingPreviewPublishes && !preview.PreviewPresentedAsUpdatedSite &&
+               preview.PageRevision == "6" && preview.SiteRevision == "6" &&
+               preview.PublishedRevision is null,
+            "Preview did not open the responsive current page with separate readable draft/staging/production states and no publication side effect");
+
+        var review = await rt.Sites.PublishAsync(new SitePublishRequest(
+            siteId, "page-home", "Production", ReviewConfirmed: false), owner).ConfigureAwait(false);
+        Expect(review.BeginsWithReview && review.TargetEnvironment == "Production" &&
+               review.ProposedChanges.Count >= 2 &&
+               review.ProposedChanges.Any(change => change.Contains("Home", StringComparison.Ordinal)) &&
+               !review.ReviewConfirmed && !review.CommittedPublication &&
+               review.State == "Review" && review.DraftSavingLabel == "Saved" &&
+               review.StagingState == "Not staged" && review.ProductionPublicationState == "Not published" &&
+               review.DraftRemainsAvailable && !review.SiteLabelledUpdated &&
+               !review.PreviewBasisForUpdate && review.SiteId == siteId &&
+               review.ProjectId == "project-site-verify" && review.PublishedRevision is null &&
+               review.RevisionAssociatedWithSameSiteAndProject,
+            "Publish did not begin with a review of target environment and proposed changes, committing nothing and leaving the site/draft unchanged");
+
+        var failedPublish = await rt.Sites.PublishAsync(new SitePublishRequest(
+            siteId, "page-home", "Production", ReviewConfirmed: true, PublicationCompletes: false),
+            owner).ConfigureAwait(false);
+        Expect(failedPublish.BeginsWithReview && failedPublish.ReviewConfirmed &&
+               !failedPublish.CommittedPublication && failedPublish.State == "Failed" &&
+               failedPublish.ProductionPublicationState == "Failed" &&
+               failedPublish.DraftRemainsAvailable && !failedPublish.SiteLabelledUpdated &&
+               !failedPublish.PreviewBasisForUpdate && failedPublish.SiteId == siteId &&
+               failedPublish.ProjectId == "project-site-verify" &&
+               failedPublish.PublishedRevision is null &&
+               failedPublish.RevisionAssociatedWithSameSiteAndProject,
+            "A failed publication did not keep the draft, leave the site not labelled updated, retain the previous revision or avoid treating preview as success");
+        var failedPreview = await rt.Sites.OpenPreviewAsync(new SitePreviewRequest(
+            siteId, "page-home", "Desktop", 1280), owner).ConfigureAwait(false);
+        Expect(failedPreview.ProductionPublicationState == "Failed" &&
+               !failedPreview.PreviewPresentedAsUpdatedSite &&
+               failedPreview.DraftSavingLabel == "Saved" && failedPreview.StagingState == "Not staged",
+            "Preview after a failed publication presented the site as updated or lost the separate draft/staging states");
+
+        var published = await rt.Sites.PublishAsync(new SitePublishRequest(
+            siteId, "page-home", "Production", ReviewConfirmed: true, PublicationCompletes: true),
+            owner).ConfigureAwait(false);
+        Expect(published.BeginsWithReview && published.ReviewConfirmed &&
+               published.CommittedPublication && published.State == "Published" &&
+               published.DraftSavingLabel == "Saved" && published.StagingState == "Not staged" &&
+               published.ProductionPublicationState == "Published" &&
+               published.DraftRemainsAvailable && published.SiteLabelledUpdated &&
+               !published.PreviewBasisForUpdate && published.SiteId == siteId &&
+               published.ProjectId == "project-site-verify" && published.PublishedRevision == "6" &&
+               published.RevisionAssociatedWithSameSiteAndProject,
+            "A completed publication did not label the site updated, associate revision 6 with the same site/project or keep the draft available");
+        var afterPublishEditor = await rt.Sites.OpenPageEditorAsync(new SitePageEditorRequest(
+            siteId, "page-home", SelectedComponentId: "text-heading"), owner).ConfigureAwait(false);
+        Expect(afterPublishEditor.Revision == "6" && !afterPublishEditor.NewDraftHasNotBeenPublished &&
+               afterPublishEditor.StatusNote.Contains("current draft is published", StringComparison.Ordinal),
+            "The page editor did not reflect the published revision as the current draft");
+        var newDraft = await rt.Sites.UpdateComponentAsync(new SiteUpdateComponentRequest(
+            siteId, "page-home", "text-heading", Alignment: "center"), owner).ConfigureAwait(false);
+        Expect(newDraft.Revision == "7" && newDraft.NewDraftHasNotBeenPublished &&
+               newDraft.StatusNote.Contains("new draft has not been published", StringComparison.Ordinal) &&
+               newDraft.StatusNote.Contains("production: Published", StringComparison.Ordinal),
+            "Editing after publication did not create a new unpublished draft while retaining the published production state");
+        var newDraftPreview = await rt.Sites.OpenPreviewAsync(new SitePreviewRequest(
+            siteId, "page-home", "Desktop", 1280), owner).ConfigureAwait(false);
+        Expect(newDraftPreview.PageRevision == "7" && newDraftPreview.SiteRevision == "7" &&
+               newDraftPreview.PublishedRevision == "6" &&
+               newDraftPreview.ProductionPublicationState == "Published" &&
+               newDraftPreview.DraftSavingLabel == "Saved" &&
+               newDraftPreview.StagingState == "Not staged" &&
+               newDraftPreview.DraftSavingStagingProductionSeparateAndReadable &&
+               !newDraftPreview.PreviewPresentedAsUpdatedSite,
+            "Preview of a new draft did not keep the published production state separate from the unpublished draft revision");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-sites-stranger",
+            PrincipalKind.User, "Sites Stranger", "sites-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Sites.OpenPageEditorAsync(new SitePageEditorRequest(siteId), stranger),
+            "sites.site_not_found", "opening site editor as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Sites.OpenSourceAsync(new SiteOpenSourceRequest(siteId, "page-home"), stranger),
+            "sites.site_not_found", "opening site source as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Sites.PublishAsync(new SitePublishRequest(
+                siteId, "page-home", "Production", ReviewConfirmed: true), stranger),
+            "sites.site_not_found", "publishing a site as another principal").ConfigureAwait(false);
+
+        return "Sites section names page/component editing, responsive layout, source/publication and preview with existing registered owners and no competing authority. Page editor shows the page list and indented Page outline with layout/text/image/pointer icons, highlighted selected component identified on canvas/inspector, Add section plus insertion for registered sections/components, and status distinguishing draft/staging with unpublished state. Toolbar places Select/Insert component/Undo left with page/component breadcrumb, Desktop/Tablet/Mobile icons and numeric width right; canvas is bounded, selected region outlined/labelled at edge and footer shows breakpoint/zoom/fit; selection changes inspector and preview size creates no page. Inspector shows selected name/type, Layout controls with paired numeric values, Appearance token/swatch/value/authored swatches, responsive rules and Open source at bottom; page fonts/colours/imagery stay isolated. Responsive inspector retains preview with selected-section header/X, Desktop/Tablet/Mobile choices, paired preview width/orientation row, active breakpoint, override/base help, inherited Layout values with Reset, narrow navigation options retaining links, Reset overrides/Done bottom row and draft-only state. Overrides change only one breakpoint rule and remain undoable; Reset/Undo restore inheritance without copying a mobile page; Done returns to editor with shared state. Open source opens the page's actual source within same project/revision, links visual/source views and never substitutes last-viewed Code project; returning restores page context. Preview opens current responsive page with separate draft/staging/production states and no publish; Publish reviews environment/proposed changes, keeps draft on failure without labelling updated or using preview as success, associates revision with same site/project and leaves new drafts unpublished. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
