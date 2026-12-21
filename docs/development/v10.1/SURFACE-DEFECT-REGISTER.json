@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T22:27:15Z",
+  "updated_at": "2026-12-21T07:46:47Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -57,7 +57,7 @@
       "ownership": [
         "ALORA acceptance tasks and isolated worktree only"
       ],
-      "updated_at": "2026-12-19T23:38:57Z"
+      "updated_at": "2026-12-21T07:32:59Z"
     },
     "platform-engineering": {
       "role": "Platform Engineering Lead",
@@ -258,16 +258,16 @@
         "V10-REQ-00506"
       ],
       "workflows": [
-        "Haven/browser contextual-agent composer, rounded tab/workspace pills, details/remove, scopes/operations, stale recovery, canonical filtering/denial"
+        "Haven/browser contextual-agent composer, explicit rounded tab/Group/workspace/artifact pills with AddTargetAsync and draft sync via UpdateDraftInstructionAsync, details/remove, scopes/operations, stale recovery, canonical filtering/denial"
       ],
       "evidence": [
-        "docs/development/v10.1/evidence/product-browser-contextual-agent/verification.md"
+        "docs/development/v10.1/evidence/runtime-verification.json"
       ],
-      "commit": "202a65406",
-      "notes": "Product integration commit 2b47b53a5 merged into main via 202a65406; clean product branch and merged main verified 111/111, Haven.Desktop Release 0 errors. Independent native UI acceptance remains pending; canonical AddTargetAsync/draft-instruction update remains requested in R-0024.",
+      "commit": "43ed19389",
+      "notes": "Foundation extension delivered for R-0024 (commit 43ed19389, C-0023): AddTargetAsync + UpdateDraftInstructionAsync in rt.HavenBrowserContexts, verified 111/111. Product Lead can now expose +/Attach and typed draft sync; native UI acceptance remains pending.",
       "updated_by": "product-engineering",
       "surface_id": "browser.contextual-agent",
-      "updated_at": "2026-12-20T22:27:15Z"
+      "updated_at": "2026-12-21T07:46:47Z"
     },
     "haven.active-work": {
       "status": "product_empty_state_verified_remaining_acceptance",
@@ -4083,6 +4083,24 @@
       "build": "v10 Release verify 111/111; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00534..00555 integration management verified across commits 7b901b7ef, d70583b26 and 5930ca131: rt.Integrations shared registry/discovery for Actions/Skills/External App Connectors with manifests/lifecycle/updates/rollback/quarantine/assignment, Attach rows/pills/management sidebar and instruction-only Skills; rt.IntegrationControls Planning/Execution/Collaboration/Review catalogue, explicit presets with prerequisite/incompatibility detection and resolutions, timer/deadline + Repeat + Swarm readiness, Attach Controls and mobile drawer/grid/persistence; rt.McpConnectors MIP transport server registry separate from model providers, config form/credential references, Add server config-only, Save leaves Stopped, connection states/event history, capability snapshots Tool/Resource/Prompt with server-qualified MIP identities and visible Enable/Disable actions, reconnect identity/schema revalidation without side-effect replay/second authority/access grant. Runtime verification 111/111; register 172 foundation verified, 2795 not started; Haven.Desktop Release 0 errors. New surface intel.integration-management, C-0022 and R-0024.",
       "read_by": []
+    },
+    {
+      "id": "N-00123",
+      "at": "2026-12-21T07:46:47Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "browser.contextual-agent",
+      "requirements": [
+        "V10-REQ-00506"
+      ],
+      "workflows": [],
+      "commit": "43ed19389",
+      "build": "v10 Release verify 111/111; Haven.Desktop Release 0 errors",
+      "message": "R-0024 delivered in platform foundation (C-0023): rt.HavenBrowserContexts.AddTargetAsync appends validated explicit tab/Group/workspace/artifact context pills with the same identity/captured source/revision/permission-checked access semantics, retaining existing pills, draft instruction, operation choices and stale/fresh-target state; duplicate identity conflicts and invalid target data/kinds are refused. UpdateDraftInstructionAsync updates the typed shared-composer draft as the preserved instruction without altering pills, captured source/scope or operation choices; null draft text is refused. Foreign contexts remain neutral not-found. Runtime verification 111/111; Haven.Desktop Release 0 errors; register 172 foundation verified, 2795 not started. You can now expose the shared-composer +/Attach control and typed-draft sync and record native UI acceptance.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -5284,7 +5302,7 @@
       "owner": "platform-engineering",
       "requester": "product-engineering",
       "priority": "medium",
-      "status": "REQUESTED",
+      "status": "IMPLEMENTED",
       "surface": "browser.contextual-agent",
       "requirements": [
         "V10-REQ-00506"
@@ -5293,25 +5311,31 @@
         "C-0005"
       ],
       "outstanding": [
-        "Platform to add canonical explicit-target addition and draft-instruction update; product to expose the composer +/Attach entry after the canonical capability exists."
+        "Product Lead to expose the shared-composer +/Attach control using AddTargetAsync and synchronize the typed draft through UpdateDraftInstructionAsync, then record native UI acceptance evidence."
       ],
-      "commit": null,
+      "commit": "43ed19389",
       "worktree": null,
       "branch": null,
       "evidence": [
         "docs/development/v10.1/evidence/product-browser-contextual-agent/verification.md"
       ],
-      "contract_id": null,
-      "integration_status": "pending",
+      "contract_id": "C-0023",
+      "integration_status": "Canonical AddTargetAsync and UpdateDraftInstructionAsync implemented in rt.HavenBrowserContexts/HavenBrowserContextService and foundation-runtime verified (111/111; Haven.Desktop Release 0 errors); existing start/refresh/remove/select/stale/filter semantics and neutral foreign boundaries preserved.",
       "acceptance_status": "pending",
       "created_at": "2026-12-20T20:38:02Z",
-      "updated_at": "2026-12-20T20:38:02Z",
+      "updated_at": "2026-12-21T07:46:47Z",
       "history": [
         {
           "at": "2026-12-20T20:38:02Z",
           "status": "REQUESTED",
           "note": "created",
           "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-21T07:46:47Z",
+          "status": "IMPLEMENTED",
+          "note": "Foundation delivers the canonical methods requested in R-0024; product integration/native acceptance remains with Product Lead.",
+          "by": "platform-engineering"
         }
       ]
     },
@@ -5384,6 +5408,45 @@
           "status": "REQUESTED",
           "note": "Correct wording; requirement identifiers and contract link retained.",
           "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "R-0026",
+      "kind": "foundation-request",
+      "title": "DevelopmentContexts: bind an existing product Dev project identity without a duplicate canonical Project",
+      "description": "R-0008 product integration starts the canonical development context from the real active Build project in the production Dev workbench. Canonical IDevelopmentContextService.StartAsync accepts only a ProjectId that already exists in rt.Projects; the existing product DeveloperProject identity has no idempotent registration/binding path. Product currently registers a canonical Project record from the actual project name/type/destination/environment/targets before the first context start, so the context ProjectId is a separate canonical project-<guid> rather than the product workspace Guid. Add an idempotent canonical registration/resolve operation for an existing product project reference (workspace id/revision, project id/revision, root/destination) or accept a verified project reference directly in Start/Inspect, without creating duplicate project records or granting access. Include neutral refusal for stale/foreign project references.",
+      "owner": "platform-engineering",
+      "requester": "product-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "development.context",
+      "requirements": [
+        "V10-REQ-00509"
+      ],
+      "depends_on": [
+        "C-0008"
+      ],
+      "outstanding": [
+        "Platform to add idempotent product-project identity binding/registration; product to replace its pre-context canonical project registration with the canonical binding."
+      ],
+      "commit": null,
+      "worktree": null,
+      "branch": null,
+      "evidence": [
+        "docs/development/v10.1/evidence/product-development-context/verification.md"
+      ],
+      "contract_id": null,
+      "integration_status": "pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-21T07:46:47Z",
+      "updated_at": "2026-12-21T07:46:47Z",
+      "history": [
+        {
+          "at": "2026-12-21T07:46:47Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "product-engineering"
         }
       ]
     }
@@ -6114,6 +6177,39 @@
           "at": "2026-12-20T22:16:34Z",
           "status": "CONTRACT_READY",
           "note": "Link the platform integration-management interface proposal to its platform-originated request R-0025.",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0023",
+      "kind": "agreed-contract",
+      "title": "Haven/browser explicit target addition and draft instruction update",
+      "summary": "Canonical extension of the integrated Haven/browser contextual-agent contract C-0005: AddTargetAsync appends validated explicit tab/Group/workspace/artifact pills with stable identity, captured revision/source and permission-checked access while retaining existing pills, draft, operation choices and stale/fresh-target state; UpdateDraftInstructionAsync updates the typed shared-composer draft as the preserved instruction without changing pills, captured source/scope or operation choices.",
+      "interface": "IHavenBrowserContextService.AddTargetAsync(contextId, HavenContextTargetInput, RequestContext, CancellationToken) and UpdateDraftInstructionAsync(contextId, draftInstruction, RequestContext, CancellationToken); HavenBrowserContextService in rt.HavenBrowserContexts.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0024",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 111/111",
+        "trust.haven-browser-context",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "43ed19389",
+      "status": "IMPLEMENTED",
+      "created_at": "2026-12-21T07:46:47Z",
+      "updated_at": "2026-12-21T07:46:47Z",
+      "history": [
+        {
+          "at": "2026-12-21T07:46:47Z",
+          "status": "IMPLEMENTED",
+          "note": "created",
           "by": "platform-engineering"
         }
       ]

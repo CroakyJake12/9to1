@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T22:27:15Z`  
+Updated: `2026-12-21T07:46:47Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -70,7 +70,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | Surface | Status | Owner | Requirements | Commit | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `atlas.v10.1` | `implemented` | atlas | V10-ADD-055, V10-ADD-056, V10-ADD-060 | `-` | V10.1 HTML Atlas built on preserved attached V8; 527 screens and 3,286 interactive controls verified in Chromium; requirement register 2,978 rows. |
-| `browser.contextual-agent` | `integrated_acceptance_pending` | product-engineering | V10-REQ-00506 | `202a65406` | Product integration commit 2b47b53a5 merged into main via 202a65406; clean product branch and merged main verified 111/111, Haven.Desktop Release 0 errors. Independent native UI acceptance remains pending; canonical AddTargetAsync/draft-instruction update remains requested in R-0024. |
+| `browser.contextual-agent` | `integrated_acceptance_pending` | product-engineering | V10-REQ-00506 | `43ed19389` | Foundation extension delivered for R-0024 (commit 43ed19389, C-0023): AddTargetAsync + UpdateDraftInstructionAsync in rt.HavenBrowserContexts, verified 111/111. Product Lead can now expose +/Attach and typed draft sync; native UI acceptance remains pending. |
 | `build.section-ownership` | `integrated_acceptance_pending` | product-engineering | V10-REQ-00508, V10-REQ-00512, V10-REQ-00516, V10-REQ-00519 | `202a65406` | Product declarations R-0007/R-0011/R-0016 merged into main via 202a65406 after clean product build/verify 109/109; merged main verify 111/111 and Haven.Desktop Release 0 errors; acceptance evidence remains tracked. |
 | `composer.create-candidates` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00517, V10-REQ-00518 | `067974366` | Platform foundation verified through v10 verify 100/100; Product Engineering Lead owns production Create candidate UI integration and acceptance via R-0017/C-0015. |
 | `composer.editable-outputs-review` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00521 | `7e7706a6a` | Platform foundation verified through v10 verify 102/102; Product Engineering Lead owns production editable-output card/review UI integration and acceptance via R-0019/C-0017. |
@@ -212,8 +212,9 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `R-0021` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | manage.task-inventory | V10-REQ-00525, V10-REQ-00526 | C-0019 | `15beeeb03` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0022` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | dev.contextual-agent-reviewed-work | V10-REQ-00528, V10-REQ-00529, V10-REQ-00530, V10-REQ-00531 | C-0020 | `2a6fe7869` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0023` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | dev.organisation-composer-action-review | V10-REQ-00532, V10-REQ-00533 | C-0021 | `5fb0d59b5` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
-| `R-0024` | `foundation-request` | `REQUESTED` | medium | platform-engineering | product-engineering | browser.contextual-agent | V10-REQ-00506 | C-0005 | `-` | `-` | pending | pending |
+| `R-0024` | `foundation-request` | `IMPLEMENTED` | medium | platform-engineering | product-engineering | browser.contextual-agent | V10-REQ-00506 | C-0005 | `43ed19389` | `-` | Canonical AddTargetAsync and UpdateDraftInstructionAsync implemented in rt.HavenBrowserContexts/HavenBrowserContextService and foundation-runtime verified (111/111; Haven.Desktop Release 0 errors); existing start/refresh/remove/select/stale/filter semantics and neutral foreign boundaries preserved. | pending |
 | `R-0025` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | intel.integration-management | V10-REQ-00534, V10-REQ-00535, V10-REQ-00536, V10-REQ-00537, V10-REQ-00538, V10-REQ-00539, V10-REQ-00540, V10-REQ-00541, V10-REQ-00542, V10-REQ-00543, V10-REQ-00544, V10-REQ-00545, V10-REQ-00546, V10-REQ-00547, V10-REQ-00548, V10-REQ-00549, V10-REQ-00550, V10-REQ-00551, V10-REQ-00552, V10-REQ-00553, V10-REQ-00554, V10-REQ-00555 | C-0022 | `5930ca131` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
+| `R-0026` | `foundation-request` | `REQUESTED` | high | platform-engineering | product-engineering | development.context | V10-REQ-00509 | C-0008 | `-` | `-` | pending | pending |
 
 ### R-0001 — Files document sharing and canonical-search product acceptance
 
@@ -460,9 +461,11 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 ### R-0024 — IHavenBrowserContextService: add explicit AddTargetAsync and draft instruction update
 
 - Description: Haven/browser contextual-agent product integration in the shared CUI composer exposes RemoveTarget, Details, operation choices, stale recovery, fresh-target filtering and neutral denied rendering. The canonical service can only supply targets at StartAsync and RefreshTargetAsync replaces an existing pill. Product must therefore withhold the composer +/Attach control (HasAdd=false) rather than showing a dead control. Platform foundation should add a canonical AddTargetAsync(contextId, target) that appends an explicit tab/Group/workspace/artifact pill with the same validation/identity/access semantics, plus a canonical draft-instruction update so a typed shared-composer draft remains the preserved instruction. No product-side substitute or duplicate context store was created.
-- Outstanding: Platform to add canonical explicit-target addition and draft-instruction update; product to expose the composer +/Attach entry after the canonical capability exists.
+- Contract: `C-0023`
+- Outstanding: Product Lead to expose the shared-composer +/Attach control using AddTargetAsync and synchronize the typed draft through UpdateDraftInstructionAsync, then record native UI acceptance evidence.
 - Evidence: `docs/development/v10.1/evidence/product-browser-contextual-agent/verification.md`
   - 2026-12-20T20:38:02Z `REQUESTED` by product-engineering: created
+  - 2026-12-21T07:46:47Z `IMPLEMENTED` by platform-engineering: Foundation delivers the canonical methods requested in R-0024; product integration/native acceptance remains with Product Lead.
 
 ### R-0025 — Integrate shared integration management: packages, Controls and MCP connectors
 
@@ -474,6 +477,13 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
   - 2026-12-20T22:12:57Z `REQUESTED` by platform-engineering: created
   - 2026-12-20T22:16:34Z `REQUESTED` by platform-engineering: Normalise requirement identifiers into separate register entries.
   - 2026-12-20T22:16:34Z `REQUESTED` by platform-engineering: Correct wording; requirement identifiers and contract link retained.
+
+### R-0026 — DevelopmentContexts: bind an existing product Dev project identity without a duplicate canonical Project
+
+- Description: R-0008 product integration starts the canonical development context from the real active Build project in the production Dev workbench. Canonical IDevelopmentContextService.StartAsync accepts only a ProjectId that already exists in rt.Projects; the existing product DeveloperProject identity has no idempotent registration/binding path. Product currently registers a canonical Project record from the actual project name/type/destination/environment/targets before the first context start, so the context ProjectId is a separate canonical project-<guid> rather than the product workspace Guid. Add an idempotent canonical registration/resolve operation for an existing product project reference (workspace id/revision, project id/revision, root/destination) or accept a verified project reference directly in Start/Inspect, without creating duplicate project records or granting access. Include neutral refusal for stale/foreign project references.
+- Outstanding: Platform to add idempotent product-project identity binding/registration; product to replace its pre-context canonical project registration with the canonical binding.
+- Evidence: `docs/development/v10.1/evidence/product-development-context/verification.md`
+  - 2026-12-21T07:46:47Z `REQUESTED` by product-engineering: created
 
 ## Interface proposals and agreed contracts
 
@@ -501,6 +511,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `C-0020` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0022 | no | `2a6fe7869` |
 | `C-0021` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0023 | no | `5fb0d59b5` |
 | `C-0022` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0025 | no | `5930ca131` |
+| `C-0023` | `agreed-contract` | `IMPLEMENTED` | platform-engineering | platform-engineering | product-engineering | R-0024 | no | `43ed19389` |
 
 ### C-0001 — Files canonical sharing and search integration
 
@@ -634,6 +645,12 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Interface: IIntegrationPackageService.RegisterPackageAsync/ListPackagesAsync/OpenDiscoveryAsync/InstallPackageAsync/SetEnabledAsync/ConnectCredentialAsync/AuthoriseScopesAsync/SaveAssignmentAsync/StageUpdateAsync/OpenUpdateReviewAsync/ApplyUpdateAsync/RollbackUpdateAsync/FailPackageAsync/ReplaceQuarantinedPackageAsync/CheckCallableAsync/AttachActionAsync/OpenNavigationAsync/SearchAttachAsync/SelectAttachResultAsync/CloseAttachAsync; IIntegrationControlService.RegisterControlAsync/RegisterPresetAsync/OpenControlsAsync/SelectControlRowAsync/SetControlEnabledAsync/SaveControlSettingsAsync/ApplyPresetAsync/SearchControlsAsync/SelectControlAsync/OpenControlPillAsync/ChangeConversationStagedControlAsync/RemoveDraftControlReferenceAsync; IMcpConnectorService.AddServerAsync/ListServersAsync/OpenServerAsync/UpdateConfigurationAsync/SaveConfigurationAsync/ConnectAsync/ReconnectAsync/StopConnectionAsync/SetCapabilityEnabledAsync; rt.Integrations/rt.IntegrationControls/rt.McpConnectors.
 - Verification: `v10 verify 111/111`, `docs/development/v10.1/evidence/runtime-verification.json`
 
+### C-0023 — Haven/browser explicit target addition and draft instruction update
+
+- Summary: Canonical extension of the integrated Haven/browser contextual-agent contract C-0005: AddTargetAsync appends validated explicit tab/Group/workspace/artifact pills with stable identity, captured revision/source and permission-checked access while retaining existing pills, draft, operation choices and stale/fresh-target state; UpdateDraftInstructionAsync updates the typed shared-composer draft as the preserved instruction without changing pills, captured source/scope or operation choices.
+- Interface: IHavenBrowserContextService.AddTargetAsync(contextId, HavenContextTargetInput, RequestContext, CancellationToken) and UpdateDraftInstructionAsync(contextId, draftInstruction, RequestContext, CancellationToken); HavenBrowserContextService in rt.HavenBrowserContexts.
+- Verification: `v10 verify 111/111`, `trust.haven-browser-context`, `docs/development/v10.1/evidence/runtime-verification.json`
+
 ## Outstanding questions
 
 - **Q-0001** `ANSWERED` [high] to product-engineering from platform-engineering: Please register the Product Engineering Lead's worktree/branch/sender identity and confirm the canonical coordination owner id product-engineering. (request `R-0002`)
@@ -643,9 +660,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00083** 2026-12-20T13:27:26Z product-engineering → platform-engineering, gemini (`surface.update`) surface `files.sharing`
-  - Rebased product branch onto 9f53a2f82 -> 37abf08b0 (integrated build OK). Settings Permissions & trust V10 Guardian page and D-0039 Files share UI-thread fix are ready. Please integrate 37abf08b0; R-0002/3/4 integration next on product branch.
-  - commit: `37abf08b0`
 - **N-00084** 2026-12-20T13:28:25Z platform-engineering → product-engineering (`foundation-update`) surface `development.context`
   - Platform foundation V10-REQ-00509 development context added in rt.DevelopmentContexts/IDevelopmentContextService: Code/Sites/Stacks/Build start open agent conversation beside active project; context pills identify selected files/specification/current project revision with stable identities; task header requested change/completion conditions; existing project instructions/configuration used; proposed instruction/configuration changes stay proposed in same review queue with affected work; neutral foreign/unknown not-found. Runtime verification 89/89; register 123 foundation verified, 2849 not started; Haven.Desktop Release 0 errors. New surface development.context, interface proposal C-0008 and product integration request R-0008 created; please acknowledge/plan integration and report missing foundation capabilities. No compute or ALORA work requested.
   - commit: `9d3fbbe17`
@@ -760,3 +774,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00122** 2026-12-20T22:12:57Z platform-engineering → product-engineering (`foundation-update`) surface `intel.integration-management`
   - Platform foundation V10-REQ-00534..00555 integration management verified across commits 7b901b7ef, d70583b26 and 5930ca131: rt.Integrations shared registry/discovery for Actions/Skills/External App Connectors with manifests/lifecycle/updates/rollback/quarantine/assignment, Attach rows/pills/management sidebar and instruction-only Skills; rt.IntegrationControls Planning/Execution/Collaboration/Review catalogue, explicit presets with prerequisite/incompatibility detection and resolutions, timer/deadline + Repeat + Swarm readiness, Attach Controls and mobile drawer/grid/persistence; rt.McpConnectors MIP transport server registry separate from model providers, config form/credential references, Add server config-only, Save leaves Stopped, connection states/event history, capability snapshots Tool/Resource/Prompt with server-qualified MIP identities and visible Enable/Disable actions, reconnect identity/schema revalidation without side-effect replay/second authority/access grant. Runtime verification 111/111; register 172 foundation verified, 2795 not started; Haven.Desktop Release 0 errors. New surface intel.integration-management, C-0022 and R-0024.
   - commit: `5930ca131`
+- **N-00123** 2026-12-21T07:46:47Z platform-engineering → product-engineering (`foundation-update`) surface `browser.contextual-agent`
+  - R-0024 delivered in platform foundation (C-0023): rt.HavenBrowserContexts.AddTargetAsync appends validated explicit tab/Group/workspace/artifact context pills with the same identity/captured source/revision/permission-checked access semantics, retaining existing pills, draft instruction, operation choices and stale/fresh-target state; duplicate identity conflicts and invalid target data/kinds are refused. UpdateDraftInstructionAsync updates the typed shared-composer draft as the preserved instruction without altering pills, captured source/scope or operation choices; null draft text is refused. Foreign contexts remain neutral not-found. Runtime verification 111/111; Haven.Desktop Release 0 errors; register 172 foundation verified, 2795 not started. You can now expose the shared-composer +/Attach control and typed-draft sync and record native UI acceptance.
+  - commit: `43ed19389`
