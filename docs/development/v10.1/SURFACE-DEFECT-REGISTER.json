@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-21T10:01:04Z",
+  "updated_at": "2026-12-21T10:19:56Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -637,19 +637,22 @@
         "V10-REQ-00584",
         "V10-REQ-00585",
         "V10-REQ-00586",
-        "V10-REQ-00587"
+        "V10-REQ-00587",
+        "V10-REQ-00591",
+        "V10-REQ-00592",
+        "V10-REQ-00593"
       ],
       "workflows": [
-        "Integration package registry, Controls catalogue/presets/readiness, Swarm detail, Delegated work surface, Team detail/participants/promotion review"
+        "Integration package registry, Controls catalogue/presets/readiness, Swarm detail, Delegated work surface, Team detail/participants/promotion review, Autonomous control/Question batch"
       ],
       "evidence": [
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
-      "commit": "cba76fbf1",
-      "notes": "Platform foundation V10-REQ-00584/00585/00586/00587 delivered: canonical rt.DevelopmentTeam service with Team detail, Participants and Promotion review, verified 113/113; Product Lead to integrate production Team/Participants UI and acceptance.",
+      "commit": "dbde04323",
+      "notes": "Platform foundation V10-REQ-00591/00592/00593 delivered: canonical rt.DevelopmentAutonomous autonomous control detail and Question batch for ordinary owner-authorised task lifecycle only, verified 114/114; Product Lead to integrate production Autonomous UI and native acceptance (runtime only; no UI acceptance claimed).",
       "updated_by": "product-engineering",
       "surface_id": "intel.integration-management",
-      "updated_at": "2026-12-21T09:47:34Z"
+      "updated_at": "2026-12-21T10:19:56Z"
     }
   },
   "defects": [
@@ -4343,6 +4346,24 @@
       "build": "v10 Release verify 113/113; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00588/00589/00590 Repeat control detail delivered in rt.ScheduledWork (commit db3dbcf33): OpenRepeatDetailAsync/SaveRepeatSettingsAsync/StartRepeatScheduleAsync/CheckRepeatNowAsync/StopRepeatScheduleAsync show two-bent-arrows rectangular-loop icon, stack monitoring target/positive interval in minutes/conditional work above Save Repeat settings, then separate action row Start schedule(play triangle)/Check now/Stop schedule, all visible while selected and Stop schedule beside Check now. Save retains settings with task; Start schedule records next check through registered scheduler and shared recovery authority; Check now records time/observed result/applicable action or no-action and sleeps until next check; check receipt never Goal completion. Detail shows state/next check below actions, Sleeping and prior checks latest first beneath beside short rule with smaller muted time below; Stop schedule cancels later checks and retains history. Runtime 113/113; register 188 foundation verified, 2779 not started; desktop 0 errors. Please integrate production Repeat UI and native acceptance with R-0015.",
       "read_by": []
+    },
+    {
+      "id": "N-00136",
+      "at": "2026-12-21T10:06:09Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "coordination-update",
+      "surface": "browser.contextual-agent",
+      "requirements": [
+        "V10-REQ-00506"
+      ],
+      "workflows": [],
+      "commit": "95e0787ea",
+      "build": "Final product candidate 95e0787ea on main db887d3b5: Haven.Desktop Release build succeeded, 0 errors",
+      "message": "R-0024 product integration complete and ready for main integration (95e0787ea, rebased on db887d3b5). Shared browser context composer now exposes the real +/Attach control backed by canonical AddTargetAsync and coalesces typed draft through UpdateDraftInstructionAsync. Real UI verified with controlled local fixture URLs only (127.0.0.1:8765) on fresh disposable profile: added alpha tab target (3 pills, 'No more browser targets are available to attach.'), retained unsent draft 'Review alpha fixture before navigating', navigated selected tab to gamma.html -> canonical target_stale, stale message/fresh chooser and draft preserved; stale Details shows target-only available scope with Read the page selected and Control current tab / Operate selected tabs still unselected; canonical controlCurrentTab=false/operateSelectedTabs=false and audit opened/target_added/draft_instruction_updated/target_stale only. Limits: private environment lacks Firefox/Gecko and Chromium failed to start, so fixture DOM text not captured (tab identity/address metadata and captured URL sources used); owner-profile has no resource-scoped denied account/revoked grant, so neutral denied-source rendering remains foundation-verified. R-0024 set READY_FOR_INTEGRATION; R-0005's previously withheld +/Attach composer control is now filled by this change. Evidence under docs/development/v10.1/evidence/product-browser-contextual-agent/.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -5581,7 +5602,7 @@
       "owner": "platform-engineering",
       "requester": "product-engineering",
       "priority": "medium",
-      "status": "ACKNOWLEDGED",
+      "status": "READY_FOR_INTEGRATION",
       "surface": "browser.contextual-agent",
       "requirements": [
         "V10-REQ-00506"
@@ -5590,19 +5611,26 @@
         "C-0005"
       ],
       "outstanding": [
-        "Product Lead to expose the shared-composer +/Attach control using AddTargetAsync and synchronize the typed draft through UpdateDraftInstructionAsync, then record native UI acceptance evidence."
+        "Platform to integrate final product commit 95e0787ea onto main db887d3b5. Limits recorded: private runtime lacks Firefox/Gecko and Chromium failed to start, so tab identity/address metadata and local fixture URLs were used without DOM text capture; owner-profile cannot exercise resource-scoped denied source access, while unselected Control/Operate capabilities remained false in canonical state and unselected in Details."
       ],
-      "commit": "43ed19389",
+      "commit": "95e0787ea",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/product-browser-contextual-agent/verification.md"
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/verification.md",
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/contextual-agent-attach-open.png",
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/contextual-agent-target-added.png",
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/contextual-agent-draft-navigation-stale.png",
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/contextual-agent-stale-details-operations.png",
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/contextual-agent-final-stale-details.png",
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/intel.haven-browser-context.json",
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/intel.haven-browser-context.final.json"
       ],
       "contract_id": "C-0023",
-      "integration_status": "Canonical AddTargetAsync and UpdateDraftInstructionAsync implemented in rt.HavenBrowserContexts/HavenBrowserContextService and foundation-runtime verified (111/111; Haven.Desktop Release 0 errors); existing start/refresh/remove/select/stale/filter semantics and neutral foreign boundaries preserved.",
-      "acceptance_status": "pending",
+      "integration_status": "Product consumed canonical AddTargetAsync and UpdateDraftInstructionAsync in shared browser contextual-agent composer. Final product commit 95e0787ea rebased onto platform main db887d3b5; Haven.Desktop Release build succeeded 0 errors; full real UI sequence re-run and verified on the final candidate.",
+      "acceptance_status": "Real UI verified on private Xvfb :98 with fresh disposable profile /tmp/opencode/haven-r0024c-home + profile and controlled local fixture URLs only (127.0.0.1:8765 alpha/beta/gamma). Context agent opened with beta tab + Browse workspace pills and the new +/Attach button. + opened the attach panel with remaining explicit alpha-tab candidate; typed draft 'Review alpha fixture before navigating' synchronized through canonical UpdateDraftInstructionAsync; clicking the candidate appended the alpha tab via canonical AddTargetAsync while retaining existing pills, draft, and Read-only operation selection (3 pills, 'No more browser targets are available to attach.'). Navigating selected beta tab to gamma.html triggered canonical target_stale, preserved the unsent draft and displayed stale message/fresh chooser; stale Details shows Stale state, stale explanation, target-only available scope, Read the page selected and Control current tab / Operate selected tabs still unselected. Canonical intel.haven-browser-context.json confirms 3 targets, retained draft, stale beta tab, freshTargetRequested=true, readPage=true, controlCurrentTab=false, operateSelectedTabs=false; audit has opened/target_added/draft_instruction_updated/target_stale and no send.",
       "created_at": "2026-12-20T20:38:02Z",
-      "updated_at": "2026-12-21T08:58:09Z",
+      "updated_at": "2026-12-21T10:05:31Z",
       "history": [
         {
           "at": "2026-12-20T20:38:02Z",
@@ -5620,6 +5648,12 @@
           "at": "2026-12-21T08:58:09Z",
           "status": "ACKNOWLEDGED",
           "note": "Product-engineering claims R-0024 for integration in the existing browser contextual-agent shared composer over canonical AddTargetAsync and UpdateDraftInstructionAsync; will verify target addition, unsent draft retention across navigation and neutral denied rendering on a disposable profile.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-21T10:05:31Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0024 product integration complete and real-UI verified: expose shared-composer +/Attach target addition over canonical AddTargetAsync and typed draft coalesced through UpdateDraftInstructionAsync; draft retained across target addition and navigation stale; Read-only operation selection stayed intact with Control/Operate unselected. Ready for main integration and Foundations notification.",
           "by": "product-engineering"
         }
       ]
