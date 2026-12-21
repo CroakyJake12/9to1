@@ -106,6 +106,7 @@ internal sealed partial class BrowserHavenScene : IDisposable
         PageActionsButton = Tool("Browser.Tools.PageActions", "Page");
         AssistantButton = Tool("Browser.Tools.Assistant", "Ask 9to1");
         ContextAgentButton = Tool("Browser.Tools.ContextAgent", "Context agent");
+        OrganiseConversationButton = Tool("Browser.Tools.Organise", "Organise");
         SettingsButton = Tool("Browser.Tools.Settings", "Settings");
         PrivateTabButton = Tool("Browser.Tools.Private", "Private tab");
         ExtensionsButton = Tool("Browser.Tools.Extensions", "Extensions");
@@ -117,6 +118,7 @@ internal sealed partial class BrowserHavenScene : IDisposable
         tools.Add(PageActionsButton);
         tools.Add(AssistantButton);
         tools.Add(ContextAgentButton);
+        tools.Add(OrganiseConversationButton);
         BuildResearchTool(tools);
         tools.Add(SettingsButton);
         tools.Add(PrivateTabButton);
@@ -163,6 +165,7 @@ internal sealed partial class BrowserHavenScene : IDisposable
     public HavenButton PageActionsButton { get; }
     public HavenButton AssistantButton { get; }
     public HavenButton ContextAgentButton { get; }
+    public HavenButton OrganiseConversationButton { get; }
     public HavenButton SettingsButton { get; }
     public HavenButton PrivateTabButton { get; }
     public HavenButton ExtensionsButton { get; }
@@ -197,6 +200,7 @@ internal sealed partial class BrowserHavenScene : IDisposable
         PageActionsButton.Invoked += (_, _) => _page.TogglePageActionsCommand.Execute(null);
         AssistantButton.Invoked += (_, _) => _page.ToggleAssistantCommand.Execute(null);
         ContextAgentButton.Invoked += (_, _) => _page.ToggleContextAgentCommand.Execute(null);
+        OrganiseConversationButton.Invoked += (_, _) => _page.ToggleOrganiseConversationCommand.Execute(null);
         SettingsButton.Invoked += (_, _) => _page.ToggleSettingsCommand.Execute(null);
         ExtensionsButton.Invoked += (_, _) => _page.ToggleExtensionsCommand.Execute(null);
         LoginsButton.Invoked += (_, _) => _page.ToggleLoginsCommand.Execute(null);

@@ -1469,7 +1469,8 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         if (existing is not null) { SelectedTab = existing; return; }
         var page = new BrowserPage(_bus, _browser, _browserData, _ollama, _preferences,
             App.Services?.GetService<NotesReadAloudController>(),
-            App.Services?.GetService<V10HavenBrowserContextService>());
+            App.Services?.GetService<V10HavenBrowserContextService>(),
+            App.Services?.GetService<V10OrganiseContextService>());
         AddOrSelectTab("browse", "Browse", page, true);
     }
 

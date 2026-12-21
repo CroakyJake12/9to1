@@ -92,7 +92,8 @@ public sealed partial class BrowserPage : UserControl, IDisposable
         IOllamaClient ollama,
         UserPreferencesService preferences,
         NotesReadAloudController? readAloud,
-        V10HavenBrowserContextService? havenContext)
+        V10HavenBrowserContextService? havenContext,
+        V10OrganiseContextService? organiseContext = null)
     {
         _bus = bus;
         _browser = browser;
@@ -192,6 +193,7 @@ public sealed partial class BrowserPage : UserControl, IDisposable
         _nativeWebResolver = new BrowserNativeWebResolver(this, _havenScene.WebSurface);
         _nativeControls = new BrowserNativeControlResolver(_nativeWebResolver);
         InitializeContextAgent();
+        InitializeOrganiseConversation(organiseContext);
         _sceneControl = new HavenSceneControl(new HavenAvaloniaImageResolver(), _nativeControls)
         {
             Root = _havenScene.Root

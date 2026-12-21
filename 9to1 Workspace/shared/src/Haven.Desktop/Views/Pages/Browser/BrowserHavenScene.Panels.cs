@@ -17,8 +17,10 @@ internal sealed partial class BrowserHavenScene
     private DynamicUIRuntime _utilityRows = null!;
     private Text _utilityOutput = null!;
     private global::Haven.UI.Components.NativeHost _contextAgentHost = null!;
+    private global::Haven.UI.Components.NativeHost _organiseConversationHost = null!;
 
     public global::Haven.UI.Components.NativeHost ContextAgentHost => _contextAgentHost;
+    public global::Haven.UI.Components.NativeHost OrganiseConversationHost => _organiseConversationHost;
 
     private void BuildUtilityPanel(HavenDynamicUITemplateCatalog templates)
     {
@@ -61,6 +63,14 @@ internal sealed partial class BrowserHavenScene
         _utilityRows.SetValue(HavenProperties.Gap, HavenLength.Px(4));
         _utilityOutput = new Text { Name = "Browser.Utility.Output", Level = TextLevel.Paragraph };
         _contextAgentHost = new global::Haven.UI.Components.NativeHost { Name = "Browser.ContextAgentHost" };
+        _organiseConversationHost = new global::Haven.UI.Components.NativeHost { Name = "Browser.OrganiseHost" };
+        _organiseConversationHost.SetValue(HavenProperties.Row, 3);
+        _organiseConversationHost.SetValue(HavenProperties.Column, 0);
+        _organiseConversationHost.SetValue(HavenProperties.Width, HavenLength.Px(380));
+        _organiseConversationHost.SetValue(HavenProperties.Height, HavenLength.Percent(100));
+        _organiseConversationHost.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End);
+        _organiseConversationHost.SetValue(HavenProperties.ZIndex, 21);
+        _organiseConversationHost.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         _contextAgentHost.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         _contextAgentHost.SetValue(HavenProperties.MinHeight, HavenLength.Px(44));
         _contextAgentHost.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
@@ -73,6 +83,7 @@ internal sealed partial class BrowserHavenScene
         _utilityPanel.Add(_utilityRows);
         _utilityPanel.Add(_utilityOutput);
         Root.Add(_utilityPanel);
+        Root.Add(_organiseConversationHost);
 
         _utilityInput1.TextChanged += (_, _) =>
         {
@@ -137,12 +148,19 @@ internal sealed partial class BrowserHavenScene
         }
     }
 
+    public void RefreshOrganiseVisibility()
+    {
+        _organiseConversationHost.SetValue(HavenProperties.Visibility,
+            _page.IsOrganiseConversationOpen ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+    }
+
     private void RefreshUtilityPanel()
     {
         var open = _page.IsAnyPanelOpen;
         _utilityPanel.SetValue(HavenProperties.Visibility, open ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         _contextAgentHost.SetValue(HavenProperties.Visibility,
             _page.IsContextAgentOpen ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        RefreshOrganiseVisibility();
         _utilityRows.ClearItems();
         if (!open) return;
         if (_page.IsContextAgentOpen)
