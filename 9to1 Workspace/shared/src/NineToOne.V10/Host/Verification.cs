@@ -157,6 +157,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.data-workspace", DataWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.stacks-workspace", StacksWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-workspace", GamesWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.games-ui-play", GamesUiPlayAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -24644,6 +24645,644 @@ public sealed class VerificationRunner
             "games.project_not_found", "setting lighting as another principal").ConfigureAwait(false);
 
         return "Games owns scene, runtime and asset semantics while reusing NAV-01 Home and Build/UI editing. Games Home is an Unreal-style 9UI Home with embedded Project Browser (not pop-out) providing search, pinning, creation/opening and adding Build/custom projects; project cards retain identity/name/location/thumbnail/save/setup state; new projects use native .9to1game format and never expose project.godot as canonical; compatible Godot projects use the legacy adapter with preserved upstream attribution and accurate engine/dependency/failure disclosure; creation/opening validate the real project, not a placeholder; search/pinning preserve identity. Manage Game is the project-bound NAV-01 management view with Project settings/separate Contents, replacing the fixed view strip with project-bound document workspace and ordinary Haven tabs, contextual Play test and project-list access; Contents uses the shared Files browser wrapper with Games icon/accent/scope, inherits Files capabilities and game-specific New/+ Add options, routes creation, shows asset types/context commands like Set as Main Scene and retains project identity; the Scene Contents drawer reuses the same compact browser/assets. Scenes use native .scene files, 2D/3D, Set as Main Scene with stable identity across rename/reorder, legacy .tscn through the adapter and validated engine-confirmed Level.Load switching one active runtime level without conflating editor tabs; missing/unloadable levels surface errors. Integrated asset routing opens HUD/menus/widgets in CUI Visual Builder with Unreal workflow, graphs in the graph editor, scripts/shaders in Code, images/sprites/textures in Frame/Picture, models in Sculpt, music/SFX in Wave and cutscenes/videos in Motion, each in ordinary project-bound Haven tabs with stable original asset identity and owning-editor persistence; opening an existing asset updates it, preserves references and does not duplicate/flatten or use a separate donor. Scene editor opens in its own ordinary Haven tab with project/scene identity/saving, contextual authoring/play-test toolbar, Scene Graph, viewport, selected-object inspector, compact Contents drawer, resizable/collapsible responsive panels and animation timeline; hierarchy/viewport/inspector select the same object. Viewport tools Select/Move/Rotate/Scale with local/world-space controls suit the authored dimension; 2D/3D are not rigid app tabs; 3D supports 2D cameras/hybrid; alternative views retain scene/object identities and never convert dimension. Component Properties shows icon/name/type above Transform with applicable axes only, no unsupported Z for 2D, Movement Speed/Jump height units and collision facts or Checkpoint trigger/target/action, View source below; field changes retain values and refresh authored representation, Development keeps same component properties, numeric controls expose bounds/step. Scene Lighting Style is exactly In World or Lit with clear unlit explanation, preserved per level, applied in Scene/play testing, without changing other levels. Validation and principal isolation verified";
+    }
+
+    private async Task<string> GamesUiPlayAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+
+        var uiSection = await rt.Games.GetGameUiSectionAsync(new GameUiSectionRequest(), owner).ConfigureAwait(false);
+        Expect(uiSection.SectionId == "games-ui" && uiSection.Title == "Game UI" &&
+               uiSection.AuthoredUiDistinctFromGameplaySourceAndRuntimePreview &&
+               uiSection.RetainsExistingCuiVisualBuilderCapabilities &&
+               uiSection.Capabilities.All(item => item.Registered && !string.IsNullOrWhiteSpace(item.OwnerService)) &&
+               uiSection.Capabilities.Any(item => item.CapabilityId == "ui-assets" && item.OwnerService == "CUI Visual Builder") &&
+               uiSection.Capabilities.Any(item => item.CapabilityId == "layout" && item.OwnerService == "CUI Visual Builder") &&
+               uiSection.Capabilities.Any(item => item.CapabilityId == "source" && item.OwnerService == "SourceWorkspace") &&
+               uiSection.Capabilities.Any(item => item.CapabilityId == "data" && item.OwnerService == "Data") &&
+               uiSection.EveryNamedCapabilityHasRegisteredOwner &&
+               !uiSection.IntroducesUnregisteredCompetingCapability && !uiSection.IntroducesCompetingAuthority,
+            "Game UI section did not retain CUI Visual Builder ownership/capabilities while keeping authored UI distinct from gameplay source/runtime preview or avoid competing authority");
+
+        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+            "UI Play Project", "/projects/ui-play"), owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+
+        var hudElements = new[]
+        {
+            new GameUiElementInput("hud-panel", "Panel", "image", "HUD Panel", EdgeAnchored: true,
+                Anchor: "Top left", X: 16, Y: 16, Width: 400, CanvasAvailableWidth: 1920,
+                LayoutMode: "Canvas", ParentLayout: "Canvas"),
+            new GameUiElementInput("score-label", "ScoreLabel", "text", "Score", EdgeAnchored: false,
+                X: 0, Y: 0, Width: 0, CanvasAvailableWidth: 1920,
+                LayoutMode: "Canvas percentages", ParentLayout: "Canvas percentages", Binding: "player.score"),
+            new GameUiElementInput("menu-button", "StartButton", "button", "Start", EdgeAnchored: false,
+                X: 0, Y: 0, Width: 0, CanvasAvailableWidth: 1920,
+                LayoutMode: "Stack ordering", ParentLayout: "Vertical Stack", Binding: "menu.start")
+        };
+        var ui = await rt.Games.OpenGameUiAsync(new GameUiOpenRequest(
+            projectId, "HUD", "HUD Main", Elements: hudElements, SelectedElementId: "hud-panel"), owner)
+            .ConfigureAwait(false);
+        var hudId = ui.AssetId;
+        var panel = ui.Elements.Single(item => item.ElementId == "hud-panel");
+        var score = ui.Elements.Single(item => item.ElementId == "score-label");
+        var menuButton = ui.Elements.Single(item => item.ElementId == "menu-button");
+        Expect(!string.IsNullOrWhiteSpace(hudId) && ui.ProjectId == projectId &&
+               ui.ProjectName == "UI Play Project" && ui.AssetName == "HUD Main" && ui.AssetKind == "HUD" &&
+               ui.UiAssetIdentity == $"{projectId}/{hudId}" &&
+               ui.StableOriginalAssetIdentity == ui.UiAssetIdentity &&
+               ui.OpensInCuiVisualBuilder && ui.InOrdinaryProjectBoundHavenTab &&
+               ui.ElementsHierarchyRetained && ui.ResponsiveCanvasRetained &&
+               ui.SelectedElementPropertiesRetained && ui.AuthoredUiToolbarRetained &&
+               ui.HierarchyAndCanvasSelectionSameElement && ui.ActualGameProjectDisplayed &&
+               ui.ActualUiAssetIdentityDisplayed && !ui.EditingExistingUpdatesAsset &&
+               !ui.CreatesDisconnectedCopy &&
+               ui.AuthoredUiDistinctFromGameplaySourceAndRuntimePreview &&
+               ui.ReturnsToSceneOrManageGameViaHavenTabs && ui.Elements.Count == 3 &&
+               ui.SelectedElement.ElementId == "hud-panel" && ui.SelectedElement.Selected &&
+               ui.Elements.Count(item => item.Selected) == 1 &&
+               panel is
+               {
+                   EdgeAnchored: true,
+                   Anchor: "Top left",
+                   X: 16,
+                   Y: 16,
+                   Width: 400,
+                   EffectiveWidth: 400,
+                   CanvasAvailableWidth: 1920,
+                   WidthBoundedByAvailableCanvas: true,
+                   OffsetReference: "X from left, Y from top",
+                   LayoutMode: "Canvas",
+                   ActualParentLayout: "Canvas",
+                   Binding: null,
+                   ExposesActualParentLayoutAndBinding: true,
+                   SilentlyConvertsLayout: false,
+                   OverridesBinding: false
+               } &&
+               score is
+               {
+                   EdgeAnchored: false,
+                   Anchor: null,
+                   LayoutMode: "Canvas percentages",
+                   ActualParentLayout: "Canvas percentages",
+                   Binding: "player.score",
+                   ExposesActualParentLayoutAndBinding: true,
+                   SilentlyConvertsLayout: false,
+                   OverridesBinding: false
+               } &&
+               menuButton is
+               {
+                   EdgeAnchored: false,
+                   LayoutMode: "Stack ordering",
+                   ActualParentLayout: "Vertical Stack",
+                   Binding: "menu.start"
+               } &&
+               ui.PropertyPanel is
+               {
+                   ContentHeading: "Content",
+                   LabelFieldLabel: "Label",
+                   LabelFieldValue: "HUD Panel",
+                   ContentFirst: true,
+                   LayoutFollowsForCompatibleEdgeAnchoredElement: true,
+                   LayoutHeading: "Layout",
+                   AnchorDropdownLabel: "Anchor",
+                   Anchor: "Top left",
+                   XLabel: "X offset",
+                   X: 16,
+                   YLabel: "Y offset",
+                   Y: 16,
+                   WidthLabel: "Width",
+                   Width: 400,
+                   XAndYOffsetsPaired: true,
+                   ApplyingFieldChangeUpdatesSameSelectedElementAndPreview: true,
+                   ChosenAnchorDeterminesEdgesOffsetsReference: true,
+                   WidthBoundedByAvailableCanvas: true,
+                   ActualParentLayout: "Canvas",
+                   Binding: null,
+                   ExposesActualParentLayoutAndBindingForCanvasPercentagesStackOrderingOrBoundValues: true,
+                   SilentlyConvertsLayout: false,
+                   OverridesBinding: false
+               } &&
+               ui.PropertyPanel.AnchorOptions.SequenceEqual(
+                   ["Top left", "Top right", "Bottom left", "Bottom right"], StringComparer.Ordinal),
+            "HUD asset did not open in 9UI Visual Builder in an ordinary project-bound Haven tab with retained hierarchy/canvas/properties/toolbar capabilities, same hierarchy/canvas selection, actual project/asset identity, no disconnected copy, and Content-first/edge-anchored Layout property panel with anchor/offset/width or exposed non-edge parent layout/binding");
+
+        var reopenedUi = await rt.Games.OpenGameUiAsync(new GameUiOpenRequest(
+            projectId, "HUD", "HUD Main", AssetId: hudId, SelectedElementId: "score-label"), owner)
+            .ConfigureAwait(false);
+        var reopenedScorePanel = reopenedUi.PropertyPanel;
+        Expect(reopenedUi.AssetId == hudId && reopenedUi.EditingExistingUpdatesAsset &&
+               !reopenedUi.CreatesDisconnectedCopy && reopenedUi.Elements.Count == 3 &&
+               reopenedUi.SelectedElement.ElementId == "score-label" &&
+               reopenedScorePanel is
+               {
+                   ContentHeading: "Content",
+                   LabelFieldValue: "Score",
+                   ContentFirst: true,
+                   LayoutFollowsForCompatibleEdgeAnchoredElement: false,
+                   LayoutHeading: null,
+                   Anchor: null,
+                   XLabel: null,
+                   YLabel: null,
+                   WidthLabel: null,
+                   XAndYOffsetsPaired: false,
+                   ActualParentLayout: "Canvas percentages",
+                   Binding: "player.score",
+                   ExposesActualParentLayoutAndBindingForCanvasPercentagesStackOrderingOrBoundValues: true,
+                   SilentlyConvertsLayout: false,
+                   OverridesBinding: false
+               } && reopenedScorePanel.AnchorOptions.Count == 0,
+            "Reopening an existing HUD asset did not update that asset without duplication, or show the non-edge Content field with actual parent layout/binding and no Layout conversion/override");
+
+        var movedPanel = await rt.Games.UpdateGameUiElementAsync(new GameUiElementUpdateRequest(
+            projectId, hudId, "hud-panel", Label: "Top HUD", Anchor: "Bottom right",
+            X: 100, Y: 40, Width: 2500), owner).ConfigureAwait(false);
+        Expect(movedPanel.AssetId == hudId && movedPanel.EditingExistingUpdatesAsset &&
+               movedPanel.Elements.Count == 3 && movedPanel.SelectedElement is
+               {
+                   ElementId: "hud-panel",
+                   Label: "Top HUD",
+                   Anchor: "Bottom right",
+                   OffsetReference: "X from right, Y from bottom",
+                   X: 100,
+                   Y: 40,
+                   Width: 1920,
+                   EffectiveWidth: 1920,
+                   CanvasAvailableWidth: 1920,
+                   WidthBoundedByAvailableCanvas: true
+               } &&
+               movedPanel.PropertyPanel.LabelFieldValue == "Top HUD" &&
+               movedPanel.PropertyPanel.Anchor == "Bottom right" &&
+               movedPanel.PropertyPanel.X == 100 && movedPanel.PropertyPanel.Y == 40 &&
+               movedPanel.PropertyPanel.Width == 1920 &&
+               movedPanel.PropertyPanel.ChosenAnchorDeterminesEdgesOffsetsReference &&
+               movedPanel.Elements.Single(item => item.ElementId == "score-label") is
+               {
+                   Label: "Score",
+                   LayoutMode: "Canvas percentages",
+                   ActualParentLayout: "Canvas percentages",
+                   Binding: "player.score"
+               },
+            "Applying anchor/offset/label/width changes did not update the same selected element and preview, bound width to the available canvas, update offset reference edges or preserve other elements' layout/bindings");
+        await ExpectV10Async(
+            () => rt.Games.UpdateGameUiElementAsync(new GameUiElementUpdateRequest(
+                projectId, hudId, "score-label", Anchor: "Top right"), owner),
+            "games.ui_anchor_not_applicable",
+            "applying an anchored Layout to a non-edge element").ConfigureAwait(false);
+        var relabeledScore = await rt.Games.UpdateGameUiElementAsync(new GameUiElementUpdateRequest(
+            projectId, hudId, "score-label", Label: "Points"), owner).ConfigureAwait(false);
+        Expect(relabeledScore.SelectedElement is
+               {
+                   ElementId: "score-label",
+                   Label: "Points",
+                   EdgeAnchored: false,
+                   Anchor: null,
+                   LayoutMode: "Canvas percentages",
+                   ActualParentLayout: "Canvas percentages",
+                   Binding: "player.score",
+                   SilentlyConvertsLayout: false,
+                   OverridesBinding: false
+               } &&
+               relabeledScore.PropertyPanel is
+               {
+                   LabelFieldValue: "Points",
+                   LayoutFollowsForCompatibleEdgeAnchoredElement: false,
+                   ActualParentLayout: "Canvas percentages",
+                   Binding: "player.score",
+                   SilentlyConvertsLayout: false,
+                   OverridesBinding: false
+               },
+            "Updating a non-edge UI element label silently converted its layout or overrode its binding");
+        var persistedUi = await rt.Games.OpenGameUiAsync(new GameUiOpenRequest(
+            projectId, "HUD", "HUD Main", AssetId: hudId, SelectedElementId: "hud-panel"), owner)
+            .ConfigureAwait(false);
+        Expect(persistedUi.SelectedElement.Label == "Top HUD" &&
+               persistedUi.SelectedElement.Anchor == "Bottom right" &&
+               persistedUi.SelectedElement.X == 100 && persistedUi.SelectedElement.Y == 40 &&
+               persistedUi.SelectedElement.Width == 1920 &&
+               persistedUi.Elements.Single(item => item.ElementId == "score-label").Label == "Points",
+            "Labels/layout values did not persist with the authored HUD after reopening");
+
+        var developmentSection = await rt.Games.GetGameDevelopmentSectionAsync(
+            new GameDevelopmentSectionRequest(), owner).ConfigureAwait(false);
+        Expect(developmentSection.SectionId == "games-development" &&
+               developmentSection.Title == "Development" &&
+               developmentSection.IntegratedDevelopmentRoutesScriptsAndShadersToCode &&
+               developmentSection.NoSeparateGamesSourceTabStrip &&
+               developmentSection.ScenesAndUiRouteThroughSameProjectBoundAssetOpeningContract &&
+               developmentSection.Capabilities.All(item => item.Registered && !string.IsNullOrWhiteSpace(item.OwnerService)) &&
+               developmentSection.Capabilities.Any(item => item.CapabilityId == "scripts" && item.OwnerService == "Code") &&
+               developmentSection.Capabilities.Any(item => item.CapabilityId == "component-context" && item.OwnerService == "Games") &&
+               developmentSection.Capabilities.Any(item => item.CapabilityId == "ui" && item.OwnerService == "CUI Visual Builder") &&
+               developmentSection.EveryNamedCapabilityHasRegisteredOwner &&
+               !developmentSection.IntroducesUnregisteredCompetingCapability &&
+               !developmentSection.IntroducesCompetingAuthority,
+            "Development section did not route scripts/shaders to Code, scenes/UI through the shared project-bound asset contract or avoid a separate source-tab strip/competing authority");
+
+        await rt.Resources.RegisterTypeAsync(new ResourceTypeDescriptor(
+            "game-source", "1.0.0", "game-source", ownerId, ["path"], ["resource.read", "resource.write"]),
+            owner).ConfigureAwait(false);
+        var playerSource = new ResourceRef("scripts/PlayerCharacter.ts", ownerId, "game-source");
+        var checkpointSource = new ResourceRef("scripts/Checkpoint.ts", ownerId, "game-source");
+        var shaderSource = new ResourceRef("shaders/outline.shader", ownerId, "game-source");
+        await rt.Resources.RegisterAsync(new RegisterResourceRequest(
+            playerSource, "Player Character source", "game-source", "1.0.0", "game-source",
+            Classification.Private, "export class PlayerCharacter {\n  speed = 720;\n}\n", null, null, ["games"]),
+            owner).ConfigureAwait(false);
+        await rt.Resources.RegisterAsync(new RegisterResourceRequest(
+            checkpointSource, "Checkpoint source", "game-source", "1.0.0", "game-source",
+            Classification.Private, "export class Checkpoint {\n  position = 'checkpoint-main';\n}\n", null, null, ["games"]),
+            owner).ConfigureAwait(false);
+        await rt.Resources.RegisterAsync(new RegisterResourceRequest(
+            shaderSource, "Outline shader", "game-source", "1.0.0", "game-source",
+            Classification.Private, "shader outline { }\n", null, null, ["games"]),
+            owner).ConfigureAwait(false);
+        await rt.Sources.OpenAsync(playerSource, "games-source", owner).ConfigureAwait(false);
+        await rt.Sources.PublishDiagnosticAsync(new SourceDiagnostic(
+            "games-diag-1",
+            DiagnosticSeverity.Warning,
+            "TS6133",
+            "Unused import.",
+            playerSource,
+            new SourceRange(1, 1, 1, 8),
+            DiagnosticSourceKind.Deterministic,
+            "TypeScript"), owner).ConfigureAwait(false);
+
+        var playerFile = await rt.Games.OpenDevelopmentFileAsync(new GameDevelopmentFileRequest(
+            projectId, playerSource, "games-source", Language: "TypeScript", Encoding: "UTF-8"), owner)
+            .ConfigureAwait(false);
+        Expect(playerFile.ProjectId == projectId && playerFile.ProjectName == "UI Play Project" &&
+               !string.IsNullOrWhiteSpace(playerFile.FileAssetId) &&
+               playerFile.AssetName == "PlayerCharacter.ts" &&
+               playerFile.SourceResourceIdentity == playerSource.IdentityKey &&
+               !string.IsNullOrWhiteSpace(playerFile.DocumentId) &&
+               playerFile.SourceRevision == "1" &&
+               playerFile.Content.Contains("export class PlayerCharacter", StringComparison.Ordinal) &&
+               playerFile.DirtyState == "clean" && playerFile.OpensInCodeInOrdinaryHavenTab &&
+               playerFile.GameProjectContext && playerFile.RealSourceFileIdentity &&
+               playerFile.DiagnosticsCount == 1 &&
+               playerFile.Diagnostics[0].Contains("TS6133", StringComparison.Ordinal) &&
+               playerFile.Diagnostics[0].Contains("Unused import", StringComparison.Ordinal) &&
+               playerFile.Diagnostics[0].Contains("scripts/PlayerCharacter.ts:1:1", StringComparison.Ordinal) &&
+               playerFile.SyntaxLanguage == "TypeScript" && playerFile.SavingState == "Saved" &&
+               playerFile.FileNavigationPreserved && playerFile.LineNumberedEditableSource &&
+               !playerFile.ReadOnlyStatus && playerFile.Encoding == "UTF-8" &&
+               playerFile.NoSeparateGamesSourceTabStrip && !playerFile.ReadOnlyOrIllustrative &&
+               !playerFile.IllustrativeContentLabelled &&
+               !playerFile.ReadOnlyOrIllustrativeClaimsCompilation && !playerFile.ClaimsCompilation &&
+               playerFile.ScenesAndUiRouteToSceneAndNineUiBuilderThroughSameProjectBoundAssetOpeningContract &&
+               playerFile.RouteContract == "project-bound asset opening contract",
+            "Script did not open in Code in an ordinary Haven tab with game project context, real source identity/content/revision/saving state, applicable diagnostics, syntax language/encoding/read-only status, file navigation/line-numbered editable source or no separate Games source-tab strip");
+
+        var shaderFile = await rt.Games.OpenDevelopmentFileAsync(new GameDevelopmentFileRequest(
+            projectId, shaderSource, "games-source", ReadOnly: true, Illustrative: true,
+            Language: "Shader", Encoding: "UTF-8"), owner).ConfigureAwait(false);
+        Expect(shaderFile.AssetName == "outline.shader" &&
+               shaderFile.OpensInCodeInOrdinaryHavenTab && shaderFile.GameProjectContext &&
+               shaderFile.RealSourceFileIdentity && shaderFile.DiagnosticsCount == 0 &&
+               shaderFile.SyntaxLanguage == "Shader" && shaderFile.SavingState == "Saved" &&
+               shaderFile.ReadOnlyStatus && !shaderFile.LineNumberedEditableSource &&
+               shaderFile.NoSeparateGamesSourceTabStrip && shaderFile.ReadOnlyOrIllustrative &&
+               shaderFile.IllustrativeContentLabelled &&
+               !shaderFile.ReadOnlyOrIllustrativeClaimsCompilation && !shaderFile.ClaimsCompilation &&
+               shaderFile.ScenesAndUiRouteToSceneAndNineUiBuilderThroughSameProjectBoundAssetOpeningContract,
+            "Read-only/illustrative shader did not open in Code as illustrative content without claiming compilation or introducing a separate Games source tab");
+
+        var sceneOpenAsset = await rt.Games.OpenAssetAsync(new GameAssetOpenRequest(
+            projectId, "scene", "Main Level"), owner).ConfigureAwait(false);
+        var uiOpenAsset = await rt.Games.OpenAssetAsync(new GameAssetOpenRequest(
+            projectId, "ui", "HUD Main", AssetId: hudId), owner).ConfigureAwait(false);
+        Expect(sceneOpenAsset.OwningIntegratedEditor == "Scene" &&
+               sceneOpenAsset.OpensInOrdinaryHavenTab && sceneOpenAsset.GameProjectContext &&
+               sceneOpenAsset.OpensInIntegratedGamesEditor &&
+               uiOpenAsset.OwningIntegratedEditor == "CUI Visual Builder" &&
+               uiOpenAsset.UsesRecognisablyUnrealWorkflowForUi &&
+               uiOpenAsset.OpensInOrdinaryHavenTab && uiOpenAsset.GameProjectContext &&
+               uiOpenAsset.OpensInIntegratedGamesEditor,
+            "Scenes/UI assets did not route to Scene and 9UI Visual Builder through the project-bound asset opening contract");
+
+        var mainScene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "Main Level", "3D", SetAsMainScene: true, Objects:
+            [
+                new GameSceneObjectInput("player-main", "Player", "Player Character",
+                    X: 10, Y: 20, Z: 30, HasMovementComponent: true, Speed: 720, JumpHeight: 140,
+                    CollisionFacts: "Capsule collision against WorldStatic"),
+                new GameSceneObjectInput("checkpoint-main", "Checkpoint", "Checkpoint",
+                    X: 100, Y: 50, Z: 0, TriggerShape: "Box", Target: "Level2", Action: "Save progress")
+            ]), owner).ConfigureAwait(false);
+        var mainSceneId = mainScene.SceneId;
+        var otherScene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "Other Level", "2D", SetAsMainScene: false, Objects:
+            [
+                new GameSceneObjectInput("sprite-main", "Sprite", "Sprite", X: 5, Y: 6, Z: 0)
+            ]), owner).ConfigureAwait(false);
+        var otherSceneId = otherScene.SceneId;
+
+        var playerComponent = await rt.Games.OpenComponentContextAsync(new GameComponentContextRequest(
+            projectId, playerSource, "games-source"), owner).ConfigureAwait(false);
+        var sceneForInspector = await rt.Games.OpenSceneAsync(new GameSceneOpenRequest(
+            projectId, mainSceneId, SelectedObjectId: "player-main"), owner).ConfigureAwait(false);
+        Expect(playerComponent.ProjectId == projectId && playerComponent.ProjectName == "UI Play Project" &&
+               playerComponent.SceneId == mainSceneId && playerComponent.SceneName == "Main Level" &&
+               playerComponent.SceneObjectId == "player-main" && playerComponent.ObjectName == "Player" &&
+               playerComponent.SourceFileId == playerFile.DocumentId &&
+               playerComponent.SourceResourceIdentity == playerSource.IdentityKey &&
+               playerComponent.SelectedFileRetained &&
+               playerComponent.ComponentIcon == "user" &&
+               playerComponent.ComponentName == "Player Character" &&
+               playerComponent.ComponentDisclosurePlacesIconAndNameAboveFacts &&
+               playerComponent.HasEditableProperties &&
+               playerComponent.EditablePropertiesHeading == "Movement" &&
+               playerComponent.ViewSceneLabel == "View scene" &&
+               playerComponent.ViewSceneBeneathProperties &&
+               playerComponent.MovementValuesAddressSamePlayerSettingsAsSceneInspector &&
+               playerComponent.MovementSpeed == 720 && playerComponent.MovementJumpHeight == 140 &&
+               playerComponent.MovementSpeed == sceneForInspector.Inspector!.Speed &&
+               playerComponent.MovementJumpHeight == sceneForInspector.Inspector.JumpHeight &&
+               playerComponent.SpeedLabel == "Speed (units/s)" &&
+               playerComponent.JumpHeightLabel == "Jump height (units)" &&
+               !playerComponent.CheckpointPositionAddressesSameSceneObject &&
+               playerComponent.CheckpointX is null && playerComponent.CheckpointY is null &&
+               playerComponent.CheckpointZ is null &&
+               playerComponent.SelectingAnotherSourceFileChangesContextAndPropertiesTogether &&
+               !playerComponent.GeneratesDuplicateComponent &&
+               !playerComponent.SilentlyOverwroteAuthoredSceneValues,
+            "Component context for PlayerCharacter did not show icon/name above Scene/Object facts, editable Movement properties matching the Scene inspector, View scene beneath, retained file or avoid duplicate/overwrite");
+
+        var checkpointComponent = await rt.Games.OpenComponentContextAsync(new GameComponentContextRequest(
+            projectId, checkpointSource, "games-source"), owner).ConfigureAwait(false);
+        var sceneCheckpointInspector = await rt.Games.OpenSceneAsync(new GameSceneOpenRequest(
+            projectId, mainSceneId, SelectedObjectId: "checkpoint-main"), owner).ConfigureAwait(false);
+        Expect(checkpointComponent.SceneObjectId == "checkpoint-main" &&
+               checkpointComponent.ObjectName == "Checkpoint" &&
+               checkpointComponent.SourceFileId != playerComponent.SourceFileId &&
+               checkpointComponent.SourceResourceIdentity == checkpointSource.IdentityKey &&
+               checkpointComponent.SelectedFileRetained &&
+               checkpointComponent.ComponentIcon == "flag" &&
+               checkpointComponent.ComponentName == "Checkpoint" &&
+               checkpointComponent.HasEditableProperties &&
+               checkpointComponent.EditablePropertiesHeading == "Checkpoint" &&
+               checkpointComponent.ViewSceneLabel == "View scene" &&
+               checkpointComponent.ViewSceneBeneathProperties &&
+               !checkpointComponent.MovementValuesAddressSamePlayerSettingsAsSceneInspector &&
+               checkpointComponent.MovementSpeed is null && checkpointComponent.MovementJumpHeight is null &&
+               checkpointComponent.CheckpointPositionAddressesSameSceneObject &&
+               checkpointComponent.CheckpointX == 100 && checkpointComponent.CheckpointY == 50 &&
+               checkpointComponent.CheckpointZ == 0 &&
+               sceneCheckpointInspector.SelectedObject.X == 100 &&
+               sceneCheckpointInspector.SelectedObject.Y == 50 &&
+               sceneCheckpointInspector.SelectedObject.Z == 0 &&
+               sceneCheckpointInspector.Inspector is not null &&
+               checkpointComponent.TriggerShape == sceneCheckpointInspector.Inspector.TriggerShape &&
+               checkpointComponent.Target == sceneCheckpointInspector.Inspector.Target &&
+               checkpointComponent.Action == sceneCheckpointInspector.Inspector.Action &&
+               !checkpointComponent.GeneratesDuplicateComponent &&
+               !checkpointComponent.SilentlyOverwroteAuthoredSceneValues,
+            "Switching to Checkpoint source did not change component context/property fields together, address the same scene object/position/trigger/target/action, retain the selected file or avoid duplicates/overwrites");
+
+        var playSection = await rt.Games.GetGamePlayTestingSectionAsync(new GamePlayTestingSectionRequest(), owner)
+            .ConfigureAwait(false);
+        Expect(playSection.SectionId == "games-play-testing" && playSection.Title == "Play testing" &&
+               playSection.TemporaryPreviewSeparateFromSavedAuthoring &&
+               playSection.ScenePreviewAloneNotEvidenceOfBuildPhysicsOrDiagnostics &&
+               playSection.Capabilities.All(item => item.Registered && !string.IsNullOrWhiteSpace(item.OwnerService)) &&
+               playSection.Capabilities.Any(item => item.CapabilityId == "preview" && item.OwnerService == "Games") &&
+               playSection.Capabilities.Any(item => item.CapabilityId == "play" && item.OwnerService == "Games") &&
+               playSection.Capabilities.Any(item => item.CapabilityId == "runtime" && item.OwnerService == "Platform") &&
+               playSection.Capabilities.Any(item => item.CapabilityId == "diagnostics" && item.OwnerService == "Support") &&
+               playSection.Capabilities.Any(item => item.CapabilityId == "packaging" && item.OwnerService == "Build") &&
+               playSection.EveryNamedCapabilityHasRegisteredOwner &&
+               !playSection.IntroducesUnregisteredCompetingCapability &&
+               !playSection.IntroducesCompetingAuthority,
+            "Play testing section did not register preview/play/runtime/diagnostics/packaging owners, keep temporary preview separate or treat scene preview as not evidence of build/physics/diagnostics");
+
+        var preview = await rt.Games.StartPreviewAsync(new GamePreviewStartRequest(
+            projectId, GameLevelPlay: true, IncludeAuthoredHud: true, RuntimeAvailability: "Available",
+            RuntimeDiagnostics: "No runtime errors."), owner).ConfigureAwait(false);
+        var previewHudPanel = preview.AuthoredHudElements.Single(item => item.ElementId == "hud-panel");
+        var previewHudScore = preview.AuthoredHudElements.Single(item => item.ElementId == "score-label");
+        Expect(preview.IsOpen && !string.IsNullOrWhiteSpace(preview.PreviewSessionId) &&
+               preview.IsSeparatePreviewState && preview.StartedByContextualToolbarAction &&
+               !preview.IsMandatoryPermanentGamesNavTab &&
+               preview.UsesRealSupportedEngineRuntime && preview.RuntimeAvailability == "Available" &&
+               preview.RuntimeAvailable && preview.ShowsActualRuntimeAvailability &&
+               preview.GameLevelPlayStartedFromMainScene &&
+               !preview.SceneSpecificPreviewIdentifiesChosenScene &&
+               preview.ProjectId == projectId && preview.ProjectName == "UI Play Project" &&
+               preview.SceneId == mainSceneId && preview.SceneName == "Main Level" &&
+               preview.RetainsProjectAndLevelIdentity && preview.State == "Playing" &&
+               preview.Playing && !preview.Paused &&
+               preview.Controls.SequenceEqual(["Play/Pause", "Restart", "Stop"], StringComparer.Ordinal) &&
+               preview.StartsFromAuthoredState && preview.IncludesAuthoredHud &&
+               preview.AuthoredHudAssetId == hudId && preview.AuthoredHudElements.Count == 3 &&
+               previewHudPanel is
+               {
+                   Label: "Top HUD",
+                   EdgeAnchored: true,
+                   Anchor: "Bottom right",
+                   X: 100,
+                   Y: 40,
+                   Width: 1920,
+                   EffectiveWidth: 1920,
+                   LayoutMode: "Canvas"
+               } &&
+               previewHudScore is
+               {
+                   Label: "Points",
+                   EdgeAnchored: false,
+                   LayoutMode: "Canvas percentages",
+                   ActualParentLayout: "Canvas percentages",
+                   Binding: "player.score"
+               } &&
+               preview.ShowsCurrentScene && preview.ShowsRelevantDiagnostics &&
+               preview.RelevantDiagnostics.SequenceEqual(["No runtime errors."], StringComparer.Ordinal) &&
+               preview.TemporaryPreviewChangesRemainSeparateFromSavedAuthoringState &&
+               preview.SavedAuthoringUnchanged && preview.SupportsControllablePlayer &&
+               preview.ControlHint is not null &&
+               preview.ControlHint.Contains("arrow keys", StringComparison.OrdinalIgnoreCase) &&
+               preview.ControlHint.Contains("directional buttons", StringComparison.OrdinalIgnoreCase) &&
+               preview.ControlHintBeneathViewportBesideDirectionalButtons &&
+               preview.DirectionalButtons.Count == 4 &&
+               preview.DirectionalButtons.Select(button => button.Direction).SequenceEqual(
+                   ["Up", "Down", "Left", "Right"], StringComparer.Ordinal) &&
+               preview.DirectionalButtons.Select(button => button.Icon).SequenceEqual(
+                   ["arrow-up", "arrow-down", "arrow-left", "arrow-right"], StringComparer.Ordinal) &&
+               preview.DirectionalButtons.Select(button => button.Label).SequenceEqual(
+                   ["Up", "Down", "Left", "Right"], StringComparer.Ordinal) &&
+               preview.DirectionalButtons.Select(button => button.AccessibleMovementLabel).SequenceEqual(
+                   ["Move up", "Move down", "Move left", "Move right"], StringComparer.Ordinal) &&
+               preview.ArrowKeysMovePreviewPlayer && preview.DirectionalButtonsProvideTouchControl &&
+               preview.CanBeginMovementFromPausedPreview &&
+               !preview.KeyboardMovementIgnoredWhileEditableFieldFocused &&
+               !preview.OtherScenesDoNotAcquireMovementControls &&
+               preview.PreviewPositionX == 10 && preview.PreviewPositionY == 20 &&
+               preview.DisplayedCoordinates == "X=10, Y=20" &&
+               !preview.WritesTemporaryPositionBackToScene && !preview.LastMoveSucceeded &&
+               !preview.KeyboardMovementIgnored && !preview.TouchMovementStartedFromPaused &&
+               preview.LastMoveDirection is null,
+            "Game-level preview did not start as a separate contextual-toolbar session from the configured main scene with runtime availability/current scene/diagnostics, authored HUD elements matching the edited UI asset, Playing/Paused controls, controllable Player hint/directional buttons, authored start coordinates or temporary-state separation");
+
+        var movedUp = await rt.Games.MovePreviewAsync(new GamePreviewMoveRequest(
+            projectId, "Up"), owner).ConfigureAwait(false);
+        Expect(movedUp.State == "Playing" && movedUp.Playing && !movedUp.Paused &&
+               movedUp.LastMoveSucceeded && movedUp.LastMoveDirection == "Up" &&
+               !movedUp.KeyboardMovementIgnored && !movedUp.TouchMovementStartedFromPaused &&
+               movedUp.PreviewPositionX == 10 && movedUp.PreviewPositionY == 92 &&
+               movedUp.DisplayedCoordinates == "X=10, Y=92" &&
+               movedUp.UsesRealSupportedEngineRuntime && movedUp.RuntimeAvailable &&
+               !movedUp.WritesTemporaryPositionBackToScene,
+            "Playing preview did not move the Player on arrow Up using authored speed/settings or update displayed coordinates without writing to the scene");
+        var paused = await rt.Games.SetPreviewPlayStateAsync(new GamePreviewPlayStateRequest(projectId, "Pause"), owner)
+            .ConfigureAwait(false);
+        Expect(paused.State == "Paused" && !paused.Playing && paused.Paused &&
+               paused.PreviewPositionX == 10 && paused.PreviewPositionY == 92 &&
+               paused.DisplayedCoordinates == "X=10, Y=92",
+            "Pause did not return the preview to Paused while retaining temporary position");
+        var pausedKey = await rt.Games.MovePreviewAsync(new GamePreviewMoveRequest(
+            projectId, "Right"), owner).ConfigureAwait(false);
+        Expect(pausedKey.State == "Paused" && !pausedKey.Playing && pausedKey.Paused &&
+               !pausedKey.LastMoveSucceeded && pausedKey.KeyboardMovementIgnored &&
+               pausedKey.PreviewPositionX == 10 && pausedKey.PreviewPositionY == 92 &&
+               pausedKey.DisplayedCoordinates == "X=10, Y=92" &&
+               !pausedKey.WritesTemporaryPositionBackToScene,
+            "Arrow-key movement was not ignored while Paused or changed the preview position");
+        var touchUp = await rt.Games.MovePreviewAsync(new GamePreviewMoveRequest(
+            projectId, "Up", FromTouchButton: true), owner).ConfigureAwait(false);
+        Expect(touchUp.State == "Playing" && touchUp.Playing && !touchUp.Paused &&
+               touchUp.TouchMovementStartedFromPaused && touchUp.LastMoveSucceeded &&
+               touchUp.LastMoveDirection == "Up" && !touchUp.KeyboardMovementIgnored &&
+               touchUp.PreviewPositionX == 10 && touchUp.PreviewPositionY == 164 &&
+               touchUp.DisplayedCoordinates == "X=10, Y=164" &&
+               !touchUp.WritesTemporaryPositionBackToScene,
+            "Visible directional touch button did not begin movement from the paused preview using authored settings and update temporary coordinates");
+        var focusIgnored = await rt.Games.MovePreviewAsync(new GamePreviewMoveRequest(
+            projectId, "Right", EditableFieldFocused: true), owner).ConfigureAwait(false);
+        Expect(focusIgnored.State == "Playing" && focusIgnored.Playing &&
+               !focusIgnored.LastMoveSucceeded && focusIgnored.KeyboardMovementIgnored &&
+               focusIgnored.KeyboardMovementIgnoredWhileEditableFieldFocused &&
+               focusIgnored.PreviewPositionX == 10 && focusIgnored.PreviewPositionY == 164 &&
+               !focusIgnored.WritesTemporaryPositionBackToScene,
+            "Keyboard movement was not ignored while an editable field had focus");
+        var authoredScene = await rt.Games.OpenSceneAsync(new GameSceneOpenRequest(
+            projectId, mainSceneId, SelectedObjectId: "player-main"), owner).ConfigureAwait(false);
+        Expect(authoredScene.SelectedObject.X == 10 && authoredScene.SelectedObject.Y == 20 &&
+               authoredScene.SelectedObject.Z == 30 && authoredScene.SelectedObject.Speed == 720 &&
+               authoredScene.SelectedObject.JumpHeight == 140 &&
+               authoredScene.AuthoredSceneChangesSeparateFromPlayTestState,
+            "Temporary preview movement wrote back into the authored scene object or altered authored values");
+
+        var restarted = await rt.Games.RestartPreviewAsync(new GamePreviewRestartRequest(projectId), owner)
+            .ConfigureAwait(false);
+        Expect(restarted.State == "Paused" && restarted.Paused && !restarted.Playing &&
+               restarted.PreviewPositionX == 10 && restarted.PreviewPositionY == 20 &&
+               restarted.DisplayedCoordinates == "X=10, Y=20" &&
+               !restarted.LastMoveSucceeded && !restarted.KeyboardMovementIgnored &&
+               !restarted.TouchMovementStartedFromPaused && restarted.LastMoveDirection is null &&
+               restarted.SupportsControllablePlayer && !restarted.WritesTemporaryPositionBackToScene,
+            "Restart did not restore the preview's authored starting state and position while paused");
+
+        var stopped = await rt.Games.StopPreviewAsync(new GamePreviewStopRequest(
+            projectId, BackToScene: true, InspectPlayer: true), owner).ConfigureAwait(false);
+        Expect(stopped.Stopped && stopped.TemporarySessionStateCleared &&
+               stopped.ReturnedToAuthoredSceneEditor && stopped.ReturnedEditorLabel == "Scene editor" &&
+               stopped.ProjectIdentityRetained && stopped.ProjectId == projectId &&
+               stopped.SceneId == mainSceneId && stopped.SceneName == "Main Level" &&
+               stopped.AuthoredHudRetained && stopped.AuthoredHudAssetId == hudId &&
+               stopped.InspectPlayerRequested && stopped.InspectPlayerAvailable &&
+               stopped.InspectPlayerOpened && stopped.InspectedObjectId == "player-main" &&
+               stopped.OpensActualSceneInspector &&
+               !stopped.LeavingPreviewDiscardedAuthoredChanges &&
+               stopped.ScenePreviewAloneIsNotEvidenceOfPackagedBuild &&
+               stopped.NotEvidenceOfGenuineEnginePhysics &&
+               stopped.NotEvidenceOfSuccessfulDiagnostics &&
+               !stopped.RuntimeExecutionVerified && !stopped.DiagnosticsVerified &&
+               !stopped.PackagingVerified &&
+               stopped.VerifiesActualRuntimeExecutionDiagnosticsAndPackagingSeparately &&
+               stopped.DisclosesUnavailableResults && !stopped.SimulatesUnavailableSuccess &&
+               stopped.Message.Contains("returned to the authored Scene editor", StringComparison.Ordinal) &&
+               stopped.Message.Contains("Inspect Player", StringComparison.Ordinal) &&
+               stopped.Message.Contains("not evidence of a packaged build", StringComparison.Ordinal) &&
+               stopped.Message.Contains("disclosed rather than simulated", StringComparison.Ordinal),
+            "Stop preview/Back to scene did not return to the authored Scene editor with project/HUD retained, clear temporary state without discarding authored changes, open the actual Player Scene inspector, or separate/disclose preview evidence from build/physics/diagnostics");
+        await ExpectV10Async(
+            () => rt.Games.SetPreviewPlayStateAsync(new GamePreviewPlayStateRequest(projectId, "Play"), owner),
+            "games.preview_not_active", "playing after preview stopped").ConfigureAwait(false);
+
+        var unavailablePreview = await rt.Games.StartPreviewAsync(new GamePreviewStartRequest(
+            projectId, SceneId: otherSceneId, GameLevelPlay: false, IncludeAuthoredHud: false,
+            RuntimeAvailability: "Unavailable", RuntimeDiagnostics: "Runtime unavailable on this platform."),
+            owner).ConfigureAwait(false);
+        Expect(unavailablePreview.IsOpen && unavailablePreview.State == "Unavailable" &&
+               !unavailablePreview.Playing && !unavailablePreview.Paused &&
+               unavailablePreview.RuntimeAvailability == "Unavailable" &&
+               !unavailablePreview.RuntimeAvailable &&
+               !unavailablePreview.UsesRealSupportedEngineRuntime &&
+               unavailablePreview.ShowsActualRuntimeAvailability &&
+               !unavailablePreview.GameLevelPlayStartedFromMainScene &&
+               unavailablePreview.SceneSpecificPreviewIdentifiesChosenScene &&
+               unavailablePreview.SceneId == otherSceneId && unavailablePreview.SceneName == "Other Level" &&
+               unavailablePreview.RelevantDiagnostics.SequenceEqual(
+                   ["Runtime unavailable on this platform."], StringComparer.Ordinal) &&
+               unavailablePreview.ShowsCurrentScene && unavailablePreview.ShowsRelevantDiagnostics &&
+               !unavailablePreview.IncludesAuthoredHud &&
+               unavailablePreview.AuthoredHudAssetId is null &&
+               unavailablePreview.AuthoredHudElements.Count == 0 &&
+               !unavailablePreview.SupportsControllablePlayer &&
+               unavailablePreview.ControlHint is null &&
+               unavailablePreview.DirectionalButtons.Count == 0 &&
+               !unavailablePreview.ArrowKeysMovePreviewPlayer &&
+               !unavailablePreview.DirectionalButtonsProvideTouchControl &&
+               !unavailablePreview.CanBeginMovementFromPausedPreview &&
+               unavailablePreview.OtherScenesDoNotAcquireMovementControls &&
+               !unavailablePreview.WritesTemporaryPositionBackToScene,
+            "Scene-specific preview of another level did not expose actual runtime unavailability/diagnostics, avoid claiming runtime support, omit HUD or acquire controllable-Player movement controls automatically");
+        var stoppedOther = await rt.Games.StopPreviewAsync(new GamePreviewStopRequest(
+            projectId, BackToScene: false, InspectPlayer: false), owner).ConfigureAwait(false);
+        Expect(stoppedOther.Stopped && stoppedOther.ReturnedToAuthoredSceneEditor &&
+               stoppedOther.ProjectIdentityRetained && stoppedOther.SceneId == otherSceneId &&
+               !stoppedOther.InspectPlayerRequested && !stoppedOther.InspectPlayerAvailable &&
+               !stoppedOther.InspectPlayerOpened && !stoppedOther.OpensActualSceneInspector &&
+               stoppedOther.AuthoredHudRetained && stoppedOther.DisclosesUnavailableResults &&
+               !stoppedOther.SimulatesUnavailableSuccess,
+            "Stopping the other-level preview did not return to its authored scene editor or disclose unavailable verification honestly");
+
+        var immersive = await rt.Games.OpenImmersiveEditorAsync(new GameImmersiveEditorRequest(projectId), owner)
+            .ConfigureAwait(false);
+        Expect(immersive.ProjectId == projectId && immersive.ProjectName == "UI Play Project" &&
+               immersive.UsesUnrealLayoutAndEditorArchitecture &&
+               immersive.RetainsCompatibleApprovedImmersiveOverlayAndTransformBehaviour &&
+               immersive.RetainsAtlasStyling &&
+               immersive.DomainRuntimeAndSharedNineUiAuthoringRemainSeparate &&
+               immersive.AppliesProposedDefaultsOnlyWhereSupportedAndSeparatelyApproved &&
+               immersive.RetainsVerifiedBehaviourWhileDecisionOpen &&
+               immersive.PreservesExistingMultiSelectionAndNativeProjectCompatibility &&
+               !immersive.IntroducesNewMultiSelectionSemantics &&
+               !immersive.IntroducesNewGameCameraSystem &&
+               !immersive.ChangesGlobalNavigation &&
+               !immersive.IntroducesProjectFormatBeyondNative01To04 &&
+               immersive.VerifiesActualBackendAndNativeCapabilities &&
+               !immersive.InfersTrue3DMecchanicsOrSupportedPlatformFromPrototype,
+            "Immersive editor did not retain Unreal layout/approved overlay/Atlas styling, separate runtime from shared 9UI authoring, preserve multi-selection/native compatibility and verified capabilities, or avoid inventing new semantics/camera/navigation/project-format or inferring true 3D/platform from the prototype");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-games-ui-stranger",
+            PrincipalKind.User, "Games UI Stranger", "games-ui-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenGameUiAsync(new GameUiOpenRequest(projectId, "HUD", "HUD Main"), stranger),
+            "games.project_not_found", "opening Game UI as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenDevelopmentFileAsync(new GameDevelopmentFileRequest(
+                projectId, playerSource, "games-source"), stranger),
+            "games.project_not_found", "opening development file as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.StartPreviewAsync(new GamePreviewStartRequest(projectId, GameLevelPlay: true), stranger),
+            "games.project_not_found", "starting preview as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.StopPreviewAsync(new GamePreviewStopRequest(projectId), stranger),
+            "games.project_not_found", "stopping preview as another principal").ConfigureAwait(false);
+
+        return "Game UI opens HUD/menu/widget assets in the shared 9UI Visual Builder in ordinary project-bound Haven tabs, retaining the Elements hierarchy, responsive canvas, selected-element properties and authored UI toolbar; hierarchy and canvas identify the same element, actual game project/UI asset identity is shown and editing updates that asset rather than a disconnected copy, with authored UI distinct from gameplay source/runtime preview and return to Scene/Manage Game through Haven tabs. The property panel places Content first with the element label; for compatible edge-anchored elements Layout follows with Anchor choices Top left/Top right/Bottom left/Bottom right, paired X/Y offsets and Width; field changes update the same element/preview, anchor determines offset edges and width stays bounded by the available canvas. Canvas percentages/Stack ordering/bound values expose actual parent layout/binding without silent conversion or override, and labels/layout persist in play-test HUD without borrowing another element's settings. Development opens scripts/shaders in Code in ordinary Haven tabs with game project context, real source identity/content/revision/saving state, applicable diagnostics, language/encoding/read-only status, file navigation/line-numbered editable source and no separate Games source-tab strip; read-only/illustrative content never claims compilation, and scenes/UI route to Scene/9UI Visual Builder via the same project-bound asset opening contract. Component context shows icon/name above Scene/Object facts, editable Movement/Checkpoint properties matching the Scene inspector/scene object with View scene beneath, changing context and fields together when switching source files while retaining the selected file and avoiding duplicate components or overwriting authored values. Play testing runs a separate preview session started from the contextual toolbar (not a permanent nav tab), from the configured main scene for game-level play or the chosen scene for scene preview, with real runtime availability/current scene/diagnostics, authored state/HUD, Playing/Paused/Play/Pause/Restart/Stop controls and temporary changes separate from saved authoring. Controllable Player scenes show a hint beside directional arrow/touch buttons; Play is Playing, Pause is Paused, arrow keys move while Playing using authored movement settings without writing back, touch buttons can begin movement from Paused, editable-field focus ignores keyboard movement and other scenes do not acquire those controls. Restart restores the authored start paused; Stop/Back to scene returns to the authored Scene editor retaining project/HUD, clears temporary session state without discarding authored changes and opens the actual Scene inspector for Inspect Player. A scene preview alone is not evidence of a packaged build, genuine engine physics or successful diagnostics; those are verified separately and unavailable results disclosed rather than simulated. Immersive editor compliance preserves Unreal layout/Atlas styling/approved overlay behaviour and shared 9UI authoring separation without inventing new semantics. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

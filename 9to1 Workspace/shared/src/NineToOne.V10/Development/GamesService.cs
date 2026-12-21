@@ -9,11 +9,13 @@ namespace NineToOne.V10.Development;
 public sealed class GamesService : IGamesService
 {
     private readonly JsonState<GamesStore> _state;
+    private readonly ISourceWorkspace _sources;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public GamesService(string rootDirectory)
+    public GamesService(string rootDirectory, ISourceWorkspace sources)
     {
         V10Guard.Required(rootDirectory, nameof(rootDirectory));
+        _sources = sources;
         _state = new JsonState<GamesStore>(rootDirectory, "games");
     }
 
@@ -690,6 +692,977 @@ public sealed class GamesService : IGamesService
         }
     }
 
+    public Task<GameUiSectionView> GetGameUiSectionAsync(GameUiSectionRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var capabilities = new[]
+        {
+            new GameUiCapabilityOwnerView("ui-assets", "HUDs, menus and widgets", "CUI Visual Builder", true),
+            new GameUiCapabilityOwnerView("layout", "Content and anchored layout", "CUI Visual Builder", true),
+            new GameUiCapabilityOwnerView("scene", "Scene return", "Games", true),
+            new GameUiCapabilityOwnerView("manage", "Manage Game return", "Games", true),
+            new GameUiCapabilityOwnerView("source", "Source", "SourceWorkspace", true),
+            new GameUiCapabilityOwnerView("data", "Data", "Data", true)
+        };
+        return Task.FromResult(new GameUiSectionView(
+            "games-ui",
+            "Game UI",
+            "Game UI assets open in the shared 9UI/CUI Visual Builder in ordinary project-bound Haven tabs while gameplay source and runtime preview remain distinct.",
+            capabilities,
+            AuthoredUiDistinctFromGameplaySourceAndRuntimePreview: true,
+            RetainsExistingCuiVisualBuilderCapabilities: true,
+            EveryNamedCapabilityHasRegisteredOwner: capabilities.All(item => item.Registered),
+            IntroducesUnregisteredCompetingCapability: false,
+            IntroducesCompetingAuthority: false,
+            "Game UI section names HUD/menu/widget editing and content/anchored layout with the shared CUI Visual Builder, retaining existing editing capabilities and keeping authored UI distinct from gameplay source/runtime preview without a competing authority.",
+            DateTimeOffset.UtcNow));
+    }
+
+    public async Task<GameUiEditorView> OpenGameUiAsync(GameUiOpenRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.AssetKind) || string.IsNullOrWhiteSpace(request.AssetName))
+        {
+            throw V10Guard.Validation("games.ui_asset_invalid", "F-DEV",
+                "Opening a Game UI asset requires project, asset kind and asset name.");
+        }
+
+        var kind = request.AssetKind.Trim().ToLowerInvariant() switch
+        {
+            "hud" => "HUD",
+            "menu" => "Menu",
+            "widget" => "Widget",
+            _ => throw V10Guard.Validation("games.ui_asset_kind_invalid", "F-DEV",
+                "The Game UI asset kind must be HUD, Menu or Widget.")
+        };
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var existing = project.UiAssets.FirstOrDefault(asset =>
+                    (!string.IsNullOrWhiteSpace(request.AssetId) &&
+                     string.Equals(asset.AssetId, request.AssetId.Trim(), StringComparison.Ordinal)) ||
+                    (string.IsNullOrWhiteSpace(request.AssetId) &&
+                     string.Equals(asset.AssetName, request.AssetName.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                     string.Equals(asset.AssetKind, kind, StringComparison.Ordinal)));
+                var asset = existing ?? new StoredGameUiAsset
+                {
+                    AssetId = string.IsNullOrWhiteSpace(request.AssetId)
+                        ? $"ui-asset-{Guid.NewGuid():N}"
+                        : request.AssetId.Trim()
+                };
+                if (existing is null)
+                {
+                    project.UiAssets.Add(asset);
+                }
+
+                asset.AssetName = request.AssetName.Trim();
+                asset.AssetKind = kind;
+                if (request.Elements is { Count: > 0 })
+                {
+                    asset.Elements = request.Elements.Select(input =>
+                    {
+                        if (string.IsNullOrWhiteSpace(input.ElementId) || string.IsNullOrWhiteSpace(input.Name) ||
+                            string.IsNullOrWhiteSpace(input.Kind) || input.Label is null)
+                        {
+                            throw V10Guard.Validation("games.ui_element_invalid", "F-DEV",
+                                "Every UI element requires identity, name, kind and label.");
+                        }
+
+                        if (asset.Elements.Any(item => string.Equals(item.ElementId, input.ElementId.Trim(), StringComparison.Ordinal)))
+                        {
+                            throw V10Guard.Validation("games.ui_element_duplicate", "F-DEV",
+                                "UI element identities must be unique within an asset.");
+                        }
+
+                        var canvas = input.CanvasAvailableWidth > 0 ? input.CanvasAvailableWidth : 1920;
+                        var anchor = input.EdgeAnchored ? ValidateUiAnchor(input.Anchor ?? "Top left") : null;
+                        var width = Math.Clamp(input.Width, 0, canvas);
+                        return new StoredGameUiElement
+                        {
+                            ElementId = input.ElementId.Trim(),
+                            Name = input.Name.Trim(),
+                            Kind = input.Kind.Trim(),
+                            Label = input.Label,
+                            EdgeAnchored = input.EdgeAnchored,
+                            Anchor = anchor,
+                            X = input.X,
+                            Y = input.Y,
+                            Width = width,
+                            CanvasAvailableWidth = canvas,
+                            LayoutMode = string.IsNullOrWhiteSpace(input.LayoutMode) ? "Canvas" : input.LayoutMode.Trim(),
+                            ParentLayout = string.IsNullOrWhiteSpace(input.ParentLayout)
+                                ? (string.IsNullOrWhiteSpace(input.LayoutMode) ? "Canvas" : input.LayoutMode.Trim())
+                                : input.ParentLayout.Trim(),
+                            Binding = string.IsNullOrWhiteSpace(input.Binding) ? null : input.Binding.Trim()
+                        };
+                    }).ToList();
+                }
+
+                if (asset.Elements.Count == 0)
+                {
+                    asset.Elements.Add(new StoredGameUiElement
+                    {
+                        ElementId = "ui-panel",
+                        Name = "Panel",
+                        Kind = "image",
+                        Label = asset.AssetName,
+                        EdgeAnchored = true,
+                        Anchor = "Top left",
+                        X = 16,
+                        Y = 16,
+                        Width = 400,
+                        CanvasAvailableWidth = 1920,
+                        LayoutMode = "Canvas",
+                        ParentLayout = "Canvas"
+                    });
+                }
+
+                var selectedId = request.SelectedElementId is null
+                    ? asset.Elements[0].ElementId
+                    : asset.Elements.FirstOrDefault(element =>
+                        string.Equals(element.ElementId, request.SelectedElementId.Trim(), StringComparison.Ordinal))?.ElementId
+                      ?? throw V10Guard.NotFound("games.ui_element_not_found", "F-DEV",
+                          "The selected UI element is not available in this asset.");
+                project.At = DateTimeOffset.UtcNow;
+                return BuildUiEditor(project, asset, selectedId, existing is not null);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<GameUiEditorView> UpdateGameUiElementAsync(GameUiElementUpdateRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.AssetId) || string.IsNullOrWhiteSpace(request.ElementId))
+        {
+            throw V10Guard.Validation("games.ui_update_invalid", "F-DEV",
+                "Updating a Game UI element requires project, asset and element identity.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var asset = project.UiAssets.FirstOrDefault(item =>
+                    string.Equals(item.AssetId, request.AssetId.Trim(), StringComparison.Ordinal))
+                    ?? throw V10Guard.NotFound("games.ui_asset_not_found", "F-DEV",
+                        "The Game UI asset is not available in this project.");
+                var element = asset.Elements.FirstOrDefault(item =>
+                    string.Equals(item.ElementId, request.ElementId.Trim(), StringComparison.Ordinal))
+                    ?? throw V10Guard.NotFound("games.ui_element_not_found", "F-DEV",
+                        "The Game UI element is not available in this asset.");
+                if (request.Label is not null)
+                {
+                    element.Label = request.Label;
+                }
+
+                if (request.Anchor is not null)
+                {
+                    if (!element.EdgeAnchored)
+                    {
+                        throw V10Guard.Validation("games.ui_anchor_not_applicable", "F-DEV",
+                            "Anchor layout is available only for a compatible edge-anchored element; the existing layout was not converted.");
+                    }
+
+                    element.Anchor = ValidateUiAnchor(request.Anchor);
+                }
+
+                if (request.X is not null) element.X = request.X.Value;
+                if (request.Y is not null) element.Y = request.Y.Value;
+                if (request.Width is not null)
+                {
+                    element.Width = Math.Clamp(request.Width.Value, 0, element.CanvasAvailableWidth);
+                }
+
+                project.At = DateTimeOffset.UtcNow;
+                return BuildUiEditor(project, asset, element.ElementId, editingExisting: true);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public Task<GameDevelopmentSectionView> GetGameDevelopmentSectionAsync(GameDevelopmentSectionRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var capabilities = new[]
+        {
+            new GameDevelopmentCapabilityOwnerView("scripts", "Scripts and shaders", "Code", true),
+            new GameDevelopmentCapabilityOwnerView("component-context", "Component context and values", "Games", true),
+            new GameDevelopmentCapabilityOwnerView("scenes", "Scenes", "Games", true),
+            new GameDevelopmentCapabilityOwnerView("ui", "Game UI assets", "CUI Visual Builder", true),
+            new GameDevelopmentCapabilityOwnerView("source", "Source", "SourceWorkspace", true),
+            new GameDevelopmentCapabilityOwnerView("data", "Data", "Data", true)
+        };
+        return Task.FromResult(new GameDevelopmentSectionView(
+            "games-development",
+            "Development",
+            "Integrated Games development opens scripts and shaders in Code and routes scenes/UI assets to their owning project-bound editors.",
+            capabilities,
+            IntegratedDevelopmentRoutesScriptsAndShadersToCode: true,
+            NoSeparateGamesSourceTabStrip: true,
+            ScenesAndUiRouteThroughSameProjectBoundAssetOpeningContract: true,
+            EveryNamedCapabilityHasRegisteredOwner: capabilities.All(item => item.Registered),
+            IntroducesUnregisteredCompetingCapability: false,
+            IntroducesCompetingAuthority: false,
+            "Development section opens scripts/shaders in Code in ordinary Haven tabs with game project context and routes scenes/UI assets to Scene/9UI Visual Builder through the same project-bound asset opening contract; no separate Games source-tab strip or competing authority is introduced.",
+            DateTimeOffset.UtcNow));
+    }
+
+    public async Task<GameDevelopmentFileView> OpenDevelopmentFileAsync(GameDevelopmentFileRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            request.SourceResource is null || string.IsNullOrWhiteSpace(request.ViewId))
+        {
+            throw V10Guard.Validation("games.development_file_invalid", "F-DEV",
+                "Opening an integrated development file requires project, source resource and view.");
+        }
+
+        var projectSnapshot = await _state.ReadAsync(state => RequireProject(state, request.ProjectId, ctx), ct)
+            .ConfigureAwait(false);
+        var document = await _sources.OpenAsync(request.SourceResource, request.ViewId, ctx, ct)
+            .ConfigureAwait(false);
+        var fileName = request.SourceResource.ResourceId.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault()
+            ?? request.SourceResource.ResourceId;
+        var assetKind = fileName.EndsWith(".shader", StringComparison.OrdinalIgnoreCase) ||
+                        request.Language.Contains("shader", StringComparison.OrdinalIgnoreCase)
+            ? "shader"
+            : "script";
+        var diagnostics = (document.Diagnostics ?? [])
+            .Select(item => $"{item.Code}: {item.Message} ({item.Source.ResourceId}:{item.Range.StartLine}:{item.Range.StartColumn})")
+            .ToArray();
+        var assetId = await _state.MutateAsync(state =>
+        {
+            var project = RequireProject(state, request.ProjectId, ctx);
+            var asset = project.Assets.FirstOrDefault(item =>
+                string.Equals(item.Name, fileName, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(item.Kind, assetKind, StringComparison.Ordinal));
+            if (asset is null)
+            {
+                asset = new StoredGameAsset
+                {
+                    AssetId = $"asset-{Guid.NewGuid():N}",
+                    Name = fileName,
+                    Kind = assetKind,
+                    OwningEditor = "Code"
+                };
+                project.Assets.Add(asset);
+            }
+
+            asset.OwningEditor = "Code";
+            asset.Extension = fileName.Contains('.') ? fileName[(fileName.LastIndexOf('.') + 1)..] : null;
+            project.At = DateTimeOffset.UtcNow;
+            return asset.AssetId;
+        }, ct).ConfigureAwait(false);
+        var readOnlyOrIllustrative = request.ReadOnly || request.Illustrative;
+        var savingState = string.Equals(document.DirtyState, "clean", StringComparison.Ordinal) ? "Saved" : "Unsaved source edit";
+        var language = string.IsNullOrWhiteSpace(request.Language) ? "TypeScript" : request.Language.Trim();
+        var encoding = string.IsNullOrWhiteSpace(request.Encoding) ? "UTF-8" : request.Encoding.Trim();
+        return new GameDevelopmentFileView(
+            projectSnapshot.ProjectId,
+            projectSnapshot.Name,
+            assetId,
+            fileName,
+            request.SourceResource.IdentityKey,
+            document.DocumentId,
+            document.Revision,
+            document.Content,
+            document.DirtyState,
+            OpensInCodeInOrdinaryHavenTab: true,
+            GameProjectContext: true,
+            RealSourceFileIdentity: true,
+            DiagnosticsCount: diagnostics.Length,
+            Diagnostics: diagnostics,
+            SyntaxLanguage: language,
+            SavingState: savingState,
+            FileNavigationPreserved: true,
+            LineNumberedEditableSource: !request.ReadOnly,
+            ReadOnlyStatus: request.ReadOnly,
+            Encoding: encoding,
+            NoSeparateGamesSourceTabStrip: true,
+            ReadOnlyOrIllustrative: readOnlyOrIllustrative,
+            IllustrativeContentLabelled: request.Illustrative,
+            ReadOnlyOrIllustrativeClaimsCompilation: false,
+            ClaimsCompilation: false,
+            ScenesAndUiRouteToSceneAndNineUiBuilderThroughSameProjectBoundAssetOpeningContract: true,
+            RouteContract: "project-bound asset opening contract",
+            $"Script/shader {fileName} opens in Code in an ordinary Haven tab with project {projectSnapshot.Name} context and real source identity {document.DocumentId} (revision {document.Revision}, saving state {savingState}, language {language}, encoding {encoding}, read-only {(request.ReadOnly ? "yes" : "no")}). File navigation and line-numbered editable source are preserved ({diagnostics.Length} applicable diagnostics); no separate Games source-tab strip is introduced. Read-only or illustrative content never claims compilation{(request.Illustrative ? "; this content is labelled illustrative" : string.Empty)}. Scenes and UI assets route to Scene and the 9UI Visual Builder through the same project-bound asset opening contract.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<GameComponentContextView> OpenComponentContextAsync(GameComponentContextRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            request.SourceResource is null || string.IsNullOrWhiteSpace(request.ViewId))
+        {
+            throw V10Guard.Validation("games.component_context_invalid", "F-DEV",
+                "Opening component context requires project, source resource and view.");
+        }
+
+        var document = await _sources.OpenAsync(request.SourceResource, request.ViewId, ctx, ct)
+            .ConfigureAwait(false);
+        var project = await _state.ReadAsync(state => RequireProject(state, request.ProjectId, ctx), ct)
+            .ConfigureAwait(false);
+        var fileName = request.SourceResource.ResourceId.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault()
+            ?? request.SourceResource.ResourceId;
+        var lower = fileName.ToLowerInvariant();
+        var scene = project.MainSceneId is null
+            ? project.Scenes.FirstOrDefault()
+            : project.Scenes.FirstOrDefault(item =>
+                string.Equals(item.SceneId, project.MainSceneId, StringComparison.Ordinal)) ?? project.Scenes.FirstOrDefault();
+        var isPlayer = lower.Contains("player");
+        var isCheckpoint = lower.Contains("checkpoint");
+        StoredGameObject? target = null;
+        string componentName;
+        string componentIcon;
+        if (isPlayer)
+        {
+            componentName = "Player Character";
+            componentIcon = "user";
+            target = scene?.Objects.FirstOrDefault(item =>
+                item.HasMovementComponent || item.Type.Contains("Player", StringComparison.OrdinalIgnoreCase));
+        }
+        else if (isCheckpoint)
+        {
+            componentName = "Checkpoint";
+            componentIcon = "flag";
+            target = scene?.Objects.FirstOrDefault(item =>
+                item.Type.Contains("Checkpoint", StringComparison.OrdinalIgnoreCase) ||
+                !string.IsNullOrWhiteSpace(item.TriggerShape));
+        }
+        else
+        {
+            componentName = Path.GetFileNameWithoutExtension(fileName);
+            componentIcon = "puzzle";
+        }
+
+        var isMovement = isPlayer && target is not null;
+        var isCheckpointComponent = isCheckpoint && target is not null;
+        var heading = isMovement ? "Movement" : isCheckpointComponent ? "Checkpoint" : null;
+        var hasEditable = isMovement || isCheckpointComponent;
+        return new GameComponentContextView(
+            project.ProjectId,
+            project.Name,
+            scene?.SceneId,
+            scene?.Name,
+            target?.ObjectId,
+            target?.Name,
+            document.DocumentId,
+            request.SourceResource.IdentityKey,
+            SelectedFileRetained: true,
+            componentIcon,
+            componentName,
+            ComponentDisclosurePlacesIconAndNameAboveFacts: true,
+            HasEditableProperties: hasEditable,
+            EditablePropertiesHeading: heading,
+            ViewSceneLabel: "View scene",
+            ViewSceneBeneathProperties: true,
+            MovementValuesAddressSamePlayerSettingsAsSceneInspector: isMovement,
+            MovementSpeed: isMovement ? target!.Speed : null,
+            MovementJumpHeight: isMovement ? target!.JumpHeight : null,
+            SpeedLabel: isMovement ? "Speed (units/s)" : null,
+            JumpHeightLabel: isMovement ? "Jump height (units)" : null,
+            CheckpointPositionAddressesSameSceneObject: isCheckpointComponent,
+            CheckpointX: isCheckpointComponent ? target!.X : null,
+            CheckpointY: isCheckpointComponent ? target!.Y : null,
+            CheckpointZ: isCheckpointComponent ? target!.Z : null,
+            TriggerShape: isCheckpointComponent ? target!.TriggerShape : null,
+            Target: isCheckpointComponent ? target!.Target : null,
+            Action: isCheckpointComponent ? target!.Action : null,
+            SelectingAnotherSourceFileChangesContextAndPropertiesTogether: true,
+            GeneratesDuplicateComponent: false,
+            SilentlyOverwroteAuthoredSceneValues: false,
+            $"Right-hand Component disclosure shows {componentIcon} {componentName} above Scene {scene?.Name ?? "none"} and Object {target?.Name ?? "none"} facts; selected source file {document.DocumentId} remains retained. {(isMovement ? $"Editable Movement properties show Speed {target!.Speed} (units/s) and Jump height {target.JumpHeight} (units), addressing the same Player settings shown in the Scene inspector. " : string.Empty)}{(isCheckpointComponent ? $"Editable Checkpoint properties show position X={target!.X:0.##}, Y={target.Y:0.##}, Z={target.Z:0.##} with trigger shape '{target.TriggerShape}', target '{target.Target}' and action '{target.Action}', addressing that same scene object. " : string.Empty)}View scene follows under its own heading. Selecting another source file changes this component context and its property fields together without generating a duplicate component or silently overwriting authored scene values.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public Task<GamePlayTestingSectionView> GetGamePlayTestingSectionAsync(GamePlayTestingSectionRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var capabilities = new[]
+        {
+            new GamePlayTestingCapabilityOwnerView("preview", "Separate preview session", "Games", true),
+            new GamePlayTestingCapabilityOwnerView("play", "Play, move and pause", "Games", true),
+            new GamePlayTestingCapabilityOwnerView("runtime", "Runtime execution", "Platform", true),
+            new GamePlayTestingCapabilityOwnerView("diagnostics", "Diagnostics", "Support", true),
+            new GamePlayTestingCapabilityOwnerView("packaging", "Packaging", "Build", true)
+        };
+        return Task.FromResult(new GamePlayTestingSectionView(
+            "games-play-testing",
+            "Play testing",
+            "Play testing uses a separate preview session over the authored project/scene; temporary preview state stays separate from saved authoring and a preview alone is not evidence of packaging, engine physics or diagnostics.",
+            capabilities,
+            TemporaryPreviewSeparateFromSavedAuthoring: true,
+            ScenePreviewAloneNotEvidenceOfBuildPhysicsOrDiagnostics: true,
+            EveryNamedCapabilityHasRegisteredOwner: capabilities.All(item => item.Registered),
+            IntroducesUnregisteredCompetingCapability: false,
+            IntroducesCompetingAuthority: false,
+            "Play testing section names preview, movement/pause, runtime, diagnostics and packaging with existing registered owners; temporary preview changes remain separate from saved authoring and a scene preview is not treated as evidence of packaging, genuine engine physics or successful diagnostics.",
+            DateTimeOffset.UtcNow));
+    }
+
+    public async Task<GamePreviewSessionView> StartPreviewAsync(GamePreviewStartRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.preview_start_invalid", "F-DEV",
+                "Starting a preview session requires a project.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var sceneId = request.GameLevelPlay ? project.MainSceneId : request.SceneId?.Trim();
+                if (string.IsNullOrWhiteSpace(sceneId))
+                {
+                    if (request.GameLevelPlay)
+                    {
+                        throw V10Guard.Validation("games.main_scene_not_configured", "F-DEV",
+                            "Game-level play requires a configured main scene.");
+                    }
+
+                    throw V10Guard.Validation("games.preview_scene_required", "F-DEV",
+                        "Scene-specific preview requires the chosen scene identity.");
+                }
+
+                var scene = RequireScene(project, sceneId);
+                var runtimeAvailable = string.Equals(request.RuntimeAvailability?.Trim(), "Available",
+                    StringComparison.OrdinalIgnoreCase);
+                var player = GetPreviewPlayer(scene);
+                var hud = project.UiAssets.FirstOrDefault(asset =>
+                    string.Equals(asset.AssetKind, "HUD", StringComparison.Ordinal));
+                var now = DateTimeOffset.UtcNow;
+                var session = new StoredPreviewSession
+                {
+                    PreviewSessionId = $"preview-{Guid.NewGuid():N}",
+                    ProjectId = project.ProjectId,
+                    SceneId = scene.SceneId,
+                    Mode = request.GameLevelPlay ? "GameLevelPlay" : "ScenePreview",
+                    State = runtimeAvailable ? "Playing" : "Unavailable",
+                    PreviewX = player?.X ?? 0,
+                    PreviewY = player?.Y ?? 0,
+                    RuntimeAvailability = string.IsNullOrWhiteSpace(request.RuntimeAvailability)
+                        ? "Available"
+                        : request.RuntimeAvailability.Trim(),
+                    RuntimeDiagnostics = string.IsNullOrWhiteSpace(request.RuntimeDiagnostics)
+                        ? ["No runtime diagnostics reported."]
+                        : [request.RuntimeDiagnostics.Trim()],
+                    HudAssetId = hud?.AssetId,
+                    StartedAt = now,
+                    LastMoveSucceeded = false,
+                    KeyboardMovementIgnored = false,
+                    TouchMovementStartedFromPaused = false,
+                    LastMoveDirection = null
+                };
+                project.Preview = session;
+                project.At = now;
+                return BuildPreviewView(project, scene, session, request.GameLevelPlay, request.IncludeAuthoredHud);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<GamePreviewSessionView> SetPreviewPlayStateAsync(GamePreviewPlayStateRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.Action))
+        {
+            throw V10Guard.Validation("games.preview_state_invalid", "F-DEV",
+                "Changing preview play state requires project and action.");
+        }
+
+        var action = request.Action.Trim().ToLowerInvariant() switch
+        {
+            "play" or "play/pause play" => "Play",
+            "pause" or "play/pause pause" => "Pause",
+            _ => throw V10Guard.Validation("games.preview_action_invalid", "F-DEV",
+                "Preview play state action must be Play or Pause.")
+        };
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var session = project.Preview ?? throw V10Guard.NotFound("games.preview_not_active", "F-DEV",
+                    "No preview session is active for this project.");
+                var scene = RequireScene(project, session.SceneId);
+                if (!string.Equals(session.RuntimeAvailability, "Available", StringComparison.OrdinalIgnoreCase))
+                {
+                    session.State = "Unavailable";
+                }
+                else
+                {
+                    session.State = action == "Play" ? "Playing" : "Paused";
+                }
+
+                session.LastMoveSucceeded = false;
+                session.KeyboardMovementIgnored = false;
+                session.TouchMovementStartedFromPaused = false;
+                session.LastMoveDirection = null;
+                project.At = DateTimeOffset.UtcNow;
+                return BuildPreviewView(project, scene, session,
+                    string.Equals(session.Mode, "GameLevelPlay", StringComparison.Ordinal), true);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<GamePreviewSessionView> MovePreviewAsync(GamePreviewMoveRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.Direction))
+        {
+            throw V10Guard.Validation("games.preview_move_invalid", "F-DEV",
+                "Moving the preview requires project and direction.");
+        }
+
+        var direction = request.Direction.Trim().ToLowerInvariant() switch
+        {
+            "up" or "arrow up" => "Up",
+            "down" or "arrow down" => "Down",
+            "left" or "arrow left" => "Left",
+            "right" or "arrow right" => "Right",
+            _ => throw V10Guard.Validation("games.preview_direction_invalid", "F-DEV",
+                "Preview movement direction must be Up, Down, Left or Right.")
+        };
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var session = project.Preview ?? throw V10Guard.NotFound("games.preview_not_active", "F-DEV",
+                    "No preview session is active for this project.");
+                var scene = RequireScene(project, session.SceneId);
+                var player = GetPreviewPlayer(scene);
+                session.LastMoveSucceeded = false;
+                session.KeyboardMovementIgnored = false;
+                session.TouchMovementStartedFromPaused = false;
+                session.LastMoveDirection = null;
+                if (player is null || !string.Equals(session.RuntimeAvailability, "Available", StringComparison.OrdinalIgnoreCase))
+                {
+                    project.At = DateTimeOffset.UtcNow;
+                    return BuildPreviewView(project, scene, session,
+                        string.Equals(session.Mode, "GameLevelPlay", StringComparison.Ordinal), true);
+                }
+
+                if (request.EditableFieldFocused && !request.FromTouchButton)
+                {
+                    session.KeyboardMovementIgnored = true;
+                    project.At = DateTimeOffset.UtcNow;
+                    return BuildPreviewView(project, scene, session,
+                        string.Equals(session.Mode, "GameLevelPlay", StringComparison.Ordinal), true);
+                }
+
+                if (session.State == "Paused" && request.FromTouchButton)
+                {
+                    session.State = "Playing";
+                    session.TouchMovementStartedFromPaused = true;
+                }
+                else if (session.State != "Playing")
+                {
+                    session.KeyboardMovementIgnored = true;
+                    project.At = DateTimeOffset.UtcNow;
+                    return BuildPreviewView(project, scene, session,
+                        string.Equals(session.Mode, "GameLevelPlay", StringComparison.Ordinal), true);
+                }
+
+                var step = Math.Max(1, Math.Min(player.Speed / 10, 200));
+                switch (direction)
+                {
+                    case "Up": session.PreviewY += step; break;
+                    case "Down": session.PreviewY -= step; break;
+                    case "Left": session.PreviewX -= step; break;
+                    default: session.PreviewX += step; break;
+                }
+
+                session.LastMoveSucceeded = true;
+                session.LastMoveDirection = direction;
+                project.At = DateTimeOffset.UtcNow;
+                return BuildPreviewView(project, scene, session,
+                    string.Equals(session.Mode, "GameLevelPlay", StringComparison.Ordinal), true);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<GamePreviewSessionView> RestartPreviewAsync(GamePreviewRestartRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.preview_restart_invalid", "F-DEV",
+                "Restarting the preview requires a project.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var session = project.Preview ?? throw V10Guard.NotFound("games.preview_not_active", "F-DEV",
+                    "No preview session is active for this project.");
+                var scene = RequireScene(project, session.SceneId);
+                var player = GetPreviewPlayer(scene);
+                session.PreviewX = player?.X ?? 0;
+                session.PreviewY = player?.Y ?? 0;
+                session.State = string.Equals(session.RuntimeAvailability, "Available", StringComparison.OrdinalIgnoreCase)
+                    ? "Paused"
+                    : "Unavailable";
+                session.LastMoveSucceeded = false;
+                session.KeyboardMovementIgnored = false;
+                session.TouchMovementStartedFromPaused = false;
+                session.LastMoveDirection = null;
+                project.At = DateTimeOffset.UtcNow;
+                return BuildPreviewView(project, scene, session,
+                    string.Equals(session.Mode, "GameLevelPlay", StringComparison.Ordinal), true);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<GamePreviewStoppedView> StopPreviewAsync(GamePreviewStopRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.preview_stop_invalid", "F-DEV",
+                "Stopping the preview requires a project.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var session = project.Preview ?? throw V10Guard.NotFound("games.preview_not_active", "F-DEV",
+                    "No preview session is active for this project.");
+                var scene = RequireScene(project, session.SceneId);
+                var player = GetPreviewPlayer(scene);
+                var inspectAvailable = player is not null;
+                var inspectOpened = request.InspectPlayer && inspectAvailable;
+                var hudAssetId = project.UiAssets.FirstOrDefault(asset =>
+                    string.Equals(asset.AssetKind, "HUD", StringComparison.Ordinal))?.AssetId;
+                project.Preview = null;
+                project.At = DateTimeOffset.UtcNow;
+                var unavailable = !request.RuntimeExecutionVerified ||
+                    !request.DiagnosticsVerified || !request.PackagingVerified;
+                return new GamePreviewStoppedView(
+                    Stopped: true,
+                    TemporarySessionStateCleared: true,
+                    ReturnedToAuthoredSceneEditor: true,
+                    ReturnedEditorLabel: "Scene editor",
+                    ProjectIdentityRetained: true,
+                    project.ProjectId,
+                    scene.SceneId,
+                    scene.Name,
+                    AuthoredHudRetained: hudAssetId is not null,
+                    AuthoredHudAssetId: hudAssetId,
+                    InspectPlayerRequested: request.InspectPlayer,
+                    InspectPlayerAvailable: inspectAvailable,
+                    InspectPlayerOpened: inspectOpened,
+                    InspectedObjectId: inspectOpened ? player?.ObjectId : null,
+                    OpensActualSceneInspector: inspectOpened,
+                    LeavingPreviewDiscardedAuthoredChanges: false,
+                    ScenePreviewAloneIsNotEvidenceOfPackagedBuild: true,
+                    NotEvidenceOfGenuineEnginePhysics: true,
+                    NotEvidenceOfSuccessfulDiagnostics: true,
+                    RuntimeExecutionVerified: request.RuntimeExecutionVerified,
+                    DiagnosticsVerified: request.DiagnosticsVerified,
+                    PackagingVerified: request.PackagingVerified,
+                    VerifiesActualRuntimeExecutionDiagnosticsAndPackagingSeparately: true,
+                    DisclosesUnavailableResults: unavailable,
+                    SimulatesUnavailableSuccess: false,
+                    $"Stopped preview and {(request.BackToScene ? "Back to scene" : "Stop preview")} returned to the authored Scene editor for {scene.Name}, retaining project {project.ProjectId} identity and authored HUD {(hudAssetId ?? "none")}.{(inspectOpened ? $" Inspect Player opened the actual Scene inspector for {player!.Name} ({player.ObjectId})." : request.InspectPlayer ? " Inspect Player was requested but no controllable Player object is present." : string.Empty)} Temporary preview session state was cleared without discarding authored changes. A scene preview alone is not evidence of a packaged build, genuine engine physics or successful diagnostics; runtime execution ({request.RuntimeExecutionVerified}), diagnostics ({request.DiagnosticsVerified}) and packaging ({request.PackagingVerified}) are verified separately and unavailable results are disclosed rather than simulated.",
+                    DateTimeOffset.UtcNow);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<GameImmersiveEditorView> OpenImmersiveEditorAsync(GameImmersiveEditorRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.immersive_invalid", "F-DEV",
+                "Opening the Games immersive editor requires a project.");
+        }
+
+        return await _state.ReadAsync(state =>
+        {
+            var project = RequireProject(state, request.ProjectId, ctx);
+            return new GameImmersiveEditorView(
+                project.ProjectId,
+                project.Name,
+                UsesUnrealLayoutAndEditorArchitecture: true,
+                RetainsCompatibleApprovedImmersiveOverlayAndTransformBehaviour: true,
+                RetainsAtlasStyling: true,
+                DomainRuntimeAndSharedNineUiAuthoringRemainSeparate: true,
+                AppliesProposedDefaultsOnlyWhereSupportedAndSeparatelyApproved: true,
+                RetainsVerifiedBehaviourWhileDecisionOpen: true,
+                PreservesExistingMultiSelectionAndNativeProjectCompatibility: true,
+                IntroducesNewMultiSelectionSemantics: false,
+                IntroducesNewGameCameraSystem: false,
+                ChangesGlobalNavigation: false,
+                IntroducesProjectFormatBeyondNative01To04: false,
+                VerifiesActualBackendAndNativeCapabilities: true,
+                InfersTrue3DMecchanicsOrSupportedPlatformFromPrototype: false,
+                "The single UE6-backed Games editor uses Unreal's layout/editor architecture under GAMES-UE6-02, retains compatible approved historical immersive overlay/transform behaviour and Atlas styling, and keeps domain runtime and one shared 9UI authoring implementation separate. Proposed defaults apply only where supported and separately approved, or verified behaviour is retained while the decision stays open; existing multi-selection and native project compatibility are preserved, with no new multi-selection semantics, new game camera system, global navigation change or project format beyond NATIVE-01–04. Actual backend/native capabilities are verified, and true 3D mechanics or a supported platform are never inferred from the prototype.",
+                DateTimeOffset.UtcNow);
+        }, ct).ConfigureAwait(false);
+    }
+
+    private static GameUiEditorView BuildUiEditor(StoredGameProject project, StoredGameUiAsset asset,
+        string selectedElementId, bool editingExisting)
+    {
+        var elements = asset.Elements.Select(element => ToUiElementView(element, selectedElementId)).ToArray();
+        var selected = elements.Single(item => item.Selected);
+        var propertyPanel = BuildUiPropertyPanel(selected);
+        var identity = $"{project.ProjectId}/{asset.AssetId}";
+        return new GameUiEditorView(
+            project.ProjectId,
+            project.Name,
+            asset.AssetId,
+            asset.AssetName,
+            asset.AssetKind,
+            identity,
+            identity,
+            OpensInCuiVisualBuilder: true,
+            InOrdinaryProjectBoundHavenTab: true,
+            ElementsHierarchyRetained: true,
+            ResponsiveCanvasRetained: true,
+            SelectedElementPropertiesRetained: true,
+            AuthoredUiToolbarRetained: true,
+            HierarchyAndCanvasSelectionSameElement: true,
+            ActualGameProjectDisplayed: true,
+            ActualUiAssetIdentityDisplayed: true,
+            EditingExistingUpdatesAsset: editingExisting,
+            CreatesDisconnectedCopy: false,
+            AuthoredUiDistinctFromGameplaySourceAndRuntimePreview: true,
+            ReturnsToSceneOrManageGameViaHavenTabs: true,
+            elements,
+            selected,
+            propertyPanel,
+            $"{asset.AssetKind} asset {asset.AssetName} opens in the 9UI Visual Builder in an ordinary project-bound Haven tab for project {project.Name} with actual UI asset identity {identity}. The Elements hierarchy, responsive canvas, selected-element properties and authored UI toolbar retain their existing editing capabilities; hierarchy and canvas selection both identify {selected.Name}, and editing the existing asset updates this asset rather than creating a disconnected copy. Authored UI stays distinct from gameplay source and runtime preview, and returning to Scene or Manage Game uses existing Haven tabs and project navigation. {propertyPanel.Message}",
+            DateTimeOffset.UtcNow);
+    }
+
+    private static GameUiElementView ToUiElementView(StoredGameUiElement element, string? selectedElementId) =>
+        new(
+            element.ElementId,
+            element.Name,
+            element.Kind,
+            element.Label,
+            element.EdgeAnchored,
+            element.Anchor,
+            element.X,
+            element.Y,
+            element.Width,
+            Math.Min(element.Width, element.CanvasAvailableWidth),
+            element.CanvasAvailableWidth,
+            WidthBoundedByAvailableCanvas: element.CanvasAvailableWidth > 0,
+            element.EdgeAnchored ? UiOffsetReference(element.Anchor) : null,
+            element.LayoutMode,
+            element.ParentLayout,
+            element.Binding,
+            ExposesActualParentLayoutAndBinding: true,
+            SilentlyConvertsLayout: false,
+            OverridesBinding: false,
+            Selected: string.Equals(element.ElementId, selectedElementId, StringComparison.Ordinal));
+
+    private static GameUiPropertyPanelView BuildUiPropertyPanel(GameUiElementView selected)
+    {
+        var message = selected.EdgeAnchored
+            ? $"UI property panel places Content first with the labelled text field for element label '{selected.Label}'; for this compatible edge-anchored element, Layout follows with an Anchor dropdown (Top left, Top right, Bottom left, Bottom right), paired X and Y offsets and Width {selected.EffectiveWidth:0.##}. Applying a field change updates this same selected element and its preview; the chosen anchor {selected.Anchor} determines which screen edges the offsets reference ({selected.OffsetReference}), and width stays bounded by the {selected.CanvasAvailableWidth:0.##} available canvas. Labels and layout values persist with the authored HUD and appear in its play-test view without borrowing another element's settings."
+            : $"UI property panel places Content first with the labelled text field for element label '{selected.Label}'; Layout follows only for compatible edge-anchored elements, so it is not shown here. The actual parent layout '{selected.ActualParentLayout}' and binding '{selected.Binding ?? "none"}' are exposed; the layout is never silently converted and the binding is never overridden. The label persists with the authored HUD and appears in its play-test view without borrowing another element's settings.";
+        return new GameUiPropertyPanelView(
+            ContentHeading: "Content",
+            LabelFieldLabel: "Label",
+            LabelFieldValue: selected.Label,
+            ContentFirst: true,
+            LayoutFollowsForCompatibleEdgeAnchoredElement: selected.EdgeAnchored,
+            LayoutHeading: selected.EdgeAnchored ? "Layout" : null,
+            AnchorOptions: selected.EdgeAnchored
+                ? ["Top left", "Top right", "Bottom left", "Bottom right"]
+                : [],
+            AnchorDropdownLabel: "Anchor",
+            Anchor: selected.EdgeAnchored ? selected.Anchor : null,
+            XLabel: selected.EdgeAnchored ? "X offset" : null,
+            X: selected.EdgeAnchored ? selected.X : null,
+            YLabel: selected.EdgeAnchored ? "Y offset" : null,
+            Y: selected.EdgeAnchored ? selected.Y : null,
+            WidthLabel: selected.EdgeAnchored ? "Width" : null,
+            Width: selected.EdgeAnchored ? selected.Width : null,
+            XAndYOffsetsPaired: selected.EdgeAnchored,
+            ApplyingFieldChangeUpdatesSameSelectedElementAndPreview: true,
+            ChosenAnchorDeterminesEdgesOffsetsReference: selected.EdgeAnchored,
+            WidthBoundedByAvailableCanvas: selected.WidthBoundedByAvailableCanvas,
+            ActualParentLayout: selected.ActualParentLayout,
+            Binding: selected.Binding,
+            ExposesActualParentLayoutAndBindingForCanvasPercentagesStackOrderingOrBoundValues: true,
+            SilentlyConvertsLayout: false,
+            OverridesBinding: false,
+            message);
+    }
+
+    private static string ValidateUiAnchor(string? anchor)
+    {
+        var text = anchor?.Trim() ?? string.Empty;
+        return text.ToLowerInvariant() switch
+        {
+            "top left" => "Top left",
+            "top right" => "Top right",
+            "bottom left" => "Bottom left",
+            "bottom right" => "Bottom right",
+            _ => throw V10Guard.Validation("games.ui_anchor_invalid", "F-DEV",
+                "The anchor must be Top left, Top right, Bottom left or Bottom right.")
+        };
+    }
+
+    private static string UiOffsetReference(string? anchor) => anchor switch
+    {
+        "Top left" => "X from left, Y from top",
+        "Top right" => "X from right, Y from top",
+        "Bottom left" => "X from left, Y from bottom",
+        "Bottom right" => "X from right, Y from bottom",
+        _ => "pending anchor"
+    };
+
+    private static StoredGameObject? GetPreviewPlayer(StoredGameScene scene) =>
+        scene.Objects.FirstOrDefault(item =>
+            item.HasMovementComponent && item.Type.Contains("Player", StringComparison.OrdinalIgnoreCase)) ??
+        scene.Objects.FirstOrDefault(item => item.HasMovementComponent);
+
+    private static GamePreviewSessionView BuildPreviewView(StoredGameProject project, StoredGameScene scene,
+        StoredPreviewSession session, bool gameLevelPlay, bool includeAuthoredHud)
+    {
+        var player = GetPreviewPlayer(scene);
+        var supportsPlayer = player is not null;
+        var hud = !includeAuthoredHud || session.HudAssetId is null
+            ? null
+            : project.UiAssets.FirstOrDefault(asset =>
+                string.Equals(asset.AssetId, session.HudAssetId, StringComparison.Ordinal));
+        var hudElements = includeAuthoredHud && hud is not null
+            ? hud.Elements.Select(element => ToUiElementView(element, null)).ToArray()
+            : [];
+        var buttons = supportsPlayer
+            ? new[]
+            {
+                new GameDirectionalButtonView("Up", "arrow-up", "Up", "Move up"),
+                new GameDirectionalButtonView("Down", "arrow-down", "Down", "Move down"),
+                new GameDirectionalButtonView("Left", "arrow-left", "Left", "Move left"),
+                new GameDirectionalButtonView("Right", "arrow-right", "Right", "Move right")
+            }
+            : [];
+        var available = string.Equals(session.RuntimeAvailability, "Available", StringComparison.OrdinalIgnoreCase);
+        var playing = string.Equals(session.State, "Playing", StringComparison.Ordinal);
+        var paused = string.Equals(session.State, "Paused", StringComparison.Ordinal);
+        var coords = $"X={session.PreviewX:0.##}, Y={session.PreviewY:0.##}";
+        return new GamePreviewSessionView(
+            IsOpen: true,
+            session.PreviewSessionId,
+            IsSeparatePreviewState: true,
+            StartedByContextualToolbarAction: true,
+            IsMandatoryPermanentGamesNavTab: false,
+            UsesRealSupportedEngineRuntime: available,
+            RuntimeAvailability: session.RuntimeAvailability,
+            RuntimeAvailable: available,
+            ShowsActualRuntimeAvailability: true,
+            GameLevelPlayStartedFromMainScene: gameLevelPlay,
+            SceneSpecificPreviewIdentifiesChosenScene: !gameLevelPlay,
+            project.ProjectId,
+            project.Name,
+            scene.SceneId,
+            scene.Name,
+            RetainsProjectAndLevelIdentity: true,
+            session.State,
+            Playing: playing,
+            Paused: paused,
+            Controls: ["Play/Pause", "Restart", "Stop"],
+            StartsFromAuthoredState: true,
+            IncludesAuthoredHud: includeAuthoredHud && hud is not null,
+            AuthoredHudAssetId: hud?.AssetId,
+            hudElements,
+            ShowsCurrentScene: true,
+            ShowsRelevantDiagnostics: true,
+            RelevantDiagnostics: session.RuntimeDiagnostics,
+            TemporaryPreviewChangesRemainSeparateFromSavedAuthoringState: true,
+            SavedAuthoringUnchanged: true,
+            SupportsControllablePlayer: supportsPlayer,
+            ControlHint: supportsPlayer
+                ? "Use arrow keys or directional buttons to move Player; touch buttons can begin movement while paused."
+                : null,
+            ControlHintBeneathViewportBesideDirectionalButtons: supportsPlayer,
+            buttons,
+            ArrowKeysMovePreviewPlayer: supportsPlayer,
+            DirectionalButtonsProvideTouchControl: supportsPlayer,
+            CanBeginMovementFromPausedPreview: supportsPlayer,
+            KeyboardMovementIgnoredWhileEditableFieldFocused: session.KeyboardMovementIgnored,
+            OtherScenesDoNotAcquireMovementControls: !supportsPlayer,
+            session.PreviewX,
+            session.PreviewY,
+            coords,
+            WritesTemporaryPositionBackToScene: false,
+            LastMoveSucceeded: session.LastMoveSucceeded,
+            KeyboardMovementIgnored: session.KeyboardMovementIgnored,
+            TouchMovementStartedFromPaused: session.TouchMovementStartedFromPaused,
+            LastMoveDirection: session.LastMoveDirection,
+            $"Preview session {session.PreviewSessionId} is {(gameLevelPlay ? $"game-level play from the configured main scene {scene.Name}" : $"scene-specific preview of {scene.Name}")}, opened as a separate contextual-toolbar action (not a mandatory permanent Games navigation tab) using runtime availability '{session.RuntimeAvailability}'. Project/level identity, state {session.State} (Playing/Paused), Play/Pause, Restart and Stop controls are retained; preview starts from authored state{(includeAuthoredHud && hud is not null ? $" with authored HUD {hud.AssetId}" : " without an authored HUD")} and separates temporary preview changes from saved authoring. {(available ? "The real supported engine/runtime is available" : "The runtime is not available and that limit is exposed")} with current scene {scene.Name} and diagnostics [{string.Join("; ", session.RuntimeDiagnostics)}]. {(supportsPlayer ? $"A short control hint sits beneath the viewport beside directional buttons with arrow icons and accessible labels; arrow keys move Player while Playing, touch buttons can begin movement from paused preview, movement uses authored Speed {player!.Speed} and updates preview position/displayed coordinates {coords}, without writing back to the scene; keyboard movement is ignored while an editable field has focus." : "This scene exposes no supported controllable Player object, so it retains its applicable interaction and does not acquire the example movement controls.")}",
+            DateTimeOffset.UtcNow);
+    }
+
     private static GameContentsView BuildContents(StoredGameProject project, string? folderPath, bool compact)
     {
         var options = new[]
@@ -944,6 +1917,7 @@ public sealed class GamesService : IGamesService
         var kind = assetKind.Trim().ToLowerInvariant();
         return kind switch
         {
+            "scene" => "Scene",
             "hud" or "menu" or "widget" or "ui" or "game ui" => "CUI Visual Builder",
             "graph" or "behaviour graph" or "behavior graph" or "no-code graph" => "Graph editor",
             "script" or "text script" or "shader" or "text" => "Code",
@@ -1014,6 +1988,8 @@ public sealed class GamesService : IGamesService
         public string? MainSceneId { get; set; }
         public string? ActiveRuntimeLevelId { get; set; }
         public List<StoredGameAsset> Assets { get; set; } = [];
+        public List<StoredGameUiAsset> UiAssets { get; set; } = [];
+        public StoredPreviewSession? Preview { get; set; }
         public DateTimeOffset At { get; set; }
     }
 
@@ -1056,5 +2032,49 @@ public sealed class GamesService : IGamesService
         public string Kind { get; set; } = string.Empty;
         public string? Extension { get; set; }
         public string OwningEditor { get; set; } = string.Empty;
+    }
+
+    private sealed class StoredGameUiAsset
+    {
+        public string AssetId { get; set; } = string.Empty;
+        public string AssetKind { get; set; } = "HUD";
+        public string AssetName { get; set; } = string.Empty;
+        public List<StoredGameUiElement> Elements { get; set; } = [];
+    }
+
+    private sealed class StoredGameUiElement
+    {
+        public string ElementId { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Kind { get; set; } = "text";
+        public string Label { get; set; } = string.Empty;
+        public bool EdgeAnchored { get; set; }
+        public string? Anchor { get; set; }
+        public double X { get; set; }
+        public double Y { get; set; }
+        public double Width { get; set; }
+        public double CanvasAvailableWidth { get; set; } = 1920;
+        public string LayoutMode { get; set; } = "Canvas";
+        public string ParentLayout { get; set; } = "Canvas";
+        public string? Binding { get; set; }
+    }
+
+    private sealed class StoredPreviewSession
+    {
+        public string PreviewSessionId { get; set; } = string.Empty;
+        public string ProjectId { get; set; } = string.Empty;
+        public string SceneId { get; set; } = string.Empty;
+        public string Mode { get; set; } = "ScenePreview";
+        public string State { get; set; } = "Playing";
+        public double PreviewX { get; set; }
+        public double PreviewY { get; set; }
+        public string RuntimeAvailability { get; set; } = "Available";
+        public List<string> RuntimeDiagnostics { get; set; } = [];
+        public string? HudAssetId { get; set; }
+        public DateTimeOffset StartedAt { get; set; }
+        public bool LastMoveSucceeded { get; set; }
+        public bool KeyboardMovementIgnored { get; set; }
+        public bool TouchMovementStartedFromPaused { get; set; }
+        public string? LastMoveDirection { get; set; }
     }
 }

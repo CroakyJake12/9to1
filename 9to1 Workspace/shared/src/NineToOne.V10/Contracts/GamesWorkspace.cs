@@ -463,4 +463,30 @@ public interface IGamesService
         CancellationToken ct = default);
     Task<GameLightingStyleView> SetLightingStyleAsync(GameLightingStyleRequest request, RequestContext ctx,
         CancellationToken ct = default);
+    Task<GameUiSectionView> GetGameUiSectionAsync(GameUiSectionRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<GameUiEditorView> OpenGameUiAsync(GameUiOpenRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<GameUiEditorView> UpdateGameUiElementAsync(GameUiElementUpdateRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<GameDevelopmentSectionView> GetGameDevelopmentSectionAsync(GameDevelopmentSectionRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<GameDevelopmentFileView> OpenDevelopmentFileAsync(GameDevelopmentFileRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<GameComponentContextView> OpenComponentContextAsync(GameComponentContextRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<GamePlayTestingSectionView> GetGamePlayTestingSectionAsync(GamePlayTestingSectionRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<GamePreviewSessionView> StartPreviewAsync(GamePreviewStartRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<GamePreviewSessionView> SetPreviewPlayStateAsync(GamePreviewPlayStateRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<GamePreviewSessionView> MovePreviewAsync(GamePreviewMoveRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<GamePreviewSessionView> RestartPreviewAsync(GamePreviewRestartRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<GamePreviewStoppedView> StopPreviewAsync(GamePreviewStopRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<GameImmersiveEditorView> OpenImmersiveEditorAsync(GameImmersiveEditorRequest request,
+        RequestContext ctx, CancellationToken ct = default);
 }

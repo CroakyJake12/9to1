@@ -165,7 +165,7 @@ public sealed class V10Runtime
         Sites = new SitesService(dataDirectory, Sources);
         Data = new DataService(dataDirectory);
         Stacks = new StacksService(dataDirectory);
-        Games = new GamesService(dataDirectory);
+        Games = new GamesService(dataDirectory, Sources);
         Builds = new BuildService(dataDirectory);
         Tests = new TestService(dataDirectory);
         Deployments = new DeploymentService(dataDirectory, Permissions, [new LocalDeploymentTarget()]);
