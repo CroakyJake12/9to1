@@ -420,6 +420,98 @@
                 </Container>
               </Container>
             </Container>
+            <Container id="home-settings-v10-scheduled-work" Type="Vertical Stack" CellGap="14"
+                       IsVisible="{Binding SettingsV10ScheduledWorkVisible, fallback=false}">
+              <Container id="home-settings-v10-scheduled-work-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                <Container id="home-settings-v10-scheduled-work-heading" Type="Vertical Stack" CellGap="4">
+                  <Text id="home-settings-v10-scheduled-work-explanation" Text="Schedules and Repeat rules run checks and retain their results. Configured schedules stay visibly inactive until the scheduler acknowledges them. A check receipt is not Goal completion." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="home-settings-v10-scheduled-work-status" Text="{Binding SettingsV10ScheduledWorkStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+                <Button id="home-settings-v10-scheduled-work-refresh" Column="1" Action="SettingsV10ScheduledWorkRefresh" Content="Refresh" VerticalAlignment="Center" />
+              </Container>
+              <Container id="home-settings-v10-scheduled-work-form" Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
+                <Text id="home-settings-v10-scheduled-work-form-title" Text="Register or open scheduled work" FontSize="17" FontRole="SectionTitle" />
+                <Container id="home-settings-v10-scheduled-work-fields-a" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto Auto Auto Auto" CellGap="10">
+                  <Input id="home-settings-v10-scheduled-work-id" Row="0" Column="0" Type="Text" AccessibleName="Scheduled work identity" PlaceholderText="Work ID" MinHeight="34" />
+                  <Input id="home-settings-v10-scheduled-objective" Row="0" Column="1" Type="Text" AccessibleName="Scheduled work objective" PlaceholderText="Objective" MinHeight="34" />
+                  <Input id="home-settings-v10-scheduled-trigger-kind" Row="1" Column="0" Type="Text" AccessibleName="Scheduled work trigger kind" PlaceholderText="Trigger kind: schedule or repeat" MinHeight="34" />
+                  <Input id="home-settings-v10-scheduled-trigger" Row="1" Column="1" Type="Text" AccessibleName="Scheduled work trigger or interval" PlaceholderText="Trigger or interval, e.g. every 5 minutes" MinHeight="34" />
+                  <Input id="home-settings-v10-scheduled-timezone" Row="2" Column="0" Type="Text" AccessibleName="Scheduled work timezone" PlaceholderText="IANA timezone, e.g. Europe/London" MinHeight="34" />
+                  <Input id="home-settings-v10-scheduled-location" Row="2" Column="1" Type="Text" AccessibleName="Scheduled work execution location" PlaceholderText="Execution location" MinHeight="34" />
+                  <Input id="home-settings-v10-scheduled-next-check" Row="3" Column="0" ColumnSpan="2" Type="Text" AccessibleName="Scheduled work next check" PlaceholderText="Next check, e.g. 2026-12-21T10:30:00+00:00" MinHeight="34" />
+                </Container>
+                <Container id="home-settings-v10-scheduled-work-form-actions" Type="Horizontal Stack" CellGap="8">
+                  <Button id="home-settings-v10-scheduled-work-open" Action="SettingsV10ScheduledWorkOpen" Content="Open schedule" IsEnabled="{Binding SettingsV10ScheduledWorkCanOpen, fallback=false}" />
+                  <Button id="home-settings-v10-scheduled-work-register" Action="SettingsV10ScheduledWorkRegister" Content="Register schedule" />
+                </Container>
+              </Container>
+              <Container id="home-settings-v10-scheduled-work-record" Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16"
+                         IsVisible="{Binding SettingsV10ScheduledWorkDetailVisible, fallback=false}">
+                <Container id="home-settings-v10-scheduled-work-record-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                  <Text id="home-settings-v10-scheduled-work-record-title" Text="{Binding SettingsV10ScheduledWorkDetailTitle}" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
+                  <Text id="home-settings-v10-scheduled-work-record-state" Column="1" Text="{Binding SettingsV10ScheduledWorkDetailState}" FontSize="13" FontWeight="650" />
+                </Container>
+                <Text id="home-settings-v10-scheduled-work-record-identity" Text="{Binding SettingsV10ScheduledWorkDetailIdentity}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-scheduled-work-record-objective" Text="{Binding SettingsV10ScheduledWorkDetailObjective}" FontSize="12" TextWrapping="Wrap" />
+                <Container id="home-settings-v10-scheduled-work-record-fields" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto Auto Auto" CellGap="8">
+                  <Text id="home-settings-v10-scheduled-work-record-trigger" Row="0" Column="0" Text="{Binding SettingsV10ScheduledWorkDetailTrigger}" FontSize="12" TextWrapping="Wrap" />
+                  <Text id="home-settings-v10-scheduled-work-record-timezone" Row="0" Column="1" Text="{Binding SettingsV10ScheduledWorkDetailTimezone}" FontSize="12" TextWrapping="Wrap" />
+                  <Text id="home-settings-v10-scheduled-work-record-location" Row="1" Column="0" Text="{Binding SettingsV10ScheduledWorkDetailLocation}" FontSize="12" TextWrapping="Wrap" />
+                  <Text id="home-settings-v10-scheduled-work-record-next-check" Row="1" Column="1" Text="{Binding SettingsV10ScheduledWorkDetailNextCheck}" FontSize="12" TextWrapping="Wrap" />
+                  <Text id="home-settings-v10-scheduled-work-record-last-outcome" Row="2" Column="0" Text="{Binding SettingsV10ScheduledWorkDetailLastOutcome}" FontSize="12" TextWrapping="Wrap" />
+                  <Text id="home-settings-v10-scheduled-work-record-flags" Row="2" Column="1" Text="{Binding SettingsV10ScheduledWorkDetailFlags}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+                <Text id="home-settings-v10-scheduled-work-record-scheduler" Text="{Binding SettingsV10ScheduledWorkDetailScheduler}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiAccentPrimaryBrush}" />
+                <Repeat id="home-settings-v10-scheduled-work-results" Source="{Binding SettingsV10ScheduledWorkResultRows}" As="result" Key="{Binding result.Key}">
+                  <Container id="home-settings-v10-scheduled-work-result-row" Type="Vertical Stack" CellGap="1">
+                    <Text id="home-settings-v10-scheduled-work-result-outcome" Text="{Binding result.Outcome}" FontSize="12" FontWeight="650" />
+                    <Text id="home-settings-v10-scheduled-work-result-detail" Text="{Binding result.Detail}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text id="home-settings-v10-scheduled-work-result-time" Text="{Binding result.Time}" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" />
+                  </Container>
+                </Repeat>
+                <Container id="home-settings-v10-scheduled-work-record-actions" Type="Horizontal Stack" CellGap="8">
+                  <Button id="home-settings-v10-scheduled-work-acknowledge" Action="SettingsV10ScheduledWorkAcknowledge" Content="Acknowledge schedule" IsEnabled="{Binding SettingsV10ScheduledWorkCanAcknowledge, fallback=false}" />
+                  <Button id="home-settings-v10-scheduled-work-pause" Action="SettingsV10ScheduledWorkPause" Content="Pause schedule" IsEnabled="{Binding SettingsV10ScheduledWorkCanPause, fallback=false}" />
+                  <Button id="home-settings-v10-scheduled-work-resume" Action="SettingsV10ScheduledWorkResume" Content="Resume schedule" IsEnabled="{Binding SettingsV10ScheduledWorkCanResume, fallback=false}" />
+                  <Button id="home-settings-v10-scheduled-work-stop" Action="SettingsV10ScheduledWorkStop" Content="Stop schedule" IsEnabled="{Binding SettingsV10ScheduledWorkCanStop, fallback=false}" />
+                </Container>
+                <Text id="home-settings-v10-scheduled-work-record-message" Text="{Binding SettingsV10ScheduledWorkDetailMessage}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+              <Container id="home-settings-v10-repeat" Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16"
+                         IsVisible="{Binding SettingsV10RepeatVisible, fallback=false}">
+                <Container id="home-settings-v10-repeat-header" Type="Horizontal Stack" CellGap="8">
+                  <Image id="home-settings-v10-repeat-icon" Source="avares://Haven/Assets/repeat-loop.svg" Width="22" Height="22" VerticalAlignment="Center" />
+                  <Text id="home-settings-v10-repeat-title" Text="Repeat" FontSize="18" FontRole="SectionTitle" VerticalAlignment="Center" />
+                  <Text id="home-settings-v10-repeat-target-line" Text="{Binding SettingsV10RepeatTarget}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                </Container>
+                <Text id="home-settings-v10-repeat-interval-line" Text="{Binding SettingsV10RepeatIntervalLabel}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-repeat-work-line" Text="{Binding SettingsV10RepeatWork}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container id="home-settings-v10-repeat-form" Type="Vertical Stack" CellGap="5">
+                  <Input id="home-settings-v10-repeat-target" Type="Text" AccessibleName="Repeat monitoring target" PlaceholderText="Monitoring target" MinHeight="34" />
+                  <Input id="home-settings-v10-repeat-interval" Type="Text" AccessibleName="Repeat interval in minutes" PlaceholderText="Positive interval in minutes" MinHeight="34" />
+                  <Input id="home-settings-v10-repeat-work" Type="Text" AccessibleName="Repeat conditional work" PlaceholderText="Conditional work" MinHeight="34" />
+                  <Button id="home-settings-v10-repeat-save" Action="SettingsV10ScheduledWorkRepeatSave" Content="Save Repeat settings" HorizontalAlignment="Left" IsEnabled="{Binding SettingsV10RepeatCanSave, fallback=false}" />
+                </Container>
+                <Container id="home-settings-v10-repeat-check-fields" Type="Grid" ColumnSizes="1fr 1fr" CellGap="8">
+                  <Input id="home-settings-v10-repeat-observed" Type="Text" AccessibleName="Check now observed result" PlaceholderText="Observed result for Check now" MinHeight="34" />
+                  <Input id="home-settings-v10-repeat-action" Column="1" Type="Text" AccessibleName="Check now applicable action" PlaceholderText="Applicable action (optional)" MinHeight="34" />
+                </Container>
+                <Container id="home-settings-v10-repeat-actions" Type="Horizontal Stack" CellGap="8">
+                  <Button id="home-settings-v10-repeat-start" Action="SettingsV10ScheduledWorkRepeatStart" Content="▶ Start schedule" IsEnabled="{Binding SettingsV10RepeatCanStart, fallback=false}" />
+                  <Button id="home-settings-v10-repeat-check" Action="SettingsV10ScheduledWorkRepeatCheck" Content="Check now" IsEnabled="{Binding SettingsV10RepeatCanCheck, fallback=false}" />
+                  <Button id="home-settings-v10-repeat-stop" Action="SettingsV10ScheduledWorkRepeatStop" Content="Stop schedule" IsEnabled="{Binding SettingsV10RepeatCanStop, fallback=false}" />
+                </Container>
+                <Text id="home-settings-v10-repeat-state-line" Text="{Binding SettingsV10RepeatStateLine}" FontSize="12" FontWeight="650" TextWrapping="Wrap" />
+                <Text id="home-settings-v10-repeat-sleep-line" Text="{Binding SettingsV10RepeatSleepState}" FontSize="12" TextWrapping="Wrap" />
+                <Text id="home-settings-v10-repeat-next-line" Text="{Binding SettingsV10RepeatNextCheck}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-repeat-last-line" Text="{Binding SettingsV10RepeatLastCheck}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-repeat-observed-line" Text="{Binding SettingsV10RepeatLastObserved}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container id="home-settings-v10-repeat-history" Type="Vertical Stack" CellGap="6" MinHeight="34">
+                  <Text id="home-settings-v10-repeat-history-text" Text="{Binding SettingsV10RepeatHistoryText}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+                <Text id="home-settings-v10-repeat-message" Text="{Binding SettingsV10RepeatMessage}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+            </Container>
             <Container id="home-settings-spaces-storage" Type="Vertical Stack" CellGap="10" Padding="18"
                        Background="{Resource CuiSurfaceMaterial}" CornerRadius="12"
                        IsVisible="{Binding SettingsSpacesStoreVisible, fallback=false}">

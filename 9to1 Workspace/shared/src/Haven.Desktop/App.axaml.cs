@@ -53,6 +53,7 @@ public sealed partial class App : Avalonia.Application
         collection.AddSingleton<Haven.Desktop.Services.V10GuardianService>();
         collection.AddSingleton<Haven.Desktop.Services.V10ContextCompactionService>();
         collection.AddSingleton<Haven.Desktop.Services.V10HavenActiveWorkService>();
+        collection.AddSingleton<Haven.Desktop.Services.V10ScheduledWorkService>();
         collection.AddSingleton<Haven.Desktop.Services.V10ContextualAgentService>();
         collection.AddSingleton<Haven.Desktop.Services.V10HavenBrowserContextService>();
         collection.AddSingleton<Haven.Desktop.Services.V10DevelopmentContextService>();

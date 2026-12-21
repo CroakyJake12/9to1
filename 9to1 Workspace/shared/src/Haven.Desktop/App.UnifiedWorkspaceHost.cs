@@ -534,6 +534,7 @@ public sealed partial class App
                     V10Guardian = _services.GetRequiredService<V10GuardianService>(),
                     V10Compaction = _services.GetRequiredService<V10ContextCompactionService>(),
                     V10ActiveWork = _services.GetRequiredService<V10HavenActiveWorkService>(),
+                    V10ScheduledWork = _services.GetRequiredService<V10ScheduledWorkService>(),
                     V10ContextualAgents = _services.GetRequiredService<V10ContextualAgentService>(),
                     OpenPermissionReviewAsync = async token =>
                     {

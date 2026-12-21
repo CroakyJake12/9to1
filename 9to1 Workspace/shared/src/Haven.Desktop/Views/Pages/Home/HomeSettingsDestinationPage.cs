@@ -101,6 +101,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _loader.SetBindingContext(_bindings); _loader.SetActionDispatcher(this);
         _loader.BindAuthoredControl("home-settings-search", _ => _search);
         RegisterV10GuardianControls();
+        RegisterV10ScheduledWorkControls();
         RegisterInterfaceScale();
         RegisterAccessibilitySwitches();
         _loader.BindAuthoredControl("home-settings-directory-item", _ =>
@@ -351,6 +352,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _ when IsV10GuardianCommand(command) => V10GuardianActionAvailable(command),
         _ when IsV10CompactionCommand(command) => V10CompactionActionAvailable(command),
         _ when IsV10ActiveWorkCommand(command) => V10ActiveWorkActionAvailable(command),
+        _ when IsV10ScheduledWorkCommand(command) => V10ScheduledWorkActionAvailable(command),
         _ when IsV10AgentCommand(command) => V10AgentActionAvailable(command),
         "ApplyHomeAppearance" or "RefreshHomeAppearance" or "HomeCreateTheme" => !IsBusy && !_unavailable,
         _ when PolicyFor(command) is not null => _dulche is not null && IsDulcheLifecyclePage && !IsBusy && !_unavailable,
@@ -366,6 +368,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         if (IsV10GuardianCommand(command)) return new(RunV10GuardianActionAsync(command, parameter, cancellationToken));
         if (IsV10CompactionCommand(command)) return new(RunV10CompactionActionAsync(command, parameter, cancellationToken));
         if (IsV10ActiveWorkCommand(command)) return new(RunV10ActiveWorkActionAsync(command, parameter, cancellationToken));
+        if (IsV10ScheduledWorkCommand(command)) return new(RunV10ScheduledWorkActionAsync(command, parameter, cancellationToken));
         if (IsV10AgentCommand(command)) return new(RunV10AgentActionAsync(command, parameter, cancellationToken));
         if (command == "SettingsReviewPermissions")
             return new(RunAuthorizedAsync(OpenPermissionReviewAsync!, cancellationToken));
@@ -770,6 +773,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         MaybeScheduleV10CompactionLoad();
         RefreshV10ActiveWorkBindings();
         MaybeScheduleV10ActiveWorkLoad();
+        RefreshV10ScheduledWorkBindings();
+        MaybeScheduleV10ScheduledWorkLoad();
         RefreshV10AgentBindings();
         MaybeScheduleV10AgentLoad();
         _bindings.Set("SettingsHasCatalogAvailability", item.Availability is not null &&
@@ -778,6 +783,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             !(_legacyFactory is not null && LegacySection(_category) is not null) &&
             !(V10Compaction is not null && _category == "context-compaction") &&
             !(V10ActiveWork is not null && _category == "active-work") &&
+            !(V10ScheduledWork is not null && _category == "scheduled-work") &&
             !(V10ContextualAgents is not null && _category == "contextual-agents"));
         _links = HomeSettingsCatalog.Children(item.Key).Select(child => HomeSettingsCatalog.Related(child.Key))
             .Concat(item.Actions ?? []).ToArray();
@@ -1128,6 +1134,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         MaybeScheduleV10CompactionLoad();
         RefreshV10ActiveWorkBindings();
         MaybeScheduleV10ActiveWorkLoad();
+        RefreshV10ScheduledWorkBindings();
+        MaybeScheduleV10ScheduledWorkLoad();
         RefreshV10AgentBindings();
         MaybeScheduleV10AgentLoad();
         _loader.RefreshBindings();
