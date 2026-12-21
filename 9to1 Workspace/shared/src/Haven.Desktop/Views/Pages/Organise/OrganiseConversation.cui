@@ -1,0 +1,114 @@
+<Cui id="organise.conversation" version="1">
+  <Actions>
+    <Action name="organise.toggle" command="organise.toggle" />
+    <Action name="organise.close" command="organise.close" />
+    <Action name="organise.start" command="organise.start" />
+    <Action name="organise.attach" command="organise.attach" />
+    <Action name="organise.propose-move" command="organise.propose-move" />
+    <Action name="organise.propose-calendar" command="organise.propose-calendar" />
+    <Action name="organise.open-message" command="organise.open-message" />
+    <Action name="organise.update-message" command="organise.update-message" />
+    <Action name="organise.select-result" command="organise.select-result" />
+  </Actions>
+  <Theme Name="user_preference">
+    <Page id="organise-conversation-page" OwnsBackdrop="False">
+      <Container id="organise-conversation-panel" Type="Vertical Stack" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="8" IsVisible="{Binding Organise.PanelOpen}" AccessibleName="Organise embedded conversation">
+        <Container id="organise-conversation-heading" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+          <Text id="organise-conversation-title" Text="{Binding Organise.Title}" FontSize="16" FontRole="SectionTitle" VerticalAlignment="Center" TextWrapping="Wrap" />
+          <Button id="organise-conversation-close" Column="1" action="organise.close" content="×" Width="30" Height="30" MinWidth="0" MinHeight="30" Padding="2" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10" accessible-name="Close organise conversation" />
+        </Container>
+        <Text id="organise-conversation-status" Text="{Binding Organise.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        <Container id="organise-start-form" Type="Vertical Stack" CellGap="5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10" IsVisible="{Binding Organise.ShowStart}">
+          <Text id="organise-start-title" Text="Start embedded conversation" FontSize="13" FontWeight="650" />
+          <Input id="organise-start-conversation-id" Type="Text" Value="{Binding Organise.StartConversationId}" placeholdertext="Conversation identity" accessible-name="Conversation identity" MinHeight="32" />
+          <Input id="organise-start-account-id" Type="Text" Value="{Binding Organise.StartAccountId}" placeholdertext="Account identity" accessible-name="Account identity" MinHeight="32" />
+          <Input id="organise-start-account-label" Type="Text" Value="{Binding Organise.StartAccountLabel}" placeholdertext="Account label" accessible-name="Account label" MinHeight="32" />
+          <Button id="organise-start" action="organise.start" content="Start conversation" HorizontalAlignment="Left" Interactive="{Binding Organise.CanStart}" MinHeight="34" CornerRadius="10" />
+        </Container>
+        <Container id="organise-account-summary" Type="Vertical Stack" CellGap="2" IsVisible="{Binding Organise.HasConversation}">
+          <Text id="organise-account" Text="{Binding Organise.AccountLine}" FontSize="12" FontWeight="650" TextWrapping="Wrap" />
+          <Text id="organise-app" Text="{Binding Organise.AppLine}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text id="organise-message" Text="{Binding Organise.Message}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+        <Container id="organise-items" Type="Vertical Stack" CellGap="4" IsVisible="{Binding Organise.HasItems}" AccessibleName="Attached items">
+          <Text id="organise-items-title" Text="Selected account and items" FontSize="13" FontWeight="650" />
+          <Repeat id="organise-item-list" Source="{Binding Organise.Items}" As="item" Key="{Binding item.ItemId}">
+            <Container id="organise-item-row" Type="Vertical Stack" CellGap="1">
+              <Text id="organise-item-title" Text="{Binding item.Title}" FontSize="11" FontWeight="650" TextWrapping="Wrap" />
+              <Text id="organise-item-identity" Text="{Binding item.SourceIdentity}" FontSize="10" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+          </Repeat>
+        </Container>
+        <Container id="organise-attach-form" Type="Vertical Stack" CellGap="5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10" IsVisible="{Binding Organise.HasConversation}">
+          <Text id="organise-attach-title" Text="Attach an item" FontSize="13" FontWeight="650" />
+          <Input id="organise-attach-item-id" Type="Text" Value="{Binding Organise.AttachItemId}" placeholdertext="Item identity" accessible-name="Item identity" MinHeight="32" />
+          <Input id="organise-attach-kind" Type="Text" Value="{Binding Organise.AttachKind}" placeholdertext="Kind: file, message, event or task" accessible-name="Item kind" MinHeight="32" />
+          <Input id="organise-attach-title-input" Type="Text" Value="{Binding Organise.AttachTitle}" placeholdertext="Item title" accessible-name="Item title" MinHeight="32" />
+          <Button id="organise-attach" action="organise.attach" content="Attach item" HorizontalAlignment="Left" Interactive="{Binding Organise.CanAttach}" MinHeight="34" CornerRadius="10" />
+        </Container>
+        <Container id="organise-move-form" Type="Vertical Stack" CellGap="5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10" IsVisible="{Binding Organise.HasConversation}">
+          <Text id="organise-move-title" Text="Propose move or rename" FontSize="13" FontWeight="650" />
+          <Input id="organise-move-proposal-id" Type="Text" Value="{Binding Organise.ProposalId}" placeholdertext="Proposal identity" accessible-name="Proposal identity" MinHeight="32" />
+          <Input id="organise-move-item-id" Type="Text" Value="{Binding Organise.MoveItemId}" placeholdertext="Item identity" accessible-name="Move item identity" MinHeight="32" />
+          <Input id="organise-move-kind" Type="Text" Value="{Binding Organise.ChangeKind}" placeholdertext="Change kind: move or rename" accessible-name="Move or rename kind" MinHeight="32" />
+          <Input id="organise-move-original" Type="Text" Value="{Binding Organise.Original}" placeholdertext="Original name or location" accessible-name="Original name or location" MinHeight="32" />
+          <Input id="organise-move-destination" Type="Text" Value="{Binding Organise.Destination}" placeholdertext="Destination name or location" accessible-name="Destination name or location" MinHeight="32" />
+          <Button id="organise-propose-move" action="organise.propose-move" content="Propose move or rename" HorizontalAlignment="Left" Interactive="{Binding Organise.CanProposeMove}" MinHeight="34" CornerRadius="10" />
+          <Repeat id="organise-move-list" Source="{Binding Organise.MoveProposals}" As="proposal" Key="{Binding proposal.ProposalId}">
+            <Container id="organise-move-row" Type="Vertical Stack" CellGap="1">
+              <Text id="organise-move-row-title" Text="{Binding proposal.Title}" FontSize="11" FontWeight="650" TextWrapping="Wrap" />
+              <Text id="organise-move-row-change" Text="{Binding proposal.ChangeLine}" FontSize="11" TextWrapping="Wrap" />
+              <Text id="organise-move-row-state" Text="{Binding proposal.StateLine}" FontSize="10" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+          </Repeat>
+        </Container>
+        <Container id="organise-calendar-form" Type="Vertical Stack" CellGap="5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10" IsVisible="{Binding Organise.HasConversation}">
+          <Text id="organise-calendar-title" Text="Propose calendar change" FontSize="13" FontWeight="650" />
+          <Input id="organise-calendar-proposal-id" Type="Text" Value="{Binding Organise.CalendarProposalId}" placeholdertext="Proposal identity" accessible-name="Calendar proposal identity" MinHeight="32" />
+          <Input id="organise-calendar-event-id" Type="Text" Value="{Binding Organise.CalendarEventId}" placeholdertext="Event identity" accessible-name="Event identity" MinHeight="32" />
+          <Input id="organise-calendar-title-input" Type="Text" Value="{Binding Organise.CalendarEventTitle}" placeholdertext="Event title" accessible-name="Event title" MinHeight="32" />
+          <Container id="organise-calendar-original" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto Auto" CellGap="6">
+            <Input id="organise-calendar-original-date" Row="0" Column="0" Type="Text" Value="{Binding Organise.OriginalDate}" placeholdertext="Original date" accessible-name="Original date" MinHeight="32" />
+            <Input id="organise-calendar-original-time" Row="0" Column="1" Type="Text" Value="{Binding Organise.OriginalTime}" placeholdertext="Original time" accessible-name="Original time" MinHeight="32" />
+            <Input id="organise-calendar-original-timezone" Row="1" Column="0" ColumnSpan="2" Type="Text" Value="{Binding Organise.OriginalTimezone}" placeholdertext="Original timezone (IANA)" accessible-name="Original timezone" MinHeight="32" />
+          </Container>
+          <Container id="organise-calendar-new" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto Auto" CellGap="6">
+            <Input id="organise-calendar-new-date" Row="0" Column="0" Type="Text" Value="{Binding Organise.NewDate}" placeholdertext="New date" accessible-name="New date" MinHeight="32" />
+            <Input id="organise-calendar-new-time" Row="0" Column="1" Type="Text" Value="{Binding Organise.NewTime}" placeholdertext="New time" accessible-name="New time" MinHeight="32" />
+            <Input id="organise-calendar-new-timezone" Row="1" Column="0" ColumnSpan="2" Type="Text" Value="{Binding Organise.NewTimezone}" placeholdertext="New timezone (IANA)" accessible-name="New timezone" MinHeight="32" />
+          </Container>
+          <Button id="organise-propose-calendar" action="organise.propose-calendar" content="Propose calendar change" HorizontalAlignment="Left" Interactive="{Binding Organise.CanProposeCalendar}" MinHeight="34" CornerRadius="10" />
+          <Repeat id="organise-calendar-list" Source="{Binding Organise.CalendarChanges}" As="change" Key="{Binding change.ProposalId}">
+            <Container id="organise-calendar-row" Type="Vertical Stack" CellGap="1">
+              <Text id="organise-calendar-row-title" Text="{Binding change.Title}" FontSize="11" FontWeight="650" TextWrapping="Wrap" />
+              <Text id="organise-calendar-row-change" Text="{Binding change.ChangeLine}" FontSize="11" TextWrapping="Wrap" />
+              <Text id="organise-calendar-row-state" Text="{Binding change.StateLine}" FontSize="10" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+          </Repeat>
+        </Container>
+        <Container id="organise-message-form" Type="Vertical Stack" CellGap="5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10" IsVisible="{Binding Organise.HasConversation}">
+          <Text id="organise-message-form-title" Text="Open message draft" FontSize="13" FontWeight="650" />
+          <Input id="organise-message-draft-id" Type="Text" Value="{Binding Organise.MessageDraftId}" placeholdertext="Draft identity" accessible-name="Draft identity" MinHeight="32" />
+          <Input id="organise-message-action-id" Type="Text" Value="{Binding Organise.MessageActionId}" placeholdertext="Action identity" accessible-name="Message action identity" MinHeight="32" />
+          <Input id="organise-message-recipients" Type="Text" Value="{Binding Organise.MessageRecipients}" placeholdertext="Recipients separated by ;" accessible-name="Message recipients" MinHeight="32" />
+          <Input id="organise-message-subject" Type="Text" Value="{Binding Organise.MessageSubject}" placeholdertext="Subject" accessible-name="Message subject" MinHeight="32" />
+          <Input id="organise-message-body" Type="Text" Value="{Binding Organise.MessageBody}" placeholdertext="Message body" accessible-name="Message body" MinHeight="32" />
+          <Button id="organise-open-message" action="organise.open-message" content="Open message draft" HorizontalAlignment="Left" Interactive="{Binding Organise.CanOpenMessage}" MinHeight="34" CornerRadius="10" />
+          <Button id="organise-update-message" action="organise.update-message" content="Update message draft" HorizontalAlignment="Left" Interactive="{Binding Organise.CanUpdateMessage}" MinHeight="34" CornerRadius="10" />
+          <Text id="organise-message-draft-state" Text="{Binding Organise.MessageDraftState}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+        <Container id="organise-search-form" Type="Vertical Stack" CellGap="5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10" IsVisible="{Binding Organise.HasConversation}">
+          <Text id="organise-search-title" Text="Select a search result" FontSize="13" FontWeight="650" />
+          <Input id="organise-search-result-id" Type="Text" Value="{Binding Organise.SearchResultId}" placeholdertext="Result identity" accessible-name="Search result identity" MinHeight="32" />
+          <Input id="organise-search-source-app" Type="Text" Value="{Binding Organise.SearchSourceApp}" placeholdertext="Source app" accessible-name="Search result source app" MinHeight="32" />
+          <Input id="organise-search-resource" Type="Text" Value="{Binding Organise.SearchResource}" placeholdertext="Resource identity" accessible-name="Search result resource" MinHeight="32" />
+          <Input id="organise-search-title-input" Type="Text" Value="{Binding Organise.SearchTitle}" placeholdertext="Result title" accessible-name="Search result title" MinHeight="32" />
+          <Input id="organise-search-snippet" Type="Text" Value="{Binding Organise.SearchSnippet}" placeholdertext="Result snippet" accessible-name="Search result snippet" MinHeight="32" />
+          <Button id="organise-select-result" action="organise.select-result" content="Open actual item" HorizontalAlignment="Left" Interactive="{Binding Organise.CanSelectResult}" MinHeight="34" CornerRadius="10" />
+          <Text id="organise-search-state" Text="{Binding Organise.SearchState}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text id="organise-search-identity" Text="{Binding Organise.SearchIdentity}" FontSize="10" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>
