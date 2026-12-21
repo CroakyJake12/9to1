@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-21T10:54:49Z",
+  "updated_at": "2026-12-21T11:02:09Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -644,19 +644,22 @@
         "V10-REQ-00594",
         "V10-REQ-00595",
         "V10-REQ-00596",
-        "V10-REQ-00597"
+        "V10-REQ-00597",
+        "V10-REQ-00598",
+        "V10-REQ-00599",
+        "V10-REQ-00600"
       ],
       "workflows": [
-        "Integration package registry, Controls catalogue/presets/readiness, Swarm detail, Delegated work surface, Team detail/participants/promotion review, Autonomous control/Question batch, No Assumptions clarification lifecycle, Self-Reflection mistake/lesson record"
+        "Integration package registry, Controls catalogue/presets/readiness, Swarm detail, Delegated work surface, Team detail/participants/promotion review, Autonomous control/Question batch, No Assumptions clarification lifecycle, Self-Reflection mistake/lesson record, Confirmed Control combinations"
       ],
       "evidence": [
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
-      "commit": "e7c69a347",
-      "notes": "Platform foundation V10-REQ-00596/00597 delivered: canonical rt.DevelopmentSelfReflection Self-Reflection mistake/lesson record with Agent memory/task-only retention, draft preservation and later-work retrieval, verified 116/116; Product Lead to integrate production Self-Reflection UI and native acceptance (runtime only; no UI acceptance claimed).",
+      "commit": "664f478e8",
+      "notes": "Platform foundation V10-REQ-00598/00599/00600 delivered: canonical rt.DevelopmentCombinedControls combination behaviour, verified 117/117; Product Lead to integrate production Combined behaviour UI and native acceptance (runtime only; no UI acceptance claimed).",
       "updated_by": "product-engineering",
       "surface_id": "intel.integration-management",
-      "updated_at": "2026-12-21T10:54:49Z"
+      "updated_at": "2026-12-21T11:02:09Z"
     }
   },
   "defects": [
