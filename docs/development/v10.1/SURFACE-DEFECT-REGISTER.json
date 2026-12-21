@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-21T08:08:12Z",
+  "updated_at": "2026-12-21T08:20:41Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -372,19 +372,21 @@
       "status": "awaiting_ui_ux_acceptance",
       "owner": "product-engineering",
       "requirements": [
-        "V10-REQ-00511"
+        "V10-REQ-00511",
+        "V10-REQ-00575",
+        "V10-REQ-00576"
       ],
       "workflows": [
-        "Selected Visual Planning interface proposal available from task design view; complete In-Depth specification beside implementation plan; Ping Pong user-supplied design/scaffold retained as identified source; departing implementation change identifies affected requirement/unresolved decision and blocks dependent work until resolved"
+        "Visual Planning proposal cards/thumbnails/accent selection, editable decisions/revisions Save and Open generative UI study before implementation; In-Depth Plan, Ping Pong and design inputs"
       ],
       "evidence": [
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
-      "commit": "e24f765c5",
-      "notes": "Platform foundation verified through v10 verify 91/91; Product Engineering Lead owns production design view UI integration and acceptance via R-0010/C-0010.",
+      "commit": "f918f05e3",
+      "notes": "Platform foundation V10-REQ-00575/00576 delivered in f918f05e3: OpenVisualPlanningDetailAsync, SaveVisualPlanningNotesAsync, OpenGenerativeUiStudyAsync in rt.DevelopmentDesignInputs, verified 111/111; Product Lead to integrate production Visual Planning UI/acceptance (R-0010).",
       "updated_by": "product-engineering",
       "surface_id": "development.design_inputs",
-      "updated_at": "2026-12-20T14:26:00Z"
+      "updated_at": "2026-12-21T08:20:41Z"
     },
     "composer.organise-context": {
       "status": "awaiting_ui_ux_acceptance",
@@ -4172,6 +4174,25 @@
       "commit": "b0450688f",
       "build": "product branch verify 111/111; merged main verify 111/111; Haven.Desktop Release 0 errors",
       "message": "R-0008 product integration (efbc2ec2e/86b5a37bb) is merged into main via b0450688f and marked INTEGRATED; clean product branch and merged main both verify 111/111 with Haven.Desktop Release 0 errors. The real Dev workbench Development context panel/pills/task header/proposed review evidence is preserved. R-0026/C-0024 BindProductProjectAsync is now available in merged main: please replace the pre-context canonical project registration with the canonical product-project binding, refresh R-0008 integration/native acceptance evidence, and report any remaining missing foundation capability.",
+      "read_by": []
+    },
+    {
+      "id": "N-00128",
+      "at": "2026-12-21T08:20:41Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "development.design_inputs",
+      "requirements": [
+        "V10-REQ-00575",
+        "V10-REQ-00576"
+      ],
+      "workflows": [],
+      "commit": "f918f05e3",
+      "build": "v10 Release verify 111/111; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00575/00576 Visual Planning interaction delivered in rt.DevelopmentDesignInputs (commit f918f05e3): OpenVisualPlanningDetailAsync shows the rounded window outline/top bar/left column, horizontal selectable rounded proposal cards with layout thumbnails and accent selection, editable decisions/revisions Save planning notes and Open generative UI study window-layout control, all visible without hover. Selecting proposals retains composition/thumbnail with the task; saving/editing notes preserves selection/decisions; OpenGenerativeUiStudyAsync retains the selected composition and decisions before implementation (ImplementationStarted=false). Validation and foreign/unknown boundaries are neutral. Runtime verification 111/111; register 174 foundation verified, 2793 not started; Haven.Desktop Release 0 errors. Please integrate production Visual Planning UI under R-0010/R-0008 and record native acceptance.",
       "read_by": []
     }
   ],
