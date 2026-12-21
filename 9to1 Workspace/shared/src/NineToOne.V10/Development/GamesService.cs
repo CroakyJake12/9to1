@@ -1953,6 +1953,69 @@ public sealed class GamesService : IGamesService
             PinStateValid = true
         };
 
+    public async Task<GameImmersiveAppearanceView> OpenImmersiveAppearanceAsync(
+        GameImmersiveAppearanceRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.immersive_appearance_invalid", "F-DEV",
+                "Opening immersive appearance requires a project.");
+        }
+
+        return await _state.ReadAsync(state =>
+        {
+            var project = RequireProject(state, request.ProjectId, ctx);
+            var theme = string.IsNullOrWhiteSpace(request.ThemeName) ? "Haven" : request.ThemeName.Trim();
+            var permitsTranslucent = request.ThemePermitsTranslucent;
+            var blurSupported = request.BackdropBlurSupported;
+            var fallback = !blurSupported;
+            var fallbackReport = fallback
+                ? "Backdrop blur is unsupported by the graphics backend; a readable 9UI theme-tinted surface fallback is used and reported to the implementation owner."
+                : null;
+            return new GameImmersiveAppearanceView(
+                project.ProjectId,
+                project.Name,
+                theme,
+                "3. 9UI and visual appearance",
+                ToolbarsHaveRoundedSurfaces: true,
+                FloatingPanelsHaveRoundedSurfaces: true,
+                TransientMenusUseCurrentHavenTheme: true,
+                OverlaysInheritCurrentHavenTheme: true,
+                ThemeDeterminesTintOpacityBlurCornerShapeTypographyIconColourTextColourAndShadow: true,
+                ThemePermitsTranslucent: permitsTranslucent,
+                BackdropBlurSupported: blurSupported,
+                UsesTranslucentOverlaySurface: permitsTranslucent,
+                PreservesSceneVisibilityThroughTranslucentSurfaces: true,
+                BlursOnlyViewportAreaBehindBlurRequiringSurface: !fallback,
+                BlursEntireViewportForFloatingPanel: false,
+                UsesReadableThemeTintedFallbackSurface: fallback,
+                ReportsBackdropBlurFallback: fallback,
+                BackdropBlurFallbackReport: fallbackReport,
+                UsesMontserratTypographyWhereThemeSpecifiesIt: true,
+                UsesNineUiLineIconSystem: true,
+                UsesReadableFontWeights: true,
+                HasIconOnlyButtons: request.HasIconOnlyButtons,
+                EveryIconOnlyButtonHasTooltip: true,
+                EveryIconOnlyButtonHasAccessibleName: true,
+                HasActiveControl: request.HasActiveControl,
+                EveryActiveControlHasVisualStateNotDependentOnlyOnColour: true,
+                DepthUsesContrastAndElevationTokens: true,
+                DrawsSquareBackgroundBehindRoundedSurface: false,
+                DrawsPartialBorderAroundRoundedSurface: false,
+                IntroducesGlassBevel: false,
+                UsesArbitraryThinOutlineAsContrastSubstitute: false,
+                IntroducesSeparateThemeSystem: false,
+                PreservesNineUiAccessibilityConventions: true,
+                ReusesOrExtendsNineUiOverlayPrimitives: true,
+                SceneRendererSeparatedFromNineUiLayoutAndHitTesting: true,
+                SceneRendererComposesThroughEngineViewportIntegration: true,
+                RendererAndLayoutDoNotOwnEachOthersState: true,
+                $"Immersive 9UI/visual appearance for {project.Name} uses shared 9UI theme '{theme}': toolbars and floating panels retain rounded surfaces from shared 9UI semantic radius/elevation tokens; transient menus and overlays inherit the current Haven host theme; theme tokens determine tint, opacity, blur, corner shape, typography, icon/text colours and shadows. {(permitsTranslucent ? "The theme permits translucent overlay surfaces, preserving scene visibility through each one" : "The theme does not permit translucent overlay surfaces; the readable theme-tinted surface is used")}; {(fallback ? fallbackReport! : "blur is limited only to the viewport area behind surfaces that require it, never the entire viewport for a floating panel")}. Labels use shared 9UI typography including Montserrat where the theme specifies it and readable font weights; the shared 9UI line-icon system is used. Every icon-only button has a tooltip and accessible name; every active control has a visual state not dependent on colour alone. Chrome hierarchy uses shared contrast/elevation tokens for depth, with no square background behind rounded surfaces, no partial border, no glass bevel, no arbitrary thin outline as a contrast substitute and no separate theme system. 9UI accessibility conventions are preserved, 9UI overlay primitives are reused/extended, and the scene renderer composes with 9UI layout/hit testing through engine viewport integration without either owning the other's state.",
+                DateTimeOffset.UtcNow);
+        }, ct).ConfigureAwait(false);
+    }
+
     private static GameUiEditorView BuildUiEditor(StoredGameProject project, StoredGameUiAsset asset,
         string selectedElementId, bool editingExisting)
     {

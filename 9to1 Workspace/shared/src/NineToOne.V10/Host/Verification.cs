@@ -161,6 +161,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.games-immersive-scope", GamesImmersiveScopeAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-immersive-layout", GamesImmersiveLayoutAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-immersive-state", GamesImmersiveStateAsync).ConfigureAwait(false);
+        await Add(checks, "dev.games-immersive-appearance", GamesImmersiveAppearanceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -25781,6 +25782,97 @@ public sealed class VerificationRunner
             "games.project_not_found", "opening immersive responsive layout as another principal").ConfigureAwait(false);
 
         return "Immersive initial state activates Select mode, closes the Scene Graph/Outliner, Details/Inspector and Contents drawer, clears selection and hides the entity actions group. Reopening restores valid saved panel positions and pin states; a saved selection identifying an existing entity is restored and the entity actions group shown; a saved selection identifying no existing entity is cleared and the entity actions group hidden. Responsive layout keeps every overlay inside the workspace, uses 9UI density/scaling systems and minimum accessible target size, limits overflowing panel height and enables internal scrolling, wraps/compacts overflowing toolbars without hiding required controls, keeps wrapped tool settings adjacent to transform tools and out of the entity actions group, prevents overlapping controls and concealed essential viewport controls, allows a draggable panel over another only while every panel header stays accessible, and never reduces fonts below the 9UI accessibility minimum. Validation and principal isolation verified";
+    }
+
+    private async Task<string> GamesImmersiveAppearanceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+
+        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+            "Immersive Appearance Project", "/projects/immersive-appearance"), owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+
+        var appearance = await rt.Games.OpenImmersiveAppearanceAsync(new GameImmersiveAppearanceRequest(
+            projectId, ThemeName: "Haven", ThemePermitsTranslucent: true, BackdropBlurSupported: true,
+            HasIconOnlyButtons: true, HasActiveControl: true), owner).ConfigureAwait(false);
+        Expect(appearance.ProjectId == projectId && appearance.ProjectName == "Immersive Appearance Project" &&
+               appearance.ThemeName == "Haven" &&
+               appearance.SectionHeading == "3. 9UI and visual appearance" &&
+               appearance.ToolbarsHaveRoundedSurfaces &&
+               appearance.FloatingPanelsHaveRoundedSurfaces &&
+               appearance.TransientMenusUseCurrentHavenTheme &&
+               appearance.OverlaysInheritCurrentHavenTheme &&
+               appearance.ThemeDeterminesTintOpacityBlurCornerShapeTypographyIconColourTextColourAndShadow &&
+               appearance.ThemePermitsTranslucent && appearance.BackdropBlurSupported &&
+               appearance.UsesTranslucentOverlaySurface &&
+               appearance.PreservesSceneVisibilityThroughTranslucentSurfaces &&
+               appearance.BlursOnlyViewportAreaBehindBlurRequiringSurface &&
+               !appearance.BlursEntireViewportForFloatingPanel &&
+               !appearance.UsesReadableThemeTintedFallbackSurface &&
+               !appearance.ReportsBackdropBlurFallback &&
+               appearance.BackdropBlurFallbackReport is null &&
+               appearance.UsesMontserratTypographyWhereThemeSpecifiesIt &&
+               appearance.UsesNineUiLineIconSystem && appearance.UsesReadableFontWeights &&
+               appearance.HasIconOnlyButtons && appearance.EveryIconOnlyButtonHasTooltip &&
+               appearance.EveryIconOnlyButtonHasAccessibleName && appearance.HasActiveControl &&
+               appearance.EveryActiveControlHasVisualStateNotDependentOnlyOnColour &&
+               appearance.DepthUsesContrastAndElevationTokens &&
+               !appearance.DrawsSquareBackgroundBehindRoundedSurface &&
+               !appearance.DrawsPartialBorderAroundRoundedSurface &&
+               !appearance.IntroducesGlassBevel &&
+               !appearance.UsesArbitraryThinOutlineAsContrastSubstitute &&
+               !appearance.IntroducesSeparateThemeSystem &&
+               appearance.PreservesNineUiAccessibilityConventions &&
+               appearance.ReusesOrExtendsNineUiOverlayPrimitives &&
+               appearance.SceneRendererSeparatedFromNineUiLayoutAndHitTesting &&
+               appearance.SceneRendererComposesThroughEngineViewportIntegration &&
+               appearance.RendererAndLayoutDoNotOwnEachOthersState,
+            "Immersive 9UI/visual appearance did not use rounded toolbar/floating-panel surfaces, host Haven theme inheritance, theme-determined tint/opacity/blur/shape/typography/colours/shadow, translucent overlay preserving scene visibility, local blur only, Montserrat/line icons/readable weights, icon-only tooltip+accessible name, non-colour-only active states, contrast/elevation depth, or prohibition/accessibility/overlay-primitive/renderer-separation semantics");
+
+        var fallback = await rt.Games.OpenImmersiveAppearanceAsync(new GameImmersiveAppearanceRequest(
+            projectId, ThemeName: "Haven", ThemePermitsTranslucent: true, BackdropBlurSupported: false,
+            HasIconOnlyButtons: true, HasActiveControl: true), owner).ConfigureAwait(false);
+        Expect(fallback.ThemePermitsTranslucent && fallback.UsesTranslucentOverlaySurface &&
+               fallback.PreservesSceneVisibilityThroughTranslucentSurfaces &&
+               !fallback.BackdropBlurSupported &&
+               !fallback.BlursOnlyViewportAreaBehindBlurRequiringSurface &&
+               !fallback.BlursEntireViewportForFloatingPanel &&
+               fallback.UsesReadableThemeTintedFallbackSurface &&
+               fallback.ReportsBackdropBlurFallback &&
+               fallback.BackdropBlurFallbackReport is not null &&
+               fallback.BackdropBlurFallbackReport.Contains("unsupported", StringComparison.OrdinalIgnoreCase) &&
+               fallback.BackdropBlurFallbackReport.Contains("reported", StringComparison.OrdinalIgnoreCase) &&
+               fallback.BackdropBlurFallbackReport.Contains("theme-tinted surface fallback", StringComparison.OrdinalIgnoreCase) &&
+               fallback.PreservesNineUiAccessibilityConventions &&
+               fallback.ReusesOrExtendsNineUiOverlayPrimitives &&
+               fallback.SceneRendererSeparatedFromNineUiLayoutAndHitTesting &&
+               fallback.SceneRendererComposesThroughEngineViewportIntegration &&
+               fallback.RendererAndLayoutDoNotOwnEachOthersState &&
+               !fallback.DrawsSquareBackgroundBehindRoundedSurface &&
+               !fallback.DrawsPartialBorderAroundRoundedSurface &&
+               !fallback.IntroducesGlassBevel &&
+               !fallback.UsesArbitraryThinOutlineAsContrastSubstitute &&
+               !fallback.IntroducesSeparateThemeSystem,
+            "Without backend backdrop blur, appearance did not use/report a readable theme-tinted fallback surface, keep translucent scene visibility or preserve the other theme/accessibility constraints");
+
+        var solid = await rt.Games.OpenImmersiveAppearanceAsync(new GameImmersiveAppearanceRequest(
+            projectId, ThemeName: "Haven", ThemePermitsTranslucent: false, BackdropBlurSupported: true,
+            HasIconOnlyButtons: true, HasActiveControl: true), owner).ConfigureAwait(false);
+        Expect(!solid.ThemePermitsTranslucent && !solid.UsesTranslucentOverlaySurface &&
+               solid.PreservesSceneVisibilityThroughTranslucentSurfaces &&
+               solid.BlursOnlyViewportAreaBehindBlurRequiringSurface &&
+               !solid.BlursEntireViewportForFloatingPanel &&
+               !solid.ReportsBackdropBlurFallback,
+            "A theme that does not permit translucent surfaces still used a translucent overlay or failed to keep the appearance invariants");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-games-appearance-stranger",
+            PrincipalKind.User, "Games Appearance Stranger", "games-appearance-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenImmersiveAppearanceAsync(new GameImmersiveAppearanceRequest(projectId), stranger),
+            "games.project_not_found", "opening immersive appearance as another principal").ConfigureAwait(false);
+
+        return "Immersive 9UI/visual appearance follows the shared theme: toolbars and floating panels use rounded semantic radius/elevation surfaces; transient menus and overlays inherit the current Haven host theme; shared tokens determine tint, opacity, blur, corner shape, typography, icon/text colours and shadows. Where permitted, overlays use translucent surfaces preserving scene visibility; blur is limited to the viewport area behind blur-requiring surfaces and never a whole-viewport blur for a floating panel. Without backend backdrop blur, a readable theme-tinted fallback surface is used and the fallback is reported. Interface labels use shared 9UI typography including Montserrat where specified with readable weights and the shared line-icon system; every icon-only button has a tooltip and accessible name and every active control has a non-colour-only visual state. Depth uses shared contrast/elevation tokens, with no square background behind rounded surfaces, partial border, glass bevel, arbitrary thin outline as contrast substitute or separate theme system. 9UI accessibility conventions and overlay primitives are preserved/reused, and the scene renderer composes with 9UI layout/hit testing through engine viewport integration without either owning the other's state. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

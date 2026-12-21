@@ -497,4 +497,6 @@ public interface IGamesService
         RequestContext ctx, CancellationToken ct = default);
     Task<GameImmersiveResponsiveView> OpenImmersiveResponsiveAsync(GameImmersiveResponsiveRequest request,
         RequestContext ctx, CancellationToken ct = default);
+    Task<GameImmersiveAppearanceView> OpenImmersiveAppearanceAsync(GameImmersiveAppearanceRequest request,
+        RequestContext ctx, CancellationToken ct = default);
 }
