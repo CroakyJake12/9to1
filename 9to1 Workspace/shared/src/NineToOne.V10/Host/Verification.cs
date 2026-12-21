@@ -144,6 +144,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.organisation-admin-frame-people", OrganisationAdminFramePeopleAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-roles-policies", OrganisationRolesPoliciesAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-policy-delivery", OrganisationPolicyDeliveryAsync).ConfigureAwait(false);
+        await Add(checks, "trust.organisation-resources-billing", OrganisationResourcesBillingAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -20412,6 +20413,261 @@ public sealed class VerificationRunner
             "organisation-admin.not_found", "foreign policy preview").ConfigureAwait(false);
 
         return "Policy preview places title/revision/state at the top, followed by Applies to, effective model/app choices, required Actions, connector readiness, package dependencies, approval constraints and device-enforcement summary; check/lock/integration icons supplement text, Review affected people opens exact targets/exceptions and illustrative names/counts/versions do not become fixed requirements. Publish policy reviews the exact validated revision and target set before confirmation; publication creates a distinct organisation policy state and each target reports delivered/enforced acknowledgements; offline targets remain Pending with last acknowledged revision and are never called compliant merely from server publication. Rollback selects a prior revision, previews changed effective values and passes through the same validation/publication flow; editing a published policy creates a new draft; rejected targets retain attributable error detail and retry/repair route, and retrying delivery cannot replay unrelated administrative effects. Models, apps & features and Actions & connectors expose allowed choices and required package configuration within the organisation; required packages show origin/version/integrity/dependencies/requested scopes, a required label cannot bypass package validation or target permission, model selection refers to existing runtime/future catalogue authority without adding model requirements, and connector configuration/registered Action availability/package integrity/exact effect permission remain independently reviewable MIP/Guardian states. Validation and neutral foreign ownership boundaries verified";
+    }
+
+    private async Task<string> OrganisationResourcesBillingAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var observed = DateTimeOffset.UtcNow;
+        var expiry = DateTimeOffset.UtcNow.AddDays(30);
+        var effective = DateTimeOffset.UtcNow.AddDays(7);
+        _ = await rt.OrganisationBilling.StartAsync(new OrganisationBillingStartRequest(
+            "org-billing-1", "org-billing-1", "Organisation owner and billing delegates", "Team monthly",
+            ["Design team credits"], [new OrganisationInvoiceInput("inv-1", "USD 120.00", "USD", "Settled")],
+            "Current", "Estimated usage: 12 seat hours", "Quoted charge: USD 120 monthly",
+            "Settled payment: USD 100", "Failed payment: USD 20 retry",
+            [
+                new OrganisationUsagePoolInput("pool-design", "Credits", "2026-12", "Design team", 100, 60, 20, 20, 0, 0,
+                    [
+                        new OrganisationLedgerEntryInput("led-alloc", "Allocated", 50, "Design team", "Initial allocation", observed),
+                        new OrganisationLedgerEntryInput("led-cons", "Consumed", 20, "Design team", "Dashboard work", observed),
+                        new OrganisationLedgerEntryInput("led-avail", "Available", 60, "Design team", "Remaining credits", observed)
+                    ], observed)
+            ], true, "Period 2026-11", 25, "Annual contract allows rollover up to 30 days", expiry, 15,
+            [new OrganisationAllocationInput("design-team", 10, 30)]), owner).ConfigureAwait(false);
+        _ = await rt.OrganisationBilling.StartAsync(new OrganisationBillingStartRequest(
+            "org-billing-empty", "org-billing-empty", "Owner", "Free", [], [], "Current", "", "", "", "", []),
+            owner).ConfigureAwait(false);
+        _ = await rt.OrganisationBilling.StartAsync(new OrganisationBillingStartRequest(
+            "org-billing-noroll", "org-billing-noroll", "Owner", "Free", [], [], "Current", "", "", "", "", [],
+            false, null, 0, null, null, 10), owner).ConfigureAwait(false);
+
+        var usage = await rt.OrganisationBilling.OpenUsageAsync(
+            new OrganisationUsageRequest("org-billing-1"), owner).ConfigureAwait(false);
+        var pool = usage.Pools.Single();
+        Expect(usage.OrganisationId == "org-billing-1" && usage.PoolCount == 1 && !usage.MissingCommercialData &&
+               !usage.MissingCommercialDataBecomesGuessedAllowance && !usage.SeatCountOrRoleLabelCreatesResources &&
+               pool.PoolId == "pool-design" && pool.ResourceType == "Credits" && pool.Period == "2026-12" &&
+               pool.EligibleMemberOrTeam == "Design team" && pool.ObservationTime == observed &&
+               pool.DistinctValues.Select(value => value.Label).SequenceEqual(
+                   ["Allocated", "Available", "Reserved", "Consumed", "Rolled-over", "Expired"], StringComparer.Ordinal) &&
+               pool.DistinctValues.Select(value => value.Value).SequenceEqual([100L, 60L, 20L, 20L, 0L, 0L]) &&
+               usage.Message.Contains("distinct Allocated, Available, Reserved, Consumed, Rolled-over and Expired values", StringComparison.Ordinal) &&
+               usage.Message.Contains("seat count or role label does not create resources", StringComparison.Ordinal),
+            "Usage & credits did not display distinct labelled pool values with observation time or truthful resource-creation semantics");
+        var filteredUsage = await rt.OrganisationBilling.OpenUsageAsync(new OrganisationUsageRequest(
+            "org-billing-1", "Credits", "2026-12", "Design team"), owner).ConfigureAwait(false);
+        Expect(filteredUsage.PoolCount == 1 && filteredUsage.ResourceTypeFilter == "Credits" &&
+               filteredUsage.PeriodFilter == "2026-12" && filteredUsage.EligibleMemberOrTeamFilter == "Design team",
+            "Usage filters did not retain resource type, period and eligible member/team");
+        var noPoolFilter = await rt.OrganisationBilling.OpenUsageAsync(new OrganisationUsageRequest(
+            "org-billing-1", "Storage"), owner).ConfigureAwait(false);
+        Expect(noPoolFilter.PoolCount == 0 && noPoolFilter.ResourceTypeFilter == "Storage",
+            "Usage resource type filter did not narrow the pools");
+        var missingUsage = await rt.OrganisationBilling.OpenUsageAsync(
+            new OrganisationUsageRequest("org-billing-empty"), owner).ConfigureAwait(false);
+        Expect(missingUsage.MissingCommercialData && missingUsage.PoolCount == 0 &&
+               !missingUsage.MissingCommercialDataBecomesGuessedAllowance &&
+               !missingUsage.SeatCountOrRoleLabelCreatesResources &&
+               missingUsage.Message.Contains("missing commercial data does not become a guessed allowance", StringComparison.OrdinalIgnoreCase),
+            "Missing commercial data became a guessed allowance or created resources from a seat count/role label");
+        var ledger = await rt.OrganisationBilling.OpenUsageLedgerAsync(
+            new OrganisationUsageLedgerRequest("org-billing-1", "pool-design", "Available"), owner).ConfigureAwait(false);
+        var ledgerEntry = ledger.Entries.Single();
+        Expect(ledger.AttributableLedgerEntries && ledgerEntry.EntryId == "led-avail" &&
+               ledgerEntry.PoolId == "pool-design" && ledgerEntry.ResourceType == "Credits" &&
+               ledgerEntry.Period == "2026-12" && ledgerEntry.Metric == "Available" &&
+               ledgerEntry.Amount == 60 && ledgerEntry.AttributedTo == "Design team" &&
+               ledgerEntry.Reason == "Remaining credits" && ledgerEntry.At == observed,
+            "Selecting a usage value did not open attributable ledger entries with attribution, amount, reason and time");
+        await ExpectV10Async(
+            () => rt.OrganisationBilling.OpenUsageLedgerAsync(
+                new OrganisationUsageLedgerRequest("org-billing-1", "pool-missing", "Available"), owner),
+            "organisation-billing.pool_not_found", "ledger for unknown usage pool").ConfigureAwait(false);
+
+        var allocationPreview = await rt.OrganisationBilling.PreviewAllocationAsync(
+            new OrganisationAllocationPreviewRequest("org-billing-1", "pool-design", "design-team", 50, 60, 20), owner)
+            .ConfigureAwait(false);
+        Expect(allocationPreview.SourcePoolId == "pool-design" && allocationPreview.RecipientScope == "design-team" &&
+               allocationPreview.CurrentCeiling == 10 && allocationPreview.ProposedAmount == 50 &&
+               allocationPreview.UnspentAmount == 60 && allocationPreview.ReservedAmount == 20 &&
+               allocationPreview.ResultingAvailableBalance == 10 && allocationPreview.ReservationStateCurrent &&
+               allocationPreview.ExistingAdmittedWorkRetainsRecordedAllocation &&
+               allocationPreview.ApplyLabel == "Apply allocation" &&
+               allocationPreview.Message.Contains("current ceiling 10", StringComparison.Ordinal) &&
+               allocationPreview.Message.Contains("Existing admitted work retains its recorded allocation", StringComparison.Ordinal),
+            "Allocation editor did not show source pool, recipient scope, current ceiling, proposed amount, unspent/reserved state and resulting available balance");
+        var staleAllocation = await rt.OrganisationBilling.ApplyAllocationAsync(
+            new OrganisationAllocationApplyRequest("org-billing-1", "pool-design", "design-team", 50, 70, 20), owner)
+            .ConfigureAwait(false);
+        Expect(staleAllocation.Rejected && !staleAllocation.Applied && !staleAllocation.Partial &&
+               staleAllocation.Reason is not null &&
+               staleAllocation.Reason.Contains("Stale unspent amount or reservation state", StringComparison.Ordinal) &&
+               staleAllocation.TransferredAmount == 0 && staleAllocation.UpdatedAvailable == 60 &&
+               staleAllocation.ReservedAmount == 20 && staleAllocation.UpdatedRecipientCeiling == 10 &&
+               staleAllocation.ExistingAdmittedWorkRetainsRecordedAllocation && !staleAllocation.DoubleCountedCredits &&
+               staleAllocation.Message.Contains("rejected", StringComparison.OrdinalIgnoreCase),
+            "Stale allocation was not rejected with reason, unchanged balances and no double-counting");
+        var appliedAllocation = await rt.OrganisationBilling.ApplyAllocationAsync(
+            new OrganisationAllocationApplyRequest("org-billing-1", "pool-design", "design-team", 50, 60, 20), owner)
+            .ConfigureAwait(false);
+        Expect(appliedAllocation.Applied && !appliedAllocation.Partial && !appliedAllocation.Rejected &&
+               appliedAllocation.Reason is null && appliedAllocation.TransferredAmount == 50 &&
+               appliedAllocation.UpdatedAvailable == 10 && appliedAllocation.UnspentAmount == 10 &&
+               appliedAllocation.ReservedAmount == 20 && appliedAllocation.UpdatedRecipientCeiling == 60 &&
+               appliedAllocation.ExistingAdmittedWorkRetainsRecordedAllocation && !appliedAllocation.DoubleCountedCredits &&
+               appliedAllocation.Message.Contains("transferred 50", StringComparison.Ordinal) &&
+               appliedAllocation.Message.Contains("existing admitted work retains its recorded allocation", StringComparison.Ordinal) &&
+               appliedAllocation.Message.Contains("not double-counted", StringComparison.Ordinal),
+            "Valid allocation did not revalidate unspent/reservation state, update available/ceiling or preserve admitted work without double-counting");
+        var partialAllocation = await rt.OrganisationBilling.ApplyAllocationAsync(
+            new OrganisationAllocationApplyRequest("org-billing-1", "pool-design", "design-team", 20, 10, 20, true), owner)
+            .ConfigureAwait(false);
+        Expect(partialAllocation.Applied && partialAllocation.Partial && !partialAllocation.Rejected &&
+               partialAllocation.Reason is not null &&
+               partialAllocation.Reason.Contains("Partially fulfilled", StringComparison.Ordinal) &&
+               partialAllocation.TransferredAmount == 10 && partialAllocation.UpdatedAvailable == 0 &&
+               partialAllocation.UnspentAmount == 0 && partialAllocation.UpdatedRecipientCeiling == 70 &&
+               !partialAllocation.DoubleCountedCredits &&
+               partialAllocation.Message.Contains("partially applied", StringComparison.OrdinalIgnoreCase),
+            "Partial allocation did not transfer only available unspent credits or report the partial reason without double-counting");
+        var rejectedOverAllocation = await rt.OrganisationBilling.ApplyAllocationAsync(
+            new OrganisationAllocationApplyRequest("org-billing-1", "pool-design", "design-team", 5, 0, 20), owner)
+            .ConfigureAwait(false);
+        Expect(rejectedOverAllocation.Rejected && !rejectedOverAllocation.Applied &&
+               rejectedOverAllocation.Reason is not null &&
+               rejectedOverAllocation.Reason.Contains("exceeds the unspent amount", StringComparison.Ordinal) &&
+               rejectedOverAllocation.TransferredAmount == 0 && rejectedOverAllocation.UpdatedAvailable == 0 &&
+               !rejectedOverAllocation.DoubleCountedCredits,
+            "Over-allocation was not rejected with reason and zero transfer");
+        var usageAfterAllocation = await rt.OrganisationBilling.OpenUsageAsync(
+            new OrganisationUsageRequest("org-billing-1"), owner).ConfigureAwait(false);
+        Expect(usageAfterAllocation.Pools.Single().DistinctValues.Single(value => value.Label == "Available").Value == 0,
+            "Allocation did not update the authoritative available pool value");
+
+        var rollover = await rt.OrganisationBilling.OpenRolloverAsync(
+            new OrganisationRolloverRequest("org-billing-1"), owner).ConfigureAwait(false);
+        Expect(rollover.ContractPermitsRollover && rollover.SourcePeriodOrLot == "Period 2026-11" &&
+               rollover.EligibleAmount == 25 && rollover.Policy == "Annual contract allows rollover up to 30 days" &&
+               rollover.Expiry == expiry && rollover.CalculatedAmount == 25 &&
+               rollover.CalculationInspectableSeparatelyFromCompletedCreditOperation &&
+               !rollover.CompletedCreditOperation && !rollover.HardCodedCarryoverDuration &&
+               rollover.ExpiredCredits == 15 && rollover.ExpiredCreditsRemainExpired &&
+               !rollover.SilentlyConvertsExpiredCredits &&
+               rollover.Message.Contains("inspectable separately from the completed credit operation", StringComparison.Ordinal) &&
+               rollover.Message.Contains("Expired credits (15) remain Expired", StringComparison.Ordinal),
+            "Rollover detail did not show source lot/eligible amount/policy/expiry, inspectable calculated amount separate from completed operation, or preserve expired credits without hard-coded duration");
+        var rolloverCompleted = await rt.OrganisationBilling.CompleteRolloverAsync(
+            new OrganisationRolloverRequest("org-billing-1", true), owner).ConfigureAwait(false);
+        Expect(rolloverCompleted.CompletedCreditOperation && rolloverCompleted.CalculatedAmount == 25 &&
+               rolloverCompleted.ExpiredCredits == 15 && rolloverCompleted.ExpiredCreditsRemainExpired &&
+               !rolloverCompleted.SilentlyConvertsExpiredCredits && !rolloverCompleted.HardCodedCarryoverDuration &&
+               rolloverCompleted.Message.Contains("completed using the contract-permitted eligible amount", StringComparison.Ordinal) &&
+               rolloverCompleted.Message.Contains("expired credits remain Expired", StringComparison.OrdinalIgnoreCase),
+            "Completing rollover did not retain calculated amount/expired credits or avoid silent conversion/hard-coded duration");
+        var usageAfterRollover = await rt.OrganisationBilling.OpenUsageAsync(
+            new OrganisationUsageRequest("org-billing-1"), owner).ConfigureAwait(false);
+        Expect(usageAfterRollover.Pools.Single().DistinctValues.Single(value => value.Label == "Rolled-over").Value == 25 &&
+               usageAfterRollover.Pools.Single().DistinctValues.Single(value => value.Label == "Expired").Value == 0,
+            "Rollover completion updated rolled-over but altered expired credits");
+        var noRollover = await rt.OrganisationBilling.OpenRolloverAsync(
+            new OrganisationRolloverRequest("org-billing-noroll"), owner).ConfigureAwait(false);
+        Expect(!noRollover.ContractPermitsRollover && noRollover.CalculatedAmount == 0 &&
+               noRollover.ExpiredCredits == 10 && noRollover.ExpiredCreditsRemainExpired &&
+               !noRollover.SilentlyConvertsExpiredCredits &&
+               noRollover.Message.Contains("does not permit rollover", StringComparison.Ordinal),
+            "Non-permitted rollover contract still offered calculated amount or converted expired credits");
+        await ExpectV10Async(
+            () => rt.OrganisationBilling.CompleteRolloverAsync(
+                new OrganisationRolloverRequest("org-billing-noroll", true), owner),
+            "organisation-billing.rollover_not_permitted", "completing rollover without contract permission").ConfigureAwait(false);
+
+        var billing = await rt.OrganisationBilling.OpenBillingAsync(
+            new OrganisationBillingOpenRequest("org-billing-1"), owner).ConfigureAwait(false);
+        Expect(billing.BilledOrganisationId == "org-billing-1" &&
+               billing.AuthorisedPayerScope == "Organisation owner and billing delegates" &&
+               billing.CurrentSubscription == "Team monthly" && billing.Allocations.SequenceEqual(["Design team credits"], StringComparer.Ordinal) &&
+               billing.Invoices.Count == 1 && billing.PaymentState == "Current" &&
+               billing.EstimatedUsage == "Estimated usage: 12 seat hours" &&
+               billing.QuotedCharge == "Quoted charge: USD 120 monthly" &&
+               billing.SettledPayment == "Settled payment: USD 100" &&
+               billing.FailedPayment == "Failed payment: USD 20 retry" &&
+               billing.EstimatedUsageQuotedChargeSettledAndFailedSeparate &&
+               !billing.PersonalBillingModifiedByOrganisationAction && billing.CurrentQuote is null &&
+               billing.Message.Contains("Estimated usage, quoted charge, settled payment and failed payment remain separate", StringComparison.Ordinal),
+            "Organisation billing did not identify billed organisation/payer scope/subscription/allocations/invoices/payment state or keep estimated/quoted/settled/failed separate from personal billing");
+        await ExpectV10Async(
+            () => rt.OrganisationBilling.PreviewSubscriptionChangeAsync(new OrganisationBillingChangeRequest(
+                "org-billing-1", "Enterprise monthly", "USD", "Monthly", effective, []), owner),
+            "organisation-billing.quote_required", "subscription change without itemised quote lines").ConfigureAwait(false);
+        var firstQuote = await rt.OrganisationBilling.PreviewSubscriptionChangeAsync(
+            new OrganisationBillingChangeRequest("org-billing-1", "Enterprise monthly", "USD", "Monthly", effective,
+                [new OrganisationBillingLineItemInput("Base plan", 10000), new OrganisationBillingLineItemInput("Seats", 5000)]),
+            owner).ConfigureAwait(false);
+        Expect(!string.IsNullOrWhiteSpace(firstQuote.QuoteId) && firstQuote.NewSubscription == "Enterprise monthly" &&
+               firstQuote.Currency == "USD" && firstQuote.Recurrence == "Monthly" &&
+               firstQuote.EffectiveDate == effective && firstQuote.LineItems.Count == 2 &&
+               firstQuote.TotalCents == 15000 &&
+               firstQuote.ChargeConsequences.Contains("USD 150.00 Monthly", StringComparison.Ordinal) &&
+               firstQuote.CurrentItemisedQuote &&
+               firstQuote.EstimatedUsageQuotedChargeSettledAndFailedSeparate &&
+               !firstQuote.PersonalBillingModified &&
+               firstQuote.Message.Contains("Charge consequences", StringComparison.Ordinal),
+            "Subscription change preview did not produce a current itemised quote with currency/recurrence/effective date/charge consequences and separated billing states");
+        var secondQuote = await rt.OrganisationBilling.PreviewSubscriptionChangeAsync(
+            new OrganisationBillingChangeRequest("org-billing-1", "Enterprise annual", "USD", "Annual", effective.AddDays(1),
+                [new OrganisationBillingLineItemInput("Annual base plan", 120000)]), owner).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationBilling.ApplySubscriptionChangeAsync(
+                new OrganisationBillingApplyRequest("org-billing-1", firstQuote.QuoteId, true), owner),
+            "organisation-billing.quote_stale", "applying an old quote after a newer current quote").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationBilling.ApplySubscriptionChangeAsync(
+                new OrganisationBillingApplyRequest("org-billing-1", secondQuote.QuoteId, false), owner),
+            "organisation-billing.quote_confirmation_required", "applying subscription change without quote confirmation").ConfigureAwait(false);
+        var changedBilling = await rt.OrganisationBilling.ApplySubscriptionChangeAsync(
+            new OrganisationBillingApplyRequest("org-billing-1", secondQuote.QuoteId, true), owner).ConfigureAwait(false);
+        Expect(changedBilling.CurrentSubscription == "Enterprise annual" &&
+               changedBilling.CurrentQuote is not null && changedBilling.CurrentQuote.QuoteId == secondQuote.QuoteId &&
+               changedBilling.QuotedCharge.Contains("USD 1200.00", StringComparison.Ordinal) &&
+               changedBilling.EstimatedUsage == billing.EstimatedUsage &&
+               changedBilling.SettledPayment == billing.SettledPayment &&
+               changedBilling.FailedPayment == billing.FailedPayment &&
+               changedBilling.EstimatedUsageQuotedChargeSettledAndFailedSeparate &&
+               !changedBilling.PersonalBillingModifiedByOrganisationAction &&
+               changedBilling.Message.Contains("personal billing was not modified", StringComparison.Ordinal),
+            "Applying a current itemised quote did not update subscription/quoted charge while preserving estimated/settled/failed separation and personal billing");
+
+        await ExpectV10Async(
+            () => rt.OrganisationBilling.StartAsync(new OrganisationBillingStartRequest(
+                "org-billing-1", "org-billing-1", "Owner", "Duplicate", [], [], "Current", "", "", "", "", []), owner),
+            "organisation-billing.exists", "duplicate organisation billing identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationBilling.OpenBillingAsync(new OrganisationBillingOpenRequest("org-billing-missing"), owner),
+            "organisation-billing.not_found", "unknown organisation billing").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationBilling.PreviewAllocationAsync(
+                new OrganisationAllocationPreviewRequest("org-billing-1", "pool-design", "design-team", 0), owner),
+            "organisation-billing.allocation_invalid", "allocation with non-positive proposed amount").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationBilling.ApplyAllocationAsync(
+                new OrganisationAllocationApplyRequest("org-billing-1", "pool-design", "design-team", 5, 0, 20, false, false), owner),
+            "organisation-billing.allocation_confirmation_required", "allocation without confirmation").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationBilling.CompleteRolloverAsync(
+                new OrganisationRolloverRequest("org-billing-1", false), owner),
+            "organisation-billing.rollover_confirmation_required", "rollover without confirmation").ConfigureAwait(false);
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-org-billing-stranger",
+            PrincipalKind.User, "Org Billing Stranger", "org-billing-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationBilling.OpenUsageAsync(new OrganisationUsageRequest("org-billing-1"), stranger),
+            "organisation-billing.not_found", "foreign usage view").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationBilling.OpenBillingAsync(new OrganisationBillingOpenRequest("org-billing-1"), stranger),
+            "organisation-billing.not_found", "foreign billing view").ConfigureAwait(false);
+
+        return "Usage & credits displays Allocated, Available, Reserved, Consumed, Rolled-over and Expired as distinct labelled values with observation time; filters identify resource type, period and eligible member/team; selecting a value opens attributable ledger entries; seat count or role label does not create resources and missing commercial data does not become a guessed allowance. Allocation editor shows source pool, recipient scope, current ceiling, proposed amount, unspent/reserved state and resulting available balance; Apply revalidates unspent/reservation state, preserves existing admitted work allocation, reports partial/rejected reasons without double-counting credits. Rollover shows source lot, eligible amount, policy and expiry where contract permits; calculated amount is inspectable separately from completed credit operation; no hard-coded carryover duration or silent conversion of expired credits. Organisation billing identifies billed organisation, payer scope, subscription/allocations, invoices and payment state; changes require current itemised quote with currency/recurrence/effective date/charge consequences; estimated usage, quoted charge, settled and failed payments remain separate; organisation subscription changes never modify personal billing. Validation and neutral foreign ownership boundaries verified";
     }
 
     private async Task<string> McpConnectorsAsync()

@@ -535,6 +535,13 @@
       "V10-REQ-00634",
       "V10-REQ-00635",
       "V10-REQ-00636"
+    ],
+    "trust.organisation-resources-billing": [
+      "V10-REQ-00637",
+      "V10-REQ-00638",
+      "V10-REQ-00639",
+      "V10-REQ-00640",
+      "V10-REQ-00641"
     ]
   },
   "product_checks": [

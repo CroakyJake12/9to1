@@ -174,6 +174,7 @@ public sealed class V10Runtime
         TaskEffects = new TaskEffectActivityService(dataDirectory, Audit);
         ScheduledWork = new ScheduledWorkService(dataDirectory, Audit);
         OrganisationAdmin = new OrganisationAdminService(dataDirectory, Audit);
+        OrganisationBilling = new OrganisationBillingService(dataDirectory, Audit);
         DelegatedWork = new DelegatedWorkService(dataDirectory, Audit);
         DevelopmentTeam = new DevelopmentTeamService(dataDirectory, Audit);
         DevelopmentAutonomous = new DevelopmentAutonomousControlService(dataDirectory, Audit);
@@ -316,6 +317,7 @@ public sealed class V10Runtime
     public ITaskEffectActivityService TaskEffects { get; }
     public IScheduledWorkService ScheduledWork { get; }
     public IOrganisationAdminService OrganisationAdmin { get; }
+    public IOrganisationBillingService OrganisationBilling { get; }
     public IOrganisationRolesPoliciesService OrganisationRolesPolicies => (IOrganisationRolesPoliciesService)OrganisationAdmin;
     public IOrganisationPolicyDeliveryService OrganisationPolicyDelivery => (IOrganisationPolicyDeliveryService)OrganisationAdmin;
     public IDelegatedWorkService DelegatedWork { get; }
