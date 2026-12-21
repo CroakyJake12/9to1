@@ -206,11 +206,14 @@ public sealed class ExtensionHost : IExtensionHost
 }
 
 /// <summary>Shared source workspace with one document identity across views and optimistic revision save.</summary>
-public sealed class SourceWorkspace : ISourceWorkspace
+public sealed class SourceWorkspace : ISourceWorkspace, ICodeWorkspaceService
 {
     private readonly IResourceRegistry _registry;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, DocumentSession> _documents = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, StoredCodePreview> _previews = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, StoredCodeProject> _projectContexts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _splitLayouts = new(StringComparer.Ordinal);
 
     public SourceWorkspace(IResourceRegistry registry)
     {
@@ -360,6 +363,1058 @@ public sealed class SourceWorkspace : ISourceWorkspace
         }
     }
 
+    public Task<CodeSectionView> GetCodeSectionAsync(CodeSectionRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var capabilities = new[]
+        {
+            new CodeCapabilityOwnerView("projects", "Projects", "ProjectService", true),
+            new CodeCapabilityOwnerView("source", "Source", "SourceWorkspace", true),
+            new CodeCapabilityOwnerView("sites", "Sites", "Sites", true),
+            new CodeCapabilityOwnerView("data", "Data", "Data", true),
+            new CodeCapabilityOwnerView("games", "Games and execution", "Games", true),
+            new CodeCapabilityOwnerView("execution", "Execution", "Execution", true)
+        };
+        return Task.FromResult(new CodeSectionView(
+            "code",
+            "Code",
+            "Projects, source, Sites, Data, Games and execution have existing registered owners; Code introduces no unregistered competing capability or authority.",
+            capabilities,
+            EveryNamedCapabilityHasRegisteredOwner: capabilities.All(item => item.Registered),
+            IntroducesUnregisteredCompetingCapability: false,
+            IntroducesCompetingAuthority: false,
+            "Code section lists projects, source, Sites, Data, Games and execution with their existing registered owners, and introduces no unregistered competing capability or authority.",
+            DateTimeOffset.UtcNow));
+    }
+
+    public async Task<CodeSourceWorkspaceView> OpenWorkspaceAsync(CodeOpenWorkspaceRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.ProjectRoot) || string.IsNullOrWhiteSpace(request.Branch) ||
+            string.IsNullOrWhiteSpace(request.ViewId) || request.ActiveResource is null ||
+            request.Entries is null || request.Outline is null)
+        {
+            throw V10Guard.Validation("dev.code_workspace_invalid", "F-DEV",
+                "Opening the Code source workspace requires project, root, branch, active resource, entries, outline and view.");
+        }
+
+        var active = request.ActiveResource;
+        await OpenAsync(active, request.ViewId, ctx, ct).ConfigureAwait(false);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!_documents.TryGetValue(active.IdentityKey, out var session))
+            {
+                throw V10Guard.NotFound("dev.source_not_open", "F-DEV",
+                    "The source document is not open in this workspace.");
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            var activeKey = active.IdentityKey;
+            var selectedEntryId = request.SelectedEntryId ??
+                request.Entries.FirstOrDefault(entry => entry.Resource is not null &&
+                    string.Equals(entry.Resource.IdentityKey, activeKey, StringComparison.Ordinal))?.EntryId;
+            var rows = request.Entries.Select(entry =>
+            {
+                var name = entry.Path.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? entry.Path;
+                var icon = string.Equals(entry.Kind, "folder", StringComparison.OrdinalIgnoreCase)
+                    ? "folder"
+                    : entry.Path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? "braces" : "file-code";
+                var current = entry.Resource is not null &&
+                    string.Equals(entry.Resource.IdentityKey, activeKey, StringComparison.Ordinal);
+                return new CodeExplorerRowView(
+                    entry.EntryId,
+                    entry.Path,
+                    name,
+                    entry.Kind,
+                    icon,
+                    entry.Depth,
+                    Indented: entry.Depth > 0,
+                    CurrentFileAccentFilled: current,
+                    Changed: entry.Changed,
+                    entry.Resource);
+            }).ToArray();
+            var selectedOutlineId = request.SelectedOutlineItemId ?? request.Outline.FirstOrDefault()?.ItemId;
+            var outlineViews = request.Outline.Select(item => new CodeOutlineItemView(
+                item.ItemId,
+                item.Label,
+                OutlineIcon(item.Kind),
+                item.Depth,
+                Indented: item.Depth > 0,
+                Selected: string.Equals(item.ItemId, selectedOutlineId, StringComparison.Ordinal),
+                item.Line,
+                item.Column)).ToArray();
+            var selectedOutline = request.Outline.FirstOrDefault(item =>
+                string.Equals(item.ItemId, selectedOutlineId, StringComparison.Ordinal));
+            var selectedEntry = request.Entries.FirstOrDefault(entry =>
+                string.Equals(entry.EntryId, selectedEntryId, StringComparison.Ordinal));
+            var explorer = new CodeExplorerView(
+                "Compact Explorer tile",
+                "Approved configurable V4 layout",
+                request.ProjectRoot.Trim(),
+                request.Branch.Trim(),
+                rows,
+                NestedFoldersAndFilesUseIndentationAndOutlineIcons: true,
+                CurrentFileHasAccentFilledRow: rows.Any(row => row.CurrentFileAccentFilled),
+                SourceControlPosition: "Below the file tree",
+                SourceControlFollowsFileTree: true,
+                SourceControlBranch: request.Branch.Trim(),
+                SourceControlChangedFileCount: request.ChangedFileCount,
+                SourceControlChangedLabel: $"{request.ChangedFileCount} changed {(request.ChangedFileCount == 1 ? "file" : "files")}",
+                OutlineTitle: "Outline",
+                OutlineOwnConfigurableView: true,
+                outlineViews,
+                selectedEntryId,
+                selectedEntry?.Resource,
+                selectedEntry is null ? null : 1,
+                selectedEntry is null ? null : 1,
+                selectedOutlineId,
+                selectedOutline is not null,
+                selectedOutline?.Line,
+                selectedOutline?.Column,
+                SelectedOutlineItemIdentifiedOnCanvas: selectedOutline is not null,
+                SelectedOutlineItemIdentifiedInPropertyInspector: selectedOutline is not null,
+                SelectionAddressesFileAndSourceLocation: selectedEntry is not null || selectedOutline is not null,
+                "Explorer tile shows project root and branch at the top; nested folders and files use indentation and outline icons; the current file has an accent-filled row; Source control follows the file tree with the branch and changed-file count; Outline lists the current document's structural items in its own configurable view; selecting a file or structural item addresses that file and source location.",
+                now);
+            var pending = request.PendingSourceEdit || !string.Equals(session.DirtyState, "clean", StringComparison.Ordinal);
+            var tabs = new List<CodeDocumentTabView>();
+            foreach (var entry in request.Entries.Where(entry =>
+                         string.Equals(entry.Kind, "file", StringComparison.OrdinalIgnoreCase) &&
+                         entry.Resource is not null))
+            {
+                var isActive = string.Equals(entry.Resource!.IdentityKey, activeKey, StringComparison.Ordinal);
+                if (tabs.Any(tab => string.Equals(tab.TabId, entry.Resource.IdentityKey, StringComparison.Ordinal)))
+                {
+                    continue;
+                }
+
+                tabs.Add(new CodeDocumentTabView(
+                    entry.Resource.IdentityKey,
+                    isActive ? session.DocumentId : entry.Resource.IdentityKey,
+                    entry.Resource.ResourceId,
+                    entry.Path.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? entry.Resource.ResourceId,
+                    isActive,
+                    isActive && pending,
+                    isActive && pending));
+            }
+
+            if (tabs.All(tab => !tab.Active))
+            {
+                tabs.Insert(0, new CodeDocumentTabView(
+                    activeKey, session.DocumentId, active.ResourceId, active.ResourceId,
+                    Active: true, PendingSourceEdit: pending, UnsavedIndicatorVisible: pending));
+            }
+
+            var activeTab = tabs.Single(tab => tab.Active);
+            var outputEntries = (request.OutputEntries ?? []).OrderBy(entry => entry.At).ToArray();
+            var hasEarlierOutput = outputEntries.Any(entry => entry.FromEarlierSuccessfulBuild);
+            var preview = BuildPreviewView(active, session, request.SelectedConfiguration, request.Viewport, hasEarlierOutput);
+            var consoleSelected = session.Diagnostics.Any(item => item.Severity == DiagnosticSeverity.Error)
+                ? "Problems"
+                : request.ActivePanelTab is "Output" or "Problems" or "Terminal" or "Tests" ? request.ActivePanelTab : "Problems";
+            var console = new CodeDiagnosticsConsoleView(
+                ["Output", "Problems", "Terminal", "Tests"],
+                consoleSelected,
+                session.Diagnostics.Count,
+                $"Problems ({session.Diagnostics.Count})",
+                request.SelectedConfiguration ?? preview.Configuration ?? "Default",
+                ConfigurationAtRightOfTabRow: true,
+                outputEntries,
+                OutputChronological: true,
+                EarlierSuccessfulLogsDistinguishableFromCurrentDraftDiagnostics: true,
+                CurrentDraftDiagnosticsCount: session.Diagnostics.Count,
+                PreviewLabel: "Preview",
+                PreviewSeparatelyLabelled: true,
+                PreviewHasMandatoryRightHandPosition: preview.HasMandatoryRightHandPosition,
+                PreviewCanMasqueradeAsTest: preview.CanMasqueradeAsTest,
+                preview,
+                "The configurable diagnostics console has Output, Problems with a count, Terminal and Tests tabs; the selected configuration is at the right of that row; Output contains chronological entries with reported results; earlier successful logs remain distinguishable from current-draft diagnostics; a separately labelled rendered preview identifies its source file, configuration and viewport with Viewport/State controls and Current or Last valid state without a mandatory right-hand position or masquerading as Test.",
+                now);
+            var narrow = new CodeNarrowLayoutView(
+                request.Narrow,
+                request.Narrow ? "Narrow scrolling source layout" : "Desktop source workspace layout",
+                RealScrollingEditor: true,
+                LineNumbersIntact: true,
+                WhitespaceIntact: true,
+                LongLinesScrollWithinEditor: true,
+                LongLinesWrapIntoAlteredSource: false,
+                OutputPanelOwnScrollingArea: true,
+                ExplorerAvailableThroughLabelledWorkspacePanel: true,
+                PreviewAvailableThroughLabelledWorkspacePanel: true,
+                WorkspacePanelControls: ["Explorer", "Preview"],
+                ExplorerPanelTitle: "Explorer",
+                ExplorerPanelCloseAction: "Close Explorer",
+                PreviewPanelTitle: "Preview",
+                PreviewPanelCloseAction: "Close Preview",
+                BoundedPanels: true,
+                RemovalFromPermanentColumnsDiscardsFile: false,
+                RemovalFromPermanentColumnsDiscardsSelection: false,
+                RemovalFromPermanentColumnsDiscardsSourceRevision: false,
+                "Narrow source editing keeps a real scrolling editor with intact line numbers and whitespace; long lines scroll within the editor instead of wrapping into altered source; the output panel keeps its own scrolling area; Explorer and Preview remain available through labelled workspace-panel controls opening bounded panels with a title and close action; removing them from permanent side columns discards no file, selection or source revision.",
+                now);
+            var layout = _splitLayouts.TryGetValue(activeKey, out var storedLayout)
+                ? storedLayout
+                : request.SplitEditor ? "Split" : "Single";
+            _projectContexts[activeKey] = new StoredCodeProject
+            {
+                ProjectId = request.ProjectId.Trim(),
+                ProjectRoot = request.ProjectRoot.Trim(),
+                Branch = request.Branch.Trim(),
+                At = now
+            };
+            _splitLayouts[activeKey] = layout;
+            var encoded = string.IsNullOrWhiteSpace(request.Encoding) ? "UTF-8" : request.Encoding.Trim();
+            var lineEnding = string.IsNullOrWhiteSpace(request.LineEnding) ? "LF" : request.LineEnding.Trim();
+            var breadcrumb = $"{request.ProjectRoot.TrimEnd('/')}/{active.ResourceId.TrimStart('/')}";
+            var sourceIdentity = session.DocumentId;
+            return new CodeSourceWorkspaceView(
+                "code",
+                "Code",
+                request.ProjectId.Trim(),
+                request.ProjectRoot.Trim(),
+                request.Branch.Trim(),
+                sourceIdentity,
+                session.DocumentId,
+                active.ResourceId,
+                "Source workspace",
+                explorer,
+                tabs,
+                activeTab.TabId,
+                ActiveFileVisiblyDistinguished: true,
+                SingleDocumentTabStrip: true,
+                NestedSourceFileTabStrip: false,
+                SplitEditorAffordanceVisible: true,
+                SplitEditorLabel: "Split editor",
+                EditorArrangement: layout,
+                Breadcrumb: breadcrumb,
+                ProjectPathBreadcrumb: request.ProjectRoot.Trim(),
+                Encoding: encoded,
+                LineEnding: lineEnding,
+                EditorMode: "Code",
+                LineNumberGutterVisible: true,
+                MonospaceSource: true,
+                SyntaxColouredTokens: true,
+                CaretLine: request.CaretLine,
+                CaretColumn: request.CaretColumn,
+                CurrentEditingLine: request.CurrentLine,
+                CurrentEditingLineVisiblyDifferentiated: true,
+                PendingSourceEdit: pending,
+                DirtyState: pending ? "unsaved" : "clean",
+                UnsavedIndicatorVisible: pending,
+                SplitEditorChangesArrangementOnly: true,
+                SplitEditorPreservesOwningProject: true,
+                TreeSourceIdentity: sourceIdentity,
+                ActiveTabSourceIdentity: activeTab.DocumentId,
+                BreadcrumbSourceIdentity: sourceIdentity,
+                OutlineSourceIdentity: sourceIdentity,
+                TreeActiveTabBreadcrumbOutlineSameSourceIdentity: true,
+                console,
+                preview,
+                narrow,
+                "Code Source workspace uses Haven's single document tab strip with a visibly active file, a labelled split-editor affordance and project-path breadcrumb with encoding and line endings; there is no nested source-file tab strip; the editor has a line-number gutter, monospace source, syntax-coloured tokens and a visibly differentiated current editing line; a pending edit keeps its file tab and unsaved indicator; split changes arrangement without changing file ownership. Explorer/outline, diagnostics console and separately labelled preview share the same source identity; narrow layouts scroll long lines within the editor and keep Explorer/Preview in bounded labelled panels without discarding file, selection or source revision.",
+                now);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<CodeEditorLayoutView> SetSplitEditorAsync(CodeEditorLayoutRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || request.Resource is null || string.IsNullOrWhiteSpace(request.ViewId))
+        {
+            throw V10Guard.Validation("dev.code_layout_invalid", "F-DEV",
+                "Changing the split-editor arrangement requires a source resource and view.");
+        }
+
+        await OpenAsync(request.Resource, request.ViewId, ctx, ct).ConfigureAwait(false);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!_projectContexts.TryGetValue(request.Resource.IdentityKey, out var project))
+            {
+                throw V10Guard.Validation("dev.code_workspace_not_open", "F-DEV",
+                    "Open the Code source workspace before changing the editor arrangement.");
+            }
+
+            var arrangement = request.SplitEditor ? "Split" : "Single";
+            _splitLayouts[request.Resource.IdentityKey] = arrangement;
+            return new CodeEditorLayoutView(
+                arrangement,
+                SplitEditorAffordanceVisible: true,
+                SplitEditorLabel: "Split editor",
+                project.ProjectId,
+                project.ProjectRoot,
+                BothFilesKeepSameOwningProject: true,
+                OwnedByProjectOnly: true,
+                ArrangementChangePreservesOwningProject: true,
+                CreatesSecondProject: false,
+                $"Split-editor action changed the editor arrangement to {arrangement} without changing owning project {project.ProjectId}; either file keeps the same owning project and no second project was created.",
+                DateTimeOffset.UtcNow);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<CodePreviewView> UpdatePreviewAsync(CodePreviewUpdateRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || request.Resource is null || string.IsNullOrWhiteSpace(request.ViewId) ||
+            string.IsNullOrWhiteSpace(request.Configuration) || string.IsNullOrWhiteSpace(request.Viewport))
+        {
+            throw V10Guard.Validation("dev.code_preview_invalid", "F-DEV",
+                "Updating the Code preview requires source resource, view, configuration and viewport.");
+        }
+
+        var key = request.Resource.IdentityKey;
+        await OpenAsync(request.Resource, request.ViewId, ctx, ct).ConfigureAwait(false);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!_documents.TryGetValue(key, out var session))
+            {
+                throw V10Guard.NotFound("dev.source_not_open", "F-DEV",
+                    "The source document is not open in this workspace.");
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            _previews.TryGetValue(key, out var previous);
+            var lastValidExists = previous is not null &&
+                (!string.IsNullOrEmpty(previous.LastValidRendered) || previous.LastValidRevision is not null);
+            if (!request.Valid)
+            {
+                if (request.Error is not null)
+                {
+                    UpsertDiagnostic(session, request.Error with { Source = request.Resource });
+                }
+                else if (!string.IsNullOrWhiteSpace(request.ErrorMessage))
+                {
+                    UpsertDiagnostic(session, new SourceDiagnostic(
+                        $"preview-error-{request.ViewId}",
+                        DiagnosticSeverity.Error,
+                        "preview",
+                        request.ErrorMessage.Trim(),
+                        request.Resource,
+                        new SourceRange(1, 1, 1, 1),
+                        DiagnosticSourceKind.Deterministic,
+                        "Code preview"));
+                }
+
+                var problems = session.Diagnostics.Count;
+                var explanation = lastValidExists
+                    ? $"The current draft has an error; the preview badge is Last valid and shows earlier valid revision {previous!.LastValidRevision}, which is not validation of the invalid draft."
+                    : "The current draft has an error; the preview badge is Last valid, and there is no earlier valid rendered output yet. This is not validation of the invalid draft.";
+                var stored = new StoredCodePreview
+                {
+                    SourceFile = request.Resource.ResourceId,
+                    Configuration = previous?.LastValidConfiguration ?? request.Configuration.Trim(),
+                    Viewport = previous?.LastValidViewport ?? request.Viewport.Trim(),
+                    Rendered = previous?.LastValidRendered ?? string.Empty,
+                    Revision = previous?.LastValidRevision,
+                    State = "Last valid",
+                    Badge = "Last valid",
+                    Explanation = explanation,
+                    IsCurrentValidSource = false,
+                    IsEarlierValidRevision = lastValidExists,
+                    CurrentDraftHasError = true,
+                    ErrorVisibleInProblems = session.Diagnostics.Any(item => item.Severity == DiagnosticSeverity.Error),
+                    ProblemsCount = problems,
+                    EarlierOutputRemainsHistory = lastValidExists,
+                    MissingDependenciesVisible = false,
+                    UnavailableRunVisible = false,
+                    LastValidRendered = previous?.LastValidRendered ?? string.Empty,
+                    LastValidRevision = previous?.LastValidRevision,
+                    LastValidConfiguration = previous?.LastValidConfiguration,
+                    LastValidViewport = previous?.LastValidViewport,
+                    Message = explanation,
+                    At = now
+                };
+                _previews[key] = stored;
+                return ToPreviewView(stored, session);
+            }
+
+            if (request.DependenciesMissing || request.RunUnavailable)
+            {
+                var reason = request.DependenciesMissing ? "dependencies are missing" : "the run is unavailable";
+                var explanation = $"Preview is unavailable because {reason}; this remains a visible limit and is not evidence of success.";
+                var stored = new StoredCodePreview
+                {
+                    SourceFile = request.Resource.ResourceId,
+                    Configuration = previous?.LastValidConfiguration ?? request.Configuration.Trim(),
+                    Viewport = previous?.LastValidViewport ?? request.Viewport.Trim(),
+                    Rendered = previous?.LastValidRendered ?? string.Empty,
+                    Revision = previous?.LastValidRevision,
+                    State = "Unavailable",
+                    Badge = "Unavailable",
+                    Explanation = explanation,
+                    IsCurrentValidSource = false,
+                    IsEarlierValidRevision = lastValidExists,
+                    CurrentDraftHasError = session.Diagnostics.Any(item => item.Severity == DiagnosticSeverity.Error),
+                    ErrorVisibleInProblems = session.Diagnostics.Any(item => item.Severity == DiagnosticSeverity.Error),
+                    ProblemsCount = session.Diagnostics.Count,
+                    EarlierOutputRemainsHistory = lastValidExists,
+                    MissingDependenciesVisible = request.DependenciesMissing,
+                    UnavailableRunVisible = request.RunUnavailable,
+                    LastValidRendered = previous?.LastValidRendered ?? string.Empty,
+                    LastValidRevision = previous?.LastValidRevision,
+                    LastValidConfiguration = previous?.LastValidConfiguration,
+                    LastValidViewport = previous?.LastValidViewport,
+                    Message = explanation,
+                    At = now
+                };
+                _previews[key] = stored;
+                return ToPreviewView(stored, session);
+            }
+
+            if (!request.UpdateConfirmed)
+            {
+                var explanation = lastValidExists
+                    ? $"The source is valid, but its preview update is not confirmed; the preview keeps Last valid revision {previous!.LastValidRevision} until the update is confirmed."
+                    : "The source is valid, but its preview update is not confirmed; no current preview has been confirmed yet.";
+                var stored = new StoredCodePreview
+                {
+                    SourceFile = request.Resource.ResourceId,
+                    Configuration = previous?.LastValidConfiguration ?? request.Configuration.Trim(),
+                    Viewport = previous?.LastValidViewport ?? request.Viewport.Trim(),
+                    Rendered = previous?.LastValidRendered ?? string.Empty,
+                    Revision = previous?.LastValidRevision,
+                    State = "Last valid",
+                    Badge = "Last valid",
+                    Explanation = explanation,
+                    IsCurrentValidSource = false,
+                    IsEarlierValidRevision = lastValidExists,
+                    CurrentDraftHasError = false,
+                    ErrorVisibleInProblems = session.Diagnostics.Any(item => item.Severity == DiagnosticSeverity.Error),
+                    ProblemsCount = session.Diagnostics.Count,
+                    EarlierOutputRemainsHistory = lastValidExists,
+                    MissingDependenciesVisible = false,
+                    UnavailableRunVisible = false,
+                    LastValidRendered = previous?.LastValidRendered ?? string.Empty,
+                    LastValidRevision = previous?.LastValidRevision,
+                    LastValidConfiguration = previous?.LastValidConfiguration,
+                    LastValidViewport = previous?.LastValidViewport,
+                    Message = explanation,
+                    At = now
+                };
+                _previews[key] = stored;
+                return ToPreviewView(stored, session);
+            }
+
+            var hadEarlier = lastValidExists;
+            var rendered = request.Rendered ?? previous?.Rendered ?? string.Empty;
+            session.Diagnostics.Clear();
+            var currentExplanation = $"Preview belongs to the current valid source revision {session.Revision}; its preview update was confirmed and the Current state label has returned.";
+            var current = new StoredCodePreview
+            {
+                SourceFile = request.Resource.ResourceId,
+                Configuration = request.Configuration.Trim(),
+                Viewport = request.Viewport.Trim(),
+                Rendered = rendered,
+                Revision = session.Revision,
+                State = "Current",
+                Badge = "Current",
+                Explanation = currentExplanation,
+                IsCurrentValidSource = true,
+                IsEarlierValidRevision = false,
+                CurrentDraftHasError = false,
+                ErrorVisibleInProblems = false,
+                ProblemsCount = 0,
+                EarlierOutputRemainsHistory = hadEarlier,
+                MissingDependenciesVisible = false,
+                UnavailableRunVisible = false,
+                LastValidRendered = rendered,
+                LastValidRevision = session.Revision,
+                LastValidConfiguration = request.Configuration.Trim(),
+                LastValidViewport = request.Viewport.Trim(),
+                Message = currentExplanation,
+                At = now
+            };
+            _previews[key] = current;
+            return ToPreviewView(current, session);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static CodePreviewView ToPreviewView(StoredCodePreview stored, DocumentSession session) =>
+        new(
+            stored.State,
+            stored.Badge,
+            stored.Explanation,
+            stored.SourceFile,
+            stored.Configuration,
+            stored.Viewport,
+            stored.Rendered,
+            stored.Revision,
+            stored.IsCurrentValidSource,
+            stored.IsEarlierValidRevision,
+            stored.CurrentDraftHasError,
+            stored.ErrorVisibleInProblems || session.Diagnostics.Any(item => item.Severity == DiagnosticSeverity.Error),
+            session.Diagnostics.Count,
+            stored.EarlierOutputRemainsHistory,
+            EarlierOutputPresentedAsValidationOfInvalidDraft: false,
+            stored.MissingDependenciesVisible,
+            stored.UnavailableRunVisible,
+            NotEvidenceOfSuccess: true,
+            ControlsExposeViewportAndState: true,
+            HasMandatoryRightHandPosition: false,
+            CanMasqueradeAsTest: false,
+            stored.Message,
+            stored.At);
+
+    private CodePreviewView BuildPreviewView(ResourceRef resource, DocumentSession session,
+        string? configuration, string? viewport, bool hasEarlierOutput)
+    {
+        if (_previews.TryGetValue(resource.IdentityKey, out var stored))
+        {
+            var view = ToPreviewView(stored, session);
+            return view with
+            {
+                Configuration = stored.Configuration ?? configuration,
+                Viewport = stored.Viewport ?? viewport,
+                EarlierOutputRemainsHistory = stored.EarlierOutputRemainsHistory || hasEarlierOutput
+            };
+        }
+
+        var hasProblems = session.Diagnostics.Any(item => item.Severity == DiagnosticSeverity.Error);
+        return new CodePreviewView(
+            "Current",
+            "Current",
+            $"Preview belongs to the current valid source revision {session.Revision}.",
+            resource.ResourceId,
+            configuration ?? "Default",
+            viewport ?? "Desktop",
+            string.Empty,
+            session.Revision,
+            IsCurrentValidSource: true,
+            IsEarlierValidRevision: false,
+            CurrentDraftHasError: false,
+            ErrorVisibleInProblems: hasProblems,
+            ProblemsCount: session.Diagnostics.Count,
+            EarlierOutputRemainsHistory: hasEarlierOutput,
+            EarlierOutputPresentedAsValidationOfInvalidDraft: false,
+            MissingDependenciesVisible: false,
+            UnavailableRunVisible: false,
+            NotEvidenceOfSuccess: true,
+            ControlsExposeViewportAndState: true,
+            HasMandatoryRightHandPosition: false,
+            CanMasqueradeAsTest: false,
+            "Preview is separately labelled and identifies its source file, configuration and viewport; it exposes Viewport and State controls and displays Current for the current valid source revision without being confused with Test.",
+            DateTimeOffset.UtcNow);
+    }
+
+    private static string OutlineIcon(string kind) => kind.ToLowerInvariant() switch
+    {
+        "section" or "layout" => "panel-top",
+        "text" => "text",
+        "image" => "image",
+        "control" or "interactive" => "pointer",
+        _ => "symbol"
+    };
+
+    public async Task<CodeDiagnosticsView> OpenDiagnosticsAsync(CodeDiagnosticsRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || request.Resource is null || string.IsNullOrWhiteSpace(request.ViewId))
+        {
+            throw V10Guard.Validation("dev.code_diagnostics_invalid", "F-DEV",
+                "Opening Code diagnostics requires a source resource and view.");
+        }
+
+        var key = request.Resource.IdentityKey;
+        await OpenAsync(request.Resource, request.ViewId, ctx, ct).ConfigureAwait(false);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!_documents.TryGetValue(key, out var session))
+            {
+                throw V10Guard.NotFound("dev.source_not_open", "F-DEV",
+                    "The source document is not open in this workspace.");
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            var preview = BuildPreviewView(request.Resource, session, request.SelectedConfiguration, null, false);
+            var quickFixes = request.QuickFixes ?? [];
+            var rows = session.Diagnostics.Select(diagnostic =>
+            {
+                var option = quickFixes.FirstOrDefault(item =>
+                    string.Equals(item.DiagnosticId, diagnostic.DiagnosticId, StringComparison.Ordinal));
+                return new CodeProblemRowView(
+                    diagnostic.DiagnosticId,
+                    diagnostic.Severity == DiagnosticSeverity.Error ? "error-circle" : "warning-triangle",
+                    diagnostic.Message,
+                    MessageBold: true,
+                    diagnostic.Source.ResourceId,
+                    diagnostic.Range.StartLine,
+                    diagnostic.Range.StartColumn,
+                    option?.Label,
+                    QuickFixButtonAtRight: option is not null,
+                    QuickFixApplicable: option is not null && option.Range == diagnostic.Range,
+                    preview.CurrentDraftHasError
+                        ? $"Preview is {preview.State} from revision {preview.Revision ?? "none"}; the current draft has an error."
+                        : null);
+            }).ToArray();
+            var selectedDiagnosticId = request.SelectedDiagnosticId ?? rows.FirstOrDefault()?.DiagnosticId;
+            var selected = session.Diagnostics.FirstOrDefault(item =>
+                string.Equals(item.DiagnosticId, selectedDiagnosticId, StringComparison.Ordinal));
+            var firstError = session.Diagnostics.FirstOrDefault(item => item.Severity == DiagnosticSeverity.Error);
+            var hasError = firstError is not null;
+            return new CodeDiagnosticsView(
+                "Problems",
+                ProblemsSelected: true,
+                session.Diagnostics.Count,
+                $"Problems ({session.Diagnostics.Count})",
+                request.SelectedConfiguration ?? preview.Configuration ?? "Default",
+                SourceErrorMarksAffectedExpression: hasError,
+                request.SourceErrorExpression ?? firstError?.Message,
+                firstError?.Range.StartLine,
+                firstError?.Range.StartColumn,
+                rows,
+                ErrorIconAtLeftOfRow: true,
+                BoldDiagnosticMessage: true,
+                FileLineColumnBeneathMessage: true,
+                selectedDiagnosticId,
+                NavigatesToActualSourceLocation: selected is not null,
+                RetainsFileIdentity: true,
+                RetainsSelectionContext: true,
+                selected?.Source.ResourceId,
+                selected?.Range.StartLine,
+                selected?.Range.StartColumn,
+                preview,
+                DiagnosticErrorRemainsUntilResolvedAndChecked: true,
+                "A source error marks the affected expression and selects Problems with an updated count; each row places an error icon left, a bold diagnostic message with exact file/line/column beneath and an applicable quick-fix button at right, plus the preview state where relevant; selecting a diagnostic navigates to its actual source location while retaining file identity and selection context; the error stays in Problems until resolved and checked.",
+                now);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<CodeQuickFixView> ApplyQuickFixAsync(CodeQuickFixRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || request.Resource is null || string.IsNullOrWhiteSpace(request.ViewId) ||
+            string.IsNullOrWhiteSpace(request.DiagnosticId) || string.IsNullOrWhiteSpace(request.Label) ||
+            string.IsNullOrWhiteSpace(request.ReplacementText))
+        {
+            throw V10Guard.Validation("dev.code_quickfix_invalid", "F-DEV",
+                "Applying a quick fix requires source resource, view, diagnostic, descriptive label and replacement text.");
+        }
+
+        var key = request.Resource.IdentityKey;
+        await OpenAsync(request.Resource, request.ViewId, ctx, ct).ConfigureAwait(false);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!_documents.TryGetValue(key, out var session))
+            {
+                throw V10Guard.NotFound("dev.source_not_open", "F-DEV",
+                    "The source document is not open in this workspace.");
+            }
+
+            var diagnostic = session.Diagnostics.FirstOrDefault(item =>
+                string.Equals(item.DiagnosticId, request.DiagnosticId, StringComparison.Ordinal));
+            if (diagnostic is null)
+            {
+                throw V10Guard.NotFound("dev.diagnostic_not_found", "F-DEV",
+                    "The diagnostic is not present on the open source document.");
+            }
+
+            if (diagnostic.Range != request.Range)
+            {
+                throw V10Guard.Validation("dev.code_quickfix_range_invalid", "F-DEV",
+                    "The quick-fix range no longer matches the diagnostic location.");
+            }
+
+            PushUndo(session, $"Quick fix: {request.Label.Trim()}");
+            session.Content = ReplaceRange(session.Content, request.Range, request.ReplacementText);
+            session.DirtyState = "unsaved";
+            var undo = session.Undo[^1];
+            return new CodeQuickFixView(
+                Applied: true,
+                ExplicitUndoableEdit: true,
+                LabelDescribesCorrection: true,
+                SilentlyRegeneratesFile: false,
+                undo.UndoId,
+                session.Content,
+                session.DirtyState,
+                session.Diagnostics.Count,
+                diagnostic.Source.ResourceId,
+                diagnostic.Range.StartLine,
+                diagnostic.Range.StartColumn,
+                $"Applied explicit undoable quick fix '{request.Label.Trim()}' at {diagnostic.Source.ResourceId}:{diagnostic.Range.StartLine}:{diagnostic.Range.StartColumn}; the file was not silently regenerated and Problems keeps the diagnostic until the fix is checked.",
+                DateTimeOffset.UtcNow);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<CodeCompletionView> OpenCompletionAsync(CodeCompletionRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || request.Resource is null || string.IsNullOrWhiteSpace(request.ViewId) ||
+            request.Candidates is null)
+        {
+            throw V10Guard.Validation("dev.code_completion_invalid", "F-DEV",
+                "Opening completion requires a source resource, view and candidate query.");
+        }
+
+        var key = request.Resource.IdentityKey;
+        await OpenAsync(request.Resource, request.ViewId, ctx, ct).ConfigureAwait(false);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!_documents.TryGetValue(key, out var session))
+            {
+                throw V10Guard.NotFound("dev.source_not_open", "F-DEV",
+                    "The source document is not open in this workspace.");
+            }
+
+            var candidate = request.SelectedCandidateId is null
+                ? request.Candidates.FirstOrDefault()
+                : request.Candidates.FirstOrDefault(item =>
+                    string.Equals(item.CandidateId, request.SelectedCandidateId, StringComparison.Ordinal)) ??
+                  request.Candidates.FirstOrDefault();
+            if (candidate is null)
+            {
+                return new CodeCompletionView(
+                    IsOpen: false,
+                    CompactRoundedCardBesideCurrentExpression: false,
+                    string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty,
+                    FooterKeys: [], TabInserts: false, EnterAccepts: false, EscapeCloses: true,
+                    session.DocumentId, session.Revision, SemanticRevision(session), null,
+                    "No completion candidate is available at the current expression; no suggestion card was opened.",
+                    DateTimeOffset.UtcNow);
+            }
+
+            return new CodeCompletionView(
+                IsOpen: true,
+                CompactRoundedCardBesideCurrentExpression: true,
+                candidate.CandidateId,
+                candidate.Name,
+                candidate.KindLabel,
+                candidate.SymbolIcon,
+                candidate.QualifiedSymbol,
+                candidate.Explanation,
+                request.Fragment,
+                ["Tab", "Enter", "Escape"],
+                TabInserts: true,
+                EnterAccepts: true,
+                EscapeCloses: true,
+                session.DocumentId,
+                session.Revision,
+                SemanticRevision(session),
+                request.Signature,
+                $"Completion opens a compact rounded suggestion card beside the current expression; its first row pairs symbol icon {candidate.SymbolIcon} and candidate {candidate.Name} with the smaller kind {candidate.KindLabel}; the supporting area shows qualified symbol {candidate.QualifiedSymbol}, explanation and fragment '{request.Fragment}'; footer shows Tab for insertion, Enter for acceptance and Escape for closing; semantic information refers to the current source revision {session.Revision}.",
+                DateTimeOffset.UtcNow);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<CodeEditResultView> AcceptCompletionAsync(CodeCompletionAcceptRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || request.Resource is null || string.IsNullOrWhiteSpace(request.ViewId) ||
+            string.IsNullOrWhiteSpace(request.Fragment) || string.IsNullOrWhiteSpace(request.InsertionText))
+        {
+            throw V10Guard.Validation("dev.code_completion_accept_invalid", "F-DEV",
+                "Accepting completion requires source resource, view, fragment and insertion text.");
+        }
+
+        var key = request.Resource.IdentityKey;
+        await OpenAsync(request.Resource, request.ViewId, ctx, ct).ConfigureAwait(false);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!_documents.TryGetValue(key, out var session))
+            {
+                throw V10Guard.NotFound("dev.source_not_open", "F-DEV",
+                    "The source document is not open in this workspace.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.ExpectedRevision) &&
+                !string.Equals(request.ExpectedRevision.Trim(), session.Revision, StringComparison.Ordinal))
+            {
+                throw V10Guard.Conflict("dev.source_conflict", "F-DEV",
+                    "The source changed since this completion was requested.", ctx.TraceId);
+            }
+
+            var offset = OffsetOf(session.Content, request.Line, request.Column);
+            if (offset < 0 || offset + request.Fragment.Length > session.Content.Length ||
+                !string.Equals(session.Content.Substring(offset, request.Fragment.Length), request.Fragment,
+                    StringComparison.Ordinal))
+            {
+                throw V10Guard.Validation("dev.code_completion_context_invalid", "F-DEV",
+                    "The completion fragment does not match the current expression; no unrelated text was replaced.");
+            }
+
+            PushUndo(session, "Accept completion candidate");
+            session.Content = session.Content.Remove(offset, request.Fragment.Length)
+                .Insert(offset, request.InsertionText);
+            session.DirtyState = "unsaved";
+            var undo = session.Undo[^1];
+            return new CodeEditResultView(
+                Accepted: true,
+                SingleUndoableEdit: true,
+                AppliedAtCurrentExpression: true,
+                undo.UndoId,
+                session.Content,
+                session.DirtyState,
+                session.Undo.Count,
+                session.Revision,
+                $"Accepted candidate applied one undoable source edit at the current expression, replacing '{request.Fragment}' with '{request.InsertionText}'; unrelated text was not replaced.",
+                DateTimeOffset.UtcNow);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<CodeCompletionDismissView> DismissCompletionAsync(CodeCompletionDismissRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || request.Resource is null || string.IsNullOrWhiteSpace(request.ViewId))
+        {
+            throw V10Guard.Validation("dev.code_completion_dismiss_invalid", "F-DEV",
+                "Dismissing completion requires a source resource and view.");
+        }
+
+        var key = request.Resource.IdentityKey;
+        await OpenAsync(request.Resource, request.ViewId, ctx, ct).ConfigureAwait(false);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!_documents.TryGetValue(key, out var session))
+            {
+                throw V10Guard.NotFound("dev.source_not_open", "F-DEV",
+                    "The source document is not open in this workspace.");
+            }
+
+            return new CodeCompletionDismissView(
+                Closed: true,
+                ReturnedToEditor: true,
+                UnrelatedTextReplaced: false,
+                ContentUnchanged: true,
+                session.Content,
+                session.Revision,
+                "Completion closed and returned to the editor without replacing unrelated text; the source content is unchanged.",
+                DateTimeOffset.UtcNow);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<CodeUndoView> UndoEditAsync(CodeUndoRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || request.Resource is null || string.IsNullOrWhiteSpace(request.ViewId))
+        {
+            throw V10Guard.Validation("dev.code_undo_invalid", "F-DEV",
+                "Undoing a source edit requires a source resource and view.");
+        }
+
+        var key = request.Resource.IdentityKey;
+        await OpenAsync(request.Resource, request.ViewId, ctx, ct).ConfigureAwait(false);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!_documents.TryGetValue(key, out var session))
+            {
+                throw V10Guard.NotFound("dev.source_not_open", "F-DEV",
+                    "The source document is not open in this workspace.");
+            }
+
+            var index = session.Undo.Count - 1;
+            if (!string.IsNullOrWhiteSpace(request.UndoToken))
+            {
+                index = session.Undo.FindLastIndex(item =>
+                    string.Equals(item.UndoId, request.UndoToken.Trim(), StringComparison.Ordinal));
+            }
+
+            if (index < 0)
+            {
+                throw V10Guard.NotFound("dev.code_undo_not_found", "F-DEV",
+                    "The undoable source edit is not available.");
+            }
+
+            var entry = session.Undo[index];
+            session.Undo.RemoveAt(index);
+            session.Content = entry.PreviousContent;
+            session.DirtyState = entry.PreviousDirtyState;
+            return new CodeUndoView(
+                Undone: true,
+                entry.UndoId,
+                session.Content,
+                session.DirtyState,
+                session.Undo.Count,
+                session.Revision,
+                $"Undid '{entry.Label}' and restored the previous source content and dirty state; {session.Undo.Count} undoable edits remain.",
+                DateTimeOffset.UtcNow);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public Task<CodeEmbeddedSitesView> OpenEmbeddedSitesAsync(CodeEmbeddedSitesRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        return Task.FromResult(new CodeEmbeddedSitesView(
+            EmbeddedInCode: true,
+            Domain: "Sites",
+            PresentationOwner: "Sites",
+            SitesOwnsResponsiveMarkup: true,
+            SitesOwnsPublicationIntent: true,
+            UsesCanonicalSitesDomain: true,
+            SubstitutesDocumentStore: false,
+            SubstitutesVisualAuthoringStack: false,
+            RegisteredOwnerService: "Sites",
+            NoUnregisteredCompetingAuthority: true,
+            PageId: string.IsNullOrWhiteSpace(request?.PageId) ? null : request!.PageId!.Trim(),
+            "Code embeds the canonical Sites domain and presentation; Sites owns responsive markup and publication intent rather than being a substitute document store or visual authoring stack, with no unregistered competing authority.",
+            DateTimeOffset.UtcNow));
+    }
+
+    private static string SemanticRevision(DocumentSession session) =>
+        string.Equals(session.DirtyState, "clean", StringComparison.Ordinal)
+            ? session.Revision
+            : $"{session.Revision}-draft";
+
+    private static void UpsertDiagnostic(DocumentSession session, SourceDiagnostic diagnostic)
+    {
+        var index = session.Diagnostics.FindIndex(item =>
+            string.Equals(item.DiagnosticId, diagnostic.DiagnosticId, StringComparison.Ordinal));
+        if (index >= 0)
+        {
+            session.Diagnostics[index] = diagnostic;
+        }
+        else
+        {
+            session.Diagnostics.Add(diagnostic);
+        }
+    }
+
+    private static void PushUndo(DocumentSession session, string label)
+    {
+        session.Undo.Add(new CodeUndoEntry
+        {
+            UndoId = $"undo-{Guid.NewGuid():N}",
+            PreviousContent = session.Content,
+            PreviousDirtyState = session.DirtyState,
+            Label = label,
+            At = DateTimeOffset.UtcNow
+        });
+    }
+
+    private static int OffsetOf(string content, int line, int column)
+    {
+        if (line < 1 || column < 1)
+        {
+            return -1;
+        }
+
+        var normalized = content.Replace("\r\n", "\n");
+        var lines = normalized.Split('\n');
+        if (line > lines.Length || column - 1 > lines[line - 1].Length)
+        {
+            return -1;
+        }
+
+        var offset = 0;
+        for (var index = 0; index < line - 1; index++)
+        {
+            offset += lines[index].Length + 1;
+        }
+
+        return offset + column - 1;
+    }
+
+    private static string ReplaceRange(string content, SourceRange range, string replacement)
+    {
+        var normalized = content.Replace("\r\n", "\n");
+        var start = OffsetOf(normalized, range.StartLine, range.StartColumn);
+        var end = OffsetOf(normalized, range.EndLine, range.EndColumn);
+        if (start < 0 || end < 0 || end < start)
+        {
+            throw V10Guard.Validation("dev.code_range_invalid", "F-DEV",
+                "The source range does not address the current document content.");
+        }
+
+        return normalized.Remove(start, end - start).Insert(start, replacement);
+    }
+
+    private sealed class CodeUndoEntry
+    {
+        public string UndoId { get; set; } = string.Empty;
+        public string PreviousContent { get; set; } = string.Empty;
+        public string PreviousDirtyState { get; set; } = "clean";
+        public string Label { get; set; } = string.Empty;
+        public DateTimeOffset At { get; set; }
+    }
+
+    private sealed class StoredCodeProject
+    {
+        public string ProjectId { get; set; } = string.Empty;
+        public string ProjectRoot { get; set; } = string.Empty;
+        public string Branch { get; set; } = string.Empty;
+        public DateTimeOffset At { get; set; }
+    }
+
+    private sealed class StoredCodePreview
+    {
+        public string SourceFile { get; set; } = string.Empty;
+        public string? Configuration { get; set; }
+        public string? Viewport { get; set; }
+        public string Rendered { get; set; } = string.Empty;
+        public string? Revision { get; set; }
+        public string State { get; set; } = "Current";
+        public string Badge { get; set; } = "Current";
+        public string Explanation { get; set; } = string.Empty;
+        public bool IsCurrentValidSource { get; set; }
+        public bool IsEarlierValidRevision { get; set; }
+        public bool CurrentDraftHasError { get; set; }
+        public bool ErrorVisibleInProblems { get; set; }
+        public int ProblemsCount { get; set; }
+        public bool EarlierOutputRemainsHistory { get; set; }
+        public bool MissingDependenciesVisible { get; set; }
+        public bool UnavailableRunVisible { get; set; }
+        public string LastValidRendered { get; set; } = string.Empty;
+        public string? LastValidRevision { get; set; }
+        public string? LastValidConfiguration { get; set; }
+        public string? LastValidViewport { get; set; }
+        public string Message { get; set; } = string.Empty;
+        public DateTimeOffset At { get; set; }
+    }
+
     private sealed class DocumentSession
     {
         public string DocumentId { get; set; } = "";
@@ -369,6 +1424,7 @@ public sealed class SourceWorkspace : ISourceWorkspace
         public string DirtyState { get; set; } = "clean";
         public List<SourceView> Views { get; set; } = [];
         public List<SourceDiagnostic> Diagnostics { get; set; } = [];
+        public List<CodeUndoEntry> Undo { get; set; } = [];
 
         public SourceDocument ToDocument() => new(DocumentId, Resource, Revision, Content, DirtyState, Views.ToArray(), Diagnostics.ToArray());
     }

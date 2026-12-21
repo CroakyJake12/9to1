@@ -152,6 +152,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.build-review-presentation", BuildReviewPresentationAsync).ConfigureAwait(false);
         await Add(checks, "dev.build-start-experience", BuildStartExperienceAsync).ConfigureAwait(false);
         await Add(checks, "dev.build-setup-flow", BuildSetupFlowAsync).ConfigureAwait(false);
+        await Add(checks, "dev.code-workspace", CodeWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -22341,6 +22342,444 @@ public sealed class VerificationRunner
             "Another principal could open or list the owner's setup draft detail");
 
         return "Compact Build start keeps navigation in a labelled panel with Home/Build projects returns, wrapped actions, vertical cards, search below the heading, compact rows with name/status/pin/open reachable and state/type beneath the name without location, and one scrolling setup column. New project places Project details with labelled required Project name/Destination folder fields left and summary/environment right; edits update summary while retaining form; invalid name/destination/duplicate produces inline errors/focus and preserves fields; folder/panel-layout/globe/puzzle cards select one radio with accent/tint/focus and update Template/environment; Extension Target/Contribution draw only from installed SDK metadata, stay disabled/unavailable when absent, never invent targets or treat unverified contributions as compatible, and allow partial drafts. Footer Cancel/Check and create/Save setup draft; validation waits for destination access/compatible environment and keeps form. Save creates or updates one setup draft identity, opens detail with Project setup draft status, overview/Finish setup, Edit setup/All projects, location/start/environment/source facts, Extension target/contribution facts, numbered next steps, and a receipt stating source files were not created; Cancel returns to Projects without saving/creating; missing selection shows Choose a project/Open project without manufacturing/substituting. Draft detail facts stay about the selected draft while another project opens; Resume reopens same form with saved values and focuses Project name. Create waits for access/environment/dependencies/SDK, shows failed stage and retains setup; source becomes Created only after confirmed result, opens usable project with same identity for Code/Sites/Stacks, and keeps draft available without mislabelling. Validation and principal isolation verified";
+    }
+
+    private async Task<string> CodeWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+
+        var section = await rt.CodeWorkspace.GetCodeSectionAsync(new CodeSectionRequest(), owner).ConfigureAwait(false);
+        Expect(section.SectionId == "code" && section.Title == "Code" &&
+               section.Capabilities.Count >= 6 &&
+               section.Capabilities.All(item => item.Registered && !string.IsNullOrWhiteSpace(item.OwnerService)) &&
+               section.Capabilities.Any(item => item.CapabilityId == "projects" && item.OwnerService == "ProjectService") &&
+               section.Capabilities.Any(item => item.CapabilityId == "source" && item.OwnerService == "SourceWorkspace") &&
+               section.Capabilities.Any(item => item.CapabilityId == "sites" && item.OwnerService == "Sites") &&
+               section.Capabilities.Any(item => item.CapabilityId == "data" && item.OwnerService == "Data") &&
+               section.Capabilities.Any(item => item.CapabilityId == "games" && item.OwnerService == "Games") &&
+               section.Capabilities.Any(item => item.CapabilityId == "execution" && item.OwnerService == "Execution") &&
+               section.EveryNamedCapabilityHasRegisteredOwner &&
+               !section.IntroducesUnregisteredCompetingCapability && !section.IntroducesCompetingAuthority,
+            "Code section did not show existing registered owners for projects/source/Sites/Data/Games/execution without introducing an unregistered competing capability or authority");
+
+        await rt.Resources.RegisterTypeAsync(new ResourceTypeDescriptor(
+            "code-source", "1.0.0", "code-source", ownerId, ["path"], ["resource.read", "resource.write"]),
+            owner).ConfigureAwait(false);
+        var mainRef = new ResourceRef("src/main.ts", ownerId, "code-source");
+        var utilRef = new ResourceRef("src/util.ts", ownerId, "code-source");
+        await rt.Resources.RegisterAsync(new RegisterResourceRequest(
+            mainRef, "Main source", "code-source", "1.0.0", "code-source", Classification.Private,
+            "export function greet(name: string) {\n  const value = pri;\n  return value + name;\n}\n",
+            null, null, ["code"]), owner).ConfigureAwait(false);
+        await rt.Resources.RegisterAsync(new RegisterResourceRequest(
+            utilRef, "Util source", "code-source", "1.0.0", "code-source", Classification.Private,
+            "export const answer = 42;\n", null, null, ["code"]), owner).ConfigureAwait(false);
+
+        const string projectId = "project-code-verify";
+        const string projectRoot = "/tmp/codeworkspace";
+        const string branch = "feature/code-editor";
+        const string viewId = "primary";
+        var entries = new[]
+        {
+            new CodeSourceEntry("entry-src", "src", "folder", 0),
+            new CodeSourceEntry("entry-main", "src/main.ts", "file", 1, Changed: true, Resource: mainRef),
+            new CodeSourceEntry("entry-util", "src/util.ts", "file", 1, Changed: false, Resource: utilRef)
+        };
+        var outline = new[]
+        {
+            new CodeOutlineItem("outline-greet", "greet", "section", 0, 1, 1),
+            new CodeOutlineItem("outline-value", "value", "text", 1, 2, 17),
+            new CodeOutlineItem("outline-logo", "logo", "image", 1, 1, 1),
+            new CodeOutlineItem("outline-button", "button", "control", 2, 4, 3)
+        };
+        var earlierAt = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var outputEntries = new[]
+        {
+            new CodeOutputEntry("run-current", "Run", "succeeded", DateTimeOffset.UtcNow),
+            new CodeOutputEntry("build-prev", "Build", "succeeded", earlierAt, FromEarlierSuccessfulBuild: true)
+        };
+        var workspaceRequest = new CodeOpenWorkspaceRequest(
+            projectId,
+            projectRoot,
+            branch,
+            entries,
+            outline,
+            mainRef,
+            viewId,
+            ChangedFileCount: 1,
+            SelectedEntryId: "entry-main",
+            SelectedOutlineItemId: "outline-value",
+            CaretLine: 2,
+            CaretColumn: 17,
+            CurrentLine: 2,
+            PendingSourceEdit: true,
+            SplitEditor: false,
+            Encoding: "UTF-8",
+            LineEnding: "LF",
+            Narrow: false,
+            SelectedConfiguration: "Production",
+            Viewport: "Desktop",
+            ActivePanelTab: "Problems",
+            OutputEntries: outputEntries);
+
+        var workspace = await rt.CodeWorkspace.OpenWorkspaceAsync(workspaceRequest, owner).ConfigureAwait(false);
+        var explorer = workspace.Explorer;
+        var selectedOutline = explorer.OutlineItems.Single(item => item.ItemId == "outline-value");
+        Expect(workspace.SectionId == "code" && workspace.Title == "Code" &&
+               workspace.ProjectId == projectId && workspace.ProjectRoot == projectRoot &&
+               workspace.Branch == branch && workspace.WorkspaceLabel == "Source workspace" &&
+               workspace.ActiveFile == "src/main.ts" && !string.IsNullOrWhiteSpace(workspace.ActiveDocumentId) &&
+               workspace.SourceIdentity == workspace.ActiveDocumentId &&
+               explorer.TileKind == "Compact Explorer tile" &&
+               explorer.Layout == "Approved configurable V4 layout" &&
+               explorer.ProjectRoot == projectRoot && explorer.Branch == branch &&
+               explorer.Rows.Single(row => row.EntryId == "entry-src") is
+                   { Kind: "folder", Icon: "folder", Indented: false, CurrentFileAccentFilled: false } &&
+               explorer.Rows.Single(row => row.EntryId == "entry-main") is
+                   { Kind: "file", Icon: "file-code", Indented: true, CurrentFileAccentFilled: true,
+                     Changed: true, Resource: not null } &&
+               explorer.NestedFoldersAndFilesUseIndentationAndOutlineIcons &&
+               explorer.CurrentFileHasAccentFilledRow &&
+               explorer.SourceControlFollowsFileTree && explorer.SourceControlBranch == branch &&
+               explorer.SourceControlChangedFileCount == 1 && explorer.SourceControlChangedLabel == "1 changed file" &&
+               explorer.OutlineTitle == "Outline" && explorer.OutlineOwnConfigurableView &&
+               explorer.OutlineItems.Select(item => item.Icon).SequenceEqual(
+                   ["panel-top", "text", "image", "pointer"], StringComparer.Ordinal) &&
+               explorer.OutlineItems.All(item => item.Indented == (item.Depth > 0)) &&
+               selectedOutline is { Selected: true, Depth: 1, Line: 2, Column: 17 } &&
+               explorer.OutlineItems.Count(item => item.Selected) == 1 &&
+               explorer.SelectedEntryId == "entry-main" &&
+               explorer.SelectedResource is not null &&
+               explorer.SelectedResource.IdentityKey == mainRef.IdentityKey &&
+               explorer.SelectedLine == 1 && explorer.SelectedColumn == 1 &&
+               explorer.SelectedOutlineItemId == "outline-value" &&
+               explorer.SelectedOutlineItemIdentifiedOnCanvas &&
+               explorer.SelectedOutlineItemIdentifiedInPropertyInspector &&
+               explorer.SelectionAddressesFileAndSourceLocation,
+            "Explorer/outline did not show the compact V4 tile with project root/branch, indented folder/file rows with icons and accent-filled current file, source control below the tree with branch/changed count, configurable Outline with layout/text/image/pointer icons, or selected file/structural item addressing the same source location and inspector");
+
+        var mainTab = workspace.DocumentTabs.Single(tab => tab.Active);
+        Expect(workspace.SingleDocumentTabStrip && !workspace.NestedSourceFileTabStrip &&
+               workspace.ActiveFileVisiblyDistinguished && workspace.ActiveTabId == mainTab.TabId &&
+               workspace.DocumentTabs.Count(tab => tab.Active) == 1 &&
+               mainTab is { Label: "main.ts", PendingSourceEdit: true, UnsavedIndicatorVisible: true } &&
+               workspace.DocumentTabs.Any(tab => tab.ResourceId == "src/util.ts" && !tab.Active) &&
+               workspace.SplitEditorAffordanceVisible && workspace.SplitEditorLabel == "Split editor" &&
+               workspace.EditorArrangement == "Single" &&
+               workspace.Breadcrumb == "/tmp/codeworkspace/src/main.ts" &&
+               workspace.ProjectPathBreadcrumb == projectRoot &&
+               workspace.Encoding == "UTF-8" && workspace.LineEnding == "LF" &&
+               workspace.EditorMode == "Code" &&
+               workspace.LineNumberGutterVisible && workspace.MonospaceSource && workspace.SyntaxColouredTokens &&
+               workspace.CaretLine == 2 && workspace.CaretColumn == 17 &&
+               workspace.CurrentEditingLine == 2 && workspace.CurrentEditingLineVisiblyDifferentiated &&
+               workspace.PendingSourceEdit && workspace.DirtyState == "unsaved" &&
+               workspace.UnsavedIndicatorVisible &&
+               workspace.SplitEditorChangesArrangementOnly && workspace.SplitEditorPreservesOwningProject &&
+               workspace.TreeSourceIdentity == workspace.ActiveDocumentId &&
+               workspace.ActiveTabSourceIdentity == workspace.ActiveDocumentId &&
+               workspace.BreadcrumbSourceIdentity == workspace.ActiveDocumentId &&
+               workspace.OutlineSourceIdentity == workspace.ActiveDocumentId &&
+               workspace.TreeActiveTabBreadcrumbOutlineSameSourceIdentity,
+            "Editor composition did not use one tab strip with a visibly active file and unsaved/pending tab, a visible labelled split-editor affordance, project-path breadcrumb with encoding/line endings, no nested tabs, gutter/monospace/syntax colours/differentiated current line, or one shared source identity across tree/tab/breadcrumb/outline");
+
+        var console = workspace.Console;
+        var preview = workspace.Preview;
+        Expect(console.Tabs.SequenceEqual(["Output", "Problems", "Terminal", "Tests"], StringComparer.Ordinal) &&
+               console.SelectedTab == "Problems" && console.ProblemsCount == 0 &&
+               console.ProblemsTabLabel == "Problems (0)" &&
+               console.SelectedConfiguration == "Production" && console.ConfigurationAtRightOfTabRow &&
+               console.OutputEntries.Select(entry => entry.RunId).SequenceEqual(
+                   ["build-prev", "run-current"], StringComparer.Ordinal) &&
+               console.OutputEntries.All(entry => !string.IsNullOrWhiteSpace(entry.Label) &&
+                   !string.IsNullOrWhiteSpace(entry.Result)) &&
+               console.OutputChronological &&
+               console.EarlierSuccessfulLogsDistinguishableFromCurrentDraftDiagnostics &&
+               console.CurrentDraftDiagnosticsCount == 0 &&
+               console.PreviewLabel == "Preview" && console.PreviewSeparatelyLabelled &&
+               !console.PreviewHasMandatoryRightHandPosition && !console.PreviewCanMasqueradeAsTest &&
+               preview.State == "Current" && preview.Badge == "Current" &&
+               preview.SourceFile == "src/main.ts" && preview.Configuration == "Production" &&
+               preview.Viewport == "Desktop" && preview.Revision == "1" &&
+               preview.IsCurrentValidSource && !preview.IsEarlierValidRevision &&
+               !preview.CurrentDraftHasError && !preview.ErrorVisibleInProblems &&
+               preview.ControlsExposeViewportAndState && !preview.HasMandatoryRightHandPosition &&
+               !preview.CanMasqueradeAsTest && preview.NotEvidenceOfSuccess,
+            "Diagnostics console/preview did not show Output/Problems with count/Terminal/Tests tabs, selected configuration at the right, chronological output with results, distinguishable earlier logs, separately labelled preview with source/configuration/viewport, Viewport/State controls, Current state and no mandatory right position or Test masquerade");
+
+        var narrow = workspace.NarrowLayout;
+        Expect(narrow.RealScrollingEditor && narrow.LineNumbersIntact && narrow.WhitespaceIntact &&
+               narrow.LongLinesScrollWithinEditor && !narrow.LongLinesWrapIntoAlteredSource &&
+               narrow.OutputPanelOwnScrollingArea &&
+               narrow.ExplorerAvailableThroughLabelledWorkspacePanel &&
+               narrow.PreviewAvailableThroughLabelledWorkspacePanel &&
+               narrow.WorkspacePanelControls.SequenceEqual(["Explorer", "Preview"], StringComparer.Ordinal) &&
+               narrow.ExplorerPanelTitle == "Explorer" && narrow.ExplorerPanelCloseAction == "Close Explorer" &&
+               narrow.PreviewPanelTitle == "Preview" && narrow.PreviewPanelCloseAction == "Close Preview" &&
+               narrow.BoundedPanels && !narrow.RemovalFromPermanentColumnsDiscardsFile &&
+               !narrow.RemovalFromPermanentColumnsDiscardsSelection &&
+               !narrow.RemovalFromPermanentColumnsDiscardsSourceRevision,
+            "Layout continuity did not keep a real scrolling editor with intact line numbers/whitespace, scrolling long lines without wrapping, a separately scrolling output panel, labelled Explorer/Preview bounded panels with titles/close actions, or retained file/selection/revision");
+
+        var split = await rt.CodeWorkspace.SetSplitEditorAsync(
+            new CodeEditorLayoutRequest(mainRef, viewId, SplitEditor: true), owner).ConfigureAwait(false);
+        Expect(split.EditorArrangement == "Split" && split.SplitEditorAffordanceVisible &&
+               split.SplitEditorLabel == "Split editor" && split.OwningProjectId == projectId &&
+               split.OwningProjectRoot == projectRoot && split.BothFilesKeepSameOwningProject &&
+               split.OwnedByProjectOnly && split.ArrangementChangePreservesOwningProject &&
+               !split.CreatesSecondProject,
+            "Split-editor action did not change only the arrangement while keeping the same owning project for either file or created a second project");
+        var afterSplit = await rt.CodeWorkspace.OpenWorkspaceAsync(workspaceRequest, owner).ConfigureAwait(false);
+        Expect(afterSplit.EditorArrangement == "Split" && afterSplit.ProjectId == projectId &&
+               afterSplit.ProjectRoot == projectRoot && afterSplit.Branch == branch &&
+               afterSplit.ActiveDocumentId == workspace.ActiveDocumentId &&
+               afterSplit.SourceIdentity == workspace.SourceIdentity &&
+               afterSplit.DocumentTabs.Single(tab => tab.Active).UnsavedIndicatorVisible,
+            "Reopening after the split action lost the arrangement, project identity, active document or pending edit tab");
+
+        var narrowView = await rt.CodeWorkspace.OpenWorkspaceAsync(workspaceRequest with
+        {
+            Narrow = true,
+            ActivePanelTab = "Output",
+            PendingSourceEdit = false,
+            SelectedEntryId = "entry-main",
+            SelectedOutlineItemId = "outline-value"
+        }, owner).ConfigureAwait(false);
+        Expect(narrowView.NarrowLayout.IsNarrow && narrowView.Console.SelectedTab == "Output" &&
+               narrowView.Console.CurrentDraftDiagnosticsCount == 0 &&
+               narrowView.Explorer.SelectedEntryId == "entry-main" &&
+               narrowView.Explorer.SelectedResource is not null &&
+               narrowView.Explorer.SelectedResource.IdentityKey == mainRef.IdentityKey &&
+               narrowView.Explorer.SelectedOutlineItemId == "outline-value" &&
+               narrowView.Explorer.SelectedOutlineItemHighlighted &&
+               narrowView.Explorer.SelectedOutlineItemIdentifiedOnCanvas &&
+               narrowView.Explorer.SelectedOutlineItemIdentifiedInPropertyInspector,
+            "Narrow workspace did not keep the selected file/outline component and identified canvas/inspector state with the Output panel selected");
+
+        var currentPreview = await rt.CodeWorkspace.UpdatePreviewAsync(new CodePreviewUpdateRequest(
+            mainRef, viewId, "Production", "Desktop", Rendered: "Greeting preview v1",
+            Valid: true, UpdateConfirmed: true), owner).ConfigureAwait(false);
+        Expect(currentPreview.State == "Current" && currentPreview.Badge == "Current" &&
+               currentPreview.RenderedPreview == "Greeting preview v1" &&
+               currentPreview.Revision == "1" && currentPreview.IsCurrentValidSource &&
+               !currentPreview.IsEarlierValidRevision && !currentPreview.CurrentDraftHasError &&
+               !currentPreview.ErrorVisibleInProblems && currentPreview.ProblemsCount == 0 &&
+               currentPreview.ControlsExposeViewportAndState &&
+               !currentPreview.HasMandatoryRightHandPosition && !currentPreview.CanMasqueradeAsTest,
+            "A valid confirmed preview did not become Current with its rendered component, revision and source file");
+
+        var completion = await rt.CodeWorkspace.OpenCompletionAsync(new CodeCompletionRequest(
+            mainRef,
+            viewId,
+            2,
+            17,
+            "pri",
+            [
+                new CodeCompletionCandidate("candidate-print", "print", "function", "symbol-method",
+                    "console.print", "Prints the supplied value.", "print"),
+                new CodeCompletionCandidate("candidate-private", "private", "keyword", "symbol-keyword",
+                    "private", "Marks a member private.", "private")
+            ],
+            SelectedCandidateId: "candidate-print",
+            Signature: "print(value: string): void"), owner).ConfigureAwait(false);
+        Expect(completion.IsOpen && completion.CompactRoundedCardBesideCurrentExpression &&
+               completion.CandidateId == "candidate-print" && completion.CandidateName == "print" &&
+               completion.TypeKindLabel == "function" && completion.SymbolIcon == "symbol-method" &&
+               completion.QualifiedSymbol == "console.print" &&
+               completion.Explanation == "Prints the supplied value." &&
+               completion.Fragment == "pri" &&
+               completion.FooterKeys.SequenceEqual(["Tab", "Enter", "Escape"], StringComparer.Ordinal) &&
+               completion.TabInserts && completion.EnterAccepts && completion.EscapeCloses &&
+               completion.DocumentId == workspace.ActiveDocumentId &&
+               completion.SourceRevision == "1" && completion.SemanticSymbolRevision == "1" &&
+               completion.Signature == "print(value: string): void",
+            "Completion did not open a compact rounded suggestion card beside the expression with symbol icon/name/type, qualified symbol/explanation/fragment, Tab/Enter/Escape footer, or semantic source revision");
+
+        var dismissed = await rt.CodeWorkspace.DismissCompletionAsync(
+            new CodeCompletionDismissRequest(mainRef, viewId), owner).ConfigureAwait(false);
+        var afterDismiss = await rt.Sources.GetAsync(mainRef, owner).ConfigureAwait(false);
+        Expect(dismissed.Closed && dismissed.ReturnedToEditor && !dismissed.UnrelatedTextReplaced &&
+               dismissed.ContentUnchanged && dismissed.Content == afterDismiss.Content &&
+               afterDismiss.Content.Contains("const value = pri;", StringComparison.Ordinal) &&
+               dismissed.SourceRevision == "1",
+            "Dismissing completion did not return to the editor with unchanged source content");
+
+        var accepted = await rt.CodeWorkspace.AcceptCompletionAsync(new CodeCompletionAcceptRequest(
+            mainRef, viewId, 2, 17, "pri", "print", ExpectedRevision: "1"), owner).ConfigureAwait(false);
+        Expect(accepted.Accepted && accepted.SingleUndoableEdit && accepted.AppliedAtCurrentExpression &&
+               !string.IsNullOrWhiteSpace(accepted.UndoToken) &&
+               accepted.Content.Contains("const value = print;", StringComparison.Ordinal) &&
+               accepted.DirtyState == "unsaved" && accepted.UndoCount == 1 &&
+               accepted.SourceRevision == "1",
+            "Accepting completion did not apply exactly one undoable source edit at the current expression");
+        var draftCompletion = await rt.CodeWorkspace.OpenCompletionAsync(new CodeCompletionRequest(
+            mainRef, viewId, 2, 20, string.Empty,
+            [new CodeCompletionCandidate("candidate-parse", "parse", "function", "symbol-method",
+                "console.parse", "Parses a value.", "parse")]), owner).ConfigureAwait(false);
+        Expect(draftCompletion.IsOpen && draftCompletion.SourceRevision == "1" &&
+               draftCompletion.SemanticSymbolRevision == "1-draft" &&
+               draftCompletion.QualifiedSymbol == "console.parse",
+            "Completion after an accepted edit did not refer to semantic symbols in the current source/draft revision");
+        var undoneCompletion = await rt.CodeWorkspace.UndoEditAsync(
+            new CodeUndoRequest(mainRef, viewId, accepted.UndoToken), owner).ConfigureAwait(false);
+        Expect(undoneCompletion.Undone && undoneCompletion.Content.Contains("const value = pri;", StringComparison.Ordinal) &&
+               undoneCompletion.DirtyState == "clean" && undoneCompletion.RemainingUndoCount == 0,
+            "Undo did not restore the source content and clean state after an accepted completion");
+
+        var diagnostic = new SourceDiagnostic(
+            "diag-pri",
+            DiagnosticSeverity.Error,
+            "TS2304",
+            "Cannot find name 'pri'.",
+            mainRef,
+            new SourceRange(2, 17, 2, 20),
+            DiagnosticSourceKind.Deterministic,
+            "TypeScript");
+        await rt.Sources.PublishDiagnosticAsync(diagnostic, owner).ConfigureAwait(false);
+        var quickFix = new CodeQuickFixOption(
+            "diag-pri", "Replace 'pri' with 'print'", "print", new SourceRange(2, 17, 2, 20));
+        var diagnostics = await rt.CodeWorkspace.OpenDiagnosticsAsync(new CodeDiagnosticsRequest(
+            mainRef, viewId, SelectedConfiguration: "Production", SelectedDiagnosticId: "diag-pri",
+            SourceErrorExpression: "pri", QuickFixes: [quickFix]), owner).ConfigureAwait(false);
+        var problem = diagnostics.Rows.Single();
+        Expect(diagnostics.SelectedTab == "Problems" && diagnostics.ProblemsSelected &&
+               diagnostics.ProblemsCount == 1 && diagnostics.ProblemsTabLabel == "Problems (1)" &&
+               diagnostics.SelectedConfiguration == "Production" &&
+               diagnostics.SourceErrorMarksAffectedExpression && diagnostics.MarkedExpression == "pri" &&
+               diagnostics.MarkedLine == 2 && diagnostics.MarkedColumn == 17 &&
+               problem.DiagnosticId == "diag-pri" && problem.ErrorIcon == "error-circle" &&
+               problem.Message == "Cannot find name 'pri'." && problem.MessageBold &&
+               problem.File == "src/main.ts" && problem.Line == 2 && problem.Column == 17 &&
+               problem.QuickFixLabel == "Replace 'pri' with 'print'" &&
+               problem.QuickFixButtonAtRight && problem.QuickFixApplicable &&
+               diagnostics.ErrorIconAtLeftOfRow && diagnostics.BoldDiagnosticMessage &&
+               diagnostics.FileLineColumnBeneathMessage &&
+               diagnostics.SelectedDiagnosticId == "diag-pri" &&
+               diagnostics.NavigatesToActualSourceLocation && diagnostics.RetainsFileIdentity &&
+               diagnostics.RetainsSelectionContext && diagnostics.NavigatedFile == "src/main.ts" &&
+               diagnostics.NavigatedLine == 2 && diagnostics.NavigatedColumn == 17 &&
+               diagnostics.DiagnosticErrorRemainsUntilResolvedAndChecked,
+            "Current-draft diagnostics did not select Problems with updated count, mark the affected expression, show row error icon/bold message/file-line-column/quick-fix button, navigate to actual source while retaining file/selection, or keep the error until resolved and checked");
+
+        var lastValid = await rt.CodeWorkspace.UpdatePreviewAsync(new CodePreviewUpdateRequest(
+            mainRef, viewId, "Production", "Desktop", Rendered: null, Valid: false, UpdateConfirmed: false,
+            Error: diagnostic), owner).ConfigureAwait(false);
+        Expect(lastValid.State == "Last valid" && lastValid.Badge == "Last valid" &&
+               lastValid.RenderedPreview == "Greeting preview v1" &&
+               lastValid.Revision == "1" && !lastValid.IsCurrentValidSource &&
+               lastValid.IsEarlierValidRevision && lastValid.CurrentDraftHasError &&
+               lastValid.ErrorVisibleInProblems && lastValid.ProblemsCount == 1 &&
+               lastValid.EarlierOutputRemainsHistory &&
+               !lastValid.EarlierOutputPresentedAsValidationOfInvalidDraft &&
+               lastValid.Explanation.Contains("current draft has an error", StringComparison.Ordinal) &&
+               lastValid.Explanation.Contains("Last valid", StringComparison.Ordinal) &&
+               lastValid.Explanation.Contains("not validation of the invalid draft", StringComparison.Ordinal) &&
+               lastValid.NotEvidenceOfSuccess,
+            "An invalid current draft did not keep the last valid rendered component/revision, change badge to Last valid with an error explanation, keep the error in Problems, and avoid presenting earlier output as validation");
+
+        var errorWorkspace = await rt.CodeWorkspace.OpenWorkspaceAsync(workspaceRequest with
+        {
+            PendingSourceEdit = false,
+            ActivePanelTab = "Output"
+        }, owner).ConfigureAwait(false);
+        Expect(errorWorkspace.Console.SelectedTab == "Problems" &&
+               errorWorkspace.Console.ProblemsCount == 1 &&
+               errorWorkspace.Console.CurrentDraftDiagnosticsCount == 1 &&
+               errorWorkspace.Console.OutputEntries.Count == 2 &&
+               errorWorkspace.Console.EarlierSuccessfulLogsDistinguishableFromCurrentDraftDiagnostics &&
+               errorWorkspace.Preview.State == "Last valid" &&
+               errorWorkspace.Preview.Badge == "Last valid" &&
+               errorWorkspace.Preview.IsEarlierValidRevision &&
+               errorWorkspace.Preview.CurrentDraftHasError &&
+               errorWorkspace.Preview.ErrorVisibleInProblems &&
+               errorWorkspace.Preview.EarlierOutputRemainsHistory &&
+               !errorWorkspace.Preview.EarlierOutputPresentedAsValidationOfInvalidDraft &&
+               errorWorkspace.Console.OutputEntries.Any(entry => entry.FromEarlierSuccessfulBuild) &&
+               errorWorkspace.Console.OutputEntries.Any(entry => entry.RunId == "run-current"),
+            "Console did not select Problems on a source error, update its count, keep chronological earlier logs distinct from the current draft error, or reflect Last-valid preview state");
+
+        var errorDiagnostics = await rt.CodeWorkspace.OpenDiagnosticsAsync(new CodeDiagnosticsRequest(
+            mainRef, viewId, SelectedConfiguration: "Production", SelectedDiagnosticId: "diag-pri",
+            SourceErrorExpression: "pri", QuickFixes: [quickFix]), owner).ConfigureAwait(false);
+        Expect(errorDiagnostics.Preview.State == "Last valid" &&
+               errorDiagnostics.ProblemsCount == 1 &&
+               errorDiagnostics.Rows.Single().PreviewStateExplanation is not null &&
+               errorDiagnostics.Rows.Single().PreviewStateExplanation!.Contains("Last valid", StringComparison.Ordinal) &&
+               errorDiagnostics.Rows.Single().PreviewStateExplanation!.Contains("current draft has an error", StringComparison.Ordinal),
+            "Diagnostics row did not explain that the preview is Last valid while the current draft has an error");
+
+        var fix = await rt.CodeWorkspace.ApplyQuickFixAsync(new CodeQuickFixRequest(
+            mainRef, viewId, "diag-pri", "Replace 'pri' with 'print'", "print",
+            new SourceRange(2, 17, 2, 20)), owner).ConfigureAwait(false);
+        Expect(fix.Applied && fix.ExplicitUndoableEdit && fix.LabelDescribesCorrection &&
+               !fix.SilentlyRegeneratesFile && !string.IsNullOrWhiteSpace(fix.UndoToken) &&
+               fix.DraftContent.Contains("const value = print;", StringComparison.Ordinal) &&
+               fix.DirtyState == "unsaved" && fix.ProblemsCount == 1 &&
+               fix.File == "src/main.ts" && fix.Line == 2 && fix.Column == 17,
+            "A valid quick fix did not apply an explicit undoable edit with a descriptive label, avoid silently regenerating the file, or keep the error until checked");
+        var undoFix = await rt.CodeWorkspace.UndoEditAsync(
+            new CodeUndoRequest(mainRef, viewId, fix.UndoToken), owner).ConfigureAwait(false);
+        Expect(undoFix.Undone && undoFix.Content.Contains("const value = pri;", StringComparison.Ordinal) &&
+               undoFix.DirtyState == "clean" && undoFix.RemainingUndoCount == 0,
+            "Undo after a quick fix did not restore the previous source content and clean state");
+
+        var recovered = await rt.CodeWorkspace.UpdatePreviewAsync(new CodePreviewUpdateRequest(
+            mainRef, viewId, "Production", "Desktop", Rendered: "Greeting preview v2",
+            Valid: true, UpdateConfirmed: true), owner).ConfigureAwait(false);
+        Expect(recovered.State == "Current" && recovered.Badge == "Current" &&
+               recovered.RenderedPreview == "Greeting preview v2" &&
+               recovered.Revision == "1" && recovered.IsCurrentValidSource &&
+               !recovered.IsEarlierValidRevision && !recovered.CurrentDraftHasError &&
+               !recovered.ErrorVisibleInProblems && recovered.ProblemsCount == 0 &&
+               recovered.EarlierOutputRemainsHistory &&
+               recovered.Explanation.Contains("Current state label has returned", StringComparison.Ordinal),
+            "Once the source was valid and its preview update confirmed, the Current state label did not return or Problems did not clear");
+        var cleared = await rt.CodeWorkspace.OpenDiagnosticsAsync(new CodeDiagnosticsRequest(
+            mainRef, viewId, SelectedConfiguration: "Production"), owner).ConfigureAwait(false);
+        Expect(cleared.ProblemsCount == 0 && cleared.Rows.Count == 0 &&
+               cleared.Preview.State == "Current" && !cleared.Preview.CurrentDraftHasError,
+            "Problems did not clear after the source was resolved and checked with a confirmed valid preview");
+
+        var missingDeps = await rt.CodeWorkspace.UpdatePreviewAsync(new CodePreviewUpdateRequest(
+            mainRef, viewId, "Production", "Desktop", Rendered: null, Valid: true, UpdateConfirmed: true,
+            DependenciesMissing: true), owner).ConfigureAwait(false);
+        Expect(missingDeps.State == "Unavailable" && missingDeps.Badge == "Unavailable" &&
+               missingDeps.MissingDependenciesVisible && !missingDeps.UnavailableRunVisible &&
+               !missingDeps.IsCurrentValidSource && missingDeps.NotEvidenceOfSuccess &&
+               missingDeps.Explanation.Contains("dependencies are missing", StringComparison.Ordinal) &&
+               missingDeps.Explanation.Contains("not evidence of success", StringComparison.Ordinal),
+            "Missing dependencies did not remain a visible Unavailable limit rather than evidence of success");
+        var unavailableRun = await rt.CodeWorkspace.UpdatePreviewAsync(new CodePreviewUpdateRequest(
+            mainRef, viewId, "Production", "Desktop", Rendered: null, Valid: true, UpdateConfirmed: true,
+            RunUnavailable: true), owner).ConfigureAwait(false);
+        Expect(unavailableRun.State == "Unavailable" && unavailableRun.UnavailableRunVisible &&
+               unavailableRun.NotEvidenceOfSuccess &&
+               unavailableRun.Explanation.Contains("run is unavailable", StringComparison.Ordinal),
+            "An unavailable run did not remain a visible Unavailable limit rather than evidence of success");
+
+        var embedded = await rt.CodeWorkspace.OpenEmbeddedSitesAsync(
+            new CodeEmbeddedSitesRequest("site-page-1"), owner).ConfigureAwait(false);
+        Expect(embedded.EmbeddedInCode && embedded.Domain == "Sites" &&
+               embedded.PresentationOwner == "Sites" && embedded.SitesOwnsResponsiveMarkup &&
+               embedded.SitesOwnsPublicationIntent && embedded.UsesCanonicalSitesDomain &&
+               !embedded.SubstitutesDocumentStore && !embedded.SubstitutesVisualAuthoringStack &&
+               embedded.RegisteredOwnerService == "Sites" &&
+               embedded.NoUnregisteredCompetingAuthority && embedded.PageId == "site-page-1",
+            "Embedded Sites did not use the canonical Sites domain/presentation with responsive markup and publication intent owned by Sites rather than a substitute document store or visual authoring stack");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-code-stranger",
+            PrincipalKind.User, "Code Stranger", "code-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CodeWorkspace.OpenWorkspaceAsync(workspaceRequest, stranger),
+            "dev.target_unavailable", "opening the Code workspace as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CodeWorkspace.UpdatePreviewAsync(new CodePreviewUpdateRequest(
+                mainRef, viewId, "Production", "Desktop", Rendered: "stolen"), stranger),
+            "dev.target_unavailable", "updating the preview as another principal").ConfigureAwait(false);
+
+        return "Code section names projects/source/Sites/Data/Games/execution with existing registered owners and no competing authority. Source workspace opens one document identity across single tab strip/active file/tree/breadcrumb/outline with line-number gutter, monospace/syntax colours, differentiated current line, pending/unsaved indicator, labelled split-editor affordance and project-path breadcrumb with encoding/line endings; split changes only arrangement. Explorer tile shows project root/branch, indented folder/file rows with icons and accent-filled current file, Source control below tree with branch/changed count, configurable Outline with layout/text/image/pointer icons and selected file/item addressing the same location plus canvas/property inspector. Console has Output/Problems with count/Terminal/Tests tabs, selected configuration at right, chronological output with results and earlier logs distinct from draft diagnostics; separately labelled preview shows source/configuration/viewport with Viewport/State controls and Current or Last valid without mandatory right position or Test masquerade. Narrow layouts keep a real scrolling editor with intact line numbers/whitespace, scrolling long lines, own output scrolling and labelled bounded Explorer/Preview panels with titles/close actions without discarding file/selection/revision. Completion opens a compact rounded card beside the expression with symbol icon/name/kind, qualified symbol/explanation/fragment and Tab/Enter/Escape footer; accepting is one undoable edit at the current expression, dismissing leaves unrelated text unchanged, and semantic symbols follow the current source/draft revision. Diagnostics select Problems with updated count, mark the affected expression, show error icon/bold message/file-line-column/quick-fix button, navigate to actual source retaining file/selection, and keep the error until resolved/checked; quick fixes are explicit undoable edits with descriptive labels. Invalid drafts keep Last-valid preview and Problems error without presenting earlier output as validation; valid confirmed updates return Current and clear Problems; missing dependencies/unavailable runs stay visible Unavailable limits rather than success. Embedded Sites uses the canonical Sites domain/presentation with responsive markup and publication intent. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

@@ -307,6 +307,7 @@ public sealed class V10Runtime
     public ITrainingBoundaryService TrainingBoundary { get; }
     public IExtensionHost Extensions { get; }
     public ISourceWorkspace Sources { get; }
+    public ICodeWorkspaceService CodeWorkspace => (ICodeWorkspaceService)Sources;
     public IBuildService Builds { get; }
     public ITestService Tests { get; }
     public IDeploymentService Deployments { get; }
