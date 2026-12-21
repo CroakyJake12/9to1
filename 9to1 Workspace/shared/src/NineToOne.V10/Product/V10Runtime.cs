@@ -165,6 +165,7 @@ public sealed class V10Runtime
         Sites = new SitesService(dataDirectory, Sources);
         Data = new DataService(dataDirectory);
         Stacks = new StacksService(dataDirectory);
+        Games = new GamesService(dataDirectory);
         Builds = new BuildService(dataDirectory);
         Tests = new TestService(dataDirectory);
         Deployments = new DeploymentService(dataDirectory, Permissions, [new LocalDeploymentTarget()]);
@@ -313,6 +314,7 @@ public sealed class V10Runtime
     public ISitesService Sites { get; }
     public IDataService Data { get; }
     public IStacksService Stacks { get; }
+    public IGamesService Games { get; }
     public ICodeWorkspaceService CodeWorkspace => (ICodeWorkspaceService)Sources;
     public IBuildService Builds { get; }
     public ITestService Tests { get; }

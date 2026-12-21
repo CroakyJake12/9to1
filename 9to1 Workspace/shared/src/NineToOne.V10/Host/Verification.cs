@@ -156,6 +156,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.sites-workspace", SitesWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.data-workspace", DataWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.stacks-workspace", StacksWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.games-workspace", GamesWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -24081,6 +24082,568 @@ public sealed class VerificationRunner
             "stacks.project_not_found", "resolving conflict as another principal").ConfigureAwait(false);
 
         return "Stacks owns history, branch ancestry, freeze boundaries and conflict resolution without creating another authoring or file authority. Workspace places project/review state in header with View history (history icon) and Review changes (comparison arrows); sidebar shows project selector, protected main branch and indented Branch/Twig/Leaf hierarchy where each level retains identity/ancestry, active domain has selected-row treatment and Current domain card repeats name/type/parent/local-incoming counts/Active badge. Protected boundaries follow the card with separate Root/lock and Frozen/snowflake restrictions; selecting Freeze opens target/descendant scope, boundary rules cannot be bypassed by Agent instructions/descendant views, and ordinary files outside remain editable. Freeze details replace the main review area while retaining the sidebar, show Boundary details/frozen resource/Frozen badge/X close and project/scope breadcrumb, a wider left Domain/Relation/Effective state table covering scope parent, inheriting descendants including newly created and neighbours outside scope while distinguishing named-subtree freeze from every file in an active Leaf, and right policy/history with creator/time/revision/expiry/new-descendant treatment/labelled Reason/Edit scope plus queued upstream changes and explicit View history/Review thaw; editing/thawing needs management permission and thaw/expiry recheck active work and queued changes without silently applying or completing them; Close returns without thawing. Conflict review shows alert/count/file/+added/-removed badge, proposed resolution with Base/Local/Incoming and Resolution details chevron, identifiers stay attached and domain selection never retargets; equal Local/Proposed panes have headings/line-numbered monospace, tinted edge-marked removed/added lines, local availability note and proposal explanation; narrow stacks panes while retaining horizontal scrolling without altering text; validation strip lists state dot/result/schema/protected scopes/unresolved markers; bottom Reject/Accept without Merging/filled branch-merge Accept and Merge keep commit/push/merge/deployment distinct and never inferred from closing. Reject retains source, Accept without Merging saves for later, Accept and Merge commits/merges only when authorised and valid. Validation and principal isolation verified";
+    }
+
+    private async Task<string> GamesWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+
+        var section = await rt.Games.GetGamesSectionAsync(new GamesSectionRequest(), owner).ConfigureAwait(false);
+        Expect(section.SectionId == "games" && section.Title == "Games" &&
+               section.GamesOwnsSceneRuntimeAndAssetSemantics &&
+               section.ReusesHomeNav01AndUiBuildEditing &&
+               section.Capabilities.All(item => item.Registered && !string.IsNullOrWhiteSpace(item.OwnerService)) &&
+               section.Capabilities.Any(item => item.CapabilityId == "home" && item.OwnerService == "Games") &&
+               section.Capabilities.Any(item => item.CapabilityId == "contents" && item.OwnerService == "Games") &&
+               section.Capabilities.Any(item => item.CapabilityId == "scenes" && item.OwnerService == "Games") &&
+               section.Capabilities.Any(item => item.CapabilityId == "scene-editor" && item.OwnerService == "Games") &&
+               section.Capabilities.Any(item => item.CapabilityId == "runtime" && item.OwnerService == "Games") &&
+               section.Capabilities.Any(item => item.CapabilityId == "ui" && item.OwnerService == "Games") &&
+               section.Capabilities.Any(item => item.CapabilityId == "build" && item.OwnerService == "Build") &&
+               section.Capabilities.Any(item => item.CapabilityId == "source" && item.OwnerService == "SourceWorkspace") &&
+               section.Capabilities.Any(item => item.CapabilityId == "data" && item.OwnerService == "Data") &&
+               section.Capabilities.Any(item => item.CapabilityId == "sites" && item.OwnerService == "Sites") &&
+               section.EveryNamedCapabilityHasRegisteredOwner &&
+               !section.IntroducesUnregisteredCompetingCapability && !section.IntroducesCompetingAuthority,
+            "Games section did not own scene/runtime/asset semantics while reusing NAV-01 Home, Build/UI editing and existing Source/Data/Sites ownership without a competing authority");
+
+        var native = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+            "Aurora", "/projects/aurora", "/thumbs/aurora.png"), owner).ConfigureAwait(false);
+        var nativeId = native.ProjectId;
+        Expect(!string.IsNullOrWhiteSpace(nativeId) && native.Name == "Aurora" &&
+               native.Location == "/projects/aurora" && native.Thumbnail == "/thumbs/aurora.png" &&
+               native.SaveState == "Saved" && native.SetupState == "Ready" &&
+               native.ProjectFormat == ".9to1game" && native.IsNativeNineToOneGameFormat &&
+               !native.ExposesProjectGodotAsCanonicalEntry && !native.Pinned &&
+               native.IdentityPreserved && native.Ue6Donor && !native.LegacyGodotAdapterSupported &&
+               native.UpstreamAttributionPreserved && native.EngineCompatibilityDisclosed &&
+               native.DependenciesAndFailuresDisclosedAccurately &&
+               native.ActuallyEstablishesAndValidatesProject && !native.PlaceholderWorkspace,
+            "Native Games project creation did not establish/validate the project, use .9to1game format without exposing project.godot, or retain identity/save/setup state, UE6 donor attribution and accurate engine/dependency disclosure");
+
+        var legacy = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+            "Legacy Quest", "/projects/legacy-quest", LegacyGodotProject: true,
+            UpstreamAttribution: "Godot upstream attribution preserved; legacy adapter supported.",
+            EngineCompatibility: "Godot legacy adapter; compatible existing projects only.",
+            DependencyDisclosure: "Legacy plugin dependency missing; limitation disclosed.",
+            AddCustomProject: true), owner).ConfigureAwait(false);
+        var legacyId = legacy.ProjectId;
+        Expect(!string.IsNullOrWhiteSpace(legacyId) && legacy.Name == "Legacy Quest" &&
+               legacy.Thumbnail is null && legacy.ProjectFormat == "Legacy Godot project (adapted)" &&
+               !legacy.IsNativeNineToOneGameFormat && !legacy.ExposesProjectGodotAsCanonicalEntry &&
+               legacy.LegacyGodotAdapterSupported && legacy.UpstreamAttributionPreserved &&
+               legacy.EngineCompatibilityDisclosed && legacy.DependenciesAndFailuresDisclosedAccurately &&
+               legacy.ActuallyEstablishesAndValidatesProject && legacy.AddCustomProject &&
+               !legacy.PlaceholderWorkspace,
+            "Legacy Godot project was not supported through the legacy adapter with preserved attribution, accurate compatibility/dependency/failure disclosure, add-custom support or no project.godot canonical entry");
+        await ExpectV10Async(
+            () => rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+                "Fake", "/projects/fake", PlaceholderWorkspace: true), owner),
+            "games.project_not_validated", "creating a placeholder Games project").ConfigureAwait(false);
+
+        var home = await rt.Games.OpenHomeAsync(new GameHomeRequest(), owner).ConfigureAwait(false);
+        Expect(home.IsUnrealStyleCuiHome && home.PerGamesUe607 && home.EmbeddedProjectBrowser &&
+               !home.ProvidesPopoutWindow && home.PinningProvided &&
+               home.ProjectCreationAndOpeningProvided && home.AddBuildOrCustomProjectsProvided &&
+               home.ProjectCards.Count == 2 && home.ProjectCards.Count(project => project.Pinned) == 0 &&
+               home.PinnedProjectId is null && home.OpenProjectEntersProjectHome &&
+               home.ProjectHomeNavigationId == "NAV-01" && home.ContentsIsSeparateScopedDestination &&
+               home.NativeProjectFormat == ".9to1game" &&
+               !home.ExposesProjectGodotAsCanonicalEntry && home.Ue6Donor &&
+               home.LegacyGodotProjectsSupported && home.UpstreamAttributionPreserved &&
+               home.EngineCompatibilityDisclosed && home.DependenciesAndFailuresDisclosedAccurately &&
+               home.CreationAndOpeningEstablishValidatedProject && !home.PlaceholderOnly &&
+               home.SearchAndPinningPreserveIdentity &&
+               home.ProjectCards.Any(project => project.ProjectId == nativeId &&
+                   project.Name == "Aurora" && project.Location == "/projects/aurora" &&
+                   project.Thumbnail == "/thumbs/aurora.png" && project.SaveState == "Saved" &&
+                   project.SetupState == "Ready") &&
+               home.ProjectCards.Any(project => project.ProjectId == legacyId &&
+                   project.Name == "Legacy Quest" && project.IdentityPreserved),
+            "Games Home did not show the Unreal-style 9UI Home with embedded Project Browser (not pop-out), search/pin/create/open/add Build or custom projects, project cards with identity/name/location/thumbnail/state, NAV-01 project home entry, separate Contents destination, native .9to1game format, legacy adapter or accurate attribution/compatibility/disclosure without placeholders");
+
+        var pinned = await rt.Games.PinProjectAsync(new GameProjectPinRequest(legacyId), owner).ConfigureAwait(false);
+        Expect(pinned.ProjectId == legacyId && pinned.Pinned && pinned.IdentityPreserved &&
+               pinned.Name == "Legacy Quest",
+            "Pinning a Games project did not preserve its project identity");
+        var pinnedHome = await rt.Games.OpenHomeAsync(new GameHomeRequest(), owner).ConfigureAwait(false);
+        Expect(pinnedHome.PinnedProjectId == legacyId &&
+               pinnedHome.ProjectCards[0].ProjectId == legacyId && pinnedHome.ProjectCards[0].Pinned &&
+               pinnedHome.SearchAndPinningPreserveIdentity,
+            "Pinned project was not shown with preserved identity in the Games Home browser");
+        var searchedLegacy = await rt.Games.OpenHomeAsync(new GameHomeRequest("Legacy"), owner).ConfigureAwait(false);
+        var searchedNative = await rt.Games.OpenHomeAsync(new GameHomeRequest("Aurora"), owner).ConfigureAwait(false);
+        Expect(searchedLegacy.Search == "Legacy" && searchedLegacy.ProjectCards.Count == 1 &&
+               searchedLegacy.ProjectCards[0].ProjectId == legacyId &&
+               searchedLegacy.PinnedProjectId == legacyId &&
+               searchedNative.Search == "Aurora" && searchedNative.ProjectCards.Count == 1 &&
+               searchedNative.ProjectCards[0].ProjectId == nativeId,
+            "Searching the Games project browser did not preserve project identity or pin state");
+
+        var projectHome = await rt.Games.OpenProjectAsync(new GameProjectOpenRequest(legacyId), owner)
+            .ConfigureAwait(false);
+        Expect(projectHome.IsOpen && projectHome.ProjectId == legacyId &&
+               projectHome.ProjectName == "Legacy Quest" &&
+               projectHome.ProjectHomeHeading == "Games project Home" &&
+               projectHome.NavigationId == "NAV-01" &&
+               projectHome.ContentsIsSeparateScopedDestination &&
+               projectHome.ContentsDestinationLabel == "Contents" &&
+               projectHome.ManageGameDestinationLabel == "Manage Game" &&
+               projectHome.ProjectListAccessAvailable &&
+               projectHome.ProjectFormat == "Legacy Godot project (adapted)" &&
+               !projectHome.ExposesProjectGodotAsCanonicalEntry &&
+               projectHome.MainSceneId is null && projectHome.ActiveRuntimeLevelId is null,
+            "Opening a Games project did not enter its project Home under NAV-01 with separate Contents/Manage Game destinations, project-list access and no project.godot canonical entry");
+
+        var manage = await rt.Games.OpenManageGameAsync(new GameManageRequest(nativeId), owner).ConfigureAwait(false);
+        Expect(manage.ProjectId == nativeId && manage.ProjectName == "Aurora" &&
+               manage.IsProjectBoundManagementView && manage.NavigationId == "NAV-01" &&
+               manage.ReplacedFixedProjectsViewStrip && manage.ProjectBoundDocumentWorkspace &&
+               manage.NoSeparateDocumentTabStrip &&
+               manage.DoesNotReplaceOrDuplicateGamesHomeProjectBrowser &&
+               manage.ProjectSettingsDestinationLabel == "Project settings" &&
+               manage.ProvidesProjectSettingsDestination &&
+               manage.ContentsDestinationLabel == "Contents" &&
+               manage.ProvidesSeparateContentsDestination &&
+               manage.ProjectListAccessAvailable &&
+               manage.PlayTestingContextualToolbarAction &&
+               manage.ContentsUsesSharedFilesBasedBrowserWrapper &&
+               !manage.ContentsIsSeparatelyImplementedFileManager &&
+               manage.AllEditorsRetainSameProjectAndResourceIdentity &&
+               manage.SceneIsViewerEditorForIndividualLevel,
+            "Manage Game was not the project-bound NAV-01 management view with Project settings/Contents, replaced fixed view strip, project-bound document workspace/Haven tabs, contextual Play test, shared Files browser wrapper, same resource identity or project-list access");
+
+        var hud = await rt.Games.OpenAssetAsync(new GameAssetOpenRequest(
+            nativeId, "hud", "HUD Main", AssetExtension: ".ui"), owner).ConfigureAwait(false);
+        Expect(hud.OwningIntegratedEditor == "CUI Visual Builder" &&
+               hud.UsesRecognisablyUnrealWorkflowForUi && hud.OpensInOrdinaryHavenTab &&
+               hud.GameProjectContext &&
+               hud.StableOriginalAssetIdentity == $"{nativeId}/{hud.AssetId}" &&
+               hud.OpensInIntegratedGamesEditor && !hud.UsesSeparateUnmodifiedDonorEditor &&
+               hud.GenuineEngineOrCapabilityLimitationsVisible && hud.PersistsThroughOwningEditor &&
+               hud.AvailableThroughSupportedProjectAssetIntegration && hud.PreservesAssetAndReferences &&
+               !hud.DuplicatesOrFlattensResource,
+            "HUD asset did not open in the shared CUI Visual Builder with Unreal workflow in an ordinary project-bound Haven tab, stable original asset identity, integrated editor persistence or preserved references");
+        var reopenedHud = await rt.Games.OpenAssetAsync(new GameAssetOpenRequest(
+            nativeId, "hud", "HUD Main", AssetId: hud.AssetId, AssetExtension: ".ui"), owner)
+            .ConfigureAwait(false);
+        Expect(reopenedHud.AssetId == hud.AssetId &&
+               reopenedHud.StableOriginalAssetIdentity == hud.StableOriginalAssetIdentity &&
+               reopenedHud.OwningIntegratedEditor == "CUI Visual Builder" &&
+               !reopenedHud.DuplicatesOrFlattensResource,
+            "Reopening an existing Games HUD asset created a disconnected copy or changed its stable asset identity");
+
+        var routes = new[]
+        {
+            (Kind: "behaviour graph", Name: "Patrol Logic", Editor: "Graph editor", UnrealUi: false),
+            (Kind: "script", Name: "PlayerController", Editor: "Code", UnrealUi: false),
+            (Kind: "shader", Name: "Outline", Editor: "Code", UnrealUi: false),
+            (Kind: "image", Name: "Player Sprite", Editor: "Frame/Picture image editor", UnrealUi: false),
+            (Kind: "texture", Name: "Tiles", Editor: "Frame/Picture image editor", UnrealUi: false),
+            (Kind: "model", Name: "Crate", Editor: "Sculpt", UnrealUi: false),
+            (Kind: "music", Name: "Theme", Editor: "Wave", UnrealUi: false),
+            (Kind: "sfx", Name: "Jump", Editor: "Wave", UnrealUi: false),
+            (Kind: "cutscene", Name: "Intro", Editor: "Motion", UnrealUi: false),
+            (Kind: "video", Name: "Trailer", Editor: "Motion", UnrealUi: false)
+        };
+        foreach (var route in routes)
+        {
+            var opened = await rt.Games.OpenAssetAsync(new GameAssetOpenRequest(
+                nativeId, route.Kind, route.Name), owner).ConfigureAwait(false);
+            Expect(opened.OwningIntegratedEditor == route.Editor &&
+                   opened.UsesRecognisablyUnrealWorkflowForUi == route.UnrealUi &&
+                   opened.OpensInOrdinaryHavenTab && opened.GameProjectContext &&
+                   !string.IsNullOrWhiteSpace(opened.StableOriginalAssetIdentity) &&
+                   opened.OpensInIntegratedGamesEditor && !opened.UsesSeparateUnmodifiedDonorEditor &&
+                   opened.GenuineEngineOrCapabilityLimitationsVisible &&
+                   opened.PersistsThroughOwningEditor &&
+                   opened.AvailableThroughSupportedProjectAssetIntegration &&
+                   opened.PreservesAssetAndReferences && !opened.DuplicatesOrFlattensResource,
+                $"Asset kind {route.Kind} did not route to its owning integrated {route.Editor} in an ordinary Haven tab with project context, stable identity, persistence and no donor/duplication");
+        }
+
+        await ExpectV10Async(
+            () => rt.Games.OpenAssetAsync(new GameAssetOpenRequest(nativeId, "binary", "Unknown"), owner),
+            "games.asset_kind_invalid", "opening an asset kind with no integrated editor route").ConfigureAwait(false);
+
+        var contents = await rt.Games.OpenContentsAsync(new GameContentsRequest(nativeId, "/art", Compact: false), owner)
+            .ConfigureAwait(false);
+        var expectedAddOptions = new[]
+        {
+            "New scene", "New interface", "New material", "New script", "New folder", "New shader",
+            "New sprite/texture", "New model", "New audio/video", "Import"
+        };
+        Expect(contents.ProjectId == nativeId && contents.ProjectName == "Aurora" &&
+               contents.FolderPath == "/art" && !contents.IsCompactDrawer &&
+               contents.UsesSharedFilesBasedBrowserWrapper &&
+               contents.GamesIcon == "gamepad-2" && contents.GamesAccent == "games-accent" &&
+               contents.ProjectBoundScope && contents.InheritsFilesGridAndListViews &&
+               contents.InheritsSearchSortingBreadcrumbsFoldersSelectionDragDropClipboardPreviewsDetailsAndFileOperations &&
+               contents.NewAddMenuLabel == "New / + Add" &&
+               contents.AddMenuOptions.SequenceEqual(expectedAddOptions, StringComparer.Ordinal) &&
+               contents.ReplacesGenericNewProjectAndNewDocument &&
+               contents.RoutesCreationToOwningIntegratedEditorAndProjectOperation &&
+               contents.ShowsProjectAssetTypesAndGameProperties &&
+               contents.ContextCommands.Contains("Set as Main Scene", StringComparer.Ordinal) &&
+               contents.RetainsOrdinaryFileCommands &&
+               contents.ProjectSettingsRemainsGameManagementDestination &&
+               contents.RetainsProjectRelativeIdentitySavedStateReferenceIntegrityAndSourceOwnership &&
+               !contents.MaintainsSeparateSecondBrowserOrAssetRegistry &&
+               contents.Assets.Count == 11 &&
+               contents.Assets.Any(asset => asset.AssetId == hud.AssetId && asset.Name == "HUD Main" &&
+                   asset.Kind == "hud" && asset.OwningIntegratedEditor == "CUI Visual Builder") &&
+               contents.Assets.Any(asset => asset.Name == "PlayerController" && asset.OwningIntegratedEditor == "Code") &&
+               contents.Assets.Any(asset => asset.Name == "Crate" && asset.OwningIntegratedEditor == "Sculpt"),
+            "Contents destination did not use the shared Files-based Games browser wrapper with Games icon/accent/project scope, inherit Files capabilities, adapt New/+ Add menu to game-specific options, route creation, show asset types/context commands like Set as Main Scene, retain ordinary commands/project identity, or list the actual assets without a second browser/registry");
+        var compactContents = await rt.Games.OpenContentsAsync(new GameContentsRequest(nativeId, null, Compact: true), owner)
+            .ConfigureAwait(false);
+        Expect(compactContents.IsCompactDrawer && compactContents.UsesSharedFilesBasedBrowserWrapper &&
+               compactContents.ProjectBoundScope &&
+               compactContents.AddMenuOptions.SequenceEqual(expectedAddOptions, StringComparer.Ordinal) &&
+               compactContents.ContextCommands.SequenceEqual(contents.ContextCommands, StringComparer.Ordinal) &&
+               compactContents.Assets.Select(asset => asset.AssetId).SequenceEqual(
+                   contents.Assets.Select(asset => asset.AssetId), StringComparer.Ordinal),
+            "Compact Contents drawer did not reuse the same Files-based Games browser, creation/context commands or actual assets/identities");
+
+        var mainObjects = new[]
+        {
+            new GameSceneObjectInput("player-main", "Player", "Player Character",
+                X: 10, Y: 20, Z: 30, HasMovementComponent: true, Speed: 600, JumpHeight: 120,
+                CollisionFacts: "Capsule collision against WorldStatic"),
+            new GameSceneObjectInput("checkpoint-main", "Checkpoint", "Checkpoint",
+                X: 100, Y: 50, Z: 0, TriggerShape: "Box", Target: "Level2", Action: "Save progress")
+        };
+        var mainScene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            nativeId, "Main Level", "3D", SetAsMainScene: true, Objects: mainObjects), owner).ConfigureAwait(false);
+        var mainSceneId = mainScene.SceneId;
+        Expect(!string.IsNullOrWhiteSpace(mainSceneId) && mainScene.ProjectId == nativeId &&
+               mainScene.ProjectName == "Aurora" && mainScene.SceneName == "Main Level" &&
+               mainScene.Dimension == "3D" && mainScene.IsMainScene &&
+               mainScene.MainSceneId == mainSceneId && mainScene.SavingState == "Saved" &&
+               mainScene.SceneFormat == ".scene" && mainScene.NativeSceneFormat &&
+               !mainScene.LegacyTscnAdapter && mainScene.Loadable &&
+               mainScene.StableIdentity == $"{nativeId}/{mainSceneId}" &&
+               mainScene.SceneIdentityPreservedAcrossRenameAndReorder &&
+               mainScene.Message.Contains(".scene", StringComparison.Ordinal) &&
+               mainScene.Message.Contains("not canonical authored scenes", StringComparison.Ordinal),
+            "Creating a 3D scene did not use native .scene format, make it the main scene, retain stable identity, surface UE6/legacy internal adapter semantics or set saved/loadable state");
+
+        var spriteScene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            nativeId, "Sprite Level", "2D", SetAsMainScene: false,
+            Objects: [new GameSceneObjectInput("sprite-main", "Sprite", "Sprite", X: 5, Y: 6, Z: 0)]),
+            owner).ConfigureAwait(false);
+        var spriteId = spriteScene.SceneId;
+        Expect(!string.IsNullOrWhiteSpace(spriteId) && spriteScene.Dimension == "2D" &&
+               !spriteScene.IsMainScene && spriteScene.MainSceneId == mainSceneId &&
+               spriteScene.SceneFormat == ".scene" && spriteScene.NativeSceneFormat &&
+               !spriteScene.LegacyTscnAdapter && spriteScene.Loadable &&
+               spriteScene.StableIdentity == $"{nativeId}/{spriteId}",
+            "Creating a 2D scene did not keep 2D dimension, avoid replacing the main scene, use native .scene format or retain stable identity");
+        var legacyScene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            nativeId, "Legacy Level", "3D", SetAsMainScene: false, LegacyTscn: true), owner).ConfigureAwait(false);
+        Expect(legacyScene.SceneFormat == ".tscn (legacy adapter)" &&
+               !legacyScene.NativeSceneFormat && legacyScene.LegacyTscnAdapter &&
+               !legacyScene.IsMainScene && legacyScene.MainSceneId == mainSceneId &&
+               legacyScene.Loadable,
+            "A compatible .tscn input was not handled through the legacy adapter while leaving the main scene unchanged");
+        var brokenScene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            nativeId, "Broken Level", "3D", SetAsMainScene: false, Loadable: false), owner).ConfigureAwait(false);
+        Expect(!brokenScene.Loadable && !brokenScene.IsMainScene &&
+               brokenScene.MainSceneId == mainSceneId,
+            "An unloadable level was not retained as non-loadable or changed the main scene");
+
+        var renamed = await rt.Games.RenameSceneAsync(new GameSceneRenameRequest(
+            nativeId, spriteId, "Sprite Level Renamed"), owner).ConfigureAwait(false);
+        Expect(renamed.SceneId == spriteId && renamed.SceneName == "Sprite Level Renamed" &&
+               renamed.StableIdentity == spriteScene.StableIdentity &&
+               renamed.IsMainScene == false && renamed.MainSceneId == mainSceneId &&
+               renamed.Dimension == "2D",
+            "Renaming a scene did not retain its stable scene identity, main-scene status or dimension");
+        var reordered = await rt.Games.ReorderScenesAsync(new GameSceneOrderRequest(
+            nativeId, [spriteId, mainSceneId, legacyScene.SceneId, brokenScene.SceneId]), owner)
+            .ConfigureAwait(false);
+        Expect(reordered.ProjectId == nativeId && reordered.MainSceneId == mainSceneId &&
+               reordered.SceneIdentitiesPreserved &&
+               reordered.Scenes.Select(scene => scene.SceneId).SequenceEqual(
+                   [spriteId, mainSceneId, legacyScene.SceneId, brokenScene.SceneId], StringComparer.Ordinal) &&
+               reordered.Scenes.Single(scene => scene.SceneId == spriteId).StableIdentity == spriteScene.StableIdentity &&
+               reordered.Scenes.Single(scene => scene.SceneId == mainSceneId).IsMainScene &&
+               reordered.Scenes.Single(scene => scene.SceneId == spriteId).SceneName == "Sprite Level Renamed",
+            "Reordering scenes did not preserve stable identities, rename and current main-scene identity");
+        await ExpectV10Async(
+            () => rt.Games.ReorderScenesAsync(new GameSceneOrderRequest(nativeId, [spriteId, mainSceneId]), owner),
+            "games.scene_order_invalid", "reordering with an incomplete scene list").ConfigureAwait(false);
+
+        var unconfirmedLoad = await rt.Games.LoadLevelAsync(new GameLevelLoadRequest(
+            nativeId, mainSceneId, EngineConfirmed: false), owner).ConfigureAwait(false);
+        Expect(unconfirmedLoad.LevelLoadContract == "Level.Load()" &&
+               unconfirmedLoad.PreviousActiveLevelId is null &&
+               unconfirmedLoad.ActiveRuntimeLevelId is null &&
+               !unconfirmedLoad.LoadCompleted &&
+               unconfirmedLoad.State == "Awaiting engine confirmation" &&
+               unconfirmedLoad.Error is null && unconfirmedLoad.OnlyOneGameplayLevelLoaded &&
+               unconfirmedLoad.EditorTabsRemainIndependent,
+            "Level.Load() without engine confirmation reported a completed load or changed the active runtime level");
+        var firstLoad = await rt.Games.LoadLevelAsync(new GameLevelLoadRequest(
+            nativeId, mainSceneId, EngineConfirmed: true), owner).ConfigureAwait(false);
+        Expect(firstLoad.LevelLoadContract == "Level.Load()" && firstLoad.LoadCompleted &&
+               firstLoad.State == "Loaded" && firstLoad.PreviousActiveLevelId is null &&
+               firstLoad.ActiveRuntimeLevelId == mainSceneId &&
+               firstLoad.OnlyOneGameplayLevelLoaded && firstLoad.EditorTabsRemainIndependent,
+            "Engine-confirmed Level.Load() did not set the active runtime level or report load complete");
+        var pendingSecondLoad = await rt.Games.LoadLevelAsync(new GameLevelLoadRequest(
+            nativeId, spriteId, EngineConfirmed: false), owner).ConfigureAwait(false);
+        Expect(!pendingSecondLoad.LoadCompleted &&
+               pendingSecondLoad.PreviousActiveLevelId == mainSceneId &&
+               pendingSecondLoad.ActiveRuntimeLevelId == mainSceneId &&
+               pendingSecondLoad.State == "Awaiting engine confirmation",
+            "Unconfirmed second-level load changed the active runtime level or reported completion");
+        var secondLoad = await rt.Games.LoadLevelAsync(new GameLevelLoadRequest(
+            nativeId, spriteId, EngineConfirmed: true), owner).ConfigureAwait(false);
+        Expect(secondLoad.LoadCompleted && secondLoad.State == "Loaded" &&
+               secondLoad.PreviousActiveLevelId == mainSceneId &&
+               secondLoad.ActiveRuntimeLevelId == spriteId &&
+               secondLoad.OnlyOneGameplayLevelLoaded && secondLoad.EditorTabsRemainIndependent,
+            "Confirmed second Level.Load() did not switch the single active runtime level or conflate editor tabs");
+        await ExpectV10Async(
+            () => rt.Games.LoadLevelAsync(new GameLevelLoadRequest(nativeId, "scene-missing", EngineConfirmed: true), owner),
+            "games.level_not_found", "loading a missing level").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.LoadLevelAsync(new GameLevelLoadRequest(nativeId, brokenScene.SceneId, EngineConfirmed: true), owner),
+            "games.level_unloadable", "loading an unloadable level").ConfigureAwait(false);
+
+        var scene = await rt.Games.OpenSceneAsync(new GameSceneOpenRequest(
+            nativeId, mainSceneId, SelectedObjectId: "player-main", Narrow: false), owner).ConfigureAwait(false);
+        var player = scene.SceneGraph.Single(item => item.ObjectId == "player-main");
+        var checkpoint = scene.SceneGraph.Single(item => item.ObjectId == "checkpoint-main");
+        var inspector = scene.Inspector;
+        Expect(scene.ProjectId == nativeId && scene.ProjectName == "Aurora" &&
+               scene.SceneId == mainSceneId && scene.SceneName == "Main Level" &&
+               scene.SceneDimension == "3D" && scene.SavingState == "Saved" &&
+               scene.OpensInOwnOrdinaryHavenTab && scene.ContainsSceneViewerEditor &&
+               scene.ContextualToolbarCommands.SequenceEqual(["Authoring", "Play test"], StringComparer.Ordinal) &&
+               scene.CompactContextualToolbar && scene.SceneGraph.Count == 2 &&
+               scene.SceneGraphAuthoredEntitiesAndComponents && scene.CentralInteractiveViewport &&
+               scene.ProjectBoundContentsDrawerAvailable && !scene.MandatoryPermanentlyVisibleAssetsGrid &&
+               scene.PanelsResizableAndCollapsible &&
+               scene.ResponsiveAlternativesRetainSelectionAndAuthoringState &&
+               scene.AnimationTimelineAvailable &&
+               scene.TimelineHasPreviewClipCurrentTimeRulerAndPropertyTracks &&
+               scene.SelectionInHierarchyViewportAndInspectorResolvesSameObject &&
+               scene.SelectedObject.ObjectId == "player-main" &&
+               player is
+               {
+                   Name: "Player",
+                   Type: "Player Character",
+                   TypeIcon: "user",
+                   X: 10,
+                   Y: 20,
+                   Z: 30,
+                   HasMovementComponent: true,
+                   Speed: 600,
+                   JumpHeight: 120,
+                   SpeedLabel: "Speed (units/s)",
+                   JumpHeightLabel: "Jump height (units)",
+                   CollisionFacts: "Capsule collision against WorldStatic",
+                   NumericControlsExposeBoundsAndStep: true
+               } &&
+               checkpoint is { Name: "Checkpoint", Type: "Checkpoint", TypeIcon: "flag", X: 100, Y: 50, Z: 0, TriggerShape: "Box", Target: "Level2", Action: "Save progress" } &&
+               scene.InspectorReflectsSelectedObjectAndDimension &&
+               scene.ViewportDimension == "3D" &&
+               scene.ViewportTools.SequenceEqual(["Select", "Move", "Rotate", "Scale"], StringComparer.Ordinal) &&
+               scene.LocalAndWorldSpaceControls &&
+               scene.ViewportAuthoringPerspective == "Perspective" &&
+               scene.ViewportSelection == "Player" &&
+               scene.InspectorTransformFields.SequenceEqual(["X", "Y", "Z"], StringComparer.Ordinal) &&
+               !scene.UnsupportedZFieldPresentFor2D &&
+               scene.AddComponentLabel == "Add component" &&
+               scene.RegisteredPurposefulComponents.SequenceEqual(
+                   ["Player Character movement", "Checkpoint", "Camera", "Light"], StringComparer.Ordinal) &&
+               scene.TwoDAndThreeDNotSeparateRigidApplicationTabs &&
+               scene.ThreeDSceneSupports2DCamerasAndHybrid && scene.UiAssetsOpenInOwningEditor &&
+               scene.AuthoredSceneChangesSeparateFromPlayTestState &&
+               scene.AlternativeViewportOrCameraRetainsSameSceneAndObjectIdentities &&
+               !scene.CameraOrViewChangeConvertsAuthoredDimension &&
+               !scene.NarrowLayoutUsesReachableLabelledPanels &&
+               scene.ContentsDrawerUsesSameFilesBasedGamesBrowser &&
+               !scene.LayoutChangeFlattensAuthoredObjectsOrUnlinksAssets &&
+               scene.ContentsDrawer is not null &&
+               scene.ContentsDrawer.IsCompactDrawer &&
+               scene.ContentsDrawer.ProjectId == nativeId &&
+               scene.ContentsDrawer.UsesSharedFilesBasedBrowserWrapper &&
+               scene.ContentsDrawer.ProjectBoundScope &&
+               scene.ContentsDrawer.AddMenuOptions.SequenceEqual(expectedAddOptions, StringComparer.Ordinal) &&
+               scene.ContentsDrawer.ContextCommands.SequenceEqual(contents.ContextCommands, StringComparer.Ordinal) &&
+               scene.ContentsDrawer.Assets.Select(asset => asset.AssetId).SequenceEqual(
+                   compactContents.Assets.Select(asset => asset.AssetId), StringComparer.Ordinal) &&
+               scene.LightingStyle == "In World" &&
+               scene.LightingStyleChoices.SequenceEqual(["In World", "Lit"], StringComparer.Ordinal) &&
+               scene.InWorldUsesAuthoredLightingComponentsAndCalculations &&
+               !scene.LitRendersAuthoredOriginalBrightnessWithoutLightingCalculations &&
+               scene.LightingStyleExplanation.Contains("authored lighting components", StringComparison.Ordinal) &&
+               scene.LightingStylePreservedInLevelAndAppliedInSceneAndPlayTest &&
+               !scene.OtherLevelsLightingChanged &&
+               !scene.PretendsUnsupportedRenderingApplied,
+            "Scene editor did not open in its own ordinary Haven tab with project/scene identity/saving state, contextual toolbar, Scene Graph/viewport/inspector selection resolution, resizable/collapsible responsive panels and timeline, transform/viewport tools/dimension-aware inspector, same Contents drawer assets/commands as Manage Game, or scene-wide In World lighting defaults");
+        Expect(inspector is not null &&
+               inspector.DisclosureTitle == "Properties" && inspector.ObjectIcon == "user" &&
+               inspector.ObjectName == "Player" && inspector.ObjectType == "Player Character" &&
+               inspector.ShowsIconNameTypeAboveTransform &&
+               inspector.GroupApplicableNumericTransformAxes &&
+               inspector.TransformAxes.SequenceEqual(["X", "Y", "Z"], StringComparer.Ordinal) &&
+               !inspector.UnsupportedZFieldPresent &&
+               inspector.HasMovementComponent && inspector.MovementHeading == "Movement" &&
+               inspector.SpeedLabel == "Speed (units/s)" && inspector.Speed == 600 &&
+               inspector.JumpHeightLabel == "Jump height (units)" && inspector.JumpHeight == 120 &&
+               inspector.CollisionFacts == "Capsule collision against WorldStatic" &&
+               !inspector.HasCheckpointComponent && inspector.TriggerShape is null &&
+               inspector.Target is null && inspector.Action is null &&
+               inspector.ViewSourceLabel == "View source" &&
+               inspector.ViewSourceFollowsComponentDetails &&
+               inspector.MovementPropertiesRemainAvailableInDevelopment &&
+               inspector.CheckpointPropertiesRemainAvailableInDevelopment &&
+               inspector.NumericControlsExposeBoundsAndStep &&
+               inspector.SpeedBounds == "0..1200" && inspector.SpeedStep == "10" &&
+               inspector.JumpHeightBounds == "0..500" && inspector.JumpHeightStep == "5" &&
+               inspector.AddComponentLabel == "Add component" &&
+               inspector.RegisteredPurposefulComponents.SequenceEqual(
+                   ["Player Character movement", "Checkpoint", "Camera", "Light"], StringComparer.Ordinal) &&
+               inspector.ChangeRetainsValueOnObjectAndRefreshesAuthoredRepresentation,
+            "Player Properties inspector did not show icon/name/type above transform, 3D axes, Movement Speed/Jump height with units and collision facts, View source, Development availability, numeric bounds/step or Add component purposeful components");
+
+        var cameraScene = await rt.Games.OpenSceneAsync(new GameSceneOpenRequest(
+            nativeId, mainSceneId, SelectedObjectId: "checkpoint-main", CameraView: "2D camera",
+            Narrow: true), owner).ConfigureAwait(false);
+        var checkpointInspector = cameraScene.Inspector;
+        Expect(cameraScene.SceneId == mainSceneId && cameraScene.SceneDimension == "3D" &&
+               cameraScene.ViewportDimension == "3D" &&
+               cameraScene.ViewportAuthoringPerspective.Contains("3D scene / 2D camera view", StringComparison.Ordinal) &&
+               cameraScene.ThreeDSceneSupports2DCamerasAndHybrid &&
+               cameraScene.AlternativeViewportOrCameraRetainsSameSceneAndObjectIdentities &&
+               !cameraScene.CameraOrViewChangeConvertsAuthoredDimension &&
+               cameraScene.NarrowLayoutUsesReachableLabelledPanels &&
+               cameraScene.SelectedObject.ObjectId == "checkpoint-main" &&
+               cameraScene.SceneGraph.Select(item => item.ObjectId).SequenceEqual(
+                   scene.SceneGraph.Select(item => item.ObjectId), StringComparer.Ordinal) &&
+               cameraScene.InspectorReflectsSelectedObjectAndDimension &&
+               checkpointInspector is not null &&
+               checkpointInspector.ObjectName == "Checkpoint" &&
+               checkpointInspector.ObjectType == "Checkpoint" &&
+               checkpointInspector.ObjectIcon == "flag" &&
+               checkpointInspector.TransformAxes.SequenceEqual(["X", "Y", "Z"], StringComparer.Ordinal) &&
+               !checkpointInspector.UnsupportedZFieldPresent &&
+               !checkpointInspector.HasMovementComponent &&
+               checkpointInspector.HasCheckpointComponent &&
+               checkpointInspector.TriggerShapeLabel == "Trigger shape" &&
+               checkpointInspector.TriggerShape == "Box" &&
+               checkpointInspector.TargetLabel == "Target" && checkpointInspector.Target == "Level2" &&
+               checkpointInspector.ActionLabel == "Action" &&
+               checkpointInspector.Action == "Save progress" &&
+               checkpointInspector.CheckpointPropertiesRemainAvailableInDevelopment &&
+               checkpointInspector.ViewSourceFollowsComponentDetails &&
+               checkpointInspector.ChangeRetainsValueOnObjectAndRefreshesAuthoredRepresentation,
+            "3D scene with a 2D camera view did not retain the same 3D authored dimension/scene/object identities, support hybrid view or reflect the Checkpoint trigger shape/target/action in the inspector; narrow panels were not reachable/labelled");
+
+        var spriteView = await rt.Games.OpenSceneAsync(new GameSceneOpenRequest(
+            nativeId, spriteId, Narrow: false), owner).ConfigureAwait(false);
+        Expect(spriteView.SceneDimension == "2D" && spriteView.ViewportDimension == "2D" &&
+               spriteView.SceneName == "Sprite Level Renamed" &&
+               spriteView.InspectorTransformFields.SequenceEqual(["X", "Y"], StringComparer.Ordinal) &&
+               spriteView.Inspector is not null &&
+               spriteView.Inspector.TransformAxes.SequenceEqual(["X", "Y"], StringComparer.Ordinal) &&
+               !spriteView.Inspector.UnsupportedZFieldPresent &&
+               !spriteView.Inspector.UnsupportedZFieldPresent &&
+               !spriteView.UnsupportedZFieldPresentFor2D &&
+               spriteView.InspectorReflectsSelectedObjectAndDimension &&
+               !spriteView.ThreeDSceneSupports2DCamerasAndHybrid &&
+               spriteView.TwoDAndThreeDNotSeparateRigidApplicationTabs,
+            "2D scene editor did not expose 2D viewport/transform axes without an unsupported Z field, or incorrectly claimed 3D hybrid support");
+
+        var updated = await rt.Games.UpdateSceneObjectAsync(new GameSceneObjectUpdateRequest(
+            nativeId, mainSceneId, "player-main", X: 15, Y: 25, Z: 35, Speed: 720, JumpHeight: 140,
+            Name: "Hero"), owner).ConfigureAwait(false);
+        Expect(updated.SelectedObject is
+               {
+                   ObjectId: "player-main",
+                   Name: "Hero",
+                   X: 15,
+                   Y: 25,
+                   Z: 35,
+                   Speed: 720,
+                   JumpHeight: 140
+               } &&
+               updated.Inspector is not null &&
+               updated.Inspector.ObjectName == "Hero" &&
+               updated.Inspector.Speed == 720 && updated.Inspector.JumpHeight == 140 &&
+               updated.Inspector.ChangeRetainsValueOnObjectAndRefreshesAuthoredRepresentation &&
+               updated.Inspector.MovementPropertiesRemainAvailableInDevelopment,
+            "Updating a Player component field did not retain the value on the object, refresh authored representation or keep movement values consistent in the inspector/Development");
+        var persistedHero = await rt.Games.OpenSceneAsync(new GameSceneOpenRequest(
+            nativeId, mainSceneId, SelectedObjectId: "player-main"), owner).ConfigureAwait(false);
+        Expect(persistedHero.SelectedObject.Name == "Hero" &&
+               persistedHero.SelectedObject.Speed == 720 &&
+               persistedHero.SelectedObject.JumpHeight == 140 &&
+               persistedHero.SelectedObject.X == 15 && persistedHero.SelectedObject.Y == 25 &&
+               persistedHero.SelectedObject.Z == 35,
+            "Updated scene component values did not persist on the same object after reopening the scene");
+        await ExpectV10Async(
+            () => rt.Games.UpdateSceneObjectAsync(new GameSceneObjectUpdateRequest(
+                nativeId, mainSceneId, "player-main", Speed: 1500), owner),
+            "games.numeric_out_of_bounds", "setting Speed beyond exposed bounds").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.UpdateSceneObjectAsync(new GameSceneObjectUpdateRequest(
+                nativeId, mainSceneId, "player-main", JumpHeight: 600), owner),
+            "games.numeric_out_of_bounds", "setting Jump height beyond exposed bounds").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.Games.SetLightingStyleAsync(new GameLightingStyleRequest(
+                nativeId, mainSceneId, "Unlit"), owner),
+            "games.lighting_style_invalid", "unsupported Lighting Style choice").ConfigureAwait(false);
+        var lit = await rt.Games.SetLightingStyleAsync(new GameLightingStyleRequest(
+            nativeId, mainSceneId, "Lit"), owner).ConfigureAwait(false);
+        Expect(lit.ProjectId == nativeId && lit.SceneId == mainSceneId &&
+               lit.LightingStyle == "Lit" &&
+               lit.LightingStyleChoices.SequenceEqual(["In World", "Lit"], StringComparer.Ordinal) &&
+               !lit.InWorldUsesAuthoredLightingComponentsAndCalculations &&
+               lit.LitRendersAuthoredOriginalBrightnessWithoutLightingCalculations &&
+               lit.Explanation.Contains("unlit", StringComparison.OrdinalIgnoreCase) &&
+               lit.Explanation.Contains("despite the option's name", StringComparison.OrdinalIgnoreCase) &&
+               lit.PreservedInLevelAuthoredConfiguration &&
+               lit.SameSemanticsInSceneAndPlayTesting &&
+               !lit.OtherLevelsLightingChanged && !lit.PretendsUnsupportedRenderingApplied,
+            "Lit Lighting Style did not preserve the authored choice, explain unlit semantics despite its name or keep semantics consistent without affecting other levels");
+        var litScene = await rt.Games.OpenSceneAsync(new GameSceneOpenRequest(nativeId, mainSceneId), owner)
+            .ConfigureAwait(false);
+        var otherScene = await rt.Games.OpenSceneAsync(new GameSceneOpenRequest(nativeId, spriteId), owner)
+            .ConfigureAwait(false);
+        Expect(litScene.LightingStyle == "Lit" &&
+               litScene.LitRendersAuthoredOriginalBrightnessWithoutLightingCalculations &&
+               !litScene.InWorldUsesAuthoredLightingComponentsAndCalculations &&
+               litScene.LightingStyleExplanation.Contains("unlit", StringComparison.OrdinalIgnoreCase) &&
+               litScene.LightingStylePreservedInLevelAndAppliedInSceneAndPlayTest &&
+               litScene.LightingStyleChoices.SequenceEqual(["In World", "Lit"], StringComparer.Ordinal) &&
+               otherScene.LightingStyle == "In World" &&
+               otherScene.InWorldUsesAuthoredLightingComponentsAndCalculations &&
+               !litScene.OtherLevelsLightingChanged,
+            "Chosen Lighting Style did not persist in the authored scene, apply with the same semantics, or leave another level's lighting unchanged");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-games-stranger",
+            PrincipalKind.User, "Games Stranger", "games-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenProjectAsync(new GameProjectOpenRequest(legacyId), stranger),
+            "games.project_not_found", "opening a Games project as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenSceneAsync(new GameSceneOpenRequest(nativeId, mainSceneId), stranger),
+            "games.project_not_found", "opening a scene as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.LoadLevelAsync(new GameLevelLoadRequest(nativeId, mainSceneId), stranger),
+            "games.project_not_found", "loading a level as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.SetLightingStyleAsync(new GameLightingStyleRequest(nativeId, mainSceneId, "Lit"), stranger),
+            "games.project_not_found", "setting lighting as another principal").ConfigureAwait(false);
+
+        return "Games owns scene, runtime and asset semantics while reusing NAV-01 Home and Build/UI editing. Games Home is an Unreal-style 9UI Home with embedded Project Browser (not pop-out) providing search, pinning, creation/opening and adding Build/custom projects; project cards retain identity/name/location/thumbnail/save/setup state; new projects use native .9to1game format and never expose project.godot as canonical; compatible Godot projects use the legacy adapter with preserved upstream attribution and accurate engine/dependency/failure disclosure; creation/opening validate the real project, not a placeholder; search/pinning preserve identity. Manage Game is the project-bound NAV-01 management view with Project settings/separate Contents, replacing the fixed view strip with project-bound document workspace and ordinary Haven tabs, contextual Play test and project-list access; Contents uses the shared Files browser wrapper with Games icon/accent/scope, inherits Files capabilities and game-specific New/+ Add options, routes creation, shows asset types/context commands like Set as Main Scene and retains project identity; the Scene Contents drawer reuses the same compact browser/assets. Scenes use native .scene files, 2D/3D, Set as Main Scene with stable identity across rename/reorder, legacy .tscn through the adapter and validated engine-confirmed Level.Load switching one active runtime level without conflating editor tabs; missing/unloadable levels surface errors. Integrated asset routing opens HUD/menus/widgets in CUI Visual Builder with Unreal workflow, graphs in the graph editor, scripts/shaders in Code, images/sprites/textures in Frame/Picture, models in Sculpt, music/SFX in Wave and cutscenes/videos in Motion, each in ordinary project-bound Haven tabs with stable original asset identity and owning-editor persistence; opening an existing asset updates it, preserves references and does not duplicate/flatten or use a separate donor. Scene editor opens in its own ordinary Haven tab with project/scene identity/saving, contextual authoring/play-test toolbar, Scene Graph, viewport, selected-object inspector, compact Contents drawer, resizable/collapsible responsive panels and animation timeline; hierarchy/viewport/inspector select the same object. Viewport tools Select/Move/Rotate/Scale with local/world-space controls suit the authored dimension; 2D/3D are not rigid app tabs; 3D supports 2D cameras/hybrid; alternative views retain scene/object identities and never convert dimension. Component Properties shows icon/name/type above Transform with applicable axes only, no unsupported Z for 2D, Movement Speed/Jump height units and collision facts or Checkpoint trigger/target/action, View source below; field changes retain values and refresh authored representation, Development keeps same component properties, numeric controls expose bounds/step. Scene Lighting Style is exactly In World or Lit with clear unlit explanation, preserved per level, applied in Scene/play testing, without changing other levels. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
