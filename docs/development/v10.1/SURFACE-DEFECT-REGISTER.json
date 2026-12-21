@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-21T10:40:07Z",
+  "updated_at": "2026-12-21T10:54:49Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -642,19 +642,21 @@
         "V10-REQ-00592",
         "V10-REQ-00593",
         "V10-REQ-00594",
-        "V10-REQ-00595"
+        "V10-REQ-00595",
+        "V10-REQ-00596",
+        "V10-REQ-00597"
       ],
       "workflows": [
-        "Integration package registry, Controls catalogue/presets/readiness, Swarm detail, Delegated work surface, Team detail/participants/promotion review, Autonomous control/Question batch, No Assumptions clarification lifecycle"
+        "Integration package registry, Controls catalogue/presets/readiness, Swarm detail, Delegated work surface, Team detail/participants/promotion review, Autonomous control/Question batch, No Assumptions clarification lifecycle, Self-Reflection mistake/lesson record"
       ],
       "evidence": [
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
-      "commit": "d25dff697",
-      "notes": "Platform foundation V10-REQ-00594/00595 delivered: canonical rt.DevelopmentNoAssumptions No Assumptions control and Received/Applied clarification lifecycle for ordinary owner-authorised task lifecycle only, verified 115/115; Product Lead to integrate production No Assumptions UI and native acceptance (runtime only; no UI acceptance claimed).",
+      "commit": "e7c69a347",
+      "notes": "Platform foundation V10-REQ-00596/00597 delivered: canonical rt.DevelopmentSelfReflection Self-Reflection mistake/lesson record with Agent memory/task-only retention, draft preservation and later-work retrieval, verified 116/116; Product Lead to integrate production Self-Reflection UI and native acceptance (runtime only; no UI acceptance claimed).",
       "updated_by": "product-engineering",
       "surface_id": "intel.integration-management",
-      "updated_at": "2026-12-21T10:40:07Z"
+      "updated_at": "2026-12-21T10:54:49Z"
     }
   },
   "defects": [
@@ -5206,7 +5208,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "REQUESTED",
+      "status": "ACKNOWLEDGED",
       "surface": "composer.scheduled-work",
       "requirements": [
         "V10-REQ-00515"
@@ -5218,8 +5220,8 @@
         "Product Lead to rebase onto current main, integrate scheduled-work management UI and record native UI acceptance evidence."
       ],
       "commit": "4c0ad96cb",
-      "worktree": "/home/jacob/Documents/GitHub/9to1",
-      "branch": "v10.1-shared-foundations",
+      "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
+      "branch": "product/v10.1-production",
       "evidence": [
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
@@ -5227,13 +5229,19 @@
       "integration_status": "foundation verified; product UI integration pending",
       "acceptance_status": "pending",
       "created_at": "2026-12-20T16:54:20Z",
-      "updated_at": "2026-12-20T16:54:20Z",
+      "updated_at": "2026-12-21T10:48:35Z",
       "history": [
         {
           "at": "2026-12-20T16:54:20Z",
           "status": "REQUESTED",
           "note": "created",
           "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-21T10:48:35Z",
+          "status": "ACKNOWLEDGED",
+          "note": "Product-engineering claims R-0015 for production Settings scheduled-work/Repeat management UI over canonical IScheduledWorkService; will verify real UI records, configured-inactive state, Pause/Resume/Stop retention and Repeat controls on a disposable profile.",
+          "by": "product-engineering"
         }
       ]
     },
