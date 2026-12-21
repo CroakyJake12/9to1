@@ -20,6 +20,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             return true;
         if (TryGetDevContextItemValue(item, path, out value)) return true;
         if (TryGetDevReviewItemValue(item, path, out value)) return true;
+        if (TryGetDevDesignItemValue(item, path, out value)) return true;
         value = null;
         var matched = false;
         if (item is ProjectEntryItem entry)

@@ -35,7 +35,8 @@ internal static class HomeAppsCuiDocument
             const string navigationPrefix = "home-nav:";
             if (source.StartsWith(navigationPrefix, StringComparison.Ordinal))
                 return BrowserCanonicalIcons.ResolveCatalogIcon(source[navigationPrefix.Length..], target);
-            if (string.Equals(source, "avares://Haven/Assets/repeat-loop.svg", StringComparison.Ordinal))
+            if (string.Equals(source, "avares://Haven/Assets/repeat-loop.svg", StringComparison.Ordinal) ||
+                string.Equals(source, "avares://Haven/Assets/ping-pong.svg", StringComparison.Ordinal))
                 return Haven.Desktop.HavenUI.Backend.HavenPackagedSvgResolver.Resolve(source, target);
             return HomeRailPackagedIcons.Resolve(source, target) ?? HomeAppBrandingIcons.Resolve(source, target);
         });

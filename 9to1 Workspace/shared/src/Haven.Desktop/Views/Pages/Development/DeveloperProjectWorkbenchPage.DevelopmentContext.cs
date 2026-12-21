@@ -222,7 +222,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 lock (_gate)
                 {
                     _devContextPanelOpen = !_devContextPanelOpen;
-                    if (_devContextPanelOpen) _devReviewPanelOpen = false;
+                    if (_devContextPanelOpen)
+                    {
+                        _devReviewPanelOpen = false;
+                        _devDesignPanelOpen = false;
+                    }
                     _devContextStatus = _devContextPanelOpen
                         ? _devContext is { } existing
                             ? existing.Message ?? "Development context is open beside the active project."

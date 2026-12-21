@@ -1,0 +1,26 @@
+2026-12-21T16:36:21.3304887+00:00  development_design.visual_proposal_selected  devctx-3fcdee8c72eb44a39ae6e3552a94ae23  {}
+2026-12-21T16:37:44.8973025+00:00  development_design.planning_notes_saved  devctx-3fcdee8c72eb44a39ae6e3552a94ae23  {}
+2026-12-21T16:38:37.9817091+00:00  development_design.generative_ui_study_opened  devctx-3fcdee8c72eb44a39ae6e3552a94ae23  {}
+2026-12-21T16:43:34.6547338+00:00  development_design.in_depth_plan_recorded  devctx-3fcdee8c72eb44a39ae6e3552a94ae23  {}
+2026-12-21T16:44:19.4131447+00:00  development_design.in_depth_plan_recorded  devctx-3fcdee8c72eb44a39ae6e3552a94ae23  {}
+2026-12-21T16:45:37.4602284+00:00  development_design.in_depth_plan_recorded  devctx-3fcdee8c72eb44a39ae6e3552a94ae23  {}
+2026-12-21T16:48:21.5621153+00:00  development_design.ping_pong_source_retained  devctx-3fcdee8c72eb44a39ae6e3552a94ae23  {}
+2026-12-21T18:09:31.1319556+00:00  development_design.ping_pong_handover  devctx-3fcdee8c72eb44a39ae6e3552a94ae23  {}
+2026-12-21T18:11:34.8148433+00:00  development_design.ping_pong_handover  devctx-3fcdee8c72eb44a39ae6e3552a94ae23  {}
+2026-12-21T18:11:35.0201228+00:00  development_design.ping_pong_handover  devctx-3fcdee8c72eb44a39ae6e3552a94ae23  {}
+2026-12-21T18:11:35.1537181+00:00  development_design.ping_pong_handover  devctx-3fcdee8c72eb44a39ae6e3552a94ae23  {}
+2026-12-21T18:11:35.2397313+00:00  development_design.ping_pong_handover  devctx-3fcdee8c72eb44a39ae6e3552a94ae23  {}
+2026-12-21T18:11:35.3283367+00:00  development_design.ping_pong_handover  devctx-3fcdee8c72eb44a39ae6e3552a94ae23  {}
+2026-12-21T18:33:13.0507707+00:00  development_design.design_accepted  devctx-3fcdee8c72eb44a39ae6e3552a94ae23  {}
+2026-12-21T19:01:05.0462527+00:00  development_design.implementation_change_recorded  devctx-3fcdee8c72eb44a39ae6e3552a94ae23  {}
+2026-12-21T19:07:45.6712459+00:00  development_design.decision_resolved  devctx-3fcdee8c72eb44a39ae6e3552a94ae23  {}
+
+  1  development_design.decision_resolved
+  1  development_design.design_accepted
+  1  development_design.generative_ui_study_opened
+  1  development_design.implementation_change_recorded
+  3  development_design.in_depth_plan_recorded
+  6  development_design.ping_pong_handover
+  1  development_design.ping_pong_source_retained
+  1  development_design.planning_notes_saved
+  1  development_design.visual_proposal_selected

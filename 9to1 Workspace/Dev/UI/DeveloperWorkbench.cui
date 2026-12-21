@@ -24,6 +24,9 @@
     <Action name="dev.review.select-file" command="dev.review.select-file" parameter="{Binding file.FileId}" />
     <Action name="dev.review.open-file" command="dev.review.open-file" parameter="{Binding file.FileId}" />
     <Action name="dev.review.resolve-conflict" command="dev.review.resolve-conflict" parameter="{Binding conflictAction.Resolution}" />
+    <Action name="dev.design.toggle" command="dev.design.toggle" />
+    <Action name="dev.design.close" command="dev.design.close" />
+    <Action name="dev.design.select-proposal" command="dev.design.select-proposal" parameter="{Binding proposal.ProposalId}" />
     <Action name="dev.mission-open-changed-file" command="dev.mission-open-changed-file" parameter="{Binding changedFile.SelectionKey}" />
   </Actions>
   <Page OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
@@ -69,6 +72,7 @@
           <Button Content="Project settings" Action="dev.layout.project" id="dev-view-project" Selected="{Binding LayoutProjectSelected}" MinHeight="36" />
           <Button Content="Context" Action="dev.context.toggle" id="dev-view-context" Selected="{Binding DevContextPanelOpen}" IsVisible="{Binding DevContextAvailable}" Tooltip="Open the development context conversation beside this project" MinHeight="36" />
           <Button Content="Review" Action="dev.review.toggle" id="dev-view-review" Selected="{Binding DevReviewPanelOpen}" IsVisible="{Binding DevReviewAvailable}" Tooltip="Open development review changes and verification beside this project" MinHeight="36" />
+          <Button Content="Design" Action="dev.design.toggle" id="dev-view-design" Selected="{Binding DevDesignPanelOpen}" IsVisible="{Binding DevDesignAvailable}" Tooltip="Open Visual Planning, In-Depth Plan, Ping Pong and accepted-design inputs beside this project" MinHeight="36" />
         </Container>
       </Container>
       <Container id="dev-workbench-main" Type="Grid" ColumnSizes="{Binding LayoutMainColumns}" RowSizes="{Binding LayoutMainRows}" Row="1" Background="{Resource CuiTransparentBrush}">
@@ -753,6 +757,127 @@
           <Container id="dev-review-summary" Type="Vertical Stack" CellGap="4" IsVisible="{Binding ShowDevReviewSummary}" accessible-name="Result summary and checks">
             <Text id="dev-review-summary-title" Text="{Binding DevReviewSummaryTitle}" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
             <Text id="dev-review-summary-text" Text="{Binding DevReviewSummaryText}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+        </Container>
+        <Container id="dev-design-panel" Type="Vertical Stack" Row="0" Column="{Binding LayoutEditorColumn}" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="8" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding DevDesignPanelOpen}" AccessibleName="Development design inputs beside active project">
+          <Container id="dev-design-heading" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+            <Text id="dev-design-heading-title" Text="Design inputs" FontSize="18" FontRole="SectionTitle" VerticalAlignment="Center" />
+            <Button id="dev-design-close" Column="1" action="dev.design.close" content="×" Width="30" Height="30" MinWidth="0" MinHeight="30" Padding="2" CornerRadius="10" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" accessible-name="Close design inputs" />
+          </Container>
+          <Text id="dev-design-status" Text="{Binding DevDesignStatus}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" accessible-name="Design inputs status" />
+          <Container id="dev-design-top-actions" Type="Wrap" CellGap="6">
+            <Button id="dev-design-open" action="dev.design.open" content="Open design view" Interactive="{Binding CanDevDesignOpen}" MinHeight="34" CornerRadius="10" />
+            <Button id="dev-design-open-visual-detail" action="dev.design.open-visual-detail" content="Open Visual Planning detail" Interactive="{Binding CanDevDesignOpenVisualDetail}" MinHeight="34" CornerRadius="10" />
+          </Container>
+          <Text id="dev-design-summary" Text="{Binding DevDesignSummary}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text id="dev-design-visual-summary" Text="{Binding DevDesignVisualSummary}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text id="dev-design-indepth-summary" Text="{Binding DevDesignInDepthSummary}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container id="dev-design-visual-detail" Type="Vertical Stack" CellGap="5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10" IsVisible="{Binding DevDesignVisualDetailVisible}" accessible-name="Visual Planning detail">
+            <Text id="dev-design-visual-detail-title" Text="{Binding DevDesignVisualDetailTitle}" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+            <Container id="dev-design-proposals" Type="Vertical Stack" CellGap="4" IsVisible="{Binding ShowDevDesignProposals}" accessible-name="Visual Planning proposals">
+              <Repeat id="dev-design-proposal-list" Source="{Binding DevDesignProposals}" As="proposal" Key="{Binding proposal.ProposalId}">
+                <Button id="dev-design-proposal" action="dev.design.select-proposal" Selected="{Binding proposal.Selected}" HorizontalContentAlignment="Stretch" MinHeight="44" Padding="8 5" CornerRadius="10" accessible-name="{Binding proposal.AccessibleName}">
+                  <Container id="dev-design-proposal-copy" Type="Vertical Stack" CellGap="1">
+                    <Text id="dev-design-proposal-title" Text="{Binding proposal.Title}" FontSize="12" FontWeight="650" TextWrapping="Wrap" />
+                    <Text id="dev-design-proposal-revision" Text="{Binding proposal.Revision}" FontSize="10" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text id="dev-design-proposal-thumb" Text="{Binding proposal.ThumbnailReference}" FontSize="10" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  </Container>
+                </Button>
+              </Repeat>
+            </Container>
+            <Text id="dev-design-selected-proposal" Text="{Binding DevDesignSelectedProposal}" FontSize="11" TextWrapping="Wrap" />
+            <Input id="dev-design-planning-notes" Type="Text" Value="{Binding DevDesignPagePlanningNotes}" placeholdertext="Decisions and revisions for Visual Planning" accessible-name="Visual Planning decisions and revisions" MinHeight="32" />
+            <Container id="dev-design-study-actions" Type="Wrap" CellGap="6">
+              <Button id="dev-design-save-notes" action="dev.design.save-notes" content="Save planning notes" Interactive="{Binding CanDevDesignSaveNotes}" MinHeight="34" CornerRadius="10" />
+              <Button id="dev-design-open-study" action="dev.design.open-study" content="Open generative UI study" Interactive="{Binding CanDevDesignOpenStudy}" MinHeight="34" CornerRadius="10" />
+            </Container>
+            <Text id="dev-design-visual-detail-message" Text="{Binding DevDesignVisualDetailMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container id="dev-design-study" Type="Vertical Stack" CellGap="3" Background="{Resource CuiSurfaceMaterial}" CornerRadius="10" Padding="8" IsVisible="{Binding DevDesignStudyVisible}" accessible-name="Generative UI study window layout">
+              <Text id="dev-design-study-title" Text="Generative UI study" FontSize="12" FontWeight="650" />
+              <Text id="dev-design-study-text" Text="{Binding DevDesignStudyText}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+          </Container>
+          <Container id="dev-design-proposal-form" Type="Vertical Stack" CellGap="5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10" accessible-name="Visual Planning proposal form">
+            <Text id="dev-design-proposal-form-title" Text="Select Visual Planning proposal" FontSize="13" FontWeight="650" />
+            <Container id="dev-design-proposal-fields-a" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto Auto" CellGap="6">
+              <Input id="dev-design-page-proposal-id" Row="0" Column="0" Type="Text" Value="{Binding DevDesignPageProposalId}" placeholdertext="Proposal identity" accessible-name="Proposal identity" MinHeight="32" />
+              <Input id="dev-design-page-proposal-title-input" Row="0" Column="1" Type="Text" Value="{Binding DevDesignPageProposalTitle}" placeholdertext="Proposal title" accessible-name="Proposal title" MinHeight="32" />
+              <Input id="dev-design-page-proposal-revision" Row="1" Column="0" Type="Text" Value="{Binding DevDesignPageProposalRevision}" placeholdertext="Revision" accessible-name="Proposal revision" MinHeight="32" />
+              <Input id="dev-design-page-proposal-thumbnail-kind" Row="1" Column="1" Type="Text" Value="{Binding DevDesignPageProposalThumbnailKind}" placeholdertext="Thumbnail kind: layout or wireframe" accessible-name="Thumbnail kind" MinHeight="32" />
+            </Container>
+            <Input id="dev-design-page-proposal-content" Type="Text" Value="{Binding DevDesignPageProposal}" placeholdertext="Interface proposal" accessible-name="Interface proposal" MinHeight="32" />
+            <Input id="dev-design-page-proposal-change-note" Type="Text" Value="{Binding DevDesignPageProposalChangeNote}" placeholdertext="Change note" accessible-name="Proposal change note" MinHeight="32" />
+            <Input id="dev-design-page-proposal-thumbnail-ref" Type="Text" Value="{Binding DevDesignPageProposalThumbnailRef}" placeholdertext="Thumbnail reference" accessible-name="Thumbnail reference" MinHeight="32" />
+            <Button id="dev-design-select-proposal" action="dev.design.select-proposal" content="Select proposal" HorizontalAlignment="Left" Interactive="{Binding CanDevDesignSelectProposal}" MinHeight="34" CornerRadius="10" />
+          </Container>
+          <Container id="dev-design-indepth-form" Type="Vertical Stack" CellGap="5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10" accessible-name="In-Depth Plan form">
+            <Text id="dev-design-indepth-form-title" Text="In-Depth Plan" FontSize="13" FontWeight="650" />
+            <Container id="dev-design-indepth-fields-a" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto Auto" CellGap="6">
+              <Input id="dev-design-page-spec-id" Row="0" Column="0" Type="Text" Value="{Binding DevDesignPageSpecId}" placeholdertext="Specification identity" accessible-name="Specification identity" MinHeight="32" />
+              <Input id="dev-design-page-spec-revision" Row="0" Column="1" Type="Text" Value="{Binding DevDesignPageSpecRevision}" placeholdertext="Specification revision" accessible-name="Specification revision" MinHeight="32" />
+              <Input id="dev-design-page-plan-id" Row="1" Column="0" Type="Text" Value="{Binding DevDesignPagePlanId}" placeholdertext="Implementation plan identity" accessible-name="Implementation plan identity" MinHeight="32" />
+              <Input id="dev-design-page-plan-revision" Row="1" Column="1" Type="Text" Value="{Binding DevDesignPagePlanRevision}" placeholdertext="Implementation plan revision" accessible-name="Implementation plan revision" MinHeight="32" />
+            </Container>
+            <Input id="dev-design-page-specification" Type="Text" Value="{Binding DevDesignPageSpecification}" placeholdertext="Complete specification" accessible-name="Complete specification" MinHeight="32" />
+            <Input id="dev-design-page-plan" Type="Text" Value="{Binding DevDesignPagePlan}" placeholdertext="Implementation plan" accessible-name="Implementation plan" MinHeight="32" />
+            <Button id="dev-design-record-indepth" action="dev.design.record-in-depth" content="Record In-Depth Plan" HorizontalAlignment="Left" Interactive="{Binding CanDevDesignRecordInDepth}" MinHeight="34" CornerRadius="10" />
+          </Container>
+          <Container id="dev-design-pingpong" Type="Vertical Stack" CellGap="5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10" IsVisible="{Binding DevDesignPingPongVisible}" accessible-name="Ping Pong exchange">
+            <Container id="dev-design-pingpong-header" Type="Horizontal Stack" CellGap="6">
+              <Image id="dev-design-pingpong-icon" Source="avares://Haven/Assets/ping-pong.svg" Width="20" Height="20" VerticalAlignment="Center" />
+              <Text id="dev-design-pingpong-title" Text="{Binding DevDesignPingPongTitle}" FontSize="13" FontWeight="650" VerticalAlignment="Center" TextWrapping="Wrap" />
+            </Container>
+            <Text id="dev-design-pingpong-description" Text="{Binding DevDesignPingPongDescription}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="dev-design-pingpong-field-label" Text="{Binding DevDesignPingPongFieldLabel}" FontSize="11" FontWeight="650" TextWrapping="Wrap" />
+            <Input id="dev-design-page-pingpong-contribution" Type="Text" Value="{Binding DevDesignPagePingPongContribution}" placeholdertext="Your design or creative contribution" accessible-name="Your design or creative contribution" MinHeight="32" />
+            <Button id="dev-design-handover" action="dev.design.handover" content="Hand over to agent" HorizontalAlignment="Left" Interactive="{Binding CanDevDesignHandover}" MinHeight="34" CornerRadius="10" />
+            <Container id="dev-design-pingpong-contributions" Type="Vertical Stack" CellGap="5" IsVisible="{Binding ShowDevDesignPingPongHistory}" accessible-name="Ping Pong exchange history">
+              <Repeat id="dev-design-pingpong-history" Source="{Binding DevDesignPingPongHistory}" As="entry" Key="{Binding entry.ContributionId}">
+                <Container id="dev-design-pingpong-entry" Type="Vertical Stack" CellGap="1">
+                  <Text id="dev-design-pingpong-entry-author" Text="{Binding entry.AuthorLine}" FontSize="11" FontWeight="650" />
+                  <Text id="dev-design-pingpong-entry-text" Text="{Binding entry.Text}" FontSize="11" TextWrapping="Wrap" />
+                  <Text id="dev-design-pingpong-entry-time" Text="{Binding entry.TimeLine}" FontSize="10" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+              </Repeat>
+            </Container>
+            <Text id="dev-design-pingpong-message" Text="{Binding DevDesignPingPongMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Container id="dev-design-source-form" Type="Vertical Stack" CellGap="5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10" accessible-name="Retain Ping Pong source">
+            <Text id="dev-design-source-form-title" Text="Retain Ping Pong design or scaffold source" FontSize="13" FontWeight="650" />
+            <Container id="dev-design-source-fields-a" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto Auto" CellGap="6">
+              <Input id="dev-design-page-pingpong-source-id" Row="0" Column="0" Type="Text" Value="{Binding DevDesignPagePingPongSourceId}" placeholdertext="Source identity" accessible-name="Ping Pong source identity" MinHeight="32" />
+              <Input id="dev-design-page-pingpong-source-kind" Row="0" Column="1" Type="Text" Value="{Binding DevDesignPagePingPongSourceKind}" placeholdertext="Source kind: design or scaffold" accessible-name="Ping Pong source kind" MinHeight="32" />
+              <Input id="dev-design-page-pingpong-source-revision" Row="1" Column="0" Type="Text" Value="{Binding DevDesignPagePingPongSourceRevision}" placeholdertext="Source revision" accessible-name="Ping Pong source revision" MinHeight="32" />
+            </Container>
+            <Input id="dev-design-page-pingpong-source-content" Type="Text" Value="{Binding DevDesignPagePingPongSourceContent}" placeholdertext="Supplied design or scaffold content" accessible-name="Ping Pong source content" MinHeight="32" />
+            <Button id="dev-design-retain-source" action="dev.design.retain-source" content="Retain design or scaffold source" HorizontalAlignment="Left" Interactive="{Binding CanDevDesignRetainSource}" MinHeight="34" CornerRadius="10" />
+          </Container>
+          <Container id="dev-design-accepted-form" Type="Vertical Stack" CellGap="5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10" accessible-name="Accept design">
+            <Text id="dev-design-accepted-form-title" Text="Accepted design" FontSize="13" FontWeight="650" />
+            <Container id="dev-design-accepted-fields-a" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto Auto" CellGap="6">
+              <Input id="dev-design-page-accepted-id" Row="0" Column="0" Type="Text" Value="{Binding DevDesignPageAcceptedId}" placeholdertext="Accepted design identity" accessible-name="Accepted design identity" MinHeight="32" />
+              <Input id="dev-design-page-accepted-revision" Row="0" Column="1" Type="Text" Value="{Binding DevDesignPageAcceptedRevision}" placeholdertext="Accepted design revision" accessible-name="Accepted design revision" MinHeight="32" />
+              <Input id="dev-design-page-accepted-summary" Row="1" Column="0" ColumnSpan="2" Type="Text" Value="{Binding DevDesignPageAcceptedSummary}" placeholdertext="Accepted design summary" accessible-name="Accepted design summary" MinHeight="32" />
+            </Container>
+            <Input id="dev-design-page-accepted-requirements" Type="Text" Value="{Binding DevDesignPageAcceptedRequirements}" placeholdertext="Accepted requirements separated by ;" accessible-name="Accepted requirements" MinHeight="32" />
+            <Button id="dev-design-accept" action="dev.design.accept-design" content="Accept design" HorizontalAlignment="Left" Interactive="{Binding CanDevDesignAccept}" MinHeight="34" CornerRadius="10" />
+          </Container>
+          <Container id="dev-design-change-form" Type="Vertical Stack" CellGap="5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10" accessible-name="Implementation change and decision">
+            <Text id="dev-design-change-form-title" Text="Implementation change" FontSize="13" FontWeight="650" />
+            <Container id="dev-design-change-fields-a" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto Auto Auto" CellGap="6">
+              <Input id="dev-design-page-change-id" Row="0" Column="0" Type="Text" Value="{Binding DevDesignPageChangeId}" placeholdertext="Change identity" accessible-name="Implementation change identity" MinHeight="32" />
+              <Input id="dev-design-page-change-departs" Row="0" Column="1" Type="Text" Value="{Binding DevDesignPageChangeDeparts}" placeholdertext="Departs from accepted design: yes or no" accessible-name="Departs from accepted design" MinHeight="32" />
+              <Input id="dev-design-page-change-design-id" Row="1" Column="0" Type="Text" Value="{Binding DevDesignPageChangeDesignId}" placeholdertext="Accepted design identity" accessible-name="Accepted design identity for change" MinHeight="32" />
+              <Input id="dev-design-page-change-requirement" Row="1" Column="1" Type="Text" Value="{Binding DevDesignPageChangeRequirement}" placeholdertext="Affected requirement" accessible-name="Affected requirement" MinHeight="32" />
+              <Input id="dev-design-page-decision-id" Row="2" Column="0" Type="Text" Value="{Binding DevDesignPageDecisionId}" placeholdertext="Unresolved decision identity" accessible-name="Unresolved decision identity" MinHeight="32" />
+              <Input id="dev-design-page-decision" Row="2" Column="1" Type="Text" Value="{Binding DevDesignPageDecision}" placeholdertext="Unresolved decision" accessible-name="Unresolved decision" MinHeight="32" />
+            </Container>
+            <Input id="dev-design-page-change-description" Type="Text" Value="{Binding DevDesignPageChangeDescription}" placeholdertext="Implementation change description" accessible-name="Implementation change description" MinHeight="32" />
+            <Input id="dev-design-page-dependent-work" Type="Text" Value="{Binding DevDesignPageDependentWork}" placeholdertext="Dependent work separated by ;" accessible-name="Dependent work" MinHeight="32" />
+            <Button id="dev-design-record-change" action="dev.design.record-change" content="Record implementation change" HorizontalAlignment="Left" Interactive="{Binding CanDevDesignRecordChange}" MinHeight="34" CornerRadius="10" />
+            <Button id="dev-design-resolve-decision" action="dev.design.resolve-decision" content="Resolve design decision" HorizontalAlignment="Left" Interactive="{Binding CanDevDesignResolveDecision}" MinHeight="34" CornerRadius="10" />
+            <Text id="dev-design-changes-summary" Text="{Binding DevDesignChangesSummary}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="dev-design-blocked-summary" Text="{Binding DevDesignBlockedSummary}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiAccentPrimaryBrush}" />
           </Container>
         </Container>
         <Container id="dev-runtime-section" Type="Vertical Stack" CellGap="0" Background="{Resource CuiPanelBrush}" CornerRadius="0" Padding="0" Row="{Binding LayoutOutputRow}" Column="{Binding LayoutOutputColumn}" ColumnSpan="{Binding LayoutConsoleSpan}">

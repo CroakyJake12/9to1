@@ -343,7 +343,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 lock (_gate)
                 {
                     _devReviewPanelOpen = !_devReviewPanelOpen;
-                    if (_devReviewPanelOpen) _devContextPanelOpen = false;
+                    if (_devReviewPanelOpen)
+                    {
+                        _devContextPanelOpen = false;
+                        _devDesignPanelOpen = false;
+                    }
                     _devReviewStatus = _devReviewPanelOpen
                         ? _devReviewWorkspace is { } existing
                             ? existing.Message ?? "Development review is open beside the active project."

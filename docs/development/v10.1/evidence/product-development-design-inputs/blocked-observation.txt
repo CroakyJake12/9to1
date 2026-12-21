@@ -1,0 +1,25 @@
+Canonical observation from the disposable profile after Record implementation change
+and before Resolve design decision (captured 2026-12-21T19:01:05Z):
+
+implementationChanges[0] = {
+  "changeId": "change-1",
+  "description": "Add compact stat row beneath the page title in a new component with a wider row",
+  "acceptedDesignId": "design-1",
+  "acceptedDesignRevision": "rev-1",
+  "departsFromAcceptedDesign": true,
+  "affectedRequirementId": "Stat row",
+  "unresolvedDecisionId": "decision-1",
+  "unresolvedDecision": "Use 8px stat spacing",
+  "dependentWork": ["Task 42", "Review follow-up"],
+  "unresolvedDecisionResolved": false,
+  "message": "Implementation change change-1 departs from accepted design design-1@rev-1; affected requirement Stat row and unresolved decision decision-1 are identified; dependent work remains blocked until the decision is resolved."
+}
+
+UI blocked state in implementation-change-blocked.png:
+  change-1 · Add compact stat row beneath the page title in a new component with a wider row · departs from design-1@rev-1 · requirement Stat row · decision decision-1 · dependent work Task 42; Review follow-up · blocked pending decision
+  Blocked dependent work: Task 42; Review follow-up
+
+After Resolve design decision (dev.development-context.json):
+  "unresolvedDecisionResolved": true,
+  "decisionResolution": "Use 8px stat spacing",
+  "message": "Unresolved design decision decision-1 resolved with 'Use 8px stat spacing'; dependent work is no longer blocked."

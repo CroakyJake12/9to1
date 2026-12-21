@@ -419,6 +419,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (TryGetSharedAiBarValue(path, out value)) return true;
             if (TryGetDevelopmentContextValue(path, out value)) return true;
             if (TryGetDevelopmentReviewValue(path, out value)) return true;
+            if (TryGetDevelopmentDesignValue(path, out value)) return true;
             if (TryGetOperationLiveTestTargetValue(path, out value)) return true;
             if (TryGetManualRecoveryConflictValue(path, out value)) return true;
             if (TryGetSavedSourceConflictValue(path, out value)) return true;
@@ -547,6 +548,18 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             });
             return true;
         }
+        if (TrySetDevelopmentDesignValue(path, value))
+        {
+            long designGeneration;
+            lock (_gate) designGeneration = _generation;
+            _work.RunSynchronous(original =>
+            {
+                original.BindPublicationGuard(() => IsCurrent(designGeneration));
+                original.DemandPublication();
+                NotifyOriginal(original);
+            });
+            return true;
+        }
         if (TrySetAutonomousValue(path, value)) return true;
         if (path is "StageEditTaskId" or "StageEditStageId" or "StageEditCommand" or "StageEditTimeout") return SetBuildStageEditValue(path, value);
         if (path is "RunEditId" or "RunEditCommand" or "RunEditTimeout") return SetRunEditValue(path, value);
@@ -638,6 +651,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (IsCuiLiveReloadCommand(command)) return true;
             if (IsDevelopmentContextCommand(command)) return IsDevelopmentContextActionAvailable(command);
             if (IsDevelopmentReviewCommand(command)) return IsDevelopmentReviewActionAvailable(command);
+            if (IsDevelopmentDesignCommand(command)) return IsDevelopmentDesignActionAvailable(command);
             if (command is "dev.ai-bar.floating" or "dev.ai-bar.sidebar" or "dev.ai-bar.hidden") return _aiBarState is not null;
             if (command == "dev.layout.split-visual") return HasCuiDesignerSource();
             if (command == "dev.preview.open-components-full")
@@ -807,6 +821,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     {
         if (IsDevelopmentContextCommand(command)) return DispatchDevelopmentContextAsync(command, cancellationToken);
         if (IsDevelopmentReviewCommand(command)) return DispatchDevelopmentReviewAsync(command, parameter, cancellationToken);
+        if (IsDevelopmentDesignCommand(command)) return DispatchDevelopmentDesignAsync(command, parameter, cancellationToken);
         if (command is "dev.ai-bar.floating" or "dev.ai-bar.sidebar" or "dev.ai-bar.hidden")
             return DispatchAiBarPlacementAsync(command, cancellationToken);
         if (IsLargeSourceCommand(command)) return DispatchLargeSourceAsync(command, cancellationToken);
