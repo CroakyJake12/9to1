@@ -554,6 +554,13 @@
       "V10-REQ-00647",
       "V10-REQ-00648",
       "V10-REQ-00649"
+    ],
+    "platform.accessible-management": [
+      "V10-REQ-00650",
+      "V10-REQ-00651",
+      "V10-REQ-00652",
+      "V10-REQ-00653",
+      "V10-REQ-00654"
     ]
   },
   "product_checks": [

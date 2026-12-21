@@ -176,6 +176,7 @@ public sealed class V10Runtime
         OrganisationAdmin = new OrganisationAdminService(dataDirectory, Audit);
         OrganisationBilling = new OrganisationBillingService(dataDirectory, Audit);
         OrganisationLifecycle = new OrganisationLifecycleService(dataDirectory, Audit);
+        AccessibleManagement = new AccessibleManagementService(dataDirectory);
         DelegatedWork = new DelegatedWorkService(dataDirectory, Audit);
         DevelopmentTeam = new DevelopmentTeamService(dataDirectory, Audit);
         DevelopmentAutonomous = new DevelopmentAutonomousControlService(dataDirectory, Audit);
@@ -320,6 +321,7 @@ public sealed class V10Runtime
     public IOrganisationAdminService OrganisationAdmin { get; }
     public IOrganisationBillingService OrganisationBilling { get; }
     public IOrganisationLifecycleService OrganisationLifecycle { get; }
+    public IAccessibleManagementService AccessibleManagement { get; }
     public IOrganisationRolesPoliciesService OrganisationRolesPolicies => (IOrganisationRolesPoliciesService)OrganisationAdmin;
     public IOrganisationPolicyDeliveryService OrganisationPolicyDelivery => (IOrganisationPolicyDeliveryService)OrganisationAdmin;
     public IOrganisationSharedServicesService OrganisationSharedServices => (IOrganisationSharedServicesService)OrganisationAdmin;

@@ -147,6 +147,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.organisation-resources-billing", OrganisationResourcesBillingAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-shared-services", OrganisationSharedServicesAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-jobs-audit-lifecycle", OrganisationJobsAuditLifecycleAsync).ConfigureAwait(false);
+        await Add(checks, "platform.accessible-management", AccessibleManagementAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -21161,6 +21162,161 @@ public sealed class VerificationRunner
             "organisation-lifecycle.not_found", "foreign closure preview").ConfigureAwait(false);
 
         return "Bulk-job review shows selected targets, requested change, applicable policy revision and per-target eligibility before confirmation; running jobs report Accepted/Applying/Completed/Failed/Skipped items with counts and detail; Cancel explains which unstarted items can stop and never claims to reverse committed effects. Audit & activity lists time, actor/delegated actor, target, action and outcome with filters and accessible Details; detail preserves revision and redacted before/after, and audit visibility never grants underlying messages or document bodies; export uses selected filters and reviews included fields. Organisation export identifies included configuration/membership/policy categories and permission scope before a bounded job and reports completion with omitted/withheld records; import validates version, dependencies and target organisation, previews changes, cannot bypass actor delegation or overwrite personal settings. Ownership transfer names the authenticated recipient and stays Pending until that recipient accepts under organisation rules; Archive/Recovery/Delete are separate previewed operations; deleting an organisation never deletes members' personal accounts, recovery never recreates revoked external access without revalidation, and transfer/recovery previews disclose no protected object content or restore revoked permissions. Validation and neutral foreign ownership boundaries verified";
+    }
+
+    private async Task<string> AccessibleManagementAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var menu = await rt.AccessibleManagement.OpenOverlayAsync(new ManagementOverlayRequest(
+            "People", "trigger-more", "Menu", OpenerId: "row-1"), owner).ConfigureAwait(false);
+        Expect(menu.OverlayKind == "Menu" && menu.OpensBesideTrigger &&
+               menu.RemainsInsideAvailableContentBounds && !menu.DialogTitleCentred &&
+               !menu.DialogTargetAndConsequencesCentredAboveActions &&
+               menu.CancelLabel == "Cancel" && menu.CommitLabel == "Apply" &&
+               !menu.ExplicitCancelAndCommitActions && !menu.CancelBeforeCommit &&
+               menu.EscapeClosesOnlyTopmostReversibleSurface && menu.FocusReturnsToOpener &&
+               !menu.FocusReturnsToStableListPositionIfRecordGone &&
+               !menu.PermissionOrBillingDecisionHiddenBehindAnotherPopup &&
+               menu.Message.Contains("opens beside trigger trigger-more", StringComparison.Ordinal) &&
+               menu.Message.Contains("inside available content bounds", StringComparison.Ordinal),
+            "Menu overlay did not open beside its trigger inside content bounds or return focus to its opener");
+        var dialog = await rt.AccessibleManagement.OpenOverlayAsync(new ManagementOverlayRequest(
+            "People", "remove-button", "Dialog", "Remove member", "Pat Leaving in org-1",
+            "Organisation access and responsibilities are removed", "Dialog", "row-pat", true, true), owner)
+            .ConfigureAwait(false);
+        Expect(dialog.OverlayKind == "Dialog" && !dialog.OpensBesideTrigger &&
+               dialog.RemainsInsideAvailableContentBounds && dialog.DialogTitleCentred &&
+               dialog.DialogTargetAndConsequencesCentredAboveActions &&
+               dialog.ExplicitCancelAndCommitActions && dialog.CancelBeforeCommit &&
+               dialog.EscapeClosesOnlyTopmostReversibleSurface && !dialog.FocusReturnsToOpener &&
+               dialog.FocusReturnsToStableListPositionIfRecordGone &&
+               !dialog.PermissionOrBillingDecisionHiddenBehindAnotherPopup &&
+               dialog.Message.Contains("centres title 'Remove member'", StringComparison.Ordinal) &&
+               dialog.Message.Contains("target 'Pat Leaving in org-1'", StringComparison.Ordinal) &&
+               dialog.Message.Contains("consequences 'Organisation access and responsibilities are removed'", StringComparison.Ordinal) &&
+               dialog.Message.Contains("explicit Cancel and commit actions", StringComparison.Ordinal) &&
+               dialog.Message.Contains("not hidden behind another pop-up", StringComparison.Ordinal),
+            "Review dialog did not centre title/target/consequences above explicit Cancel/commit, return focus to stable list when record gone, or keep permission/billing decision visible");
+        await ExpectV10Async(
+            () => rt.AccessibleManagement.OpenOverlayAsync(new ManagementOverlayRequest("People", "trigger", "Popup"), owner),
+            "accessible-management.overlay_invalid", "invalid overlay kind").ConfigureAwait(false);
+
+        var started = await rt.AccessibleManagement.StartAsync(new ManagementAsyncStartRequest(
+            "op-1", "Invite people", "organisation org-acme"), owner).ConfigureAwait(false);
+        Expect(started.State == "In flight" && started.InFlight && started.DuplicateSubmissionPrevented &&
+               !started.DuplicateBlocked && started.SafeNavigationRetained && started.SupportedCancellation &&
+               started.CanCancel && !started.TimeoutOrLossOfAcknowledgement &&
+               started.RetryReconcilesOriginalRequestFirst && !started.ReconciliationPerformed &&
+               started.RetryLabel == "Retry" && !started.PageClosed && !started.LabelsCompletedOnClose &&
+               started.ReopeningRetrievesActualState &&
+               started.StatusLabel.Contains("Invite people", StringComparison.Ordinal) &&
+               started.StatusLabel.Contains("organisation org-acme", StringComparison.Ordinal) &&
+               started.StatusLabel.Contains("In flight", StringComparison.Ordinal) &&
+               started.Message.Contains("duplicate submission of the same in-flight operation is prevented", StringComparison.Ordinal),
+            "Async operation start did not prevent duplicate submission, retain safe navigation/cancellation or name affected organisation/state");
+        var duplicate = await rt.AccessibleManagement.AttemptDuplicateSubmissionAsync("op-1", owner).ConfigureAwait(false);
+        Expect(duplicate.DuplicateSubmissionPrevented && duplicate.DuplicateBlocked &&
+               duplicate.State == "In flight" && duplicate.SafeNavigationRetained && duplicate.SupportedCancellation &&
+               duplicate.Message.Contains("Duplicate submission", StringComparison.Ordinal),
+            "Duplicate async submission was not blocked while preserving navigation/cancellation");
+        var timeout = await rt.AccessibleManagement.TimeoutAsync(
+            new ManagementAsyncTimeoutRequest("op-1", true), owner).ConfigureAwait(false);
+        Expect(timeout.State == "Reconciling" && timeout.TimeoutOrLossOfAcknowledgement &&
+               timeout.RetryReconcilesOriginalRequestFirst && !timeout.ReconciliationPerformed &&
+               timeout.Message.Contains("Retry first reconciles the original request", StringComparison.Ordinal) &&
+               timeout.Message.Contains("closing the page does not label the operation completed", StringComparison.Ordinal),
+            "Timeout/ack loss did not require reconciling original request first or keep close-vs-complete distinct");
+        var retried = await rt.AccessibleManagement.RetryAsync("op-1", owner).ConfigureAwait(false);
+        Expect(retried.ReconciliationPerformed && retried.State == "In flight" &&
+               retried.RetryReconcilesOriginalRequestFirst &&
+               retried.Message.Contains("reconciled the original request first", StringComparison.Ordinal),
+            "Retry did not reconcile the original request before continuing");
+        var closed = await rt.AccessibleManagement.ClosePageAsync("op-1", owner).ConfigureAwait(false);
+        Expect(closed.PageClosed && !closed.LabelsCompletedOnClose && closed.State == "In flight" &&
+               closed.ReopeningRetrievesActualState &&
+               closed.Message.Contains("does not label it completed", StringComparison.Ordinal) &&
+               closed.Message.Contains("reopening retrieves its actual state", StringComparison.Ordinal),
+            "Closing page labelled operation completed or lost actual state");
+        var completed = await rt.AccessibleManagement.CompleteAsync(
+            new ManagementAsyncCompleteRequest("op-1", "Completed"), owner).ConfigureAwait(false);
+        Expect(completed.State == "Completed" && !completed.InFlight && completed.PageClosed &&
+               completed.Message.Contains("actual state recorded as Completed", StringComparison.Ordinal),
+            "Completing async operation did not store actual state");
+        var reopened = await rt.AccessibleManagement.ReopenAsync("op-1", owner).ConfigureAwait(false);
+        Expect(!reopened.PageClosed && reopened.State == "Completed" &&
+               reopened.ReopeningRetrievesActualState && reopened.LabelsCompletedOnClose == false &&
+               reopened.Message.Contains("retrieved its actual state Completed", StringComparison.Ordinal),
+            "Reopening page did not retrieve the operation's actual state");
+        await ExpectV10Async(
+            () => rt.AccessibleManagement.StartAsync(new ManagementAsyncStartRequest(
+                "op-1", "Duplicate", "device-1"), owner),
+            "accessible-management.operation_exists", "duplicate async operation identity").ConfigureAwait(false);
+
+        var noRecords = await rt.AccessibleManagement.ExplainEmptyAsync(new ManagementEmptyRequest(
+            "Audit & activity", "No records", "organisation org-acme"), owner).ConfigureAwait(false);
+        Expect(noRecords.Kind == "No records" &&
+               noRecords.Explanation.Contains("No records exist yet for organisation org-acme", StringComparison.Ordinal) &&
+               !noRecords.RestrainedProgressIndicationOnly && noRecords.LoadingUsesNoFabricatedRowsOrValues &&
+               !noRecords.AccessDenialRetainsSelectedScope && !noRecords.OffersActualAccessRoute &&
+               !noRecords.SwitchesAccountsToAppearPopulated &&
+               !noRecords.ExposesAnotherOrganisationToAppearPopulated,
+            "Empty no-records view did not explain absence or fabricate rows/switch scope");
+        var noMatch = await rt.AccessibleManagement.ExplainEmptyAsync(new ManagementEmptyRequest(
+            "People", "No matching results", "organisation org-acme", "invoice"), owner).ConfigureAwait(false);
+        Expect(noMatch.Explanation.Contains("No records match the current query 'invoice'", StringComparison.Ordinal) &&
+               noMatch.Query == "invoice" && !noMatch.SwitchesAccountsToAppearPopulated,
+            "No-matching-results view did not explain query mismatch without switching accounts");
+        var denied = await rt.AccessibleManagement.ExplainEmptyAsync(new ManagementEmptyRequest(
+            "Audit & activity", "Insufficient access", "organisation org-acme", null,
+            "Request access from organisation owner"), owner).ConfigureAwait(false);
+        Expect(denied.AccessDenialRetainsSelectedScope && denied.Scope == "organisation org-acme" &&
+               denied.OffersActualAccessRoute && denied.AccessRoute == "Request access from organisation owner" &&
+               !denied.SwitchesAccountsToAppearPopulated && !denied.ExposesAnotherOrganisationToAppearPopulated &&
+               denied.Explanation.Contains("Insufficient access", StringComparison.Ordinal),
+            "Access denial did not retain selected scope or offer actual access route without switching accounts/exposing another organisation");
+        var failedSource = await rt.AccessibleManagement.ExplainEmptyAsync(new ManagementEmptyRequest(
+            "Policies", "Failed source", "organisation org-acme"), owner).ConfigureAwait(false);
+        Expect(failedSource.Explanation.Contains("source for organisation org-acme failed", StringComparison.Ordinal) &&
+               failedSource.LoadingUsesNoFabricatedRowsOrValues &&
+               !failedSource.SwitchesAccountsToAppearPopulated && !failedSource.ExposesAnotherOrganisationToAppearPopulated,
+            "Failed-source view did not explain failed source or avoid fabricated rows");
+        var loading = await rt.AccessibleManagement.ExplainEmptyAsync(new ManagementEmptyRequest(
+            "Devices & Mesh", "Loading"), owner).ConfigureAwait(false);
+        Expect(loading.RestrainedProgressIndicationOnly && loading.LoadingUsesNoFabricatedRowsOrValues &&
+               loading.Explanation.Contains("restrained progress indication", StringComparison.Ordinal),
+            "Loading view was not restrained or fabricated rows/values");
+        await ExpectV10Async(
+            () => rt.AccessibleManagement.ExplainEmptyAsync(new ManagementEmptyRequest("People", "Unknown"), owner),
+            "accessible-management.empty_invalid", "invalid empty/unavailable view kind").ConfigureAwait(false);
+
+        var responsive = await rt.AccessibleManagement.OpenResponsiveAsync(new ManagementResponsiveRequest(
+            "People", "People table", "organisation org-acme", "member-42", "suspend draft", true, true, true,
+            "Suspend", "member-42", "available"), owner).ConfigureAwait(false);
+        Expect(responsive.Resized && responsive.Rotated && responsive.MobileViewRecreated &&
+               responsive.RetainsSelectedPage && responsive.RetainsSelectedScope &&
+               responsive.RetainsSelectedRecord && responsive.RetainsRecoverableDraft &&
+               responsive.ScreenReaderLabel == "Suspend member-42 available" &&
+               responsive.TablesAdaptIntoAlignedCompactRowsOrStackedDetailBeforeControlsBecomeInaccessible &&
+               responsive.ScreenReaderLabelsIncludeActionTargetAndState &&
+               responsive.IconColourHoverAndPointerPrecisionAreNotOnlyMeans &&
+               responsive.ControlsAccessible &&
+               responsive.Message.Contains("retains page 'People table', scope 'organisation org-acme', record and recoverable draft", StringComparison.Ordinal) &&
+               responsive.Message.Contains("screen-reader label 'Suspend member-42 available' includes action, target and state", StringComparison.Ordinal) &&
+               responsive.Message.Contains("never the only means of completing the operation", StringComparison.Ordinal),
+            "Responsive continuity did not retain page/scope/record/draft, adapt tables, include action/target/state in screen-reader labels or avoid visual-only controls");
+        await ExpectV10Async(
+            () => rt.AccessibleManagement.OpenResponsiveAsync(new ManagementResponsiveRequest(
+                "People", "People table", "   "), owner),
+            "accessible-management.responsive_invalid", "responsive continuity without selected scope").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-accessible-mgmt-stranger",
+            PrincipalKind.User, "Accessible Management Stranger", "accessible-mgmt-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AccessibleManagement.ReopenAsync("op-1", stranger),
+            "accessible-management.operation_not_found", "foreign async operation reopen").ConfigureAwait(false);
+
+        return "Management menus open beside their trigger inside content bounds; review dialogs centre title, target and consequences above explicit Cancel/commit actions; Escape closes only the topmost reversible surface; focus returns to opener or stable list position when the record is gone; permission/billing decisions are never hidden behind another pop-up. Async controls prevent duplicate submission of the same in-flight operation while retaining safe navigation/cancellation; status names the affected account/device/organisation; after timeout/ack loss Retry reconciles the original request first; closing the page never labels completion and reopening retrieves actual state. Empty views distinguish no records, no matching results, insufficient access and failed source; loading is restrained without fabricated rows/values; access denial retains selected scope and offers actual route, never switching accounts or exposing another organisation. Resize/rotation/mobile recreation retains selected page/scope/record/recoverable draft; tables adapt before controls become inaccessible; screen-reader labels include action, target and state; icon/colour/hover/pointer precision are never the only means. Validation and neutral foreign ownership boundaries verified";
     }
 
     private async Task<string> McpConnectorsAsync()
