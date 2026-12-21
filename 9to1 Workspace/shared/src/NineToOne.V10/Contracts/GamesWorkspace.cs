@@ -491,4 +491,10 @@ public interface IGamesService
         RequestContext ctx, CancellationToken ct = default);
     Task<GameImmersiveLayoutView> OpenImmersiveLayoutAsync(GameImmersiveLayoutRequest request,
         RequestContext ctx, CancellationToken ct = default);
+    Task<GameImmersiveWorkspaceStateView> OpenImmersiveWorkspaceAsync(GameImmersiveWorkspaceRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<GameImmersiveWorkspaceStateView> SaveImmersiveWorkspaceAsync(GameImmersiveWorkspaceSaveRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<GameImmersiveResponsiveView> OpenImmersiveResponsiveAsync(GameImmersiveResponsiveRequest request,
+        RequestContext ctx, CancellationToken ct = default);
 }

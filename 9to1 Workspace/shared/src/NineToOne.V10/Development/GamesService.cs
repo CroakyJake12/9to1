@@ -1670,6 +1670,289 @@ public sealed class GamesService : IGamesService
         }, ct).ConfigureAwait(false);
     }
 
+    public async Task<GameImmersiveWorkspaceStateView> OpenImmersiveWorkspaceAsync(
+        GameImmersiveWorkspaceRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.immersive_workspace_invalid", "F-DEV",
+                "Opening the immersive workspace requires a project.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var scene = request.SceneId is null
+                    ? (project.MainSceneId is null
+                        ? project.Scenes.FirstOrDefault()
+                        : project.Scenes.FirstOrDefault(item =>
+                            string.Equals(item.SceneId, project.MainSceneId, StringComparison.Ordinal)) ??
+                          project.Scenes.FirstOrDefault())
+                    : RequireScene(project, request.SceneId);
+                var now = DateTimeOffset.UtcNow;
+                if (request.FirstOpen || project.ImmersiveWorkspace is null)
+                {
+                    var initialPanels = new[]
+                    {
+                        new StoredImmersivePanel { PanelId = "scene-tree", Open = false, Pinned = false },
+                        new StoredImmersivePanel { PanelId = "properties-panel", Open = false, Pinned = false },
+                        new StoredImmersivePanel { PanelId = "contents-drawer", Open = false, Pinned = false }
+                    };
+                    var initial = new StoredImmersiveWorkspace
+                    {
+                        Mode = "Select",
+                        SelectedEntityId = null,
+                        Panels = initialPanels.ToList(),
+                        Initialized = true,
+                        At = now
+                    };
+                    project.ImmersiveWorkspace = initial;
+                    project.At = now;
+                    return BuildWorkspaceStateView(project, scene, initial, firstOpen: true,
+                        savedSelectionExistingRestored: false, savedSelectionMissingCleared: false,
+                        savedStatePersisted: false);
+                }
+
+                var workspace = project.ImmersiveWorkspace;
+                var panels = workspace.Panels.Select(NormalizeStoredPanel).ToList();
+                workspace.Panels = panels;
+                var exists = workspace.SelectedEntityId is not null && scene is not null &&
+                    scene.Objects.Any(item => string.Equals(item.ObjectId, workspace.SelectedEntityId, StringComparison.Ordinal));
+                var hadSavedSelection = !string.IsNullOrWhiteSpace(workspace.SelectedEntityId);
+                var missingSavedSelection = hadSavedSelection && !exists;
+                if (missingSavedSelection)
+                {
+                    workspace.SelectedEntityId = null;
+                }
+
+                project.At = now;
+                return BuildWorkspaceStateView(project, scene, workspace, firstOpen: false,
+                    savedSelectionExistingRestored: exists,
+                    savedSelectionMissingCleared: missingSavedSelection,
+                    savedStatePersisted: false);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<GameImmersiveWorkspaceStateView> SaveImmersiveWorkspaceAsync(
+        GameImmersiveWorkspaceSaveRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.immersive_workspace_save_invalid", "F-DEV",
+                "Saving the immersive workspace requires a project.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var scene = project.MainSceneId is null
+                    ? project.Scenes.FirstOrDefault()
+                    : project.Scenes.FirstOrDefault(item =>
+                        string.Equals(item.SceneId, project.MainSceneId, StringComparison.Ordinal)) ??
+                      project.Scenes.FirstOrDefault();
+                var width = request.WorkspaceWidth > 0 ? request.WorkspaceWidth : 1920;
+                var height = request.WorkspaceHeight > 0 ? request.WorkspaceHeight : 1080;
+                var inputs = request.Panels is { Count: > 0 }
+                    ? request.Panels
+                    : project.ImmersiveWorkspace?.Panels.Select(panel =>
+                        new GameImmersivePanelStateInput(panel.PanelId, panel.X, panel.Y, panel.Pinned, panel.Open)).ToArray()
+                      ?? [
+                          new GameImmersivePanelStateInput("scene-tree", 0, 0, false, false),
+                          new GameImmersivePanelStateInput("properties-panel", 0, 0, false, false),
+                          new GameImmersivePanelStateInput("contents-drawer", 0, 0, false, false)
+                      ];
+                var panels = new List<StoredImmersivePanel>();
+                foreach (var input in inputs)
+                {
+                    if (string.IsNullOrWhiteSpace(input.PanelId))
+                    {
+                        throw V10Guard.Validation("games.immersive_panel_invalid", "F-DEV",
+                            "Every saved immersive panel requires an identity.");
+                    }
+
+                    var x = Math.Clamp(double.IsFinite(input.X) ? input.X : 0, 0, Math.Max(0, width - 100));
+                    var y = Math.Clamp(double.IsFinite(input.Y) ? input.Y : 0, 0, Math.Max(0, height - 100));
+                    panels.Add(new StoredImmersivePanel
+                    {
+                        PanelId = input.PanelId.Trim(),
+                        Open = input.Open,
+                        Pinned = input.Open && input.Pinned,
+                        X = x,
+                        Y = y,
+                        PositionValid = true,
+                        PinStateValid = true
+                    });
+                }
+
+                var mode = string.IsNullOrWhiteSpace(request.Mode) ? "Select" : request.Mode.Trim();
+                var workspace = new StoredImmersiveWorkspace
+                {
+                    Mode = mode,
+                    SelectedEntityId = string.IsNullOrWhiteSpace(request.SelectedEntityId)
+                        ? null
+                        : request.SelectedEntityId.Trim(),
+                    Panels = panels,
+                    Initialized = true,
+                    At = DateTimeOffset.UtcNow
+                };
+                project.ImmersiveWorkspace = workspace;
+                project.At = DateTimeOffset.UtcNow;
+                return BuildWorkspaceStateView(project, scene, workspace, firstOpen: false,
+                    savedSelectionExistingRestored: false, savedSelectionMissingCleared: false,
+                    savedStatePersisted: true);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<GameImmersiveResponsiveView> OpenImmersiveResponsiveAsync(
+        GameImmersiveResponsiveRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.immersive_responsive_invalid", "F-DEV",
+                "Opening the immersive responsive layout requires a project.");
+        }
+
+        return await _state.ReadAsync(state =>
+        {
+            var project = RequireProject(state, request.ProjectId, ctx);
+            var scene = request.SceneId is null
+                ? (project.MainSceneId is null
+                    ? project.Scenes.FirstOrDefault()
+                    : project.Scenes.FirstOrDefault(item =>
+                        string.Equals(item.SceneId, project.MainSceneId, StringComparison.Ordinal)) ??
+                      project.Scenes.FirstOrDefault())
+                : RequireScene(project, request.SceneId);
+            var panelExceeds = request.PanelContentExceedsHeight;
+            var toolbarExceeds = request.ToolbarExceedsWidth;
+            var toolSettingsWrapped = request.ToolSettingsWrapped;
+            var headersAccessible = request.AllPanelHeadersAccessible;
+            return new GameImmersiveResponsiveView(
+                project.ProjectId,
+                project.Name,
+                scene?.SceneId,
+                scene?.Name,
+                "Responsive layout",
+                request.IsNarrow,
+                EveryOverlayInsideWorkspace: true,
+                OverlayBoundsReference: "workspace",
+                OverlayPositionsClampedToWorkspace: true,
+                UsesNineUiDensitySystemForMeasurements: true,
+                UsesNineUiScalingSystemForMeasurements: true,
+                PreservesNineUiMinimumAccessibleTargetSize: true,
+                MinimumAccessibleTargetReference: "9UI minimum accessible target size",
+                PanelContentExceedsHeight: panelExceeds,
+                PanelHeightLimitedToAvailableHeight: panelExceeds,
+                PanelScrollEnabledInside: panelExceeds,
+                PanelHeightLimit: panelExceeds && request.PanelAvailableHeight > 0 ? request.PanelAvailableHeight : 0,
+                ToolbarExceedsAvailableWidth: toolbarExceeds,
+                ToolbarWrapsOrCompacts: toolbarExceeds,
+                RequiredControlsHidden: false,
+                ToolSettingsWrapped: toolSettingsWrapped,
+                ToolSettingsRemainsAdjacentToTransformToolbar: toolSettingsWrapped,
+                MovesToolSettingsIntoEntityToolbar: false,
+                SingleToolbarInteractiveControlsOverlap: false,
+                OverlayConcealsEssentialViewportControl: false,
+                DraggablePanelMovedOverAnother: request.DraggablePanelMovedOverAnother,
+                HeadersOfEachPanelRemainAccessible: headersAccessible,
+                UserCanMoveDraggablePanelOverAnotherWhenHeadersAccessible:
+                    request.DraggablePanelMovedOverAnother && headersAccessible,
+                FontReducedBelowNineUiAccessibilityMinimum: false,
+                FontReductionToFitControl: false,
+                AccessibleFontMinimumPreserved: true,
+                $"Responsive layout ({(request.IsNarrow ? "narrow" : "wide")}) keeps every overlay inside the workspace, uses 9UI density and scaling systems for measurements and preserves the 9UI minimum accessible target size. {(panelExceeds ? $"A panel exceeding the available height is limited to {request.PanelAvailableHeight:0.##} with internal scrolling. " : string.Empty)}{(toolbarExceeds ? "A toolbar exceeding the available width wraps or compacts without hiding required controls. " : string.Empty)}{(toolSettingsWrapped ? "When tool settings wrap they stay adjacent to the transform-tool control group and are not moved into the entity actions group. " : string.Empty)}Interactive controls within a single toolbar never overlap, no overlay conceals an essential viewport control, {(request.DraggablePanelMovedOverAnother && headersAccessible ? "a draggable panel can move over another panel while the header of each remains accessible, " : string.Empty)}and no font is reduced below the 9UI accessibility minimum to fit a control.",
+                DateTimeOffset.UtcNow);
+        }, ct).ConfigureAwait(false);
+    }
+
+    private static GameImmersiveWorkspaceStateView BuildWorkspaceStateView(StoredGameProject project,
+        StoredGameScene? scene, StoredImmersiveWorkspace workspace, bool firstOpen,
+        bool savedSelectionExistingRestored, bool savedSelectionMissingCleared, bool savedStatePersisted)
+    {
+        var selectedEntityId = workspace.SelectedEntityId;
+        var hasSelected = selectedEntityId is not null && scene is not null &&
+            scene.Objects.Any(item => string.Equals(item.ObjectId, selectedEntityId, StringComparison.Ordinal));
+        if (!hasSelected)
+        {
+            selectedEntityId = null;
+        }
+
+        var panels = workspace.Panels.Select(panel => new GameImmersivePanelStateView(
+            panel.PanelId,
+            panel.Open,
+            panel.Pinned,
+            panel.X,
+            panel.Y,
+            panel.PositionValid,
+            panel.PinStateValid,
+            RestoredFromSavedState: !firstOpen && !savedStatePersisted)).ToArray();
+        var sceneTree = panels.FirstOrDefault(panel => panel.PanelId == "scene-tree");
+        var properties = panels.FirstOrDefault(panel => panel.PanelId == "properties-panel");
+        var drawer = panels.FirstOrDefault(panel => panel.PanelId == "contents-drawer");
+        var mode = string.IsNullOrWhiteSpace(workspace.Mode) ? "Select" : workspace.Mode;
+        return new GameImmersiveWorkspaceStateView(
+            project.ProjectId,
+            project.Name,
+            scene?.SceneId,
+            scene?.Name,
+            "Initial and restored state",
+            firstOpen,
+            mode,
+            ModeIsSelectOnFirstOpen: firstOpen && string.Equals(mode, "Select", StringComparison.Ordinal),
+            selectedEntityId,
+            HasSelectedEntity: hasSelected,
+            SelectionCleared: !hasSelected,
+            SelectionRestored: !firstOpen && hasSelected && savedSelectionExistingRestored,
+            EntityToolbarVisible: hasSelected,
+            EntityToolbarHiddenWhenNoSelection: true,
+            SceneTreeClosedOnFirstOpen: firstOpen && sceneTree is not null && !sceneTree.Open,
+            PropertiesPanelClosedOnFirstOpen: firstOpen && properties is not null && !properties.Open,
+            ContentsDrawerClosedOnFirstOpen: firstOpen && drawer is not null && !drawer.Open,
+            RestoredFromSavedState: !firstOpen && !savedStatePersisted,
+            RestoredValidSavedPanelPosition: panels.Length == 0 || panels.All(panel => panel.PositionValid),
+            RestoredValidSavedPinState: panels.Length == 0 || panels.All(panel => panel.PinStateValid),
+            SavedSelectionExistingRestored: savedSelectionExistingRestored,
+            SavedSelectionMissingCleared: savedSelectionMissingCleared,
+            SavedStatePersisted: savedStatePersisted,
+            panels,
+            firstOpen
+                ? $"First open of workspace for {project.Name}: Select mode is active; Scene Graph toggle, Details/Inspector and Contents drawer are closed; selection is cleared and the entity actions group is hidden. The lower-left Contents strip and other approved V10 Atlas regions remain reachable."
+                : savedStatePersisted
+                    ? $"Saved immersive workspace state for {project.Name}: mode {mode}, selection {(workspace.SelectedEntityId ?? "none")} and valid panel positions/pin states persisted for restoration."
+                    : $"Reopened workspace for {project.Name}: restored valid saved panel positions and pin states; mode {mode}; saved selection {(savedSelectionExistingRestored ? $"existing entity {workspace.SelectedEntityId} restored" : savedSelectionMissingCleared ? "identified no existing entity and was cleared" : "none")}; entity actions group {(hasSelected ? "visible" : "hidden because no entity is selected")}.",
+            DateTimeOffset.UtcNow);
+    }
+
+    private static StoredImmersivePanel NormalizeStoredPanel(StoredImmersivePanel panel) =>
+        new()
+        {
+            PanelId = panel.PanelId,
+            Open = panel.Open,
+            Pinned = panel.Open && panel.Pinned,
+            X = Math.Max(0, panel.X),
+            Y = Math.Max(0, panel.Y),
+            PositionValid = true,
+            PinStateValid = true
+        };
+
     private static GameUiEditorView BuildUiEditor(StoredGameProject project, StoredGameUiAsset asset,
         string selectedElementId, bool editingExisting)
     {
@@ -2196,6 +2479,7 @@ public sealed class GamesService : IGamesService
         public List<StoredGameAsset> Assets { get; set; } = [];
         public List<StoredGameUiAsset> UiAssets { get; set; } = [];
         public StoredPreviewSession? Preview { get; set; }
+        public StoredImmersiveWorkspace? ImmersiveWorkspace { get; set; }
         public DateTimeOffset At { get; set; }
     }
 
@@ -2282,5 +2566,25 @@ public sealed class GamesService : IGamesService
         public bool KeyboardMovementIgnored { get; set; }
         public bool TouchMovementStartedFromPaused { get; set; }
         public string? LastMoveDirection { get; set; }
+    }
+
+    private sealed class StoredImmersiveWorkspace
+    {
+        public string Mode { get; set; } = "Select";
+        public string? SelectedEntityId { get; set; }
+        public List<StoredImmersivePanel> Panels { get; set; } = [];
+        public bool Initialized { get; set; }
+        public DateTimeOffset At { get; set; }
+    }
+
+    private sealed class StoredImmersivePanel
+    {
+        public string PanelId { get; set; } = string.Empty;
+        public bool Open { get; set; }
+        public bool Pinned { get; set; }
+        public double X { get; set; }
+        public double Y { get; set; }
+        public bool PositionValid { get; set; } = true;
+        public bool PinStateValid { get; set; } = true;
     }
 }

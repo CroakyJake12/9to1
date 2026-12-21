@@ -160,6 +160,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.games-ui-play", GamesUiPlayAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-immersive-scope", GamesImmersiveScopeAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-immersive-layout", GamesImmersiveLayoutAsync).ConfigureAwait(false);
+        await Add(checks, "dev.games-immersive-state", GamesImmersiveStateAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -25581,6 +25582,205 @@ public sealed class VerificationRunner
             "games.project_not_found", "opening immersive layout as another principal").ConfigureAwait(false);
 
         return "Immersive workspace/layout follows the approved V10 Atlas Unreal-style layout. The viewport renders throughout the workspace and behind every translucent overlay; no column/row is reserved for closed overlays, opening an overlay does not resize the viewport, closing an overlay does not reposition the editor camera and overlay positions are measured relative to the workspace. Transform tools, contextually adjacent keyboard-reachable tool settings, Scene Graph toggle and initially left-editor-region resizable/dockable Scene Graph/Outliner, right-editor-region Details/Inspector, lower-left Contents strip and above-strip aligned Contents drawer preserving the selected resource, and top-right history/camera/preview control groups (history left of camera left of preview, separated by gaps and not combined into one container, grouped by shared 9UI toolbar) occupy approved V10 Atlas regions rather than fixed historical coordinates. The entity actions group positions relative to the selected entity; no permanent status bar is added. Validation and principal isolation verified";
+    }
+
+    private async Task<string> GamesImmersiveStateAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+
+        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+            "Immersive State Project", "/projects/immersive-state"), owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+        var scene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "State Level", "3D", SetAsMainScene: true, Objects:
+            [
+                new GameSceneObjectInput("player-main", "Player", "Player Character",
+                    X: 4, Y: 5, Z: 6, HasMovementComponent: true, Speed: 600, JumpHeight: 120),
+                new GameSceneObjectInput("checkpoint-main", "Checkpoint", "Checkpoint",
+                    X: 10, Y: 20, Z: 0, TriggerShape: "Box", Target: "Level2", Action: "Save progress")
+            ]), owner).ConfigureAwait(false);
+        var sceneId = scene.SceneId;
+
+        var firstOpen = await rt.Games.OpenImmersiveWorkspaceAsync(new GameImmersiveWorkspaceRequest(
+            projectId, sceneId, FirstOpen: true), owner).ConfigureAwait(false);
+        var firstPanels = firstOpen.Panels.ToDictionary(panel => panel.PanelId, StringComparer.Ordinal);
+        Expect(firstOpen.ProjectId == projectId && firstOpen.ProjectName == "Immersive State Project" &&
+               firstOpen.SceneId == sceneId && firstOpen.SceneName == "State Level" &&
+               firstOpen.SectionHeading == "Initial and restored state" &&
+               firstOpen.FirstOpen && firstOpen.OpenedMode == "Select" &&
+               firstOpen.ModeIsSelectOnFirstOpen &&
+               firstOpen.SelectedEntityId is null && !firstOpen.HasSelectedEntity &&
+               firstOpen.SelectionCleared && !firstOpen.SelectionRestored &&
+               !firstOpen.EntityToolbarVisible && firstOpen.EntityToolbarHiddenWhenNoSelection &&
+               firstOpen.SceneTreeClosedOnFirstOpen && firstOpen.PropertiesPanelClosedOnFirstOpen &&
+               firstOpen.ContentsDrawerClosedOnFirstOpen &&
+               !firstOpen.RestoredFromSavedState && !firstOpen.SavedSelectionExistingRestored &&
+               !firstOpen.SavedSelectionMissingCleared && !firstOpen.SavedStatePersisted &&
+               firstOpen.Panels.Count == 3 &&
+               firstPanels["scene-tree"] is { Open: false, Pinned: false, PositionValid: true, PinStateValid: true, RestoredFromSavedState: false } &&
+               firstPanels["properties-panel"] is { Open: false, Pinned: false, PositionValid: true, PinStateValid: true, RestoredFromSavedState: false } &&
+               firstPanels["contents-drawer"] is { Open: false, Pinned: false, PositionValid: true, PinStateValid: true, RestoredFromSavedState: false } &&
+               firstOpen.Message.Contains("First open", StringComparison.Ordinal) &&
+               firstOpen.Message.Contains("Select mode is active", StringComparison.Ordinal) &&
+               firstOpen.Message.Contains("selection is cleared", StringComparison.Ordinal) &&
+               firstOpen.Message.Contains("entity actions group is hidden", StringComparison.Ordinal),
+            "First open did not activate Select mode, close scene-tree/properties-panel/contents-drawer, clear selection, hide the entity toolbar or keep valid initial panel/pin states");
+
+        var saved = await rt.Games.SaveImmersiveWorkspaceAsync(new GameImmersiveWorkspaceSaveRequest(
+            projectId,
+            Mode: "Translate",
+            SelectedEntityId: "player-main",
+            Panels:
+            [
+                new GameImmersivePanelStateInput("scene-tree", 120, 80, Pinned: true, Open: true),
+                new GameImmersivePanelStateInput("properties-panel", 1900, -50, Pinned: true, Open: true),
+                new GameImmersivePanelStateInput("contents-drawer", 200, 150, Pinned: false, Open: true)
+            ],
+            WorkspaceWidth: 1920, WorkspaceHeight: 1080), owner).ConfigureAwait(false);
+        var savedPanels = saved.Panels.ToDictionary(panel => panel.PanelId, StringComparer.Ordinal);
+        Expect(saved.SavedStatePersisted && saved.OpenedMode == "Translate" &&
+               !saved.ModeIsSelectOnFirstOpen && saved.SelectedEntityId == "player-main" &&
+               saved.HasSelectedEntity && saved.EntityToolbarVisible &&
+               saved.RestoredValidSavedPanelPosition && saved.RestoredValidSavedPinState &&
+               saved.Panels.Count == 3 &&
+               savedPanels["scene-tree"] is { Open: true, Pinned: true, X: 120, Y: 80, PositionValid: true, PinStateValid: true } &&
+               savedPanels["properties-panel"] is { Open: true, Pinned: true, X: 1820, Y: 0, PositionValid: true, PinStateValid: true } &&
+               savedPanels["contents-drawer"] is { Open: true, Pinned: false, X: 200, Y: 150, PositionValid: true, PinStateValid: true },
+            "Saving immersive workspace state did not persist mode/selection or normalize saved panels into valid workspace positions and valid pin states");
+
+        var reopenedExisting = await rt.Games.OpenImmersiveWorkspaceAsync(new GameImmersiveWorkspaceRequest(
+            projectId, sceneId, FirstOpen: false), owner).ConfigureAwait(false);
+        var reopenedPanels = reopenedExisting.Panels.ToDictionary(panel => panel.PanelId, StringComparer.Ordinal);
+        Expect(!reopenedExisting.FirstOpen && reopenedExisting.OpenedMode == "Translate" &&
+               !reopenedExisting.ModeIsSelectOnFirstOpen &&
+               reopenedExisting.SelectedEntityId == "player-main" &&
+               reopenedExisting.HasSelectedEntity && !reopenedExisting.SelectionCleared &&
+               reopenedExisting.SelectionRestored && reopenedExisting.EntityToolbarVisible &&
+               reopenedExisting.EntityToolbarHiddenWhenNoSelection &&
+               !reopenedExisting.SceneTreeClosedOnFirstOpen &&
+               !reopenedExisting.PropertiesPanelClosedOnFirstOpen &&
+               !reopenedExisting.ContentsDrawerClosedOnFirstOpen &&
+               reopenedExisting.RestoredFromSavedState &&
+               reopenedExisting.RestoredValidSavedPanelPosition &&
+               reopenedExisting.RestoredValidSavedPinState &&
+               reopenedExisting.SavedSelectionExistingRestored &&
+               !reopenedExisting.SavedSelectionMissingCleared &&
+               !reopenedExisting.SavedStatePersisted &&
+               reopenedExisting.Panels.All(panel => panel.RestoredFromSavedState && panel.PositionValid && panel.PinStateValid) &&
+               reopenedPanels["scene-tree"] is { Open: true, Pinned: true, X: 120, Y: 80 } &&
+               reopenedPanels["properties-panel"] is { Open: true, Pinned: true, X: 1820, Y: 0 } &&
+               reopenedPanels["contents-drawer"] is { Open: true, Pinned: false, X: 200, Y: 150 } &&
+               reopenedExisting.Message.Contains("restored valid saved panel positions and pin states", StringComparison.Ordinal) &&
+               reopenedExisting.Message.Contains("existing entity player-main restored", StringComparison.Ordinal),
+            "Reopening the workspace did not restore valid saved panel positions/pin states or the saved existing entity selection and visible entity toolbar");
+
+        var savedMissingSelection = await rt.Games.SaveImmersiveWorkspaceAsync(new GameImmersiveWorkspaceSaveRequest(
+            projectId,
+            Mode: "Rotate",
+            SelectedEntityId: "entity-missing",
+            Panels:
+            [
+                new GameImmersivePanelStateInput("scene-tree", 140, 90, Pinned: true, Open: false),
+                new GameImmersivePanelStateInput("properties-panel", 1700, 60, Pinned: true, Open: true),
+                new GameImmersivePanelStateInput("contents-drawer", 220, 170, Pinned: false, Open: false)
+            ]), owner).ConfigureAwait(false);
+        var missingPanels = savedMissingSelection.Panels.ToDictionary(panel => panel.PanelId, StringComparer.Ordinal);
+        Expect(missingPanels["scene-tree"] is { Open: false, Pinned: false, PositionValid: true, PinStateValid: true },
+            "A closed saved panel did not normalize to a valid unpinned state");
+        var reopenedMissing = await rt.Games.OpenImmersiveWorkspaceAsync(new GameImmersiveWorkspaceRequest(
+            projectId, sceneId, FirstOpen: false), owner).ConfigureAwait(false);
+        var missingReopenedPanels = reopenedMissing.Panels.ToDictionary(panel => panel.PanelId, StringComparer.Ordinal);
+        Expect(!reopenedMissing.FirstOpen && reopenedMissing.OpenedMode == "Rotate" &&
+               reopenedMissing.SelectedEntityId is null && !reopenedMissing.HasSelectedEntity &&
+               reopenedMissing.SelectionCleared && !reopenedMissing.SelectionRestored &&
+               !reopenedMissing.EntityToolbarVisible && reopenedMissing.EntityToolbarHiddenWhenNoSelection &&
+               reopenedMissing.RestoredFromSavedState &&
+               reopenedMissing.RestoredValidSavedPanelPosition &&
+               reopenedMissing.RestoredValidSavedPinState &&
+               !reopenedMissing.SavedSelectionExistingRestored &&
+               reopenedMissing.SavedSelectionMissingCleared &&
+               reopenedMissing.Panels.All(panel => panel.RestoredFromSavedState && panel.PositionValid && panel.PinStateValid) &&
+               missingReopenedPanels["scene-tree"] is { Open: false, Pinned: false, X: 140, Y: 90 } &&
+               missingReopenedPanels["properties-panel"] is { Open: true, Pinned: true, X: 1700, Y: 60 } &&
+               missingReopenedPanels["contents-drawer"] is { Open: false, Pinned: false, X: 220, Y: 170 } &&
+               reopenedMissing.Message.Contains("identified no existing entity and was cleared", StringComparison.Ordinal) &&
+               reopenedMissing.Message.Contains("hidden because no entity is selected", StringComparison.Ordinal),
+            "Reopening with a saved selection that identifies no existing entity did not clear the selection/hide the entity actions group while restoring valid panel positions/pin states");
+
+        var responsive = await rt.Games.OpenImmersiveResponsiveAsync(new GameImmersiveResponsiveRequest(
+            projectId, sceneId, IsNarrow: true, WorkspaceWidth: 640, WorkspaceHeight: 480,
+            PanelAvailableHeight: 180, PanelContentExceedsHeight: true, AvailableWidth: 420,
+            ToolbarExceedsWidth: true, ToolSettingsWrapped: true,
+            DraggablePanelMovedOverAnother: true, AllPanelHeadersAccessible: true), owner).ConfigureAwait(false);
+        Expect(responsive.ProjectId == projectId && responsive.ProjectName == "Immersive State Project" &&
+               responsive.SceneId == sceneId && responsive.SceneName == "State Level" &&
+               responsive.SectionHeading == "Responsive layout" && responsive.IsNarrow &&
+               responsive.EveryOverlayInsideWorkspace && responsive.OverlayBoundsReference == "workspace" &&
+               responsive.OverlayPositionsClampedToWorkspace &&
+               responsive.UsesNineUiDensitySystemForMeasurements &&
+               responsive.UsesNineUiScalingSystemForMeasurements &&
+               responsive.PreservesNineUiMinimumAccessibleTargetSize &&
+               responsive.MinimumAccessibleTargetReference == "9UI minimum accessible target size" &&
+               responsive.PanelContentExceedsHeight &&
+               responsive.PanelHeightLimitedToAvailableHeight &&
+               responsive.PanelScrollEnabledInside && responsive.PanelHeightLimit == 180 &&
+               responsive.ToolbarExceedsAvailableWidth && responsive.ToolbarWrapsOrCompacts &&
+               !responsive.RequiredControlsHidden && responsive.ToolSettingsWrapped &&
+               responsive.ToolSettingsRemainsAdjacentToTransformToolbar &&
+               !responsive.MovesToolSettingsIntoEntityToolbar &&
+               !responsive.SingleToolbarInteractiveControlsOverlap &&
+               !responsive.OverlayConcealsEssentialViewportControl &&
+               responsive.DraggablePanelMovedOverAnother &&
+               responsive.HeadersOfEachPanelRemainAccessible &&
+               responsive.UserCanMoveDraggablePanelOverAnotherWhenHeadersAccessible &&
+               !responsive.FontReducedBelowNineUiAccessibilityMinimum &&
+               !responsive.FontReductionToFitControl && responsive.AccessibleFontMinimumPreserved &&
+               responsive.Message.Contains("limited to 180", StringComparison.Ordinal) &&
+               responsive.Message.Contains("internal scrolling", StringComparison.Ordinal) &&
+               responsive.Message.Contains("wraps or compacts without hiding required controls", StringComparison.Ordinal) &&
+               responsive.Message.Contains("adjacent to the transform-tool control group", StringComparison.Ordinal) &&
+               responsive.Message.Contains("not moved into the entity actions group", StringComparison.Ordinal) &&
+               responsive.Message.Contains("never overlap", StringComparison.Ordinal) &&
+               responsive.Message.Contains("draggable panel can move over another panel", StringComparison.Ordinal) &&
+               responsive.Message.Contains("no font is reduced below the 9UI accessibility minimum", StringComparison.Ordinal),
+            "Responsive layout did not keep overlays inside the workspace, use 9UI density/scaling/target-size accessibility, limit/scroll overflowing panels, wrap/compact overflowing toolbars/adjacent tool settings without hiding controls, avoid overlaps/moved groups/concealed viewport controls, preserve draggable panel headers or avoid reducing fonts below minimum");
+
+        var wideResponsive = await rt.Games.OpenImmersiveResponsiveAsync(new GameImmersiveResponsiveRequest(
+            projectId, sceneId, IsNarrow: false, PanelAvailableHeight: 400,
+            PanelContentExceedsHeight: false, ToolbarExceedsWidth: false, ToolSettingsWrapped: false,
+            DraggablePanelMovedOverAnother: false, AllPanelHeadersAccessible: true), owner).ConfigureAwait(false);
+        Expect(!wideResponsive.IsNarrow && wideResponsive.EveryOverlayInsideWorkspace &&
+               wideResponsive.UsesNineUiDensitySystemForMeasurements &&
+               wideResponsive.UsesNineUiScalingSystemForMeasurements &&
+               wideResponsive.PreservesNineUiMinimumAccessibleTargetSize &&
+               !wideResponsive.PanelHeightLimitedToAvailableHeight &&
+               !wideResponsive.PanelScrollEnabledInside && wideResponsive.PanelHeightLimit == 0 &&
+               !wideResponsive.ToolbarWrapsOrCompacts && !wideResponsive.RequiredControlsHidden &&
+               !wideResponsive.ToolSettingsWrapped &&
+               !wideResponsive.ToolSettingsRemainsAdjacentToTransformToolbar &&
+               !wideResponsive.DraggablePanelMovedOverAnother &&
+               wideResponsive.HeadersOfEachPanelRemainAccessible &&
+               !wideResponsive.UserCanMoveDraggablePanelOverAnotherWhenHeadersAccessible &&
+               !wideResponsive.SingleToolbarInteractiveControlsOverlap &&
+               !wideResponsive.OverlayConcealsEssentialViewportControl &&
+               !wideResponsive.FontReducedBelowNineUiAccessibilityMinimum &&
+               wideResponsive.AccessibleFontMinimumPreserved,
+            "Wide/non-overflow responsive layout incorrectly applied overflow/drag semantics or dropped 9UI accessibility invariants");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-games-state-stranger",
+            PrincipalKind.User, "Games State Stranger", "games-state-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenImmersiveWorkspaceAsync(new GameImmersiveWorkspaceRequest(projectId), stranger),
+            "games.project_not_found", "opening immersive workspace as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.SaveImmersiveWorkspaceAsync(new GameImmersiveWorkspaceSaveRequest(projectId), stranger),
+            "games.project_not_found", "saving immersive workspace as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenImmersiveResponsiveAsync(new GameImmersiveResponsiveRequest(projectId), stranger),
+            "games.project_not_found", "opening immersive responsive layout as another principal").ConfigureAwait(false);
+
+        return "Immersive initial state activates Select mode, closes the Scene Graph/Outliner, Details/Inspector and Contents drawer, clears selection and hides the entity actions group. Reopening restores valid saved panel positions and pin states; a saved selection identifying an existing entity is restored and the entity actions group shown; a saved selection identifying no existing entity is cleared and the entity actions group hidden. Responsive layout keeps every overlay inside the workspace, uses 9UI density/scaling systems and minimum accessible target size, limits overflowing panel height and enables internal scrolling, wraps/compacts overflowing toolbars without hiding required controls, keeps wrapped tool settings adjacent to transform tools and out of the entity actions group, prevents overlapping controls and concealed essential viewport controls, allows a draggable panel over another only while every panel header stays accessible, and never reduces fonts below the 9UI accessibility minimum. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

@@ -522,3 +522,110 @@ public sealed record GameImmersiveLayoutView(
     bool UsesApprovedV10AtlasRegionsInsteadOfHistoricalCoordinates,
     string Message,
     DateTimeOffset At);
+
+public sealed record GameImmersiveWorkspaceRequest(
+    string ProjectId,
+    string? SceneId = null,
+    bool FirstOpen = false);
+
+public sealed record GameImmersivePanelStateInput(
+    string PanelId,
+    double X,
+    double Y,
+    bool Pinned,
+    bool Open);
+
+public sealed record GameImmersiveWorkspaceSaveRequest(
+    string ProjectId,
+    string Mode = "Select",
+    string? SelectedEntityId = null,
+    IReadOnlyList<GameImmersivePanelStateInput>? Panels = null,
+    double WorkspaceWidth = 1920,
+    double WorkspaceHeight = 1080);
+
+public sealed record GameImmersivePanelStateView(
+    string PanelId,
+    bool Open,
+    bool Pinned,
+    double X,
+    double Y,
+    bool PositionValid,
+    bool PinStateValid,
+    bool RestoredFromSavedState);
+
+public sealed record GameImmersiveWorkspaceStateView(
+    string ProjectId,
+    string ProjectName,
+    string? SceneId,
+    string? SceneName,
+    string SectionHeading,
+    bool FirstOpen,
+    string OpenedMode,
+    bool ModeIsSelectOnFirstOpen,
+    string? SelectedEntityId,
+    bool HasSelectedEntity,
+    bool SelectionCleared,
+    bool SelectionRestored,
+    bool EntityToolbarVisible,
+    bool EntityToolbarHiddenWhenNoSelection,
+    bool SceneTreeClosedOnFirstOpen,
+    bool PropertiesPanelClosedOnFirstOpen,
+    bool ContentsDrawerClosedOnFirstOpen,
+    bool RestoredFromSavedState,
+    bool RestoredValidSavedPanelPosition,
+    bool RestoredValidSavedPinState,
+    bool SavedSelectionExistingRestored,
+    bool SavedSelectionMissingCleared,
+    bool SavedStatePersisted,
+    IReadOnlyList<GameImmersivePanelStateView> Panels,
+    string Message,
+    DateTimeOffset At);
+
+public sealed record GameImmersiveResponsiveRequest(
+    string ProjectId,
+    string? SceneId = null,
+    bool IsNarrow = false,
+    double WorkspaceWidth = 1280,
+    double WorkspaceHeight = 720,
+    double PanelAvailableHeight = 240,
+    bool PanelContentExceedsHeight = true,
+    double AvailableWidth = 800,
+    bool ToolbarExceedsWidth = true,
+    bool ToolSettingsWrapped = true,
+    bool DraggablePanelMovedOverAnother = true,
+    bool AllPanelHeadersAccessible = true);
+
+public sealed record GameImmersiveResponsiveView(
+    string ProjectId,
+    string ProjectName,
+    string? SceneId,
+    string? SceneName,
+    string SectionHeading,
+    bool IsNarrow,
+    bool EveryOverlayInsideWorkspace,
+    string OverlayBoundsReference,
+    bool OverlayPositionsClampedToWorkspace,
+    bool UsesNineUiDensitySystemForMeasurements,
+    bool UsesNineUiScalingSystemForMeasurements,
+    bool PreservesNineUiMinimumAccessibleTargetSize,
+    string MinimumAccessibleTargetReference,
+    bool PanelContentExceedsHeight,
+    bool PanelHeightLimitedToAvailableHeight,
+    bool PanelScrollEnabledInside,
+    double PanelHeightLimit,
+    bool ToolbarExceedsAvailableWidth,
+    bool ToolbarWrapsOrCompacts,
+    bool RequiredControlsHidden,
+    bool ToolSettingsWrapped,
+    bool ToolSettingsRemainsAdjacentToTransformToolbar,
+    bool MovesToolSettingsIntoEntityToolbar,
+    bool SingleToolbarInteractiveControlsOverlap,
+    bool OverlayConcealsEssentialViewportControl,
+    bool DraggablePanelMovedOverAnother,
+    bool HeadersOfEachPanelRemainAccessible,
+    bool UserCanMoveDraggablePanelOverAnotherWhenHeadersAccessible,
+    bool FontReducedBelowNineUiAccessibilityMinimum,
+    bool FontReductionToFitControl,
+    bool AccessibleFontMinimumPreserved,
+    string Message,
+    DateTimeOffset At);
