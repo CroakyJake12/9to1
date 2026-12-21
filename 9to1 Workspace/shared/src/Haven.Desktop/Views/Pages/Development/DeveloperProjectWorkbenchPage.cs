@@ -417,6 +417,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             if (!_active || _work.IsRetiring) { value = null; return false; }
             if (TryGetWorkbenchLayoutValue(path, out value)) return true;
             if (TryGetSharedAiBarValue(path, out value)) return true;
+            if (TryGetDevelopmentContextValue(path, out value)) return true;
             if (TryGetOperationLiveTestTargetValue(path, out value)) return true;
             if (TryGetManualRecoveryConflictValue(path, out value)) return true;
             if (TryGetSavedSourceConflictValue(path, out value)) return true;
@@ -532,6 +533,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     public bool TrySetValue(string path, object? value)
     {
         if (path == "LargeSectionDraft") return TrySetLargeSectionDraft(value);
+        if (TrySetDevelopmentContextValue(path, value)) return true;
         if (TrySetAutonomousValue(path, value)) return true;
         if (path is "StageEditTaskId" or "StageEditStageId" or "StageEditCommand" or "StageEditTimeout") return SetBuildStageEditValue(path, value);
         if (path is "RunEditId" or "RunEditCommand" or "RunEditTimeout") return SetRunEditValue(path, value);
@@ -621,6 +623,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         {
             if (!_active || _work.IsRetiring) return false;
             if (IsCuiLiveReloadCommand(command)) return true;
+            if (IsDevelopmentContextCommand(command)) return IsDevelopmentContextActionAvailable(command);
             if (command is "dev.ai-bar.floating" or "dev.ai-bar.sidebar" or "dev.ai-bar.hidden") return _aiBarState is not null;
             if (command == "dev.layout.split-visual") return HasCuiDesignerSource();
             if (command == "dev.preview.open-components-full")
@@ -788,6 +791,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        if (IsDevelopmentContextCommand(command)) return DispatchDevelopmentContextAsync(command, cancellationToken);
         if (command is "dev.ai-bar.floating" or "dev.ai-bar.sidebar" or "dev.ai-bar.hidden")
             return DispatchAiBarPlacementAsync(command, cancellationToken);
         if (IsLargeSourceCommand(command)) return DispatchLargeSourceAsync(command, cancellationToken);
