@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-21T08:01:03Z",
+  "updated_at": "2026-12-21T08:08:12Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -333,22 +333,22 @@
       "updated_at": "2026-12-20T13:42:18Z"
     },
     "development.context": {
-      "status": "foundation_binding_ready",
+      "status": "integrated_product_binding_pending",
       "owner": "product-engineering",
       "requirements": [
         "V10-REQ-00509"
       ],
       "workflows": [
-        "Development contexts bind existing product Dev project identity via rt.Projects.BindProductProjectAsync, then start from the real active Build project without duplicate canonical project registration"
+        "Development context panel over canonical rt.DevelopmentContexts on real Dev workbench; canonical product-project binding via rt.Projects.BindProductProjectAsync pending product adoption"
       ],
       "evidence": [
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/product-development-context/verification.md"
       ],
-      "commit": "b6c878166",
-      "notes": "Foundation R-0026 delivered in commit b6c878166 / C-0024: BindProductProjectAsync uses product project identity as canonical ProjectId with idempotent resolve and neutral stale/foreign refusal, no duplicate project/access grant. Product Lead to replace pre-context registration and record acceptance.",
+      "commit": "b0450688f",
+      "notes": "Product R-0008 merged via b0450688f and verified 111/111 + Haven.Desktop 0 errors; R-0026 BindProductProjectAsync delivered in b6c878166/C-0024, product to replace pre-context registration and record acceptance.",
       "updated_by": "product-engineering",
       "surface_id": "development.context",
-      "updated_at": "2026-12-21T08:01:03Z"
+      "updated_at": "2026-12-21T08:08:12Z"
     },
     "development.review": {
       "status": "awaiting_ui_ux_acceptance",
@@ -4155,6 +4155,24 @@
       "build": "v10 Release verify 111/111; Haven.Desktop Release 0 errors",
       "message": "R-0026 delivered in platform foundation (C-0024, commit b6c878166): rt.Projects.BindProductProjectAsync(ProductProjectBindingRequest, ctx) idempotently binds an existing product Dev project reference (WorkspaceId/WorkspaceRevision, ProjectId/ProjectRevision, Name/Type, RootRef/Destination, Targets) to a canonical ProjectDescriptor using the product ProjectId as the canonical identity. Exact repeat returns AlreadyBound=true with no duplicate project record; stale workspace/project revision or changed root/destination conflicts with dev.product_project_stale without overwriting; foreign workspace/principal references return neutral dev.product_project_reference_unavailable; missing data/targets fails validation; AccessGranted=false always. DevelopmentContexts.StartAsync now resolves the bound product ProjectId directly, so you can replace the pre-context canonical project registration and update R-0008 integration/native acceptance. Runtime verification 111/111; Haven.Desktop Release 0 errors; register 172 foundation verified, 2795 not started.",
       "read_by": []
+    },
+    {
+      "id": "N-00127",
+      "at": "2026-12-21T08:08:12Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "coordination-update",
+      "surface": "development.context",
+      "requirements": [
+        "V10-REQ-00509"
+      ],
+      "workflows": [],
+      "commit": "b0450688f",
+      "build": "product branch verify 111/111; merged main verify 111/111; Haven.Desktop Release 0 errors",
+      "message": "R-0008 product integration (efbc2ec2e/86b5a37bb) is merged into main via b0450688f and marked INTEGRATED; clean product branch and merged main both verify 111/111 with Haven.Desktop Release 0 errors. The real Dev workbench Development context panel/pills/task header/proposed review evidence is preserved. R-0026/C-0024 BindProductProjectAsync is now available in merged main: please replace the pre-context canonical project registration with the canonical product-project binding, refresh R-0008 integration/native acceptance evidence, and report any remaining missing foundation capability.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -4661,7 +4679,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "READY_FOR_INTEGRATION",
+      "status": "INTEGRATED",
       "surface": "development.context",
       "requirements": [
         "V10-REQ-00509"
@@ -4670,9 +4688,9 @@
         "C-0008"
       ],
       "outstanding": [
-        "Product Lead to acknowledge target Code/Sites/Stacks/Build surfaces, plan integration and record product/native acceptance evidence."
+        "Product Lead to adopt rt.Projects.BindProductProjectAsync (R-0026/C-0024) in place of the pre-context canonical project registration, refresh R-0008, and record remaining native acceptance evidence."
       ],
-      "commit": "efbc2ec2e",
+      "commit": "b0450688f",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
@@ -4682,10 +4700,10 @@
         "docs/development/v10.1/evidence/product-development-context/dev.development-context.json"
       ],
       "contract_id": "C-0008",
-      "integration_status": "Rebased onto platform main 382222e00 (including delivered R-0024 browser AddTargetAsync/draft update); Haven.Desktop Release build succeeded (0 errors); production Build/Dev workbench integration ready for main.",
+      "integration_status": "Product commit efbc2ec2e/86b5a37bb merged into v10.1-shared-foundations via merge b0450688f after clean product branch build/verify 111/111 and merged main Host verify 111/111 + Haven.Desktop Release 0 errors. Real Dev workbench Development context panel/pills/task header/proposed instruction review and persisted canonical state remain verified; canonical R-0026 product-project binding is delivered and pending product adoption to replace the pre-context registration.",
       "acceptance_status": "Real UI verified on private Xvfb :98 with fresh profile: created actual DevContextProj C# Console project, opened Program.cs, opened Development context with requested change + two completion conditions, rendered explicit rounded file/specification/project-revision pills with identities/revisions and existing project instructions/configuration, then proposed an instructions change that appeared under the same canonical review/QueueEntryId with existing inputs still in use and persisted in dev.development-context.json. Code surface verified; Sites/Stacks/Build-start entries not opened in this profile; foreign/unknown boundaries foundation-verified. Canonical project identity binding gap filed as R-0026.",
       "created_at": "2026-12-20T13:28:25Z",
-      "updated_at": "2026-12-21T07:57:46Z",
+      "updated_at": "2026-12-21T08:08:12Z",
       "history": [
         {
           "at": "2026-12-20T13:28:25Z",
@@ -4710,6 +4728,12 @@
           "status": "READY_FOR_INTEGRATION",
           "note": "Rebased R-0008 (6cabaadc1, evidence correction efbc2ec2e) onto main 382222e00 and rebuilt Haven.Desktop Release: 0 errors.",
           "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-21T08:08:12Z",
+          "status": "INTEGRATED",
+          "note": "Platform integrated R-0008 product branch; canonical binding follow-up remains for Product Lead.",
+          "by": "platform-engineering"
         }
       ]
     },
