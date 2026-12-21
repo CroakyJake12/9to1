@@ -469,6 +469,11 @@
       "V10-REQ-00585",
       "V10-REQ-00586",
       "V10-REQ-00587"
+    ],
+    "info.development-autonomous": [
+      "V10-REQ-00591",
+      "V10-REQ-00592",
+      "V10-REQ-00593"
     ]
   },
   "product_checks": [

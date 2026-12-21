@@ -175,6 +175,7 @@ public sealed class V10Runtime
         ScheduledWork = new ScheduledWorkService(dataDirectory, Audit);
         DelegatedWork = new DelegatedWorkService(dataDirectory, Audit);
         DevelopmentTeam = new DevelopmentTeamService(dataDirectory, Audit);
+        DevelopmentAutonomous = new DevelopmentAutonomousControlService(dataDirectory, Audit);
         CreateWorkspace = new CreateCandidateService(dataDirectory, Audit);
         WorkDocumentContexts = new WorkDocumentContextService(dataDirectory, Audit);
         EditableOutputs = new EditableOutputService(dataDirectory, Audit);
@@ -309,6 +310,7 @@ public sealed class V10Runtime
     public IScheduledWorkService ScheduledWork { get; }
     public IDelegatedWorkService DelegatedWork { get; }
     public IDevelopmentTeamService DevelopmentTeam { get; }
+    public IDevelopmentAutonomousControlService DevelopmentAutonomous { get; }
     public ICreateCandidateService CreateWorkspace { get; }
     public IWorkDocumentContextService WorkDocumentContexts { get; }
     public IEditableOutputService EditableOutputs { get; }

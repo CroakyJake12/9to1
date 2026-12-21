@@ -134,6 +134,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.integration-controls", IntegrationControlsAsync).ConfigureAwait(false);
         await Add(checks, "info.delegated-work", DelegatedWorkAsync).ConfigureAwait(false);
         await Add(checks, "info.development-team", DevelopmentTeamAsync).ConfigureAwait(false);
+        await Add(checks, "info.development-autonomous", DevelopmentAutonomousAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -17981,6 +17982,218 @@ public sealed class VerificationRunner
             "foreign principal saw another principal's Team detail");
 
         return "Team Control detail uses the two-person outline icon, full-width multiline Team members field below description and enablement with Save team underneath, a rounded member-count badge next to a Participants button with the same two-person icon, all visible while selected; fewer than two members cannot be saved as a ready Team, while saved members retain responsibilities, contributions and permitted coordination roles. Participants is separate from Team Control and delegated child runs with its sidebar entry between Controls and Delegated work; the wider left column holds conversation and participant cards above Add participant and the narrower right column holds Conversation type, Delegated workers and Promotion history, with Back to task at upper-right. Participant cards show name left/state badge right, role/model/configuration and shared scope below, visible Pause/Resume and Remove from future turns actions; pausing/removing affects future turns and retains earlier authorship. Normal/Temporary Add participant prepares a promotion review in Conversation type; Temporary must first be saved locally with Save locally first/outlined floppy-disk icon; Promote to Multi-Agent is an emphasised two-person-icon button preserving the existing conversation, historical authorship and permission boundaries while exposing only selected shared context and never private agent memory. Validation and neutral foreign boundaries verified";
+    }
+
+    private async Task<string> DevelopmentAutonomousAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        await ExpectV10Async(
+            () => rt.DevelopmentAutonomous.StartAsync(new AutonomousTaskStartRequest(
+                "autonomous-invalid", "Ordinary task", "   "), owner),
+            "development-autonomous.task_invalid", "Autonomous task without requested scope").ConfigureAwait(false);
+
+        var started = await rt.DevelopmentAutonomous.StartAsync(new AutonomousTaskStartRequest(
+            "autonomous-task-1", "Draft ordinary dashboard implementation", "Edit dashboard layout and tests",
+            false, "Detailed specification: sidebar, responsive cards, accessible contrast and unit tests."), owner)
+            .ConfigureAwait(false);
+        Expect(started.TaskId == "autonomous-task-1" && started.PrincipalId == rt.Owner.PrincipalId &&
+               started.Objective == "Draft ordinary dashboard implementation" &&
+               started.RequestedScope == "Edit dashboard layout and tests" &&
+               started.ScopeWithinOwnerAuthorisation && started.OrdinaryOwnerAuthorisedTask &&
+               !started.OffensiveWorkflowsSupported && started.TaskState == "Active" && !started.Stopped &&
+               !started.NoAssumptionsSelected && started.Mode == "Autonomous" && started.Icon == "sparkle" &&
+               started.IconLayout == "large four-point sparkle with a smaller cross and dot" &&
+               started.Description.Contains("primarily works independently", StringComparison.Ordinal) &&
+               started.Description.Contains("follows clear instructions already given", StringComparison.Ordinal) &&
+               started.Description.Contains("asks while continuing other independent authorised work", StringComparison.Ordinal) &&
+               started.Description.Contains("only the work depending on the unresolved answer waits", StringComparison.Ordinal) &&
+               started.EnablementButtonLabel == "Disable Control" && started.EnablementButtonEmphasised &&
+               started.DecisionRule == started.AutonomousAloneDecisionRule &&
+               started.DecisionRule != started.CombinedNoAssumptionsDecisionRule &&
+               started.DecisionRule.Contains("Routine decisions may embed assumptions", StringComparison.Ordinal) &&
+               started.DecisionRuleInTintedStripBelowEnablement && started.DecisionRuleStripTinted &&
+               started.DecisionRuleInfoIcon == "info" &&
+               started.RoutineAssumptionWarningVisible &&
+               started.RoutineAssumptionWarning.Contains("Assumptions may be embedded in routine decisions", StringComparison.Ordinal) &&
+               started.RoutineAssumptionWarning.Contains("detailed specification helps constrain them", StringComparison.Ordinal) &&
+               started.RoutineAssumptionWarningSeparateParagraphBelowStrip &&
+               started.QuestionBatchLabel == "Question batch" && started.QuestionBatchIcon == "message-square" &&
+               started.QuestionBatchOutlinedSpeechBubble &&
+               started.AssumptionsLabel == "Assumptions" && started.AssumptionsIcon == "lightbulb" &&
+               started.AssumptionsOutlinedLightBulb && started.QuestionBatchLeftOfAssumptions &&
+               started.TwoButtonRow && started.ButtonsVisibleBelowRuleAndWarning &&
+               started.ButtonsVisibleWithoutHover && started.BackToTaskVisibleWithoutHover &&
+               started.BackToTaskLabel == "Back to task" && started.BackToTaskIcon == "arrow-left" &&
+               started.BackToTaskPosition == "upper-right-of-page-header" &&
+               started.PendingQuestions == 0 && started.AnsweredQuestions == 0 &&
+               started.Questions.Count == 0 && started.Checkpoints.Count == 0 &&
+               started.SaveCheckpointLabel == "Save checkpoint" && started.StopTaskLabel == "Stop task" &&
+               started.Message.Contains("tinted circled-info strip below enablement", StringComparison.Ordinal),
+            "Autonomous detail did not show the four-point sparkle/cross/dot icon, independent-execution description, tinted circled-info decision-rule strip below enablement, separate routine-assumption warning, Question batch/Assumptions two-button row and Back to task");
+        await ExpectV10Async(
+            () => rt.DevelopmentAutonomous.StartAsync(new AutonomousTaskStartRequest(
+                "autonomous-task-1", "Duplicate", "Duplicate scope"), owner),
+            "development-autonomous.task_exists", "duplicate Autonomous task identity").ConfigureAwait(false);
+
+        var combined = await rt.DevelopmentAutonomous.StartAsync(new AutonomousTaskStartRequest(
+            "autonomous-task-combined", "Draft ordinary documentation", "Edit docs only", true,
+            "Detailed specification provided."), owner).ConfigureAwait(false);
+        Expect(combined.NoAssumptionsSelected && combined.DecisionRule == combined.CombinedNoAssumptionsDecisionRule &&
+               combined.DecisionRule != combined.AutonomousAloneDecisionRule &&
+               !combined.RoutineAssumptionWarningVisible &&
+               combined.QuestionBatchLeftOfAssumptions && combined.AssumptionsOutlinedLightBulb &&
+               combined.ButtonsVisibleBelowRuleAndWarning &&
+               combined.Message.Contains("Autonomous + No Assumptions", StringComparison.Ordinal),
+            "Autonomous + No Assumptions did not use the combined decision rule or hide the separate routine-assumption warning");
+
+        var questions = await rt.DevelopmentAutonomous.OpenQuestionsAsync("autonomous-task-1", owner)
+            .ConfigureAwait(false);
+        Expect(questions.TaskId == "autonomous-task-1" && questions.Mode == "Questions" &&
+               questions.BackToTaskLabel == "Back to task" && questions.BackToTaskIcon == "arrow-left" &&
+               questions.BackToTaskPosition == "upper-right-of-page-header" &&
+               questions.BackToTaskVisibleWithoutHover && questions.CurrentRule == started.DecisionRule &&
+               questions.CurrentRuleInInformationStrip && questions.InformationStripTinted &&
+               questions.InformationStripInfoIcon == "info" && questions.PendingCount == 0 &&
+               questions.AnsweredCount == 0 && questions.PendingAndAnsweredCardLabel == "Pending and answered" &&
+               questions.PendingAndAnsweredCardShownAboveAdd &&
+               questions.Questions.Count == 0 && questions.AddToQuestionBatchLabel == "Add to question batch" &&
+               questions.AddToQuestionBatchIcon == "plus" && questions.AddQuestionFieldsAboveAction &&
+               questions.DecisionTextLabel == "Decision" && questions.WaitingWorkLabel == "Waiting work" &&
+               questions.StatusAboveAnswerField && questions.AnswerFieldAboveSaveAnswerButton &&
+               questions.Message.Contains("current Autonomous rule in a tinted information strip", StringComparison.Ordinal) &&
+               questions.Message.Contains("Saved answers remain associated with the task", StringComparison.Ordinal),
+            "Questions did not open with the current rule in a tinted information strip, followed by the Pending and answered card, Add to question batch fields and Back to task at the upper right");
+        await ExpectV10Async(
+            () => rt.DevelopmentAutonomous.AddQuestionAsync(new AutonomousQuestionRequest(
+                "autonomous-task-1", "Choose layout density", "   "), owner),
+            "development-autonomous.question_invalid", "question without affected waiting work").ConfigureAwait(false);
+
+        var oneQuestion = await rt.DevelopmentAutonomous.AddQuestionAsync(new AutonomousQuestionRequest(
+            "autonomous-task-1", "Choose layout density", "Dashboard grid implementation waits"), owner)
+            .ConfigureAwait(false);
+        var pendingQuestion = oneQuestion.Questions.Single();
+        Expect(oneQuestion.PendingCount == 1 && oneQuestion.AnsweredCount == 0 &&
+               pendingQuestion.DecisionText == "Choose layout density" &&
+               pendingQuestion.WaitingWork == "Dashboard grid implementation waits" &&
+               pendingQuestion.Status == "Pending" && pendingQuestion.StatusBadge == "Pending" &&
+               pendingQuestion.Answer == string.Empty && !pendingQuestion.AnswerSaved &&
+               !pendingQuestion.SettledInstructionRetainedWithTask &&
+               pendingQuestion.StatusAboveAnswerField && pendingQuestion.AnswerFieldAboveSaveAnswerButton &&
+               pendingQuestion.AnswerFieldLabel == "Your answer" &&
+               pendingQuestion.SaveAnswerLabel == "Save answer" &&
+               oneQuestion.Message.Contains("Pending and answered card (1 pending, 0 answered)", StringComparison.Ordinal),
+            "adding a question did not retain decision text, Waiting work line, Pending status badge above answer field and Save answer button");
+        await ExpectV10Async(
+            () => rt.DevelopmentAutonomous.AddQuestionAsync(new AutonomousQuestionRequest(
+                "autonomous-task-1", "Choose layout density", "Different waiting work"), owner),
+            "development-autonomous.question_exists", "duplicate unresolved decision").ConfigureAwait(false);
+        _ = await rt.DevelopmentAutonomous.AddQuestionAsync(new AutonomousQuestionRequest(
+            "autonomous-task-1", "Pick chart colour", "Chart styling waits"), owner).ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.DevelopmentAutonomous.SaveAnswerAsync(new AutonomousAnswerRequest(
+                "autonomous-task-1", pendingQuestion.QuestionId, "   "), owner),
+            "development-autonomous.answer_invalid", "empty answer").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentAutonomous.SaveAnswerAsync(new AutonomousAnswerRequest(
+                "autonomous-task-1", "question-missing", "Answer"), owner),
+            "development-autonomous.question_not_found", "answer to unknown question").ConfigureAwait(false);
+        var answered = await rt.DevelopmentAutonomous.SaveAnswerAsync(new AutonomousAnswerRequest(
+            "autonomous-task-1", pendingQuestion.QuestionId, "Use comfortable density for dashboards"), owner)
+            .ConfigureAwait(false);
+        var savedQuestion = answered.Questions.Single(item => item.QuestionId == pendingQuestion.QuestionId);
+        var stillPending = answered.Questions.Single(item => item.DecisionText == "Pick chart colour");
+        Expect(answered.PendingCount == 1 && answered.AnsweredCount == 1 &&
+               savedQuestion.Status == "Answered" && savedQuestion.StatusBadge == "Answered" &&
+               savedQuestion.Answer == "Use comfortable density for dashboards" &&
+               savedQuestion.AnswerSaved && savedQuestion.SettledInstructionRetainedWithTask &&
+               savedQuestion.StatusAboveAnswerField && savedQuestion.AnswerFieldAboveSaveAnswerButton &&
+               stillPending.Status == "Pending" && stillPending.Answer == string.Empty &&
+               !stillPending.AnswerSaved &&
+               answered.Message.Contains("Saved answers remain associated with the task", StringComparison.Ordinal) &&
+               answered.Message.Contains("not repeatedly requested", StringComparison.Ordinal),
+            "saving an answer did not retain it with the task as Answered so settled instructions are not repeatedly requested");
+        var reopened = await rt.DevelopmentAutonomous.OpenAsync("autonomous-task-1", owner).ConfigureAwait(false);
+        Expect(reopened.PendingQuestions == 1 && reopened.AnsweredQuestions == 1 &&
+               reopened.Questions.Count == 2 &&
+               reopened.Questions.Single(item => item.QuestionId == pendingQuestion.QuestionId).Answer ==
+                   "Use comfortable density for dashboards" &&
+               reopened.Questions.Single(item => item.QuestionId == pendingQuestion.QuestionId).AnswerSaved,
+            "reopening Autonomous control detail lost the saved answer associated with the task");
+
+        var checkpointed = await rt.DevelopmentAutonomous.SaveCheckpointAsync("autonomous-task-1", owner)
+            .ConfigureAwait(false);
+        var checkpoint = checkpointed.Checkpoints.Single();
+        Expect(checkpoint.TaskState == "Active" && checkpoint.RequestedScope == "Edit dashboard layout and tests" &&
+               checkpoint.QuestionCount == 2 && checkpoint.AnsweredCount == 1 &&
+               checkpoint.Summary.Contains("Autonomous checkpoint retains task state Active", StringComparison.Ordinal) &&
+               checkpoint.Summary.Contains("2 question(s) and 1 saved answer(s)", StringComparison.Ordinal),
+            "Autonomous checkpoint did not retain task state, owner-authorised scope, question count and saved-answer count");
+        var checkpointedAgain = await rt.DevelopmentAutonomous.SaveCheckpointAsync("autonomous-task-1", owner)
+            .ConfigureAwait(false);
+        Expect(checkpointedAgain.Checkpoints.Count == 2 &&
+               checkpointedAgain.Checkpoints[0].SavedAt >= checkpointedAgain.Checkpoints[1].SavedAt,
+            "second Autonomous checkpoint was not retained newest first");
+
+        var stopped = await rt.DevelopmentAutonomous.StopTaskAsync("autonomous-task-1", owner).ConfigureAwait(false);
+        Expect(stopped.Stopped && stopped.TaskState == "Stopped" && stopped.PendingQuestions == 1 &&
+               stopped.AnsweredQuestions == 1 && stopped.Questions.Count == 2 && stopped.Checkpoints.Count == 2 &&
+               stopped.Message.Contains("stopped", StringComparison.Ordinal) &&
+               stopped.Message.Contains("previous questions, saved answers and checkpoints remain associated", StringComparison.Ordinal),
+            "stopping the Autonomous task did not mark it Stopped while retaining questions, saved answers and checkpoints");
+        var stoppedAgain = await rt.DevelopmentAutonomous.StopTaskAsync("autonomous-task-1", owner).ConfigureAwait(false);
+        Expect(stoppedAgain.Stopped && stoppedAgain.Checkpoints.Count == 2,
+            "stopping an already stopped Autonomous task changed its retained history");
+        await ExpectV10Async(
+            () => rt.DevelopmentAutonomous.AddQuestionAsync(new AutonomousQuestionRequest(
+                "autonomous-task-1", "Late question", "Late work"), owner),
+            "development-autonomous.task_stopped", "adding a question after task stop").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentAutonomous.SaveAnswerAsync(new AutonomousAnswerRequest(
+                "autonomous-task-1", pendingQuestion.QuestionId, "Late answer"), owner),
+            "development-autonomous.task_stopped", "saving an answer after task stop").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentAutonomous.SaveCheckpointAsync("autonomous-task-1", owner),
+            "development-autonomous.task_stopped", "saving a checkpoint after task stop").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentAutonomous.SetNoAssumptionsSelectionAsync(new AutonomousSelectionRequest(
+                "autonomous-task-1", true), owner),
+            "development-autonomous.task_stopped", "changing selection after task stop").ConfigureAwait(false);
+        var stoppedQuestions = await rt.DevelopmentAutonomous.OpenQuestionsAsync("autonomous-task-1", owner)
+            .ConfigureAwait(false);
+        Expect(stoppedQuestions.PendingCount == 1 && stoppedQuestions.AnsweredCount == 1 &&
+               stoppedQuestions.Questions.Count == 2 &&
+               stoppedQuestions.Message.Contains("stopped Autonomous task", StringComparison.OrdinalIgnoreCase),
+            "stopped Autonomous task lost its retained question history");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-autonomous-stranger",
+            PrincipalKind.User, "Autonomous Stranger", "autonomous-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentAutonomous.OpenAsync("autonomous-task-1", stranger),
+            "development-autonomous.not_found", "foreign Autonomous detail").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentAutonomous.OpenQuestionsAsync("autonomous-task-1", stranger),
+            "development-autonomous.not_found", "foreign Autonomous questions").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentAutonomous.AddQuestionAsync(new AutonomousQuestionRequest(
+                "autonomous-task-1", "Foreign question", "Foreign work"), stranger),
+            "development-autonomous.not_found", "foreign question addition").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentAutonomous.SaveAnswerAsync(new AutonomousAnswerRequest(
+                "autonomous-task-1", pendingQuestion.QuestionId, "Foreign answer"), stranger),
+            "development-autonomous.not_found", "foreign answer save").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentAutonomous.SaveCheckpointAsync("autonomous-task-1", stranger),
+            "development-autonomous.not_found", "foreign checkpoint").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentAutonomous.StopTaskAsync("autonomous-task-1", stranger),
+            "development-autonomous.not_found", "foreign stop").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentAutonomous.OpenAsync("autonomous-missing", owner),
+            "development-autonomous.not_found", "unknown Autonomous task").ConfigureAwait(false);
+
+        return "Autonomous Control detail uses a large four-point sparkle with a smaller cross and dot; independent execution reduces unnecessary questions, follows clear instructions already given, asks when a question or approval is necessary while continuing other independent authorised work, and waits only on dependent work. The effective decision rule appears in a tinted circled-info strip below enablement; when No Assumptions is not selected, the routine-assumption warning appears as a separate paragraph beneath that strip, and Question batch/Assumptions remain visible below in a two-button row. Question batch is the left button with an outlined speech bubble and Assumptions immediately to its right with an outlined light bulb. Questions opens with the current rule in a tinted information strip, followed by the Pending and answered card and Add to question batch; each question shows decision text, Waiting work line and Pending/Answered badge above the answer field and Save answer button, with Back to task at upper-right. Saved answers remain associated with the task so settled instructions/authorisations are not repeatedly requested; Autonomous alone does not adopt the Autonomous + No Assumptions combined rule. Ordinary owner-authorised task lifecycle supports scoped checkpoints and stopping while retaining questions/answers/checkpoints; no offensive workflow capability is exposed. Validation and neutral foreign ownership boundaries verified";
     }
 
     private async Task<string> McpConnectorsAsync()
