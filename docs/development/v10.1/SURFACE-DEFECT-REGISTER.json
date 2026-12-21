@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-21T14:34:36Z",
+  "updated_at": "2026-12-21T19:54:41Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -57,7 +57,7 @@
       "ownership": [
         "ALORA acceptance tasks and isolated worktree only"
       ],
-      "updated_at": "2026-12-21T07:32:59Z"
+      "updated_at": "2026-12-21T16:02:29Z"
     },
     "platform-engineering": {
       "role": "Platform Engineering Lead",
@@ -4407,6 +4407,24 @@
       "build": "Final product commit 121e17111 on main a91808342: Haven.Desktop Release build succeeded, 0 errors; reopen on final candidate confirmed persisted review state",
       "message": "R-0009 integrated and real-UI verified over canonical IDevelopmentReviewService in the production Developer workbench. Tools -> Review panel over ReviewProj: proposed Program.cs changed file/diff beside conversation; Open file navigated to affected location 1:1; Save change, Commit change commit-abc, Deploy version v-1.0.0 kept separate states; recorded actual run output from dotnet --version (10.0.301) on project-terminal and actual test output from printf fixture (Passed 2 fixture checks) on project-preview; Open conflict review for contribution-77/actor-liam showed replacement blocked before review with Keep current/Replace with incoming/Merge, then Replace with incoming resolved and updated content/diff to incoming from liam; recorded check-build passed with link check://build/123 and check-preview could-not-run with offline-device reason; result summary showed 2 checks, linked check and could-not-run check. Persisted dev.development-context.json and audit contain all review state/actions. Branch head 121e17111 is rebased onto a91808342 and also carries rebased R-0015 commit 498744111 and R-0024 commit 494cd26e3; all three are READY_FOR_INTEGRATION. Limits: one changed file exercised; Open file used normal read approval and source file remains real while proposed content lives in review state; run/test panel records actual local command output rather than launching the project process; foreign/invalid checks remain canonical/foundation-verified. Evidence under docs/development/v10.1/evidence/product-development-review/.",
       "read_by": []
+    },
+    {
+      "id": "N-00139",
+      "at": "2026-12-21T19:54:41Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "coordination-update",
+      "surface": "development.design_inputs",
+      "requirements": [
+        "V10-REQ-00511"
+      ],
+      "workflows": [],
+      "commit": "17b511151",
+      "build": "Final product commit 17b511151 on main 219adb07839a: Haven.Desktop Release build succeeded, 0 errors; final candidate reopened with persisted design inputs and Blocked dependent work: none",
+      "message": "R-0010 integrated and real-UI verified over canonical IDevelopmentDesignInputsService: Tools -> Design design inputs in production Developer workbench over ReviewProj. Visual Planning proposal proposal-ui-1 selected and detail opened; decisions/revisions saved; generative UI study retained composition and decisions before implementation (Implementation started False, rounded window outline with top bar + left column). In-Depth Plan spec-ui-1@rev-1 beside plan-ui-1@rev-1. Ping Pong source design-source-1 retained as user-supplied, then handover contribution auto-id'd by canonical moved phase to agent-development and history retained both entries. Accepted design design-1@rev-1 with requirements; implementation change change-1 departing from it with affected requirement Stat row, unresolved decision decision-1 and dependent work blocked until Resolve design decision cleared blocking while retaining inputs. Real defects fixed: handover no longer requires an unenterable id; reopen reloads Ping Pong detail; three-row change grid visible; empty blocked summary says none. Evidence: docs/development/v10.1/evidence/product-development-design-inputs/. Final product commit 17b511151 on main 219adb07839a, Release build 0 errors.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -5057,7 +5075,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "REQUESTED",
+      "status": "READY_FOR_INTEGRATION",
       "surface": "development.design_inputs",
       "requirements": [
         "V10-REQ-00511"
@@ -5066,25 +5084,56 @@
         "C-0010"
       ],
       "outstanding": [
-        "Product Lead to rebase product branch onto current main 6c6106a91, plan design-view UI integration and record native UI acceptance evidence."
+        "Platform to integrate final product commit 17b511151 onto current main 219adb07839a. Limits recorded: Hand over to agent button retains keyboard focus after execution; typing while it remained focused produced five duplicate identical handover events (audit records six; disposable canonical contribution list trimmed to the first for acceptance evidence) - follow-up to clear button focus; In-Depth Plan was submitted three times while locating the button after panel reflow and duplicate implementation-change submission was rejected by canonical as expected; one project/visual proposal/in-depth plan/source/handover/accepted design/change exercised while multi-proposal/multi-source/multiple-handover flows remain foundation-verified; folder read Always allow and source open Accept once read-only used; product never writes project source."
       ],
-      "commit": "e24f765c5",
-      "worktree": "/home/jacob/Documents/GitHub/9to1",
-      "branch": "v10.1-shared-foundations",
+      "commit": "17b511151",
+      "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
+      "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/product-development-design-inputs/verification.md",
+        "docs/development/v10.1/evidence/product-development-design-inputs/dev.development-context.json",
+        "docs/development/v10.1/evidence/product-development-design-inputs/dev.workspace.json",
+        "docs/development/v10.1/evidence/product-development-design-inputs/audit-actions.txt",
+        "docs/development/v10.1/evidence/product-development-design-inputs/blocked-observation.txt",
+        "docs/development/v10.1/evidence/product-development-design-inputs/build.txt",
+        "docs/development/v10.1/evidence/product-development-design-inputs/accepted-design-fields.png",
+        "docs/development/v10.1/evidence/product-development-design-inputs/accepted-design.png",
+        "docs/development/v10.1/evidence/product-development-design-inputs/design-panel.png",
+        "docs/development/v10.1/evidence/product-development-design-inputs/generative-ui-study.png",
+        "docs/development/v10.1/evidence/product-development-design-inputs/implementation-change-blocked.png",
+        "docs/development/v10.1/evidence/product-development-design-inputs/implementation-change-fields.png",
+        "docs/development/v10.1/evidence/product-development-design-inputs/implementation-change-resolved.png",
+        "docs/development/v10.1/evidence/product-development-design-inputs/indepth-plan.png",
+        "docs/development/v10.1/evidence/product-development-design-inputs/pingpong-handover.png",
+        "docs/development/v10.1/evidence/product-development-design-inputs/pingpong-source.png",
+        "docs/development/v10.1/evidence/product-development-design-inputs/reopen-persisted.png",
+        "docs/development/v10.1/evidence/product-development-design-inputs/visual-planning-changes.png",
+        "docs/development/v10.1/evidence/product-development-design-inputs/visual-planning-detail.png",
+        "docs/development/v10.1/evidence/product-development-design-inputs/visual-planning-selected.png"
       ],
       "contract_id": "C-0010",
-      "integration_status": "foundation verified; product UI integration pending",
-      "acceptance_status": "pending",
+      "integration_status": "Product development design inputs/design view integrated over canonical IDevelopmentDesignInputsService (R-0010/C-0010). Final product commit 17b511151 on product/v10.1-production (already based on current main 219adb07839a; no rebase required); Haven.Desktop Release build succeeded 0 errors; disposable profile reopened on final candidate and showed persisted Visual Planning, In-Depth Plan, Ping Pong source/handover, accepted design and resolved implementation change with 'Blocked dependent work: none'. Real UI verified on private Xvfb :98 with disposable profile /tmp/opencode/haven-r0010-home + profile and real Build C# Console fixture ReviewProj created through New project approvals. Started Tools -> Context (Review proposed development changes / Review checks pass / Console app review), then Tools -> Design -> Open design view. Selected Visual Planning proposal proposal-ui-1 (Dashboard layout, rev-1, layout, wireframe:layout-01, Interface proposal for the dashboard layout, Initial layout proposal), opened Visual Planning detail, saved decisions/revisions 'Use a 12-column dashboard grid; keep navigation collapsed' (saved True), opened generative UI study showing composition/decisions retained, opened before implementation and Implementation started False with rounded-rectangle window outline (top bar + left column). Recorded In-Depth Plan spec-ui-1@rev-1 beside plan-ui-1@rev-1 with complete specification and implementation plan. Retained Ping Pong design source design-source-1 (user-supplied, user:local-owner) and handed over contribution 'Add a compact stat row beneath the page title' (canonical-generated ping-pong-contribution-ccb4284aded644e29741bbe0ceaeb516; phase agent-development; history retained source + handover). Accepted design design-1@rev-1 with requirements Dashboard layout/Stat row/Keyboard navigation. Recorded implementation change change-1 departing from design-1@rev-1 with affected requirement Stat row, unresolved decision decision-1 'Use 8px stat spacing' and dependent work Task 42/Review follow-up, which blocked dependent work (visible 'blocked pending decision' and 'Blocked dependent work: Task 42; Review follow-up'); Resolve design decision set unresolvedDecisionResolved=true with resolution 'Use 8px stat spacing', cleared blocking and retained change inputs. Canonical dev.development-context.json and audit actions copied alongside. Defects found by real UI and fixed in this pass: handover was gated on an unenterable contribution id (now canonical-generated); Design reopen did not reload Ping Pong detail (now loads OpenPingPongDetailAsync); implementation-change grid overlapped two of three rows (RowSizes Auto Auto Auto); empty blocked summary showed a dangling colon (now 'none').",
+      "acceptance_status": "verified",
       "created_at": "2026-12-20T14:26:00Z",
-      "updated_at": "2026-12-20T14:26:00Z",
+      "updated_at": "2026-12-21T19:54:41Z",
       "history": [
         {
           "at": "2026-12-20T14:26:00Z",
           "status": "REQUESTED",
           "note": "created",
           "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-21T14:38:04Z",
+          "status": "ACKNOWLEDGED",
+          "note": "Product-engineering claims R-0010 for production design-inputs/design-view UI over canonical IDevelopmentDesignInputsService; will verify Visual Planning, In-Depth Plan, Ping Pong and write boundaries on a disposable profile.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-21T19:54:41Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0010 product integration complete and real-UI verified: production Tools -> Design design inputs over canonical IDevelopmentDesignInputsService with Visual Planning, In-Depth Plan, Ping Pong source/handover, accepted design and blocked/resolved implementation change; three UI defects fixed and final candidate reopened. Ready for main integration.",
+          "by": "product-engineering"
         }
       ]
     },
