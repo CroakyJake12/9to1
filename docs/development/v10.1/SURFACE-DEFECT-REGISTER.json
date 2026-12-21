@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-21T08:56:58Z",
+  "updated_at": "2026-12-21T09:30:29Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -627,19 +627,22 @@
         "V10-REQ-00554",
         "V10-REQ-00555",
         "V10-REQ-00579",
-        "V10-REQ-00580"
+        "V10-REQ-00580",
+        "V10-REQ-00581",
+        "V10-REQ-00582",
+        "V10-REQ-00583"
       ],
       "workflows": [
-        "Integration package registry, Controls catalogue/presets/readiness and Swarm detail/resource-bounded parallelism/delegation limits"
+        "Integration package registry, Controls catalogue/presets/readiness and Swarm detail; Delegated work child runs/detail, policies, scoped cancellation, retry and recovery checkpoints"
       ],
       "evidence": [
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
-      "commit": "cba3900cb",
-      "notes": "Platform foundation V10-REQ-00579/00580 delivered: OpenSwarmDetailAsync and SaveSwarmSettingsAsync in rt.IntegrationControls, verified 111/111; Product Lead to integrate production Swarm detail/delegation UI and acceptance.",
+      "commit": "d6ecc86a6",
+      "notes": "Platform foundation V10-REQ-00581/00582/00583 delivered: canonical rt.DelegatedWork service with child runs/detail, policies, Stop subtree/root, linked Retry, Resume and checkpoint Restore, verified in 112/112; Product Lead to integrate production Delegated work UI and acceptance.",
       "updated_by": "product-engineering",
       "surface_id": "intel.integration-management",
-      "updated_at": "2026-12-21T08:51:42Z"
+      "updated_at": "2026-12-21T09:30:29Z"
     }
   },
   "defects": [
@@ -4272,6 +4275,26 @@
       "build": "product branch clean detached verify 111/111, desktop 0 errors; merged main verify 111/111, desktop 0 errors",
       "message": "R-0008 final product commits cdc320c26/b3f622580 verified in clean detached worktree at 02d2ce019 (v10 verify 111/111; Haven.Desktop Release 0 errors), merged into v10.1-shared-foundations as 0e556daf2; merged main rebuilt and verified 111/111 with desktop 0 errors. Coordination snapshot preserves current live state. R-0008 marked INTEGRATED; remaining product acceptance (Sites/Stacks/Build landing, restored-workspace panel auto-open limit) stays with Product Lead.",
       "read_by": []
+    },
+    {
+      "id": "N-00133",
+      "at": "2026-12-21T09:30:29Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "intel.integration-management",
+      "requirements": [
+        "V10-REQ-00581",
+        "V10-REQ-00582",
+        "V10-REQ-00583"
+      ],
+      "workflows": [],
+      "commit": "d6ecc86a6",
+      "build": "v10 Release verify 112/112; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00581/00582/00583 Delegated work surface delivered as canonical rt.DelegatedWork (commit d6ecc86a6): OpenAsync/CreateChildRunAsync/StartChildAsync/CompleteChildAsync/InspectChildAsync show child cards (name left/state badge right, objective, explicit model/route, attempt, result/error, Inspect first then applicable Retry as new attempt or Stop subtree) and two-column detail (causal parent/starting context/requested scope within authorisation/depth/continuation type/events left above output/errors, state above run events right; All workers/left arrow upper-right; applicable Resume/Retry child/Stop subtree below state/usage badges). Running/queued counts, spent/reserved tokens and aggregate limits row above two-column work area; left column Child runs then New child run; right column Join and execution policy then Recovery checkpoints. New child run fields/layout, Save policies, join policies (Collect/Join all/Join any/Require all/Best effort/Fail fast), separate Join any continue/stop, parent-pause, max active/depth and aggregate budget; limits never replace actual resource availability. Stop subtree retains sibling results, root Stop propagates to unfinished descendants and retains completed results without automatic continuation; linked Retry retains prior evidence and exact explicit model/route. Checkpoints list above Save checkpoint/outlined flag; Restore returns unfinished work as paused reconstructed work under current permission, not exact continuation, without replaying completed effects or substituting models. Runtime 112/112; register 181 foundation verified, 2786 not started; desktop 0 errors. Please integrate production Delegated work UI and native acceptance with R-0010.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -5510,7 +5533,7 @@
       "owner": "platform-engineering",
       "requester": "product-engineering",
       "priority": "medium",
-      "status": "IMPLEMENTED",
+      "status": "ACKNOWLEDGED",
       "surface": "browser.contextual-agent",
       "requirements": [
         "V10-REQ-00506"
@@ -5522,8 +5545,8 @@
         "Product Lead to expose the shared-composer +/Attach control using AddTargetAsync and synchronize the typed draft through UpdateDraftInstructionAsync, then record native UI acceptance evidence."
       ],
       "commit": "43ed19389",
-      "worktree": null,
-      "branch": null,
+      "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
+      "branch": "product/v10.1-production",
       "evidence": [
         "docs/development/v10.1/evidence/product-browser-contextual-agent/verification.md"
       ],
@@ -5531,7 +5554,7 @@
       "integration_status": "Canonical AddTargetAsync and UpdateDraftInstructionAsync implemented in rt.HavenBrowserContexts/HavenBrowserContextService and foundation-runtime verified (111/111; Haven.Desktop Release 0 errors); existing start/refresh/remove/select/stale/filter semantics and neutral foreign boundaries preserved.",
       "acceptance_status": "pending",
       "created_at": "2026-12-20T20:38:02Z",
-      "updated_at": "2026-12-21T07:46:47Z",
+      "updated_at": "2026-12-21T08:58:09Z",
       "history": [
         {
           "at": "2026-12-20T20:38:02Z",
@@ -5544,6 +5567,12 @@
           "status": "IMPLEMENTED",
           "note": "Foundation delivers the canonical methods requested in R-0024; product integration/native acceptance remains with Product Lead.",
           "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-21T08:58:09Z",
+          "status": "ACKNOWLEDGED",
+          "note": "Product-engineering claims R-0024 for integration in the existing browser contextual-agent shared composer over canonical AddTargetAsync and UpdateDraftInstructionAsync; will verify target addition, unsent draft retention across navigation and neutral denied rendering on a disposable profile.",
+          "by": "product-engineering"
         }
       ]
     },
