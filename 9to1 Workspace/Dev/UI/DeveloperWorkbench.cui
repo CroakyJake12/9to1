@@ -14,6 +14,11 @@
     <Action name="dev.select-cui-property" command="dev.select-cui-property" parameter="{Binding property.SelectionKey}" />
     <Action name="dev.select-run-target" command="dev.select-run-target" parameter="{Binding target.SelectionKey}" />
     <Action name="dev.mission-select-task" command="dev.mission-select-task" parameter="{Binding missionTask.SelectionKey}" />
+    <Action name="dev.context.start" command="dev.context.start" />
+    <Action name="dev.context.propose-instructions" command="dev.context.propose-instructions" />
+    <Action name="dev.context.propose-configuration" command="dev.context.propose-configuration" />
+    <Action name="dev.context.toggle" command="dev.context.toggle" />
+    <Action name="dev.context.close" command="dev.context.close" />
     <Action name="dev.mission-open-changed-file" command="dev.mission-open-changed-file" parameter="{Binding changedFile.SelectionKey}" />
   </Actions>
   <Page OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
@@ -57,6 +62,7 @@
           <Button id="dev-tree" action="dev.tree" content="Refresh Explorer" />
           <Button Content="Agent tasks" Action="dev.layout.mission" id="dev-view-mission" Selected="{Binding LayoutMissionSelected}" MinHeight="36" />
           <Button Content="Project settings" Action="dev.layout.project" id="dev-view-project" Selected="{Binding LayoutProjectSelected}" MinHeight="36" />
+          <Button Content="Context" Action="dev.context.toggle" id="dev-view-context" Selected="{Binding DevContextPanelOpen}" IsVisible="{Binding DevContextAvailable}" Tooltip="Open the development context conversation beside this project" MinHeight="36" />
         </Container>
       </Container>
       <Container id="dev-workbench-main" Type="Grid" ColumnSizes="{Binding LayoutMainColumns}" RowSizes="{Binding LayoutMainRows}" Row="1" Background="{Resource CuiTransparentBrush}">
@@ -581,6 +587,57 @@
             <Button id="dev-create-branch" action="dev.create-branch" content="Create branch" />
             <Button id="dev-switch-branch" action="dev.switch-branch" content="Switch branch" />
           </Container>
+        </Container>
+        <Container id="dev-context-panel" Type="Vertical Stack" Row="0" Column="{Binding LayoutEditorColumn}" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="7" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding DevContextPanelOpen}" AccessibleName="Development context beside active project">
+          <Container id="dev-context-heading" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+            <Container Type="Vertical Stack" CellGap="2">
+              <Text Text="Development context" FontSize="16" FontWeight="750" TextWrapping="Wrap" />
+              <Text Text="The conversation stays beside the active project. Existing project instructions and configuration remain in use until proposed changes are reviewed." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+            <Button id="dev-context-close" Column="1" action="dev.context.close" content="×" Width="30" Height="30" MinWidth="0" MinHeight="30" Padding="2" CornerRadius="10" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" accessible-name="Close development context" />
+          </Container>
+          <Button id="dev-context-toggle" action="dev.context.toggle" content="Context" IsVisible="{Binding DevContextAvailable}" Selected="{Binding DevContextPanelOpen}" MinHeight="34" CornerRadius="10" Padding="10 4" />
+          <Container id="dev-context-pills" Type="Vertical Stack" CellGap="4" IsVisible="{Binding ShowDevContextPills}" accessible-name="Development context pills">
+            <Repeat Source="{Binding DevContextPills}" As="contextPill" Key="{Binding contextPill.PillId}">
+              <Container Type="Horizontal Stack" CellGap="5" Background="{Resource CuiAccentSoftBrush}" CornerRadius="15" Padding="9 4" accessible-name="{Binding contextPill.AccessibleName}">
+                <Text Text="{Binding contextPill.Icon}" FontSize="13" FontWeight="750" VerticalAlignment="Center" />
+                <Text Text="{Binding contextPill.Label}" FontSize="12" FontWeight="650" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <Text Text="{Binding contextPill.Identity}" FontSize="10" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+            </Repeat>
+          </Container>
+          <Container id="dev-context-task-header" Type="Vertical Stack" CellGap="3" IsVisible="{Binding ShowDevContextTaskHeader}" accessible-name="Requested change and completion conditions">
+            <Text Text="{Binding DevContextTaskTitle}" FontSize="13" FontWeight="700" TextWrapping="Wrap" />
+            <Text Text="{Binding DevContextRequestedChangeValue}" FontSize="12" TextWrapping="Wrap" />
+            <Text Text="{Binding DevContextCompletionConditionsLabel}" FontSize="12" FontWeight="650" TextWrapping="Wrap" />
+            <Text Text="{Binding DevContextCompletionConditionsText}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Container id="dev-context-start-inputs" Type="Vertical Stack" CellGap="5" IsVisible="{Binding DevContextAvailable}" accessible-name="Open development context">
+            <Input id="dev-context-requested" Type="Text" Value="{Binding DevContextRequestedChange}" placeholdertext="Requested change for this project" accessible-name="Requested change" Interactive="{Binding CanConfigureDevContext}" />
+            <Input id="dev-context-conditions" Type="Text" Value="{Binding DevContextCompletionConditions}" placeholdertext="Completion conditions (separate with ;)" accessible-name="Completion conditions" Interactive="{Binding CanConfigureDevContext}" />
+            <Input id="dev-context-specification" Type="Text" Value="{Binding DevContextSpecification}" placeholdertext="Specification for this context" accessible-name="Development context specification" Interactive="{Binding CanConfigureDevContext}" />
+            <Button id="dev-context-start" action="dev.context.start" content="Open context beside project" Interactive="{Binding CanOpenDevContext}" MinHeight="34" CornerRadius="10" />
+          </Container>
+          <Container id="dev-context-existing" Type="Vertical Stack" CellGap="3" IsVisible="{Binding ShowDevContextTaskHeader}" accessible-name="Existing project instructions and configuration">
+            <Text Text="Existing project inputs" FontSize="13" FontWeight="700" />
+            <Text Text="{Binding DevContextExistingInstructions}" FontSize="12" TextWrapping="Wrap" />
+            <Text Text="{Binding DevContextExistingConfiguration}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="{Binding DevContextSourcesLine}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Container id="dev-context-proposal" Type="Vertical Stack" CellGap="5" IsVisible="{Binding ShowDevContextTaskHeader}" accessible-name="Proposed instruction or configuration change">
+            <Text Text="Proposed change · same review queue as affected work" FontSize="13" FontWeight="700" TextWrapping="Wrap" />
+            <Input id="dev-context-proposal-content" Type="Text" Value="{Binding DevContextProposalContent}" placeholdertext="Proposed instruction or configuration content" accessible-name="Proposed change content" Interactive="{Binding CanConfigureDevContext}" />
+            <Input id="dev-context-affected-work" Type="Text" Value="{Binding DevContextAffectedWork}" placeholdertext="Affected work (separate with ;)" accessible-name="Affected work for the proposed change" Interactive="{Binding CanConfigureDevContext}" />
+            <Container Type="Horizontal Stack" CellGap="6">
+              <Button id="dev-context-propose-instructions" action="dev.context.propose-instructions" content="Propose instructions" Interactive="{Binding CanProposeDevInstructions}" MinHeight="34" CornerRadius="10" />
+              <Button id="dev-context-propose-configuration" action="dev.context.propose-configuration" content="Propose configuration" Interactive="{Binding CanProposeDevConfiguration}" MinHeight="34" CornerRadius="10" />
+            </Container>
+          </Container>
+          <Container id="dev-context-review" Type="Vertical Stack" CellGap="3" IsVisible="{Binding ShowDevContextTaskHeader}" accessible-name="Development change review queue">
+            <Text Text="{Binding DevContextReviewSummary}" FontSize="12" FontWeight="650" TextWrapping="Wrap" />
+            <Text Text="{Binding DevContextReviewDetail}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Text id="dev-context-status" Text="{Binding DevContextStatus}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" accessible-name="Development context status" />
         </Container>
         <Container id="dev-runtime-section" Type="Vertical Stack" CellGap="0" Background="{Resource CuiPanelBrush}" CornerRadius="0" Padding="0" Row="{Binding LayoutOutputRow}" Column="{Binding LayoutOutputColumn}" ColumnSpan="{Binding LayoutConsoleSpan}">
           <Container id="dev-console-tab-strip" Type="Wrap" CellGap="3" Padding="12 0" MinHeight="36">
