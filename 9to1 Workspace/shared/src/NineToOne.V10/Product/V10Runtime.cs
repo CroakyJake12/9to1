@@ -317,6 +317,7 @@ public sealed class V10Runtime
     public IScheduledWorkService ScheduledWork { get; }
     public IOrganisationAdminService OrganisationAdmin { get; }
     public IOrganisationRolesPoliciesService OrganisationRolesPolicies => (IOrganisationRolesPoliciesService)OrganisationAdmin;
+    public IOrganisationPolicyDeliveryService OrganisationPolicyDelivery => (IOrganisationPolicyDeliveryService)OrganisationAdmin;
     public IDelegatedWorkService DelegatedWork { get; }
     public IDevelopmentTeamService DevelopmentTeam { get; }
     public IDevelopmentAutonomousControlService DevelopmentAutonomous { get; }

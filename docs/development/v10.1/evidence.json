@@ -529,6 +529,12 @@
       "V10-REQ-00630",
       "V10-REQ-00631",
       "V10-REQ-00632"
+    ],
+    "trust.organisation-policy-delivery": [
+      "V10-REQ-00633",
+      "V10-REQ-00634",
+      "V10-REQ-00635",
+      "V10-REQ-00636"
     ]
   },
   "product_checks": [

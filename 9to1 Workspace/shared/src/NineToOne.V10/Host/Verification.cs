@@ -143,6 +143,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.sandbox-execution-settings", SandboxExecutionSettingsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-admin-frame-people", OrganisationAdminFramePeopleAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-roles-policies", OrganisationRolesPoliciesAsync).ConfigureAwait(false);
+        await Add(checks, "trust.organisation-policy-delivery", OrganisationPolicyDeliveryAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -20145,6 +20146,272 @@ public sealed class VerificationRunner
             "organisation-admin.not_found", "foreign policies view").ConfigureAwait(false);
 
         return "Roles & permissions lists roles and effective member counts with a detail editor showing capabilities, target scopes and delegation limits; selecting a capability displays its meaning and dependencies; Save stages a role change against displayed revision and previews affected memberships without publishing, and the current actor cannot grant capabilities or delegation beyond their own permitted boundary. Effective permission combines role, mandatory policy, object access, trust and device restrictions for the selected person/target; broad role grants cannot override a required denial, locked values name their supplying policy, editable defaults stay distinct and product entitlement is shown separately from administrative privilege. Policies lists policy name, revision, Draft/Validated/Published state and target scope; opening shows editable values in the main pane and a preview inspector naming selected people, devices, AI definitions and conflicts; saving a draft neither publishes nor replaces the last enforced revision, and validation reports actionable errors next to their controls. Validation and neutral foreign ownership boundaries verified";
+    }
+
+    private async Task<string> OrganisationPolicyDeliveryAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        _ = await rt.OrganisationAdmin.StartAsync(new OrganisationAdminStartRequest(
+            "org-policy-1", "Maple Works", "Owner", 4,
+            [new OrganisationMemberInput("mem-owner", "Alex Owner", "alex@example.com", "Owner", "Active")],
+            ["org-policy-1"], null,
+            [new OrganisationRoleInput("role-owner", "Owner", 1,
+                ["people.manage", "roles.read", "policies.read", "policies.manage"], ["organisation"], "organisation", true)],
+            [new OrganisationPolicyInput("policy-preview", "Analytics Policy", "Published", 1, "All members",
+                ["Enable analytics"], ["Alex Owner"], ["device-online-1", "device-online-2", "device-offline-1"],
+                ["Dashboard Assistant"], ["Legacy rule overlap"], false,
+                ["Standard model from runtime catalogue", "Future model from catalogue authority"],
+                ["export.preview", "dashboard.publish"], "Connector ready for configured scope",
+                ["package-core@1.0.0"], "Publish requires owner approval",
+                "Selected devices enforce the policy summary", ["device-offline-1 offline exception"],
+                [
+                    new OrganisationPolicyTargetInput("device-online-1", true, 0),
+                    new OrganisationPolicyTargetInput("device-online-2", true, 1),
+                    new OrganisationPolicyTargetInput("device-offline-1", false, 1)
+                ])],
+            null, "organisation",
+            [
+                new OrganisationFeatureChoiceInput("model-standard", "Standard runtime model",
+                    "Models, apps & features", true, "Runtime and future catalogue authority"),
+                new OrganisationFeatureChoiceInput("action-export", "Export Action",
+                    "Actions & connectors", false, "MIP/Guardian registered Action availability")
+            ],
+            [
+                new OrganisationRequiredPackageInput("pkg-analytics", "Required Analytics Pack",
+                    "Verified marketplace", "2.1.0", "sha256-abc123",
+                    ["core-runtime", "auth-sdk"], ["usage.read", "events.write"], true, "Valid",
+                    "Review independently under Guardian")
+            ]), owner).ConfigureAwait(false);
+
+        var preview = await rt.OrganisationPolicyDelivery.OpenPolicyPreviewAsync(
+            new OrganisationPolicyRequest("org-policy-1", "policy-preview"), owner).ConfigureAwait(false);
+        Expect(preview.Title == "Analytics Policy" && preview.Revision == 1 && preview.State == "Published" &&
+               preview.TitleRevisionStateAtTop && preview.AppliesTo == "All members" &&
+               preview.EffectiveModelAppChoices.SequenceEqual(
+                   ["Standard model from runtime catalogue", "Future model from catalogue authority"], StringComparer.Ordinal) &&
+               preview.RequiredActions.SequenceEqual(["export.preview", "dashboard.publish"], StringComparer.Ordinal) &&
+               preview.ConnectorReadiness == "Connector ready for configured scope" &&
+               preview.PackageDependencies.SequenceEqual(["package-core@1.0.0"], StringComparer.Ordinal) &&
+               preview.ApprovalConstraints == "Publish requires owner approval" &&
+               preview.DeviceEnforcementSummary == "Selected devices enforce the policy summary" &&
+               preview.CheckIconUsed && preview.LockIconUsed && preview.IntegrationIconUsed &&
+               preview.ReviewAffectedPeopleLabel == "Review affected people" &&
+               preview.ReviewAffectedPeopleAction is
+                   { Label: "Review affected people", Enabled: true } &&
+               preview.AffectedPeople.SequenceEqual(["Alex Owner"], StringComparer.Ordinal) &&
+               preview.Exceptions.SequenceEqual(["device-offline-1 offline exception"], StringComparer.Ordinal) &&
+               preview.ReviewAffectedPeopleOpensExactTargetListAndExceptions &&
+               preview.IllustrativeDataNotFixedRequirements &&
+               preview.Message.Contains("revision 1 in Published at the top", StringComparison.Ordinal) &&
+               preview.Message.Contains("do not become fixed requirements", StringComparison.Ordinal),
+            "Policy preview did not place title/revision/state at the top, follow with Applies to/model/app choices/required Actions/connector/package/approval/device summary, supplement with icons or open exact affected people/exceptions without fixing illustrative data");
+
+        var draft2 = await rt.OrganisationRolesPolicies.SavePolicyDraftAsync(
+            new OrganisationPolicyDraftSaveRequest("org-policy-1", "policy-preview", "Analytics Policy", "All members",
+                ["Enable analytics v2"], ["Alex Owner"], ["device-online-1", "device-online-2", "device-offline-1"],
+                ["Dashboard Assistant"], ["Legacy rule overlap"], false), owner).ConfigureAwait(false);
+        Expect(draft2.State == "Draft" && draft2.Revision == 2 && draft2.LastEnforcedRevision == 1 &&
+               draft2.DraftSaved && !draft2.Published && !draft2.ReplacedLastEnforcedRevision,
+            "Editing published policy did not create a new unpublshied draft revision");
+        var validated2 = await rt.OrganisationRolesPolicies.ValidatePolicyAsync(
+            new OrganisationPolicyRequest("org-policy-1", "policy-preview"), owner).ConfigureAwait(false);
+        Expect(validated2.State == "Validated" && validated2.Revision == 2 && validated2.LastEnforcedRevision == 1,
+            "Validation did not prepare the draft revision for publication");
+        var reviewPublish = await rt.OrganisationPolicyDelivery.ReviewPublishPolicyAsync(
+            new OrganisationPolicyRequest("org-policy-1", "policy-preview"), owner).ConfigureAwait(false);
+        Expect(reviewPublish.PolicyId == "policy-preview" && reviewPublish.Revision == 2 &&
+               reviewPublish.State == "Validated" && reviewPublish.CanPublish &&
+               reviewPublish.ValidatedRevisionReviewed && reviewPublish.TargetSetReviewed &&
+               reviewPublish.ReviewBeforeConfirmation &&
+               reviewPublish.TargetSet.SequenceEqual(
+                   ["device-online-1", "device-online-2", "device-offline-1"], StringComparer.Ordinal) &&
+               reviewPublish.ConfirmPublishLabel == "Publish policy" &&
+               reviewPublish.Message.Contains("exact validated revision 2", StringComparison.Ordinal) &&
+               reviewPublish.Message.Contains("per-target delivery/enforcement", StringComparison.Ordinal),
+            "Publish policy review did not show exact validated revision and target set before confirmation");
+        await ExpectV10Async(
+            () => rt.OrganisationPolicyDelivery.PublishPolicyAsync(new OrganisationPolicyPublishRequest(
+                "org-policy-1", "policy-preview", 2, false), owner),
+            "organisation-roles.publish_confirmation_required", "publish without confirmation").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationPolicyDelivery.PublishPolicyAsync(new OrganisationPolicyPublishRequest(
+                "org-policy-1", "policy-preview", 1, true), owner),
+            "organisation-roles.publish_revision_conflict", "publish with mismatched validated revision").ConfigureAwait(false);
+        var published2 = await rt.OrganisationPolicyDelivery.PublishPolicyAsync(new OrganisationPolicyPublishRequest(
+            "org-policy-1", "policy-preview", 2, true,
+            new Dictionary<string, string> { ["device-online-2"] = "Apply rejected by device policy" }), owner)
+            .ConfigureAwait(false);
+        var deliveredTarget = published2.Targets.Single(target => target.TargetId == "device-online-1");
+        var rejectedTarget = published2.Targets.Single(target => target.TargetId == "device-online-2");
+        var offlineTarget = published2.Targets.Single(target => target.TargetId == "device-offline-1");
+        Expect(published2.PublishedRevision == 2 && published2.State == "Published" &&
+               published2.PublicationCreatedDistinctOrganisationPolicyState &&
+               published2.ServerPublicationOnly && !published2.OfflineEndpointCalledCompliant &&
+               deliveredTarget is
+               {
+                   Online: true,
+                   Delivered: true,
+                   Enforced: true,
+                   State: "Delivered and enforced",
+                   Pending: false,
+                   CompliantClaimed: true,
+                   LastAcknowledgedRevision: 2
+               } &&
+               rejectedTarget is
+               {
+                   Online: true,
+                   Delivered: false,
+                   Enforced: false,
+                   State: "Rejected",
+                   Pending: true,
+                   CompliantClaimed: false,
+                   AttributableErrorDetail: "Apply rejected by device policy",
+                   RetryAvailable: true,
+                   RepairLabel: "Retry delivery"
+               } &&
+               offlineTarget is
+               {
+                   Online: false,
+                   Delivered: false,
+                   Enforced: false,
+                   State: "Pending",
+                   Pending: true,
+                   CompliantClaimed: false,
+                   LastAcknowledgedRevision: 1
+               } &&
+               published2.Message.Contains("offline target(s) remain Pending", StringComparison.Ordinal) &&
+               published2.Message.Contains("not called compliant merely because server publication succeeded", StringComparison.Ordinal),
+            "Publish did not create a distinct organisation policy state with per-target delivered/enforced acknowledgements, attributable rejection detail/retry or truthful Pending offline target");
+
+        var retried = await rt.OrganisationPolicyDelivery.RetryPolicyDeliveryAsync(
+            new OrganisationPolicyRetryRequest("org-policy-1", "policy-preview", "device-online-2"), owner)
+            .ConfigureAwait(false);
+        Expect(retried.TargetId == "device-online-2" && retried.TargetState == "Delivered and enforced" &&
+               retried.Delivered && retried.Enforced && retried.AttributableErrorDetail is null &&
+               !retried.RetryAvailable && retried.OtherTargetsUnchanged &&
+               !retried.ReplayedUnrelatedAdministrativeEffects &&
+               retried.Message.Contains("target device-online-2 only", StringComparison.Ordinal) &&
+               retried.Message.Contains("no unrelated administrative effects were replayed", StringComparison.Ordinal),
+            "Policy delivery retry did not target only the rejected endpoint or avoid replaying unrelated administrative effects");
+
+        var draft3 = await rt.OrganisationRolesPolicies.SavePolicyDraftAsync(
+            new OrganisationPolicyDraftSaveRequest("org-policy-1", "policy-preview", "Analytics Policy", "All members",
+                ["Enable analytics v3"], ["Alex Owner"], ["device-online-1", "device-online-2", "device-offline-1"],
+                ["Dashboard Assistant"], ["Legacy rule overlap"], false), owner).ConfigureAwait(false);
+        Expect(draft3.State == "Draft" && draft3.Revision == 3 && draft3.LastEnforcedRevision == 2 &&
+               draft3.DraftSaved && !draft3.Published && !draft3.ReplacedLastEnforcedRevision &&
+               draft3.Message.Contains("last enforced revision 2 is unchanged", StringComparison.Ordinal),
+            "Editing a published policy did not create a new draft while retaining last enforced revision 2");
+        await ExpectV10Async(
+            () => rt.OrganisationPolicyDelivery.PublishPolicyAsync(new OrganisationPolicyPublishRequest(
+                "org-policy-1", "policy-preview", 3, true), owner),
+            "organisation-roles.policy_not_validated", "publishing an unvalidated draft").ConfigureAwait(false);
+        var rollbackPreview = await rt.OrganisationPolicyDelivery.PreviewPolicyRollbackAsync(
+            new OrganisationPolicyRollbackRequest("org-policy-1", "policy-preview", 1), owner).ConfigureAwait(false);
+        Expect(rollbackPreview.CurrentRevision == 3 && rollbackPreview.PriorRevision == 1 &&
+               rollbackPreview.ChangedEffectiveValues.Any(value => value.Contains("Enable analytics v3", StringComparison.Ordinal) &&
+                   value.Contains("Enable analytics", StringComparison.Ordinal)) &&
+               rollbackPreview.PreviewBeforeValidationAndPublication &&
+               rollbackPreview.RequiresValidationAndPublication && rollbackPreview.Supported &&
+               rollbackPreview.Message.Contains("same validation and publication flow", StringComparison.Ordinal),
+            "Policy rollback preview did not select prior revision 1, preview changed effective values or require the same validation/publication flow");
+        await ExpectV10Async(
+            () => rt.OrganisationPolicyDelivery.PreviewPolicyRollbackAsync(
+                new OrganisationPolicyRollbackRequest("org-policy-1", "policy-preview", 99), owner),
+            "organisation-roles.policy_revision_not_found", "rollback preview for unknown prior revision").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationPolicyDelivery.RollbackPolicyAsync(
+                new OrganisationPolicyRollbackRequest("org-policy-1", "policy-preview", 1, false), owner),
+            "organisation-roles.rollback_confirmation_required", "rollback without confirmation").ConfigureAwait(false);
+        var rollbackDraft = await rt.OrganisationPolicyDelivery.RollbackPolicyAsync(
+            new OrganisationPolicyRollbackRequest("org-policy-1", "policy-preview", 1), owner).ConfigureAwait(false);
+        Expect(rollbackDraft.State == "Draft" && rollbackDraft.Revision == 4 &&
+               rollbackDraft.LastEnforcedRevision == 2 && rollbackDraft.DraftSaved &&
+               !rollbackDraft.Published && !rollbackDraft.ReplacedLastEnforcedRevision &&
+               rollbackDraft.EditableValues.SequenceEqual(["Enable analytics"], StringComparer.Ordinal) &&
+               rollbackDraft.Message.Contains("Rollback to prior revision 1 created draft revision 4", StringComparison.Ordinal) &&
+               rollbackDraft.Message.Contains("last enforced revision 2 remains unchanged", StringComparison.Ordinal) &&
+               rollbackDraft.Message.Contains("same validation and publication flow", StringComparison.Ordinal),
+            "Rollback did not create a draft from prior revision values while retaining last enforced revision and requiring validation/publication");
+        var rollbackValidated = await rt.OrganisationRolesPolicies.ValidatePolicyAsync(
+            new OrganisationPolicyRequest("org-policy-1", "policy-preview"), owner).ConfigureAwait(false);
+        Expect(rollbackValidated.State == "Validated" && rollbackValidated.Revision == 4 &&
+               rollbackValidated.LastEnforcedRevision == 2,
+            "Rollback draft did not pass through the same validation flow");
+        var rollbackPublished = await rt.OrganisationPolicyDelivery.PublishPolicyAsync(
+            new OrganisationPolicyPublishRequest("org-policy-1", "policy-preview", 4, true), owner).ConfigureAwait(false);
+        Expect(rollbackPublished.PublishedRevision == 4 && rollbackPublished.State == "Published" &&
+               rollbackPublished.Targets.Single(target => target.TargetId == "device-online-2") is
+                   { Delivered: true, Enforced: true, State: "Delivered and enforced" } &&
+               rollbackPublished.Targets.Single(target => target.TargetId == "device-offline-1") is
+                   { State: "Pending", Pending: true, LastAcknowledgedRevision: 1, CompliantClaimed: false },
+            "Rollback publication did not pass through publication with per-target acknowledgements");
+        var modelFeatures = await rt.OrganisationPolicyDelivery.OpenFeaturesAsync(
+            new OrganisationFeaturesRequest("org-policy-1", "Models, apps & features"), owner).ConfigureAwait(false);
+        Expect(modelFeatures.Surface == "Models, apps & features" && modelFeatures.AllowedChoices.Count == 1 &&
+               modelFeatures.AllowedChoices.Single() is
+               {
+                   ChoiceId: "model-standard",
+                   Label: "Standard runtime model",
+                   ModelSelection: true,
+                   ModelSelectionRefersToExistingRuntimeAndFutureCatalogue: true,
+                   AddsNewModelRequirement: false
+               } &&
+               modelFeatures.RequiredPackages.Count == 1 &&
+               modelFeatures.RequiredPackages.Single() is
+               {
+                   PackageId: "pkg-analytics",
+                   Name: "Required Analytics Pack",
+                   Origin: "Verified marketplace",
+                   Version: "2.1.0",
+                   Integrity: "sha256-abc123",
+                   RequiredLabel: true,
+                   RequiredLabelBypassesPackageValidation: false,
+                   RequiredLabelBypassesTargetPermission: false,
+                   PackageValidationState: "Valid",
+                   TargetPermissionState: "Review independently under Guardian"
+               } &&
+               modelFeatures.RequiredPackages.Single().Dependencies.SequenceEqual(["core-runtime", "auth-sdk"], StringComparer.Ordinal) &&
+               modelFeatures.RequiredPackages.Single().RequestedScopes.SequenceEqual(["usage.read", "events.write"], StringComparer.Ordinal) &&
+               modelFeatures.ConnectorConfiguration.Contains("independently reviewable under MIP/Guardian", StringComparison.Ordinal) &&
+               modelFeatures.RegisteredActionAvailability.Contains("independently reviewable under MIP/Guardian", StringComparison.Ordinal) &&
+               modelFeatures.PackageIntegrity.Contains("independently reviewable under MIP/Guardian", StringComparison.Ordinal) &&
+               modelFeatures.ExactEffectPermission.Contains("independently reviewable under MIP/Guardian", StringComparison.Ordinal) &&
+               modelFeatures.IndependentlyReviewableMipGuardianStates &&
+               modelFeatures.Message.Contains("Required packages show origin, version, integrity, dependencies and requested scopes", StringComparison.Ordinal) &&
+               modelFeatures.Message.Contains("required label cannot bypass package validation or target permission", StringComparison.Ordinal) &&
+               modelFeatures.Message.Contains("Model selection refers to the existing runtime and future catalogue authority", StringComparison.Ordinal) &&
+               modelFeatures.Message.Contains("independently reviewable MIP/Guardian states", StringComparison.Ordinal),
+            "Features view did not expose allowed model choice, required package origin/version/integrity/dependencies/scopes, non-bypass semantics, model authority reference or independent MIP/Guardian states");
+        var actionFeatures = await rt.OrganisationPolicyDelivery.OpenFeaturesAsync(
+            new OrganisationFeaturesRequest("org-policy-1", "Actions & connectors"), owner).ConfigureAwait(false);
+        Expect(actionFeatures.Surface == "Actions & connectors" && actionFeatures.AllowedChoices.Count == 1 &&
+               actionFeatures.AllowedChoices.Single() is
+                   { ChoiceId: "action-export", Label: "Export Action", ModelSelection: false } &&
+               actionFeatures.RequiredPackages.Count == 1 &&
+               actionFeatures.IndependentlyReviewableMipGuardianStates,
+            "Actions & connectors did not expose allowed action choice and required package configuration");
+        await ExpectV10Async(
+            () => rt.OrganisationPolicyDelivery.OpenFeaturesAsync(
+                new OrganisationFeaturesRequest("org-policy-1", "Billing"), owner),
+            "organisation-roles.features_surface_invalid", "invalid features surface").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationPolicyDelivery.OpenPolicyPreviewAsync(
+                new OrganisationPolicyRequest("org-policy-1", "policy-missing"), owner),
+            "organisation-roles.policy_not_found", "preview unknown policy").ConfigureAwait(false);
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-policy-delivery-stranger",
+            PrincipalKind.User, "Policy Delivery Stranger", "policy-delivery-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationPolicyDelivery.OpenFeaturesAsync(
+                new OrganisationFeaturesRequest("org-policy-1"), stranger),
+            "organisation-admin.not_found", "foreign features view").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationPolicyDelivery.OpenPolicyPreviewAsync(
+                new OrganisationPolicyRequest("org-policy-1", "policy-preview"), stranger),
+            "organisation-admin.not_found", "foreign policy preview").ConfigureAwait(false);
+
+        return "Policy preview places title/revision/state at the top, followed by Applies to, effective model/app choices, required Actions, connector readiness, package dependencies, approval constraints and device-enforcement summary; check/lock/integration icons supplement text, Review affected people opens exact targets/exceptions and illustrative names/counts/versions do not become fixed requirements. Publish policy reviews the exact validated revision and target set before confirmation; publication creates a distinct organisation policy state and each target reports delivered/enforced acknowledgements; offline targets remain Pending with last acknowledged revision and are never called compliant merely from server publication. Rollback selects a prior revision, previews changed effective values and passes through the same validation/publication flow; editing a published policy creates a new draft; rejected targets retain attributable error detail and retry/repair route, and retrying delivery cannot replay unrelated administrative effects. Models, apps & features and Actions & connectors expose allowed choices and required package configuration within the organisation; required packages show origin/version/integrity/dependencies/requested scopes, a required label cannot bypass package validation or target permission, model selection refers to existing runtime/future catalogue authority without adding model requirements, and connector configuration/registered Action availability/package integrity/exact effect permission remain independently reviewable MIP/Guardian states. Validation and neutral foreign ownership boundaries verified";
     }
 
     private async Task<string> McpConnectorsAsync()

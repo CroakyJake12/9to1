@@ -29,7 +29,9 @@ public sealed record OrganisationAdminStartRequest(
     IReadOnlyList<OrganisationRoleInput>? Roles = null,
     IReadOnlyList<OrganisationPolicyInput>? Policies = null,
     IReadOnlyList<string>? ActorCapabilities = null,
-    string? ActorDelegationLimit = null);
+    string? ActorDelegationLimit = null,
+    IReadOnlyList<OrganisationFeatureChoiceInput>? Features = null,
+    IReadOnlyList<OrganisationRequiredPackageInput>? RequiredPackages = null);
 
 public sealed record OrganisationAdminOpenRequest(
     string OrganisationId,

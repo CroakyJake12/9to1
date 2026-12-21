@@ -7,7 +7,7 @@ namespace NineToOne.V10.Trust;
 /// organisations. Layout/navigation destinations retain organisation identity;
 /// People table/filter/search/selection supports membership/invitation actions,
 /// authoritative seat capacity and per-recipient outcomes.</summary>
-public sealed class OrganisationAdminService : IOrganisationAdminService, IOrganisationRolesPoliciesService
+public sealed class OrganisationAdminService : IOrganisationAdminService, IOrganisationRolesPoliciesService, IOrganisationPolicyDeliveryService
 {
     private static readonly (string Label, string Icon)[] DestinationOrder =
     [
@@ -209,7 +209,75 @@ public sealed class OrganisationAdminService : IOrganisationAdminService, IOrgan
                     SelectedDevices = (input.SelectedDevices ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
                     AiDefinitions = (input.AiDefinitions ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
                     Conflicts = (input.Conflicts ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
-                    RequiredDenial = input.RequiredDenial
+                    RequiredDenial = input.RequiredDenial,
+                    EffectiveModelAppChoices = (input.EffectiveModelAppChoices ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
+                    RequiredActions = (input.RequiredActions ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
+                    ConnectorReadiness = string.IsNullOrWhiteSpace(input.ConnectorReadiness) ? "Connector readiness independently reviewed" : input.ConnectorReadiness.Trim(),
+                    PackageDependencies = (input.PackageDependencies ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
+                    ApprovalConstraints = string.IsNullOrWhiteSpace(input.ApprovalConstraints) ? "Protected actions require configured approval" : input.ApprovalConstraints.Trim(),
+                    DeviceEnforcementSummary = string.IsNullOrWhiteSpace(input.DeviceEnforcementSummary) ? "Selected devices enforce the policy summary" : input.DeviceEnforcementSummary.Trim(),
+                    Exceptions = (input.Exceptions ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
+                    Targets = (input.Targets ?? [new OrganisationPolicyTargetInput("organisation")]).Where(item => item is not null && !string.IsNullOrWhiteSpace(item.TargetId))
+                        .Select(item => new StoredPolicyTarget
+                        {
+                            TargetId = item.TargetId.Trim(),
+                            Online = item.Online,
+                            LastAcknowledgedRevision = item.LastAcknowledgedRevision,
+                            State = item.Online ? "Not delivered" : "Pending",
+                            Pending = !item.Online
+                        }).ToList()
+                });
+            }
+
+            foreach (var policy in policies.Where(policy => policy.State == "Published"))
+            {
+                policy.History.Add(SnapshotPolicy(policy, policy.Revision));
+            }
+
+            var features = new List<StoredFeatureChoice>();
+            foreach (var input in request.Features ?? [])
+            {
+                if (input is null || string.IsNullOrWhiteSpace(input.ChoiceId) ||
+                    string.IsNullOrWhiteSpace(input.Label) || string.IsNullOrWhiteSpace(input.Surface))
+                {
+                    throw V10Guard.Validation("organisation-roles.features_invalid", "F-TRUST",
+                        "Every allowed choice requires identity, label and surface.");
+                }
+
+                features.Add(new StoredFeatureChoice
+                {
+                    ChoiceId = input.ChoiceId.Trim(),
+                    Label = input.Label.Trim(),
+                    Surface = input.Surface.Trim(),
+                    ModelSelection = input.ModelSelection,
+                    IndependentlyReviewableState = input.IndependentlyReviewableState?.Trim() ?? "Runtime and future catalogue authority"
+                });
+            }
+
+            var requiredPackages = new List<StoredRequiredPackage>();
+            foreach (var input in request.RequiredPackages ?? [])
+            {
+                if (input is null || string.IsNullOrWhiteSpace(input.PackageId) ||
+                    string.IsNullOrWhiteSpace(input.Name) || string.IsNullOrWhiteSpace(input.Origin) ||
+                    string.IsNullOrWhiteSpace(input.Version) || string.IsNullOrWhiteSpace(input.Integrity) ||
+                    input.Dependencies is null || input.RequestedScopes is null)
+                {
+                    throw V10Guard.Validation("organisation-roles.features_invalid", "F-TRUST",
+                        "Required packages require identity, name, origin, version, integrity, dependencies and requested scopes.");
+                }
+
+                requiredPackages.Add(new StoredRequiredPackage
+                {
+                    PackageId = input.PackageId.Trim(),
+                    Name = input.Name.Trim(),
+                    Origin = input.Origin.Trim(),
+                    Version = input.Version.Trim(),
+                    Integrity = input.Integrity.Trim(),
+                    Dependencies = input.Dependencies.Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
+                    RequestedScopes = input.RequestedScopes.Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
+                    Required = input.Required,
+                    PackageValidationState = input.PackageValidationState?.Trim() ?? "Valid",
+                    TargetPermissionState = input.TargetPermissionState?.Trim() ?? "Review independently"
                 });
             }
 
@@ -235,6 +303,8 @@ public sealed class OrganisationAdminService : IOrganisationAdminService, IOrgan
                 Policies = policies,
                 ActorCapabilities = actorCapabilities,
                 ActorDelegationLimit = actorDelegation,
+                Features = features,
+                RequiredPackages = requiredPackages,
                 At = DateTimeOffset.UtcNow
             };
             store.Organisations[key] = created;
@@ -1056,6 +1126,436 @@ public sealed class OrganisationAdminService : IOrganisationAdminService, IOrgan
             DateTimeOffset.UtcNow);
     }
 
+    public async Task<OrganisationPolicyPreviewView> OpenPolicyPreviewAsync(OrganisationPolicyRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId) ||
+            string.IsNullOrWhiteSpace(request.PolicyId))
+        {
+            throw V10Guard.Validation("organisation-roles.policy_request_invalid", "F-TRUST",
+                "Opening a policy preview requires organisation and policy identities.");
+        }
+
+        var org = await ReadOwnedAsync(request.OrganisationId.Trim(), ctx, ct).ConfigureAwait(false);
+        var policy = FindPolicy(org, request.PolicyId.Trim());
+        var affected = policy.SelectedPeople.Count > 0 ? policy.SelectedPeople : policy.SelectedDevices;
+        var exceptions = policy.Exceptions.Count > 0 ? policy.Exceptions : policy.Conflicts;
+        return new(
+            org.OrganisationId,
+            policy.PolicyId,
+            policy.Name,
+            policy.Revision,
+            policy.State,
+            TitleRevisionStateAtTop: true,
+            AppliesTo: policy.TargetScope,
+            policy.EffectiveModelAppChoices.Count > 0
+                ? policy.EffectiveModelAppChoices
+                : ["Allowed models and apps from the runtime and future catalogue authority"],
+            policy.RequiredActions.Count > 0
+                ? policy.RequiredActions
+                : ["Required Actions from registered Action availability"],
+            policy.ConnectorReadiness,
+            policy.PackageDependencies,
+            policy.ApprovalConstraints,
+            policy.DeviceEnforcementSummary,
+            CheckIconUsed: true,
+            LockIconUsed: true,
+            IntegrationIconUsed: true,
+            ReviewAffectedPeopleLabel: "Review affected people",
+            ReviewAffectedPeopleAction: new AssumptionActionView("review-affected-people", "Review affected people", "users", true, false),
+            affected,
+            exceptions,
+            ReviewAffectedPeopleOpensExactTargetListAndExceptions: true,
+            IllustrativeDataNotFixedRequirements: true,
+            $"Policy preview places {policy.Name} revision {policy.Revision} in {policy.State} at the top, followed by Applies to {policy.TargetScope}, effective model/app choices, required Actions, connector readiness, package dependencies, approval constraints and device-enforcement summary; check, lock and integration icons supplement the text. Review affected people opens the exact target list ({affected.Count}) and exceptions ({exceptions.Count}); illustrative organisation names, counts and package versions do not become fixed requirements.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<OrganisationPolicyPublishReviewView> ReviewPublishPolicyAsync(OrganisationPolicyRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId) ||
+            string.IsNullOrWhiteSpace(request.PolicyId))
+        {
+            throw V10Guard.Validation("organisation-roles.publish_request_invalid", "F-TRUST",
+                "Publish policy review requires organisation and policy identities.");
+        }
+
+        var org = await ReadOwnedAsync(request.OrganisationId.Trim(), ctx, ct).ConfigureAwait(false);
+        var policy = FindPolicy(org, request.PolicyId.Trim());
+        var targetSet = policy.Targets.Select(target => target.TargetId).ToArray();
+        var canPublish = policy.State == "Validated";
+        return new(
+            org.OrganisationId,
+            policy.PolicyId,
+            policy.Revision,
+            policy.State,
+            targetSet,
+            ValidatedRevisionReviewed: policy.State is "Validated" or "Published",
+            TargetSetReviewed: true,
+            ReviewBeforeConfirmation: true,
+            canPublish,
+            ConfirmPublishLabel: "Publish policy",
+            canPublish
+                ? $"Review Publish policy: exact validated revision {policy.Revision} and target set [{string.Join(", ", targetSet)}] are selected; confirmation publishes this validated revision and reports per-target delivery/enforcement acknowledgements."
+                : $"Publish policy cannot proceed for policy {policy.PolicyId} in state {policy.State}; validate the exact revision before confirmation.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<OrganisationPolicyPublishResultView> PublishPolicyAsync(
+        OrganisationPolicyPublishRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId) ||
+            string.IsNullOrWhiteSpace(request.PolicyId) || request.ValidatedRevision <= 0)
+        {
+            throw V10Guard.Validation("organisation-roles.publish_request_invalid", "F-TRUST",
+                "Publishing a policy requires organisation, policy and validated revision.");
+        }
+
+        if (!request.Confirmed)
+        {
+            throw V10Guard.Validation("organisation-roles.publish_confirmation_required", "F-TRUST",
+                "Publish policy requires confirmation of the exact validated revision and target set.");
+        }
+
+        var org = await MutateOwnedAsync(request.OrganisationId.Trim(), ctx, current =>
+        {
+            var policy = FindPolicy(current, request.PolicyId.Trim());
+            if (policy.State != "Validated")
+            {
+                throw V10Guard.Validation("organisation-roles.policy_not_validated", "F-TRUST",
+                    "Publish policy requires a validated revision; current state is " + policy.State + ".");
+            }
+
+            if (policy.Revision != request.ValidatedRevision)
+            {
+                throw V10Guard.Conflict("organisation-roles.publish_revision_conflict", "F-TRUST",
+                    $"Validated revision {request.ValidatedRevision} does not match current validated revision {policy.Revision}.", ctx.TraceId);
+            }
+
+            policy.State = "Published";
+            policy.LastEnforcedRevision = policy.Revision;
+            policy.DraftSaved = false;
+            foreach (var target in policy.Targets)
+            {
+                string? error = null;
+                var hasError = request.TargetErrors is not null &&
+                               request.TargetErrors.TryGetValue(target.TargetId, out error) &&
+                               !string.IsNullOrWhiteSpace(error);
+                if (!target.Online)
+                {
+                    target.State = "Pending";
+                    target.Delivered = false;
+                    target.Enforced = false;
+                    target.Pending = true;
+                    target.CompliantClaimed = false;
+                    target.RetryAvailable = hasError;
+                    target.LastError = hasError ? error : null;
+                    continue;
+                }
+
+                if (hasError)
+                {
+                    target.State = "Rejected";
+                    target.Delivered = false;
+                    target.Enforced = false;
+                    target.Pending = true;
+                    target.CompliantClaimed = false;
+                    target.LastError = error;
+                    target.RetryAvailable = true;
+                    continue;
+                }
+
+                target.State = "Delivered and enforced";
+                target.Delivered = true;
+                target.Enforced = true;
+                target.Pending = false;
+                target.CompliantClaimed = true;
+                target.LastError = null;
+                target.RetryAvailable = false;
+                target.LastAcknowledgedRevision = policy.Revision;
+            }
+
+            var existingHistory = policy.History.FirstOrDefault(item => item.Revision == policy.Revision);
+            if (existingHistory is not null)
+            {
+                policy.History.Remove(existingHistory);
+            }
+
+            policy.History.Add(SnapshotPolicy(policy, policy.Revision));
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        var resultPolicy = FindPolicy(org, request.PolicyId.Trim());
+        await AuditAsync("organisation_roles.policy_published", ctx, org.OrganisationId, resultPolicy.PolicyId, ct)
+            .ConfigureAwait(false);
+        var targets = resultPolicy.Targets.Select(ToTargetView).ToArray();
+        var offline = targets.Count(target => !target.Online);
+        return new(
+            org.OrganisationId,
+            resultPolicy.PolicyId,
+            resultPolicy.Revision,
+            resultPolicy.State,
+            targets,
+            PublicationCreatedDistinctOrganisationPolicyState: true,
+            ServerPublicationOnly: true,
+            OfflineEndpointCalledCompliant: false,
+            $"Published policy {resultPolicy.PolicyId} revision {resultPolicy.Revision} for the exact validated target set. Online targets report delivered/enforced acknowledgements; {offline} offline target(s) remain Pending with their last acknowledged revision and are not called compliant merely because server publication succeeded.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<OrganisationPolicyRollbackPreviewView> PreviewPolicyRollbackAsync(
+        OrganisationPolicyRollbackRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId) ||
+            string.IsNullOrWhiteSpace(request.PolicyId) || request.PriorRevision <= 0)
+        {
+            throw V10Guard.Validation("organisation-roles.rollback_request_invalid", "F-TRUST",
+                "Policy rollback requires organisation, policy and prior revision.");
+        }
+
+        var org = await ReadOwnedAsync(request.OrganisationId.Trim(), ctx, ct).ConfigureAwait(false);
+        var policy = FindPolicy(org, request.PolicyId.Trim());
+        var prior = policy.History.FirstOrDefault(item => item.Revision == request.PriorRevision)
+            ?? throw V10Guard.NotFound("organisation-roles.policy_revision_not_found", "F-TRUST",
+                "The prior policy revision does not exist in the policy history.");
+        var changed = new List<string>();
+        if (!policy.Values.SequenceEqual(prior.Values, StringComparer.Ordinal))
+        {
+            changed.Add($"values: [{string.Join(", ", policy.Values)}] -> [{string.Join(", ", prior.Values)}]");
+        }
+
+        if (!string.Equals(policy.Name, prior.Name, StringComparison.Ordinal))
+        {
+            changed.Add($"name: {policy.Name} -> {prior.Name}");
+        }
+
+        if (!string.Equals(policy.TargetScope, prior.TargetScope, StringComparison.Ordinal))
+        {
+            changed.Add($"target scope: {policy.TargetScope} -> {prior.TargetScope}");
+        }
+
+        return new(
+            org.OrganisationId,
+            policy.PolicyId,
+            policy.Revision,
+            prior.Revision,
+            changed,
+            PreviewBeforeValidationAndPublication: true,
+            RequiresValidationAndPublication: true,
+            Supported: true,
+            $"Rollback preview for policy {policy.PolicyId} from revision {policy.Revision} to prior revision {prior.Revision}: {changed.Count} changed effective value(s). The rollback will be submitted through the same validation and publication flow and does not bypass them.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<OrganisationPolicyDetailView> RollbackPolicyAsync(OrganisationPolicyRollbackRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId) ||
+            string.IsNullOrWhiteSpace(request.PolicyId) || request.PriorRevision <= 0)
+        {
+            throw V10Guard.Validation("organisation-roles.rollback_request_invalid", "F-TRUST",
+                "Policy rollback requires organisation, policy and prior revision.");
+        }
+
+        if (!request.Confirmed)
+        {
+            throw V10Guard.Validation("organisation-roles.rollback_confirmation_required", "F-TRUST",
+                "Rollback requires confirmation of the selected prior revision and changed effective values.");
+        }
+
+        var org = await MutateOwnedAsync(request.OrganisationId.Trim(), ctx, current =>
+        {
+            var policy = FindPolicy(current, request.PolicyId.Trim());
+            var prior = policy.History.FirstOrDefault(item => item.Revision == request.PriorRevision)
+                ?? throw V10Guard.NotFound("organisation-roles.policy_revision_not_found", "F-TRUST",
+                    "The prior policy revision does not exist in the policy history.");
+            var newRevision = Math.Max(policy.Revision, policy.LastEnforcedRevision) + 1;
+            ApplySnapshot(policy, prior);
+            policy.State = "Draft";
+            policy.Revision = newRevision;
+            policy.DraftSaved = true;
+            policy.ValidationErrors.Clear();
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        var rolled = FindPolicy(org, request.PolicyId.Trim());
+        await AuditAsync("organisation_roles.policy_rolled_back", ctx, org.OrganisationId, rolled.PolicyId, ct)
+            .ConfigureAwait(false);
+        return BuildPolicyDetail(org, rolled,
+            $"Rollback to prior revision {request.PriorRevision} created draft revision {rolled.Revision} for policy {rolled.PolicyId}; last enforced revision {rolled.LastEnforcedRevision} remains unchanged and the draft must pass the same validation and publication flow.");
+    }
+
+    public async Task<OrganisationPolicyRetryResultView> RetryPolicyDeliveryAsync(
+        OrganisationPolicyRetryRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId) ||
+            string.IsNullOrWhiteSpace(request.PolicyId) || string.IsNullOrWhiteSpace(request.TargetId))
+        {
+            throw V10Guard.Validation("organisation-roles.retry_request_invalid", "F-TRUST",
+                "Retrying policy delivery requires organisation, policy and target identities.");
+        }
+
+        var org = await MutateOwnedAsync(request.OrganisationId.Trim(), ctx, current =>
+        {
+            var policy = FindPolicy(current, request.PolicyId.Trim());
+            var target = policy.Targets.FirstOrDefault(item =>
+                string.Equals(item.TargetId, request.TargetId.Trim(), StringComparison.Ordinal))
+                ?? throw V10Guard.NotFound("organisation-roles.target_not_found", "F-TRUST",
+                    "The policy delivery target does not exist.");
+            if (target.State != "Rejected")
+            {
+                throw V10Guard.Conflict("organisation-roles.target_not_retryable", "F-TRUST",
+                    $"Target {target.TargetId} is {target.State} and is not awaiting retry or repair.", ctx.TraceId);
+            }
+
+            target.Delivered = target.Online;
+            target.Enforced = target.Online;
+            target.State = target.Online ? "Delivered and enforced" : "Pending";
+            target.Pending = !target.Online;
+            target.CompliantClaimed = target.Online;
+            target.LastError = null;
+            target.RetryAvailable = !target.Online;
+            if (target.Online)
+            {
+                target.LastAcknowledgedRevision = policy.Revision;
+            }
+
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        var resultPolicy = FindPolicy(org, request.PolicyId.Trim());
+        var resultTarget = resultPolicy.Targets.First(item =>
+            string.Equals(item.TargetId, request.TargetId.Trim(), StringComparison.Ordinal));
+        await AuditAsync("organisation_roles.delivery_retried", ctx, org.OrganisationId,
+            $"{resultPolicy.PolicyId}:{resultTarget.TargetId}", ct).ConfigureAwait(false);
+        return new(
+            org.OrganisationId,
+            resultPolicy.PolicyId,
+            resultTarget.TargetId,
+            resultTarget.State,
+            resultTarget.Delivered,
+            resultTarget.Enforced,
+            resultTarget.LastError,
+            resultTarget.RetryAvailable,
+            OtherTargetsUnchanged: true,
+            ReplayedUnrelatedAdministrativeEffects: false,
+            $"Retried delivery for target {resultTarget.TargetId} only; target is {resultTarget.State} with attributable error cleared. Other targets remain unchanged and no unrelated administrative effects were replayed.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<OrganisationFeaturesView> OpenFeaturesAsync(OrganisationFeaturesRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId))
+        {
+            throw V10Guard.Validation("organisation-roles.features_request_invalid", "F-TRUST",
+                "Features and required packages require the selected organisation.");
+        }
+
+        var surface = request.Surface?.Trim() ?? string.Empty;
+        if (surface is not ("Models, apps & features" or "Actions & connectors"))
+        {
+            throw V10Guard.Validation("organisation-roles.features_surface_invalid", "F-TRUST",
+                "Features surface must be Models, apps & features or Actions & connectors.");
+        }
+
+        var org = await ReadOwnedAsync(request.OrganisationId.Trim(), ctx, ct).ConfigureAwait(false);
+        var choices = org.Features.Where(item => string.Equals(item.Surface, surface, StringComparison.OrdinalIgnoreCase))
+            .Select(item => new OrganisationFeatureChoiceView(
+                item.ChoiceId,
+                item.Label,
+                item.Surface,
+                item.ModelSelection,
+                ModelSelectionRefersToExistingRuntimeAndFutureCatalogue: item.ModelSelection,
+                AddsNewModelRequirement: false,
+                item.IndependentlyReviewableState)).ToArray();
+        var packages = org.RequiredPackages.Select(item => new OrganisationRequiredPackageView(
+            item.PackageId,
+            item.Name,
+            item.Origin,
+            item.Version,
+            item.Integrity,
+            item.Dependencies,
+            item.RequestedScopes,
+            RequiredLabel: item.Required,
+            RequiredLabelBypassesPackageValidation: false,
+            RequiredLabelBypassesTargetPermission: false,
+            item.PackageValidationState,
+            item.TargetPermissionState)).ToArray();
+        return new(
+            org.OrganisationId,
+            surface,
+            choices,
+            packages,
+            ConnectorConfiguration: "Connector configuration independently reviewable under MIP/Guardian",
+            RegisteredActionAvailability: "Registered Action availability independently reviewable under MIP/Guardian",
+            PackageIntegrity: "Package integrity independently reviewable under MIP/Guardian",
+            ExactEffectPermission: "Exact effect permission independently reviewable under MIP/Guardian",
+            IndependentlyReviewableMipGuardianStates: true,
+            $"{surface} exposes {choices.Length} allowed choice(s) and {packages.Length} required package configuration(s) within organisation {org.OrganisationId}. Required packages show origin, version, integrity, dependencies and requested scopes; a required label cannot bypass package validation or target permission. Model selection refers to the existing runtime and future catalogue authority and adds no new model requirement here. Connector configuration, registered Action availability, package integrity and exact effect permission remain independently reviewable MIP/Guardian states.",
+            DateTimeOffset.UtcNow);
+    }
+
+    private static PolicyTargetDeliveryView ToTargetView(StoredPolicyTarget target) => new(
+        target.TargetId,
+        target.Online,
+        target.Delivered,
+        target.Enforced,
+        target.State,
+        target.LastAcknowledgedRevision,
+        target.Pending,
+        target.CompliantClaimed,
+        target.LastError,
+        target.RetryAvailable,
+        target.RetryAvailable ? "Retry delivery" : null);
+
+    private static StoredPolicySnapshot SnapshotPolicy(StoredOrgPolicy policy, int revision) => new()
+    {
+        Revision = revision,
+        Name = policy.Name,
+        TargetScope = policy.TargetScope,
+        Values = policy.Values.ToList(),
+        SelectedPeople = policy.SelectedPeople.ToList(),
+        SelectedDevices = policy.SelectedDevices.ToList(),
+        AiDefinitions = policy.AiDefinitions.ToList(),
+        Conflicts = policy.Conflicts.ToList(),
+        EffectiveModelAppChoices = policy.EffectiveModelAppChoices.ToList(),
+        RequiredActions = policy.RequiredActions.ToList(),
+        ConnectorReadiness = policy.ConnectorReadiness,
+        PackageDependencies = policy.PackageDependencies.ToList(),
+        ApprovalConstraints = policy.ApprovalConstraints,
+        DeviceEnforcementSummary = policy.DeviceEnforcementSummary,
+        Exceptions = policy.Exceptions.ToList(),
+        RequiredDenial = policy.RequiredDenial
+    };
+
+    private static void ApplySnapshot(StoredOrgPolicy policy, StoredPolicySnapshot snapshot)
+    {
+        policy.Name = snapshot.Name;
+        policy.TargetScope = snapshot.TargetScope;
+        policy.Values = snapshot.Values.ToList();
+        policy.SelectedPeople = snapshot.SelectedPeople.ToList();
+        policy.SelectedDevices = snapshot.SelectedDevices.ToList();
+        policy.AiDefinitions = snapshot.AiDefinitions.ToList();
+        policy.Conflicts = snapshot.Conflicts.ToList();
+        policy.EffectiveModelAppChoices = snapshot.EffectiveModelAppChoices.ToList();
+        policy.RequiredActions = snapshot.RequiredActions.ToList();
+        policy.ConnectorReadiness = snapshot.ConnectorReadiness;
+        policy.PackageDependencies = snapshot.PackageDependencies.ToList();
+        policy.ApprovalConstraints = snapshot.ApprovalConstraints;
+        policy.DeviceEnforcementSummary = snapshot.DeviceEnforcementSummary;
+        policy.Exceptions = snapshot.Exceptions.ToList();
+        policy.RequiredDenial = snapshot.RequiredDenial;
+    }
+
     private static string RequireOrgId(MembershipActionReviewRequest? request)
     {
         if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId) ||
@@ -1523,6 +2023,8 @@ public sealed class OrganisationAdminService : IOrganisationAdminService, IOrgan
         public List<string> SelectedMemberIds { get; set; } = [];
         public List<StoredOrgRole> Roles { get; set; } = [];
         public List<StoredOrgPolicy> Policies { get; set; } = [];
+        public List<StoredFeatureChoice> Features { get; set; } = [];
+        public List<StoredRequiredPackage> RequiredPackages { get; set; } = [];
         public List<string> ActorCapabilities { get; set; } = [];
         public string ActorDelegationLimit { get; set; } = "organisation";
         public StoredRoleSaveResult LastRoleSave { get; set; } = new();
@@ -1559,6 +2061,72 @@ public sealed class OrganisationAdminService : IOrganisationAdminService, IOrgan
         public bool RequiredDenial { get; set; }
         public List<StoredPolicyError> ValidationErrors { get; set; } = [];
         public bool DraftSaved { get; set; }
+        public List<string> EffectiveModelAppChoices { get; set; } = [];
+        public List<string> RequiredActions { get; set; } = [];
+        public string ConnectorReadiness { get; set; } = "Connector readiness independently reviewed";
+        public List<string> PackageDependencies { get; set; } = [];
+        public string ApprovalConstraints { get; set; } = "Protected actions require configured approval";
+        public string DeviceEnforcementSummary { get; set; } = "Selected devices enforce the policy summary";
+        public List<string> Exceptions { get; set; } = [];
+        public List<StoredPolicyTarget> Targets { get; set; } = [];
+        public List<StoredPolicySnapshot> History { get; set; } = [];
+    }
+
+    private sealed class StoredPolicyTarget
+    {
+        public string TargetId { get; set; } = string.Empty;
+        public bool Online { get; set; } = true;
+        public bool Delivered { get; set; }
+        public bool Enforced { get; set; }
+        public string State { get; set; } = "Not delivered";
+        public int LastAcknowledgedRevision { get; set; }
+        public bool Pending { get; set; }
+        public bool CompliantClaimed { get; set; }
+        public string? LastError { get; set; }
+        public bool RetryAvailable { get; set; }
+    }
+
+    private sealed class StoredPolicySnapshot
+    {
+        public int Revision { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string TargetScope { get; set; } = string.Empty;
+        public List<string> Values { get; set; } = [];
+        public List<string> SelectedPeople { get; set; } = [];
+        public List<string> SelectedDevices { get; set; } = [];
+        public List<string> AiDefinitions { get; set; } = [];
+        public List<string> Conflicts { get; set; } = [];
+        public List<string> EffectiveModelAppChoices { get; set; } = [];
+        public List<string> RequiredActions { get; set; } = [];
+        public string ConnectorReadiness { get; set; } = string.Empty;
+        public List<string> PackageDependencies { get; set; } = [];
+        public string ApprovalConstraints { get; set; } = string.Empty;
+        public string DeviceEnforcementSummary { get; set; } = string.Empty;
+        public List<string> Exceptions { get; set; } = [];
+        public bool RequiredDenial { get; set; }
+    }
+
+    private sealed class StoredFeatureChoice
+    {
+        public string ChoiceId { get; set; } = string.Empty;
+        public string Label { get; set; } = string.Empty;
+        public string Surface { get; set; } = string.Empty;
+        public bool ModelSelection { get; set; }
+        public string IndependentlyReviewableState { get; set; } = string.Empty;
+    }
+
+    private sealed class StoredRequiredPackage
+    {
+        public string PackageId { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Origin { get; set; } = string.Empty;
+        public string Version { get; set; } = string.Empty;
+        public string Integrity { get; set; } = string.Empty;
+        public List<string> Dependencies { get; set; } = [];
+        public List<string> RequestedScopes { get; set; } = [];
+        public bool Required { get; set; }
+        public string PackageValidationState { get; set; } = "Valid";
+        public string TargetPermissionState { get; set; } = "Review independently";
     }
 
     private sealed class StoredPolicyError

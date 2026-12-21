@@ -22,7 +22,15 @@ public sealed record OrganisationPolicyInput(
     IReadOnlyList<string>? SelectedDevices = null,
     IReadOnlyList<string>? AiDefinitions = null,
     IReadOnlyList<string>? Conflicts = null,
-    bool RequiredDenial = false);
+    bool RequiredDenial = false,
+    IReadOnlyList<string>? EffectiveModelAppChoices = null,
+    IReadOnlyList<string>? RequiredActions = null,
+    string? ConnectorReadiness = null,
+    IReadOnlyList<string>? PackageDependencies = null,
+    string? ApprovalConstraints = null,
+    string? DeviceEnforcementSummary = null,
+    IReadOnlyList<string>? Exceptions = null,
+    IReadOnlyList<OrganisationPolicyTargetInput>? Targets = null);
 
 public sealed record OrganisationRolesRequest(
     string OrganisationId,
