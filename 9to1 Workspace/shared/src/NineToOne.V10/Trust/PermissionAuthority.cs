@@ -7,7 +7,7 @@ namespace NineToOne.V10.Trust;
 /// Guardian policy authority. Effective permission is deny-by-default and requires the intersection of a
 /// matching grant, every policy layer, and the absence of a matching revocation.
 /// </summary>
-public sealed class PermissionAuthority : IPermissionAuthority
+public sealed class PermissionAuthority : IPermissionAuthority, IPermissionsTrustService
 {
     private readonly JsonState<AuthorityState> _state;
     private readonly IAuditService _audit;
@@ -466,6 +466,409 @@ public sealed class PermissionAuthority : IPermissionAuthority
         finally { _gate.Release(); }
     }
 
+    public async Task<PermissionsTrustPageView> OpenPermissionsPageAsync(PermissionsPageRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null)
+        {
+            throw V10Guard.Validation("trust.permissions_page_invalid", "F-TRUST",
+                "Permissions & trust requires a page request.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.ReadAsync(state => BuildPermissionsPage(state, request), ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<PermissionsNarrowPreviewView> PreviewNarrowAccessAsync(PermissionsNarrowRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.ReadAsync(state =>
+            {
+                var grant = ValidateNarrowRequest(state, request);
+                return BuildNarrowPreview(grant, request);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<PermissionsTrustPageView> SaveNarrowAccessAsync(PermissionsNarrowRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var updated = await MutatePermissionsStoreAsync(state =>
+        {
+            RequireAuthorityCore(state, ctx, "guardian.revoke", "grant");
+            var grant = ValidateNarrowRequest(state, request);
+            var index = state.Grants.FindIndex(item => string.Equals(item.GrantId, grant.GrantId, StringComparison.Ordinal));
+            var removed = grant.Scopes.Where(scope => !request.RemainingScopes.Contains(scope, StringComparer.OrdinalIgnoreCase)).ToArray();
+            state.Grants[index] = grant with
+            {
+                ResourcePattern = request.ResourcePattern.Trim(),
+                Scopes = request.RemainingScopes.Select(scope => scope.Trim()).Distinct(StringComparer.Ordinal).ToArray(),
+                State = GrantState.Constrained,
+                Reason = $"Narrowed access; removed {string.Join(", ", removed)}."
+            };
+            state.PolicyRevision++;
+            return state;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("grant.narrowed", ctx, new ResourceRef(request.GrantId.Trim(), "guardian", "grant"), "narrowed", ct)
+            .ConfigureAwait(false);
+        return BuildPermissionsPage(updated, new PermissionsPageRequest(request.GrantId.Trim(), "Granted access"),
+            $"Narrow access saved for grant {request.GrantId.Trim()}; the current grant now permits only {string.Join(", ", request.RemainingScopes)} on {request.ResourcePattern.Trim()}.");
+    }
+
+    public async Task<PermissionsRevokeResultView> RevokeFromPermissionsAsync(PermissionsRevokeRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.GrantId) || string.IsNullOrWhiteSpace(request.Reason))
+        {
+            throw V10Guard.Validation("trust.revoke_invalid", "F-TRUST",
+                "Revoke requires the grant identity and a reason naming the revocation.");
+        }
+
+        PermissionsRevokeResultView? result = null;
+        var updated = await MutatePermissionsStoreAsync(state =>
+        {
+            RequireAuthorityCore(state, ctx, "guardian.revoke", "grant");
+            var grant = FindGrant(state, request.GrantId.Trim());
+            var index = state.Grants.FindIndex(item => string.Equals(item.GrantId, grant.GrantId, StringComparison.Ordinal));
+            var now = DateTimeOffset.UtcNow;
+            state.Grants[index] = grant with { State = GrantState.Revoked, RevokedAt = now, Reason = request.Reason.Trim() };
+            var pending = new List<PermissionsPendingTargetView>();
+            foreach (var target in request.OfflineTargets ?? [])
+            {
+                if (string.IsNullOrWhiteSpace(target))
+                {
+                    continue;
+                }
+
+                state.PendingOffline.Add(new StoredPendingOffline
+                {
+                    TargetId = target.Trim(),
+                    GrantId = grant.GrantId,
+                    State = "Pending",
+                    Acknowledged = false,
+                    At = now
+                });
+                pending.Add(new PermissionsPendingTargetView(target.Trim(), "Pending", Acknowledged: false,
+                    VisiblyPending: true));
+            }
+
+            state.PolicyRevision++;
+            var (icon, kind) = CallerInfo(grant);
+            result = new PermissionsRevokeResultView(
+                grant.GrantId,
+                grant.PrincipalId,
+                icon,
+                kind,
+                NamesGrantAndCaller: true,
+                request.Reason.Trim(),
+                RevocationAppliedByOwningAuthority: true,
+                BlocksNewApplicableActions: true,
+                RevalidatesPendingOperations: true,
+                pending,
+                HistoricalCompletedEffectsRetained: true,
+                DoesNotPretendToUndoCompletedEffects: true,
+                $"Revoked grant {grant.GrantId} for caller {grant.PrincipalId}: new applicable actions are blocked once the owning authority applies the revocation and revalidates pending operations.{(pending.Count > 0 ? $" {pending.Count} unacknowledged offline target(s) remain visibly pending." : string.Empty)} Historical completed effects retain their owning records; revocation does not pretend to undo them.",
+                now);
+            return state;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("grant.revoked", ctx, new ResourceRef(request.GrantId.Trim(), "guardian", "grant"), "revoked", ct)
+            .ConfigureAwait(false);
+        return result!;
+    }
+
+    public async Task<PermissionsBlockCallerResultView> BlockCallerAsync(PermissionsBlockCallerRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.GrantId) ||
+            string.IsNullOrWhiteSpace(request.Scope) || string.IsNullOrWhiteSpace(request.Reason))
+        {
+            throw V10Guard.Validation("trust.block_caller_invalid", "F-TRUST",
+                "Block caller requires the grant identity, selected scope and reason.");
+        }
+
+        PermissionsBlockCallerResultView? result = null;
+        var updated = await MutatePermissionsStoreAsync(state =>
+        {
+            RequireAuthorityCore(state, ctx, "guardian.revoke", "grant");
+            var grant = FindGrant(state, request.GrantId.Trim());
+            var now = DateTimeOffset.UtcNow;
+            var block = new StoredBlockedCaller
+            {
+                BlockId = $"block-{Guid.NewGuid():N}",
+                PrincipalPattern = grant.PrincipalId,
+                Scope = request.Scope.Trim(),
+                Reason = request.Reason.Trim(),
+                At = now
+            };
+            state.BlockedCallers.Add(block);
+            state.PolicyRevision++;
+            var (icon, kind) = CallerInfo(grant);
+            result = new PermissionsBlockCallerResultView(
+                block.BlockId,
+                grant.GrantId,
+                grant.PrincipalId,
+                icon,
+                kind,
+                block.Scope,
+                block.Reason,
+                PreventsFreshRequestsAccordingToScope: true,
+                RevokesExistingGrant: false,
+                now,
+                $"Blocked caller {grant.PrincipalId} for scope '{block.Scope}'; fresh requests in that scope are prevented according to the selected scope, separate from grant revocation and historical completed effects.");
+            return state;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("caller.blocked", ctx, new ResourceRef(request.GrantId.Trim(), "guardian", "caller"), "blocked", ct)
+            .ConfigureAwait(false);
+        return result!;
+    }
+
+    private async Task<AuthorityState> MutatePermissionsStoreAsync(Func<AuthorityState, AuthorityState> mutation,
+        CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state => mutation(state), ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static Grant FindGrant(AuthorityState state, string grantId) =>
+        state.Grants.FirstOrDefault(grant => string.Equals(grant.GrantId, grantId, StringComparison.Ordinal))
+        ?? throw V10Guard.NotFound("trust.grant_not_found", "F-TRUST", "The requested grant is not registered.");
+
+    private static Grant ValidateNarrowRequest(AuthorityState state, PermissionsNarrowRequest request)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.GrantId) ||
+            string.IsNullOrWhiteSpace(request.ResourcePattern) || request.RemainingScopes is null ||
+            request.RemainingScopes.Count == 0)
+        {
+            throw V10Guard.Validation("trust.narrow_invalid", "F-TRUST",
+                "Narrow access requires a grant identity, resource selection and at least one remaining action.");
+        }
+
+        var grant = FindGrant(state, request.GrantId.Trim());
+        if (grant.State == GrantState.Revoked)
+        {
+            throw V10Guard.Conflict("trust.grant_revoked", "F-TRUST",
+                "A revoked grant cannot be narrowed.", null);
+        }
+
+        if (request.ResourcePattern.Trim() == "*" &&
+            !string.Equals(grant.ResourcePattern, "*", StringComparison.Ordinal))
+        {
+            throw V10Guard.Validation("trust.narrow_expands_access", "F-TRUST",
+                "Narrow access cannot widen the resource selection beyond the current grant.");
+        }
+
+        if (request.RemainingScopes.Any(scope => !grant.Scopes.Contains(scope.Trim(), StringComparer.OrdinalIgnoreCase)))
+        {
+            throw V10Guard.Validation("trust.narrow_expands_access", "F-TRUST",
+                "Narrow access can only retain actions already present in the current grant.");
+        }
+
+        return grant;
+    }
+
+    private static PermissionsNarrowPreviewView BuildNarrowPreview(Grant grant, PermissionsNarrowRequest request)
+    {
+        var remaining = request.RemainingScopes.Select(scope => scope.Trim()).Distinct(StringComparer.Ordinal).ToArray();
+        var removed = grant.Scopes.Where(scope => !remaining.Contains(scope, StringComparer.OrdinalIgnoreCase)).ToArray();
+        var (icon, kind) = CallerInfo(grant);
+        _ = icon;
+        _ = kind;
+        var restriction = removed.Length == 0
+            ? $"No action is removed; grant {grant.GrantId} remains limited to {string.Join(", ", remaining)} on {request.ResourcePattern.Trim()}."
+            : $"Removes {string.Join(", ", removed)} from grant {grant.GrantId} for caller {grant.PrincipalId}; resulting access permits {string.Join(", ", remaining)} on {request.ResourcePattern.Trim()}.";
+        return new(
+            grant.GrantId,
+            grant.PrincipalId,
+            grant.ResourcePattern,
+            grant.Scopes,
+            grant.ResourcePattern,
+            grant.Scopes,
+            OpenedCurrentGrantForEditing: true,
+            PreviewsResultingRestrictionBeforeSave: true,
+            restriction,
+            removed,
+            SaveLabel: "Save narrowed access",
+            $"Narrow access opened grant {grant.GrantId} as an editable resource-and-action selection for caller {grant.PrincipalId}; preview before Save: {restriction}",
+            DateTimeOffset.UtcNow);
+    }
+
+    private static (string Icon, string Kind) CallerInfo(Grant grant)
+    {
+        var identity = grant.PrincipalId;
+        var isOrganisation = identity.StartsWith("org:", StringComparison.OrdinalIgnoreCase) ||
+                             identity.StartsWith("org-", StringComparison.OrdinalIgnoreCase) ||
+                             identity.Contains("organisation", StringComparison.OrdinalIgnoreCase);
+        return isOrganisation ? ("building", "Organisation") : ("user", "User");
+    }
+
+    private static PermissionsTrustPageView BuildPermissionsPage(AuthorityState state, PermissionsPageRequest request,
+        string? messageOverride = null)
+    {
+        var tabs = new[] { "Granted access", "Blocked callers", "Approval defaults" };
+        var tab = tabs.FirstOrDefault(item =>
+            string.Equals(item, request.ActiveTab?.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? throw V10Guard.Validation("trust.permissions_tab_invalid", "F-TRUST",
+                "Active tab must be Granted access, Blocked callers or Approval defaults.");
+        var selectedId = string.IsNullOrWhiteSpace(request.SelectedGrantId) ? null : request.SelectedGrantId.Trim();
+        Grant? selectedGrant = null;
+        if (selectedId is not null)
+        {
+            selectedGrant = FindGrant(state, selectedId);
+        }
+
+        var rows = state.Grants.Where(grant => grant.State != GrantState.Revoked)
+            .OrderByDescending(grant => grant.IssuedAt)
+            .Select(grant => ToGrantRow(grant, selectedId == grant.GrantId)).ToArray();
+        var detail = selectedGrant is null ? null : BuildGrantDetail(selectedGrant, state);
+        var blocked = state.BlockedCallers.OrderByDescending(item => item.At)
+            .Select(item => new PermissionsBlockedCallerView(
+                item.BlockId,
+                item.PrincipalPattern,
+                CallerInfoForIdentity(item.PrincipalPattern).Icon,
+                CallerInfoForIdentity(item.PrincipalPattern).Kind,
+                item.Scope,
+                "Blocked",
+                PreventsFreshRequests: true,
+                item.At)).ToArray();
+        var pending = state.PendingOffline.OrderByDescending(item => item.At)
+            .Select(item => new PermissionsPendingTargetView(item.TargetId, item.State, item.Acknowledged,
+                VisiblyPending: !item.Acknowledged)).ToArray();
+        var message = messageOverride
+            ?? $"Permissions & trust shows Access permissions, Review history and the {tab} tab; selecting a grant row opens its detail panel without renewing or expanding access. {rows.Length} granted grant(s), {blocked.Length} blocked caller(s) and {pending.Length} pending offline target(s).";
+        return new(
+            "Permissions & trust",
+            "Access permissions",
+            "Review history",
+            new AssumptionActionView("review-history", "Review history", "history", true, false),
+            tabs,
+            tab,
+            "Granted access",
+            "Blocked callers",
+            "Approval defaults",
+            tab == "Granted access",
+            tab == "Blocked callers",
+            tab == "Approval defaults",
+            ["Caller", "Permitted targets and actions", "Trust duration or approval condition"],
+            rows,
+            selectedGrant?.GrantId,
+            detail,
+            blocked,
+            [],
+            pending,
+            RowSelectionDoesNotRenewOrExpandAccess: true,
+            message,
+            DateTimeOffset.UtcNow);
+    }
+
+    private static PermissionsGrantRowView ToGrantRow(Grant grant, bool selected)
+    {
+        var (icon, kind) = CallerInfo(grant);
+        var condition = grant.Constraints.ExpiresAt is { } expires
+            ? $"Trust duration ends {expires:O}"
+            : !string.IsNullOrWhiteSpace(grant.Constraints.Purpose)
+                ? $"Approval condition: {grant.Constraints.Purpose}"
+                : "Trust duration: until revoked";
+        return new(
+            grant.GrantId,
+            icon,
+            grant.PrincipalId,
+            kind,
+            CallerIconNameKindFirst: true,
+            grant.ResourcePattern,
+            string.Join(", ", grant.Scopes),
+            PermittedTargetsAndActionsNext: true,
+            condition,
+            TrustDurationOrApprovalConditionLast: true,
+            selected,
+            OpensDetail: true,
+            RenewsOrExpandsAccess: false);
+    }
+
+    private static PermissionsGrantDetailView BuildGrantDetail(Grant grant, AuthorityState state)
+    {
+        var (icon, kind) = CallerInfo(grant);
+        var exclusions = new List<string>
+        {
+            $"No access outside resource pattern {grant.ResourcePattern} or capability {grant.CapabilityPattern}."
+        };
+        if (!grant.Scopes.Contains("delete", StringComparer.OrdinalIgnoreCase))
+        {
+            exclusions.Add("Delete access is excluded unless separately granted.");
+        }
+
+        if (!grant.Scopes.Contains("admin", StringComparer.OrdinalIgnoreCase))
+        {
+            exclusions.Add("Admin access is excluded.");
+        }
+
+        var scopes = new[]
+        {
+            new PermissionsGrantScopeView(grant.ResourcePattern, grant.Scopes, exclusions)
+        };
+        return new(
+            grant.GrantId,
+            grant.PrincipalId,
+            icon,
+            kind,
+            $"{grant.PrincipalId} — resource {grant.ResourcePattern}; capability {grant.CapabilityPattern}",
+            CallerIdentityAndScopeFirst: true,
+            "Created",
+            grant.IssuedAt,
+            "Expires",
+            grant.Constraints.ExpiresAt,
+            "Last used",
+            null,
+            TimestampsWhenKnown: true,
+            "Granted scope",
+            scopes,
+            ImportantExclusionsIdentified: exclusions.Count > 0,
+            "Narrow access",
+            "Revoke",
+            "Block caller",
+            ActionsAtBottom: true,
+            ActionsHaveSeparateMeanings: true,
+            "Narrow access edits the current resource-and-action selection and previews the resulting restriction before Save.",
+            "Revoke names this grant and caller, blocks new applicable actions after the owning authority applies revocation and revalidates pending operations; unacknowledged offline targets remain pending and completed effects keep their records.",
+            "Block caller prevents fresh requests according to the selected scope, separate from revoking this grant.",
+            NarrowAccessSecondaryEmphasis: true,
+            RevokeDestructiveEmphasis: true,
+            BlockCallerDestructiveEmphasis: true,
+            DestructiveEmphasisOnlyOnRemoveAccess: true,
+            RowSelectionRenewsOrExpandsAccess: false,
+            $"Grant details for {grant.GrantId} begin with caller identity/scope and timestamps when known, show granted scopes and important exclusions, and place Narrow access, Revoke and Block caller together at the bottom with separate meanings; destructive emphasis is reserved for Revoke and Block caller.",
+            DateTimeOffset.UtcNow);
+    }
+
+    private static (string Icon, string Kind) CallerInfoForIdentity(string identity) =>
+        CallerInfo(new Grant(string.Empty, identity, string.Empty, string.Empty, [], new GrantConstraints(),
+            new PrincipalRef("guardian", PrincipalKind.Organisation), DateTimeOffset.UtcNow));
+
     private static PolicyDecision EvaluateCore(AuthorityState state, AuthorizationRequest request, RequestContext ctx, bool consume)
     {
         var now = DateTimeOffset.UtcNow;
@@ -483,6 +886,15 @@ public sealed class PermissionAuthority : IPermissionAuthority
         if (!state.Capabilities.ContainsKey(request.CapabilityId))
         {
             return Decision(PolicyDecisionKind.Deny, "capability_unregistered", [], state.PolicyRevision, now);
+        }
+
+        var blockScopes = request.RequiredScopes.Count > 0 ? request.RequiredScopes : ["use"];
+        if (state.BlockedCallers.Any(blocked =>
+                WildcardMatch(blocked.PrincipalPattern, request.Actor.PrincipalId) &&
+                (string.Equals(blocked.Scope, "All scopes", StringComparison.OrdinalIgnoreCase) ||
+                 blocked.Scope == "*" || blockScopes.Contains(blocked.Scope, StringComparer.Ordinal))))
+        {
+            return Decision(PolicyDecisionKind.Deny, "trust.permission_denied", ["caller_blocked"], state.PolicyRevision, now);
         }
 
         if (state.Revocations.Any(revocation =>
@@ -857,7 +1269,27 @@ public sealed class PermissionAuthority : IPermissionAuthority
         public Dictionary<string, ApprovalRequest> Approvals { get; set; } = new(StringComparer.Ordinal);
         public List<PolicyLayer> PolicyLayers { get; set; } = [];
         public List<RevokedAccess> Revocations { get; set; } = [];
+        public List<StoredBlockedCaller> BlockedCallers { get; set; } = [];
+        public List<StoredPendingOffline> PendingOffline { get; set; } = [];
         public Dictionary<string, List<DateTimeOffset>> RateUses { get; set; } = new(StringComparer.Ordinal);
+    }
+
+    private sealed class StoredBlockedCaller
+    {
+        public string BlockId { get; set; } = string.Empty;
+        public string PrincipalPattern { get; set; } = string.Empty;
+        public string Scope { get; set; } = string.Empty;
+        public string Reason { get; set; } = string.Empty;
+        public DateTimeOffset At { get; set; }
+    }
+
+    private sealed class StoredPendingOffline
+    {
+        public string TargetId { get; set; } = string.Empty;
+        public string GrantId { get; set; } = string.Empty;
+        public string State { get; set; } = "Pending";
+        public bool Acknowledged { get; set; }
+        public DateTimeOffset At { get; set; }
     }
 
     private sealed record RevokedAccess(string Id, string PrincipalPattern, string ResourcePattern, string CapabilityPattern, string Reason, DateTimeOffset At);

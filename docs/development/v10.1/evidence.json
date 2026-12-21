@@ -487,6 +487,13 @@
       "V10-REQ-00598",
       "V10-REQ-00599",
       "V10-REQ-00600"
+    ],
+    "trust.permissions-trust": [
+      "V10-REQ-00601",
+      "V10-REQ-00602",
+      "V10-REQ-00603",
+      "V10-REQ-00604",
+      "V10-REQ-00605"
     ]
   },
   "product_checks": [

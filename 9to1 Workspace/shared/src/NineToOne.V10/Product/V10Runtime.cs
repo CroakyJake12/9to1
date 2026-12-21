@@ -189,6 +189,7 @@ public sealed class V10Runtime
     public string DataDirectory => _dataDirectory;
     public IAuditService Audit { get; }
     public IPermissionAuthority Permissions { get; }
+    public IPermissionsTrustService PermissionsTrust => (IPermissionsTrustService)Permissions;
     public IPermissionControlService PermissionControls { get; }
     public IEffectivePermissionService EffectivePermissions { get; }
     public ICapturePermissionService CapturePermissions { get; }

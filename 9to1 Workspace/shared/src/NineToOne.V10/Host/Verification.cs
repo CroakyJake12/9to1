@@ -138,6 +138,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.development-no-assumptions", DevelopmentNoAssumptionsAsync).ConfigureAwait(false);
         await Add(checks, "info.development-self-reflection", DevelopmentSelfReflectionAsync).ConfigureAwait(false);
         await Add(checks, "info.development-combined-controls", DevelopmentCombinedControlsAsync).ConfigureAwait(false);
+        await Add(checks, "trust.permissions-trust", PermissionsTrustAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -18852,6 +18853,223 @@ public sealed class VerificationRunner
             "development-combined-controls.selection_invalid", "unknown Control in combination").ConfigureAwait(false);
 
         return "Confirmed combination behaviour: only Autonomous + No Assumptions applies the combined rule (independently follow clear prior instructions, clarify unresolved user-facing or significant decisions, batch related questions, retain settled answers, continue routine authorised work within the existing specification, only dependent work waits). Its Combined behaviour panel is a separate rounded bordered card directly below the selected Control's settings, showing the combined rule followed by the accent-tinted Autonomous + No Assumptions badge, visible without another menu; each Control row keeps a separate enabled indicator and selecting either row changes the inspected detail without switching the other off. Goal's independent incomplete-stop review remains applicable with other Controls; Timed Objective requires its explicit deadline action. Plan + In-Depth Plan supply the full-specification planning phase before implementation; Team + Swarm keep coordination roles visible and apply Swarm's mentor/subagent requirements to delegated work. Additional applicable explanations appear below the general clarification rule as tinted strips with circled info icons left and text right, only for enabled combinations and without hover. None of these combinations grants additional authority. Validation verified";
+    }
+
+    private async Task<string> PermissionsTrustAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+        var caller = await rt.RegisterAndAuthenticateAsync("user:verify-permissions-caller",
+            PrincipalKind.User, "Permissions Caller", "permissions-caller-pass").ConfigureAwait(false);
+        var expires = DateTimeOffset.UtcNow.AddDays(7);
+        var grant = await rt.Permissions.IssueGrantAsync(new GrantInput(
+            caller.Principal.PrincipalId, "resource.read", $"{ownerId}/document/*", ["read", "write"],
+            new GrantConstraints(ExpiresAt: expires)), owner).ConfigureAwait(false);
+
+        var page = await rt.PermissionsTrust.OpenPermissionsPageAsync(new PermissionsPageRequest(
+            grant.GrantId, "Granted access"), owner).ConfigureAwait(false);
+        var row = page.GrantRows.Single(item => item.GrantId == grant.GrantId);
+        var detail = page.Detail!;
+        Expect(page.Heading == "Permissions & trust" && page.AccessPermissionsLabel == "Access permissions" &&
+               page.ReviewHistoryLabel == "Review history" &&
+               page.ReviewHistoryAction is { ActionId: "review-history", Label: "Review history", Enabled: true } &&
+               page.Tabs.SequenceEqual(["Granted access", "Blocked callers", "Approval defaults"], StringComparer.Ordinal) &&
+               page.ActiveTab == "Granted access" && page.GrantedAccessTabSelected &&
+               !page.BlockedCallersTabSelected && !page.ApprovalDefaultsTabSelected &&
+               page.GrantedAccessTabLabel == "Granted access" &&
+               page.BlockedCallersTabLabel == "Blocked callers" &&
+               page.ApprovalDefaultsTabLabel == "Approval defaults" &&
+               page.GrantColumns.SequenceEqual(
+                   ["Caller", "Permitted targets and actions", "Trust duration or approval condition"], StringComparer.Ordinal) &&
+               row.CallerIcon == "user" && row.CallerName == caller.Principal.PrincipalId &&
+               row.CallerKind == "User" && row.CallerIconNameKindFirst &&
+               row.PermittedTargets == $"{ownerId}/document/*" && row.PermittedActions == "read, write" &&
+               row.PermittedTargetsAndActionsNext &&
+               row.TrustDurationOrApprovalCondition.Contains("Trust duration ends", StringComparison.Ordinal) &&
+               row.TrustDurationOrApprovalConditionLast && row.Selected && row.OpensDetail &&
+               !row.RenewsOrExpandsAccess && page.SelectedGrantId == grant.GrantId &&
+               page.RowSelectionDoesNotRenewOrExpandAccess &&
+               page.Message.Contains("without renewing or expanding access", StringComparison.Ordinal),
+            "Permissions & trust page did not show Access permissions/Review history/tabs, ordered grant columns, caller icon/name/kind first, permitted targets/actions next, trust condition last and row selection opening detail without renewing access");
+        Expect(detail.GrantId == grant.GrantId && detail.CallerIdentity == caller.Principal.PrincipalId &&
+               detail.CallerIcon == "user" && detail.CallerKind == "User" &&
+               detail.ExactCallerIdentityAndScope.Contains(caller.Principal.PrincipalId, StringComparison.Ordinal) &&
+               detail.ExactCallerIdentityAndScope.Contains($"{ownerId}/document/*", StringComparison.Ordinal) &&
+               detail.ExactCallerIdentityAndScope.Contains("resource.read", StringComparison.Ordinal) &&
+               detail.CallerIdentityAndScopeFirst && detail.CreatedLabel == "Created" &&
+               detail.Created == grant.IssuedAt && detail.ExpiresLabel == "Expires" &&
+               detail.Expires == expires && detail.LastUsedLabel == "Last used" &&
+               detail.LastUsed is null && detail.TimestampsWhenKnown &&
+               detail.GrantedScopeLabel == "Granted scope" && detail.GrantedScopes.Count == 1 &&
+               detail.GrantedScopes[0].ResourcePattern == $"{ownerId}/document/*" &&
+               detail.GrantedScopes[0].AllowedActions.SequenceEqual(["read", "write"], StringComparer.Ordinal) &&
+               detail.GrantedScopes[0].ImportantExclusions.Any(exclusion => exclusion.Contains("No access outside", StringComparison.Ordinal)) &&
+               detail.GrantedScopes[0].ImportantExclusions.Any(exclusion => exclusion.Contains("Delete access is excluded", StringComparison.Ordinal)) &&
+               detail.GrantedScopes[0].ImportantExclusions.Any(exclusion => exclusion.Contains("Admin access is excluded", StringComparison.Ordinal)) &&
+               detail.ImportantExclusionsIdentified &&
+               detail.NarrowAccessLabel == "Narrow access" && detail.RevokeLabel == "Revoke" &&
+               detail.BlockCallerLabel == "Block caller" && detail.ActionsAtBottom &&
+               detail.ActionsHaveSeparateMeanings &&
+               detail.NarrowAccessMeaning.Contains("preview", StringComparison.OrdinalIgnoreCase) &&
+               detail.RevokeMeaning.Contains("revalidates pending operations", StringComparison.Ordinal) &&
+               detail.BlockCallerMeaning.Contains("selected scope", StringComparison.Ordinal) &&
+               detail.NarrowAccessSecondaryEmphasis && detail.RevokeDestructiveEmphasis &&
+               detail.BlockCallerDestructiveEmphasis && detail.DestructiveEmphasisOnlyOnRemoveAccess &&
+               !detail.RowSelectionRenewsOrExpandsAccess,
+            "Grant detail did not begin with exact caller identity/scope and timestamps, list allowed resources/actions plus important exclusions, or keep Narrow access/Revoke/Block caller at the bottom with separate meanings and destructive emphasis only on removal");
+        var afterPageOpen = await rt.Permissions.ListGrantsAsync(caller.Principal.PrincipalId, null, owner).ConfigureAwait(false);
+        Expect(afterPageOpen.Single().Scopes.SequenceEqual(["read", "write"], StringComparer.Ordinal) &&
+               afterPageOpen.Single().Uses == 0,
+            "Selecting a grant row renewed or expanded access");
+
+        var approvalDefaults = await rt.PermissionsTrust.OpenPermissionsPageAsync(new PermissionsPageRequest(
+            null, "Approval defaults"), owner).ConfigureAwait(false);
+        Expect(approvalDefaults.ActiveTab == "Approval defaults" && approvalDefaults.ApprovalDefaultsTabSelected &&
+               !approvalDefaults.GrantedAccessTabSelected && approvalDefaults.Detail is null &&
+               approvalDefaults.Tabs.SequenceEqual(["Granted access", "Blocked callers", "Approval defaults"], StringComparer.Ordinal),
+            "Approval defaults tab did not activate without a selected grant detail");
+        await ExpectV10Async(
+            () => rt.PermissionsTrust.OpenPermissionsPageAsync(new PermissionsPageRequest(null, "Unknown tab"), owner),
+            "trust.permissions_tab_invalid", "unknown Permissions & trust tab").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PermissionsTrust.OpenPermissionsPageAsync(new PermissionsPageRequest("grant-missing"), owner),
+            "trust.grant_not_found", "unknown selected grant").ConfigureAwait(false);
+
+        var narrowPreview = await rt.PermissionsTrust.PreviewNarrowAccessAsync(new PermissionsNarrowRequest(
+            grant.GrantId, $"{ownerId}/document/*", ["read"]), owner).ConfigureAwait(false);
+        Expect(narrowPreview.GrantId == grant.GrantId && narrowPreview.CallerIdentity == caller.Principal.PrincipalId &&
+               narrowPreview.OriginalResourcePattern == $"{ownerId}/document/*" &&
+               narrowPreview.OriginalScopes.SequenceEqual(["read", "write"], StringComparer.Ordinal) &&
+               narrowPreview.EditableResourcePattern == $"{ownerId}/document/*" &&
+               narrowPreview.EditableActions.SequenceEqual(["read", "write"], StringComparer.Ordinal) &&
+               narrowPreview.OpenedCurrentGrantForEditing &&
+               narrowPreview.PreviewsResultingRestrictionBeforeSave &&
+               narrowPreview.ResultingRestriction.Contains("Removes write", StringComparison.Ordinal) &&
+               narrowPreview.ResultingRestriction.Contains("permits read", StringComparison.Ordinal) &&
+               narrowPreview.RemovedScopes.SequenceEqual(["write"], StringComparer.Ordinal) &&
+               narrowPreview.SaveLabel == "Save narrowed access" &&
+               narrowPreview.Message.Contains("preview before Save", StringComparison.Ordinal),
+            "Narrow access did not open the current grant as an editable resource/action selection and preview the resulting restriction before Save");
+        await ExpectV10Async(
+            () => rt.PermissionsTrust.PreviewNarrowAccessAsync(new PermissionsNarrowRequest(
+                grant.GrantId, $"{ownerId}/document/*", ["read", "admin"]), owner),
+            "trust.narrow_expands_access", "narrowing that adds an action").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PermissionsTrust.PreviewNarrowAccessAsync(new PermissionsNarrowRequest(
+                grant.GrantId, "*", ["read"]), owner),
+            "trust.narrow_expands_access", "narrowing that widens resources").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PermissionsTrust.PreviewNarrowAccessAsync(new PermissionsNarrowRequest(
+                grant.GrantId, $"{ownerId}/document/*", []), owner),
+            "trust.narrow_invalid", "narrowing without remaining actions").ConfigureAwait(false);
+        var narrowedPage = await rt.PermissionsTrust.SaveNarrowAccessAsync(new PermissionsNarrowRequest(
+            grant.GrantId, $"{ownerId}/document/*", ["read"]), owner).ConfigureAwait(false);
+        var narrowedRow = narrowedPage.GrantRows.Single(item => item.GrantId == grant.GrantId);
+        var narrowedDetail = narrowedPage.Detail!;
+        Expect(narrowedRow.PermittedActions == "read" &&
+               narrowedDetail.GrantedScopes.Single().AllowedActions.SequenceEqual(["read"], StringComparer.Ordinal) &&
+               narrowedPage.Message.Contains("now permits only read", StringComparison.Ordinal),
+            "Save narrowed access did not persist only the selected resource/action restriction");
+
+        var callerContext = caller;
+        var target = new ResourceRef("doc-permissions", ownerId, "document");
+        AuthorizationRequest ReadRequest() => new(callerContext.Principal, callerContext.SessionId, "resource.read",
+            "10.1.0", target, callerContext.Scope, ["read"], EffectClass.LocalRead);
+        var beforeRevoke = await rt.Permissions.EvaluateAsync(ReadRequest(), callerContext).ConfigureAwait(false);
+        Expect(beforeRevoke.Kind == PolicyDecisionKind.Allow,
+            "narrowed grant did not permit its remaining read action before revocation");
+        var revoke = await rt.PermissionsTrust.RevokeFromPermissionsAsync(new PermissionsRevokeRequest(
+            grant.GrantId, "Permissions page revoke", ["device-offline-1"]), owner).ConfigureAwait(false);
+        var pending = revoke.PendingOfflineTargets.Single();
+        Expect(revoke.GrantId == grant.GrantId && revoke.CallerIdentity == caller.Principal.PrincipalId &&
+               revoke.CallerIcon == "user" && revoke.CallerKind == "User" &&
+               revoke.NamesGrantAndCaller && revoke.Reason == "Permissions page revoke" &&
+               revoke.RevocationAppliedByOwningAuthority && revoke.BlocksNewApplicableActions &&
+               revoke.RevalidatesPendingOperations &&
+               pending.TargetId == "device-offline-1" && pending.State == "Pending" &&
+               !pending.Acknowledged && pending.VisiblyPending &&
+               revoke.HistoricalCompletedEffectsRetained && revoke.DoesNotPretendToUndoCompletedEffects &&
+               revoke.Message.Contains(grant.GrantId, StringComparison.Ordinal) &&
+               revoke.Message.Contains(caller.Principal.PrincipalId, StringComparison.Ordinal) &&
+               revoke.Message.Contains("visibly pending", StringComparison.Ordinal) &&
+               revoke.Message.Contains("Historical completed effects retain their owning records", StringComparison.Ordinal) &&
+               revoke.Message.Contains("does not pretend to undo them", StringComparison.Ordinal),
+            "Revoke did not name the grant/caller, block new applicable actions, revalidate pending operations, leave the unacknowledged offline target visibly pending or retain historical completed effects without pretending to undo them");
+        var afterRevoke = await rt.Permissions.EvaluateAsync(ReadRequest(), callerContext).ConfigureAwait(false);
+        Expect(afterRevoke.Kind == PolicyDecisionKind.Deny,
+            "Revoked grant still permitted a new applicable action");
+        var afterRevokePage = await rt.PermissionsTrust.OpenPermissionsPageAsync(new PermissionsPageRequest(
+            null, "Granted access"), owner).ConfigureAwait(false);
+        Expect(afterRevokePage.GrantRows.All(item => item.GrantId != grant.GrantId) &&
+               afterRevokePage.PendingOfflineTargets.Any(item => item.TargetId == "device-offline-1" &&
+                   item.State == "Pending" && !item.Acknowledged && item.VisiblyPending),
+            "Revoked grant remained in Granted access or the unacknowledged offline target was not visibly pending on the page");
+        await ExpectV10Async(
+            () => rt.PermissionsTrust.PreviewNarrowAccessAsync(new PermissionsNarrowRequest(
+                grant.GrantId, $"{ownerId}/document/*", ["read"]), owner),
+            "trust.grant_revoked", "narrowing a revoked grant").ConfigureAwait(false);
+
+        var blockedCallerContext = await rt.RegisterAndAuthenticateAsync("user:verify-permissions-blocked",
+            PrincipalKind.User, "Permissions Blocked Caller", "permissions-blocked-pass").ConfigureAwait(false);
+        var secondGrant = await rt.Permissions.IssueGrantAsync(new GrantInput(
+            blockedCallerContext.Principal.PrincipalId, "resource.read", $"{ownerId}/document/*",
+            ["read", "write"], new GrantConstraints(ExpiresAt: expires)), owner).ConfigureAwait(false);
+        AuthorizationRequest BlockedRequest(string scope) => new(blockedCallerContext.Principal,
+            blockedCallerContext.SessionId, "resource.read", "10.1.0", target, blockedCallerContext.Scope,
+            [scope], EffectClass.LocalRead);
+        var beforeBlock = await rt.Permissions.EvaluateAsync(BlockedRequest("read"), blockedCallerContext)
+            .ConfigureAwait(false);
+        Expect(beforeBlock.Kind == PolicyDecisionKind.Allow,
+            "grant for Block caller test was not effective before blocking");
+        var blocked = await rt.PermissionsTrust.BlockCallerAsync(new PermissionsBlockCallerRequest(
+            secondGrant.GrantId, "read", "Fresh read requests blocked from Permissions page"), owner)
+            .ConfigureAwait(false);
+        Expect(!string.IsNullOrWhiteSpace(blocked.BlockId) && blocked.GrantId == secondGrant.GrantId &&
+               blocked.CallerIdentity == blockedCallerContext.Principal.PrincipalId &&
+               blocked.CallerIcon == "user" && blocked.CallerKind == "User" && blocked.Scope == "read" &&
+               blocked.Reason == "Fresh read requests blocked from Permissions page" &&
+               blocked.PreventsFreshRequestsAccordingToScope && !blocked.RevokesExistingGrant &&
+               blocked.Message.Contains("fresh requests", StringComparison.Ordinal) &&
+               blocked.Message.Contains("separate from grant revocation", StringComparison.Ordinal),
+            "Block caller did not prevent fresh requests according to the selected scope separately from revoking the existing grant");
+        var afterBlockRead = await rt.Permissions.EvaluateAsync(BlockedRequest("read"), blockedCallerContext)
+            .ConfigureAwait(false);
+        var afterBlockWrite = await rt.Permissions.EvaluateAsync(BlockedRequest("write"), blockedCallerContext)
+            .ConfigureAwait(false);
+        Expect(afterBlockRead.Kind == PolicyDecisionKind.Deny &&
+               afterBlockRead.Obligations.Contains("caller_blocked", StringComparer.Ordinal) &&
+               afterBlockWrite.Kind == PolicyDecisionKind.Allow,
+            "Block caller did not block fresh read requests according to the selected scope while leaving other scopes effective");
+        var blockedPage = await rt.PermissionsTrust.OpenPermissionsPageAsync(new PermissionsPageRequest(
+            secondGrant.GrantId, "Blocked callers"), owner).ConfigureAwait(false);
+        var blockedRow = blockedPage.BlockedCallers.Single(item => item.BlockId == blocked.BlockId);
+        Expect(blockedPage.ActiveTab == "Blocked callers" && blockedPage.BlockedCallersTabSelected &&
+               blockedRow.CallerIdentity == blockedCallerContext.Principal.PrincipalId &&
+               blockedRow.CallerIcon == "user" && blockedRow.CallerKind == "User" &&
+               blockedRow.Scope == "read" && blockedRow.State == "Blocked" &&
+               blockedRow.PreventsFreshRequests &&
+               blockedPage.GrantRows.Any(item => item.GrantId == secondGrant.GrantId),
+            "Blocked callers tab did not list the blocked caller with selected scope/icon/kind or incorrectly removed the still-unrevoked grant");
+
+        await ExpectV10Async(
+            () => rt.PermissionsTrust.RevokeFromPermissionsAsync(new PermissionsRevokeRequest(
+                secondGrant.GrantId, "   "), owner),
+            "trust.revoke_invalid", "revoke without a reason").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PermissionsTrust.BlockCallerAsync(new PermissionsBlockCallerRequest(
+                secondGrant.GrantId, "   ", "Reason"), owner),
+            "trust.block_caller_invalid", "block caller without selected scope").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PermissionsTrust.RevokeFromPermissionsAsync(new PermissionsRevokeRequest(
+                "grant-missing", "Reason"), owner),
+            "trust.grant_not_found", "revoke unknown grant").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PermissionsTrust.BlockCallerAsync(new PermissionsBlockCallerRequest(
+                "grant-missing", "read", "Reason"), owner),
+            "trust.grant_not_found", "block caller for unknown grant").ConfigureAwait(false);
+
+        return "Permissions & trust shows Access permissions, Review history and tabs for Granted access, Blocked callers and Approval defaults. The grant table places caller icon/name/kind first, permitted targets/actions next and trust duration or approval condition last; selecting a row opens detail without renewing or expanding access. Grant detail begins with exact caller identity/scope and Created/Expires/Last used when known, lists granted resources/actions with important exclusions, and places Narrow access, Revoke and Block caller together at the bottom with separate meanings; destructive emphasis is reserved for actions that remove access. Narrow access opens the current grant as an editable resource/action selection and previews the restriction before Save, rejecting expansion. Revoke names the grant and caller, blocks new applicable actions once owning authority applies revocation and revalidates pending operations, leaves unacknowledged offline targets visibly pending, and retains historical completed effects without pretending to undo them. Block caller prevents fresh requests according to the selected scope separately from revoking the existing grant. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
