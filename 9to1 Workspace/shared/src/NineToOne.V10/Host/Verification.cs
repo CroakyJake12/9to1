@@ -158,6 +158,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.stacks-workspace", StacksWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-workspace", GamesWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-ui-play", GamesUiPlayAsync).ConfigureAwait(false);
+        await Add(checks, "dev.games-immersive-scope", GamesImmersiveScopeAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -25283,6 +25284,124 @@ public sealed class VerificationRunner
             "games.project_not_found", "stopping preview as another principal").ConfigureAwait(false);
 
         return "Game UI opens HUD/menu/widget assets in the shared 9UI Visual Builder in ordinary project-bound Haven tabs, retaining the Elements hierarchy, responsive canvas, selected-element properties and authored UI toolbar; hierarchy and canvas identify the same element, actual game project/UI asset identity is shown and editing updates that asset rather than a disconnected copy, with authored UI distinct from gameplay source/runtime preview and return to Scene/Manage Game through Haven tabs. The property panel places Content first with the element label; for compatible edge-anchored elements Layout follows with Anchor choices Top left/Top right/Bottom left/Bottom right, paired X/Y offsets and Width; field changes update the same element/preview, anchor determines offset edges and width stays bounded by the available canvas. Canvas percentages/Stack ordering/bound values expose actual parent layout/binding without silent conversion or override, and labels/layout persist in play-test HUD without borrowing another element's settings. Development opens scripts/shaders in Code in ordinary Haven tabs with game project context, real source identity/content/revision/saving state, applicable diagnostics, language/encoding/read-only status, file navigation/line-numbered editable source and no separate Games source-tab strip; read-only/illustrative content never claims compilation, and scenes/UI route to Scene/9UI Visual Builder via the same project-bound asset opening contract. Component context shows icon/name above Scene/Object facts, editable Movement/Checkpoint properties matching the Scene inspector/scene object with View scene beneath, changing context and fields together when switching source files while retaining the selected file and avoiding duplicate components or overwriting authored values. Play testing runs a separate preview session started from the contextual toolbar (not a permanent nav tab), from the configured main scene for game-level play or the chosen scene for scene preview, with real runtime availability/current scene/diagnostics, authored state/HUD, Playing/Paused/Play/Pause/Restart/Stop controls and temporary changes separate from saved authoring. Controllable Player scenes show a hint beside directional arrow/touch buttons; Play is Playing, Pause is Paused, arrow keys move while Playing using authored movement settings without writing back, touch buttons can begin movement from Paused, editable-field focus ignores keyboard movement and other scenes do not acquire those controls. Restart restores the authored start paused; Stop/Back to scene returns to the authored Scene editor retaining project/HUD, clears temporary session state without discarding authored changes and opens the actual Scene inspector for Inspect Player. A scene preview alone is not evidence of a packaged build, genuine engine physics or successful diagnostics; those are verified separately and unavailable results disclosed rather than simulated. Immersive editor compliance preserves Unreal layout/Atlas styling/approved overlay behaviour and shared 9UI authoring separation without inventing new semantics. Validation and principal isolation verified";
+    }
+
+    private async Task<string> GamesImmersiveScopeAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+
+        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+            "Immersive Scope Project", "/projects/immersive-scope"), owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+        var scene3d = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "Immersive 3D", "3D", SetAsMainScene: true), owner).ConfigureAwait(false);
+        var scene2d = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "Immersive 2D", "2D", SetAsMainScene: false,
+            Objects: [new GameSceneObjectInput("sprite-main", "Sprite", "Sprite")]), owner).ConfigureAwait(false);
+
+        var view3d = await rt.Games.OpenImmersiveEditorAsync(new GameImmersiveEditorRequest(
+            projectId, scene3d.SceneId), owner).ConfigureAwait(false);
+        var view2d = await rt.Games.OpenImmersiveEditorAsync(new GameImmersiveEditorRequest(
+            projectId, scene2d.SceneId), owner).ConfigureAwait(false);
+
+        Expect(view3d.ProjectId == projectId && view3d.ProjectName == "Immersive Scope Project" &&
+               view3d.SceneId == scene3d.SceneId && view3d.SceneName == "Immersive 3D" &&
+               view3d.SceneDimension == "3D" &&
+               view2d.SceneId == scene2d.SceneId && view2d.SceneName == "Immersive 2D" &&
+               view2d.SceneDimension == "2D" &&
+               view3d.ScopeTitle == "9to1 Games — Immersive Editor" &&
+               view3d.SingleUe6BackedGamesEditorRebuiltInNineUi &&
+               view3d.LaidOutPerApprovedV10Atlas &&
+               view3d.EstablishedImmersiveRequirementsAndDeliveryGatesInSpecification &&
+               view3d.DecisionIdsD01ToD13AreOpenProposals &&
+               view3d.ReferenceCalibrationIsNotMandatoryDimensions &&
+               view3d.DecisionIdsAreNotImplementationMandates &&
+               view3d.AppliesExplicitApplicableOwnerInstructionsAndEstablishedRequirements &&
+               view3d.ProposalsReferenceDefaultsAndPrototypeLimitationsAreNotAuthority &&
+               view3d.PrototypeLimitationIsNotProductionRequirement &&
+               view3d.PreservesExistingCapabilityAndRecordsConflict &&
+               !view3d.QuietlyRemovesExistingCapability &&
+               view3d.ScopeAndVocabularyHeading == "1. Scope and vocabulary" &&
+               view3d.HasHavenApplication && view3d.HasGamesEditor &&
+               view3d.HavenHostsGamesExperience && view3d.HasNineUiComponentSystem &&
+               view3d.HasCSharpLanguage &&
+               view3d.HistoricalReferenceIsNonNormativeEvidenceOnly &&
+               !view3d.HistoricalLayoutRequirementOverridesGamesUe6 &&
+               view3d.WorkspaceDefinition == "client area of Games" &&
+               view3d.ViewportDefinition == "area in which Games renders a scene" &&
+               view3d.OverlayDefinition == "interface element that Games displays over the viewport" &&
+               view3d.SceneHasDimensionProperty &&
+               view3d.DimensionChoices.SequenceEqual(["2D", "3D"], StringComparer.Ordinal) &&
+               view3d.EntityIsObjectInScene && view3d.ComponentBelongsToEntity &&
+               view3d.GizmoManipulatesEntityTransformation &&
+               view3d.SelectionServiceIdentifiesSelectedEntity &&
+               view3d.TransientPanelIsOpenAndNotPinned &&
+               view3d.PinnedPanelIsOpenAndHasActivePin &&
+               view3d.LogicalPixelUnit == "logical pixel" &&
+               view3d.EditorCameraControlsEditorView &&
+               view3d.GameplayCameraControlsGameView &&
+               view3d.ScopeRequirementsHeading == "Scope requirements" &&
+               view3d.ImplementsUe6EditorArchitectureInSharedNineUiUnderGamesUe601To09 &&
+               view3d.PreservesCompatibleHistoricalInteractionBehaviourWhereNoConflict &&
+               view3d.UsesLanguagesInRegisteredQualifiedRoles &&
+               view3d.VerseAndCSharpFirstClassForGames &&
+               view3d.OtherLanguagesFollowQualifiedIntegrationPaths &&
+               view3d.AllInterfacesUseSharedNineUiRuntimeComponentsAndThemes &&
+               view3d.PreservesHavenTabsSharedNavigationAndProjectAssetContracts &&
+               !view3d.ModifiesHavenGlobalNavigationOrCreatesSecondShell &&
+               !view3d.AddsTabBarToGames && !view3d.AddsAddressBarToGames &&
+               !view3d.AddsModelPickerToGames && !view3d.AddsApplicationNavigatorToGames &&
+               !view3d.AddsThemePickerToGames && !view3d.AddsWindowControlsToGames &&
+               !view3d.EmbedsHtmlReferenceAsProductionEditor &&
+               !view3d.UsesSimulatedEntitiesAsProductionEntities &&
+               view3d.UsesNativeSceneRuntime &&
+               view3d.ReusesExistingServicesForFilesEntitiesComponentsTransformationsPersistenceHistoryAndPreview &&
+               view3d.PreservesExistingProjectFormats &&
+               view3d.PreservesExistingEditingCapabilities &&
+               !view3d.RequiresSeparateDonorEditorForDescribedEditing &&
+               view3d.SameInterfaceConventionsFor2DAnd3D &&
+               view3d.GetsSceneDimensionFromSceneDefinition &&
+               !view3d.ShowsDimensionSwitchControlInViewport,
+            "Immersive scope/vocabulary did not retain the single UE6-backed 9UI editor/approved V10 Atlas scope, D01–D13 proposal and priority rules, Haven/Games/9UI/C#/historical-reference definitions, workspace/viewport/overlay/scene-dimension/entity/component/gizmo/selection/panel/logical-pixel/camera vocabulary, scope implementation constraints, native scene runtime/service/format/capability reuse, prohibited UI additions, or 2D/3D scene-definition dimension semantics without a dimension-switch control");
+
+        Expect(view2d.SameInterfaceConventionsFor2DAnd3D == view3d.SameInterfaceConventionsFor2DAnd3D &&
+               view2d.GetsSceneDimensionFromSceneDefinition && view3d.GetsSceneDimensionFromSceneDefinition &&
+               view2d.SceneDimension == "2D" && view3d.SceneDimension == "3D" &&
+               !view2d.ShowsDimensionSwitchControlInViewport && !view3d.ShowsDimensionSwitchControlInViewport &&
+               view2d.ScopeAndVocabularyHeading == view3d.ScopeAndVocabularyHeading &&
+               view2d.ScopeRequirementsHeading == view3d.ScopeRequirementsHeading &&
+               view2d.DimensionChoices.SequenceEqual(view3d.DimensionChoices, StringComparer.Ordinal) &&
+               view2d.UsesNativeSceneRuntime && view3d.UsesNativeSceneRuntime &&
+               view2d.PreservesExistingProjectFormats && view3d.PreservesExistingProjectFormats,
+            "2D and 3D scenes did not share the same interface conventions/vocabulary or obtain their dimension from the scene definition without exposing a viewport dimension switch");
+
+        Expect(view3d.UsesUnrealLayoutAndEditorArchitecture &&
+               view3d.RetainsCompatibleApprovedImmersiveOverlayAndTransformBehaviour &&
+               view3d.RetainsAtlasStyling &&
+               view3d.DomainRuntimeAndSharedNineUiAuthoringRemainSeparate &&
+               view3d.AppliesProposedDefaultsOnlyWhereSupportedAndSeparatelyApproved &&
+               view3d.RetainsVerifiedBehaviourWhileDecisionOpen &&
+               view3d.PreservesExistingMultiSelectionAndNativeProjectCompatibility &&
+               !view3d.IntroducesNewMultiSelectionSemantics &&
+               !view3d.IntroducesNewGameCameraSystem &&
+               !view3d.ChangesGlobalNavigation &&
+               !view3d.IntroducesProjectFormatBeyondNative01To04 &&
+               view3d.VerifiesActualBackendAndNativeCapabilities &&
+               !view3d.InfersTrue3DMecchanicsOrSupportedPlatformFromPrototype,
+            "Immersive editor compliance did not retain Unreal layout/overlay/Atlas styling, separate runtime and shared 9UI authoring, preserve multi-selection/native compatibility/verified capabilities, or avoid new semantics/camera/navigation/project format or inferred 3D mechanics/platform");
+
+        await ExpectV10Async(
+            () => rt.Games.OpenImmersiveEditorAsync(new GameImmersiveEditorRequest(
+                projectId, "scene-missing"), owner),
+            "games.scene_not_found", "opening immersive editor for a missing scene").ConfigureAwait(false);
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-games-immersive-stranger",
+            PrincipalKind.User, "Games Immersive Stranger", "games-immersive-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenImmersiveEditorAsync(new GameImmersiveEditorRequest(projectId), stranger),
+            "games.project_not_found", "opening immersive editor as another principal").ConfigureAwait(false);
+
+        return "The single UE6-backed Games editor rebuilt in 9UI and laid out per the approved V10 Atlas is titled 9to1 Games — Immersive Editor. Established immersive requirements/delivery gates live in the specification; D01–D13 are open proposals (not implementation mandates), reference calibration is not a set of mandatory dimensions, explicit applicable owner instructions and established requirements outrank proposals/reference defaults/prototype limitations, prototype limitations are not production requirements, and conflicts with existing capabilities preserve the capability and record the conflict rather than quietly removing it. Scope/vocabulary defines Haven, Games hosted by Haven, the 9UI component system, C#, the historical reference as non-normative evidence only (never overriding GAMES-UE6-02/-06), workspace as Games' client area, viewport as scene rendering, overlays over the viewport, scene dimensions as 2D or 3D obtained from the scene definition, entity/component ownership, gizmos manipulating entity transforms, selection service identity, transient/pinned panel distinctions, logical-pixel units, editor cameras vs gameplay cameras and no viewport dimension-switch control. Scope implementation uses UE6 architecture in shared 9UI under GAMES-UE6-01–09, preserves compatible historical interaction, uses Verse/C# first-class roles and qualified other-language paths, uses shared 9UI runtime/components/themes, preserves Haven tabs/shared navigation/project-asset contracts, and adds no shell change, tab bar, address bar, model picker, application navigator, theme picker, window controls, HTML production editor or simulated production entities; it uses the native scene runtime, reuses existing files/entities/components/transform/persistence/history/preview services, preserves formats/editing capabilities, requires no separate donor editor and uses the same conventions for 2D/3D. Unreal layout/Atlas styling/approved overlay behaviour and separate runtime/9UI authoring remain intact without new semantics, camera/navigation or format changes, and true 3D/platform support is never inferred from the prototype. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
