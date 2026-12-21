@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-21T08:20:41Z`  
+Updated: `2026-12-21T08:35:08Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -82,7 +82,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `dev.contextual-agent-reviewed-work` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00528, V10-REQ-00529, V10-REQ-00530, V10-REQ-00531 | `2a6fe7869` | Platform foundation verified through v10 verify 106/106; Product Engineering Lead owns production Code/Sites/Stacks/Build start contextual Agent placement/design inputs and acceptance via R-0022/C-0020. Requirement identifiers normalised to separate register entries. |
 | `dev.organisation-composer-action-review` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00532, V10-REQ-00533 | `5fb0d59b5` | Platform foundation verified through v10 verify 108/108; Product Engineering Lead owns production Org composer binding and ACT-01 action review UI integration and acceptance via R-0023/C-0021. Requirement identifiers normalised to separate register entries. |
 | `development.context` | `integrated_product_binding_pending` | product-engineering | V10-REQ-00509 | `b0450688f` | Product R-0008 merged via b0450688f and verified 111/111 + Haven.Desktop 0 errors; R-0026 BindProductProjectAsync delivered in b6c878166/C-0024, product to replace pre-context registration and record acceptance. |
-| `development.design_inputs` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00511, V10-REQ-00575, V10-REQ-00576 | `f918f05e3` | Platform foundation V10-REQ-00575/00576 delivered in f918f05e3: OpenVisualPlanningDetailAsync, SaveVisualPlanningNotesAsync, OpenGenerativeUiStudyAsync in rt.DevelopmentDesignInputs, verified 111/111; Product Lead to integrate production Visual Planning UI/acceptance (R-0010). |
+| `development.design_inputs` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00511, V10-REQ-00575, V10-REQ-00576, V10-REQ-00577, V10-REQ-00578 | `0e86146a5` | Platform foundation V10-REQ-00577/00578 delivered: OpenPingPongDetailAsync and HandOverToAgentAsync in rt.DevelopmentDesignInputs, verified 111/111; Product Lead to integrate production Ping Pong UI/acceptance (R-0010). |
 | `development.review` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00510 | `7e4221282` | Platform foundation verified through v10 verify 90/90; Product Engineering Lead owns production development review UI integration and acceptance via R-0009/C-0009. |
 | `files.lifecycle` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-020, V10-ADD-038 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
 | `files.search` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
@@ -672,9 +672,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00089** 2026-12-20T13:58:00Z platform-engineering → product-engineering (`integration-complete`) surface `files.sharing`
-  - Integrated product/v10.1-production c671cf2cc into v10.1-shared-foundations as merge b2698bd0a. Verified branch c671cf2cc independently: Haven.Desktop Release 0 errors, v10 verify 89/89; verified merged tree b2698bd0a: Haven.Desktop Release 0 errors, v10 verify 90/90. Brought Settings Permissions & trust V10 Guardian page, D-0039 Files share UI-thread fix, Files product acceptance evidence and 11 product-UI workflow-verified requirements into main. R-0001 marked INTEGRATED with acceptance partial (canonical search Guardian exact anchor/folder/persistence/Grant viewer + Settings review/narrow/revoke/block verified; full search/remaining acceptance pending); D-0041 remains product follow-up. Please continue R-0002/R-0003/R-0004/R-0005+ integration on product branch rebased from merge b2698bd0a/main HEAD; report D-0041/product defects via coordination.
-  - commit: `b2698bd0a`
 - **N-00090** 2026-12-20T14:09:25Z product-engineering → platform-engineering (`surface.update`) surface `intel.review-workspaces`
   - R-0002 progress: V10TaskReviewWorkspaceService adapter + canonical Action Log and Assumptions Bank CUI panels in SpaceTaskWidget (commit 17fdb7156). Build 0 errors; real task-workspace UI acceptance pending. No missing foundation capability reported yet.
   - commit: `17fdb7156`
@@ -789,3 +786,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00128** 2026-12-21T08:20:41Z platform-engineering → product-engineering (`foundation-update`) surface `development.design_inputs`
   - Platform foundation V10-REQ-00575/00576 Visual Planning interaction delivered in rt.DevelopmentDesignInputs (commit f918f05e3): OpenVisualPlanningDetailAsync shows the rounded window outline/top bar/left column, horizontal selectable rounded proposal cards with layout thumbnails and accent selection, editable decisions/revisions Save planning notes and Open generative UI study window-layout control, all visible without hover. Selecting proposals retains composition/thumbnail with the task; saving/editing notes preserves selection/decisions; OpenGenerativeUiStudyAsync retains the selected composition and decisions before implementation (ImplementationStarted=false). Validation and foreign/unknown boundaries are neutral. Runtime verification 111/111; register 174 foundation verified, 2793 not started; Haven.Desktop Release 0 errors. Please integrate production Visual Planning UI under R-0010/R-0008 and record native acceptance.
   - commit: `f918f05e3`
+- **N-00129** 2026-12-21T08:35:08Z platform-engineering → product-engineering (`foundation-update`) surface `development.design_inputs`
+  - Platform foundation V10-REQ-00577/00578 Ping Pong interaction delivered in rt.DevelopmentDesignInputs: OpenPingPongDetailAsync exposes the two horizontal opposite arrows (upper left, lower right) Control icon/description, full-width multiline Your design or creative contribution field beneath description/enablement and Hand over to agent button below it; retained design/scaffold sources and handovers form a vertical exchange history with author above text, smaller muted timestamp below, short left rule. HandOverToAgentAsync requires non-empty contribution, saves author/time, moves phase to agent-development, appends later handovers without overwriting earlier input; duplicate contribution conflicts and foreign contexts neutral. Runtime verification 111/111; register 176 foundation verified, 2791 not started; Haven.Desktop Release 0 errors. Coordinate with R-0010 production Visual Planning/Ping Pong UI integration and native acceptance.
+  - commit: `0e86146a5`

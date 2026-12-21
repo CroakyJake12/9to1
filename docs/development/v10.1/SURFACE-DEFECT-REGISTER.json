@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-21T08:20:41Z",
+  "updated_at": "2026-12-21T08:35:08Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -374,19 +374,21 @@
       "requirements": [
         "V10-REQ-00511",
         "V10-REQ-00575",
-        "V10-REQ-00576"
+        "V10-REQ-00576",
+        "V10-REQ-00577",
+        "V10-REQ-00578"
       ],
       "workflows": [
-        "Visual Planning proposal cards/thumbnails/accent selection, editable decisions/revisions Save and Open generative UI study before implementation; In-Depth Plan, Ping Pong and design inputs"
+        "Visual Planning proposal cards/thumbnails/accent selection, editable decisions/revisions Save and Open generative UI study before implementation; Ping Pong retained design/scaffold and detail/handover exchange history; In-Depth Plan and neutral design inputs"
       ],
       "evidence": [
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
-      "commit": "f918f05e3",
-      "notes": "Platform foundation V10-REQ-00575/00576 delivered in f918f05e3: OpenVisualPlanningDetailAsync, SaveVisualPlanningNotesAsync, OpenGenerativeUiStudyAsync in rt.DevelopmentDesignInputs, verified 111/111; Product Lead to integrate production Visual Planning UI/acceptance (R-0010).",
+      "commit": "0e86146a5",
+      "notes": "Platform foundation V10-REQ-00577/00578 delivered: OpenPingPongDetailAsync and HandOverToAgentAsync in rt.DevelopmentDesignInputs, verified 111/111; Product Lead to integrate production Ping Pong UI/acceptance (R-0010).",
       "updated_by": "product-engineering",
       "surface_id": "development.design_inputs",
-      "updated_at": "2026-12-21T08:20:41Z"
+      "updated_at": "2026-12-21T08:35:08Z"
     },
     "composer.organise-context": {
       "status": "awaiting_ui_ux_acceptance",
@@ -4193,6 +4195,25 @@
       "commit": "f918f05e3",
       "build": "v10 Release verify 111/111; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00575/00576 Visual Planning interaction delivered in rt.DevelopmentDesignInputs (commit f918f05e3): OpenVisualPlanningDetailAsync shows the rounded window outline/top bar/left column, horizontal selectable rounded proposal cards with layout thumbnails and accent selection, editable decisions/revisions Save planning notes and Open generative UI study window-layout control, all visible without hover. Selecting proposals retains composition/thumbnail with the task; saving/editing notes preserves selection/decisions; OpenGenerativeUiStudyAsync retains the selected composition and decisions before implementation (ImplementationStarted=false). Validation and foreign/unknown boundaries are neutral. Runtime verification 111/111; register 174 foundation verified, 2793 not started; Haven.Desktop Release 0 errors. Please integrate production Visual Planning UI under R-0010/R-0008 and record native acceptance.",
+      "read_by": []
+    },
+    {
+      "id": "N-00129",
+      "at": "2026-12-21T08:35:08Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "development.design_inputs",
+      "requirements": [
+        "V10-REQ-00577",
+        "V10-REQ-00578"
+      ],
+      "workflows": [],
+      "commit": "0e86146a5",
+      "build": "v10 Release verify 111/111; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00577/00578 Ping Pong interaction delivered in rt.DevelopmentDesignInputs: OpenPingPongDetailAsync exposes the two horizontal opposite arrows (upper left, lower right) Control icon/description, full-width multiline Your design or creative contribution field beneath description/enablement and Hand over to agent button below it; retained design/scaffold sources and handovers form a vertical exchange history with author above text, smaller muted timestamp below, short left rule. HandOverToAgentAsync requires non-empty contribution, saves author/time, moves phase to agent-development, appends later handovers without overwriting earlier input; duplicate contribution conflicts and foreign contexts neutral. Runtime verification 111/111; register 176 foundation verified, 2791 not started; Haven.Desktop Release 0 errors. Coordinate with R-0010 production Visual Planning/Ping Pong UI integration and native acceptance.",
       "read_by": []
     }
   ],
