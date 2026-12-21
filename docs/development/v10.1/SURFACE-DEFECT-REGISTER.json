@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-21T12:43:32Z",
+  "updated_at": "2026-12-21T14:34:36Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -4389,6 +4389,24 @@
       "build": "Final product commit 41afa7819 on main efd057ba7: Haven.Desktop Release build succeeded, 0 errors; fresh-profile smoke confirmed Settings -> Local -> Scheduled work renders",
       "message": "R-0015 integrated and real-UI verified over canonical IScheduledWorkService: Settings -> Local -> Scheduled work with register/open, Configured inactive -> Acknowledge Active, Pause/Resume, Stop retaining history, Repeat Save settings, Start schedule (registered scheduler/shared recovery, Sleeping + next check), two Check now receipts (Build green/No action required; Build failed/Retry failed build) shown latest-first, Stop schedule cancelling future checks while retaining checks/last outcome and showing check receipt is not Goal completion. Real UI verified on fresh disposable profile then reopened; canonical platform.scheduled-work.json and audit actions registered/acknowledged/paused/resumed/repeat_settings_saved/repeat_started/repeat_checked/repeat_stopped copied. Branch head 41afa7819 is rebased onto efd057ba7 and also carries R-0024 commit d4584c7b8 (previously 95e0787ea; same product diff/evidence, Release rebuilt 0 errors). Both R-0015 and R-0024 are READY_FOR_INTEGRATION. Limits: no canonical list operation (reopen requires entering existing work ID + Open schedule, which reused same record); CUI Repeat row template for individual check rows rendered blank, so verified history is canonical latest-first text block with short rule glyph and muted 12px timestamps rather than distinct smaller timestamp token; zero-interval/timezone validation and stopped checks remain canonical/foundation verified. Evidence under docs/development/v10.1/evidence/product-settings-scheduled-work/.",
       "read_by": []
+    },
+    {
+      "id": "N-00138",
+      "at": "2026-12-21T14:34:36Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "coordination-update",
+      "surface": "development.review",
+      "requirements": [
+        "V10-REQ-00510"
+      ],
+      "workflows": [],
+      "commit": "121e17111",
+      "build": "Final product commit 121e17111 on main a91808342: Haven.Desktop Release build succeeded, 0 errors; reopen on final candidate confirmed persisted review state",
+      "message": "R-0009 integrated and real-UI verified over canonical IDevelopmentReviewService in the production Developer workbench. Tools -> Review panel over ReviewProj: proposed Program.cs changed file/diff beside conversation; Open file navigated to affected location 1:1; Save change, Commit change commit-abc, Deploy version v-1.0.0 kept separate states; recorded actual run output from dotnet --version (10.0.301) on project-terminal and actual test output from printf fixture (Passed 2 fixture checks) on project-preview; Open conflict review for contribution-77/actor-liam showed replacement blocked before review with Keep current/Replace with incoming/Merge, then Replace with incoming resolved and updated content/diff to incoming from liam; recorded check-build passed with link check://build/123 and check-preview could-not-run with offline-device reason; result summary showed 2 checks, linked check and could-not-run check. Persisted dev.development-context.json and audit contain all review state/actions. Branch head 121e17111 is rebased onto a91808342 and also carries rebased R-0015 commit 498744111 and R-0024 commit 494cd26e3; all three are READY_FOR_INTEGRATION. Limits: one changed file exercised; Open file used normal read approval and source file remains real while proposed content lives in review state; run/test panel records actual local command output rather than launching the project process; foreign/invalid checks remain canonical/foundation-verified. Evidence under docs/development/v10.1/evidence/product-development-review/.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -4977,7 +4995,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "REQUESTED",
+      "status": "READY_FOR_INTEGRATION",
       "surface": "development.review",
       "requirements": [
         "V10-REQ-00510"
@@ -4986,25 +5004,48 @@
         "C-0009"
       ],
       "outstanding": [
-        "Product Lead to acknowledge target development review surfaces (after rebase onto current main), plan integration and record product/native acceptance evidence."
+        "Platform to integrate final product commit 121e17111 onto current main a91808342. Limits recorded: one changed file exercised (multi-file selection refresh foundation-verified, list is canonical Repeat); Open file used ordinary read approval and moved to 1:1 while actual source editor remains the real project file and proposed content stays canonical review state; run/test output recorded actual local command results rather than launching project process from this panel; foreign/invalid validation remains canonical/foundation-verified."
       ],
-      "commit": "7e4221282",
-      "worktree": "/home/jacob/Documents/GitHub/9to1",
-      "branch": "v10.1-shared-foundations",
+      "commit": "121e17111",
+      "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
+      "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/product-development-review/verification.md",
+        "docs/development/v10.1/evidence/product-development-review/dev.development-context.json",
+        "docs/development/v10.1/evidence/product-development-review/audit-actions.txt",
+        "docs/development/v10.1/evidence/product-development-review/review-panel.png",
+        "docs/development/v10.1/evidence/product-development-review/review-proposed-changed-file.png",
+        "docs/development/v10.1/evidence/product-development-review/review-open-file-navigation.png",
+        "docs/development/v10.1/evidence/product-development-review/review-separate-lifecycle-states.png",
+        "docs/development/v10.1/evidence/product-development-review/review-run-test-output.png",
+        "docs/development/v10.1/evidence/product-development-review/review-conflict-open.png",
+        "docs/development/v10.1/evidence/product-development-review/review-conflict-resolved.png",
+        "docs/development/v10.1/evidence/product-development-review/review-result-summary.png",
+        "docs/development/v10.1/evidence/product-development-review/review-final-reopen.png"
       ],
       "contract_id": "C-0009",
-      "integration_status": "foundation verified; product UI integration pending",
-      "acceptance_status": "pending",
+      "integration_status": "Production Developer workbench Review tool/panel integrated over canonical IDevelopmentReviewService (R-0009/C-0009). Final product commit 121e17111 rebased onto platform main a91808342; Haven.Desktop Release build succeeded 0 errors; reopened the same disposable profile on the final candidate and verified persisted changed file, lifecycle states, resolved difference and result summary.",
+      "acceptance_status": "Real UI verified on private Xvfb :98 with fresh disposable profile /tmp/opencode/haven-r0009-home + profile and real Build C# Console project ReviewProj. Opened Tools -> Context and started canonical development context, then Tools -> Review/Open review workspace. Propose edit added Program.cs (modified) to changed-file list based on conversation from SelectionKey, showing selected diff beside conversation, affected location Program.cs:1:1, proposed/saved/not-committed/not-deployed states. Open file navigated to affected location: opened real source tab after read approval and bottom status showed 'Moved to 1:1 in the current source draft.' Save change -> saved; Commit change commit-abc -> committed (commit-abc); Deploy version v-1.0.0 -> deployed (v-1.0.0), all separate. Record run output with real 'dotnet --version' actual output 10.0.301/exit 0 showed Run project-terminal recorded while test remained not-run-yet; Record test output with real 'printf \"Passed 2 fixture checks\"' actual output Passed 2 fixture checks/exit 0 showed Test project-preview recorded while run output stayed. Open conflict review contribution-77/actor-liam/incoming from liam opened conflict with replacementBlocked=true and Keep current/Replace with incoming/Merge actions without replacing current content; Replace with incoming resolved conflict and updated file content/diff to 'incoming from liam' with saved state. Recorded check-build (Build passed, Build succeeded., link check://build/123) and check-preview (Device preview could-not-run, reason selected preview device is offline); Result summary showed 2 checks, Linked checks check://build/123, Could not run check-preview and canonical summary message. Canonical dev.development-context.json persisted selectedFileId, all changed-file states/content/diff, run/test outputs and states, resolved conflict, both checks and message; audit has development_context started/edit_proposed/file_opened/change_saved/change_committed/version_deployed/control_output/conflict_opened/conflict_resolved/check_result.",
       "created_at": "2026-12-20T13:49:36Z",
-      "updated_at": "2026-12-20T13:49:36Z",
+      "updated_at": "2026-12-21T14:32:13Z",
       "history": [
         {
           "at": "2026-12-20T13:49:36Z",
           "status": "REQUESTED",
           "note": "created",
           "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-21T12:48:14Z",
+          "status": "ACKNOWLEDGED",
+          "note": "Product-engineering claims R-0009 for production Developer workbench review UI over canonical IDevelopmentReviewService; will verify changed-file list/diff, open file navigation, actual command output, review states, conflict resolution and neutral boundaries on a disposable profile.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-21T14:32:13Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0009 product integration complete and real-UI verified: production Review panel over canonical IDevelopmentReviewService with changed file/diff, Open file navigation to affected location, separate saved/commit/deployed states, actual run/test output on terminal/preview surfaces, conflict review before replacement with resolution, and linked/could-not-run result summary. Ready for main integration.",
+          "by": "product-engineering"
         }
       ]
     },
@@ -5240,7 +5281,7 @@
       "outstanding": [
         "Platform to integrate final product commit 41afa7819 onto current main efd057ba7. Limits recorded: no canonical list operation, so reopening Settings requires entering the existing work ID and Open schedule to reload the same record; CUI Repeat row template for individual check rows rendered no row text, so history is currently a canonical latest-first text block with short rule glyph and timestamp shares muted 12px style; zero-interval/timezone/canonical validation and stopped-check refusal remain foundation-verified/canonical error displayed."
       ],
-      "commit": "41afa7819",
+      "commit": "498744111",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
@@ -5258,10 +5299,10 @@
         "docs/development/v10.1/evidence/product-settings-scheduled-work/platform.scheduled-work.json"
       ],
       "contract_id": "C-0014",
-      "integration_status": "Production Settings -> Local -> Scheduled work integrated over canonical IScheduledWorkService (R-0015/C-0014) plus Repeat detail. Final product commit 41afa7819 is rebased onto platform main efd057ba7; Haven.Desktop Release build succeeded 0 errors. Fresh-profile smoke on the final candidate confirmed Settings -> Local -> Scheduled work renders; full real interaction sequence was captured on the identical product diff at 70efd665d before the base rebase.",
+      "integration_status": "Rebased onto platform main a91808342 as commit 498744111 (branch head 121e17111, which also carries R-0009); Haven.Desktop Release build succeeded 0 errors; evidence and UI verification unchanged.",
       "acceptance_status": "Real UI verified on private Xvfb :98 with fresh disposable profile /tmp/opencode/haven-r0015-home + profile and then reopened: registered repeat-r0015 (Watch build health, trigger repeat, every 5 minutes, Europe/London, local-device, next check 2026-12-21T11:30:00+00:00) through Settings -> Local -> Scheduled work. Record opened Configured inactive with 'waiting for scheduler acknowledgement' and Acknowledge enabled, Pause/Resume/Stop disabled, Repeat detail showing rectangular-loop icon and empty target/interval/work. Acknowledge changed state to Active and enabled Pause/Stop (audit scheduled_work.acknowledged). Save Repeat settings retained Build status / 5 minute(s) / Retry failed build. Pause showed Paused and no new checks (audit paused); Resume restored Active (audit resumed). Start schedule recorded next check now+5 minutes, Sleeping=true and registered scheduler/shared recovery message (audit repeat_started). Check now recorded 'Build green' with 'No action required' and updated next/last check, sleeping true, message 'A check receipt is not Goal completion' (audit repeat_checked). Second Check now recorded 'Build failed' with 'Retry failed build'; management Last outcome became Build failed; Repeat detail showed Active · 2 recorded checks and latest-first history: Build failed / Retry failed build / 11:57 AM then Build green / No action required / 11:44 AM beside short left rule glyph. Stop schedule changed state to Stopped, Sleeping false, Next check None, retained both checks and last outcome Build failed, disabled Start/Check now/Stop and management actions, and showed 'Stop schedule prevents later checks while retaining previous check history and observed results; completed checks are not Goal completion.' Audit has registered/acknowledged/paused/resumed/repeat_settings_saved/repeat_started/repeat_checked/repeat_stopped. Canonical platform.scheduled-work.json copied alongside.",
       "created_at": "2026-12-20T16:54:20Z",
-      "updated_at": "2026-12-21T12:41:38Z",
+      "updated_at": "2026-12-21T14:33:42Z",
       "history": [
         {
           "at": "2026-12-20T16:54:20Z",
@@ -5279,6 +5320,12 @@
           "at": "2026-12-21T12:41:38Z",
           "status": "READY_FOR_INTEGRATION",
           "note": "R-0015 product integration complete and real-UI verified over canonical IScheduledWorkService: register/open, configured-inactive -> Acknowledge active, Pause/Resume, Stop retaining history, Repeat Save/Start/Check now/Stop with canonical latest-first check receipts and Sleeping/next-check state. Ready for main integration.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-21T14:33:42Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0015 rebased after R-0009 work; same product change and evidence, now commit 498744111 on main a91808342.",
           "by": "product-engineering"
         }
       ]
@@ -5661,7 +5708,7 @@
       "outstanding": [
         "Platform to integrate final product commit 95e0787ea onto main db887d3b5. Limits recorded: private runtime lacks Firefox/Gecko and Chromium failed to start, so tab identity/address metadata and local fixture URLs were used without DOM text capture; owner-profile cannot exercise resource-scoped denied source access, while unselected Control/Operate capabilities remained false in canonical state and unselected in Details."
       ],
-      "commit": "d4584c7b8",
+      "commit": "494cd26e3",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
@@ -5675,10 +5722,10 @@
         "docs/development/v10.1/evidence/product-browser-contextual-agent/intel.haven-browser-context.final.json"
       ],
       "contract_id": "C-0023",
-      "integration_status": "Rebased onto platform main efd057ba7 as commit d4584c7b8 (branch head 41afa7819 also includes R-0015); Haven.Desktop Release build succeeded 0 errors; full real UI verification remains in the R-0024 evidence.",
+      "integration_status": "Rebased onto platform main a91808342 as commit 494cd26e3 (branch head 121e17111, which also carries R-0015 and R-0009); Haven.Desktop Release build succeeded 0 errors; evidence and UI verification unchanged.",
       "acceptance_status": "Real UI verified on private Xvfb :98 with fresh disposable profile /tmp/opencode/haven-r0024c-home + profile and controlled local fixture URLs only (127.0.0.1:8765 alpha/beta/gamma). Context agent opened with beta tab + Browse workspace pills and the new +/Attach button. + opened the attach panel with remaining explicit alpha-tab candidate; typed draft 'Review alpha fixture before navigating' synchronized through canonical UpdateDraftInstructionAsync; clicking the candidate appended the alpha tab via canonical AddTargetAsync while retaining existing pills, draft, and Read-only operation selection (3 pills, 'No more browser targets are available to attach.'). Navigating selected beta tab to gamma.html triggered canonical target_stale, preserved the unsent draft and displayed stale message/fresh chooser; stale Details shows Stale state, stale explanation, target-only available scope, Read the page selected and Control current tab / Operate selected tabs still unselected. Canonical intel.haven-browser-context.json confirms 3 targets, retained draft, stale beta tab, freshTargetRequested=true, readPage=true, controlCurrentTab=false, operateSelectedTabs=false; audit has opened/target_added/draft_instruction_updated/target_stale and no send.",
       "created_at": "2026-12-20T20:38:02Z",
-      "updated_at": "2026-12-21T12:42:52Z",
+      "updated_at": "2026-12-21T14:33:42Z",
       "history": [
         {
           "at": "2026-12-20T20:38:02Z",
@@ -5708,6 +5755,12 @@
           "at": "2026-12-21T12:42:52Z",
           "status": "READY_FOR_INTEGRATION",
           "note": "R-0024 rebased after R-0015 work; same product change and evidence, now commit d4584c7b8 on main efd057ba7. Awaiting main integration.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-21T14:33:42Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0024 rebased after R-0009 work; same product change and evidence, now commit 494cd26e3 on main a91808342.",
           "by": "product-engineering"
         }
       ]
