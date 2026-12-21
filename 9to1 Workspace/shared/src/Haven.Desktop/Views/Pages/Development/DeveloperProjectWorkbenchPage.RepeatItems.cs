@@ -19,6 +19,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         if (item is CakeOS.Cui.ICuiBindingContext bindings && bindings.TryGetValue(path, out value))
             return true;
         if (TryGetDevContextItemValue(item, path, out value)) return true;
+        if (TryGetDevReviewItemValue(item, path, out value)) return true;
         value = null;
         var matched = false;
         if (item is ProjectEntryItem entry)

@@ -19,6 +19,11 @@
     <Action name="dev.context.propose-configuration" command="dev.context.propose-configuration" />
     <Action name="dev.context.toggle" command="dev.context.toggle" />
     <Action name="dev.context.close" command="dev.context.close" />
+    <Action name="dev.review.toggle" command="dev.review.toggle" />
+    <Action name="dev.review.close" command="dev.review.close" />
+    <Action name="dev.review.select-file" command="dev.review.select-file" parameter="{Binding file.FileId}" />
+    <Action name="dev.review.open-file" command="dev.review.open-file" parameter="{Binding file.FileId}" />
+    <Action name="dev.review.resolve-conflict" command="dev.review.resolve-conflict" parameter="{Binding conflictAction.Resolution}" />
     <Action name="dev.mission-open-changed-file" command="dev.mission-open-changed-file" parameter="{Binding changedFile.SelectionKey}" />
   </Actions>
   <Page OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
@@ -63,6 +68,7 @@
           <Button Content="Agent tasks" Action="dev.layout.mission" id="dev-view-mission" Selected="{Binding LayoutMissionSelected}" MinHeight="36" />
           <Button Content="Project settings" Action="dev.layout.project" id="dev-view-project" Selected="{Binding LayoutProjectSelected}" MinHeight="36" />
           <Button Content="Context" Action="dev.context.toggle" id="dev-view-context" Selected="{Binding DevContextPanelOpen}" IsVisible="{Binding DevContextAvailable}" Tooltip="Open the development context conversation beside this project" MinHeight="36" />
+          <Button Content="Review" Action="dev.review.toggle" id="dev-view-review" Selected="{Binding DevReviewPanelOpen}" IsVisible="{Binding DevReviewAvailable}" Tooltip="Open development review changes and verification beside this project" MinHeight="36" />
         </Container>
       </Container>
       <Container id="dev-workbench-main" Type="Grid" ColumnSizes="{Binding LayoutMainColumns}" RowSizes="{Binding LayoutMainRows}" Row="1" Background="{Resource CuiTransparentBrush}">
@@ -638,6 +644,116 @@
             <Text Text="{Binding DevContextReviewDetail}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Text id="dev-context-status" Text="{Binding DevContextStatus}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" accessible-name="Development context status" />
+        </Container>
+        <Container id="dev-review-panel" Type="Vertical Stack" Row="0" Column="{Binding LayoutEditorColumn}" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="7" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding DevReviewPanelOpen}" AccessibleName="Development review beside active project">
+          <Container id="dev-review-heading" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+            <Text id="dev-review-heading-title" Text="Development review" FontSize="18" FontRole="SectionTitle" VerticalAlignment="Center" />
+            <Button id="dev-review-close" Column="1" action="dev.review.close" content="×" Width="30" Height="30" MinWidth="0" MinHeight="30" Padding="2" CornerRadius="10" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" accessible-name="Close development review" />
+          </Container>
+          <Text id="dev-review-status" Text="{Binding DevReviewStatus}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" accessible-name="Development review status" />
+          <Container id="dev-review-workspace-actions" Type="Wrap" CellGap="6">
+            <Button id="dev-review-open" action="dev.review.open" content="Open review workspace" Interactive="{Binding CanDevReviewOpen}" MinHeight="34" CornerRadius="10" />
+            <Button id="dev-review-load-summary" action="dev.review.load-summary" content="Load result summary" Interactive="{Binding CanDevReviewLoadSummary}" MinHeight="34" CornerRadius="10" />
+          </Container>
+          <Container id="dev-review-files-section" Type="Vertical Stack" CellGap="4" IsVisible="{Binding ShowDevReviewChangedFiles}" accessible-name="Changed files">
+            <Text id="dev-review-files-title" Text="Changed files" FontSize="13" FontWeight="650" />
+            <Repeat id="dev-review-files" Source="{Binding DevReviewFiles}" As="file" Key="{Binding file.FileId}">
+              <Container id="dev-review-file-row" Type="Vertical Stack" CellGap="2" Padding="0 0 4 0">
+                <Button id="dev-review-file-select" action="dev.review.select-file" Selected="{Binding file.Selected}" HorizontalContentAlignment="Stretch" MinHeight="32" Padding="8 4" CornerRadius="9" accessible-name="{Binding file.AccessibleName}">
+                  <Container id="dev-review-file-copy" Type="Vertical Stack" CellGap="1">
+                    <Text id="dev-review-file-path" Text="{Binding file.Path}" FontSize="12" FontWeight="650" TextWrapping="Wrap" />
+                    <Text id="dev-review-file-state" Text="{Binding file.StateBadge}" FontSize="10" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  </Container>
+                </Button>
+                <Button id="dev-review-file-open" action="dev.review.open-file" content="Open file" HorizontalAlignment="Left" MinHeight="28" Padding="8 3" CornerRadius="8" accessible-name="{Binding file.OpenFileAccessibleName}" />
+              </Container>
+            </Repeat>
+          </Container>
+          <Container id="dev-review-selected" Type="Vertical Stack" CellGap="4" IsVisible="{Binding ShowDevReviewSelected}" accessible-name="Selected development difference">
+            <Text id="dev-review-selected-title" Text="{Binding DevReviewSelectedTitle}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
+            <Text id="dev-review-selected-kind" Text="{Binding DevReviewSelectedKind}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="dev-review-selected-location" Text="{Binding DevReviewSelectedLocation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="dev-review-selected-states" Text="{Binding DevReviewSelectedStates}" FontSize="11" TextWrapping="Wrap" />
+            <Text id="dev-review-selected-beside" Text="{Binding DevReviewDiffBesideConversation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container id="dev-review-diff-block" Type="Vertical Stack" CellGap="2" Background="{Resource CuiSurfaceMaterial}" CornerRadius="10" Padding="10">
+              <Text id="dev-review-diff-title" Text="Difference" FontSize="12" FontWeight="650" />
+              <Text id="dev-review-diff" Text="{Binding DevReviewSelectedDiff}" FontSize="11" FontFamily="monospace" TextWrapping="Wrap" />
+            </Container>
+          </Container>
+          <Container id="dev-review-propose" Type="Vertical Stack" CellGap="5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10" accessible-name="Propose development edit">
+            <Text id="dev-review-propose-title" Text="Propose edit" FontSize="13" FontWeight="650" />
+            <Input id="dev-review-propose-path" Type="Text" Value="{Binding DevReviewProposePath}" placeholdertext="File path in project" accessible-name="Propose path" MinHeight="32" />
+            <Input id="dev-review-propose-kind" Type="Text" Value="{Binding DevReviewChangeKind}" placeholdertext="Change kind: modified or added" accessible-name="Change kind" MinHeight="32" />
+            <Input id="dev-review-propose-diff" Type="Text" Value="{Binding DevReviewDiff}" placeholdertext="Difference text" accessible-name="Proposed difference" MinHeight="32" />
+            <Input id="dev-review-propose-location" Type="Text" Value="{Binding DevReviewAffectedLocation}" placeholdertext="Affected location: path:line:column" accessible-name="Affected location" MinHeight="32" />
+            <Input id="dev-review-propose-content" Type="Text" Value="{Binding DevReviewProposedContent}" placeholdertext="Proposed content" accessible-name="Proposed content" MinHeight="32" />
+            <Button id="dev-review-propose-button" action="dev.review.propose" content="Propose edit" HorizontalAlignment="Left" Interactive="{Binding CanDevReviewPropose}" MinHeight="34" CornerRadius="10" />
+          </Container>
+          <Container id="dev-review-change-actions" Type="Vertical Stack" CellGap="5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10" accessible-name="Selected change lifecycle actions">
+            <Text id="dev-review-change-actions-title" Text="Selected change lifecycle" FontSize="13" FontWeight="650" />
+            <Container id="dev-review-commit-fields" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+              <Input id="dev-review-commit-id" Row="0" Column="0" Type="Text" Value="{Binding DevReviewCommitId}" placeholdertext="Commit identity" accessible-name="Commit identity" MinHeight="32" />
+              <Input id="dev-review-version" Row="0" Column="1" Type="Text" Value="{Binding DevReviewVersion}" placeholdertext="Deployed version" accessible-name="Deployed version" MinHeight="32" />
+            </Container>
+            <Container id="dev-review-lifecycle-buttons" Type="Wrap" CellGap="6">
+              <Button id="dev-review-save" action="dev.review.save" content="Save change" Interactive="{Binding CanDevReviewSave}" MinHeight="34" CornerRadius="10" />
+              <Button id="dev-review-commit" action="dev.review.commit" content="Commit change" Interactive="{Binding CanDevReviewCommit}" MinHeight="34" CornerRadius="10" />
+              <Button id="dev-review-deploy" action="dev.review.deploy" content="Deploy version" Interactive="{Binding CanDevReviewDeploy}" MinHeight="34" CornerRadius="10" />
+            </Container>
+          </Container>
+          <Container id="dev-review-controls" Type="Vertical Stack" CellGap="5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10" accessible-name="Actual run and test output">
+            <Text id="dev-review-controls-title" Text="Run and test output" FontSize="13" FontWeight="650" />
+            <Input id="dev-review-command" Type="Text" Value="{Binding DevReviewCommand}" placeholdertext="Command" accessible-name="Run or test command" MinHeight="32" />
+            <Input id="dev-review-output" Type="Text" Value="{Binding DevReviewActualOutput}" placeholdertext="Actual output" accessible-name="Actual output" MinHeight="32" />
+            <Input id="dev-review-exit-code" Type="Text" Value="{Binding DevReviewExitCode}" placeholdertext="Exit code" accessible-name="Actual exit code" MinHeight="32" />
+            <Container id="dev-review-control-buttons" Type="Wrap" CellGap="6">
+              <Button id="dev-review-record-run" action="dev.review.record-run" content="Record run output" Interactive="{Binding CanDevReviewRecordRun}" MinHeight="34" CornerRadius="10" />
+              <Button id="dev-review-record-test" action="dev.review.record-test" content="Record test output" Interactive="{Binding CanDevReviewRecordTest}" MinHeight="34" CornerRadius="10" />
+            </Container>
+            <Text id="dev-review-run-header" Text="{Binding DevReviewRunHeader}" FontSize="12" FontWeight="650" TextWrapping="Wrap" />
+            <Text id="dev-review-run-command-line" Text="{Binding DevReviewRunCommandLine}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="dev-review-run-output" Text="{Binding DevReviewRunOutput}" FontSize="11" FontFamily="monospace" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="dev-review-run-exit" Text="{Binding DevReviewRunExit}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="dev-review-test-header" Text="{Binding DevReviewTestHeader}" FontSize="12" FontWeight="650" TextWrapping="Wrap" />
+            <Text id="dev-review-test-command-line" Text="{Binding DevReviewTestCommandLine}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="dev-review-test-output" Text="{Binding DevReviewTestOutput}" FontSize="11" FontFamily="monospace" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="dev-review-test-exit" Text="{Binding DevReviewTestExit}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Container id="dev-review-conflict-form" Type="Vertical Stack" CellGap="5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10" accessible-name="Open conflict review">
+            <Text id="dev-review-conflict-form-title" Text="Conflict review" FontSize="13" FontWeight="650" />
+            <Input id="dev-review-conflict-contribution" Type="Text" Value="{Binding DevReviewConflictContribution}" placeholdertext="Incoming contribution identity" accessible-name="Incoming contribution identity" MinHeight="32" />
+            <Input id="dev-review-conflict-author" Type="Text" Value="{Binding DevReviewConflictAuthor}" placeholdertext="Incoming author" accessible-name="Incoming author" MinHeight="32" />
+            <Input id="dev-review-conflict-content" Type="Text" Value="{Binding DevReviewConflictContent}" placeholdertext="Incoming content" accessible-name="Incoming content" MinHeight="32" />
+            <Button id="dev-review-open-conflict" action="dev.review.open-conflict" content="Open conflict review" HorizontalAlignment="Left" Interactive="{Binding CanDevReviewOpenConflict}" MinHeight="34" CornerRadius="10" />
+          </Container>
+          <Container id="dev-review-conflict" Type="Vertical Stack" CellGap="4" IsVisible="{Binding DevReviewConflictVisible}" accessible-name="Conflict review before replacement">
+            <Text id="dev-review-conflict-title" Text="{Binding DevReviewConflictTitle}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
+            <Text id="dev-review-conflict-state" Text="{Binding DevReviewConflictState}" FontSize="12" FontWeight="650" TextWrapping="Wrap" />
+            <Text id="dev-review-conflict-author-line" Text="{Binding DevReviewConflictIncomingAuthor}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="dev-review-conflict-current" Text="{Binding DevReviewConflictCurrent}" FontSize="11" TextWrapping="Wrap" />
+            <Text id="dev-review-conflict-incoming" Text="{Binding DevReviewConflictIncoming}" FontSize="11" TextWrapping="Wrap" />
+            <Text id="dev-review-conflict-resolution" Text="{Binding DevReviewConflictResolution}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container id="dev-review-conflict-actions" Type="Wrap" CellGap="6" accessible-name="Conflict resolution actions">
+              <Repeat id="dev-review-conflict-action-list" Source="{Binding DevReviewConflictActions}" As="conflictAction" Key="{Binding conflictAction.Resolution}">
+                <Button id="dev-review-conflict-action" action="dev.review.resolve-conflict" content="{Binding conflictAction.Label}" Interactive="{Binding conflictAction.Enabled}" accessible-name="{Binding conflictAction.AccessibleName}" MinHeight="34" CornerRadius="10" />
+              </Repeat>
+            </Container>
+            <Text id="dev-review-conflict-message" Text="{Binding DevReviewConflictMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Container id="dev-review-check-form" Type="Vertical Stack" CellGap="5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10" accessible-name="Check results summary">
+            <Text id="dev-review-check-form-title" Text="Check result summary" FontSize="13" FontWeight="650" />
+            <Input id="dev-review-check-id" Type="Text" Value="{Binding DevReviewCheckId}" placeholdertext="Check identity" accessible-name="Check identity" MinHeight="32" />
+            <Input id="dev-review-check-name" Type="Text" Value="{Binding DevReviewCheckName}" placeholdertext="Check name" accessible-name="Check name" MinHeight="32" />
+            <Input id="dev-review-check-outcome" Type="Text" Value="{Binding DevReviewCheckOutcome}" placeholdertext="Outcome: passed or could-not-run" accessible-name="Check outcome" MinHeight="32" />
+            <Input id="dev-review-check-output" Type="Text" Value="{Binding DevReviewCheckOutput}" placeholdertext="Check output" accessible-name="Check output" MinHeight="32" />
+            <Input id="dev-review-check-link" Type="Text" Value="{Binding DevReviewCheckLink}" placeholdertext="Linked check reference for passed check" accessible-name="Linked check reference" MinHeight="32" />
+            <Input id="dev-review-check-reason" Type="Text" Value="{Binding DevReviewCheckReason}" placeholdertext="Reason when the check could not run" accessible-name="Could not run reason" MinHeight="32" />
+            <Button id="dev-review-record-check" action="dev.review.record-check" content="Record check result" HorizontalAlignment="Left" Interactive="{Binding CanDevReviewRecordCheck}" MinHeight="34" CornerRadius="10" />
+          </Container>
+          <Container id="dev-review-summary" Type="Vertical Stack" CellGap="4" IsVisible="{Binding ShowDevReviewSummary}" accessible-name="Result summary and checks">
+            <Text id="dev-review-summary-title" Text="{Binding DevReviewSummaryTitle}" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+            <Text id="dev-review-summary-text" Text="{Binding DevReviewSummaryText}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
         </Container>
         <Container id="dev-runtime-section" Type="Vertical Stack" CellGap="0" Background="{Resource CuiPanelBrush}" CornerRadius="0" Padding="0" Row="{Binding LayoutOutputRow}" Column="{Binding LayoutOutputColumn}" ColumnSpan="{Binding LayoutConsoleSpan}">
           <Container id="dev-console-tab-strip" Type="Wrap" CellGap="3" Padding="12 0" MinHeight="36">
