@@ -48,6 +48,7 @@ public static class BrowseNativeSurface
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = workspace.IsEmbeddedHost };
         registry.RegisterObjectRenderer("browse.engine", _ => new BrowseEngineViewport(workspace));
         registry.RegisterObjectRenderer("contextual.agent", _ => workspace.ContextualAgentView);
+        registry.RegisterObjectRenderer("organise.conversation", _ => workspace.OrganiseConversationView);
         registry.BindAuthoredControl("HavenHostMark", _ => new Image { Source = HostMark.Value });
         foreach (var (id, action) in new[]
         {

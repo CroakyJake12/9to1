@@ -86,7 +86,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     public BrowseNativeWorkspace(BrowseChrome originalChrome, Func<string, bool> originalActionAvailability,
         IBrowserOriginalDownloadFilesService? originalDownloadFilesService, IHavenHostContext? sharedContext,
         Func<AppContentAddress, string?>? tabIconSource, IBrowseNativeWindowControls? windowControls = null,
-        Func<string>? tabSearchShortcut = null, IBrowseContextualAgentHost? contextualAgent = null)
+        Func<string>? tabSearchShortcut = null, IBrowseContextualAgentHost? contextualAgent = null,
+        Control? organiseConversationView = null)
     {
         _tabIconSource = tabIconSource;
         _windowControls = windowControls;
@@ -94,6 +95,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         _originalDownloadFilesService = originalDownloadFilesService;
         _hostContext = sharedContext;
         _contextualAgent = contextualAgent;
+        _organiseConversationView = organiseConversationView;
         _chrome = originalChrome ?? throw new ArgumentNullException(nameof(originalChrome));
         _originalActionAvailability = originalActionAvailability ?? throw new ArgumentNullException(nameof(originalActionAvailability));
         _snapshot = _chrome.State; _observedPageTab = _snapshot.SelectedTabId; _address = _snapshot.SelectedTab.Address.ToString(); _status = _snapshot.Status;
@@ -106,6 +108,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     }
 
     public Control ContextualAgentView => _contextualAgent is { } agent ? agent.View : new Border();
+    private readonly Control? _organiseConversationView;
+    private bool _organiseConversationOpen;
+    public Control OrganiseConversationView => _organiseConversationView ?? new Border();
 
     private void OnContextualAgentChanged()
     {
@@ -256,6 +261,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "Haven.ContextAgentOpen" => _contextualAgent?.IsOpen == true,
             "Haven.ContextAgentStatus" => _contextualAgent?.Status ?? string.Empty,
             "Haven.ContextAgentToggleLabel" => _contextualAgent?.IsOpen == true ? "Close context agent" : "Context agent",
+            "Haven.OrganiseConversationAvailable" => _organiseConversationView is not null,
+            "Haven.OrganiseConversationOpen" => _organiseConversationOpen,
             "Haven.ProfileAvailable" => _hostContext?.ProfileSupported == true,
             "Haven.ModelName" => model?.Name ?? string.Empty,
             "Haven.ModelDisplayName" => string.IsNullOrWhiteSpace(model?.Name) ? "Choose model" : model.Name,
@@ -387,6 +394,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (command == "9to1.Browse.JoinContextGroup") return _tabGroupRows.Any(row => CanJoinContextGroup(row.Target));
         if (command == "9to1.Browse.ToggleContextAgent") return _contextualAgent is not null;
         if (command == "9to1.Browse.CloseContextAgent") return _contextualAgent?.IsOpen == true;
+        if (command == "9to1.Browse.ToggleOrganiseConversation") return _organiseConversationView is not null;
         var shared = HavenSharedActionAvailable(command);
         if (shared.HasValue) return shared;
         var tab = _snapshot.SelectedTab; var interactive = tab.EngineState == BrowseEngineState.Ready && _chrome.ObserveOriginalEngine(tab.Id) is not null;
@@ -485,6 +493,12 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             _omniboxMode = command == "9to1.Browse.SearchHome" ? OmniboxMode.Home :
                 command == "9to1.Browse.SearchFiles" ? OmniboxMode.Files : OmniboxMode.Web;
             Changed(); return ValueTask.CompletedTask;
+        }
+        if (command == "9to1.Browse.ToggleOrganiseConversation")
+        {
+            _organiseConversationOpen = !_organiseConversationOpen;
+            Changed();
+            return ValueTask.CompletedTask;
         }
         if (command is "9to1.Browse.ToggleContextAgent" or "9to1.Browse.CloseContextAgent")
         {

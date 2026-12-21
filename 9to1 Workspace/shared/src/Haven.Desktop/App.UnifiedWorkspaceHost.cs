@@ -614,7 +614,9 @@ public sealed partial class App
                 CaptureOriginalDownloadFilesService(), sharedContext: new SharedHostContext(this), tabIconSource: TabIconSource,
                 windowControls: _startupCaption ??= new UnifiedWindowControls(this),
                 tabSearchShortcut: () => _services.GetRequiredService<KeybindingService>().GetBinding("SearchTabs"),
-                contextualAgent: _contextualAgentHost);
+                contextualAgent: _contextualAgentHost,
+                organiseConversationView: new Haven.Desktop.Views.Pages.Organise.OrganiseConversationHost(
+                    _services.GetService<V10OrganiseContextService>()));
             var theme = _homeTheme?.Context
                 ?? throw new InvalidOperationException("The original Home theme owner is unavailable.");
             var scene = BrowseNativeSurface.CreateScene(_workspace, this, appearance: null, theme)

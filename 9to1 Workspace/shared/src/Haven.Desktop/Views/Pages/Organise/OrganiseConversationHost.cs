@@ -100,11 +100,16 @@ internal sealed class OrganiseConversationHost : UserControl
     {
         var panel = new StackPanel { Spacing = 4, Margin = new Thickness(0, 8, 0, 0) };
         panel.Children.Add(new TextBlock { Text = title, FontSize = 13, FontWeight = FontWeight.SemiBold });
-        for (var i = 0; i + 1 < parts.Length; i += 2)
+        for (var i = 0; i < parts.Length;)
         {
-            var label = (string)parts[i];
-            var control = (Control)parts[i + 1];
-            panel.Children.Add(Row(label, control));
+            if (parts[i] is string label && i + 1 < parts.Length && parts[i + 1] is Control control)
+            {
+                panel.Children.Add(Row(label, control));
+                i += 2;
+                continue;
+            }
+            if (parts[i] is Control single) panel.Children.Add(single);
+            i++;
         }
         return new Border { Child = panel };
     }
@@ -184,7 +189,7 @@ internal sealed class OrganiseConversationHost : UserControl
         var app = Required(_searchSourceApp);
         var view = await _service!.SelectSearchResultAsync(Required(_conversation),
             new OrganiseSearchResultSelection(Required(_resultId), app,
-                new ResourceRef(Required(_resultId), "user:local-owner", app), "rev-1", Required(_searchTitle), _searchSnippet.Text ?? string.Empty));
+                new ResourceRef(Required(_resultId), app, app), "rev-1", Required(_searchTitle), _searchSnippet.Text ?? string.Empty));
         return view.Message;
     });
 
