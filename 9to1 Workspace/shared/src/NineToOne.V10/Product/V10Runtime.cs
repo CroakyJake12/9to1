@@ -173,6 +173,7 @@ public sealed class V10Runtime
         OrganiseContexts = new OrganiseContextService(dataDirectory, Open, Audit);
         TaskEffects = new TaskEffectActivityService(dataDirectory, Audit);
         ScheduledWork = new ScheduledWorkService(dataDirectory, Audit);
+        OrganisationAdmin = new OrganisationAdminService(dataDirectory, Audit);
         DelegatedWork = new DelegatedWorkService(dataDirectory, Audit);
         DevelopmentTeam = new DevelopmentTeamService(dataDirectory, Audit);
         DevelopmentAutonomous = new DevelopmentAutonomousControlService(dataDirectory, Audit);
@@ -314,6 +315,7 @@ public sealed class V10Runtime
     public IOrganiseContextService OrganiseContexts { get; }
     public ITaskEffectActivityService TaskEffects { get; }
     public IScheduledWorkService ScheduledWork { get; }
+    public IOrganisationAdminService OrganisationAdmin { get; }
     public IDelegatedWorkService DelegatedWork { get; }
     public IDevelopmentTeamService DevelopmentTeam { get; }
     public IDevelopmentAutonomousControlService DevelopmentAutonomous { get; }

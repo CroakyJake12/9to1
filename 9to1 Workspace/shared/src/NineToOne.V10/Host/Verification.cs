@@ -141,6 +141,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.permissions-trust", PermissionsTrustAsync).ConfigureAwait(false);
         await Add(checks, "trust.privacy-personal-data", PrivacyPersonalDataAsync).ConfigureAwait(false);
         await Add(checks, "trust.sandbox-execution-settings", SandboxExecutionSettingsAsync).ConfigureAwait(false);
+        await Add(checks, "trust.organisation-admin-frame-people", OrganisationAdminFramePeopleAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -19579,6 +19580,323 @@ public sealed class VerificationRunner
             "sandbox.boundary_invalid", "sandbox boundary change without target runtime").ConfigureAwait(false);
 
         return "Sandbox identifies supported testing and execution boundaries with direct links to Agent test permissions, command review, Virtual Device and the shared permission registry; each row describes what its destination controls, opening is a view of the same runtime/machine settings without creating a sandbox or activating a test, machine settings apply only to the exact selected machine, and neither human-facing nor model-side availability grants a Blitz capture/input lease or accepts command execution. The composer permissions pop-up keeps the Sandbox row expanding controls in the same compact pop-up instead of sending to Settings; Manage may expose fuller explanations/defaults without removing the immediate route, and a permission selector never alters a running job silently. Boundary changes report target runtime, requested boundary and future-work or supported-restart effect; unsupported boundaries are disabled with their reason; less restrictive selection requires owning authority and applicable review; the sandbox label is never evidence that the operating system applied isolation. Validation verified";
+    }
+
+    private async Task<string> OrganisationAdminFramePeopleAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var started = await rt.OrganisationAdmin.StartAsync(new OrganisationAdminStartRequest(
+            "org-admin-1", "Northwind Studio", "Owner", 3,
+            [
+                new OrganisationMemberInput("mem-owner", "Alex Owner", "alex@example.com", "Owner", "Active",
+                    ["Billing", "Policies"]),
+                new OrganisationMemberInput("mem-designer", "Sam Designer", "sam@example.com", "Member", "Active",
+                    ["Team Space & Drive"]),
+                new OrganisationMemberInput("mem-paused", "Pat Paused", "pat@example.com", "Member", "Suspended",
+                    ["Models, apps & features"])
+            ],
+            ["org-admin-1", "org-other"],
+            [
+                new OrganisationInvitationInput("inv-accept-1", "accept1@example.com", "Member", "Invited"),
+                new OrganisationInvitationInput("inv-accept-2", "accept2@example.com", "Member", "Invited")
+            ]), owner).ConfigureAwait(false);
+        Expect(started.OrganisationId == "org-admin-1" && started.OrganisationName == "Northwind Studio" &&
+               started.HeaderTitle == "Northwind Studio — Organisation workspace" &&
+               started.WorkspaceLabel == "Organisation workspace" && started.AuditLogLabel == "Audit log" &&
+               started.AuditLogAction is { ActionId: "audit-log", Label: "Audit log", Enabled: true } &&
+               started.InvitePeopleLabel == "Invite people" &&
+               started.InvitePeopleAction is { ActionId: "invite-people", Label: "Invite people", Enabled: true } &&
+               started.InvitePeopleFilled && started.HeaderActionsAtRight &&
+               started.OrganisationAvatar == "building" && started.EffectiveRole == "Owner" &&
+               started.OrganisationSwitcherChevron == "chevron-down" &&
+               started.EligibleOrganisations.SequenceEqual(["org-admin-1", "org-other"], StringComparer.Ordinal) &&
+               started.CentralWorkArea == "Overview" && started.SelectedDestination == "Overview" &&
+               started.Destinations.Count == 13 &&
+               started.Destinations.Select(item => item.Label).SequenceEqual(
+                   ["Overview", "People", "Roles & permissions", "Policies", "Models, apps & features",
+                    "Actions & connectors", "Usage & credits", "Billing", "Team Space & Drive", "Connect",
+                    "Devices & Mesh", "Team Agents", "Audit & activity"], StringComparer.Ordinal) &&
+               started.Destinations.Select(item => item.Icon).SequenceEqual(
+                   ["overview", "people", "shield", "policy-document", "packages", "puzzle", "chart", "card",
+                    "folder", "messages", "monitor", "agent", "history"], StringComparer.Ordinal) &&
+               started.Destinations.All(item => item.OrganisationId == "org-admin-1") &&
+               started.Destinations.Single(item => item.Selected).Label == "Overview" &&
+               started.SelectingEntryRetainsOrganisationIdentity &&
+               started.NeverOpensOtherOrganisationSimilarlyNamedResource &&
+               started.RightInspectorVisible && started.RightInspectorTitle == "Policy details" &&
+               started.RightInspectorBecomesLabelledDrawerOnNarrowScreens && !started.NarrowScreen &&
+               started.DrawerLabel == "Details drawer" && started.PeoplePage is null &&
+               started.Message.Contains("Northwind Studio", StringComparison.Ordinal) &&
+               started.Message.Contains("Organisation workspace", StringComparison.Ordinal) &&
+               started.Message.Contains("organisation identity org-admin-1", StringComparison.Ordinal),
+            "Admin layout did not show selected organisation name/Organisation workspace header with Audit log and filled Invite people, left org avatar/name/role/switcher, central destination and right inspector; or destination order/icons/organisation identity were wrong");
+        var peopleAdmin = await rt.OrganisationAdmin.OpenAdminAsync(new OrganisationAdminOpenRequest(
+            "org-admin-1", "People", "Member details", true), owner).ConfigureAwait(false);
+        Expect(peopleAdmin.SelectedDestination == "People" && peopleAdmin.CentralWorkArea == "People" &&
+               peopleAdmin.Destinations.Single(item => item.Selected).Label == "People" &&
+               peopleAdmin.RightInspectorTitle == "Member details" && peopleAdmin.NarrowScreen &&
+               peopleAdmin.RightInspectorBecomesLabelledDrawerOnNarrowScreens &&
+               peopleAdmin.DrawerLabel == "Details drawer" && peopleAdmin.PeoplePage is not null,
+            "Admin People destination did not keep organisation identity, selected destination, right member inspector or narrow-screen labelled drawer");
+        await ExpectV10Async(
+            () => rt.OrganisationAdmin.OpenAdminAsync(new OrganisationAdminOpenRequest("org-admin-1", "Unknown"), owner),
+            "organisation-admin.destination_invalid", "unknown Admin destination").ConfigureAwait(false);
+
+        var people = await rt.OrganisationAdmin.OpenPeopleAsync(new PeopleOpenRequest(
+            "org-admin-1", "Members", null, 1, 10), owner).ConfigureAwait(false);
+        var ownerRow = people.Rows.Single(row => row.RowId == "mem-owner");
+        var designerRow = people.Rows.Single(row => row.RowId == "mem-designer");
+        Expect(people.Title == "People" && !string.IsNullOrWhiteSpace(people.Explanation) &&
+               people.OccupiedSeats == 2 && people.AvailableSeats == 1 &&
+               people.SeatSummary == "2 occupied · 1 available" &&
+               people.FilterSelectors.SequenceEqual(["Members", "Invitations", "Suspended"], StringComparer.Ordinal) &&
+               people.ActiveFilter == "Members" && people.FilterSelectorsLeftOfSearch &&
+               people.SearchLabel == "Search people" && people.Search is null &&
+               people.Rows.Count == 2 && people.Rows.All(row => row.RowKind == "Member" &&
+                   !string.IsNullOrWhiteSpace(row.Avatar) && row.DetailsAction.Label == "Details" &&
+                   row.EllipsisAction.Label == "More actions" && row.EllipsisActionAlwaysAvailable &&
+                   row.StateBadge == row.State && row.CheckboxAvailable) &&
+               ownerRow.AvailableActions.Select(action => action.Label).SequenceEqual(
+                   ["Change role", "Suspend"], StringComparer.Ordinal) &&
+               ownerRow.BlockedActionReason is not null &&
+               ownerRow.BlockedActionReason.Contains("Last active owner removal is blocked", StringComparison.Ordinal) &&
+               designerRow.AvailableActions.Select(action => action.Label).SequenceEqual(
+                   ["Change role", "Suspend", "Remove"], StringComparer.Ordinal) &&
+               designerRow.BlockedActionReason is null &&
+               people.DisplayedCount == 2 && people.TotalCount == 2 && people.Page == 1 &&
+               !people.LoadMoreAvailable && people.PageControlsShowDisplayedCount &&
+               people.PreservesCurrentFilter && people.BulkSelectionDoesNotReplaceDetailsAction &&
+               people.ChangingFiltersCannotSilentlyIncludePeople &&
+               people.SelectedCount == 0 && !people.ClearSelectionVisible,
+            "People table did not show title/explanation and seats, Members/Invitations/Suspended selectors left of Search, avatar/name/address/role/written state badge/horizontal ellipsis rows, allowed last-owner actions or actual displayed count/filter preservation");
+        var suspended = await rt.OrganisationAdmin.OpenPeopleAsync(new PeopleOpenRequest(
+            "org-admin-1", "Suspended"), owner).ConfigureAwait(false);
+        Expect(suspended.ActiveFilter == "Suspended" && suspended.Rows.Count == 1 &&
+               suspended.Rows.Single().RowId == "mem-paused" && suspended.Rows.Single().State == "Suspended" &&
+               suspended.Rows.Single().AvailableActions.Select(action => action.Label).SequenceEqual(
+                   ["Change role", "Restore", "Remove"], StringComparer.Ordinal),
+            "Suspended selector did not show the suspended member with its allowed actions");
+        var searched = await rt.OrganisationAdmin.OpenPeopleAsync(new PeopleOpenRequest(
+            "org-admin-1", "Members", "Sam"), owner).ConfigureAwait(false);
+        Expect(searched.Rows.Count == 1 && searched.Rows.Single().RowId == "mem-designer" &&
+               searched.TotalCount == 1 && searched.ActiveFilter == "Members" && searched.Search == "Sam" &&
+               searched.PreservesCurrentFilter,
+            "People search did not filter authorised member identities while preserving filter");
+        var selected = await rt.OrganisationAdmin.ToggleMemberSelectionAsync(
+            new PeopleSelectionRequest("org-admin-1", "mem-designer"), owner).ConfigureAwait(false);
+        Expect(selected.SelectedCount == 1 && selected.ClearSelectionVisible &&
+               selected.Rows.Single(row => row.RowId == "mem-designer").Selected &&
+               selected.Rows.Single(row => row.RowId == "mem-owner").Selected == false,
+            "Bulk selection checkbox did not mark the chosen member without replacing row details");
+        var filteredSelection = await rt.OrganisationAdmin.OpenPeopleAsync(new PeopleOpenRequest(
+            "org-admin-1", "Members", "Alex"), owner).ConfigureAwait(false);
+        Expect(filteredSelection.Rows.Count == 1 && filteredSelection.SelectedCount == 1 &&
+               filteredSelection.Rows.Single().Selected == false &&
+               filteredSelection.ChangingFiltersCannotSilentlyIncludePeople &&
+               filteredSelection.ClearSelectionVisible,
+            "Changing People filters silently included unselected people or lost the selected count");
+        var cleared = await rt.OrganisationAdmin.ClearPeopleSelectionAsync("org-admin-1", owner).ConfigureAwait(false);
+        Expect(cleared.SelectedCount == 0 && !cleared.ClearSelectionVisible,
+            "Clear selection did not clear the bulk selection count");
+        var person = await rt.OrganisationAdmin.OpenPersonAsync(
+            new PeopleSelectionRequest("org-admin-1", "mem-designer"), owner).ConfigureAwait(false);
+        Expect(person.PersonId == "mem-designer" && person.Name == "Sam Designer" &&
+               person.MembershipState == "Active" && person.StateBadge == "Active" &&
+               person.Roles.SequenceEqual(["Member"], StringComparer.Ordinal) &&
+               person.Assignments.SequenceEqual(["Team Space & Drive"], StringComparer.Ordinal) &&
+               person.AvailableActions.Select(action => action.Label).SequenceEqual(
+                   ["Change role", "Suspend", "Remove"], StringComparer.Ordinal) &&
+               person.DetailsAction.Label == "Details" && person.CheckboxSeparateFromDetailsAction,
+            "Selecting a person did not open details with membership state, roles, assignments, available actions and separate checkbox/details control");
+        await ExpectV10Async(
+            () => rt.OrganisationAdmin.ToggleMemberSelectionAsync(
+                new PeopleSelectionRequest("org-admin-1", "mem-paused"), owner),
+            "organisation-admin.selection_invalid", "selecting a suspended member in bulk").ConfigureAwait(false);
+
+        var review = await rt.OrganisationAdmin.ReviewInvitationsAsync(new InvitationReviewRequest(
+            "org-admin-1", ["new@example.com", "new@example.com", "alex@example.com", "invalid-address"],
+            "Member"), owner).ConfigureAwait(false);
+        Expect(review.TargetOrganisation == "Northwind Studio" &&
+               review.Role == "Member" && review.OccupiedSeats == 2 && review.AvailableSeats == 1 &&
+               review.RequiredSeats == 1 && review.CapacitySufficient &&
+               review.DuplicateRecipients.SequenceEqual(["new@example.com"], StringComparer.Ordinal) &&
+               review.AlreadyActiveRecipients.SequenceEqual(["alex@example.com"], StringComparer.Ordinal) &&
+               review.InvalidRecipients.SequenceEqual(["invalid-address"], StringComparer.Ordinal) &&
+               review.EligibleRecipients.SequenceEqual(["new@example.com"], StringComparer.Ordinal) &&
+               review.IdentifiesRecipientIssuesBeforeSend &&
+               review.SendInvitationsLabel == "Send invitations" &&
+               review.SendingDoesNotCreateActiveMembership &&
+               review.Message.Contains("Review identifies issues before Send invitations", StringComparison.Ordinal) &&
+               review.Message.Contains("sending does not create an active membership", StringComparison.Ordinal),
+            "Invitation review did not capture recipients/role/target organisation/capacity impact or identify duplicate/already-active/invalid recipients and required seats before sending");
+        var capacityReview = await rt.OrganisationAdmin.ReviewInvitationsAsync(new InvitationReviewRequest(
+            "org-admin-1", ["new@example.com", "second@example.com"], "Member"), owner).ConfigureAwait(false);
+        Expect(capacityReview.RequiredSeats == 2 && capacityReview.AvailableSeats == 1 &&
+               !capacityReview.CapacitySufficient &&
+               capacityReview.Message.Contains("2 seat(s) required and 1 available", StringComparison.Ordinal),
+            "Invitation review did not flag insufficient seat capacity before sending");
+        await ExpectV10Async(
+            () => rt.OrganisationAdmin.SendInvitationsAsync(new InvitationSendRequest(
+                "org-admin-1", ["new@example.com"], "Member", false), owner),
+            "organisation-admin.invitation_review_required", "sending invitations without confirmed review").ConfigureAwait(false);
+        var sent = await rt.OrganisationAdmin.SendInvitationsAsync(new InvitationSendRequest(
+            "org-admin-1", ["new@example.com", "alex@example.com", "invalid-address"], "Member", true), owner)
+            .ConfigureAwait(false);
+        var newOutcome = sent.Outcomes.Single(outcome => outcome.Recipient == "new@example.com");
+        Expect(newOutcome.State == "Invited" && sent.Outcomes.Single(outcome => outcome.Recipient == "alex@example.com").State == "Failed" &&
+               sent.Outcomes.Single(outcome => outcome.Recipient == "invalid-address").State == "Failed" &&
+               sent.Outcomes.Single(outcome => outcome.Recipient == "alex@example.com").Detail == "already active" &&
+               sent.Outcomes.Single(outcome => outcome.Recipient == "invalid-address").Detail == "invalid recipient" &&
+               sent.DistinctOutcomeStates.SequenceEqual(
+                   ["Invited", "Accepted", "Expired", "Revoked", "Failed"], StringComparer.Ordinal) &&
+               !sent.SendingCreatedActiveMembership &&
+               sent.Message.Contains("one invitation does not create an active membership", StringComparison.Ordinal),
+            "Sending invitations did not report per-recipient distinct outcomes or avoid creating an active membership");
+        var afterSendPeople = await rt.OrganisationAdmin.OpenPeopleAsync(new PeopleOpenRequest(
+            "org-admin-1", "Members"), owner).ConfigureAwait(false);
+        Expect(afterSendPeople.Rows.Count == 2 && afterSendPeople.OccupiedSeats == 2,
+            "Sending an invitation created an active membership");
+        var invitationRows = await rt.OrganisationAdmin.OpenPeopleAsync(new PeopleOpenRequest(
+            "org-admin-1", "Invitations"), owner).ConfigureAwait(false);
+        var newInvitationRow = invitationRows.Rows.Single(row => row.Name == "new@example.com");
+        Expect(invitationRows.Rows.Count == 3 && newInvitationRow.State == "Invited" &&
+               newInvitationRow.RowKind == "Invitation" &&
+               newInvitationRow.AvailableActions.Select(action => action.Label).SequenceEqual(
+                   ["Resend invitation", "Revoke invitation"], StringComparer.Ordinal),
+            "Invitations filter did not show the sent invitation and pending invitation actions");
+        var expiredOutcome = await rt.OrganisationAdmin.UpdateInvitationOutcomeAsync(
+            new InvitationOutcomeRequest("org-admin-1", newInvitationRow.RowId, "Expired"), owner).ConfigureAwait(false);
+        var revokedOutcome = await rt.OrganisationAdmin.UpdateInvitationOutcomeAsync(
+            new InvitationOutcomeRequest("org-admin-1", newInvitationRow.RowId, "Revoked"), owner).ConfigureAwait(false);
+        var failedOutcome = await rt.OrganisationAdmin.UpdateInvitationOutcomeAsync(
+            new InvitationOutcomeRequest("org-admin-1", newInvitationRow.RowId, "Failed"), owner).ConfigureAwait(false);
+        Expect(expiredOutcome.State == "Expired" && revokedOutcome.State == "Revoked" &&
+               failedOutcome.State == "Failed" &&
+               sent.Outcomes.Any(outcome => outcome.State == "Invited"),
+            "Invited, expired, revoked and failed invitation outcomes were not kept distinct and reported per recipient");
+        await ExpectV10Async(
+            () => rt.OrganisationAdmin.UpdateInvitationOutcomeAsync(
+                new InvitationOutcomeRequest("org-admin-1", newInvitationRow.RowId, "Accepted"), owner),
+            "organisation-admin.invitation_outcome_invalid", "setting Accepted without seat-capacity acceptance").ConfigureAwait(false);
+
+        var accepted = await rt.OrganisationAdmin.AcceptInvitationsAsync(new InvitationAcceptRequest(
+            "org-admin-1", ["inv-accept-1", "inv-accept-2"], ExpectedAvailableSeats: 2,
+            DraftSelection: ["draft-selection-1"]), owner).ConfigureAwait(false);
+        Expect(accepted.CapacityConflict && accepted.ExpectedAvailableSeats == 2 &&
+               accepted.ActualAvailableSeatsBefore == 1 &&
+               accepted.Outcomes.Single(outcome => outcome.Recipient == "accept1@example.com").State == "Accepted" &&
+               accepted.Outcomes.Single(outcome => outcome.Recipient == "accept2@example.com").State == "Failed" &&
+               accepted.Outcomes.Single(outcome => outcome.Recipient == "accept2@example.com").Detail.Contains("seat capacity exceeded", StringComparison.Ordinal) &&
+               accepted.SucceededRecipients.SequenceEqual(["accept1@example.com"], StringComparer.Ordinal) &&
+               accepted.FailedRecipients.SequenceEqual(["accept2@example.com"], StringComparer.Ordinal) &&
+               accepted.UpdatedOccupiedSeats == 3 && accepted.UpdatedAvailableSeats == 0 &&
+               accepted.DraftSelectionPreserved && accepted.ReportsPerRecipientNotBlanketSuccess &&
+               accepted.Message.Contains("stale available-seat count", StringComparison.Ordinal) &&
+               accepted.Message.Contains("reported per recipient", StringComparison.Ordinal),
+            "Stale available-seat count admitted excess membership or did not report per-recipient success/failure, updated capacity and preserved draft selection");
+        var afterAcceptPeople = await rt.OrganisationAdmin.OpenPeopleAsync(new PeopleOpenRequest(
+            "org-admin-1", "Members"), owner).ConfigureAwait(false);
+        Expect(afterAcceptPeople.OccupiedSeats == 3 && afterAcceptPeople.AvailableSeats == 0 &&
+               afterAcceptPeople.Rows.Select(row => row.Name).Contains("accept1@example.com") &&
+               !afterAcceptPeople.Rows.Select(row => row.Name).Contains("accept2@example.com"),
+            "Accepted invitation did not create exactly one active member within authoritative capacity");
+        var afterAcceptInvitations = await rt.OrganisationAdmin.OpenPeopleAsync(new PeopleOpenRequest(
+            "org-admin-1", "Invitations"), owner).ConfigureAwait(false);
+        Expect(afterAcceptInvitations.Rows.Single(row => row.RowId == "inv-accept-1").State == "Accepted" &&
+               afterAcceptInvitations.Rows.Single(row => row.RowId == "inv-accept-2").State == "Failed",
+            "Invitation outcomes after capacity conflict were not Accepted/Failed distinctly");
+
+        var ownerRemoveReview = await rt.OrganisationAdmin.ReviewMembershipActionAsync(
+            new MembershipActionReviewRequest("org-admin-1", "mem-owner", "Remove"), owner).ConfigureAwait(false);
+        Expect(ownerRemoveReview.Blocked && !ownerRemoveReview.Applied &&
+               ownerRemoveReview.BlockedReason is not null &&
+               ownerRemoveReview.BlockedReason.Contains("Last active owner removal is blocked", StringComparison.Ordinal) &&
+               ownerRemoveReview.TargetKind == "Member" && ownerRemoveReview.Person == "Alex Owner" &&
+               ownerRemoveReview.OrganisationName == "Northwind Studio" &&
+               ownerRemoveReview.AffectedAccessOrResponsibilities.Contains("personal account and unrelated memberships are not deleted", StringComparison.Ordinal) &&
+               ownerRemoveReview.NamesPersonOrganisationAndAffectedAccess &&
+               !ownerRemoveReview.DeletesPersonalAccount && !ownerRemoveReview.DeletesUnrelatedMemberships &&
+               ownerRemoveReview.Message.Contains("Blocked:", StringComparison.Ordinal),
+            "Last-active-owner removal was not blocked with an explanation naming person, organisation and affected access without deleting personal account/unrelated memberships");
+        var ownerRemoveApply = await rt.OrganisationAdmin.ApplyMembershipActionAsync(
+            new MembershipActionReviewRequest("org-admin-1", "mem-owner", "Remove"), owner).ConfigureAwait(false);
+        Expect(ownerRemoveApply.Blocked && !ownerRemoveApply.Applied,
+            "Applying last-active-owner removal bypassed the block");
+        var roleReview = await rt.OrganisationAdmin.ReviewMembershipActionAsync(
+            new MembershipActionReviewRequest("org-admin-1", "mem-designer", "Change role", "Admin"), owner)
+            .ConfigureAwait(false);
+        Expect(!roleReview.Blocked && !roleReview.Applied && roleReview.NewRole == "Admin" &&
+               roleReview.AffectedAccessOrResponsibilities.Contains("Changes role and responsibilities from Member to Admin", StringComparison.Ordinal) &&
+               roleReview.NamesPersonOrganisationAndAffectedAccess &&
+               !roleReview.DeletesPersonalAccount && !roleReview.DeletesUnrelatedMemberships,
+            "Role change review did not name person, organisation and affected responsibilities without deleting unrelated records");
+        var roleApplied = await rt.OrganisationAdmin.ApplyMembershipActionAsync(
+            new MembershipActionReviewRequest("org-admin-1", "mem-designer", "Change role", "Admin"), owner)
+            .ConfigureAwait(false);
+        Expect(roleApplied.Applied && !roleApplied.Blocked &&
+               rt.OrganisationAdmin.OpenPersonAsync(new PeopleSelectionRequest("org-admin-1", "mem-designer"), owner)
+                   .Result.Roles.SequenceEqual(["Admin"], StringComparer.Ordinal),
+            "Applying role change did not update the member role");
+        var suspendedApply = await rt.OrganisationAdmin.ApplyMembershipActionAsync(
+            new MembershipActionReviewRequest("org-admin-1", "mem-designer", "Suspend"), owner).ConfigureAwait(false);
+        Expect(suspendedApply.Applied && suspendedApply.AffectedAccessOrResponsibilities.Contains("Suspends organisation access", StringComparison.Ordinal) &&
+               rt.OrganisationAdmin.OpenPeopleAsync(new PeopleOpenRequest("org-admin-1", "Suspended"), owner)
+                   .Result.Rows.Any(row => row.RowId == "mem-designer"),
+            "Applying Suspend did not move the member to Suspended with affected access review");
+        var removeApply = await rt.OrganisationAdmin.ApplyMembershipActionAsync(
+            new MembershipActionReviewRequest("org-admin-1", "mem-designer", "Remove"), owner).ConfigureAwait(false);
+        Expect(removeApply.Applied && !removeApply.DeletesPersonalAccount &&
+               !removeApply.DeletesUnrelatedMemberships &&
+               removeApply.AffectedAccessOrResponsibilities.Contains("personal account and unrelated memberships are not deleted", StringComparison.Ordinal),
+            "Member removal did not preserve personal account and unrelated memberships");
+        await ExpectV10Async(
+            () => rt.OrganisationAdmin.OpenPersonAsync(new PeopleSelectionRequest("org-admin-1", "mem-designer"), owner),
+            "organisation-admin.person_not_found", "opening a removed member").ConfigureAwait(false);
+        var resendReview = await rt.OrganisationAdmin.ReviewMembershipActionAsync(
+            new MembershipActionReviewRequest("org-admin-1", "inv-accept-2", "Resend invitation"), owner)
+            .ConfigureAwait(false);
+        Expect(resendReview.TargetKind == "Invitation" && resendReview.Person == "accept2@example.com" &&
+               resendReview.AffectedAccessOrResponsibilities.Contains("becomes Invited again and is not an active member", StringComparison.Ordinal) &&
+               !resendReview.Blocked && !resendReview.DeletesPersonalAccount,
+            "Invitation resend review did not name recipient/organisation/affected invitation access");
+        var resendApplied = await rt.OrganisationAdmin.ApplyMembershipActionAsync(
+            new MembershipActionReviewRequest("org-admin-1", "inv-accept-2", "Resend invitation"), owner)
+            .ConfigureAwait(false);
+        var invitationsAfterResend = await rt.OrganisationAdmin.OpenPeopleAsync(new PeopleOpenRequest(
+            "org-admin-1", "Invitations"), owner).ConfigureAwait(false);
+        Expect(resendApplied.Applied && invitationsAfterResend.Rows.Single(row => row.RowId == "inv-accept-2").State == "Invited",
+            "Applying Resend invitation did not return the invitation to Invited state");
+        var revokeApplied = await rt.OrganisationAdmin.ApplyMembershipActionAsync(
+            new MembershipActionReviewRequest("org-admin-1", "inv-accept-2", "Revoke invitation"), owner)
+            .ConfigureAwait(false);
+        var invitationsAfterRevoke = await rt.OrganisationAdmin.OpenPeopleAsync(new PeopleOpenRequest(
+            "org-admin-1", "Invitations"), owner).ConfigureAwait(false);
+        Expect(revokeApplied.Applied && invitationsAfterRevoke.Rows.Single(row => row.RowId == "inv-accept-2").State == "Revoked",
+            "Applying Revoke invitation did not prevent future acceptance/Revoked state");
+
+        await ExpectV10Async(
+            () => rt.OrganisationAdmin.StartAsync(new OrganisationAdminStartRequest(
+                "org-admin-1", "Duplicate", "Owner", 1,
+                [new OrganisationMemberInput("m1", "One", "one@example.com", "Owner")]), owner),
+            "organisation-admin.exists", "duplicate organisation identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationAdmin.OpenPeopleAsync(new PeopleOpenRequest("org-admin-1", "Unknown"), owner),
+            "organisation-admin.people_filter_invalid", "unknown People filter").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationAdmin.ReviewMembershipActionAsync(new MembershipActionReviewRequest(
+                "org-admin-1", "mem-owner", "Make coffee"), owner),
+            "organisation-admin.action_invalid", "unsupported membership action").ConfigureAwait(false);
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-org-admin-stranger",
+            PrincipalKind.User, "Org Admin Stranger", "org-admin-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationAdmin.OpenAdminAsync(new OrganisationAdminOpenRequest("org-admin-1"), stranger),
+            "organisation-admin.not_found", "foreign organisation Admin").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationAdmin.OpenPeopleAsync(new PeopleOpenRequest("org-admin-1"), stranger),
+            "organisation-admin.not_found", "foreign organisation People").ConfigureAwait(false);
+
+        return "Organisation Admin shows the selected organisation name and Organisation workspace header with Audit log and filled Invite people at the right; left navigation begins with organisation avatar/name/effective role/organisation-switcher chevron; central work area holds the selected management page; right inspector becomes a labelled drawer on narrow screens. Navigation contains Overview, People, Roles & permissions, Policies, Models, apps & features, Actions & connectors, Usage & credits, Billing, Team Space & Drive, Connect, Devices & Mesh, Team Agents and Audit & activity with consistent people/shield/policy/packages/puzzle/chart/card/folder/messages/monitor/agent/history forms; selecting an entry retains organisation identity and never opens another organisation's similarly named resource. People shows title/explanation and occupied/available seats, Members/Invitations/Suspended selectors left of Search people, rows with avatar/name/address/role/written state badge/always-available ellipsis, actual displayed count/page controls and filter preservation. Search filters authorised members; selecting opens membership state, roles, assignments and available actions; checkboxes support bulk selection without replacing details, selected count/Clear selection remain visible and filters never silently include unselected people. Invite people reviews exact recipients/role/target organisation/capacity impact, identifies duplicate/already-active/invalid recipients and required seats before Send; sending does not create active membership and Invited/Accepted/Expired/Revoked/Failed outcomes remain distinct per recipient. Ellipsis menus expose only allowed actions, consequential reviews name person/organisation/affected access, last-active-owner removal is blocked with explanation, and removal never deletes personal account or unrelated memberships. Seat capacity is checked against authoritative organisation state on acceptance; stale counts cannot admit excess membership, conflicts preserve draft selection/updated capacity and report per-recipient success/failure rather than a blanket success. Validation and neutral foreign ownership boundaries verified";
     }
 
     private async Task<string> McpConnectorsAsync()

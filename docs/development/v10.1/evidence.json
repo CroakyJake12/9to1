@@ -512,6 +512,17 @@
       "V10-REQ-00617",
       "V10-REQ-00618",
       "V10-REQ-00619"
+    ],
+    "trust.organisation-admin-frame-people": [
+      "V10-REQ-00620",
+      "V10-REQ-00621",
+      "V10-REQ-00622",
+      "V10-REQ-00623",
+      "V10-REQ-00624",
+      "V10-REQ-00625",
+      "V10-REQ-00626",
+      "V10-REQ-00627",
+      "V10-REQ-00628"
     ]
   },
   "product_checks": [
