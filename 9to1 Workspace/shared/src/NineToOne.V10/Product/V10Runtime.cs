@@ -200,6 +200,7 @@ public sealed class V10Runtime
     public ISecretsVault Vault { get; }
     public RegistryDataExporter DataExporter { get; }
     public PrivacyService Privacy { get; }
+    public IPrivacyPersonalDataService PrivacyPersonalData => (IPrivacyPersonalDataService)Privacy;
     public ResourceRegistry Resources { get; }
     public IReferenceService References { get; }
     public IReplayService Replay { get; }

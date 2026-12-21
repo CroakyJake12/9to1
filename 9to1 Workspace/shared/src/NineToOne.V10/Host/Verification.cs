@@ -139,6 +139,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.development-self-reflection", DevelopmentSelfReflectionAsync).ConfigureAwait(false);
         await Add(checks, "info.development-combined-controls", DevelopmentCombinedControlsAsync).ConfigureAwait(false);
         await Add(checks, "trust.permissions-trust", PermissionsTrustAsync).ConfigureAwait(false);
+        await Add(checks, "trust.privacy-personal-data", PrivacyPersonalDataAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -19190,6 +19191,295 @@ public sealed class VerificationRunner
             "trust.history_filter_invalid", "invalid approval history time filter").ConfigureAwait(false);
 
         return "Permissions & trust shows Access permissions, Review history and tabs for Granted access, Blocked callers and Approval defaults. The grant table places caller icon/name/kind first, permitted targets/actions next and trust duration or approval condition last; selecting a row opens detail without renewing or expanding access. Grant detail begins with exact caller identity/scope and Created/Expires/Last used when known, lists granted resources/actions with important exclusions, and places Narrow access, Revoke and Block caller together at the bottom with separate meanings; destructive emphasis is reserved for actions that remove access. Narrow access opens the current grant as an editable resource/action selection and previews the restriction before Save, rejecting expansion. Revoke names the grant and caller, blocks new applicable actions once owning authority applies revocation and revalidates pending operations, leaves unacknowledged offline targets visibly pending, and retains historical completed effects without pretending to undo them. Block caller prevents fresh requests according to the selected scope separately from revoking the existing grant. Trust duration is displayed separately from target access; expiring or continuing trust may reduce repeated prompts only within the authorised boundary; expired grants show Expired with the relevant date and cannot appear active from a cached row; renewal requires current review of caller, resources, actions and duration. Approval defaults expose Ask for approval, Approve for me and Run automatically with a check mark on the chosen level, concise explanation and scope, without widening file/app/internet/device/sandbox authority or overriding conversation narrowing and protected-action review. Review history lists request/caller/target/decision/decision-maker/outcome with time and scope filters; opening an entry shows the concrete recorded request and receipt, never turns a consumed or changed-target approval into a reusable grant, and dismissing a notification neither approves nor rejects the request. Validation verified";
+    }
+
+    private async Task<string> PrivacyPersonalDataAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var page = await rt.PrivacyPersonalData.OpenPageAsync(new PrivacyPageRequest(
+            "Selected dashboard specification", "Local processor"), owner).ConfigureAwait(false);
+        Expect(page.Heading == "Privacy and data" &&
+               page.GroupOrder.SequenceEqual(
+                   ["AI processing", "Optional diagnostics", "Memory and learning", "Your information"], StringComparer.Ordinal) &&
+               page.Groups.Count == 4 &&
+               page.Groups.Select(group => group.Name).SequenceEqual(
+                   ["AI processing", "Optional diagnostics", "Memory and learning", "Your information"], StringComparer.Ordinal) &&
+               page.Groups[0].Rows.Select(row => row.RowId).SequenceEqual(
+                   ["cloud-processing", "selected-context-flow"], StringComparer.Ordinal) &&
+               page.Groups[1].Rows.Select(row => row.RowId).SequenceEqual(
+                   ["product-analytics", "crash-reports"], StringComparer.Ordinal) &&
+               page.Groups[2].Rows.Select(row => row.RowId).SequenceEqual(
+                   ["manage-memory", "background-learning", "memory-frequency"], StringComparer.Ordinal) &&
+               page.Groups[3].Rows.Select(row => row.RowId).SequenceEqual(
+                   ["prepare-export", "delete-selected-data"], StringComparer.Ordinal) &&
+               page.Groups.SelectMany(group => group.Rows).All(row =>
+                   !string.IsNullOrWhiteSpace(row.ShortExplanation) && row.BadgeQuiet &&
+                   (row.Badge == "Account" || row.Badge == "This device") && row.ControlBesideExplanation) &&
+               page.SelectedContext == "Selected dashboard specification" &&
+               page.ChosenProcessor == "Local processor" &&
+               page.FlowExplanation.Contains("current authorised route", StringComparison.Ordinal) &&
+               page.FlowExplanation.Contains("Local processor", StringComparison.Ordinal) &&
+               page.FlowExplanation.Contains("does not imply that all personal information is sent", StringComparison.Ordinal) &&
+               page.FlowExplanationRefersToCurrentAuthorisedRoute &&
+               page.FlowExplanationDoesNotImplyAllPersonalInformationSent &&
+               page.CloudProcessing == "Ask before cloud" &&
+               page.CloudProcessingOptions.SequenceEqual(["Ask before cloud", "Local only"], StringComparer.Ordinal) &&
+               page.CloudProcessingConstrainsFutureAffectedRequests &&
+               page.CloudProcessingDoesNotAlterExistingRecordStorageLocation &&
+               !page.ProductAnalyticsEnabled &&
+               page.DeclaredMinimisedMeasurements.SequenceEqual(
+                   ["Feature usage counts", "Crash diagnostics metadata"], StringComparer.Ordinal) &&
+               page.RoutineAnalyticsExcludesMessageAndDocumentContent &&
+               page.CrashReports == "Ask each time" &&
+               page.CrashReportsOptions.SequenceEqual(["Ask each time", "Never send"], StringComparer.Ordinal) &&
+               page.CrashReportInspectableBeforeSend &&
+               page.MemoryDisplayPreference == "Show memory suggestions" &&
+               page.MemoryDisplayOptions.SequenceEqual(
+                   ["Show memory suggestions", "Hide memory suggestions"], StringComparer.Ordinal) &&
+               page.MemoryFrequency == "On demand" && !page.BackgroundLearningEnabled &&
+               page.BackgroundLearningSeparateFromMemoryFrequency &&
+               page.ChangingMemoryDisplayPreferenceDoesNotEnableTraining &&
+               page.PrivacyShowsActualScopeInspected && page.PreservesPersonalVsOrganisationOwned &&
+               page.ManageMemoryScopedToCanonicalGmpGuardian &&
+               page.DisplayAndLearningPreferencesDoNotWidenAccessOrInitiateTraining &&
+               page.TurningAnalyticsSwitchOnDoesNotRetrospectivelyUploadRecords,
+            "Privacy and data page did not group AI processing/Optional diagnostics/Memory and learning/Your information with quiet badges, short explanations beside controls and an authorised-route-only flow explanation");
+
+        var cloudProcessors = await rt.PrivacyPersonalData.OpenProcessorsAsync(
+            new PrivacyProcessorsRequest("processor-cloud"), owner).ConfigureAwait(false);
+        var cloudProcessor = cloudProcessors.Processors.Single();
+        Expect(cloudProcessors.Processors.Count == 1 && cloudProcessor.ProcessorId == "processor-cloud" &&
+               cloudProcessor.Purpose.Contains("Cloud processing", StringComparison.Ordinal) &&
+               cloudProcessor.PermittedDataCategories.SequenceEqual(["Selected context"], StringComparer.Ordinal) &&
+               cloudProcessor.ProcessingLocation == "Unknown" && cloudProcessor.KnownRetention == "Unknown" &&
+               cloudProcessor.InformationUnknown &&
+               cloudProcessor.UnknownFields.SequenceEqual(
+                   ["processing location", "known retention"], StringComparer.Ordinal) &&
+               cloudProcessors.MissingProviderInformationRemainsUnknown &&
+               cloudProcessors.DoesNotAssumeGuarantees &&
+               cloudProcessors.Message.Contains("remain unknown and are not replaced by assumed guarantees", StringComparison.Ordinal),
+            "Inspect connections did not show processor purpose/categories/location/retention or keep missing provider information unknown");
+        var allProcessors = await rt.PrivacyPersonalData.OpenProcessorsAsync(new PrivacyProcessorsRequest(), owner)
+            .ConfigureAwait(false);
+        Expect(allProcessors.Processors.Count == 2 && allProcessors.Processors.Any(item => item.ProcessorId == "processor-local" && !item.InformationUnknown && item.ProcessingLocation == "This device"),
+            "Inspect connections did not list configured processors with known local information");
+        await ExpectV10Async(
+            () => rt.PrivacyPersonalData.OpenProcessorsAsync(new PrivacyProcessorsRequest("processor-missing"), owner),
+            "privacy.processor_not_found", "unknown configured processor").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.PrivacyPersonalData.SaveCloudProcessingAsync(
+                new PrivacyCloudProcessingRequest("Always cloud"), owner),
+            "privacy.cloud_processing_invalid", "invalid Cloud processing choice").ConfigureAwait(false);
+        var localOnly = await rt.PrivacyPersonalData.SaveCloudProcessingAsync(
+            new PrivacyCloudProcessingRequest("Local only"), owner).ConfigureAwait(false);
+        Expect(localOnly.CloudProcessing == "Local only" &&
+               localOnly.Groups[0].Rows.Single(row => row.RowId == "cloud-processing").ControlValue == "Local only" &&
+               localOnly.CloudProcessingConstrainsFutureAffectedRequests &&
+               localOnly.CloudProcessingDoesNotAlterExistingRecordStorageLocation &&
+               localOnly.Message.Contains("constrains future affected requests only", StringComparison.Ordinal) &&
+               localOnly.Message.Contains("does not alter the storage location of existing records", StringComparison.Ordinal),
+            "Cloud processing choice did not show visible Local only selection or preserve future-only constraint/storage separation");
+
+        await ExpectV10Async(
+            () => rt.PrivacyPersonalData.SaveDiagnosticsAsync(
+                new PrivacyDiagnosticsRequest(true, "Sometimes"), owner),
+            "privacy.diagnostics_invalid", "invalid Crash reports choice").ConfigureAwait(false);
+        var diagnosticsOn = await rt.PrivacyPersonalData.SaveDiagnosticsAsync(
+            new PrivacyDiagnosticsRequest(true, "Ask each time"), owner).ConfigureAwait(false);
+        Expect(diagnosticsOn.ProductAnalyticsEnabled &&
+               diagnosticsOn.Groups[1].Rows.Single(row => row.RowId == "product-analytics").ControlValue == "On" &&
+               diagnosticsOn.Groups[1].Rows.Single(row => row.RowId == "product-analytics").Selected &&
+               diagnosticsOn.CrashReports == "Ask each time" &&
+               diagnosticsOn.RoutineAnalyticsExcludesMessageAndDocumentContent &&
+               diagnosticsOn.TurningAnalyticsSwitchOnDoesNotRetrospectivelyUploadRecords &&
+               diagnosticsOn.Message.Contains("declared minimised measurements", StringComparison.Ordinal) &&
+               diagnosticsOn.Message.Contains("message and document content excluded from routine analytics", StringComparison.Ordinal) &&
+               diagnosticsOn.Message.Contains("does not retrospectively upload unrelated retained records", StringComparison.Ordinal),
+            "Diagnostics did not expose Product analytics explicit switch/declared measurements/exclusions/no retrospective upload or Crash reports Ask each time");
+        var neverSend = await rt.PrivacyPersonalData.SaveDiagnosticsAsync(
+            new PrivacyDiagnosticsRequest(true, "Never send"), owner).ConfigureAwait(false);
+        Expect(neverSend.CrashReports == "Never send" &&
+               neverSend.Groups[1].Rows.Single(row => row.RowId == "crash-reports").ControlValue == "Never send",
+            "Crash reports Never send choice did not retain visible selected state");
+        var crashReport = await rt.PrivacyPersonalData.PrepareCrashReportAsync(
+            new PrivacyCrashReportRequest("Stack trace after dashboard refresh"), owner).ConfigureAwait(false);
+        Expect(crashReport.ReportId.StartsWith("crash-report", StringComparison.Ordinal) &&
+               crashReport.Content.Contains("Stack trace after dashboard refresh", StringComparison.Ordinal) &&
+               crashReport.Exclusions.SequenceEqual(["Message content", "Document content"], StringComparer.Ordinal) &&
+               crashReport.InspectableBeforeSend && crashReport.SendLabel == "Send crash report" &&
+               crashReport.DiscardLabel == "Discard" &&
+               crashReport.Message.Contains("inspected with its content and exclusions before sending", StringComparison.Ordinal) &&
+               crashReport.Message.Contains("not been sent automatically", StringComparison.Ordinal),
+            "Prepared crash report was not inspectable with content and message/document exclusions before sending");
+
+        await ExpectV10Async(
+            () => rt.PrivacyPersonalData.SaveMemoryDisplayPreferenceAsync(
+                new PrivacyMemoryDisplayRequest("Always remember"), owner),
+            "privacy.memory_display_invalid", "invalid Memory display preference").ConfigureAwait(false);
+        var hiddenMemory = await rt.PrivacyPersonalData.SaveMemoryDisplayPreferenceAsync(
+            new PrivacyMemoryDisplayRequest("Hide memory suggestions"), owner).ConfigureAwait(false);
+        Expect(hiddenMemory.MemoryDisplayPreference == "Hide memory suggestions" &&
+               !hiddenMemory.BackgroundLearningEnabled &&
+               hiddenMemory.ChangingMemoryDisplayPreferenceDoesNotEnableTraining &&
+               hiddenMemory.BackgroundLearningSeparateFromMemoryFrequency &&
+               hiddenMemory.Message.Contains("does not enable Background Learning or training", StringComparison.Ordinal),
+            "Changing memory display preference enabled training/Background Learning or lost separation from Memory frequency");
+        var dailyMemory = await rt.PrivacyPersonalData.SaveMemoryFrequencyAsync(
+            new PrivacyMemoryFrequencyRequest("Daily"), owner).ConfigureAwait(false);
+        Expect(dailyMemory.MemoryFrequency == "Daily" && !dailyMemory.BackgroundLearningEnabled &&
+               dailyMemory.BackgroundLearningSeparateFromMemoryFrequency,
+            "Memory frequency change altered Background Learning or lost separate entry/state");
+        await ExpectV10Async(
+            () => rt.PrivacyPersonalData.SaveMemoryFrequencyAsync(
+                new PrivacyMemoryFrequencyRequest("Constantly"), owner),
+            "privacy.memory_frequency_invalid", "invalid Memory frequency").ConfigureAwait(false);
+        var learningOn = await rt.PrivacyPersonalData.SaveBackgroundLearningAsync(
+            new PrivacyLearningRequest(true), owner).ConfigureAwait(false);
+        Expect(learningOn.BackgroundLearningEnabled &&
+               learningOn.Groups[2].Rows.Single(row => row.RowId == "background-learning").ControlValue == "On" &&
+               learningOn.DisplayAndLearningPreferencesDoNotWidenAccessOrInitiateTraining,
+            "Background Learning did not retain its separate on state");
+        var displayAgain = await rt.PrivacyPersonalData.SaveMemoryDisplayPreferenceAsync(
+            new PrivacyMemoryDisplayRequest("Show memory suggestions"), owner).ConfigureAwait(false);
+        Expect(displayAgain.MemoryDisplayPreference == "Show memory suggestions" &&
+               displayAgain.BackgroundLearningEnabled &&
+               displayAgain.Message.Contains("does not enable Background Learning or training", StringComparison.Ordinal),
+            "Changing memory display preference altered Background Learning state");
+        var memoryEntry = await rt.PrivacyPersonalData.OpenMemoryEntryAsync(
+            new PrivacyMemoryScopeRequest("Personal account and organisation workspace"), owner).ConfigureAwait(false);
+        Expect(memoryEntry.ActualScopeInspected == "Personal account and organisation workspace" &&
+               memoryEntry.InspectionAvailable && memoryEntry.CorrectionAvailable &&
+               memoryEntry.DeletionAvailable && memoryEntry.ScopedToCanonicalGmpGuardian &&
+               memoryEntry.PreservesPersonalVsOrganisationOwned &&
+               memoryEntry.DisplayAndLearningPreferencesDoNotWidenAccess &&
+               memoryEntry.DoesNotInitiateTraining &&
+               memoryEntry.Message.Contains("canonical GMP/Guardian", StringComparison.Ordinal) &&
+               memoryEntry.Message.Contains("personal information remains distinct from organisation-owned records", StringComparison.Ordinal),
+            "Manage memory did not open scoped inspection/correction/deletion controls with actual scope and personal/organisation distinction");
+        await ExpectV10Async(
+            () => rt.PrivacyPersonalData.OpenMemoryEntryAsync(new PrivacyMemoryScopeRequest("   "), owner),
+            "privacy.memory_scope_invalid", "Manage memory without actual scope").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.PrivacyPersonalData.PrepareExportAsync(new PrivacyExportPrepareRequest(
+                "user:verify-export-subject", [], [], "/tmp/opencode/export.zip", "zip"), owner),
+            "privacy.export_prepare_invalid", "Prepare export without selected records").ConfigureAwait(false);
+        var preparedExport = await rt.PrivacyPersonalData.PrepareExportAsync(new PrivacyExportPrepareRequest(
+            "user:verify-export-subject", ["record-a", "record-b"], ["attachment-1"],
+            "/tmp/opencode/export.zip", "zip", ["record-b"], ["message-content"], ["attachment-1"]), owner)
+            .ConfigureAwait(false);
+        Expect(preparedExport.Phase == "Review" && !preparedExport.Preparing && !preparedExport.Completed &&
+               !preparedExport.FileExists && !preparedExport.OpenAvailable &&
+               preparedExport.ReviewIdentifiedSourcesBeforeCreate &&
+               preparedExport.InclusionPreview.Contains("2 selected record(s)", StringComparison.Ordinal) &&
+               preparedExport.InclusionPreview.Contains("1 authorised attachment(s)", StringComparison.Ordinal) &&
+               preparedExport.InclusionPreview.Contains("destination /tmp/opencode/export.zip", StringComparison.Ordinal) &&
+               preparedExport.InclusionPreview.Contains("expected format zip", StringComparison.Ordinal) &&
+               preparedExport.InclusionPreview.Contains("unavailable sources: record-b", StringComparison.Ordinal) &&
+               preparedExport.InclusionPreview.Contains("redactions: message-content", StringComparison.Ordinal) &&
+               preparedExport.InclusionPreview.Contains("dependent attachments: attachment-1", StringComparison.Ordinal) &&
+               preparedExport.InclusionPreview.Contains("Review before Create export", StringComparison.Ordinal) &&
+               preparedExport.ReportsPreparationAndCompletionSeparately &&
+               preparedExport.CreateExportLabel == "Create export" && preparedExport.OpenExportLabel == "Open export",
+            "Prepare export did not open selection/destination/inclusion preview identifying unavailable sources, redactions, dependent attachments and expected format before Create export");
+        await ExpectV10Async(
+            () => rt.PrivacyPersonalData.OpenExportAsync(preparedExport.ExportId, owner),
+            "privacy.export_not_ready", "opening export before its file exists").ConfigureAwait(false);
+        var creatingExport = await rt.PrivacyPersonalData.CreateExportAsync(preparedExport.ExportId, owner)
+            .ConfigureAwait(false);
+        Expect(creatingExport.Phase == "Preparing" && creatingExport.Preparing && !creatingExport.Completed &&
+               !creatingExport.FileExists && !creatingExport.OpenAvailable &&
+               creatingExport.Message.Contains("preparation is reported separately from actual completion", StringComparison.Ordinal) &&
+               creatingExport.Message.Contains("cannot open until its file exists", StringComparison.Ordinal),
+            "Create export did not report preparation separately from actual completion or keep Open unavailable before file existence");
+        var failedExport = await rt.PrivacyPersonalData.CompleteExportAsync(
+            new PrivacyExportCompleteRequest(preparedExport.ExportId, false), owner).ConfigureAwait(false);
+        Expect(failedExport.Phase == "Failed" && !failedExport.Completed && !failedExport.FileExists &&
+               !failedExport.OpenAvailable &&
+               failedExport.Message.Contains("actual completion is not claimed", StringComparison.Ordinal),
+            "Failed export file creation was reported as completed or openable");
+        var partialExport = await rt.PrivacyPersonalData.CompleteExportAsync(
+            new PrivacyExportCompleteRequest(preparedExport.ExportId, true, ["record-b"]), owner)
+            .ConfigureAwait(false);
+        Expect(partialExport.Phase == "Partial" && partialExport.Completed && partialExport.FileExists &&
+               partialExport.OpenAvailable &&
+               partialExport.MissingSelectedItems.SequenceEqual(["record-b"], StringComparer.Ordinal) &&
+               partialExport.Message.Contains("Partial export", StringComparison.Ordinal) &&
+               partialExport.Message.Contains("selected item(s) not included: record-b", StringComparison.Ordinal),
+            "Partial export did not state which selected items were not included or did not become openable after file existence");
+        var openedExport = await rt.PrivacyPersonalData.OpenExportAsync(preparedExport.ExportId, owner)
+            .ConfigureAwait(false);
+        Expect(openedExport.ExportId == preparedExport.ExportId && openedExport.FileExists && openedExport.OpenAvailable &&
+               openedExport.Phase == "Partial",
+            "Open export did not open after its file existed");
+
+        await ExpectV10Async(
+            () => rt.PrivacyPersonalData.ReviewDeletionAsync(new PrivacyDeletionReviewRequest(
+                "Personal account", [], ["replica-1"]), owner),
+            "privacy.deletion_review_invalid", "delete selected data without exact records").ConfigureAwait(false);
+        var deletionReview = await rt.PrivacyPersonalData.ReviewDeletionAsync(new PrivacyDeletionReviewRequest(
+            "Personal account – selected dashboard records", ["record-a", "record-b"],
+            ["replica-offline-1", "replica-offline-2"], ["Backup retention 30 days"],
+            ["Index cleanup pending"]), owner).ConfigureAwait(false);
+        Expect(deletionReview.Scope == "Personal account – selected dashboard records" &&
+               deletionReview.ExactRecords.SequenceEqual(["record-a", "record-b"], StringComparer.Ordinal) &&
+               deletionReview.AssociatedReplicas.Count == 2 &&
+               deletionReview.AssociatedReplicas.All(replica => replica.PendingRemoval && !replica.Acknowledged &&
+                   replica.State == "Pending removal") &&
+               deletionReview.RetentionConsequences.SequenceEqual(["Backup retention 30 days"], StringComparer.Ordinal) &&
+               deletionReview.PendingCleanupConsequences.SequenceEqual(["Index cleanup pending"], StringComparer.Ordinal) &&
+               deletionReview.ConfirmationNamesChosenScope &&
+               deletionReview.DoesNotAffectUnrelatedAccountsOrOrganisations &&
+               deletionReview.OfflineReplicasMayRemainPendingRemoval &&
+               deletionReview.Message.Contains("exact records, associated replicas and retention or pending-cleanup consequences", StringComparison.Ordinal),
+            "Review deletion did not show exact records, associated replicas and retention/pending-cleanup consequences for the chosen scope");
+        await ExpectV10Async(
+            () => rt.PrivacyPersonalData.ConfirmDeletionAsync(new PrivacyDeletionConfirmRequest(
+                deletionReview.ReviewId, "Different scope", true), owner),
+            "privacy.deletion_scope_mismatch", "confirmation with a different scope").ConfigureAwait(false);
+        var failedDeletion = await rt.PrivacyPersonalData.ConfirmDeletionAsync(new PrivacyDeletionConfirmRequest(
+            deletionReview.ReviewId, deletionReview.Scope, false, "Storage unavailable"), owner).ConfigureAwait(false);
+        Expect(failedDeletion.State == "Failed" && failedDeletion.AttributableOutcomes.Any(outcome =>
+                   outcome.Owner == "local" && outcome.Outcome == "failed" && outcome.Detail == "Storage unavailable") &&
+               failedDeletion.RetryAvailable && failedDeletion.RetryLabel == "Retry deletion" &&
+               failedDeletion.OfflineReplicasPendingRemoval.Count == 2 &&
+               failedDeletion.LocalActionDoesNotClaimAllCopiesRemoved &&
+               failedDeletion.DoesNotAffectUnrelatedAccountsOrOrganisations &&
+               failedDeletion.Message.Contains("attributable outcome", StringComparison.Ordinal) &&
+               failedDeletion.Message.Contains("Retry deletion remains available", StringComparison.Ordinal) &&
+               failedDeletion.Message.Contains("does not claim every copy was removed", StringComparison.Ordinal),
+            "Failed deletion did not preserve attributable outcome, retry path, pending replicas and truthful non-removal messaging");
+        var confirmedDeletion = await rt.PrivacyPersonalData.ConfirmDeletionAsync(new PrivacyDeletionConfirmRequest(
+            deletionReview.ReviewId, deletionReview.Scope, true), owner).ConfigureAwait(false);
+        Expect(confirmedDeletion.State == "Local deletion completed; replicas pending" &&
+               confirmedDeletion.ConfirmationNamesChosenScope &&
+               confirmedDeletion.DoesNotAffectUnrelatedAccountsOrOrganisations &&
+               confirmedDeletion.LocalActionDoesNotClaimAllCopiesRemoved &&
+               !confirmedDeletion.RetryAvailable && confirmedDeletion.RetryLabel == "Retry deletion" &&
+               confirmedDeletion.OfflineReplicasPendingRemoval.SequenceEqual(
+                   ["replica-offline-1", "replica-offline-2"], StringComparer.Ordinal) &&
+               confirmedDeletion.Message.Contains("unrelated accounts/organisations are unaffected", StringComparison.Ordinal) &&
+               confirmedDeletion.Message.Contains("Pending removal until acknowledged", StringComparison.Ordinal) &&
+               confirmedDeletion.Message.Contains("does not claim every copy was removed", StringComparison.Ordinal),
+            "Confirmed deletion did not name the chosen scope, keep unrelated accounts/organisations unaffected, leave offline replicas Pending removal or avoid claiming every copy was removed");
+        var acknowledgedReplica = await rt.PrivacyPersonalData.AcknowledgeReplicaAsync(
+            new PrivacyReplicaAckRequest(deletionReview.ReviewId, "replica-offline-1"), owner).ConfigureAwait(false);
+        Expect(acknowledgedReplica.Replicas.Single(replica => replica.ReplicaId == "replica-offline-1") is
+                   { State: "Removed", PendingRemoval: false, Acknowledged: true } &&
+               acknowledgedReplica.Replicas.Single(replica => replica.ReplicaId == "replica-offline-2") is
+                   { State: "Pending removal", PendingRemoval: true, Acknowledged: false } &&
+               acknowledgedReplica.OfflineReplicasPendingRemoval.SequenceEqual(["replica-offline-2"], StringComparer.Ordinal) &&
+               acknowledgedReplica.LocalActionDoesNotClaimAllCopiesRemoved &&
+               acknowledgedReplica.Message.Contains("remaining pending replicas: 1", StringComparison.Ordinal),
+            "Acknowledging an offline replica did not move only that replica to Removed or retain the other as pending without overclaiming");
+        await ExpectV10Async(
+            () => rt.PrivacyPersonalData.AcknowledgeReplicaAsync(
+                new PrivacyReplicaAckRequest(deletionReview.ReviewId, "replica-missing"), owner),
+            "privacy.replica_not_found", "acknowledging unknown associated replica").ConfigureAwait(false);
+
+        return "Privacy and data groups AI processing, Optional diagnostics, Memory and learning and Your information with short explanations beside controls and quiet Account/This device badges; flow explanation references selected context and chosen processor only on the current authorised route without implying all personal information is sent. Cloud processing offers Ask before cloud/Local only with visible selected state, constrains future affected requests without altering existing record storage; processor inspection shows purpose/categories/location/known retention and keeps missing information unknown without guarantees. Product analytics is an explicit switch for declared minimised measurements with message/document content excluded and no retrospective upload; Crash reports offer Ask each time/Never send and prepared reports are inspectable with content/exclusions before sending. Manage memory opens scoped inspection/correction/deletion through canonical GMP/Guardian with actual inspected scope and personal vs organisation-owned distinction; Background Learning remains separate from Memory frequency and memory display preferences do not enable training or widen access. Prepare export selects records/authorised attachments/destination/format with inclusion preview identifying unavailable sources/redactions/dependent attachments before Create export; preparation and completion are separate, export opens only after file exists, and partial packages name missing selected items. Review deletion shows exact records/replicas/retention/pending cleanup; confirmation names chosen scope without affecting unrelated accounts/organisations, offline replicas remain Pending removal until acknowledged, and failed deletion preserves attributable outcome and retry path without claiming every copy removed. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

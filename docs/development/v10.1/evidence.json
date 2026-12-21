@@ -497,6 +497,15 @@
       "V10-REQ-00606",
       "V10-REQ-00607",
       "V10-REQ-00608"
+    ],
+    "trust.privacy-personal-data": [
+      "V10-REQ-00609",
+      "V10-REQ-00610",
+      "V10-REQ-00611",
+      "V10-REQ-00612",
+      "V10-REQ-00613",
+      "V10-REQ-00614",
+      "V10-REQ-00615"
     ]
   },
   "product_checks": [
