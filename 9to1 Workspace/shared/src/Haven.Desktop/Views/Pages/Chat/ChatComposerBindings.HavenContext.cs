@@ -97,6 +97,24 @@ public sealed partial class ChatComposerBindings
             case "Composer.ShowHavenContextFreshMessage":
                 value = !string.IsNullOrEmpty(owner?.FreshMessage);
                 return true;
+            case "Composer.HavenContextAttachOpen":
+                value = owner is { HasContext: true, AttachOpen: true };
+                return true;
+            case "Composer.HavenContextAttachQuery":
+                value = owner?.AttachQuery ?? string.Empty;
+                return true;
+            case "Composer.HavenContextAttachChoices":
+                value = owner?.AttachChoices ?? [];
+                return true;
+            case "Composer.HasHavenContextAttachChoices":
+                value = owner is { AttachChoices.Count: > 0 };
+                return true;
+            case "Composer.HavenContextAttachMessage":
+                value = owner?.AttachMessage ?? string.Empty;
+                return true;
+            case "Composer.ShowHavenContextAttachMessage":
+                value = !string.IsNullOrEmpty(owner?.AttachMessage);
+                return true;
             default:
                 return false;
         }
@@ -104,10 +122,11 @@ public sealed partial class ChatComposerBindings
 
     private bool TrySetHavenContextValue(string path, object? value)
     {
-        if (path != "Composer.HavenContextFreshQuery") return false;
+        if (path is not ("Composer.HavenContextFreshQuery" or "Composer.HavenContextAttachQuery")) return false;
         if (_source.HavenContext is not { HasContext: true } owner) return false;
         var query = Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
-        _ = owner.SetFreshQuery(query);
+        if (path == "Composer.HavenContextAttachQuery") _ = owner.SetAttachQuery(query);
+        else _ = owner.SetFreshQuery(query);
         return true;
     }
 
@@ -159,6 +178,19 @@ public sealed partial class ChatComposerBindings
                     _ => null
                 };
                 return value is not null;
+            case ChatComposerHavenAttachChoice attach:
+                value = path switch
+                {
+                    "ChoiceId" => attach.ChoiceId,
+                    "Kind" => attach.Kind,
+                    "ItemId" => attach.ItemId,
+                    "Title" => attach.Title,
+                    "IconSource" => attach.IconSource,
+                    "Subtitle" => attach.Subtitle,
+                    "AccessibleName" => attach.AccessibleName,
+                    _ => null
+                };
+                return value is not null;
             default:
                 return false;
         }
@@ -173,6 +205,7 @@ public sealed partial class ChatComposerBindings
             "composer.haven-context-details" or "composer.haven-context-remove"
                 or "composer.haven-context-operation" or "composer.haven-context-pick" =>
                 owner is { HasContext: true },
+            "composer.haven-context-add" => owner is { HasContext: true, AttachOpen: true },
             _ => false
         };
     }
@@ -195,6 +228,8 @@ public sealed partial class ChatComposerBindings
                 return RunHavenContextAsync(() => owner.ToggleOperation(choiceId));
             case "composer.haven-context-pick" when parameter is string choiceId:
                 return RunHavenContextAsync(() => owner.PickFreshTarget(choiceId));
+            case "composer.haven-context-add" when parameter is string choiceId:
+                return RunHavenContextAsync(() => owner.AddTarget(choiceId));
             default:
                 return ValueTask.FromException(new InvalidOperationException(
                     $"Shared composer Haven context command '{command}' is not available for this target."));

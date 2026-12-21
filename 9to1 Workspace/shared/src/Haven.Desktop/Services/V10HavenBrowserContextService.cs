@@ -91,6 +91,22 @@ internal sealed class V10HavenBrowserContextService
             runtime.OwnerContext, token).ConfigureAwait(false);
     }
 
+    public async Task<HavenBrowserContextView> AddTargetAsync(string contextId,
+        HavenContextTargetInput target, CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.HavenBrowserContexts.AddTargetAsync(contextId, target,
+            runtime.OwnerContext, token).ConfigureAwait(false);
+    }
+
+    public async Task<HavenBrowserContextView> UpdateDraftInstructionAsync(string contextId,
+        string draftInstruction, CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.HavenBrowserContexts.UpdateDraftInstructionAsync(contextId, draftInstruction,
+            runtime.OwnerContext, token).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<HavenBrowserContextCandidate>> FilterContextOptionsAsync(
         string contextId, IReadOnlyList<HavenBrowserContextCandidate> candidates, string? query,
         CancellationToken token = default)

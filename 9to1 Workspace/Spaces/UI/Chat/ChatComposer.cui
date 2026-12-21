@@ -14,6 +14,7 @@
     <Action name="composer.haven-context-close-details" command="composer.haven-context-close-details" />
     <Action name="composer.haven-context-operation.ChoiceId" command="composer.haven-context-operation" parameter="{Binding choice.ChoiceId}" />
     <Action name="composer.haven-context-pick.ChoiceId" command="composer.haven-context-pick" parameter="{Binding choice.ChoiceId}" />
+    <Action name="composer.haven-context-add.ChoiceId" command="composer.haven-context-add" parameter="{Binding choice.ChoiceId}" />
     <Action name="composer.format.Bold" command="composer.format" parameter="Bold" />
     <Action name="composer.format.Italic" command="composer.format" parameter="Italic" />
     <Action name="composer.format.Code" command="composer.format" parameter="Code" />
@@ -77,6 +78,29 @@
           </Repeat>
         </Container>
         <Text id="haven-context-stale-message" Text="{Binding Composer.HavenContextStaleMessage}" IsVisible="{Binding Composer.ShowHavenContextStaleMessage}" FontSize="12" FontWeight="600" TextWrapping="Wrap" Foreground="{Resource CuiAccentPrimaryBrush}" />
+        <If Condition="{Binding Composer.HavenContextAttachOpen}">
+          <Container id="haven-context-attach" Type="Vertical Stack" CellGap="5" Padding="10" Background="{Resource CuiPanelBrush}" CornerRadius="12" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" accessible-name="Attach browser context target">
+            <Container id="haven-context-attach-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+              <Text id="haven-context-attach-heading" Text="Attach browser context" FontSize="12" FontWeight="650" VerticalAlignment="Center" />
+              <Button id="haven-context-attach-close" Column="1" action="composer.close-attach" content="×" Width="26" Height="26" MinWidth="0" MinHeight="0" Padding="2" CornerRadius="9" Chromeless="True" accessible-name="Close attach browser context" />
+            </Container>
+            <Input id="haven-context-attach-search" Type="Text" Value="{Binding Composer.HavenContextAttachQuery}" placeholdertext="Filter open tabs, groups, workspace or artifacts" MinHeight="32" accessible-name="Filter browser context targets to attach" />
+            <Text id="haven-context-attach-message" Text="{Binding Composer.HavenContextAttachMessage}" IsVisible="{Binding Composer.ShowHavenContextAttachMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container id="haven-context-attach-list" Type="Vertical Stack" CellGap="3" MaxHeight="150" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Composer.HasHavenContextAttachChoices}">
+              <Repeat id="haven-context-attach-repeat" Source="{Binding Composer.HavenContextAttachChoices}" As="choice" Key="{Binding choice.ChoiceId}">
+                <Button id="haven-context-attach-add" action="composer.haven-context-add.ChoiceId" HorizontalContentAlignment="Stretch" MinHeight="34" Padding="8 4" CornerRadius="10" accessible-name="{Binding choice.AccessibleName}">
+                  <Container id="haven-context-attach-option-row" Type="Horizontal Stack" CellGap="6">
+                    <Image id="haven-context-attach-option-icon" Source="{Binding choice.IconSource}" Width="14" Height="14" VerticalAlignment="Center" />
+                    <Container id="haven-context-attach-option-text" Type="Vertical Stack" CellGap="1">
+                      <Text id="haven-context-attach-option-title" Text="{Binding choice.Title}" FontSize="12" FontWeight="650" />
+                      <Text id="haven-context-attach-option-subtitle" Text="{Binding choice.Subtitle}" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" />
+                    </Container>
+                  </Container>
+                </Button>
+              </Repeat>
+            </Container>
+          </Container>
+        </If>
       </Container>
       <Input id="composer-input" Type="Text" AcceptsReturn="True" SubmitAction="composer.submit" Value="{Binding Composer.Draft}"
              IsEnabled="{Binding Composer.CanEditDraft}"
@@ -95,7 +119,7 @@
 
 
       <Container id="left-controls" Row="{Binding ControlsRow}" Column="0" VerticalAlignment="Center" Type="Horizontal Stack" CellGap="{Binding Composer.ControlGap}">
-        <Button id="add-button" action="composer.add" IsVisible="{Binding Composer.HasAdd}" IsEnabled="{Binding Composer.CanAdd}" Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="6" CornerRadius="16"
+        <Button id="add-button" action="composer.add" IsVisible="{Binding Composer.HasAdd}" IsEnabled="{Binding Composer.CanAdd}" Selected="{Binding Composer.IsAttachOpen}" Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="6" CornerRadius="16"
                 Background="{Resource CuiTextBrush}" Foreground="{Resource CuiBackgroundBrush}" BorderWidth="0"
                 accessible-name="Add files or actions" tooltip="Add files or actions">
           <Image Source="avares://Haven/Assets/plus.svg" Width="17" Height="17" />

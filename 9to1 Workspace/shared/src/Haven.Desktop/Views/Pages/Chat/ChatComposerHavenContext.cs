@@ -97,6 +97,20 @@ public sealed record ChatComposerHavenFreshChoice(
     public string AccessibleName => $"Use fresh {Kind} target {Title}";
 }
 
+/// <summary>One explicit browser target offered by the shared-composer
+/// plus/Attach control. Choosing it appends the target through canonical
+/// AddTargetAsync and keeps the typed draft as the preserved instruction.</summary>
+public sealed record ChatComposerHavenAttachChoice(
+    string ChoiceId,
+    string Kind,
+    string ItemId,
+    string Title,
+    string IconSource)
+{
+    public string Subtitle => Kind + " · " + ItemId;
+    public string AccessibleName => $"Attach {Kind} target {Title}";
+}
+
 /// <summary>
 /// Optional canonical Haven/browser contextual-agent context owned by a
 /// composer source. The shared canonical composer renders its explicit pills,
@@ -115,12 +129,18 @@ public interface IChatComposerHavenContext
     string FreshQuery { get; }
     IReadOnlyList<ChatComposerHavenFreshChoice> FreshChoices { get; }
     string? FreshMessage { get; }
+    bool AttachOpen { get; }
+    string AttachQuery { get; }
+    IReadOnlyList<ChatComposerHavenAttachChoice> AttachChoices { get; }
+    string? AttachMessage { get; }
     ValueTask OpenDetails(string pillId);
     ValueTask CloseDetails();
     ValueTask RemoveTarget(string pillId);
     ValueTask ToggleOperation(string choiceId);
     ValueTask SetFreshQuery(string query);
     ValueTask PickFreshTarget(string choiceId);
+    ValueTask SetAttachQuery(string query);
+    ValueTask AddTarget(string choiceId);
 }
 
 /// <summary>Item-type icons rendered before the pill title in the shared

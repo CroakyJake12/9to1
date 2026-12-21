@@ -27,6 +27,16 @@ internal sealed class BrowserContextualAgentSource : IChatComposerSource, IChatC
     private string _freshQuery = string.Empty;
     private string? _freshMessage;
     private long _freshGeneration;
+    private bool _attachOpen;
+    private string _attachQuery = string.Empty;
+    private IReadOnlyList<HavenBrowserContextCandidate> _attachCandidates = [];
+    private IReadOnlyList<ChatComposerHavenAttachChoice> _attachChoices = [];
+    private string? _attachMessage;
+    private long _attachGeneration;
+    private readonly SemaphoreSlim _draftSyncGate = new(1, 1);
+    private bool _draftSyncRunning;
+    private bool _draftDirty;
+    private Task _draftSyncTask = Task.CompletedTask;
     private string _draft = string.Empty;
     private string _actionMode = nameof(ChatActionMode.AllowBasicActions);
     private GenerativeUiResponseMode _responseMode = GenerativeUiResponseMode.Auto;
@@ -80,6 +90,12 @@ internal sealed class BrowserContextualAgentSource : IChatComposerSource, IChatC
                 _freshChoices = [];
                 _freshMessage = null;
                 _freshQuery = string.Empty;
+                _attachOpen = false;
+                _attachQuery = string.Empty;
+                _attachCandidates = [];
+                _attachChoices = [];
+                _attachMessage = null;
+                _attachGeneration++;
                 _unavailable = null;
             }
             Notify();
@@ -100,6 +116,7 @@ internal sealed class BrowserContextualAgentSource : IChatComposerSource, IChatC
         if (_service is null || current is null || !current.Pills.Any(pill => pill.PillId == pillId)) return;
         try
         {
+            await EnsureDraftSyncedAsync(token).ConfigureAwait(false);
             var stale = await _service.InvalidateTargetAsync(ContextId, pillId, reason, token).ConfigureAwait(false);
             lock (_gate)
             {
@@ -128,11 +145,15 @@ internal sealed class BrowserContextualAgentSource : IChatComposerSource, IChatC
         get { lock (_gate) return _draft; }
         set
         {
+            var text = value ?? string.Empty;
+            bool sync;
             lock (_gate)
             {
-                if (string.Equals(_draft, value ?? string.Empty, StringComparison.Ordinal)) return;
-                _draft = value ?? string.Empty;
+                if (string.Equals(_draft, text, StringComparison.Ordinal)) return;
+                _draft = text;
+                sync = _started && _service is not null && _view is not null;
             }
+            if (sync) ScheduleDraftSync();
         }
     }
 
@@ -143,11 +164,13 @@ internal sealed class BrowserContextualAgentSource : IChatComposerSource, IChatC
     public bool IsSafetyLocked => false;
     public bool IsEditing => false;
     public bool HasPendingMessage => !string.IsNullOrWhiteSpace(Draft);
-    public bool HasAdd => false;
+    // The plus/Attach control opens the explicit browser-target chooser. Every
+    // addition goes through canonical AddTargetAsync; the shared composer keeps
+    // the unsent draft instruction and existing context targets.
+    public bool HasAdd => IsStarted;
+    public bool AttachOpen { get { lock (_gate) return _attachOpen; } }
+    public bool IsAttachOpen => AttachOpen;
     public bool HasSettings => true;
-    // The contextual-agent composer owns its own conversation draft. The
-    // browser panel has no attachment owner for this conversation, so Attach
-    // stays honestly withdrawn rather than offering a dead control.
     public ChatActionMode ActionMode
     {
         get
@@ -189,8 +212,28 @@ internal sealed class BrowserContextualAgentSource : IChatComposerSource, IChatC
     }
 
     public ValueTask Stop() => ValueTask.CompletedTask;
-    public ValueTask Add() => ValueTask.FromException(new InvalidOperationException(
-        "Adding attachments is not available for the browser contextual agent."));
+    public ValueTask Add()
+    {
+        if (_service is null || !IsStarted)
+            return ValueTask.FromException(new InvalidOperationException(
+                "Open the Haven contextual agent before attaching browser context targets."));
+        if (IsAttachOpen) { CloseAttach(); return ValueTask.CompletedTask; }
+        return OpenAttachAsync();
+    }
+    public ValueTask CloseAttach()
+    {
+        lock (_gate)
+        {
+            _attachOpen = false;
+            _attachQuery = string.Empty;
+            _attachGeneration++;
+            _attachCandidates = [];
+            _attachChoices = [];
+            _attachMessage = null;
+        }
+        Notify();
+        return ValueTask.CompletedTask;
+    }
     public ValueTask OpenSettings() => ValueTask.CompletedTask;
     public ValueTask CloseSettings() => ValueTask.CompletedTask;
     public ValueTask SetActionMode(string mode)
@@ -276,6 +319,9 @@ internal sealed class BrowserContextualAgentSource : IChatComposerSource, IChatC
     public string FreshQuery { get { lock (_gate) return _freshQuery; } }
     public IReadOnlyList<ChatComposerHavenFreshChoice> FreshChoices { get { lock (_gate) return _freshChoices; } }
     public string? FreshMessage { get { lock (_gate) return _freshMessage; } }
+    public string AttachQuery { get { lock (_gate) return _attachQuery; } }
+    public IReadOnlyList<ChatComposerHavenAttachChoice> AttachChoices { get { lock (_gate) return _attachChoices; } }
+    public string? AttachMessage { get { lock (_gate) return _attachMessage; } }
 
     public async ValueTask OpenDetails(string pillId)
     {
@@ -306,6 +352,7 @@ internal sealed class BrowserContextualAgentSource : IChatComposerSource, IChatC
     public async ValueTask RemoveTarget(string pillId)
     {
         if (_service is null) throw new InvalidOperationException("The Haven contextual agent is unavailable.");
+        await EnsureDraftSyncedAsync(CancellationToken.None).ConfigureAwait(false);
         var updated = await _service.RemoveTargetAsync(ContextId, pillId, CancellationToken.None).ConfigureAwait(false);
         lock (_gate)
         {
@@ -314,6 +361,8 @@ internal sealed class BrowserContextualAgentSource : IChatComposerSource, IChatC
         }
         if (updated.FreshTargetRequested) await RefreshFreshChoicesAsync(CancellationToken.None).ConfigureAwait(false);
         else ClearFresh(keepQuery: false);
+        if (AttachOpen) await RefreshAttachChoicesAsync(CancellationToken.None).ConfigureAwait(false);
+        ScheduleDraftSyncIfNeeded();
         Notify();
     }
 
@@ -334,6 +383,7 @@ internal sealed class BrowserContextualAgentSource : IChatComposerSource, IChatC
             case "operate-selected-tabs": operate = !operate; break;
             default: throw new InvalidOperationException("That browser operation choice is not available.");
         }
+        await EnsureDraftSyncedAsync(CancellationToken.None).ConfigureAwait(false);
         var updated = await _service.SelectOperationsAsync(ContextId, read, control, operate, CancellationToken.None)
             .ConfigureAwait(false);
         lock (_gate) _view = updated;
@@ -345,6 +395,7 @@ internal sealed class BrowserContextualAgentSource : IChatComposerSource, IChatC
                 .ConfigureAwait(false);
             lock (_gate) _details = refreshed;
         }
+        ScheduleDraftSyncIfNeeded();
         Notify();
     }
 
@@ -380,6 +431,7 @@ internal sealed class BrowserContextualAgentSource : IChatComposerSource, IChatC
                 : null)
             ?? current.Pills.FirstOrDefault(pill => pill.Stale)
             ?? throw new InvalidOperationException("There is no stale context target to refresh.");
+        await EnsureDraftSyncedAsync(CancellationToken.None).ConfigureAwait(false);
         var capture = await _capture(candidate, CancellationToken.None).ConfigureAwait(false);
         var updated = await _service.RefreshTargetAsync(ContextId, stalePill.PillId,
             new HavenContextTargetInput(candidate.Kind, candidate.ItemId, candidate.Title, null,
@@ -396,7 +448,226 @@ internal sealed class BrowserContextualAgentSource : IChatComposerSource, IChatC
         }
         if (updated.FreshTargetRequested) await RefreshFreshChoicesAsync(CancellationToken.None).ConfigureAwait(false);
         else ClearFresh(keepQuery: false);
+        ScheduleDraftSyncIfNeeded();
         Notify();
+    }
+
+    public async ValueTask SetAttachQuery(string query)
+    {
+        long generation;
+        lock (_gate)
+        {
+            if (!_attachOpen) return;
+            _attachQuery = query ?? string.Empty;
+            generation = ++_attachGeneration;
+        }
+        await RefreshAttachChoicesAsync(CancellationToken.None, generation).ConfigureAwait(false);
+        Notify();
+    }
+
+    public async ValueTask AddTarget(string choiceId)
+    {
+        if (_service is null) throw new InvalidOperationException("The Haven contextual agent is unavailable.");
+        HavenBrowserContextCandidate? candidate;
+        lock (_gate)
+        {
+            if (!_attachOpen)
+                throw new InvalidOperationException("Open Attach before adding a browser context target.");
+            candidate = _attachCandidates.FirstOrDefault(item =>
+                string.Equals(item.Kind + ":" + item.ItemId, choiceId, StringComparison.Ordinal));
+        }
+        if (candidate is null)
+            throw new InvalidOperationException("Choose an available browser target to attach.");
+        await EnsureDraftSyncedAsync(CancellationToken.None).ConfigureAwait(false);
+        var capture = await _capture(candidate, CancellationToken.None).ConfigureAwait(false);
+        var updated = await _service.AddTargetAsync(ContextId,
+            new HavenContextTargetInput(candidate.Kind, candidate.ItemId, candidate.Title, null,
+                capture.Revision, capture.Source), CancellationToken.None).ConfigureAwait(false);
+        lock (_gate)
+        {
+            _view = updated;
+            _attachGeneration++;
+        }
+        await RefreshAttachChoicesAsync(CancellationToken.None).ConfigureAwait(false);
+        ScheduleDraftSyncIfNeeded();
+        Notify();
+    }
+
+    private async ValueTask OpenAttachAsync()
+    {
+        long generation;
+        lock (_gate)
+        {
+            _attachOpen = true;
+            _attachQuery = string.Empty;
+            _attachCandidates = [];
+            _attachChoices = [];
+            _attachMessage = "Loading browser targets to attach…";
+            generation = ++_attachGeneration;
+        }
+        Notify();
+        await RefreshAttachChoicesAsync(CancellationToken.None, generation).ConfigureAwait(false);
+        Notify();
+    }
+
+    private async Task RefreshAttachChoicesAsync(CancellationToken token, long? expectedGeneration = null)
+    {
+        long generation;
+        string query;
+        HavenBrowserContextView? view;
+        lock (_gate)
+        {
+            if (expectedGeneration is { } expected && expected != _attachGeneration) return;
+            generation = _attachGeneration;
+            query = _attachQuery;
+            view = _view;
+        }
+        if (_service is null || view is null) return;
+        var attached = view.Pills.Select(pill => pill.PillId).ToHashSet(StringComparer.Ordinal);
+        var all = _candidates()
+            .Where(candidate => !attached.Contains(candidate.Kind + ":" + candidate.ItemId))
+            .ToArray();
+        try
+        {
+            var permitted = await _service.FilterContextOptionsAsync(ContextId, all, query, token)
+                .ConfigureAwait(false);
+            var choices = permitted.Select(candidate => new ChatComposerHavenAttachChoice(
+                candidate.Kind + ":" + candidate.ItemId, candidate.Kind, candidate.ItemId, candidate.Title,
+                ChatComposerHavenIcons.For(candidate.Kind))).ToArray();
+            lock (_gate)
+            {
+                if (generation != _attachGeneration || !_attachOpen) return;
+                _attachCandidates = permitted;
+                _attachChoices = choices;
+                _attachMessage = permitted.Count == 0
+                    ? (all.Length == 0
+                        ? "No more browser targets are available to attach."
+                        : "No browser targets match this filter.")
+                    : null;
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            lock (_gate)
+            {
+                if (generation != _attachGeneration) return;
+                _attachCandidates = [];
+                _attachChoices = [];
+                _attachMessage = "Couldn't filter browser targets: " + exception.Message;
+            }
+        }
+    }
+
+    private void ScheduleDraftSyncIfNeeded()
+    {
+        bool differs;
+        lock (_gate)
+            differs = _started && _service is not null && _view is not null &&
+                !string.Equals(_view.DraftInstruction, _draft, StringComparison.Ordinal);
+        if (differs) ScheduleDraftSync();
+    }
+
+    private void ScheduleDraftSync()
+    {
+        lock (_gate)
+        {
+            if (!_started || _service is null || _view is null) return;
+            _draftDirty = true;
+            if (_draftSyncRunning) return;
+            _draftSyncRunning = true;
+            _draftSyncTask = SyncDraftLoopAsync();
+        }
+    }
+
+    private async Task SyncDraftLoopAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                // Coalesce normal typing into one canonical draft update, while
+                // EnsureDraftSyncedAsync still waits for this pending write
+                // before target changes, navigation invalidation or sending.
+                await Task.Delay(200).ConfigureAwait(false);
+                string draft;
+                lock (_gate)
+                {
+                    _draftDirty = false;
+                    if (!_started || _service is null || _view is null) return;
+                    draft = _draft;
+                    if (string.Equals(_view.DraftInstruction, draft, StringComparison.Ordinal)) return;
+                }
+                try
+                {
+                    await _draftSyncGate.WaitAsync().ConfigureAwait(false);
+                    try
+                    {
+                        var updated = await _service.UpdateDraftInstructionAsync(ContextId, draft,
+                            CancellationToken.None).ConfigureAwait(false);
+                        lock (_gate)
+                        {
+                            if (_view?.ContextId == updated.ContextId) _view = updated;
+                        }
+                    }
+                    finally { _draftSyncGate.Release(); }
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    lock (_gate)
+                    {
+                        _draftSyncRunning = false;
+                        _unavailable = "Couldn't synchronize the draft instruction: " + exception.Message;
+                    }
+                    Notify();
+                    return;
+                }
+                lock (_gate)
+                {
+                    if (!_draftDirty && string.Equals(_draft, draft, StringComparison.Ordinal))
+                    {
+                        _draftSyncRunning = false;
+                        return;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                if (string.Equals(_view?.DraftInstruction, _draft, StringComparison.Ordinal) || !_draftDirty)
+                    _draftSyncRunning = false;
+            }
+        }
+    }
+
+    private async Task EnsureDraftSyncedAsync(CancellationToken token)
+    {
+        for (var attempt = 0; attempt < 6; attempt++)
+        {
+            Task pending;
+            bool differs;
+            lock (_gate)
+            {
+                if (!_started || _service is null || _view is null) return;
+                differs = !string.Equals(_view.DraftInstruction, _draft, StringComparison.Ordinal);
+                if (differs && !_draftSyncRunning)
+                {
+                    _draftDirty = true;
+                    _draftSyncRunning = true;
+                    _draftSyncTask = SyncDraftLoopAsync();
+                }
+                pending = _draftSyncTask;
+            }
+            if (!differs && pending.IsCompleted) return;
+            try { await pending.WaitAsync(token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { throw; }
+            catch { }
+            lock (_gate)
+            {
+                if (_view is null || string.Equals(_view.DraftInstruction, _draft, StringComparison.Ordinal)) return;
+            }
+        }
     }
 
     private async Task RefreshFreshChoicesAsync(CancellationToken token, long? expectedGeneration = null)
