@@ -176,6 +176,7 @@ public sealed class V10Runtime
         DelegatedWork = new DelegatedWorkService(dataDirectory, Audit);
         DevelopmentTeam = new DevelopmentTeamService(dataDirectory, Audit);
         DevelopmentAutonomous = new DevelopmentAutonomousControlService(dataDirectory, Audit);
+        DevelopmentNoAssumptions = new DevelopmentNoAssumptionsControlService(dataDirectory, Audit);
         CreateWorkspace = new CreateCandidateService(dataDirectory, Audit);
         WorkDocumentContexts = new WorkDocumentContextService(dataDirectory, Audit);
         EditableOutputs = new EditableOutputService(dataDirectory, Audit);
@@ -311,6 +312,7 @@ public sealed class V10Runtime
     public IDelegatedWorkService DelegatedWork { get; }
     public IDevelopmentTeamService DevelopmentTeam { get; }
     public IDevelopmentAutonomousControlService DevelopmentAutonomous { get; }
+    public IDevelopmentNoAssumptionsControlService DevelopmentNoAssumptions { get; }
     public ICreateCandidateService CreateWorkspace { get; }
     public IWorkDocumentContextService WorkDocumentContexts { get; }
     public IEditableOutputService EditableOutputs { get; }

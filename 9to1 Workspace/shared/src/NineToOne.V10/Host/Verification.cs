@@ -135,6 +135,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.delegated-work", DelegatedWorkAsync).ConfigureAwait(false);
         await Add(checks, "info.development-team", DevelopmentTeamAsync).ConfigureAwait(false);
         await Add(checks, "info.development-autonomous", DevelopmentAutonomousAsync).ConfigureAwait(false);
+        await Add(checks, "info.development-no-assumptions", DevelopmentNoAssumptionsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -18194,6 +18195,331 @@ public sealed class VerificationRunner
             "development-autonomous.not_found", "unknown Autonomous task").ConfigureAwait(false);
 
         return "Autonomous Control detail uses a large four-point sparkle with a smaller cross and dot; independent execution reduces unnecessary questions, follows clear instructions already given, asks when a question or approval is necessary while continuing other independent authorised work, and waits only on dependent work. The effective decision rule appears in a tinted circled-info strip below enablement; when No Assumptions is not selected, the routine-assumption warning appears as a separate paragraph beneath that strip, and Question batch/Assumptions remain visible below in a two-button row. Question batch is the left button with an outlined speech bubble and Assumptions immediately to its right with an outlined light bulb. Questions opens with the current rule in a tinted information strip, followed by the Pending and answered card and Add to question batch; each question shows decision text, Waiting work line and Pending/Answered badge above the answer field and Save answer button, with Back to task at upper-right. Saved answers remain associated with the task so settled instructions/authorisations are not repeatedly requested; Autonomous alone does not adopt the Autonomous + No Assumptions combined rule. Ordinary owner-authorised task lifecycle supports scoped checkpoints and stopping while retaining questions/answers/checkpoints; no offensive workflow capability is exposed. Validation and neutral foreign ownership boundaries verified";
+    }
+
+    private async Task<string> DevelopmentNoAssumptionsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.StartAsync(new NoAssumptionsTaskStartRequest(
+                "no-assumptions-invalid", "Ordinary task", "Edit docs", []), owner),
+            "development-no-assumptions.task_invalid", "No Assumptions task without plan steps").ConfigureAwait(false);
+
+        var started = await rt.DevelopmentNoAssumptions.StartAsync(new NoAssumptionsTaskStartRequest(
+            "no-assumptions-task-1", "Plan ordinary dashboard work", "Edit dashboard plan and code",
+            [
+                new NoAssumptionsPlanStepInput("step-future", "Implement responsive dashboard cards"),
+                new NoAssumptionsPlanStepInput("step-completed", "Completed evidence", "completed-evidence"),
+                new NoAssumptionsPlanStepInput("step-deferred", "Deferred work", "deferred")
+            ], false, "Detailed specification: dashboard plan, cards, tests and accessibility."), owner).ConfigureAwait(false);
+        Expect(started.TaskId == "no-assumptions-task-1" && started.PrincipalId == rt.Owner.PrincipalId &&
+               started.Objective == "Plan ordinary dashboard work" &&
+               started.RequestedScope == "Edit dashboard plan and code" &&
+               started.ScopeWithinOwnerAuthorisation && started.OrdinaryOwnerAuthorisedTask &&
+               !started.OffensiveWorkflowsSupported && started.TaskState == "Active" && !started.Stopped &&
+               !started.AutonomousSelected && started.Mode == "No Assumptions" &&
+               started.Icon == "message-circle" &&
+               started.IconLayout == "single rounded speech-bubble outline" &&
+               started.Description.Contains("asks whenever a needed decision is uncertain", StringComparison.Ordinal) &&
+               started.EnablementButtonLabel == "Disable Control" && started.EnablementButtonEmphasised &&
+               started.ClarificationRule == started.ClarificationRuleWithoutAutonomous &&
+               started.ClarificationRule != started.CombinedAutonomousClarificationRule &&
+               started.ClarificationRule.Contains("When Autonomous is not also selected", StringComparison.Ordinal) &&
+               started.ClarificationRule.Contains("preferably at the beginning", StringComparison.Ordinal) &&
+               started.ClarificationRuleInTintedStripBelowEnablement && started.ClarificationStripTinted &&
+               started.ClarificationInfoIcon == "info" &&
+               started.QuestionBatchLabel == "Question batch" && started.QuestionBatchIcon == "message-square" &&
+               started.QuestionBatchOutlinedSpeechBubble &&
+               started.AssumptionsLabel == "Assumptions" && started.AssumptionsIcon == "lightbulb" &&
+               started.AssumptionsOutlinedLightBulb && started.QuestionBatchLeftOfAssumptions &&
+               started.TwoButtonRow && started.ButtonsVisibleBelowRule && started.ButtonsVisibleWithoutHover &&
+               started.BackToTaskVisibleWithoutHover && started.BackToTaskLabel == "Back to task" &&
+               started.BackToTaskIcon == "arrow-left" &&
+               started.BackToTaskPosition == "upper-right-of-page-header" &&
+               started.PendingQuestions == 0 && started.ReceivedQuestions == 0 && started.AppliedQuestions == 0 &&
+               started.Questions.Count == 0 && started.PlanSteps.Count == 3 &&
+               started.PlanSteps[0] is
+               {
+                   StepId: "step-future",
+                   Title: "Implement responsive dashboard cards",
+                   State: "unfinished",
+                   Revision: 1,
+                   EligibleForApplication: true
+               } &&
+               started.PlanSteps[1] is { StepId: "step-completed", State: "completed-evidence", EligibleForApplication: false } &&
+               started.PlanSteps[2] is { StepId: "step-deferred", State: "deferred", EligibleForApplication: false } &&
+               started.Checkpoints.Count == 0 && started.SaveCheckpointLabel == "Save checkpoint" &&
+               started.StopTaskLabel == "Stop task" &&
+               started.Message.Contains("Received stays distinct from Applied", StringComparison.Ordinal),
+            "No Assumptions detail did not show the single rounded speech-bubble icon, clarification rule strip below enablement, Question batch/Assumptions row, Back to task and truthful plan/step eligibility");
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.StartAsync(new NoAssumptionsTaskStartRequest(
+                "no-assumptions-task-1", "Duplicate", "Duplicate scope",
+                [new NoAssumptionsPlanStepInput("step-1", "Step")]), owner),
+            "development-no-assumptions.task_exists", "duplicate No Assumptions task identity").ConfigureAwait(false);
+        var combined = await rt.DevelopmentNoAssumptions.StartAsync(new NoAssumptionsTaskStartRequest(
+            "no-assumptions-task-combined", "Draft ordinary documentation", "Edit docs only",
+            [new NoAssumptionsPlanStepInput("step-docs", "Update documentation")], true,
+            "Detailed specification."), owner).ConfigureAwait(false);
+        Expect(combined.AutonomousSelected &&
+               combined.ClarificationRule == combined.CombinedAutonomousClarificationRule &&
+               combined.ClarificationRule != combined.ClarificationRuleWithoutAutonomous &&
+               combined.QuestionBatchLeftOfAssumptions && combined.AssumptionsOutlinedLightBulb,
+            "No Assumptions with Autonomous selected did not use the combined clarification rule while retaining the two-button row");
+
+        var batch = await rt.DevelopmentNoAssumptions.OpenQuestionBatchAsync("no-assumptions-task-1", owner)
+            .ConfigureAwait(false);
+        Expect(batch.TaskId == "no-assumptions-task-1" && batch.Mode == "Question batch" &&
+               batch.BackToTaskLabel == "Back to task" && batch.BackToTaskIcon == "arrow-left" &&
+               batch.BackToTaskPosition == "upper-right-of-page-header" && batch.BackToTaskVisibleWithoutHover &&
+               batch.CurrentRule == started.ClarificationRule && batch.CurrentRuleInInformationStrip &&
+               batch.InformationStripTinted && batch.InformationStripInfoIcon == "info" &&
+               batch.PendingCount == 0 && batch.ReceivedCount == 0 && batch.AppliedCount == 0 &&
+               batch.Questions.Count == 0 && batch.PlanSteps.Count == 3 &&
+               batch.StatusAboveAnswerField && batch.AnswerFieldMultiline && batch.AnswerFieldAboveSaveAnswerButton &&
+               batch.AnswerFieldLabel == "Your answer" && batch.SaveAnswerLabel == "Save answer" &&
+               batch.AffectedWorkLabel == "Affected work" &&
+               batch.ResultingInstructionLabel == "Resulting instruction or decision" &&
+               batch.ApplyAnswerLabel == "Apply answer" && batch.FieldsBadgesAndButtonsVisibleWithoutHover &&
+               batch.Message.Contains("multiline Your answer field and Save answer button", StringComparison.Ordinal) &&
+               batch.Message.Contains("Received, distinct from Applied", StringComparison.Ordinal) &&
+               batch.Message.Contains("completed evidence, deferred work and stale answer revisions are rejected", StringComparison.Ordinal),
+            "Question batch did not open with the current rule in a tinted information strip, visible answer field/Save answer button, Back to task and received/applied/stale/ineligible semantics");
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.AddQuestionAsync(new NoAssumptionsQuestionRequest(
+                "no-assumptions-task-1", "Choose dashboard density", "   "), owner),
+            "development-no-assumptions.question_invalid", "question without dependent work").ConfigureAwait(false);
+
+        var q1Batch = await rt.DevelopmentNoAssumptions.AddQuestionAsync(new NoAssumptionsQuestionRequest(
+            "no-assumptions-task-1", "Choose dashboard density", "Dashboard grid implementation waits"), owner)
+            .ConfigureAwait(false);
+        var q1 = q1Batch.Questions.Single();
+        Expect(q1Batch.PendingCount == 1 && q1Batch.ReceivedCount == 0 && q1Batch.AppliedCount == 0 &&
+               q1.Decision == "Choose dashboard density" &&
+               q1.DependentWork == "Dashboard grid implementation waits" &&
+               q1.Status == "Pending" && q1.StatusBadge == "Pending" && q1.Answer == string.Empty &&
+               q1.AnswerRevision == 0 && !q1.AnswerRecordedAsReceived && q1.ReceivedDistinctFromApplied &&
+               q1.SavedAnswerLabel == "Saved answer" && !q1.RetainedAnswerBelowSavedAnswer &&
+               q1.StatusAboveAnswerField && q1.AnswerFieldMultiline && q1.AnswerFieldAboveSaveButton &&
+               q1.AnswerFieldLabel == "Your answer" && q1.SaveAnswerLabel == "Save answer" &&
+               !q1.ApplicationFormVisible && q1.AffectedWorkLabel == "Affected work" &&
+               q1.AffectedWorkOptions.SequenceEqual(["Task decision", "step-future"], StringComparer.Ordinal) &&
+               !q1.ApplyAnswerButtonVisible && !q1.AppliedEntryVisible &&
+               !q1.ApplicationFormReplacedByAppliedEntry && !q1.OriginalAnswerPreserved &&
+               q1.FieldsBadgesAndButtonsVisibleWithoutHover,
+            "Question batch entry did not show decision/dependent work/status above the multiline answer field and Save answer button with eligible unfinished affected work only");
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.AddQuestionAsync(new NoAssumptionsQuestionRequest(
+                "no-assumptions-task-1", "Choose dashboard density", "Other work"), owner),
+            "development-no-assumptions.question_exists", "duplicate uncertain decision").ConfigureAwait(false);
+        var q2Batch = await rt.DevelopmentNoAssumptions.AddQuestionAsync(new NoAssumptionsQuestionRequest(
+            "no-assumptions-task-1", "Choose default export", "Export implementation waits"), owner)
+            .ConfigureAwait(false);
+        var q2 = q2Batch.Questions.Single(item => item.Decision == "Choose default export");
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.ApplyAnswerAsync(new NoAssumptionsApplyRequest(
+                "no-assumptions-task-1", q2.QuestionId, 1, "Task decision", "Default exports to CSV"), owner),
+            "development-no-assumptions.answer_required", "applying a pending question before answer").ConfigureAwait(false);
+        _ = await rt.DevelopmentNoAssumptions.AddQuestionAsync(new NoAssumptionsQuestionRequest(
+            "no-assumptions-task-1", "Choose test framework", "Test scaffolding waits"), owner).ConfigureAwait(false);
+
+        var q1Received = await rt.DevelopmentNoAssumptions.SaveAnswerAsync(new NoAssumptionsAnswerRequest(
+            "no-assumptions-task-1", q1.QuestionId, "Use comfortable density"), owner).ConfigureAwait(false);
+        var receivedQ1 = q1Received.Questions.Single(item => item.QuestionId == q1.QuestionId);
+        Expect(receivedQ1.Status == "Received" && receivedQ1.StatusBadge == "Received" &&
+               receivedQ1.Answer == "Use comfortable density" && receivedQ1.AnswerRevision == 1 &&
+               receivedQ1.AnswerRecordedAsReceived && receivedQ1.ReceivedDistinctFromApplied &&
+               receivedQ1.SavedAnswerLabel == "Saved answer" && receivedQ1.RetainedAnswerBelowSavedAnswer &&
+               receivedQ1.ApplicationFormVisible && receivedQ1.ApplyAnswerButtonVisible &&
+               !receivedQ1.AppliedEntryVisible && !receivedQ1.ApplicationFormReplacedByAppliedEntry &&
+               receivedQ1.AffectedWorkOptions.SequenceEqual(["Task decision", "step-future"], StringComparer.Ordinal) &&
+               q1Received.PendingCount == 2 && q1Received.ReceivedCount == 1 && q1Received.AppliedCount == 0,
+            "Saving an answer did not record it as Received with retained text beneath Saved answer and keep it distinct from Applied while exposing affected work/resulting instruction/Apply answer");
+        var q1Revised = await rt.DevelopmentNoAssumptions.SaveAnswerAsync(new NoAssumptionsAnswerRequest(
+            "no-assumptions-task-1", q1.QuestionId, "Use compact density"), owner).ConfigureAwait(false);
+        var revisedQ1 = q1Revised.Questions.Single(item => item.QuestionId == q1.QuestionId);
+        Expect(revisedQ1.Status == "Received" && revisedQ1.Answer == "Use compact density" &&
+               revisedQ1.AnswerRevision == 2 && revisedQ1.RetainedAnswerBelowSavedAnswer,
+            "revising a Received answer did not increment its revision and retain the new text");
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.ApplyAnswerAsync(new NoAssumptionsApplyRequest(
+                "no-assumptions-task-1", q1.QuestionId, 1, "step-future", "Use compact density and two-column cards"),
+                owner),
+            "development-no-assumptions.stale_answer_revision", "applying a stale answer revision").ConfigureAwait(false);
+        var q1Applied = await rt.DevelopmentNoAssumptions.ApplyAnswerAsync(new NoAssumptionsApplyRequest(
+            "no-assumptions-task-1", q1.QuestionId, 2, "step-future",
+            "Use compact density and two-column cards"), owner).ConfigureAwait(false);
+        var appliedQ1 = q1Applied.Questions.Single(item => item.QuestionId == q1.QuestionId);
+        var updatedStep = q1Applied.PlanSteps.Single(step => step.StepId == "step-future");
+        Expect(appliedQ1.Status == "Applied" && appliedQ1.StatusBadge == "Applied" &&
+               appliedQ1.Answer == "Use compact density" && appliedQ1.AnswerRevision == 2 &&
+               appliedQ1.AnswerRecordedAsReceived && appliedQ1.ReceivedDistinctFromApplied &&
+               appliedQ1.RetainedAnswerBelowSavedAnswer && !appliedQ1.ApplicationFormVisible &&
+               !appliedQ1.ApplyAnswerButtonVisible && appliedQ1.AppliedEntryVisible &&
+               appliedQ1.ApplicationFormReplacedByAppliedEntry &&
+               appliedQ1.AppliedAffectedWork == "step-future" &&
+               appliedQ1.AppliedInstruction == "Use compact density and two-column cards" &&
+               appliedQ1.AppliedPreviousPlanRevision == 1 && appliedQ1.LinkedTaskDecisionId is null &&
+               appliedQ1.OriginalAnswerPreserved && appliedQ1.AppliedAt is not null &&
+               updatedStep.Revision == 2 &&
+               updatedStep.ResultingInstruction == "Use compact density and two-column cards" &&
+               updatedStep.EligibleForApplication &&
+               q1Applied.PendingQuestions == 2 && q1Applied.ReceivedQuestions == 0 &&
+               q1Applied.AppliedQuestions == 1,
+            "Applying an answer to an unfinished future step did not retain the previous plan revision, record the resulting instruction, replace the form with the Applied entry and preserve the original answer");
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.ApplyAnswerAsync(new NoAssumptionsApplyRequest(
+                "no-assumptions-task-1", q1.QuestionId, 2, "Task decision", "Duplicate application"), owner),
+            "development-no-assumptions.answer_already_applied", "adapting an already Applied answer").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.SaveAnswerAsync(new NoAssumptionsAnswerRequest(
+                "no-assumptions-task-1", q1.QuestionId, "Late answer"), owner),
+            "development-no-assumptions.answer_already_applied", "saving an answer after Applied entry replaced form").ConfigureAwait(false);
+
+        var q2Received = await rt.DevelopmentNoAssumptions.SaveAnswerAsync(new NoAssumptionsAnswerRequest(
+            "no-assumptions-task-1", q2.QuestionId, "CSV by default"), owner).ConfigureAwait(false);
+        var receivedQ2 = q2Received.Questions.Single(item => item.QuestionId == q2.QuestionId);
+        Expect(receivedQ2.Status == "Received" && receivedQ2.AnswerRevision == 1 &&
+               receivedQ2.ApplicationFormVisible && receivedQ2.ApplyAnswerButtonVisible,
+            "second question did not retain its Received answer with affected-work application form");
+        var q2Applied = await rt.DevelopmentNoAssumptions.ApplyAnswerAsync(new NoAssumptionsApplyRequest(
+            "no-assumptions-task-1", q2.QuestionId, 1, "Task decision", "Default exports to CSV"), owner)
+            .ConfigureAwait(false);
+        var appliedQ2 = q2Applied.Questions.Single(item => item.QuestionId == q2.QuestionId);
+        Expect(appliedQ2.Status == "Applied" && appliedQ2.AppliedAffectedWork == "Task decision" &&
+               appliedQ2.AppliedInstruction == "Default exports to CSV" &&
+               appliedQ2.AppliedPreviousPlanRevision is null &&
+               !string.IsNullOrWhiteSpace(appliedQ2.LinkedTaskDecisionId) &&
+               appliedQ2.ApplicationFormReplacedByAppliedEntry && appliedQ2.OriginalAnswerPreserved &&
+               q2Applied.PlanSteps.Single(step => step.StepId == "step-future").Revision == 2 &&
+               q2Applied.PendingQuestions == 1 && q2Applied.AppliedQuestions == 2,
+            "Applying an answer to Task decision did not create a linked task decision, preserve the original answer or replace the application form");
+
+        var q3Before = await rt.DevelopmentNoAssumptions.OpenQuestionBatchAsync("no-assumptions-task-1", owner)
+            .ConfigureAwait(false);
+        var q3 = q3Before.Questions.Single(item => item.Decision == "Choose test framework");
+        var q3Received = await rt.DevelopmentNoAssumptions.SaveAnswerAsync(new NoAssumptionsAnswerRequest(
+            "no-assumptions-task-1", q3.QuestionId, "Use xUnit"), owner).ConfigureAwait(false);
+        var receivedQ3 = q3Received.Questions.Single(item => item.QuestionId == q3.QuestionId);
+        Expect(receivedQ3.AffectedWorkOptions.SequenceEqual(["Task decision", "step-future"], StringComparer.Ordinal) &&
+               !receivedQ3.AffectedWorkOptions.Contains("step-completed") &&
+               !receivedQ3.AffectedWorkOptions.Contains("step-deferred"),
+            "received answer exposed completed evidence or deferred work as eligible affected work");
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.ApplyAnswerAsync(new NoAssumptionsApplyRequest(
+                "no-assumptions-task-1", q3.QuestionId, 1, "step-completed", "Should be rejected"), owner),
+            "development-no-assumptions.affected_work_ineligible", "applying to completed evidence").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.ApplyAnswerAsync(new NoAssumptionsApplyRequest(
+                "no-assumptions-task-1", q3.QuestionId, 1, "step-deferred", "Should be rejected"), owner),
+            "development-no-assumptions.affected_work_ineligible", "applying to deferred work").ConfigureAwait(false);
+        var resumed = await rt.DevelopmentNoAssumptions.ResumeWorkAsync("no-assumptions-task-1", owner)
+            .ConfigureAwait(false);
+        var resumedQ3 = resumed.Questions.Single(item => item.QuestionId == q3.QuestionId);
+        Expect(resumed.TaskState == "Active" && resumedQ3.Status == "Received" &&
+               resumedQ3.ApplicationFormVisible && resumedQ3.ApplyAnswerButtonVisible &&
+               !resumedQ3.AppliedEntryVisible &&
+               resumed.ReceivedQuestions == 1 && resumed.AppliedQuestions == 2 &&
+               resumed.PendingQuestions == 0,
+            "Resuming work alone marked a Received answer Applied or hid its application form");
+
+        var checkpointed = await rt.DevelopmentNoAssumptions.SaveCheckpointAsync("no-assumptions-task-1", owner)
+            .ConfigureAwait(false);
+        var checkpoint = checkpointed.Checkpoints.Single();
+        Expect(checkpoint.TaskState == "Active" && checkpoint.RequestedScope == "Edit dashboard plan and code" &&
+               checkpoint.QuestionCount == 3 && checkpoint.ReceivedCount == 1 && checkpoint.AppliedCount == 2 &&
+               checkpoint.Summary.Contains("3 plan step(s), 3 question(s), 1 received and 2 applied answer(s)", StringComparison.Ordinal),
+            "No Assumptions checkpoint did not retain task state, scope, plan step count, question count and received/applied counts");
+
+        var stopped = await rt.DevelopmentNoAssumptions.StopTaskAsync("no-assumptions-task-1", owner)
+            .ConfigureAwait(false);
+        Expect(stopped.Stopped && stopped.TaskState == "Stopped" && stopped.Questions.Count == 3 &&
+               stopped.PlanSteps.Single(step => step.StepId == "step-future").Revision == 2 &&
+               stopped.Checkpoints.Count == 1 &&
+               stopped.PendingQuestions == 0 && stopped.ReceivedQuestions == 1 && stopped.AppliedQuestions == 2 &&
+               stopped.Message.Contains("stopped", StringComparison.Ordinal) &&
+               stopped.Message.Contains("previous questions, received/applied answers, plan revisions and checkpoints remain associated", StringComparison.Ordinal),
+            "stopping the No Assumptions task did not retain questions, Applied entries, plan revision and checkpoints");
+        var stoppedAgain = await rt.DevelopmentNoAssumptions.StopTaskAsync("no-assumptions-task-1", owner)
+            .ConfigureAwait(false);
+        Expect(stoppedAgain.Stopped && stoppedAgain.Questions.Count == 3 && stoppedAgain.Checkpoints.Count == 1,
+            "stopping an already stopped No Assumptions task changed its retained state");
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.AddQuestionAsync(new NoAssumptionsQuestionRequest(
+                "no-assumptions-task-1", "Late question", "Late work"), owner),
+            "development-no-assumptions.task_stopped", "adding question after task stop").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.SaveAnswerAsync(new NoAssumptionsAnswerRequest(
+                "no-assumptions-task-1", q3.QuestionId, "Late answer"), owner),
+            "development-no-assumptions.task_stopped", "saving answer after task stop").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.ApplyAnswerAsync(new NoAssumptionsApplyRequest(
+                "no-assumptions-task-1", q3.QuestionId, 1, "step-future", "Late application"), owner),
+            "development-no-assumptions.task_stopped", "applying answer after task stop").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.ResumeWorkAsync("no-assumptions-task-1", owner),
+            "development-no-assumptions.task_stopped", "resuming work after task stop").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.SaveCheckpointAsync("no-assumptions-task-1", owner),
+            "development-no-assumptions.task_stopped", "saving checkpoint after task stop").ConfigureAwait(false);
+        var stoppedBatch = await rt.DevelopmentNoAssumptions.OpenQuestionBatchAsync("no-assumptions-task-1", owner)
+            .ConfigureAwait(false);
+        Expect(stoppedBatch.Questions.Count == 3 && stoppedBatch.AppliedCount == 2 &&
+               stoppedBatch.ReceivedCount == 1 && stoppedBatch.Message.Contains("stopped No Assumptions task", StringComparison.OrdinalIgnoreCase),
+            "stopped No Assumptions task lost its retained question batch/history");
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.SaveAnswerAsync(new NoAssumptionsAnswerRequest(
+                "no-assumptions-task-1", "question-missing", "Answer"), owner),
+            "development-no-assumptions.task_stopped", "stopped task check before missing question").ConfigureAwait(false);
+
+        var missingQuestion = await rt.DevelopmentNoAssumptions.StartAsync(new NoAssumptionsTaskStartRequest(
+            "no-assumptions-task-2", "Draft docs", "Edit docs",
+            [new NoAssumptionsPlanStepInput("step-docs", "Update docs")]), owner).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.SaveAnswerAsync(new NoAssumptionsAnswerRequest(
+                "no-assumptions-task-2", "missing-question", "Answer"), owner),
+            "development-no-assumptions.question_not_found", "saving answer to missing question").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.ApplyAnswerAsync(new NoAssumptionsApplyRequest(
+                "no-assumptions-task-2", "missing-question", 1, "Task decision", "Instruction"), owner),
+            "development-no-assumptions.question_not_found", "applying missing question").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.ApplyAnswerAsync(new NoAssumptionsApplyRequest(
+                "no-assumptions-task-2", "missing-question", 0, "Task decision", "Instruction"), owner),
+            "development-no-assumptions.application_invalid", "application with non-positive revision").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-no-assumptions-stranger",
+            PrincipalKind.User, "No Assumptions Stranger", "no-assumptions-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.OpenAsync("no-assumptions-task-1", stranger),
+            "development-no-assumptions.not_found", "foreign No Assumptions detail").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.OpenQuestionBatchAsync("no-assumptions-task-1", stranger),
+            "development-no-assumptions.not_found", "foreign No Assumptions question batch").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.AddQuestionAsync(new NoAssumptionsQuestionRequest(
+                "no-assumptions-task-1", "Foreign decision", "Foreign work"), stranger),
+            "development-no-assumptions.not_found", "foreign question addition").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.SaveAnswerAsync(new NoAssumptionsAnswerRequest(
+                "no-assumptions-task-1", q3.QuestionId, "Foreign answer"), stranger),
+            "development-no-assumptions.not_found", "foreign answer save").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.ApplyAnswerAsync(new NoAssumptionsApplyRequest(
+                "no-assumptions-task-1", q3.QuestionId, 1, "step-future", "Foreign application"), stranger),
+            "development-no-assumptions.not_found", "foreign application").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.SaveCheckpointAsync("no-assumptions-task-1", stranger),
+            "development-no-assumptions.not_found", "foreign checkpoint").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.StopTaskAsync("no-assumptions-task-1", stranger),
+            "development-no-assumptions.not_found", "foreign stop").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentNoAssumptions.OpenAsync("no-assumptions-missing", owner),
+            "development-no-assumptions.not_found", "unknown No Assumptions task").ConfigureAwait(false);
+
+        return "No Assumptions Control detail uses a single rounded speech-bubble outline; without Autonomous the effective clarification rule sits in a tinted circled-info strip below Enable/Disable Control, followed by Question batch left with outlined speech bubble and Assumptions right with outlined light bulb. Question batch shows each uncertain decision, dependent work and Pending/Received/Applied status above the multiline Your answer field and Save answer button, with Back to task at upper-right; fields, badges and applicable buttons remain visible without hover. Saving an answer records Received and shows retained text beneath Saved answer; Received stays distinct from Applied because starting/resuming work alone does not apply an answer. A received answer exposes Affected work (Task decision plus eligible unfinished steps only), Resulting instruction or decision and Apply answer; applying to a future step records the instruction, retains the previous plan revision and increments the step revision, while Task decision creates a linked task decision before changing status to Applied. Completed evidence, deferred work and stale answer revisions are rejected; Applied entries replace the application form with the chosen affected work and resulting instruction while preserving the original answer. Ordinary owner-authorised task lifecycle retains scoped checkpoints and stopping with questions/answers/plan revisions retained; no offensive workflow capability is exposed. Validation and neutral foreign ownership boundaries verified";
     }
 
     private async Task<string> McpConnectorsAsync()

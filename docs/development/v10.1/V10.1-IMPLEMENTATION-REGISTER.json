@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-21T10:18:22.727844+00:00",
+  "generated_at": "2026-12-21T10:38:56.330006+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 2776,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 191,
+      "NOT_STARTED": 2774,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 193,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
@@ -22,9 +22,9 @@
     },
     "foundation_runtime_status_requirements_by_foundation": {
       "F-INFO": 47,
-      "F-TRUST": 66,
+      "F-TRUST": 67,
       "F-INTEL": 20,
-      "F-PLAT": 25,
+      "F-PLAT": 26,
       "GOVERNANCE": 33
     },
     "product_host_ui_workflow_verified_requirements": [
@@ -42,9 +42,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 114,
+      "passed": 115,
       "failed": 0,
-      "total": 114,
+      "total": 115,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -269,11 +269,13 @@
         "V10-REQ-00582",
         "V10-REQ-00585",
         "V10-REQ-00586",
-        "V10-REQ-00590"
+        "V10-REQ-00590",
+        "V10-REQ-00595"
       ],
-      "remaining_requirement_count": 160,
+      "remaining_requirement_count": 159,
       "evidence_checks": [
         "info.delegated-work",
+        "info.development-no-assumptions",
         "info.development-team",
         "info.integration-package-registry",
         "intel.experiment-trial-results",
@@ -1172,12 +1174,13 @@
         "V10-REQ-00591",
         "V10-REQ-00592",
         "V10-REQ-00593",
+        "V10-REQ-00594",
         "V10-REQ-00603",
         "V10-REQ-00607",
         "V10-REQ-00608",
         "V10-REQ-02677"
       ],
-      "remaining_requirement_count": 68,
+      "remaining_requirement_count": 67,
       "evidence_checks": [
         "info.canonical-artifact-links",
         "info.clipboard-payload",
@@ -1185,6 +1188,7 @@
         "info.concurrent-edits",
         "info.delegated-work",
         "info.development-autonomous",
+        "info.development-no-assumptions",
         "info.development-review-verification",
         "info.development-team",
         "info.external-effects",
@@ -12805,9 +12809,11 @@
       "owning_capability": "CAP-TRUST-PERMISSIONS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "info.development-no-assumptions"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00595",
@@ -12816,9 +12822,11 @@
       "owning_capability": "CAP-PLAT-RUNTIME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "info.development-no-assumptions"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00596",

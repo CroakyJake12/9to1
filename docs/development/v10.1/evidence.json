@@ -474,6 +474,10 @@
       "V10-REQ-00591",
       "V10-REQ-00592",
       "V10-REQ-00593"
+    ],
+    "info.development-no-assumptions": [
+      "V10-REQ-00594",
+      "V10-REQ-00595"
     ]
   },
   "product_checks": [
