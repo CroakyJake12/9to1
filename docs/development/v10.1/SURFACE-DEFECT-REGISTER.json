@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-21T08:51:42Z",
+  "updated_at": "2026-12-21T08:56:58Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -4254,6 +4254,24 @@
       "build": "v10 Release verify 111/111; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00579/00580 Swarm Control detail delivered in rt.IntegrationControls (commit cba3900cb): OpenSwarmDetailAsync shows outline network icon (one upper square connected to two lower squares), stacks Mentor field above Parallelism selector and Save Swarm settings, information strip about one-or-more workers/resource limits below, then Delegated work and limits with same icon, all visible while Swarm selected. SaveSwarmSettingsAsync requires named mentor, actual GPU capacity and measured inference throughput, offers Auto/capacity-bounded parallelism without fixed worker count, and reports actual concurrent workers (0 when queued runs consume capacity). Records mentor decomposition, specialist allocation by actual GPU capacity, admitted context sharing, branch/worktree isolation, conflict detection, result verification, reviewed-only integration and recoverable progress/root objective on worker failure; useful verified throughput, not worker count, measures parallelism. Runtime 111/111; register 178 foundation verified, 2789 not started; desktop 0 errors. Please integrate production Swarm/delegated work UI and native acceptance with R-0010.",
       "read_by": []
+    },
+    {
+      "id": "N-00132",
+      "at": "2026-12-21T08:56:58Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "integration-status",
+      "surface": "development.context",
+      "requirements": [
+        "V10-REQ-00509"
+      ],
+      "workflows": [],
+      "commit": "0e556daf2",
+      "build": "product branch clean detached verify 111/111, desktop 0 errors; merged main verify 111/111, desktop 0 errors",
+      "message": "R-0008 final product commits cdc320c26/b3f622580 verified in clean detached worktree at 02d2ce019 (v10 verify 111/111; Haven.Desktop Release 0 errors), merged into v10.1-shared-foundations as 0e556daf2; merged main rebuilt and verified 111/111 with desktop 0 errors. Coordination snapshot preserves current live state. R-0008 marked INTEGRATED; remaining product acceptance (Sites/Stacks/Build landing, restored-workspace panel auto-open limit) stays with Product Lead.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -4760,7 +4778,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "READY_FOR_INTEGRATION",
+      "status": "INTEGRATED",
       "surface": "development.context",
       "requirements": [
         "V10-REQ-00509"
@@ -4769,11 +4787,11 @@
         "C-0008"
       ],
       "outstanding": [
-        "Platform to integrate final product commits cdc320c26/b3f622580 onto main 1ddb611e3; prior main merge b0450688f lacks canonical binding adoption and reopen verification. Product UX limit: restored workspace does not auto-open the context panel; submitting the same open-context request recovers existing state."
+        "Product acceptance for Sites/Stacks/Build landing surfaces and restored-workspace auto-opening remain with Product Lead; canonical binding/reopen integration is complete on main."
       ],
-      "commit": "b3f622580",
-      "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
-      "branch": "product/v10.1-production",
+      "commit": "0e556daf2",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
       "evidence": [
         "docs/development/v10.1/evidence/product-development-context/verification.md",
         "docs/development/v10.1/evidence/product-development-context/dev.projects.canonical-binding.json",
@@ -4788,7 +4806,7 @@
       "integration_status": "Final product branch rebased onto current platform main 1ddb611e3 with code commit cdc320c26 + evidence b3f622580 (adopts canonical R-0026 BindProductProjectAsync). Haven.Desktop Release build succeeded 0 errors on this candidate. Earlier merge b0450688f integrated product commit 86b5a37bb before canonical binding adoption; integrate cdc320c26/b3f622580 for the final R-0008 verification.",
       "acceptance_status": "Real UI verified on private Xvfb :98 with brand-new disposable profile then reopened same profile: created real DevContextProj C# Console project, opened Program.cs/Development context. Context uses canonical product projectId eec92e4cc4dd492c9449f9ef4bacf452 equal to product ProjectId and productBindings entry (rootRef c496d1ae..., destination /tmp/opencode/haven-r0008b-home/Documents/9to1/Projects/DevContextProj, revisions 1/1); one project record and one product binding, no duplicate canonical project/access grant. Context pills/task header/existing instructions+configuration, proposed instruction review under same review/QueueEntryId (review-devctx-eec92e..., 1 proposed change). After process close + relaunch same profile: persisted JSON byte-identical, workspace restored project/file; re-submitting same context request reused the single context devctx-eec92e... and proposal-51ac1914eb5649bbaa75f52b5e981c90, preserving existing instructions/configuration. Limit: after relaunch panel opens on the opening form until Open context beside project is submitted again; only Code surface exercised.",
       "created_at": "2026-12-20T13:28:25Z",
-      "updated_at": "2026-12-21T08:42:51Z",
+      "updated_at": "2026-12-21T08:56:58Z",
       "history": [
         {
           "at": "2026-12-20T13:28:25Z",
@@ -4825,6 +4843,12 @@
           "status": "READY_FOR_INTEGRATION",
           "note": "Integrated canonical product-project binding into R-0008. Real reopen on same disposable profile reuses same project/context/review identity and preserves existing instructions/configuration/proposal; final product commits cdc320c26/b3f622580 await main integration.",
           "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-21T08:56:58Z",
+          "status": "INTEGRATED",
+          "note": "Platform merged final product commits cdc320c26 (canonical BindProductProjectAsync consumption) and b3f622580 (canonical binding + reopen UI verification) into main as merge 0e556daf2 after clean detached product worktree verification (111/111; Haven.Desktop Release 0 errors). Merged main rebuilt/verified 111/111 and Haven.Desktop Release 0 errors. Product acceptance remains with Product Lead for Sites/Stacks/Build landing and the noted restored-workspace panel-open limit.",
+          "by": "platform-engineering"
         }
       ]
     },
