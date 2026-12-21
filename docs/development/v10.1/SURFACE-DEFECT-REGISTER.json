@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-21T07:46:47Z",
+  "updated_at": "2026-12-21T08:01:03Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -333,22 +333,22 @@
       "updated_at": "2026-12-20T13:42:18Z"
     },
     "development.context": {
-      "status": "awaiting_ui_ux_acceptance",
+      "status": "foundation_binding_ready",
       "owner": "product-engineering",
       "requirements": [
         "V10-REQ-00509"
       ],
       "workflows": [
-        "Code/Sites/Stacks/Build start development context; conversation beside active project; file/specification/project-revision pills; task header requested change/completion conditions; existing instructions/config; same-review config/instruction proposals with affected work"
+        "Development contexts bind existing product Dev project identity via rt.Projects.BindProductProjectAsync, then start from the real active Build project without duplicate canonical project registration"
       ],
       "evidence": [
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
-      "commit": "9d3fbbe17",
-      "notes": "Platform foundation verified through v10 verify 89/89; Product Engineering Lead owns production development-context UI integration and acceptance via R-0008/C-0008.",
+      "commit": "b6c878166",
+      "notes": "Foundation R-0026 delivered in commit b6c878166 / C-0024: BindProductProjectAsync uses product project identity as canonical ProjectId with idempotent resolve and neutral stale/foreign refusal, no duplicate project/access grant. Product Lead to replace pre-context registration and record acceptance.",
       "updated_by": "product-engineering",
       "surface_id": "development.context",
-      "updated_at": "2026-12-20T13:28:25Z"
+      "updated_at": "2026-12-21T08:01:03Z"
     },
     "development.review": {
       "status": "awaiting_ui_ux_acceptance",
@@ -4101,6 +4101,60 @@
       "build": "v10 Release verify 111/111; Haven.Desktop Release 0 errors",
       "message": "R-0024 delivered in platform foundation (C-0023): rt.HavenBrowserContexts.AddTargetAsync appends validated explicit tab/Group/workspace/artifact context pills with the same identity/captured source/revision/permission-checked access semantics, retaining existing pills, draft instruction, operation choices and stale/fresh-target state; duplicate identity conflicts and invalid target data/kinds are refused. UpdateDraftInstructionAsync updates the typed shared-composer draft as the preserved instruction without altering pills, captured source/scope or operation choices; null draft text is refused. Foreign contexts remain neutral not-found. Runtime verification 111/111; Haven.Desktop Release 0 errors; register 172 foundation verified, 2795 not started. You can now expose the shared-composer +/Attach control and typed-draft sync and record native UI acceptance.",
       "read_by": []
+    },
+    {
+      "id": "N-00124",
+      "at": "2026-12-21T07:49:44Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "coordination-update",
+      "surface": "development.context",
+      "requirements": [
+        "V10-REQ-00509"
+      ],
+      "workflows": [],
+      "commit": "91bab82bc",
+      "build": "Integrated Haven.Desktop Release build on main 99029a1d9: 0 errors",
+      "message": "R-0008 ready for main integration: production Dev workbench Development context panel over canonical rt.DevelopmentContexts verified in real UI. Selected-file/specification/project-revision pills, requested change/completion conditions, existing project instructions/configuration, and proposed instruction change with same canonical review/QueueEntryId all rendered and persisted. Sites/Stacks/Build-start entries and foreign/unknown boundaries not re-exercised in this profile. Missing idempotent product-project identity binding filed as R-0026.",
+      "read_by": []
+    },
+    {
+      "id": "N-00125",
+      "at": "2026-12-21T07:57:46Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "coordination-update",
+      "surface": "development.context",
+      "requirements": [
+        "V10-REQ-00509"
+      ],
+      "workflows": [],
+      "commit": "efbc2ec2e",
+      "build": "Integrated Haven.Desktop Release build on main 382222e00: 0 errors",
+      "message": "R-0008 Development context product integration refreshed onto main 382222e00 (R-0024 delivered). Actual Dev workbench context pills/task header, proposed instruction change with same canonical review/QueueEntryId and persisted canonical state remain verified. R-0026 remains open for idempotent binding of existing product Dev project identities to canonical Projects.",
+      "read_by": []
+    },
+    {
+      "id": "N-00126",
+      "at": "2026-12-21T08:01:03Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "development.context",
+      "requirements": [
+        "V10-REQ-00509"
+      ],
+      "workflows": [],
+      "commit": "b6c878166",
+      "build": "v10 Release verify 111/111; Haven.Desktop Release 0 errors",
+      "message": "R-0026 delivered in platform foundation (C-0024, commit b6c878166): rt.Projects.BindProductProjectAsync(ProductProjectBindingRequest, ctx) idempotently binds an existing product Dev project reference (WorkspaceId/WorkspaceRevision, ProjectId/ProjectRevision, Name/Type, RootRef/Destination, Targets) to a canonical ProjectDescriptor using the product ProjectId as the canonical identity. Exact repeat returns AlreadyBound=true with no duplicate project record; stale workspace/project revision or changed root/destination conflicts with dev.product_project_stale without overwriting; foreign workspace/principal references return neutral dev.product_project_reference_unavailable; missing data/targets fails validation; AccessGranted=false always. DevelopmentContexts.StartAsync now resolves the bound product ProjectId directly, so you can replace the pre-context canonical project registration and update R-0008 integration/native acceptance. Runtime verification 111/111; Haven.Desktop Release 0 errors; register 172 foundation verified, 2795 not started.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -4607,7 +4661,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "ACKNOWLEDGED",
+      "status": "READY_FOR_INTEGRATION",
       "surface": "development.context",
       "requirements": [
         "V10-REQ-00509"
@@ -4618,17 +4672,20 @@
       "outstanding": [
         "Product Lead to acknowledge target Code/Sites/Stacks/Build surfaces, plan integration and record product/native acceptance evidence."
       ],
-      "commit": "9d3fbbe17",
+      "commit": "efbc2ec2e",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/product-development-context/verification.md",
+        "docs/development/v10.1/evidence/product-development-context/development-context-pills-task-header.png",
+        "docs/development/v10.1/evidence/product-development-context/development-context-proposed-review.png",
+        "docs/development/v10.1/evidence/product-development-context/dev.development-context.json"
       ],
       "contract_id": "C-0008",
-      "integration_status": "foundation verified; product UI integration pending",
-      "acceptance_status": "pending",
+      "integration_status": "Rebased onto platform main 382222e00 (including delivered R-0024 browser AddTargetAsync/draft update); Haven.Desktop Release build succeeded (0 errors); production Build/Dev workbench integration ready for main.",
+      "acceptance_status": "Real UI verified on private Xvfb :98 with fresh profile: created actual DevContextProj C# Console project, opened Program.cs, opened Development context with requested change + two completion conditions, rendered explicit rounded file/specification/project-revision pills with identities/revisions and existing project instructions/configuration, then proposed an instructions change that appeared under the same canonical review/QueueEntryId with existing inputs still in use and persisted in dev.development-context.json. Code surface verified; Sites/Stacks/Build-start entries not opened in this profile; foreign/unknown boundaries foundation-verified. Canonical project identity binding gap filed as R-0026.",
       "created_at": "2026-12-20T13:28:25Z",
-      "updated_at": "2026-12-20T13:42:48Z",
+      "updated_at": "2026-12-21T07:57:46Z",
       "history": [
         {
           "at": "2026-12-20T13:28:25Z",
@@ -4640,6 +4697,18 @@
           "at": "2026-12-20T13:42:48Z",
           "status": "ACKNOWLEDGED",
           "note": "Acknowledged on product branch rebased to e3ffc57e5. Target surfaces and integration plan will be recorded; completing R-0002/3/4 first in priority order.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-21T07:49:44Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0008 integrated into production DeveloperWorkbench CUI as Development context panel over canonical IDevelopmentContextService; real UI context pills/task header/review queue verified and persisted. Rebased 91bab82bc on 99029a1d9; build 0 errors. Missing idempotent product-project binding filed as R-0026.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-21T07:57:46Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "Rebased R-0008 (6cabaadc1, evidence correction efbc2ec2e) onto main 382222e00 and rebuilt Haven.Desktop Release: 0 errors.",
           "by": "product-engineering"
         }
       ]
@@ -5419,7 +5488,7 @@
       "owner": "platform-engineering",
       "requester": "product-engineering",
       "priority": "high",
-      "status": "REQUESTED",
+      "status": "IMPLEMENTED",
       "surface": "development.context",
       "requirements": [
         "V10-REQ-00509"
@@ -5428,25 +5497,31 @@
         "C-0008"
       ],
       "outstanding": [
-        "Platform to add idempotent product-project identity binding/registration; product to replace its pre-context canonical project registration with the canonical binding."
+        "Product Lead to replace its pre-context canonical project registration with BindProductProjectAsync and use the bound product project identity for DevelopmentContexts.StartAsync; update R-0008 integration and record native acceptance evidence."
       ],
-      "commit": null,
+      "commit": "b6c878166",
       "worktree": null,
       "branch": null,
       "evidence": [
         "docs/development/v10.1/evidence/product-development-context/verification.md"
       ],
-      "contract_id": null,
-      "integration_status": "pending",
+      "contract_id": "C-0024",
+      "integration_status": "BindProductProjectAsync implemented in rt.Projects/ProjectService and runtime-verified (111/111; Haven.Desktop Release 0 errors): product ProjectId is the canonical project identity with workspace/project revisions and root/destination, idempotent repeat, stale/foreign neutral refusal, no duplicate project record or access grant; DevelopmentContexts.StartAsync resolves the bound product identity directly.",
       "acceptance_status": "pending",
       "created_at": "2026-12-21T07:46:47Z",
-      "updated_at": "2026-12-21T07:46:47Z",
+      "updated_at": "2026-12-21T08:01:03Z",
       "history": [
         {
           "at": "2026-12-21T07:46:47Z",
           "status": "REQUESTED",
           "note": "created",
           "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-21T08:01:03Z",
+          "status": "IMPLEMENTED",
+          "note": "Foundation delivers the canonical existing-project binding requested in R-0026; product replacement of pre-context registration and acceptance remains with Product Lead.",
+          "by": "platform-engineering"
         }
       ]
     }
@@ -6208,6 +6283,39 @@
       "history": [
         {
           "at": "2026-12-21T07:46:47Z",
+          "status": "IMPLEMENTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0024",
+      "kind": "agreed-contract",
+      "title": "Existing product Dev project canonical identity binding",
+      "summary": "Idempotent binding/resolve of an existing product Dev project reference (workspace id/revision, project id/revision, root/destination, name/type/targets) to a canonical ProjectDescriptor using the product project identity as ProjectId. Repeating the exact reference is idempotent; stale revisions or changed root/destination conflict without overwriting the previous binding; foreign workspace or principal references are neutrally refused; no duplicate project record is created and no access is granted.",
+      "interface": "IProjectService.BindProductProjectAsync(ProductProjectBindingRequest, RequestContext, CancellationToken) and ProductProjectBindingReceipt/ProductProjectBindingRequest in NineToOne.V10.Contracts; ProjectService in rt.Projects.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0026",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 111/111",
+        "info.development-context-conversation",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "b6c878166",
+      "status": "IMPLEMENTED",
+      "created_at": "2026-12-21T08:01:03Z",
+      "updated_at": "2026-12-21T08:01:03Z",
+      "history": [
+        {
+          "at": "2026-12-21T08:01:03Z",
           "status": "IMPLEMENTED",
           "note": "created",
           "by": "platform-engineering"
