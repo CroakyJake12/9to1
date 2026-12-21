@@ -289,10 +289,14 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         var targets = _project.Project.TargetPlatforms.Count > 0
                             ? _project.Project.TargetPlatforms
                             : [_project.Root.EnvironmentId];
-                        var canonicalProjectId = await service.RegisterDevelopmentProjectAsync(
-                            _project.Project.Name, _project.Project.ProjectTypeId, _project.Root.Location,
-                            _project.Root.EnvironmentId, targets, cancellationToken).ConfigureAwait(false);
-                        projectId = canonicalProjectId;
+                        var binding = await service.BindDevelopmentProjectAsync(
+                            _project.Reference.ProjectId.ToString("N"),
+                            _project.Reference.ProjectRevision.ToString(CultureInfo.InvariantCulture),
+                            _project.Workspace.Revision.ToString(CultureInfo.InvariantCulture),
+                            _project.Project.Name, _project.Project.ProjectTypeId,
+                            _project.Root.RootId.ToString("N"), _project.Root.Location, targets,
+                            cancellationToken).ConfigureAwait(false);
+                        projectId = binding.ProjectId;
                         contextView = await service.StartAsync(new DevelopmentContextStartRequest(
                             contextId, projectId, surface, requested, conditions,
                             [new DevelopmentContextFile(fileId.ToString("N"), path, revision)],

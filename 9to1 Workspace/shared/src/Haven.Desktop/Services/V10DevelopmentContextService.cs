@@ -24,20 +24,21 @@ internal sealed class V10DevelopmentContextService
             .ConfigureAwait(false);
     }
 
-    /// <summary>Registers the active product Build project in the canonical
-    /// Projects owner so the canonical development context can resolve its
-    /// project identity. Foundation currently has no idempotent bridge from a
-    /// product Dev project identity (requested as R-0025); the canonical
-    /// project carries the actual project name, type, destination, environment
-    /// and targets, and its returned ProjectId is the context's project owner.</summary>
-    public async Task<string> RegisterDevelopmentProjectAsync(string name, string type, string destination,
-        string environment, IReadOnlyList<string> targets, CancellationToken token = default)
+    /// <summary>Binds the existing product Dev project identity to the canonical
+    /// Projects owner. The canonical BindProductProjectAsync is idempotent, uses
+    /// the product ProjectId as the canonical project identity, preserves the
+    /// product workspace/project revisions, root reference and destination, and
+    /// creates no duplicate project record or access grant.</summary>
+    public async Task<ProductProjectBindingReceipt> BindDevelopmentProjectAsync(
+        string projectId, string projectRevision, string workspaceRevision, string name, string type,
+        string rootRef, string destination, IReadOnlyList<string> targets, CancellationToken token = default)
     {
         var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
-        var receipt = await runtime.Projects.CreateAsync(new ProjectCreateRequest(
-            name, type, destination, environment, true, targets), runtime.OwnerContext, token)
+        var request = new ProductProjectBindingRequest(
+            runtime.OwnerContext.Scope.WorkspaceId, workspaceRevision, projectId, projectRevision, name, type,
+            rootRef, destination, targets);
+        return await runtime.Projects.BindProductProjectAsync(request, runtime.OwnerContext, token)
             .ConfigureAwait(false);
-        return receipt.ProjectId;
     }
 
     public async Task<DevelopmentContextView?> TryInspectAsync(string contextId, CancellationToken token = default)
