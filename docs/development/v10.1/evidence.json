@@ -455,6 +455,11 @@
       "V10-REQ-00553",
       "V10-REQ-00554",
       "V10-REQ-00555"
+    ],
+    "info.delegated-work": [
+      "V10-REQ-00581",
+      "V10-REQ-00582",
+      "V10-REQ-00583"
     ]
   },
   "product_checks": [

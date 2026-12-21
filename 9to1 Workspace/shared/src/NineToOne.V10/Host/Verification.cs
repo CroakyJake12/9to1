@@ -132,6 +132,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.organise-composer-binding", OrganiseComposerBindingAsync).ConfigureAwait(false);
         await Add(checks, "info.integration-package-registry", IntegrationPackageRegistryAsync).ConfigureAwait(false);
         await Add(checks, "info.integration-controls", IntegrationControlsAsync).ConfigureAwait(false);
+        await Add(checks, "info.delegated-work", DelegatedWorkAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -17296,6 +17297,339 @@ public sealed class VerificationRunner
             "Attach Control search leaked another principal's Controls");
 
         return "Controls are organised under Planning, Execution, Collaboration and Review and exposed through Attach and Advanced -> Controls with the dedicated task view, Back to task, categorised list/right detail, row icon/name/outcome/description/enabled indicator, separate selection highlight and enable/disable controls; selecting a row or pill never changes enablement. Presets are explicit, detect missing prerequisites and incompatible combinations with resolutions without silently removing chosen Controls or granting permission, and preserve task-specific overrides. Timer/deadline, Repeat target/interval and Swarm mentor or at least two Team members gate readiness; settings have explicit Save actions and truthful missing messages, never new access or publishing authority. Swarm detail uses the outline network icon (one upper square connected to two lower squares), stacks the Mentor text field above the Parallelism selector and Save Swarm settings, then an information strip about one or more workers and resource limits followed by Delegated work and limits with the same icon, all visible while selected. Swarm settings name the mentor, require parallelism that fits actual GPU capacity and measured inference throughput rather than a fixed worker count, never claim concurrent execution when runs are queued, and record that the mentor decomposes the objective, allocates specialists by actual GPU capacity, shares admitted project context, isolates conflicting work in branches/worktrees, detects conflicts, verifies results and integrates only reviewed changes while worker failure preserves recoverable progress and the root objective; useful verified throughput, not worker count, measures parallelism. Attach Controls sits below Skills and above Actions with three slider tracks/chevron, expanded add-plus rows, newly-entered-query search, checkmarks for enabled/staged Controls, query-only inline pill replacement/retention, repeated-selection no-switch/no-duplicate, pill details/actions and draft X removal. Mobile/persistence preserve Navigation drawer, two-column grid, bottom navigation, focus/touch dimensions, each task's own selections/settings and no silent preset on new tasks; validation and neutral foreign boundaries verified";
+    }
+
+    private async Task<string> DelegatedWorkAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        const string root = "root-delegated-1";
+        var empty = await rt.DelegatedWork.OpenAsync(root, owner).ConfigureAwait(false);
+        Expect(empty.RootRunId == root && empty.PrincipalId == rt.Owner.PrincipalId && !empty.RootStopped &&
+               empty.ChildRuns.Count == 0 && empty.RunningCount == 0 && empty.QueuedCount == 0 &&
+               empty.CompletedCount == 0 && empty.FailedCount == 0 && empty.StoppedCount == 0 &&
+               empty.PausedCount == 0 && empty.SpentTokens == 0 && empty.ReservedTokens == 0 &&
+               empty.AggregateTokenBudget == 10000 &&
+               empty.BadgesFormRowAboveTwoColumnWorkArea && empty.WiderLeftColumn &&
+               empty.ChildRunsLabel == "Child runs" && empty.NewChildRunLabel == "New child run" &&
+               empty.ChildRunsThenNewChildRun && empty.NarrowerRightColumn &&
+               empty.JoinAndExecutionPolicyLabel == "Join and execution policy" &&
+               empty.RecoveryCheckpointsLabel == "Recovery checkpoints" &&
+               empty.PolicyCardThenRecoveryCheckpoints &&
+               empty.AllWorkersLabel == "All workers" && empty.AllWorkersIcon == "arrow-left" &&
+               empty.AllWorkersPosition == "upper-right-of-header" &&
+               empty.NewChildRunForm.NameLabel == "Name" && empty.NewChildRunForm.ObjectiveLabel == "Objective" &&
+               empty.NewChildRunForm.ExplicitModelLabel == "Explicit model" &&
+               empty.NewChildRunForm.ProviderRouteLabel == "Provider route" &&
+               empty.NewChildRunForm.ParentRunLabel == "Parent run" &&
+               empty.NewChildRunForm.StartingContextLabel == "Starting context" &&
+               empty.NewChildRunForm.RequestedScopeLabel == "Requested scope" &&
+               empty.NewChildRunForm.TokenReservationLabel == "Token reservation" &&
+               empty.NewChildRunForm.StartingContextOptions.SequenceEqual(
+                   ["None", "Parent snapshot", "Selected content"], StringComparer.Ordinal) &&
+               empty.NewChildRunForm.CreateChildRunLabel == "Create child run" &&
+               empty.NewChildRunForm.CreateChildRunIcon == "plus" &&
+               empty.NewChildRunForm.NameAboveObjective && empty.NewChildRunForm.ModelAndRouteShareNextRow &&
+               empty.NewChildRunForm.ParentStartingContextScopeReservationStacked &&
+               empty.NewChildRunForm.CreateBelowFields && empty.NewChildRunForm.PairedFieldsStackOnMobile &&
+               empty.Policies.JoinPolicyOptions.SequenceEqual(
+                   ["Collect", "Join all", "Join any", "Require all", "Best effort", "Fail fast"], StringComparer.Ordinal) &&
+               empty.Policies.AfterJoinAnyWinnerOptions.SequenceEqual(
+                   ["Continue remaining workers", "Stop remaining workers"], StringComparer.Ordinal) &&
+               empty.Policies.WhenParentPausesOptions.SequenceEqual(
+                   ["Pause children", "Continue children"], StringComparer.Ordinal) &&
+               empty.Policies.SavePoliciesLabel == "Save policies" &&
+               empty.Policies.ApplyJoinPolicyLabel == "Apply join policy" &&
+               empty.Policies.PauseChildrenLabel == "Pause children" &&
+               empty.Policies.JoinPolicyAboveAfterJoinAnyWinner &&
+               empty.Policies.AfterJoinAnyWinnerAboveWhenParentPauses &&
+               empty.Policies.MaximumActiveChildrenPairedWithMaximumDepth &&
+               empty.Policies.AggregateTokenBudgetBelowPairedFields &&
+               empty.Policies.SavePoliciesBelowBudget &&
+               empty.Policies.ApplyJoinPolicyAndPauseChildrenShareActionRow &&
+               empty.Policies.PairedFieldsStackOnMobile &&
+               empty.Policies.LimitsDoNotReplaceResourceAvailability &&
+               empty.Policies.ResourceAvailabilityNote.Contains("do not replace actual resource availability", StringComparison.OrdinalIgnoreCase) &&
+               empty.RecoveryCheckpoints.Count == 0 &&
+               empty.RecoveryCheckpointsAboveSaveCheckpoint && empty.SaveCheckpointLabel == "Save checkpoint" &&
+               empty.SaveCheckpointIcon == "flag" && empty.SaveCheckpointOutlinedFlagIcon &&
+               empty.ActionsVisibleWhenLifecycleApplies && empty.ActionsVisibleWithoutHover &&
+               empty.SupportedFallbackVisibleAndAuthorised && empty.ExplicitRetryOrRestoreNotAutomaticAfterRootStop &&
+               empty.RestoredWorkDistinguishesReconstructedFromExactContinuation &&
+               empty.RestoredWorkUsesCurrentPermission && empty.CompletedEffectsNotReplayed &&
+               empty.ExplicitModelNotSilentlySubstituted &&
+               empty.Message.Contains("no child runs", StringComparison.OrdinalIgnoreCase),
+            "delegated work surface did not start empty with child-run list/new-child form/policy card/checkpoint list layout, badge row and two-column work area");
+
+        await ExpectV10Async(
+            () => rt.DelegatedWork.SavePoliciesAsync(new DelegatedPoliciesRequest(
+                root, "Join everything", "Stop remaining workers", "Pause children", 2, 3, 2000), owner),
+            "delegated-work.join_policy_invalid", "invalid join policy").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DelegatedWork.SavePoliciesAsync(new DelegatedPoliciesRequest(
+                root, "Join any", "Ignore remaining", "Pause children", 2, 3, 2000), owner),
+            "delegated-work.join_any_winner_invalid", "Join any without continue/stop declaration").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DelegatedWork.SavePoliciesAsync(new DelegatedPoliciesRequest(
+                root, "Join any", "Stop remaining workers", "Ignore pause", 2, 3, 2000), owner),
+            "delegated-work.parent_pause_invalid", "invalid parent-pause policy").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DelegatedWork.SavePoliciesAsync(new DelegatedPoliciesRequest(
+                root, "Join any", "Stop remaining workers", "Pause children", 0, 3, 2000), owner),
+            "delegated-work.policies_invalid", "zero maximum active children").ConfigureAwait(false);
+        var policies = await rt.DelegatedWork.SavePoliciesAsync(new DelegatedPoliciesRequest(
+            root, "Join any", "Stop remaining workers", "Pause children", 2, 3, 2000), owner).ConfigureAwait(false);
+        Expect(policies.Policies.JoinPolicy == "Join any" &&
+               policies.Policies.AfterJoinAnyWinner == "Stop remaining workers" &&
+               policies.Policies.WhenParentPauses == "Pause children" &&
+               policies.Policies.MaximumActiveChildren == 2 && policies.Policies.MaximumDepth == 3 &&
+               policies.Policies.AggregateTokenBudget == 2000 && policies.AggregateTokenBudget == 2000 &&
+               policies.Policies.Saved && policies.Policies.JoinPolicyOptions.Count == 6 &&
+               policies.Policies.LimitsDoNotReplaceResourceAvailability &&
+               policies.Policies.ResourceAvailabilityNote.Contains("queued runs wait for real GPU/inference capacity", StringComparison.Ordinal),
+            "saving delegated policies did not retain join/join-any/parent-pause/max active/depth/aggregate budget with visible layout and resource-availability note");
+
+        await ExpectV10Async(
+            () => rt.DelegatedWork.CreateChildRunAsync(new DelegatedChildCreateRequest(
+                root, "Research", "Research rival designs", "model-alpha", "route-primary", root,
+                "Parent snapshot", "Implement dashboard", 0), owner),
+            "delegated-work.child_invalid", "child run without positive token reservation").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DelegatedWork.CreateChildRunAsync(new DelegatedChildCreateRequest(
+                root, "Research", "Research rival designs", "model-alpha", "route-primary", root,
+                "Selected content", "Implement dashboard", 100), owner),
+            "delegated-work.starting_context_invalid", "Selected content without selected content summary").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DelegatedWork.CreateChildRunAsync(new DelegatedChildCreateRequest(
+                root, "Research", "Research rival designs", "model-alpha", "route-primary", root,
+                "None", "Implement dashboard", 2500), owner),
+            "delegated-work.budget_exceeded", "child reservation exceeding aggregate budget").ConfigureAwait(false);
+
+        var created = await rt.DelegatedWork.CreateChildRunAsync(new DelegatedChildCreateRequest(
+            root, "Research", "Research rival designs", "model-alpha", "route-primary", root,
+            "Parent snapshot", "Implement dashboard", 400, "Selected file layout findings", "child-research"), owner)
+            .ConfigureAwait(false);
+        var research = created.ChildRuns.Single();
+        Expect(research.RunId == "child-research" && research.Name == "Research" &&
+               research.Objective == "Research rival designs" && research.ExplicitModel == "model-alpha" &&
+               research.ProviderRoute == "route-primary" && research.ModelRoute == "model-alpha / route-primary" &&
+               research.Attempt == 1 && research.State == "queued" && research.StateBadge == "Queued" &&
+               research.ParentRunId == root && research.ParentIsRoot && research.CausalParent == root &&
+               research.StartingContextKind == "Parent snapshot" &&
+               research.StartingContext == "Selected file layout findings" &&
+               research.RequestedScope == "Implement dashboard" &&
+               research.RequestedScopeWithinParentAuthorisation && research.Depth == 1 &&
+               research.ContinuationType == "initial" && research.PreviousAttemptId is null &&
+               !research.RetainsPriorEvidence && !research.IsRestored && !research.IsReconstructed &&
+               !research.ExactContinuation && research.CurrentPermission == rt.Owner.PrincipalId &&
+               research.TokenReservation == 400 && research.SpentTokens == 0 &&
+               !research.CompletedEffectsReplayed && research.ExplicitModelNotSubstituted &&
+               research.NameLeftStateBadgeRight && research.ObjectiveUnderName &&
+               research.ModelRouteAttemptResultUnderneath && research.InspectBelowResult &&
+               research.Actions.Count == 2 && research.Actions[0] is
+                   { ActionId: "inspect", Label: "Inspect", Enabled: true } &&
+               research.Actions[1] is { ActionId: "stop-subtree", Label: "Stop subtree", Enabled: true } &&
+               research.Actions.All(action => action.Enabled) && research.ActionsVisibleWhenLifecycleApplies &&
+               research.ActionsVisibleWithoutHover &&
+               created.QueuedCount == 1 && created.RunningCount == 0 && created.ReservedTokens == 400 &&
+               created.SpentTokens == 0,
+            "child run card/detail did not retain identity/objective/explicit model and route/parent/starting context/requested scope/attempt/state/token reservation or Inspect-then-Stop-subtree actions");
+        var started = await rt.DelegatedWork.StartChildAsync(new DelegatedChildActionRequest(root, "child-research"), owner)
+            .ConfigureAwait(false);
+        var runningResearch = started.ChildRuns.Single(child => child.RunId == "child-research");
+        Expect(runningResearch.State == "running" && started.RunningCount == 1 && started.QueuedCount == 0 &&
+               runningResearch.Actions.Any(action => action.ActionId == "stop-subtree" && action.Label == "Stop subtree") &&
+               runningResearch.Actions.All(action => action.ActionId != "retry"),
+            "starting a queued child did not move it to running with the applicable Stop subtree action");
+
+        var nested = await rt.DelegatedWork.CreateChildRunAsync(new DelegatedChildCreateRequest(
+            root, "Inspect tokens", "Check design tokens", "model-beta", "route-secondary", "child-research",
+            "Selected content", "Inspect design tokens", 100, "Selected design token file", "child-tokens"), owner)
+            .ConfigureAwait(false);
+        var tokens = nested.ChildRuns.Single(child => child.RunId == "child-tokens");
+        Expect(tokens.ParentRunId == "child-research" && !tokens.ParentIsRoot &&
+               tokens.CausalParent == "child-research" && tokens.Depth == 2 &&
+               tokens.StartingContextKind == "Selected content" && tokens.StartingContext == "Selected design token file" &&
+               tokens.ExplicitModel == "model-beta" && tokens.ProviderRoute == "route-secondary" &&
+               nested.ReservedTokens == 500 && nested.QueuedCount == 1,
+            "nested child run did not retain its causal child parent, depth, selected-content starting context and explicit model/route/reservation");
+
+        var siblingCreated = await rt.DelegatedWork.CreateChildRunAsync(new DelegatedChildCreateRequest(
+            root, "Review dashboard", "Review layout alternatives", "model-gamma", "route-tertiary", root,
+            "None", "Review dashboard", 200, null, "child-review"), owner).ConfigureAwait(false);
+        _ = await rt.DelegatedWork.StartChildAsync(new DelegatedChildActionRequest(root, "child-review"), owner)
+            .ConfigureAwait(false);
+        var siblingDone = await rt.DelegatedWork.CompleteChildAsync(new DelegatedChildFinishRequest(
+            root, "child-review", "Sibling result retained: use responsive two-column cards.", null, 150), owner)
+            .ConfigureAwait(false);
+        var review = siblingDone.ChildRuns.Single(child => child.RunId == "child-review");
+        Expect(review.State == "completed" && review.StateBadge == "Completed" &&
+               review.Output == "Sibling result retained: use responsive two-column cards." &&
+               review.ResultText == review.Output && review.SpentTokens == 150 &&
+               siblingDone.CompletedCount == 1 && siblingDone.SpentTokens == 150 &&
+               siblingDone.ReservedTokens == 500,
+            "completed sibling did not retain output/spent tokens while reservations remained for active/queued children");
+        await ExpectV10Async(
+            () => rt.DelegatedWork.CompleteChildAsync(new DelegatedChildFinishRequest(
+                root, "child-review", "duplicate result", null, 10), owner),
+            "delegated-work.transition_invalid", "completing an already completed child").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DelegatedWork.CompleteChildAsync(new DelegatedChildFinishRequest(
+                root, "child-research", null, " ".PadLeft(3), 10), owner),
+            "delegated-work.result_required", "completing a child without output or error").ConfigureAwait(false);
+
+        var stoppedSubtree = await rt.DelegatedWork.StopSubtreeAsync(
+            new DelegatedChildActionRequest(root, "child-research"), owner).ConfigureAwait(false);
+        var stoppedResearch = stoppedSubtree.ChildRuns.Single(child => child.RunId == "child-research");
+        var stoppedTokens = stoppedSubtree.ChildRuns.Single(child => child.RunId == "child-tokens");
+        var stillDone = stoppedSubtree.ChildRuns.Single(child => child.RunId == "child-review");
+        Expect(stoppedResearch.State == "stopped" && stoppedTokens.State == "stopped" &&
+               stillDone.State == "completed" && stillDone.Output == review.Output &&
+               stoppedSubtree.StoppedCount == 2 && stoppedSubtree.CompletedCount == 1 &&
+               stoppedSubtree.RunningCount == 0 && stoppedSubtree.QueuedCount == 0 &&
+               stoppedSubtree.ReservedTokens == 0 &&
+               stoppedTokens.Events.Any(evt => evt.Summary.Contains("sibling results were retained", StringComparison.Ordinal)) &&
+               stoppedResearch.Events.Any(evt => evt.Kind == "subtree-stopped"),
+            "Stop subtree did not stop the chosen child and descendants while retaining sibling results");
+        var inspectStopped = await rt.DelegatedWork.InspectChildAsync(
+            new DelegatedChildActionRequest(root, "child-research"), owner).ConfigureAwait(false);
+        Expect(inspectStopped.RootRunId == root && inspectStopped.RunId == "child-research" &&
+               inspectStopped.AllWorkersLabel == "All workers" && inspectStopped.AllWorkersIcon == "arrow-left" &&
+               inspectStopped.AllWorkersPosition == "upper-right-of-header" &&
+               inspectStopped.RunIdentityAndScopeAboveOutputAndErrors && inspectStopped.StateAboveRunEvents &&
+               inspectStopped.TwoColumnDetail && inspectStopped.Run.State == "stopped" &&
+               inspectStopped.Run.RequestedScope == "Implement dashboard" &&
+               inspectStopped.Run.ParentRunId == root && inspectStopped.Run.Depth == 1 &&
+               inspectStopped.RunEvents.Count >= 3 &&
+               inspectStopped.RunEvents.Any(evt => evt.Kind == "subtree-stopped") &&
+               inspectStopped.DetailActions.Any(action => action.ActionId == "resume" && action.Label == "Resume") &&
+               inspectStopped.DetailActions.Any(action => action.ActionId == "retry" && action.Label == "Retry child") &&
+               inspectStopped.DetailActions.All(action => action.ActionId != "stop-subtree") &&
+               inspectStopped.ActionsBelowStateAndUsageBadges &&
+               inspectStopped.ActionsVisibleWhenLifecycleApplies &&
+               inspectStopped.ActionsVisibleWithoutHover &&
+               inspectStopped.DistinguishesReconstructedFromExactContinuation &&
+               inspectStopped.UsesCurrentPermission && inspectStopped.CompletedEffectsNotReplayed &&
+               inspectStopped.Message.Contains("applicable recovery or stop actions", StringComparison.Ordinal),
+            "stopped child detail did not show two-column identity/scope/output/errors and state/events with applicable Resume and Retry child actions below state and usage badges");
+
+        var retried = await rt.DelegatedWork.RetryChildAsync(
+            new DelegatedChildActionRequest(root, "child-research"), owner).ConfigureAwait(false);
+        var retry = retried.ChildRuns.Single(child => child.PreviousAttemptId == "child-research");
+        Expect(retry.Attempt == 2 && retry.PreviousAttemptId == "child-research" &&
+               retry.RetainsPriorEvidence && retry.State == "queued" &&
+               retry.ExplicitModel == "model-alpha" && retry.ProviderRoute == "route-primary" &&
+               retry.TokenReservation == 400 && retry.ContinuationType == "retry" &&
+               !retry.CompletedEffectsReplayed && retry.ExplicitModelNotSubstituted &&
+               retried.ChildRuns.Any(child => child.RunId == "child-research" && child.State == "stopped") &&
+               retried.QueuedCount == 1 && retried.StoppedCount == 2 && retried.CompletedCount == 1,
+            "Retry child did not create a linked new attempt with the same explicit model/route and reservation while retaining prior evidence");
+        await ExpectV10Async(
+            () => rt.DelegatedWork.RetryChildAsync(new DelegatedChildActionRequest(root, "child-research"), owner),
+            "delegated-work.retry_exists", "duplicate linked retry attempt").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DelegatedWork.RetryChildAsync(new DelegatedChildActionRequest(root, "child-review"), owner),
+            "delegated-work.retry_not_applicable", "retrying a completed child").ConfigureAwait(false);
+
+        var checkpointed = await rt.DelegatedWork.SaveCheckpointAsync(root, owner).ConfigureAwait(false);
+        var checkpoint = checkpointed.RecoveryCheckpoints.Single();
+        Expect(checkpoint.ChildCount == 4 && checkpoint.SavedAt != default &&
+               checkpoint.StateSummary.Contains("completed child", StringComparison.OrdinalIgnoreCase) &&
+               checkpoint.RestoreLabel == "Restore" && checkpoint.RestoreIcon == "history" &&
+               checkpoint.RestoreAsPausedWorkBelowTimestampAndChildCount &&
+               checkpoint.DistinguishesReconstructedFromExactContinuation &&
+               checkpoint.UsesCurrentPermission && checkpoint.CompletedEffectsNotReplayed &&
+               checkpoint.ExplicitModelNotSubstituted &&
+               checkpointed.RecoveryCheckpointsAboveSaveCheckpoint &&
+               checkpointed.SaveCheckpointLabel == "Save checkpoint" &&
+               checkpointed.SaveCheckpointIcon == "flag" && checkpointed.SaveCheckpointOutlinedFlagIcon,
+            "Save checkpoint did not retain entries above the outlined flag button with timestamp, child count, State summary and Restore action");
+
+        var rootStopped = await rt.DelegatedWork.StopRootAsync(root, owner).ConfigureAwait(false);
+        Expect(rootStopped.RootStopped && rootStopped.ChildRuns.Any(child => child.RunId == "child-review" && child.State == "completed" && child.Output == review.Output) &&
+               rootStopped.ChildRuns.Where(child => child.RunId != "child-review").All(child => child.State == "stopped") &&
+               rootStopped.RunningCount == 0 && rootStopped.QueuedCount == 0 && rootStopped.StoppedCount == 3 &&
+               rootStopped.CompletedCount == 1 &&
+               rootStopped.ChildRuns.All(child => child.Events.All(evt => evt.Kind != "auto-restarted")) &&
+               rootStopped.Message.Contains("no continuation starts automatically", StringComparison.OrdinalIgnoreCase),
+            "root Stop did not propagate to unfinished descendants, retain completed results and avoid automatic continuation");
+        await ExpectV10Async(
+            () => rt.DelegatedWork.ResumeChildAsync(new DelegatedChildActionRequest(root, retry.RunId), owner),
+            "delegated-work.root_stopped", "resuming after root Stop").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DelegatedWork.CreateChildRunAsync(new DelegatedChildCreateRequest(
+                root, "Late child", "Should not start", "model-delta", "route-fourth", root,
+                "None", "Late scope", 50), owner),
+            "delegated-work.root_stopped", "creating child after root Stop").ConfigureAwait(false);
+
+        var restored = await rt.DelegatedWork.RestoreCheckpointAsync(
+            new DelegatedCheckpointRestoreRequest(root, checkpoint.CheckpointId), owner).ConfigureAwait(false);
+        var restoredReview = restored.ChildRuns.Single(child => child.RunId == "child-review");
+        var restoredRetry = restored.ChildRuns.Single(child => child.RunId == retry.RunId);
+        var restoredResearch = restored.ChildRuns.Single(child => child.RunId == "child-research");
+        var restoredTokens = restored.ChildRuns.Single(child => child.RunId == "child-tokens");
+        Expect(!restored.RootStopped && restored.ChildRuns.Count == 4 &&
+               restored.CompletedCount == 1 && restored.PausedCount == 3 &&
+               restored.RunningCount == 0 && restored.QueuedCount == 0 && restored.StoppedCount == 0 &&
+               restoredReview.State == "completed" && restoredReview.Output == review.Output &&
+               restoredReview.IsRestored && !restoredReview.IsReconstructed &&
+               restoredReview.ContinuationType == "completed-effect-retained" &&
+               restoredReview.CompletedEffectsReplayed == false &&
+               restoredRetry.State == "paused" && restoredRetry.IsRestored && restoredRetry.IsReconstructed &&
+               !restoredRetry.ExactContinuation && restoredRetry.CurrentPermission == rt.Owner.PrincipalId &&
+               restoredRetry.ContinuationType == "reconstructed-checkpoint" &&
+               restoredRetry.Events[^1].Kind == "checkpoint-restored" &&
+               restoredRetry.Events[^1].Summary.Contains("reconstructed paused work", StringComparison.Ordinal) &&
+               restoredRetry.Events[^1].Summary.Contains("not an exact continuation", StringComparison.Ordinal) &&
+               restoredResearch.State == "paused" && restoredResearch.IsRestored && restoredResearch.IsReconstructed &&
+               !restoredResearch.ExactContinuation && restoredTokens.State == "paused" &&
+               restoredTokens.IsReconstructed && !restoredTokens.ExactContinuation &&
+               restored.ChildRuns.All(child => !child.CompletedEffectsReplayed) &&
+               restored.ChildRuns.All(child => child.ExplicitModelNotSubstituted) &&
+               restored.Message.Contains("checkpoint", StringComparison.OrdinalIgnoreCase),
+            "checkpoint Restore did not return unfinished delegation to paused reconstructed work under current permission while retaining completed effects without replay or exact-continuation claims");
+        var restoredDetail = await rt.DelegatedWork.InspectChildAsync(
+            new DelegatedChildActionRequest(root, restoredRetry.RunId), owner).ConfigureAwait(false);
+        Expect(restoredDetail.Run.IsRestored && restoredDetail.Run.IsReconstructed &&
+               !restoredDetail.Run.ExactContinuation &&
+               restoredDetail.Run.CurrentPermission == rt.Owner.PrincipalId &&
+               restoredDetail.DetailActions.Any(action => action.ActionId == "resume" && action.Label == "Resume") &&
+               restoredDetail.DistinguishesReconstructedFromExactContinuation &&
+               restoredDetail.UsesCurrentPermission && restoredDetail.CompletedEffectsNotReplayed &&
+               restoredDetail.Message.Contains("reconstructed paused work", StringComparison.Ordinal) &&
+               restoredDetail.Message.Contains("not an exact continuation", StringComparison.Ordinal),
+            "restored child detail did not distinguish reconstructed paused work from exact continuation with current permission and Resume action");
+        var resumed = await rt.DelegatedWork.ResumeChildAsync(
+            new DelegatedChildActionRequest(root, restoredRetry.RunId), owner).ConfigureAwait(false);
+        var resumedRetry = resumed.ChildRuns.Single(child => child.RunId == restoredRetry.RunId);
+        Expect(resumedRetry.State == "queued" && resumed.QueuedCount == 1 &&
+               resumedRetry.Events[^1].Kind == "resumed" &&
+               resumedRetry.Events[^1].Summary.Contains("current permission", StringComparison.Ordinal),
+            "explicit Resume after checkpoint Restore did not return reconstructed work to queued with current permission");
+        await ExpectV10Async(
+            () => rt.DelegatedWork.RestoreCheckpointAsync(
+                new DelegatedCheckpointRestoreRequest(root, "checkpoint-missing"), owner),
+            "delegated-work.checkpoint_not_found", "restoring an unknown checkpoint").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DelegatedWork.StopSubtreeAsync(new DelegatedChildActionRequest(root, "child-review"), owner),
+            "delegated-work.stop_not_applicable", "stopping a completed sibling subtree").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-delegated-work-stranger",
+            PrincipalKind.User, "Delegated Work Stranger", "delegated-work-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DelegatedWork.OpenAsync(root, stranger),
+            "delegated-work.not_found", "foreign delegated root open").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DelegatedWork.InspectChildAsync(new DelegatedChildActionRequest(root, "child-review"), stranger),
+            "delegated-work.not_found", "foreign child detail").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DelegatedWork.RetryChildAsync(new DelegatedChildActionRequest(root, "child-research"), stranger),
+            "delegated-work.not_found", "foreign retry").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DelegatedWork.OpenAsync("   ", owner),
+            "value.rootRunId.required", "delegated root open without identity").ConfigureAwait(false);
+
+        return "Delegated work shows each child's identity, objective, explicit model/route, attempt, state, output/error and Inspect-first card actions plus child detail with causal parent, starting context, requested scope within parent authorisation, depth, continuation type and recorded events. Running/queued counts, spent tokens, reservations and aggregate limits form a row above the two-column work area; the wider left column has Child runs then New child run and the narrower right column Join and execution policy then Recovery checkpoints, with All workers/left arrow at upper-right. New child run stacks name/objective, pairs Explicit model with Provider route, then Parent run, Starting context (None/Parent snapshot/Selected content), Requested scope and Token reservation above Create child run; policies support Collect/Join all/Join any/Require all/Best effort/Fail fast, Join any continue/stop declaration, parent-pause policy, max active children/depth and aggregate budget with Save policies below and Apply join policy/Pause children sharing the next row, paired fields stacking on mobile; limits never replace actual resource availability. Stop subtree stops chosen child/descendants while retaining sibling results, root Stop propagates to unfinished descendants and retains completed results without automatic continuation; Retry child creates a linked new attempt retaining prior evidence and the exact explicit model/route. Checkpoints list saved entries above Save checkpoint with outlined flag icon; Restore returns unfinished work as paused reconstructed work under current permission, not an exact continuation, without replaying completed effects or substituting explicit models, and explicit Retry/Restore is never automatic after root Stop. Validation and neutral foreign boundaries verified";
     }
 
     private async Task<string> McpConnectorsAsync()
