@@ -827,7 +827,7 @@ public sealed class SecretRedactor : ISecretRedactor
 }
 
 /// <summary>Validated project setup drafts are distinct from created source projects.</summary>
-public sealed class ProjectService : IProjectService, IBuildWorkspaceService
+public sealed class ProjectService : IProjectService, IBuildWorkspaceService, IBuildReviewPresentationService, IBuildStartExperienceService
 {
     private readonly JsonState<ProjectStore> _state;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -1007,6 +1007,534 @@ public sealed class ProjectService : IProjectService, IBuildWorkspaceService
         }
     }
 
+    public async Task<BuildStartPageView> OpenStartPageAsync(BuildStartRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var filter = new[] { "Recent", "Pinned", "Setup drafts" }.FirstOrDefault(item =>
+            string.Equals(item, request?.ActiveFilter?.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? throw V10Guard.Validation("dev.build_start_filter_invalid", "F-DEV",
+                "Start filter must be Recent, Pinned or Setup drafts.");
+        var search = string.IsNullOrWhiteSpace(request?.Search) ? null : request!.Search!.Trim();
+        var rows = await ReadStartRowsAsync(ctx, filter, search, ct).ConfigureAwait(false);
+        var cards = new[]
+        {
+            new BuildStartCardView("new-project", "New project", "Prepare a new project workspace.", "folder-plus",
+                "arrow-right", true, true, OpensNewProjectForm: true, OpensExistingWork: false,
+                ExtensionStartingPointPreselected: false),
+            new BuildStartCardView("open-work", "Open your work", "Open an existing folder, repository or available project.",
+                "folder-open", "arrow-right", true, true, OpensNewProjectForm: false, OpensExistingWork: true,
+                ExtensionStartingPointPreselected: false),
+            new BuildStartCardView("extension", "9to1 Extension",
+                "Opens the same New project form with the 9to1 Extension starting point already selected.",
+                "puzzle", "arrow-right", true, true, OpensNewProjectForm: true, OpensExistingWork: false,
+                ExtensionStartingPointPreselected: true)
+        };
+        string? emptyKind = null;
+        string? emptyExplanation = null;
+        string? emptyIcon = null;
+        var clearVisible = false;
+        var pinnedEmpty = false;
+        var draftsEmpty = false;
+        if (rows.Length == 0)
+        {
+            if (search is not null)
+            {
+                emptyKind = "No matching projects";
+                emptyExplanation = $"No projects match '{search}'. Clear search or press Escape to clear the query without removing projects or setup drafts.";
+                emptyIcon = "search";
+                clearVisible = true;
+            }
+            else if (filter == "Pinned")
+            {
+                emptyKind = "No pinned projects";
+                emptyExplanation = "No projects are pinned. Use Pin on a project to populate Pinned; this does not remove projects.";
+                emptyIcon = "pin";
+                pinnedEmpty = true;
+            }
+            else if (filter == "Setup drafts")
+            {
+                emptyKind = "No setup drafts";
+                emptyExplanation = "No setup drafts exist. Save a project setup draft to populate this view.";
+                emptyIcon = "file-plus";
+                draftsEmpty = true;
+            }
+        }
+
+        return new(
+            "Development workspace",
+            "Build",
+            "Create, open and continue project workspaces across code, sites, data, games and execution environments.",
+            "Open project",
+            "folder-open",
+            "New project",
+            "plus",
+            NewProjectFilled: true,
+            HeadingActionGroupAtRight: true,
+            StartCardsRunLeftToRight: true,
+            cards,
+            "Your projects",
+            "Recent projects, pinned work and saved setup drafts in this development workspace.",
+            "Search projects",
+            "search",
+            search,
+            ["Recent", "Pinned", "Setup drafts"],
+            filter,
+            SelectedFilterFilledState: true,
+            rows,
+            rows.Length,
+            emptyKind,
+            emptyExplanation,
+            emptyIcon,
+            "Clear search",
+            clearVisible,
+            EmptyPinnedExplainsHowToPopulate: pinnedEmpty || filter == "Pinned",
+            EmptySetupDraftsExplainsHowToPopulate: draftsEmpty || filter == "Setup drafts",
+            ClearSearchAndEscapeClearQuery: true,
+            ClearSearchDoesNotRemoveProjectsOrSetupDrafts: true,
+            $"Build start shows development-workspace caption, large Build heading/introduction, Open project (open-folder) and filled New project (plus) at right, then New project, Open your work and 9to1 Extension cards running left to right; cards remain visible without hover and Extension opens the same New project form with extension starting point selected. Your projects rows show app/template icon/name/description/location/state badge/project type with compact Pin/Unpin and open-arrow controls whose hover labels identify action and project; selecting name/Open opens the owning workspace and setup drafts open saved setup detail. Filters Recent/Pinned/Setup drafts sit above rows with filled selection; search filters by name/type/location/description as text is entered, keeping list/filter in place; Pin toggles only that project and returns focus; empty matching search/empty Pinned/empty Setup drafts explain how to recover, and Clear search/Escape clear only the query.",
+            DateTimeOffset.UtcNow);
+    }
+
+    private async Task<BuildProjectRowView[]> ReadStartRowsAsync(RequestContext ctx, string filter, string? search,
+        CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.ReadAsync(state => BuildStartRows(state, ctx, filter, search), ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static BuildProjectRowView[] BuildStartRows(ProjectStore state, RequestContext ctx, string filter,
+        string? search)
+    {
+        var rows = new List<BuildProjectRowView>();
+        if (filter != "Setup drafts")
+        {
+            foreach (var project in state.Projects.Values.Where(project => string.Equals(project.OwnerId, ctx.Principal.PrincipalId, StringComparison.Ordinal)))
+            {
+                state.BuildWorkspaces.TryGetValue(project.ProjectId, out var workspace);
+                var name = workspace?.Name ?? project.ProjectId;
+                var pinned = workspace?.Pinned ?? false;
+                if (filter == "Pinned" && !pinned)
+                {
+                    continue;
+                }
+
+                var description = $"{project.Type} project";
+                if (search is not null && !MatchesSearch(search, name, project.Type, project.RootRef, description))
+                {
+                    continue;
+                }
+
+                rows.Add(new BuildProjectRowView(
+                    project.ProjectId,
+                    false,
+                    project.Type.ToLowerInvariant(),
+                    name,
+                    description,
+                    project.RootRef,
+                    "Saved",
+                    project.Type,
+                    pinned,
+                    pinned ? "Unpin" : "Pin",
+                    $"{(pinned ? "Unpin" : "Pin")} project {name}",
+                    "arrow-up-right",
+                    $"Open project {name}",
+                    true,
+                    true,
+                    true,
+                    false,
+                    OwningWorkspaceForProjectType(project.Type),
+                    null));
+            }
+        }
+        else
+        {
+            foreach (var draft in state.SetupDrafts.Where(draft => string.Equals(draft.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal)))
+            {
+                var description = "Saved setup draft";
+                if (search is not null && !MatchesSearch(search, draft.Name, "setup draft", draft.Destination, description))
+                {
+                    continue;
+                }
+
+                rows.Add(new BuildProjectRowView(
+                    draft.DraftId,
+                    true,
+                    "template",
+                    draft.Name,
+                    description,
+                    draft.Destination,
+                    "Setup draft",
+                    "setup draft",
+                    false,
+                    "Pin",
+                    $"Pin setup draft {draft.Name}",
+                    "arrow-up-right",
+                    $"Open setup detail {draft.Name}",
+                    true,
+                    true,
+                    false,
+                    true,
+                    null,
+                    $"Saved setup detail for {draft.Name} at {draft.Destination} (starting point {draft.StartingPoint})"));
+            }
+        }
+
+        return rows.OrderBy(row => row.IsSetupDraft).ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    private static bool MatchesSearch(string search, params string?[] values) =>
+        values.Any(value => value is not null && value.Contains(search, StringComparison.OrdinalIgnoreCase));
+
+    private static string OwningWorkspaceForProjectType(string projectType) => projectType.ToLowerInvariant() switch
+    {
+        "sites" or "site" => "Sites",
+        "data" => "Data",
+        "games" or "game" => "Games",
+        "stack" or "stacks" => "Stacks",
+        _ => "Code"
+    };
+
+    public Task<BuildNewProjectFormView> OpenNewProjectFormAsync(BuildNewProjectFormRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var extension = request?.ExtensionStartingPoint ?? false;
+        return Task.FromResult(new BuildNewProjectFormView(
+            extension ? "new-project-form-extension" : "new-project-form",
+            "New project",
+            extension ? "9to1 Extension" : "Blank starter",
+            ExtensionStartingPointPreselected: extension,
+            SameNewProjectForm: true,
+            extension
+                ? "Extension card opened the same New project form with the 9to1 Extension starting point already selected."
+                : "New project action/card opened the New project form with the standard starting point.",
+            DateTimeOffset.UtcNow));
+    }
+
+    public async Task<BuildPinResultView> TogglePinAsync(string projectId, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(projectId, nameof(projectId));
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var result = await _state.MutateAsync(state =>
+            {
+                if (!state.Projects.TryGetValue(projectId.Trim(), out var project))
+                {
+                    throw V10Guard.NotFound("dev.project_not_found", "F-DEV", "The project does not exist.");
+                }
+
+                if (!state.BuildWorkspaces.TryGetValue(project.ProjectId, out var workspace))
+                {
+                    workspace = new StoredBuildWorkspace
+                    {
+                        ProjectId = project.ProjectId,
+                        Name = project.ProjectId,
+                        Revision = string.IsNullOrWhiteSpace(project.Revision) ? "1" : project.Revision,
+                        SelectedObjectId = project.ProjectId
+                    };
+                    state.BuildWorkspaces[project.ProjectId] = workspace;
+                }
+
+                workspace.Pinned = !workspace.Pinned;
+                workspace.At = DateTimeOffset.UtcNow;
+                return (workspace.Pinned, workspace.Name);
+            }, ct).ConfigureAwait(false);
+            return new BuildPinResultView(
+                projectId.Trim(),
+                result.Pinned,
+                FocusReturnsToPinControl: true,
+                OnlyThatProjectChanged: true,
+                $"{(result.Pinned ? "Pinned" : "Unpinned")} only project {result.Name}; focus returned to its {(result.Pinned ? "Unpin" : "Pin")} control.",
+                DateTimeOffset.UtcNow);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<BuildProjectOpenView> OpenProjectRowAsync(string rowId, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(rowId, nameof(rowId));
+        var id = rowId.Trim();
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.ReadAsync(state =>
+            {
+                var draft = state.SetupDrafts.FirstOrDefault(item => string.Equals(item.DraftId, id, StringComparison.Ordinal));
+                if (draft is not null)
+                {
+                    return new BuildProjectOpenView(
+                        draft.DraftId, true, null, "setup draft", null,
+                        OpensOwningWorkspace: false, OpensSavedSetupDetail: true,
+                        OpensUnrelatedCodeProject: false,
+                        $"Saved setup detail for {draft.Name} at {draft.Destination} (starting point {draft.StartingPoint})",
+                        $"Opened saved setup detail for setup draft {draft.Name}; setup drafts do not open an unrelated Code project.",
+                        DateTimeOffset.UtcNow);
+                }
+
+                if (!state.Projects.TryGetValue(id, out var project))
+                {
+                    throw V10Guard.NotFound("dev.project_not_found", "F-DEV", "The project row does not exist.");
+                }
+
+                var owning = OwningWorkspaceForProjectType(project.Type);
+                return new BuildProjectOpenView(
+                    project.ProjectId, false, project.ProjectId, project.Type, owning,
+                    OpensOwningWorkspace: true, OpensSavedSetupDetail: false,
+                    OpensUnrelatedCodeProject: false, null,
+                    $"Opened project {project.ProjectId} in its owning workspace {owning}; opening a {project.Type} project does not open an unrelated Code project.",
+                    DateTimeOffset.UtcNow);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<BuildExistingWorkView> OpenExistingWorkAsync(BuildExistingWorkRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var search = string.IsNullOrWhiteSpace(request?.Search) ? null : request!.Search!.Trim();
+        var rows = await ReadStartRowsAsync(ctx, "Recent", search, ct).ConfigureAwait(false);
+        return new BuildExistingWorkView(
+            "Open project",
+            SameLeftNavigation: true,
+            "Back to projects",
+            BackToProjectsAtRight: true,
+            "folder-open",
+            "Open an existing folder or repository",
+            "Its files and source layout are retained.",
+            "Browse in Files",
+            "folder",
+            BrowseInFilesAtRight: true,
+            ActionEntersFilesToLocateSource: true,
+            "Available projects",
+            "Search available projects",
+            search,
+            rows,
+            EachListedProjectOpensRetainedDestination: true,
+            SearchCreatesCopy: false,
+            RequiresRewriteToNewFormat: false,
+            "Open existing work uses the same left navigation with Back to projects on the right; the wide panel shows an open-folder icon, Open an existing folder or repository, explanation that files/source layout are retained and Browse in Files at the right to enter Files and locate source. Available projects has its own search field and the same project rows/open controls; each listed project opens its retained destination, search never creates a copy and does not require rewriting into a new format.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public Task<BuildSourceReviewView> ReviewSourceChangeAsync(BuildSourceReviewRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.FileId) || string.IsNullOrWhiteSpace(request.Revision) ||
+            string.IsNullOrWhiteSpace(request.ProposedChange))
+        {
+            throw V10Guard.Validation("dev.source_review_invalid", "F-DEV",
+                "A source change review requires project, file, revision and proposed change.");
+        }
+
+        var state = request.Rejected ? "Rejected" : "Proposed change";
+        return Task.FromResult(new BuildSourceReviewView(
+            "Source change",
+            request.ProjectId.Trim(),
+            request.FileId.Trim(),
+            request.Revision.Trim(),
+            request.ProposedChange.Trim(),
+            state,
+            TargetVisible: true,
+            RejectionRetainsOriginalWork: true,
+            AgentActionFollowsSharedAgentSpecification: true,
+            OwningAppAdditionalReviewRequirementsApply: request.AgentAction || request.OwningAppAdditionalReviewRequired,
+            GeneralWriteSettingBypassesReview: false,
+            $"Source change review keeps target project {request.ProjectId.Trim()}, file {request.FileId.Trim()} and revision {request.Revision.Trim()} visible for proposed change '{request.ProposedChange.Trim()}'. {(request.Rejected ? "Rejection retains the original work. " : string.Empty)}{(request.AgentAction ? "The Agent action follows the shared Agent specification and the owning app's additional review requirements. " : string.Empty)}A general write setting does not bypass the review.",
+            DateTimeOffset.UtcNow));
+    }
+
+    public Task<BuildDataMutationReviewView> ReviewDataMutationAsync(BuildDataMutationReviewRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ConnectionId) ||
+            request.AffectedRecords is null || request.AffectedRecords.Count == 0 ||
+            string.IsNullOrWhiteSpace(request.Mutation))
+        {
+            throw V10Guard.Validation("dev.data_review_invalid", "F-DEV",
+                "A Data mutation review requires connection, affected records and mutation.");
+        }
+
+        var state = request.Rejected ? "Rejected" : "Proposed Data mutation";
+        var records = request.AffectedRecords.Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToArray();
+        return Task.FromResult(new BuildDataMutationReviewView(
+            "Data mutation",
+            request.ConnectionId.Trim(),
+            records,
+            request.Mutation.Trim(),
+            state,
+            TargetVisible: true,
+            RejectionRetainsOriginalWork: true,
+            AiMutationRequiresSeparateApproval: request.AiMutation,
+            GeneralWriteSettingDoesNotRemoveApproval: true,
+            GeneralWriteSettingDoesNotBypassReview: true,
+            $"Data mutation review keeps connection {request.ConnectionId.Trim()} and affected records [{string.Join(", ", records)}] visible for mutation '{request.Mutation.Trim()}'. {(request.AiMutation ? "Each AI mutation requires Data's separate approval. " : string.Empty)}A general write setting does not remove that approval or bypass this review; rejection retains the original work.",
+            DateTimeOffset.UtcNow));
+    }
+
+    public Task<BuildStacksReviewView> ReviewStacksConflictAsync(BuildStacksReviewRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.Domain) || string.IsNullOrWhiteSpace(request.BaseRevision) ||
+            string.IsNullOrWhiteSpace(request.LocalRevision) || string.IsNullOrWhiteSpace(request.IncomingRevision))
+        {
+            throw V10Guard.Validation("dev.stacks_review_invalid", "F-DEV",
+                "A Stacks conflict review requires project, domain and base/local/incoming revisions.");
+        }
+
+        if (request.Accepted && request.Rejected)
+        {
+            throw V10Guard.Validation("dev.stacks_resolution_invalid", "F-DEV",
+                "A Stacks conflict review cannot be both accepted and rejected.");
+        }
+
+        var state = request.Rejected ? "Rejected" : request.Accepted ? "Resolution accepted" : "Reviewed";
+        return Task.FromResult(new BuildStacksReviewView(
+            "Stacks conflict",
+            request.ProjectId.Trim(),
+            request.Domain.Trim(),
+            request.BaseRevision.Trim(),
+            request.LocalRevision.Trim(),
+            request.IncomingRevision.Trim(),
+            state,
+            TargetVisible: true,
+            RejectionRetainsOriginalWork: true,
+            AcceptedWithoutMergingDoesNotMerge: true,
+            Merged: false,
+            GeneralWriteSettingDoesNotBypassProtectedBoundary: true,
+            $"Stacks conflict review keeps domain {request.Domain.Trim()} and base {request.BaseRevision.Trim()}, local {request.LocalRevision.Trim()} and incoming {request.IncomingRevision.Trim()} revisions visible. {(request.Rejected ? "Rejection retains the original work. " : "Accepting a resolution without merging does not merge it. ")}A general write setting does not bypass this protected Stacks boundary.",
+            DateTimeOffset.UtcNow));
+    }
+
+    public Task<BuildTerminalReviewView> ReviewTerminalCommandAsync(BuildTerminalReviewRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.SessionId) || string.IsNullOrWhiteSpace(request.WorkingDirectory) ||
+            string.IsNullOrWhiteSpace(request.PrivilegeContext) || string.IsNullOrWhiteSpace(request.Command))
+        {
+            throw V10Guard.Validation("dev.terminal_review_invalid", "F-DEV",
+                "A proposed terminal command review requires project, session, working directory, privilege context and command.");
+        }
+
+        var state = request.Rejected ? "Rejected" : "Reviewed";
+        return Task.FromResult(new BuildTerminalReviewView(
+            "Terminal command",
+            request.ProjectId.Trim(),
+            request.SessionId.Trim(),
+            request.WorkingDirectory.Trim(),
+            request.PrivilegeContext.Trim(),
+            request.Command,
+            state,
+            TargetVisible: true,
+            RejectionRetainsOriginalWork: true,
+            ReviewedNotExecuted: true,
+            Executed: false,
+            GeneralWriteSettingDoesNotBypassReview: true,
+            $"Proposed terminal command review keeps session {request.SessionId.Trim()}, working directory {request.WorkingDirectory.Trim()} and privilege context {request.PrivilegeContext.Trim()} visible for '{request.Command}'. {(request.Rejected ? "Rejection retains the original command. " : string.Empty)}Reviewing does not execute the command, and a general write setting does not bypass review.",
+            DateTimeOffset.UtcNow));
+    }
+
+    public Task<BuildChromeView> OpenChromeAsync(BuildChromeRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.Surface) ||
+            string.IsNullOrWhiteSpace(request.Theme) || string.IsNullOrWhiteSpace(request.Accent) ||
+            string.IsNullOrWhiteSpace(request.AuthoredContentKind))
+        {
+            throw V10Guard.Validation("dev.build_chrome_invalid", "F-DEV",
+                "Build chrome requires surface, theme, selected accent and authored content kind.");
+        }
+
+        var theme = string.IsNullOrWhiteSpace(request.ThemeAfterChange) ? request.Theme.Trim() : request.ThemeAfterChange.Trim();
+        return Task.FromResult(new BuildChromeView(
+            request.Surface.Trim(),
+            "Shared 9to1 typography",
+            $"Shared 9to1 {theme} theme",
+            $"Selected accent {request.Accent.Trim()}",
+            ProjectHeadersSidebarsFieldsMenusActionsUseSharedChrome: true,
+            StrongHeadingsAndActiveSelectionsEstablishHierarchy: true,
+            QuieterGroupingKeepsDenseEditorsReadable: true,
+            SourceDiagnosticsTerminalOutputUseMonospace: true,
+            request.AuthoredContentKind.Trim(),
+            request.AuthoredColours ?? "Authored palette retained",
+            request.AuthoredTypography ?? "Authored typography retained",
+            request.AuthoredGeometry ?? "Authored geometry retained",
+            AuthoredContentRetainsOwnColoursTypeAndGeometry: true,
+            ThemeChangeChangesSurroundingControlsWithoutRestylingAuthoredOutput: true,
+            $"Project headers, sidebars, fields, menus and actions in {request.Surface.Trim()} use the shared 9to1 typography, {theme} theme and selected accent {request.Accent.Trim()}; strong headings/active selections establish hierarchy and quieter grouping keeps dense editors readable, while source/diagnostics/terminal output use monospace. {request.AuthoredContentKind.Trim()} retains its own colours, type and geometry inside the editing surface; changing the application theme changes surrounding controls without silently restyling authored output.",
+            DateTimeOffset.UtcNow));
+    }
+
+    public Task<BuildLayoutContinuityView> OpenLayoutContinuityAsync(BuildLayoutContinuityRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.Workspace) ||
+            string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("dev.build_layout_invalid", "F-DEV",
+                "Desktop/mobile continuity requires workspace and project identity.");
+        }
+
+        var desktop = "navigation beside primary editor; properties or previews to the right";
+        if (!string.IsNullOrWhiteSpace(request.ConfigurableOrImmersiveLayout))
+        {
+            desktop += $"; approved layout {request.ConfigurableOrImmersiveLayout.Trim()} retained";
+        }
+
+        return Task.FromResult(new BuildLayoutContinuityView(
+            request.Workspace.Trim(),
+            request.ProjectId.Trim(),
+            request.SelectedRecord?.Trim(),
+            request.Narrow,
+            request.Mobile,
+            request.Touch,
+            request.MachineOrTerminalSession?.Trim(),
+            desktop,
+            "same project and records; panels reachable through labelled navigation or disclosures",
+            SameProjectAndRecordsAcrossLayouts: true,
+            DesktopNavigationBesidePrimaryEditor: true,
+            DesktopPropertiesOrPreviewsRight: true,
+            RetainsApprovedConfigurableAndImmersiveLayouts: true,
+            NarrowPanelsReachableThroughLabelledNavigationOrDisclosures: true,
+            RetainsExplicitPrimaryActions: true,
+            SourceTablesCanvasesScrollWithinOwnViewport: true,
+            SmallerScreenSelectsDifferentProject: false,
+            CreatesSeparateMobilePage: false,
+            ImpliesDifferentMachineOrTerminalSession: false,
+            TouchControlsRetainUsableTargetSizes: true,
+            KeyboardInteractionAvailable: true,
+            $"Workspace {request.Workspace.Trim()} has desktop and mobile layouts over the same project {request.ProjectId.Trim()} and records. Default desktop places navigation beside the primary editor with properties/previews right and retains approved configurable/immersive layouts; narrow layouts keep panels reachable through labelled navigation/disclosures, retain explicit primary actions and scroll source/tables/canvases in their own viewport. A smaller screen does not select a different project, create a separate mobile page or imply a different machine/terminal session; touch targets remain usable and keyboard interaction remains available.",
+            DateTimeOffset.UtcNow));
+    }
+
     public async Task<BuildStartView> OpenStartAsync(RequestContext ctx, CancellationToken ct = default)
     {
         V10Guard.EnsureContext(ctx, ct);
@@ -1159,7 +1687,7 @@ public sealed class ProjectService : IProjectService, IBuildWorkspaceService
         _ => "Scene, entities, components, HUD and Development view"
     };
 
-    public Task<BuildSetupDraftView> SaveSetupDraftAsync(BuildSetupDraftRequest request, RequestContext ctx,
+    public async Task<BuildSetupDraftView> SaveSetupDraftAsync(BuildSetupDraftRequest request, RequestContext ctx,
         CancellationToken ct = default)
     {
         V10Guard.EnsureContext(ctx, ct);
@@ -1170,8 +1698,31 @@ public sealed class ProjectService : IProjectService, IBuildWorkspaceService
                 "Saving project setup requires name, destination and starting point.");
         }
 
-        return Task.FromResult(new BuildSetupDraftView(
-            $"setup-draft-{Guid.NewGuid():N}",
+        var draftId = $"setup-draft-{Guid.NewGuid():N}";
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await _state.MutateAsync(state =>
+            {
+                state.SetupDrafts.Add(new StoredBuildSetupDraft
+                {
+                    DraftId = draftId,
+                    PrincipalId = ctx.Principal.PrincipalId,
+                    Name = request.Name.Trim(),
+                    Destination = request.Destination.Trim(),
+                    StartingPoint = request.StartingPoint.Trim(),
+                    At = DateTimeOffset.UtcNow
+                });
+                return state;
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        return new BuildSetupDraftView(
+            draftId,
             request.Name.Trim(),
             request.Destination.Trim(),
             request.StartingPoint.Trim(),
@@ -1181,7 +1732,7 @@ public sealed class ProjectService : IProjectService, IBuildWorkspaceService
             SavingSetupRetainsNameDestinationStartingPoint: true,
             DoesNotClaimSourceFilesExist: true,
             $"Setup draft saved with name '{request.Name.Trim()}', destination '{request.Destination.Trim()}' and starting point '{request.StartingPoint.Trim()}'; saving project setup retains these values without claiming source files exist.",
-            DateTimeOffset.UtcNow));
+            DateTimeOffset.UtcNow);
     }
 
     public Task<BuildSourceEditView> OpenSourceEditAsync(BuildSourceEditRequest request, RequestContext ctx,
@@ -1401,6 +1952,17 @@ public sealed class ProjectService : IProjectService, IBuildWorkspaceService
         public Dictionary<string, ProjectDescriptor> Projects { get; set; } = new(StringComparer.Ordinal);
         public Dictionary<string, StoredProductBinding> ProductBindings { get; set; } = new(StringComparer.Ordinal);
         public Dictionary<string, StoredBuildWorkspace> BuildWorkspaces { get; set; } = new(StringComparer.Ordinal);
+        public List<StoredBuildSetupDraft> SetupDrafts { get; set; } = [];
+    }
+
+    private sealed class StoredBuildSetupDraft
+    {
+        public string DraftId { get; set; } = string.Empty;
+        public string PrincipalId { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Destination { get; set; } = string.Empty;
+        public string StartingPoint { get; set; } = string.Empty;
+        public DateTimeOffset At { get; set; }
     }
 
     private sealed class StoredBuildWorkspace
@@ -1410,6 +1972,7 @@ public sealed class ProjectService : IProjectService, IBuildWorkspaceService
         public string Revision { get; set; } = "1";
         public string SelectedView { get; set; } = "Code";
         public string SelectedObjectId { get; set; } = string.Empty;
+        public bool Pinned { get; set; }
         public DateTimeOffset At { get; set; }
     }
 

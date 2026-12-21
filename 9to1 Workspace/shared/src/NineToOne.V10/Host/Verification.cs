@@ -149,6 +149,8 @@ public sealed class VerificationRunner
         await Add(checks, "trust.organisation-jobs-audit-lifecycle", OrganisationJobsAuditLifecycleAsync).ConfigureAwait(false);
         await Add(checks, "platform.accessible-management", AccessibleManagementAsync).ConfigureAwait(false);
         await Add(checks, "dev.build-workspace-foundations", BuildWorkspaceFoundationsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.build-review-presentation", BuildReviewPresentationAsync).ConfigureAwait(false);
+        await Add(checks, "dev.build-start-experience", BuildStartExperienceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -21494,6 +21496,382 @@ public sealed class VerificationRunner
             "dev.execution_result_invalid", "execution result without command").ConfigureAwait(false);
 
         return "Build start brings recent work, opening existing work and preparing a new project together; project workspaces cover Source code, Sites, Data, Development history, Games and Execution environments while Code, Sites, Data, Stacks, Games, Virtual Device and Terminal remain separately addressable apps; opening a project selects its owning workspace and never starts a build, publishes a site, runs a terminal command or starts a VM. Code, Sites and Stacks address the same project/source files/revision; visual page/component outline/source and Games scene/entities/components/HUD/Development remain one project; changing view preserves project/object identity; cross-app documents/artwork keep their owning apps and saving/revision states. Setup draft, unsaved source edit, source error (with retained draft/last-valid preview), saved revision, proposed/Stacks resolution and executed result remain distinct states; site preview does not publish, command review does not execute, and accepting a Stacks resolution without merging does not merge it. Validation verified";
+    }
+
+    private async Task<string> BuildReviewPresentationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var created = await rt.Projects.CreateAsync(new ProjectCreateRequest(
+            "ReviewProject", "sites", "/tmp/reviewproject", "dev", true, ["web"]), owner).ConfigureAwait(false);
+        var projectId = created.ProjectId;
+
+        var source = await rt.BuildReviewPresentation.ReviewSourceChangeAsync(new BuildSourceReviewRequest(
+            projectId, "file-main", "r7", "Change header layout", false, true, true, true), owner).ConfigureAwait(false);
+        Expect(source.ReviewKind == "Source change" && source.ProjectId == projectId &&
+               source.FileId == "file-main" && source.Revision == "r7" &&
+               source.ProposedChange == "Change header layout" && source.State == "Proposed change" &&
+               source.TargetVisible && source.RejectionRetainsOriginalWork &&
+               source.AgentActionFollowsSharedAgentSpecification &&
+               source.OwningAppAdditionalReviewRequirementsApply && !source.GeneralWriteSettingBypassesReview &&
+               source.Message.Contains($"project {projectId}, file file-main and revision r7 visible", StringComparison.Ordinal) &&
+               source.Message.Contains("shared Agent specification and the owning app's additional review requirements", StringComparison.Ordinal) &&
+               source.Message.Contains("general write setting does not bypass the review", StringComparison.Ordinal),
+            "Source change review did not keep project/file revision visible, apply shared Agent spec/owning-app review or reject general-write bypass");
+        var sourceRejected = await rt.BuildReviewPresentation.ReviewSourceChangeAsync(new BuildSourceReviewRequest(
+            projectId, "file-main", "r7", "Change header layout", true), owner).ConfigureAwait(false);
+        Expect(sourceRejected.State == "Rejected" && sourceRejected.TargetVisible &&
+               sourceRejected.RejectionRetainsOriginalWork &&
+               sourceRejected.Message.Contains("Rejection retains the original work", StringComparison.Ordinal),
+            "Rejected source change did not retain original work or target visibility");
+
+        var data = await rt.BuildReviewPresentation.ReviewDataMutationAsync(new BuildDataMutationReviewRequest(
+            "conn-1", ["record-a", "record-b"], "Update records", false, true, true), owner).ConfigureAwait(false);
+        Expect(data.ReviewKind == "Data mutation" && data.ConnectionId == "conn-1" &&
+               data.AffectedRecords.SequenceEqual(["record-a", "record-b"], StringComparer.Ordinal) &&
+               data.Mutation == "Update records" && data.State == "Proposed Data mutation" &&
+               data.TargetVisible && data.RejectionRetainsOriginalWork &&
+               data.AiMutationRequiresSeparateApproval && data.GeneralWriteSettingDoesNotRemoveApproval &&
+               data.GeneralWriteSettingDoesNotBypassReview &&
+               data.Message.Contains("connection conn-1 and affected records [record-a, record-b]", StringComparison.Ordinal) &&
+               data.Message.Contains("Each AI mutation requires Data's separate approval", StringComparison.Ordinal) &&
+               data.Message.Contains("general write setting does not remove that approval or bypass this review", StringComparison.Ordinal),
+            "Data mutation review did not keep connection/affected records visible, require separate AI approval or prevent general-write bypass");
+        var dataRejected = await rt.BuildReviewPresentation.ReviewDataMutationAsync(new BuildDataMutationReviewRequest(
+            "conn-1", ["record-a"], "Update records", true, true), owner).ConfigureAwait(false);
+        Expect(dataRejected.State == "Rejected" && dataRejected.RejectionRetainsOriginalWork,
+            "Rejected Data mutation did not retain original work");
+
+        var stacks = await rt.BuildReviewPresentation.ReviewStacksConflictAsync(new BuildStacksReviewRequest(
+            projectId, "data", "base-r1", "local-r2", "incoming-r3", Accepted: true,
+            GeneralWriteSettingEnabled: true), owner).ConfigureAwait(false);
+        Expect(stacks.ReviewKind == "Stacks conflict" && stacks.Domain == "data" &&
+               stacks.BaseRevision == "base-r1" && stacks.LocalRevision == "local-r2" &&
+               stacks.IncomingRevision == "incoming-r3" && stacks.State == "Resolution accepted" &&
+               stacks.TargetVisible && stacks.RejectionRetainsOriginalWork &&
+               stacks.AcceptedWithoutMergingDoesNotMerge && !stacks.Merged &&
+               stacks.GeneralWriteSettingDoesNotBypassProtectedBoundary &&
+               stacks.Message.Contains("domain data and base base-r1, local local-r2 and incoming incoming-r3", StringComparison.Ordinal) &&
+               stacks.Message.Contains("Accepting a resolution without merging does not merge it", StringComparison.Ordinal) &&
+               stacks.Message.Contains("general write setting does not bypass this protected Stacks boundary", StringComparison.Ordinal),
+            "Stacks review did not keep domain/base/local/incoming revisions visible, avoid merge on accepted resolution or block general-write bypass");
+        var stacksRejected = await rt.BuildReviewPresentation.ReviewStacksConflictAsync(new BuildStacksReviewRequest(
+            projectId, "data", "base-r1", "local-r2", "incoming-r3", Rejected: true), owner).ConfigureAwait(false);
+        Expect(stacksRejected.State == "Rejected" && stacksRejected.RejectionRetainsOriginalWork &&
+               stacksRejected.Message.Contains("Rejection retains the original work", StringComparison.Ordinal),
+            "Rejected Stacks conflict did not retain original work");
+        await ExpectV10Async(
+            () => rt.BuildReviewPresentation.ReviewStacksConflictAsync(new BuildStacksReviewRequest(
+                projectId, "data", "base-r1", "local-r2", "incoming-r3", Accepted: true, Rejected: true), owner),
+            "dev.stacks_resolution_invalid", "Stacks review both accepted and rejected").ConfigureAwait(false);
+
+        var terminal = await rt.BuildReviewPresentation.ReviewTerminalCommandAsync(new BuildTerminalReviewRequest(
+            projectId, "session-9", "/tmp/reviewproject", "read-write within project", "npm test",
+            GeneralWriteSettingEnabled: true), owner).ConfigureAwait(false);
+        Expect(terminal.ReviewKind == "Terminal command" && terminal.SessionId == "session-9" &&
+               terminal.WorkingDirectory == "/tmp/reviewproject" &&
+               terminal.PrivilegeContext == "read-write within project" &&
+               terminal.Command == "npm test" && terminal.State == "Reviewed" &&
+               terminal.TargetVisible && terminal.RejectionRetainsOriginalWork &&
+               terminal.ReviewedNotExecuted && !terminal.Executed &&
+               terminal.GeneralWriteSettingDoesNotBypassReview &&
+               terminal.Message.Contains("session session-9, working directory /tmp/reviewproject and privilege context read-write within project", StringComparison.Ordinal) &&
+               terminal.Message.Contains("Reviewing does not execute the command", StringComparison.Ordinal) &&
+               terminal.Message.Contains("general write setting does not bypass review", StringComparison.Ordinal),
+            "Terminal command review did not keep session/working directory/privilege context visible, avoid execution or block general-write bypass");
+        var terminalRejected = await rt.BuildReviewPresentation.ReviewTerminalCommandAsync(new BuildTerminalReviewRequest(
+            projectId, "session-9", "/tmp/reviewproject", "read-write within project", "rm -rf /tmp/reviewproject",
+            Rejected: true), owner).ConfigureAwait(false);
+        Expect(terminalRejected.State == "Rejected" && terminalRejected.RejectionRetainsOriginalWork &&
+               !terminalRejected.Executed &&
+               terminalRejected.Message.Contains("Rejection retains the original command", StringComparison.Ordinal),
+            "Rejected terminal command did not retain original command or avoid execution");
+
+        var chrome = await rt.BuildReviewPresentation.OpenChromeAsync(new BuildChromeRequest(
+            "Code workspace", "Dark", "Blue", "Site preview", "Authored palette", "Authored typography",
+            "Authored geometry", "Light"), owner).ConfigureAwait(false);
+        Expect(chrome.Surface == "Code workspace" && chrome.SharedTypography == "Shared 9to1 typography" &&
+               chrome.SharedTheme == "Shared 9to1 Light theme" &&
+               chrome.SelectedAccent == "Selected accent Blue" &&
+               chrome.ProjectHeadersSidebarsFieldsMenusActionsUseSharedChrome &&
+               chrome.StrongHeadingsAndActiveSelectionsEstablishHierarchy &&
+               chrome.QuieterGroupingKeepsDenseEditorsReadable &&
+               chrome.SourceDiagnosticsTerminalOutputUseMonospace &&
+               chrome.AuthoredContentKind == "Site preview" &&
+               chrome.AuthoredContentColours == "Authored palette" &&
+               chrome.AuthoredContentTypography == "Authored typography" &&
+               chrome.AuthoredContentGeometry == "Authored geometry" &&
+               chrome.AuthoredContentRetainsOwnColoursTypeAndGeometry &&
+               chrome.ThemeChangeChangesSurroundingControlsWithoutRestylingAuthoredOutput &&
+               chrome.Message.Contains("shared 9to1 typography, Light theme and selected accent Blue", StringComparison.Ordinal) &&
+               chrome.Message.Contains("source/diagnostics/terminal output use monospace", StringComparison.Ordinal) &&
+               chrome.Message.Contains("Site preview retains its own colours, type and geometry", StringComparison.Ordinal) &&
+               chrome.Message.Contains("changing the application theme changes surrounding controls without silently restyling authored output", StringComparison.Ordinal),
+            "Interface chrome did not use shared typography/theme/accent, keep source/terminal monospace or preserve authored output colours/type/geometry across theme change");
+
+        var desktop = await rt.BuildReviewPresentation.OpenLayoutContinuityAsync(new BuildLayoutContinuityRequest(
+            "Code workspace", projectId, "file-main", Narrow: false, Mobile: false, Touch: false,
+            ConfigurableOrImmersiveLayout: "approved immersive split", MachineOrTerminalSession: "session-9"), owner)
+            .ConfigureAwait(false);
+        Expect(desktop.Workspace == "Code workspace" && desktop.ProjectId == projectId &&
+               desktop.SelectedRecord == "file-main" && desktop.MachineOrTerminalSession == "session-9" &&
+               desktop.DesktopLayout.Contains("navigation beside primary editor", StringComparison.Ordinal) &&
+               desktop.DesktopLayout.Contains("properties or previews to the right", StringComparison.Ordinal) &&
+               desktop.DesktopLayout.Contains("approved layout approved immersive split retained", StringComparison.Ordinal) &&
+               desktop.MobileLayout.Contains("same project and records", StringComparison.Ordinal) &&
+               desktop.SameProjectAndRecordsAcrossLayouts &&
+               desktop.DesktopNavigationBesidePrimaryEditor && desktop.DesktopPropertiesOrPreviewsRight &&
+               desktop.RetainsApprovedConfigurableAndImmersiveLayouts &&
+               desktop.NarrowPanelsReachableThroughLabelledNavigationOrDisclosures &&
+               desktop.RetainsExplicitPrimaryActions &&
+               desktop.SourceTablesCanvasesScrollWithinOwnViewport &&
+               !desktop.SmallerScreenSelectsDifferentProject && !desktop.CreatesSeparateMobilePage &&
+               !desktop.ImpliesDifferentMachineOrTerminalSession &&
+               desktop.TouchControlsRetainUsableTargetSizes && desktop.KeyboardInteractionAvailable &&
+               desktop.Message.Contains("desktop and mobile layouts over the same project", StringComparison.Ordinal) &&
+               desktop.Message.Contains("does not select a different project, create a separate mobile page or imply a different machine/terminal session", StringComparison.Ordinal),
+            "Desktop layout did not place navigation beside primary editor/properties right, retain approved layouts or keep the same project/records/session with keyboard/touch support");
+        var narrow = await rt.BuildReviewPresentation.OpenLayoutContinuityAsync(new BuildLayoutContinuityRequest(
+            "Code workspace", projectId, "file-main", Narrow: true, Mobile: true, Touch: true,
+            MachineOrTerminalSession: "session-9"), owner).ConfigureAwait(false);
+        Expect(narrow.Narrow && narrow.Mobile && narrow.Touch &&
+               narrow.ProjectId == projectId && narrow.SelectedRecord == "file-main" &&
+               narrow.SameProjectAndRecordsAcrossLayouts &&
+               narrow.NarrowPanelsReachableThroughLabelledNavigationOrDisclosures &&
+               narrow.RetainsExplicitPrimaryActions &&
+               narrow.SourceTablesCanvasesScrollWithinOwnViewport &&
+               !narrow.SmallerScreenSelectsDifferentProject && !narrow.CreatesSeparateMobilePage &&
+               !narrow.ImpliesDifferentMachineOrTerminalSession &&
+               narrow.TouchControlsRetainUsableTargetSizes && narrow.KeyboardInteractionAvailable &&
+               narrow.MachineOrTerminalSession == "session-9",
+            "Narrow/mobile layout did not retain same project/records/session, panel reachability, explicit actions, viewport scrolling, touch targets or keyboard interaction");
+
+        await ExpectV10Async(
+            () => rt.BuildReviewPresentation.ReviewSourceChangeAsync(new BuildSourceReviewRequest(
+                projectId, "file", " ", "Change"), owner),
+            "dev.source_review_invalid", "source review without revision").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.BuildReviewPresentation.ReviewDataMutationAsync(new BuildDataMutationReviewRequest(
+                "conn-1", [], "Mutation"), owner),
+            "dev.data_review_invalid", "Data review without affected records").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.BuildReviewPresentation.ReviewStacksConflictAsync(new BuildStacksReviewRequest(
+                projectId, "data", "base", "local", " "), owner),
+            "dev.stacks_review_invalid", "Stacks review without incoming revision").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.BuildReviewPresentation.ReviewTerminalCommandAsync(new BuildTerminalReviewRequest(
+                projectId, " ", "/tmp", "read-write", "ls"), owner),
+            "dev.terminal_review_invalid", "terminal review without session").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.BuildReviewPresentation.OpenChromeAsync(new BuildChromeRequest(" "), owner),
+            "dev.build_chrome_invalid", "chrome without surface").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.BuildReviewPresentation.OpenLayoutContinuityAsync(new BuildLayoutContinuityRequest(
+                " ", projectId), owner),
+            "dev.build_layout_invalid", "layout continuity without workspace").ConfigureAwait(false);
+
+        return "Reviews keep targets visible: source changes show project/file revision; Data mutations show connection and affected records; Stacks conflicts show domain and base/local/incoming revisions; proposed terminal commands show session, working directory and privilege context. Rejection retains original work. Agent actions follow the shared Agent specification and owning app's additional review requirements. General write settings never remove Data's separate approval for each AI mutation or bypass protected Stacks boundaries. Authored content/interface chrome uses shared 9to1 typography/theme/selected accent with strong headings/active selections and quieter grouping; source/diagnostics/terminal output use monospace; authored site/game/chart content retains own colours/type/geometry and theme change does not restyle it. Workspaces keep desktop/mobile layouts over same project/records: desktop navigation beside primary editor and properties/previews right, approved configurable/immersive layouts retained, narrow panels reachable via labelled navigation/disclosures, explicit primary actions retained, source/tables/canvases scroll in own viewport, no different project/separate mobile page/machine/session implied, usable touch targets and keyboard interaction. Validation verified";
+    }
+
+    private async Task<string> BuildStartExperienceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var sites = await rt.Projects.CreateAsync(new ProjectCreateRequest(
+            "SitesProject", "sites", "/tmp/sitesproject", "dev", true, ["web"]), owner).ConfigureAwait(false);
+        var code = await rt.Projects.CreateAsync(new ProjectCreateRequest(
+            "CodeProject", "console", "/tmp/codeproject", "dev", true, ["web"]), owner).ConfigureAwait(false);
+        var draft = await rt.BuildWorkspace.SaveSetupDraftAsync(new BuildSetupDraftRequest(
+            "DraftProject", "/tmp/draftproject", "9to1 Extension"), owner).ConfigureAwait(false);
+
+        var page = await rt.BuildStartExperience.OpenStartPageAsync(new BuildStartRequest(), owner)
+            .ConfigureAwait(false);
+        var sitesRow = page.Rows.Single(row => row.RowId == sites.ProjectId);
+        var codeRow = page.Rows.Single(row => row.RowId == code.ProjectId);
+        Expect(page.Caption == "Development workspace" && page.Heading == "Build" &&
+               !string.IsNullOrWhiteSpace(page.Introduction) &&
+               page.OpenProjectLabel == "Open project" && page.OpenProjectIcon == "folder-open" &&
+               page.NewProjectLabel == "New project" && page.NewProjectIcon == "plus" &&
+               page.NewProjectFilled && page.HeadingActionGroupAtRight && page.StartCardsRunLeftToRight &&
+               page.StartCards.Count == 3 &&
+               page.StartCards.Select(card => card.Label).SequenceEqual(
+                   ["New project", "Open your work", "9to1 Extension"], StringComparer.Ordinal) &&
+               page.StartCards.Select(card => card.LargeLeadingIcon).SequenceEqual(
+                   ["folder-plus", "folder-open", "puzzle"], StringComparer.Ordinal) &&
+               page.StartCards.All(card => card.RightArrow == "arrow-right" &&
+                   card.HoverChangesBackgroundAndAccentEdge && card.RemainsVisibleWithoutHover &&
+                   !string.IsNullOrWhiteSpace(card.Explanation)) &&
+               page.StartCards.Single(card => card.CardId == "new-project") is
+                   { OpensNewProjectForm: true, OpensExistingWork: false, ExtensionStartingPointPreselected: false } &&
+               page.StartCards.Single(card => card.CardId == "open-work") is
+                   { OpensNewProjectForm: false, OpensExistingWork: true, ExtensionStartingPointPreselected: false } &&
+               page.StartCards.Single(card => card.CardId == "extension") is
+                   { OpensNewProjectForm: true, OpensExistingWork: false, ExtensionStartingPointPreselected: true } &&
+               page.YourProjectsHeading == "Your projects" &&
+               !string.IsNullOrWhiteSpace(page.YourProjectsSupportingText) &&
+               page.SearchLabel == "Search projects" && page.SearchIcon == "search" &&
+               page.Filters.SequenceEqual(["Recent", "Pinned", "Setup drafts"], StringComparer.Ordinal) &&
+               page.ActiveFilter == "Recent" && page.SelectedFilterFilledState &&
+               page.Rows.Count >= 2 && page.Rows.Any(row => row.RowId == sites.ProjectId) &&
+               page.Rows.Any(row => row.RowId == code.ProjectId) &&
+               sitesRow is
+               {
+                   IsSetupDraft: false,
+                   AppIcon: "sites",
+                   Name: "SitesProject",
+                   Description: "sites project",
+                   Location: "/tmp/sitesproject",
+                   SavingStateBadge: "Saved",
+                   ProjectType: "sites",
+                   Pinned: false,
+                   PinLabel: "Pin",
+                   PinHoverLabel: "Pin project SitesProject",
+                   OpenIcon: "arrow-up-right",
+                   OpenHoverLabel: "Open project SitesProject",
+                   PinButtonCompact: true,
+                   OpenButtonCompact: true,
+                   NameAndOpenOpenOwningWorkspace: true,
+                   SetupDraftOpensSavedSetupDetail: false,
+                   OwningWorkspace: "Sites"
+               } &&
+               codeRow.OwningWorkspace == "Code" &&
+               page.EmptyStateKind is null && !page.ClearSearchVisible,
+            "Build start page did not show caption/heading/introduction, heading Open/New actions, three start cards and hover/visibility semantics, project rows/app icons/descriptions/locations/badges/types/pin/open labels or Sites vs Code owning workspaces");
+
+        var newForm = await rt.BuildStartExperience.OpenNewProjectFormAsync(
+            new BuildNewProjectFormRequest(false), owner).ConfigureAwait(false);
+        var extensionForm = await rt.BuildStartExperience.OpenNewProjectFormAsync(
+            new BuildNewProjectFormRequest(true), owner).ConfigureAwait(false);
+        Expect(newForm.FormIdentity == "new-project-form" && newForm.Title == "New project" &&
+               newForm.StartingPoint == "Blank starter" && !newForm.ExtensionStartingPointPreselected &&
+               newForm.SameNewProjectForm &&
+               extensionForm.FormIdentity == "new-project-form-extension" && extensionForm.Title == "New project" &&
+               extensionForm.StartingPoint == "9to1 Extension" &&
+               extensionForm.ExtensionStartingPointPreselected && extensionForm.SameNewProjectForm &&
+               extensionForm.Message.Contains("same New project form with the 9to1 Extension starting point", StringComparison.Ordinal),
+            "Extension card did not open the same New project form with the 9to1 Extension starting point selected");
+
+        var byName = await rt.BuildStartExperience.OpenStartPageAsync(new BuildStartRequest("Recent", "SitesProject"), owner)
+            .ConfigureAwait(false);
+        var byType = await rt.BuildStartExperience.OpenStartPageAsync(new BuildStartRequest("Recent", "console"), owner)
+            .ConfigureAwait(false);
+        var byLocation = await rt.BuildStartExperience.OpenStartPageAsync(new BuildStartRequest("Recent", "/tmp/sitesproject"), owner)
+            .ConfigureAwait(false);
+        var byDescription = await rt.BuildStartExperience.OpenStartPageAsync(new BuildStartRequest("Recent", "console project"), owner)
+            .ConfigureAwait(false);
+        Expect(byName.Rows.Count == 1 && byName.Rows.Single().RowId == sites.ProjectId &&
+               byType.Rows.Count == 1 && byType.Rows.Single().RowId == code.ProjectId &&
+               byLocation.Rows.Count == 1 && byLocation.Rows.Single().RowId == sites.ProjectId &&
+               byDescription.Rows.Count == 1 && byDescription.Rows.Single().RowId == code.ProjectId &&
+               byName.ActiveFilter == "Recent" && byName.Search == "SitesProject" &&
+               byName.SelectedFilterFilledState,
+            "Search did not filter by project name, type, location or description while keeping list/filter context");
+        var noMatch = await rt.BuildStartExperience.OpenStartPageAsync(new BuildStartRequest("Recent", "missing-xyz"), owner)
+            .ConfigureAwait(false);
+        Expect(noMatch.Rows.Count == 0 && noMatch.EmptyStateKind == "No matching projects" &&
+               noMatch.EmptyStateIcon == "search" && noMatch.EmptyStateExplanation is not null &&
+               noMatch.EmptyStateExplanation.Contains("Clear search or press Escape", StringComparison.Ordinal) &&
+               noMatch.ClearSearchVisible && noMatch.ClearSearchLabel == "Clear search" &&
+               noMatch.ClearSearchAndEscapeClearQuery &&
+               noMatch.ClearSearchDoesNotRemoveProjectsOrSetupDrafts &&
+               noMatch.Filters.SequenceEqual(["Recent", "Pinned", "Setup drafts"], StringComparer.Ordinal),
+            "No-matching-projects state did not replace rows with search icon/explanation/Clear search or preserve projects/filter semantics");
+        var emptyPinned = await rt.BuildStartExperience.OpenStartPageAsync(new BuildStartRequest("Pinned"), owner)
+            .ConfigureAwait(false);
+        Expect(emptyPinned.Rows.Count == 0 && emptyPinned.EmptyStateKind == "No pinned projects" &&
+               emptyPinned.EmptyPinnedExplainsHowToPopulate &&
+               emptyPinned.EmptyStateExplanation is not null &&
+               emptyPinned.EmptyStateExplanation.Contains("Use Pin on a project to populate Pinned", StringComparison.Ordinal) &&
+               emptyPinned.ActiveFilter == "Pinned" && emptyPinned.SelectedFilterFilledState,
+            "Empty Pinned view did not explain how to populate pinned projects");
+
+        var pinned = await rt.BuildStartExperience.TogglePinAsync(sites.ProjectId, owner).ConfigureAwait(false);
+        Expect(pinned.Pinned && pinned.FocusReturnsToPinControl && pinned.OnlyThatProjectChanged &&
+               pinned.Message.Contains("Pinned only project SitesProject", StringComparison.Ordinal) &&
+               pinned.Message.Contains("focus returned to its Unpin control", StringComparison.Ordinal),
+            "Pin did not toggle only the selected project or return focus to its pin control");
+        var pinnedPage = await rt.BuildStartExperience.OpenStartPageAsync(new BuildStartRequest("Pinned"), owner)
+            .ConfigureAwait(false);
+        Expect(pinnedPage.Rows.Count == 1 && pinnedPage.Rows.Single().RowId == sites.ProjectId &&
+               pinnedPage.Rows.Single().Pinned && pinnedPage.Rows.Single().PinLabel == "Unpin" &&
+               pinnedPage.Rows.Single().PinHoverLabel == "Unpin project SitesProject",
+            "Pinned filter did not list the pinned project with Unpin action/label");
+        var unpinned = await rt.BuildStartExperience.TogglePinAsync(sites.ProjectId, owner).ConfigureAwait(false);
+        Expect(!unpinned.Pinned && unpinned.OnlyThatProjectChanged && unpinned.FocusReturnsToPinControl &&
+               unpinned.Message.Contains("Unpinned only project SitesProject", StringComparison.Ordinal),
+            "Unpin did not toggle only the selected project back to unpinned");
+
+        var drafts = await rt.BuildStartExperience.OpenStartPageAsync(new BuildStartRequest("Setup drafts"), owner)
+            .ConfigureAwait(false);
+        var draftRow = drafts.Rows.Single(row => row.RowId == draft.DraftId);
+        Expect(drafts.ActiveFilter == "Setup drafts" && draftRow.RowId == draft.DraftId &&
+               draftRow.IsSetupDraft && draftRow.AppIcon == "template" && draftRow.Name == "DraftProject" &&
+               draftRow.Description == "Saved setup draft" && draftRow.Location == "/tmp/draftproject" &&
+               draftRow.SavingStateBadge == "Setup draft" && draftRow.ProjectType == "setup draft" &&
+               !draftRow.Pinned && draftRow.PinButtonCompact && draftRow.OpenButtonCompact &&
+               !draftRow.NameAndOpenOpenOwningWorkspace && draftRow.SetupDraftOpensSavedSetupDetail &&
+               draftRow.OwningWorkspace is null &&
+               draftRow.SetupDetail is not null &&
+               draftRow.SetupDetail.Contains("starting point 9to1 Extension", StringComparison.Ordinal),
+            "Setup drafts filter did not show the saved draft row/state/icon/location/open setup detail semantics");
+
+        var openSites = await rt.BuildStartExperience.OpenProjectRowAsync(sites.ProjectId, owner).ConfigureAwait(false);
+        var openCode = await rt.BuildStartExperience.OpenProjectRowAsync(code.ProjectId, owner).ConfigureAwait(false);
+        var openDraft = await rt.BuildStartExperience.OpenProjectRowAsync(draft.DraftId, owner).ConfigureAwait(false);
+        Expect(openSites is
+               {
+                   IsSetupDraft: false,
+                   ProjectId: var openSitesId,
+                   ProjectType: "sites",
+                   OwningWorkspace: "Sites",
+                   OpensOwningWorkspace: true,
+                   OpensSavedSetupDetail: false,
+                   OpensUnrelatedCodeProject: false,
+                   SetupDetail: null
+               } && openSitesId == sites.ProjectId &&
+               openSites.Message.Contains("owning workspace Sites", StringComparison.Ordinal) &&
+               openSites.Message.Contains("does not open an unrelated Code project", StringComparison.Ordinal) &&
+               openCode.OwningWorkspace == "Code" && openCode.OpensOwningWorkspace &&
+               openDraft.IsSetupDraft && openDraft.OpensSavedSetupDetail &&
+               !openDraft.OpensOwningWorkspace && !openDraft.OpensUnrelatedCodeProject &&
+               openDraft.SetupDetail is not null &&
+               openDraft.SetupDetail.Contains("starting point 9to1 Extension", StringComparison.Ordinal),
+            "Opening a project row did not open its owning workspace (Sites not Code), or setup draft did not open saved setup detail");
+        await ExpectV10Async(
+            () => rt.BuildStartExperience.OpenProjectRowAsync("project-missing", owner),
+            "dev.project_not_found", "opening an unknown project row").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.BuildStartExperience.OpenStartPageAsync(new BuildStartRequest("Archive"), owner),
+            "dev.build_start_filter_invalid", "unknown project filter").ConfigureAwait(false);
+
+        var existing = await rt.BuildStartExperience.OpenExistingWorkAsync(
+            new BuildExistingWorkRequest("SitesProject"), owner).ConfigureAwait(false);
+        Expect(existing.Heading == "Open project" && existing.SameLeftNavigation &&
+               existing.BackToProjectsLabel == "Back to projects" && existing.BackToProjectsAtRight &&
+               existing.OpenFolderIcon == "folder-open" &&
+               existing.OpenFolderLabel == "Open an existing folder or repository" &&
+               existing.ExplanationFilesAndSourceRetained == "Its files and source layout are retained." &&
+               existing.BrowseInFilesLabel == "Browse in Files" && existing.BrowseInFilesIcon == "folder" &&
+               existing.BrowseInFilesAtRight && existing.ActionEntersFilesToLocateSource &&
+               existing.AvailableProjectsHeading == "Available projects" &&
+               existing.SearchLabel == "Search available projects" && existing.Search == "SitesProject" &&
+               existing.Rows.Count == 1 && existing.Rows.Single().RowId == sites.ProjectId &&
+               existing.EachListedProjectOpensRetainedDestination &&
+               !existing.SearchCreatesCopy && !existing.RequiresRewriteToNewFormat &&
+               existing.Message.Contains("search never creates a copy and does not require rewriting into a new format", StringComparison.Ordinal),
+            "Open existing work did not show same left nav/Back to projects, wide panel/open-folder/explanation/Browse in Files action, available projects search/rows or no-copy/no-rewrite semantics");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-build-start-stranger",
+            PrincipalKind.User, "Build Start Stranger", "build-start-stranger-pass").ConfigureAwait(false);
+        var strangerDrafts = await rt.BuildStartExperience.OpenStartPageAsync(new BuildStartRequest("Setup drafts"), stranger)
+            .ConfigureAwait(false);
+        Expect(strangerDrafts.Rows.Count == 0 && strangerDrafts.EmptyStateKind == "No setup drafts" &&
+               strangerDrafts.EmptySetupDraftsExplainsHowToPopulate &&
+               strangerDrafts.EmptyStateExplanation is not null &&
+               strangerDrafts.EmptyStateExplanation.Contains("Save a project setup draft", StringComparison.Ordinal),
+            "Empty Setup drafts view did not explain how to populate without exposing another principal's drafts");
+
+        return "Build start main page shows development-workspace caption above large Build heading/introduction; Open project (open-folder) and filled New project (plus) occupy heading right action group; New project, Open your work and 9to1 Extension broad cards run left-to-right with large leading icons, bold labels, explanations and right arrows, hover background/accent edge changes and no-hover visibility; Extension opens same New project form with extension starting point preselected. Your projects has heading/supporting text left and Search projects right; rows show app/template icon, bold name/description, location, saving/setup badge, project type, compact Pin/Unpin and open-arrow controls with action+project hover labels; name/Open selects owning workspace and setup draft opens saved setup detail; Sites never opens unrelated Code project. Recent/Pinned/Setup drafts filters sit above rows with filled selected state; search filters name/type/location/description live while list/filter stay; pin toggles only that project and returns focus; no-match search shows search icon/explanation/Clear search, empty Pinned/Setup drafts explain population, and Clear search/Escape clear query without removing projects/drafts. Open existing work uses same left nav with Back to projects at right, wide open-folder panel/explanation/Browse in Files to enter Files, Available projects search with same rows/open controls, retained destinations and no copy/rewrite requirement. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

@@ -313,6 +313,8 @@ public sealed class V10Runtime
     public ISecretRedactor Redactor { get; }
     public IProjectService Projects { get; }
     public IBuildWorkspaceService BuildWorkspace => (IBuildWorkspaceService)Projects;
+    public IBuildReviewPresentationService BuildReviewPresentation => (IBuildReviewPresentationService)Projects;
+    public IBuildStartExperienceService BuildStartExperience => (IBuildStartExperienceService)Projects;
     public IDevelopmentContextService DevelopmentContexts { get; }
     public IDevelopmentReviewService DevelopmentReviews { get; }
     public IDevelopmentDesignInputsService DevelopmentDesignInputs { get; }
