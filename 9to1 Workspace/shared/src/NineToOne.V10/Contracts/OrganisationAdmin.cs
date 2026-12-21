@@ -25,7 +25,11 @@ public sealed record OrganisationAdminStartRequest(
     int SeatCapacity,
     IReadOnlyList<OrganisationMemberInput> Members,
     IReadOnlyList<string>? EligibleOrganisations = null,
-    IReadOnlyList<OrganisationInvitationInput>? Invitations = null);
+    IReadOnlyList<OrganisationInvitationInput>? Invitations = null,
+    IReadOnlyList<OrganisationRoleInput>? Roles = null,
+    IReadOnlyList<OrganisationPolicyInput>? Policies = null,
+    IReadOnlyList<string>? ActorCapabilities = null,
+    string? ActorDelegationLimit = null);
 
 public sealed record OrganisationAdminOpenRequest(
     string OrganisationId,

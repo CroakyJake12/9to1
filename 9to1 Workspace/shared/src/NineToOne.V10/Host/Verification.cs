@@ -142,6 +142,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.privacy-personal-data", PrivacyPersonalDataAsync).ConfigureAwait(false);
         await Add(checks, "trust.sandbox-execution-settings", SandboxExecutionSettingsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-admin-frame-people", OrganisationAdminFramePeopleAsync).ConfigureAwait(false);
+        await Add(checks, "trust.organisation-roles-policies", OrganisationRolesPoliciesAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -19897,6 +19898,253 @@ public sealed class VerificationRunner
             "organisation-admin.not_found", "foreign organisation People").ConfigureAwait(false);
 
         return "Organisation Admin shows the selected organisation name and Organisation workspace header with Audit log and filled Invite people at the right; left navigation begins with organisation avatar/name/effective role/organisation-switcher chevron; central work area holds the selected management page; right inspector becomes a labelled drawer on narrow screens. Navigation contains Overview, People, Roles & permissions, Policies, Models, apps & features, Actions & connectors, Usage & credits, Billing, Team Space & Drive, Connect, Devices & Mesh, Team Agents and Audit & activity with consistent people/shield/policy/packages/puzzle/chart/card/folder/messages/monitor/agent/history forms; selecting an entry retains organisation identity and never opens another organisation's similarly named resource. People shows title/explanation and occupied/available seats, Members/Invitations/Suspended selectors left of Search people, rows with avatar/name/address/role/written state badge/always-available ellipsis, actual displayed count/page controls and filter preservation. Search filters authorised members; selecting opens membership state, roles, assignments and available actions; checkboxes support bulk selection without replacing details, selected count/Clear selection remain visible and filters never silently include unselected people. Invite people reviews exact recipients/role/target organisation/capacity impact, identifies duplicate/already-active/invalid recipients and required seats before Send; sending does not create active membership and Invited/Accepted/Expired/Revoked/Failed outcomes remain distinct per recipient. Ellipsis menus expose only allowed actions, consequential reviews name person/organisation/affected access, last-active-owner removal is blocked with explanation, and removal never deletes personal account or unrelated memberships. Seat capacity is checked against authoritative organisation state on acceptance; stale counts cannot admit excess membership, conflicts preserve draft selection/updated capacity and report per-recipient success/failure rather than a blanket success. Validation and neutral foreign ownership boundaries verified";
+    }
+
+    private async Task<string> OrganisationRolesPoliciesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        _ = await rt.OrganisationAdmin.StartAsync(new OrganisationAdminStartRequest(
+            "org-roles-1", "Cedar Labs", "Owner", 5,
+            [
+                new OrganisationMemberInput("mem-owner", "Alex Owner", "alex@example.com", "Owner", "Active"),
+                new OrganisationMemberInput("mem-admin", "Sam Admin", "sam@example.com", "Admin", "Active"),
+                new OrganisationMemberInput("mem-member", "Pat Member", "pat@example.com", "Member", "Active")
+            ],
+            ["org-roles-1"],
+            null,
+            [
+                new OrganisationRoleInput("role-owner", "Owner", 1,
+                    ["people.manage", "roles.read", "roles.manage", "policies.read", "policies.manage", "billing.manage", "models.manage", "audit.read"],
+                    ["organisation"], "organisation", true),
+                new OrganisationRoleInput("role-admin", "Admin", 1,
+                    ["people.manage", "roles.read", "policies.read", "policies.manage"], ["team"], "team"),
+                new OrganisationRoleInput("role-member", "Member", 1, ["roles.read"], ["personal"], "personal")
+            ],
+            [
+                new OrganisationPolicyInput("policy-mandatory", "Mandatory Billing Review", "Published", 1,
+                    "All members", ["Billing changes require owner review"], ["Alex Owner"], ["device-laptop-1"],
+                    ["Dashboard Assistant"], ["Billing review overlaps legacy rule"], true)
+            ],
+            ["people.manage", "roles.read", "roles.manage", "policies.read", "policies.manage", "models.manage", "audit.read"],
+            "team"), owner).ConfigureAwait(false);
+        var roles = await rt.OrganisationRolesPolicies.OpenRolesAsync(new OrganisationRolesRequest("org-roles-1"),
+            owner).ConfigureAwait(false);
+        var ownerDetail = roles.Detail!;
+        Expect(roles.Title == "Roles & permissions" &&
+               roles.ColumnOrder.SequenceEqual(
+                   ["Role", "Effective members", "Capabilities", "Target scopes", "Delegation limit"], StringComparer.Ordinal) &&
+               roles.Roles.Count == 3 &&
+               roles.Roles.Single(row => row.RoleId == "role-owner") is { EffectiveMemberCount: 1, Selected: true } &&
+               roles.Roles.Single(row => row.RoleId == "role-admin") is { EffectiveMemberCount: 1, Selected: false } &&
+               roles.Roles.Single(row => row.RoleId == "role-member") is { EffectiveMemberCount: 1, Selected: false } &&
+               roles.SelectedRoleId == "role-owner" && ownerDetail.RoleName == "Owner" && ownerDetail.Revision == 1 &&
+               ownerDetail.Capabilities.Count == 8 &&
+               ownerDetail.Capabilities.Any(capability => capability.CapabilityId == "people.manage" &&
+                   capability.Meaning.Contains("Manage members", StringComparison.Ordinal) &&
+                   capability.Dependencies.Count == 0 && capability.Selected) &&
+               ownerDetail.SelectedCapability is { CapabilityId: "people.manage", Selected: true } &&
+               ownerDetail.TargetScopes.SequenceEqual(["organisation"], StringComparer.Ordinal) &&
+               ownerDetail.DelegationLimit == "organisation" && !ownerDetail.Staged &&
+               ownerDetail.PreviewAffectedMemberships &&
+               ownerDetail.AffectedMemberships.SequenceEqual(["mem-owner:Alex Owner"], StringComparer.Ordinal) &&
+               ownerDetail.CannotGrantBeyondOwnBoundary && roles.CannotGrantBeyondOwnBoundary &&
+               roles.ActorCapabilities.Contains("policies.manage") &&
+               !roles.ActorCapabilities.Contains("billing.manage") &&
+               roles.ActorDelegationLimit == "team" &&
+               roles.Message.Contains("lists roles and effective member counts", StringComparison.Ordinal) &&
+               roles.Message.Contains("selecting a capability displays its meaning and dependencies", StringComparison.Ordinal),
+            "Roles & permissions did not list roles/effective member counts or detail capabilities/target scopes/delegation limits/capability meaning-dependencies/affected memberships/actor boundary");
+        var adminRoles = await rt.OrganisationRolesPolicies.OpenRolesAsync(new OrganisationRolesRequest(
+            "org-roles-1", "role-admin", "policies.manage"), owner).ConfigureAwait(false);
+        Expect(adminRoles.SelectedRoleId == "role-admin" &&
+               adminRoles.Roles.Single(row => row.Selected).RoleId == "role-admin" &&
+               adminRoles.Detail!.SelectedCapability is
+               {
+                   CapabilityId: "policies.manage",
+                   Selected: true
+               } &&
+               adminRoles.Detail.SelectedCapability.Meaning.Contains("Create, validate and publish", StringComparison.Ordinal) &&
+               adminRoles.Detail.SelectedCapability.Dependencies.SequenceEqual(
+                   ["roles.read", "policies.read"], StringComparer.Ordinal) &&
+               adminRoles.Detail.AffectedMemberships.SequenceEqual(["mem-admin:Sam Admin"], StringComparer.Ordinal),
+            "Selecting a capability did not display its meaning and dependencies in the role detail");
+        await ExpectV10Async(
+            () => rt.OrganisationRolesPolicies.SaveRoleAsync(new OrganisationRoleSaveRequest(
+                "org-roles-1", "role-admin", 1, "Admin",
+                ["people.manage", "roles.read", "billing.manage"], ["team"], "team"), owner),
+            "organisation-roles.boundary_exceeded", "granting a capability beyond actor boundary").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationRolesPolicies.SaveRoleAsync(new OrganisationRoleSaveRequest(
+                "org-roles-1", "role-admin", 1, "Admin",
+                ["people.manage", "roles.read"], ["team"], "organisation"), owner),
+            "organisation-roles.boundary_exceeded", "granting delegation beyond actor boundary").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationRolesPolicies.SaveRoleAsync(new OrganisationRoleSaveRequest(
+                "org-roles-1", "role-admin", 0, "Admin",
+                ["people.manage", "roles.read"], ["team"], "team"), owner),
+            "organisation-roles.revision_conflict", "saving role with stale displayed revision").ConfigureAwait(false);
+        var staged = await rt.OrganisationRolesPolicies.SaveRoleAsync(new OrganisationRoleSaveRequest(
+            "org-roles-1", "role-admin", 1, "Admin",
+            ["people.manage", "roles.read", "policies.read", "policies.manage"], ["team", "organisation"], "team"), owner)
+            .ConfigureAwait(false);
+        Expect(staged.RoleId == "role-admin" && staged.Staged && staged.StagedRevision == 2 &&
+               staged.AffectedMemberships.SequenceEqual(["mem-admin:Sam Admin"], StringComparer.Ordinal) &&
+               staged.Preview.Contains("staged at revision 2", StringComparison.Ordinal) &&
+               staged.Preview.Contains("Save stages the change but does not publish it", StringComparison.Ordinal) &&
+               !staged.Published &&
+               staged.Message.Contains("not published", StringComparison.Ordinal) &&
+               staged.Message.Contains("did not grant beyond their permitted boundary", StringComparison.Ordinal),
+            "Save role did not stage a revision-checked change, preview affected memberships and avoid publishing");
+        var afterStaging = await rt.OrganisationRolesPolicies.OpenRolesAsync(new OrganisationRolesRequest(
+            "org-roles-1", "role-admin"), owner).ConfigureAwait(false);
+        Expect(afterStaging.Detail!.Revision == 2 && afterStaging.Detail.Staged &&
+               afterStaging.Roles.Single(row => row.RoleId == "role-admin") is { Revision: 2, Staged: true },
+            "Staged role change was not reflected against the displayed revision");
+
+        var effective = await rt.OrganisationRolesPolicies.OpenEffectivePermissionAsync(
+            new EffectiveOrganisationPermissionRequest("org-roles-1", "mem-admin", "dashboard"), owner)
+            .ConfigureAwait(false);
+        Expect(effective.Person == "Sam Admin" && effective.Target == "dashboard" &&
+               effective.RoleValue == "Admin" && effective.MandatoryPolicyValue == "Mandatory Billing Review" &&
+               effective.Layers.Count == 5 &&
+               effective.Layers.Single(layer => layer.Kind == "Role") is
+                   { Value: "Admin", Allowed: true, Locked: false, Editable: true, LockingPolicy: null } &&
+               effective.Layers.Single(layer => layer.Kind == "Mandatory policy") is
+                   {
+                       Value: "Mandatory Billing Review",
+                       Allowed: false,
+                       Locked: true,
+                       Editable: false,
+                       LockingPolicy: "policy-mandatory"
+                   } &&
+               effective.Layers.Single(layer => layer.Kind == "Object access").Value.Contains("Target dashboard", StringComparison.Ordinal) &&
+               effective.Layers.Single(layer => layer.Kind == "Trust").Value.Contains("organisation trust", StringComparison.Ordinal) &&
+               effective.Layers.Single(layer => layer.Kind == "Device restrictions").Value.Contains("device restrictions", StringComparison.Ordinal) &&
+               effective.ProductEntitlement.Contains("Product entitlement:", StringComparison.Ordinal) &&
+               effective.AdministrativePrivilege.Contains("Administrative privilege:", StringComparison.Ordinal) &&
+               effective.ProductEntitlementShownSeparatelyFromAdministrativePrivilege &&
+               effective.BroadRoleGrantCannotOverrideRequiredDenial &&
+               effective.LockedValuesNamePolicy && effective.EditableDefaultsRetainDifferentTreatment &&
+               effective.RequiredDenialApplied && effective.EffectiveOutcome == "Denied by mandatory policy" &&
+               effective.Message.Contains("cannot override the mandatory policy", StringComparison.Ordinal) &&
+               effective.Message.Contains("supplied by policy-mandatory", StringComparison.Ordinal) &&
+               effective.Message.Contains("Product entitlement is shown separately from administrative privilege", StringComparison.Ordinal) &&
+               effective.Message.Contains("Outcome: Denied by mandatory policy", StringComparison.Ordinal),
+            "Effective permission did not combine role/mandatory policy/object access/trust/device with locked policy naming, required denial overriding broad role, editable defaults and separate product entitlement");
+
+        var policies = await rt.OrganisationRolesPolicies.OpenPoliciesAsync(
+            new OrganisationPoliciesRequest("org-roles-1"), owner).ConfigureAwait(false);
+        var policyRow = policies.Policies.Single();
+        Expect(policies.Title == "Policies" &&
+               policies.ColumnOrder.SequenceEqual(["Name", "Revision", "State", "Target scope"], StringComparer.Ordinal) &&
+               policyRow is
+               {
+                   PolicyId: "policy-mandatory",
+                   Name: "Mandatory Billing Review",
+                   Revision: 1,
+                   LastEnforcedRevision: 1,
+                   State: "Published",
+                   TargetScope: "All members",
+                   HasUnpublishedDraft: false
+               },
+            "Policies list did not show policy name/revision/state/target scope or last enforced revision distinction");
+        var policyDetail = await rt.OrganisationRolesPolicies.OpenPolicyAsync(
+            new OrganisationPolicyRequest("org-roles-1", "policy-mandatory"), owner).ConfigureAwait(false);
+        Expect(policyDetail.PolicyId == "policy-mandatory" && policyDetail.Name == "Mandatory Billing Review" &&
+               policyDetail.Revision == 1 && policyDetail.LastEnforcedRevision == 1 &&
+               policyDetail.State == "Published" && policyDetail.TargetScope == "All members" &&
+               policyDetail.EditableValues.SequenceEqual(["Billing changes require owner review"], StringComparer.Ordinal) &&
+               policyDetail.MainPaneContainsEditableValues && policyDetail.PreviewInspectorTitle == "Preview" &&
+               policyDetail.SelectedPeople.SequenceEqual(["Alex Owner"], StringComparer.Ordinal) &&
+               policyDetail.SelectedDevices.SequenceEqual(["device-laptop-1"], StringComparer.Ordinal) &&
+               policyDetail.AiDefinitions.SequenceEqual(["Dashboard Assistant"], StringComparer.Ordinal) &&
+               policyDetail.Conflicts.SequenceEqual(["Billing review overlaps legacy rule"], StringComparer.Ordinal) &&
+               policyDetail.PreviewInspectorNamesSelectedPeopleDevicesAiDefinitionsAndConflicts &&
+               policyDetail.RequiredDenial && policyDetail.ValidationErrors.Count == 0 &&
+               !policyDetail.ActionableErrorsNextToControls && !policyDetail.DraftSaved &&
+               policyDetail.Published && !policyDetail.ReplacedLastEnforcedRevision &&
+               policyDetail.SaveDraftLabel == "Save draft" && policyDetail.ValidateLabel == "Validate",
+            "Opening a policy did not show editable values in the main pane or preview inspector naming selected people/devices/AI definitions/conflicts");
+        var invalidDraft = await rt.OrganisationRolesPolicies.SavePolicyDraftAsync(
+            new OrganisationPolicyDraftSaveRequest("org-roles-1", "policy-mandatory", "Mandatory Billing Review",
+                "All members", [], ["Alex Owner"], ["device-laptop-1"], ["Dashboard Assistant"],
+                ["Billing review overlaps legacy rule"], true), owner).ConfigureAwait(false);
+        Expect(invalidDraft.State == "Draft" && invalidDraft.Revision == 2 &&
+               invalidDraft.LastEnforcedRevision == 1 && invalidDraft.DraftSaved &&
+               !invalidDraft.Published && !invalidDraft.ReplacedLastEnforcedRevision &&
+               invalidDraft.ValidationErrors.Any(error => error.Control == "values" &&
+                   error.Message.Contains("At least one editable policy value is required", StringComparison.Ordinal)) &&
+               invalidDraft.ActionableErrorsNextToControls &&
+               invalidDraft.Message.Contains("Draft of policy policy-mandatory saved at revision 2", StringComparison.Ordinal) &&
+               invalidDraft.Message.Contains("last enforced revision 1 is unchanged", StringComparison.Ordinal),
+            "Saving an invalid draft did not keep draft/last-enforced revisions distinct, avoid publication or report actionable errors next to controls");
+        var invalidValidation = await rt.OrganisationRolesPolicies.ValidatePolicyAsync(
+            new OrganisationPolicyRequest("org-roles-1", "policy-mandatory"), owner).ConfigureAwait(false);
+        Expect(invalidValidation.State == "Draft" && invalidValidation.Revision == 2 &&
+               invalidValidation.LastEnforcedRevision == 1 &&
+               invalidValidation.ValidationErrors.Any(error => error.Control == "values") &&
+               invalidValidation.Message.Contains("validation reported 1 actionable error", StringComparison.Ordinal),
+            "Validating an invalid draft did not keep Draft state and report actionable errors next to controls");
+        var validDraft = await rt.OrganisationRolesPolicies.SavePolicyDraftAsync(
+            new OrganisationPolicyDraftSaveRequest("org-roles-1", "policy-mandatory", "Mandatory Billing Review",
+                "All members", ["Billing changes require owner review", "Owner approval recorded"],
+                ["Alex Owner", "Sam Admin"], ["device-laptop-1", "device-tablet-2"], ["Dashboard Assistant"],
+                ["Billing review overlaps legacy rule"], true), owner).ConfigureAwait(false);
+        Expect(validDraft.State == "Draft" && validDraft.Revision == 3 &&
+               validDraft.LastEnforcedRevision == 1 && validDraft.ValidationErrors.Count == 0 &&
+               !validDraft.ActionableErrorsNextToControls &&
+               validDraft.EditableValues.SequenceEqual(
+                   ["Billing changes require owner review", "Owner approval recorded"], StringComparer.Ordinal) &&
+               validDraft.SelectedPeople.SequenceEqual(["Alex Owner", "Sam Admin"], StringComparer.Ordinal) &&
+               validDraft.SelectedDevices.SequenceEqual(["device-laptop-1", "device-tablet-2"], StringComparer.Ordinal) &&
+               validDraft.DraftSaved && !validDraft.Published && !validDraft.ReplacedLastEnforcedRevision,
+            "Saving a valid draft did not retain editable values/preview targets while keeping last enforced revision unchanged and unpublished");
+        var validated = await rt.OrganisationRolesPolicies.ValidatePolicyAsync(
+            new OrganisationPolicyRequest("org-roles-1", "policy-mandatory"), owner).ConfigureAwait(false);
+        Expect(validated.State == "Validated" && validated.Revision == 3 &&
+               validated.LastEnforcedRevision == 1 && !validated.Published &&
+               !validated.ReplacedLastEnforcedRevision && validated.ValidationErrors.Count == 0 &&
+               validated.Message.Contains("validation does not publish it or replace last enforced revision 1", StringComparison.Ordinal),
+            "Validating a valid draft did not move to Validated while retaining last enforced revision and avoiding publication");
+        var policiesAfter = await rt.OrganisationRolesPolicies.OpenPoliciesAsync(
+            new OrganisationPoliciesRequest("org-roles-1"), owner).ConfigureAwait(false);
+        Expect(policiesAfter.Policies.Single() is
+               {
+                   PolicyId: "policy-mandatory",
+                   Revision: 3,
+                   LastEnforcedRevision: 1,
+                   State: "Validated",
+                   HasUnpublishedDraft: true
+               },
+            "Policies list did not retain Draft/Validated state, revision and last enforced revision after draft validation");
+
+        await ExpectV10Async(
+            () => rt.OrganisationRolesPolicies.OpenRolesAsync(
+                new OrganisationRolesRequest("org-roles-1", "role-missing"), owner),
+            "organisation-roles.role_not_found", "unknown role").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationRolesPolicies.OpenRolesAsync(
+                new OrganisationRolesRequest("org-roles-1", "role-admin", "billing.manage"), owner),
+            "organisation-roles.capability_not_found", "capability not assigned to selected role").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationRolesPolicies.OpenPolicyAsync(
+                new OrganisationPolicyRequest("org-roles-1", "policy-missing"), owner),
+            "organisation-roles.policy_not_found", "unknown policy").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationRolesPolicies.OpenEffectivePermissionAsync(
+                new EffectiveOrganisationPermissionRequest("org-roles-1", "mem-missing"), owner),
+            "organisation-roles.member_not_found", "effective permission for unknown member").ConfigureAwait(false);
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-org-roles-stranger",
+            PrincipalKind.User, "Org Roles Stranger", "org-roles-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationRolesPolicies.OpenRolesAsync(new OrganisationRolesRequest("org-roles-1"), stranger),
+            "organisation-admin.not_found", "foreign roles view").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganisationRolesPolicies.OpenPoliciesAsync(new OrganisationPoliciesRequest("org-roles-1"), stranger),
+            "organisation-admin.not_found", "foreign policies view").ConfigureAwait(false);
+
+        return "Roles & permissions lists roles and effective member counts with a detail editor showing capabilities, target scopes and delegation limits; selecting a capability displays its meaning and dependencies; Save stages a role change against displayed revision and previews affected memberships without publishing, and the current actor cannot grant capabilities or delegation beyond their own permitted boundary. Effective permission combines role, mandatory policy, object access, trust and device restrictions for the selected person/target; broad role grants cannot override a required denial, locked values name their supplying policy, editable defaults stay distinct and product entitlement is shown separately from administrative privilege. Policies lists policy name, revision, Draft/Validated/Published state and target scope; opening shows editable values in the main pane and a preview inspector naming selected people, devices, AI definitions and conflicts; saving a draft neither publishes nor replaces the last enforced revision, and validation reports actionable errors next to their controls. Validation and neutral foreign ownership boundaries verified";
     }
 
     private async Task<string> McpConnectorsAsync()

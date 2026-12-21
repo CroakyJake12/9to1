@@ -523,6 +523,12 @@
       "V10-REQ-00626",
       "V10-REQ-00627",
       "V10-REQ-00628"
+    ],
+    "trust.organisation-roles-policies": [
+      "V10-REQ-00629",
+      "V10-REQ-00630",
+      "V10-REQ-00631",
+      "V10-REQ-00632"
     ]
   },
   "product_checks": [

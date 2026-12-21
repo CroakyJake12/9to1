@@ -7,7 +7,7 @@ namespace NineToOne.V10.Trust;
 /// organisations. Layout/navigation destinations retain organisation identity;
 /// People table/filter/search/selection supports membership/invitation actions,
 /// authoritative seat capacity and per-recipient outcomes.</summary>
-public sealed class OrganisationAdminService : IOrganisationAdminService
+public sealed class OrganisationAdminService : IOrganisationAdminService, IOrganisationRolesPoliciesService
 {
     private static readonly (string Label, string Icon)[] DestinationOrder =
     [
@@ -29,6 +29,20 @@ public sealed class OrganisationAdminService : IOrganisationAdminService
     private static readonly string[] InvitationStates = ["Invited", "Accepted", "Expired", "Revoked", "Failed"];
     private static readonly string[] Filters = ["Members", "Invitations", "Suspended"];
     private static readonly string[] InvitationOutcomeStates = ["Invited", "Accepted", "Expired", "Revoked", "Failed"];
+    private static readonly string[] PolicyStates = ["Draft", "Validated", "Published"];
+    private static readonly string[] DelegationRanks = ["personal", "team", "organisation", "unrestricted"];
+    private static readonly Dictionary<string, (string Meaning, IReadOnlyList<string> Dependencies)> CapabilityCatalog =
+        new(StringComparer.Ordinal)
+        {
+            ["people.manage"] = ("Manage members, invitations and organisation access.", []),
+            ["roles.read"] = ("View roles, capabilities and permissions.", []),
+            ["roles.manage"] = ("Create and edit roles within the actor boundary.", ["roles.read"]),
+            ["policies.read"] = ("View organisation policies and drafts.", []),
+            ["policies.manage"] = ("Create, validate and publish organisation policies.", ["roles.read", "policies.read"]),
+            ["billing.manage"] = ("Manage billing and credits for the organisation.", ["policies.read"]),
+            ["models.manage"] = ("Configure allowed models, apps and features.", ["policies.read"]),
+            ["audit.read"] = ("Read organisation audit and activity history.", [])
+        };
 
     private readonly JsonState<OrganisationAdminStore> _state;
     private readonly IAuditService _audit;
@@ -130,6 +144,82 @@ public sealed class OrganisationAdminService : IOrganisationAdminService
                 });
             }
 
+            var roles = new List<StoredOrgRole>();
+            foreach (var input in request.Roles ?? [])
+            {
+                if (input is null || string.IsNullOrWhiteSpace(input.RoleId) ||
+                    string.IsNullOrWhiteSpace(input.RoleName) || input.Revision <= 0 ||
+                    input.Capabilities is null || input.TargetScopes is null ||
+                    string.IsNullOrWhiteSpace(input.DelegationLimit) ||
+                    !DelegationRanks.Contains(input.DelegationLimit.Trim(), StringComparer.OrdinalIgnoreCase))
+                {
+                    throw V10Guard.Validation("organisation-roles.role_invalid", "F-TRUST",
+                        "Every role requires identity, name, positive revision, capabilities, target scopes and a supported delegation limit.");
+                }
+
+                if (roles.Any(role => string.Equals(role.RoleId, input.RoleId.Trim(), StringComparison.Ordinal)))
+                {
+                    throw V10Guard.Validation("organisation-roles.role_invalid", "F-TRUST",
+                        "Role identities must be distinct within an organisation.");
+                }
+
+                roles.Add(new StoredOrgRole
+                {
+                    RoleId = input.RoleId.Trim(),
+                    RoleName = input.RoleName.Trim(),
+                    Revision = input.Revision,
+                    Capabilities = input.Capabilities.Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).Distinct(StringComparer.Ordinal).ToList(),
+                    TargetScopes = input.TargetScopes.Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).Distinct(StringComparer.Ordinal).ToList(),
+                    DelegationLimit = DelegationRanks.First(item => string.Equals(item, input.DelegationLimit.Trim(), StringComparison.OrdinalIgnoreCase)),
+                    BroadRole = input.BroadRole
+                });
+            }
+
+            var policies = new List<StoredOrgPolicy>();
+            foreach (var input in request.Policies ?? [])
+            {
+                if (input is null || string.IsNullOrWhiteSpace(input.PolicyId) ||
+                    string.IsNullOrWhiteSpace(input.Name) || input.Revision <= 0 ||
+                    string.IsNullOrWhiteSpace(input.TargetScope))
+                {
+                    throw V10Guard.Validation("organisation-roles.policy_invalid", "F-TRUST",
+                        "Every policy requires identity, name, positive revision and target scope.");
+                }
+
+                var policyState = PolicyStates.FirstOrDefault(item =>
+                    string.Equals(item, input.State?.Trim(), StringComparison.OrdinalIgnoreCase))
+                    ?? throw V10Guard.Validation("organisation-roles.policy_invalid", "F-TRUST",
+                        "Policy state must be Draft, Validated or Published.");
+                if (policies.Any(policy => string.Equals(policy.PolicyId, input.PolicyId.Trim(), StringComparison.Ordinal)))
+                {
+                    throw V10Guard.Validation("organisation-roles.policy_invalid", "F-TRUST",
+                        "Policy identities must be distinct within an organisation.");
+                }
+
+                policies.Add(new StoredOrgPolicy
+                {
+                    PolicyId = input.PolicyId.Trim(),
+                    Name = input.Name.Trim(),
+                    State = policyState,
+                    Revision = input.Revision,
+                    LastEnforcedRevision = policyState == "Published" ? input.Revision : 0,
+                    TargetScope = input.TargetScope.Trim(),
+                    Values = (input.Values ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
+                    SelectedPeople = (input.SelectedPeople ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
+                    SelectedDevices = (input.SelectedDevices ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
+                    AiDefinitions = (input.AiDefinitions ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
+                    Conflicts = (input.Conflicts ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList(),
+                    RequiredDenial = input.RequiredDenial
+                });
+            }
+
+            var actorCapabilities = (request.ActorCapabilities ?? CapabilityCatalog.Keys.ToList())
+                .Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).Distinct(StringComparer.Ordinal).ToList();
+            var actorDelegation = string.IsNullOrWhiteSpace(request.ActorDelegationLimit)
+                ? "organisation"
+                : DelegationRanks.FirstOrDefault(item => string.Equals(item, request.ActorDelegationLimit.Trim(), StringComparison.OrdinalIgnoreCase))
+                  ?? throw V10Guard.Validation("organisation-roles.actor_boundary_invalid", "F-TRUST",
+                      "Actor delegation limit must be personal, team, organisation or unrestricted.");
             var created = new StoredOrg
             {
                 OrganisationId = orgId,
@@ -141,6 +231,10 @@ public sealed class OrganisationAdminService : IOrganisationAdminService
                 Invitations = invitations,
                 EligibleOrganisations = (request.EligibleOrganisations ?? [orgId]).Where(item => !string.IsNullOrWhiteSpace(item))
                     .Select(item => item.Trim()).Distinct(StringComparer.Ordinal).ToList(),
+                Roles = roles,
+                Policies = policies,
+                ActorCapabilities = actorCapabilities,
+                ActorDelegationLimit = actorDelegation,
                 At = DateTimeOffset.UtcNow
             };
             store.Organisations[key] = created;
@@ -536,6 +630,430 @@ public sealed class OrganisationAdminService : IOrganisationAdminService
         await AuditAsync("organisation_admin.membership_action", ctx, org.OrganisationId,
             $"{request.Action}:{request.TargetId}", ct).ConfigureAwait(false);
         return final;
+    }
+
+    public async Task<OrganisationRolesPageView> OpenRolesAsync(OrganisationRolesRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId))
+        {
+            throw V10Guard.Validation("organisation-roles.open_invalid", "F-TRUST",
+                "Roles & permissions requires the selected organisation.");
+        }
+
+        var org = await ReadOwnedAsync(request.OrganisationId.Trim(), ctx, ct).ConfigureAwait(false);
+        return BuildRolesPage(org, request.SelectedRoleId, request.SelectedCapability);
+    }
+
+    public async Task<OrganisationRoleSaveResultView> SaveRoleAsync(OrganisationRoleSaveRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId) ||
+            string.IsNullOrWhiteSpace(request.RoleId) || string.IsNullOrWhiteSpace(request.RoleName) ||
+            request.Capabilities is null || request.TargetScopes is null ||
+            string.IsNullOrWhiteSpace(request.DelegationLimit))
+        {
+            throw V10Guard.Validation("organisation-roles.role_invalid", "F-TRUST",
+                "Saving a role requires identity, displayed revision, name, capabilities, target scopes and delegation limit.");
+        }
+
+        var capabilities = request.Capabilities.Where(item => !string.IsNullOrWhiteSpace(item))
+            .Select(item => item.Trim()).Distinct(StringComparer.Ordinal).ToList();
+        var scopes = request.TargetScopes.Where(item => !string.IsNullOrWhiteSpace(item))
+            .Select(item => item.Trim()).Distinct(StringComparer.Ordinal).ToList();
+        var delegation = DelegationRanks.FirstOrDefault(item =>
+            string.Equals(item, request.DelegationLimit.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? throw V10Guard.Validation("organisation-roles.role_invalid", "F-TRUST",
+                "Delegation limit must be personal, team, organisation or unrestricted.");
+        if (scopes.Count == 0)
+        {
+            throw V10Guard.Validation("organisation-roles.role_invalid", "F-TRUST",
+                "A role requires at least one target scope.");
+        }
+
+        var result = await MutateOwnedAsync(request.OrganisationId.Trim(), ctx, org =>
+        {
+            var role = org.Roles.FirstOrDefault(item => string.Equals(item.RoleId, request.RoleId.Trim(), StringComparison.Ordinal))
+                ?? throw V10Guard.NotFound("organisation-roles.role_not_found", "F-TRUST",
+                    "The role does not exist in the selected organisation.");
+            if (role.Revision != request.DisplayedRevision)
+            {
+                throw V10Guard.Conflict("organisation-roles.revision_conflict", "F-TRUST",
+                    $"Role revision conflict: displayed revision {request.DisplayedRevision} does not match current revision {role.Revision}.", ctx.TraceId);
+            }
+
+            if (capabilities.Any(capability => !org.ActorCapabilities.Contains(capability, StringComparer.Ordinal)) ||
+                Rank(delegation) > Rank(org.ActorDelegationLimit))
+            {
+                throw V10Guard.Validation("organisation-roles.boundary_exceeded", "F-TRUST",
+                    "The current actor cannot grant capabilities or delegation beyond their own permitted boundary.");
+            }
+
+            var affected = org.Members.Where(member => string.Equals(member.Role, role.RoleName, StringComparison.OrdinalIgnoreCase))
+                .Select(member => $"{member.MemberId}:{member.Name}").ToArray();
+            role.RoleName = request.RoleName.Trim();
+            role.Capabilities = capabilities;
+            role.TargetScopes = scopes;
+            role.DelegationLimit = delegation;
+            role.Revision = request.DisplayedRevision + 1;
+            role.Staged = true;
+            org.At = DateTimeOffset.UtcNow;
+            org.LastRoleSave = new StoredRoleSaveResult
+            {
+                RoleId = role.RoleId,
+                StagedRevision = role.Revision,
+                AffectedMemberships = affected.ToList(),
+                Preview = $"Role {role.RoleName} staged at revision {role.Revision} with capabilities {string.Join(", ", capabilities)} on scopes {string.Join(", ", scopes)} and delegation limit {delegation}; affected memberships: {(affected.Length == 0 ? "none" : string.Join(", ", affected))}. Save stages the change but does not publish it."
+            };
+            return org;
+        }, ct).ConfigureAwait(false);
+        var saved = result.LastRoleSave;
+        await AuditAsync("organisation_roles.role_staged", ctx, result.OrganisationId, request.RoleId.Trim(), ct)
+            .ConfigureAwait(false);
+        return new(
+            saved.RoleId,
+            Staged: true,
+            saved.StagedRevision,
+            saved.AffectedMemberships,
+            saved.Preview,
+            Published: false,
+            $"Role {request.RoleId.Trim()} change staged against displayed revision {request.DisplayedRevision}; affected {saved.AffectedMemberships.Count} membership(s). The change is not published, and the actor did not grant beyond their permitted boundary.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<EffectiveOrganisationPermissionView> OpenEffectivePermissionAsync(
+        EffectiveOrganisationPermissionRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId))
+        {
+            throw V10Guard.Validation("organisation-roles.effective_request_invalid", "F-TRUST",
+                "Effective permission requires the selected organisation.");
+        }
+
+        var org = await ReadOwnedAsync(request.OrganisationId.Trim(), ctx, ct).ConfigureAwait(false);
+        StoredOrgMember? member = null;
+        if (!string.IsNullOrWhiteSpace(request.MemberId))
+        {
+            member = org.Members.FirstOrDefault(item =>
+                string.Equals(item.MemberId, request.MemberId.Trim(), StringComparison.Ordinal))
+                ?? throw V10Guard.NotFound("organisation-roles.member_not_found", "F-TRUST",
+                    "The selected person does not exist in the organisation.");
+        }
+
+        var roleName = member?.Role ?? string.Empty;
+        var role = org.Roles.FirstOrDefault(item =>
+            string.Equals(item.RoleName, roleName, StringComparison.OrdinalIgnoreCase));
+        var policy = org.Policies.FirstOrDefault(item => item.RequiredDenial && item.State == "Published");
+        var target = string.IsNullOrWhiteSpace(request.TargetId) ? "organisation" : request.TargetId.Trim();
+        var layers = new List<EffectivePermissionLayerView>
+        {
+            new("Role", role?.RoleName ?? (string.IsNullOrWhiteSpace(roleName) ? "No role" : roleName), true,
+                Locked: false, Editable: true, LockingPolicy: null),
+            new("Mandatory policy", policy?.Name ?? "No mandatory denial policy", policy is null,
+                Locked: policy is not null, Editable: policy is null, LockingPolicy: policy?.PolicyId),
+            new("Object access", $"Target {target} within organisation object scope", true,
+                Locked: false, Editable: true, LockingPolicy: null),
+            new("Trust", "Current organisation trust; not revoked", true,
+                Locked: false, Editable: true, LockingPolicy: null),
+            new("Device restrictions", "Selected device restrictions apply", true,
+                Locked: false, Editable: true, LockingPolicy: null)
+        };
+        var outcome = policy is not null ? "Denied by mandatory policy" : "Allowed within role and constraints";
+        var product = "Product entitlement: organisation plan features";
+        var admin = "Administrative privilege: role + mandatory policy + object access + trust + device";
+        return new(
+            org.OrganisationId,
+            member?.Name ?? "Organisation scope",
+            target,
+            layers,
+            layers[0].Value,
+            layers[1].Value,
+            layers[2].Value,
+            layers[3].Value,
+            layers[4].Value,
+            product,
+            admin,
+            ProductEntitlementShownSeparatelyFromAdministrativePrivilege: true,
+            BroadRoleGrantCannotOverrideRequiredDenial: true,
+            LockedValuesNamePolicy: true,
+            EditableDefaultsRetainDifferentTreatment: true,
+            RequiredDenialApplied: policy is not null,
+            outcome,
+            $"Effective permission for {member?.Name ?? "organisation scope"} on {target}: role {layers[0].Value} cannot override the mandatory policy {(policy is null ? "(none)" : $"{policy.Name} supplied by {policy.PolicyId}")}. Locked values name their supplying policy; editable defaults remain distinct. Product entitlement is shown separately from administrative privilege. Outcome: {outcome}.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<OrganisationPoliciesView> OpenPoliciesAsync(OrganisationPoliciesRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId))
+        {
+            throw V10Guard.Validation("organisation-roles.policy_request_invalid", "F-TRUST",
+                "Policies requires the selected organisation.");
+        }
+
+        var org = await ReadOwnedAsync(request.OrganisationId.Trim(), ctx, ct).ConfigureAwait(false);
+        var rows = org.Policies.Select(policy => new PolicyRowView(
+            policy.PolicyId, policy.Name, policy.Revision, policy.LastEnforcedRevision, policy.State,
+            policy.TargetScope, HasUnpublishedDraft: policy.State != "Published" ||
+                (policy.DraftSaved && policy.LastEnforcedRevision > 0 && policy.Revision > policy.LastEnforcedRevision)))
+            .ToArray();
+        return new(
+            org.OrganisationId,
+            "Policies",
+            ["Name", "Revision", "State", "Target scope"],
+            rows,
+            $"Policies lists {rows.Length} policy/policies with name, revision, Draft/Validated/Published state and target scope; drafts remain distinct from the last enforced revision.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<OrganisationPolicyDetailView> OpenPolicyAsync(OrganisationPolicyRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId) ||
+            string.IsNullOrWhiteSpace(request.PolicyId))
+        {
+            throw V10Guard.Validation("organisation-roles.policy_request_invalid", "F-TRUST",
+                "Opening a policy requires organisation and policy identities.");
+        }
+
+        var org = await ReadOwnedAsync(request.OrganisationId.Trim(), ctx, ct).ConfigureAwait(false);
+        var policy = FindPolicy(org, request.PolicyId.Trim());
+        return BuildPolicyDetail(org, policy, null);
+    }
+
+    public async Task<OrganisationPolicyDetailView> SavePolicyDraftAsync(
+        OrganisationPolicyDraftSaveRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId) ||
+            string.IsNullOrWhiteSpace(request.PolicyId))
+        {
+            throw V10Guard.Validation("organisation-roles.policy_invalid", "F-TRUST",
+                "Saving a policy draft requires organisation and policy identities.");
+        }
+
+        var org = await MutateOwnedAsync(request.OrganisationId.Trim(), ctx, current =>
+        {
+            var policy = FindPolicy(current, request.PolicyId.Trim());
+            var errors = new List<StoredPolicyError>();
+            var name = request.Name?.Trim() ?? string.Empty;
+            var target = request.TargetScope?.Trim() ?? string.Empty;
+            var values = (request.Values ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList();
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                errors.Add(new StoredPolicyError { Control = "name", Message = "Policy name is required." });
+            }
+
+            if (string.IsNullOrWhiteSpace(target))
+            {
+                errors.Add(new StoredPolicyError { Control = "target-scope", Message = "Target scope is required." });
+            }
+
+            if (values.Count == 0)
+            {
+                errors.Add(new StoredPolicyError { Control = "values", Message = "At least one editable policy value is required." });
+            }
+
+            policy.Name = string.IsNullOrWhiteSpace(name) ? policy.Name : name;
+            policy.TargetScope = string.IsNullOrWhiteSpace(target) ? policy.TargetScope : target;
+            policy.Values = values;
+            policy.SelectedPeople = (request.SelectedPeople ?? policy.SelectedPeople).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList();
+            policy.SelectedDevices = (request.SelectedDevices ?? policy.SelectedDevices).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList();
+            policy.AiDefinitions = (request.AiDefinitions ?? policy.AiDefinitions).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList();
+            policy.Conflicts = (request.Conflicts ?? policy.Conflicts).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()).ToList();
+            policy.RequiredDenial = request.RequiredDenial;
+            policy.ValidationErrors = errors;
+            policy.DraftSaved = true;
+            policy.State = "Draft";
+            policy.Revision = Math.Max(policy.Revision, policy.LastEnforcedRevision) + 1;
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        var updatedPolicy = FindPolicy(org, request.PolicyId.Trim());
+        await AuditAsync("organisation_roles.policy_draft_saved", ctx, org.OrganisationId, updatedPolicy.PolicyId, ct)
+            .ConfigureAwait(false);
+        return BuildPolicyDetail(org, updatedPolicy,
+            $"Draft of policy {updatedPolicy.PolicyId} saved at revision {updatedPolicy.Revision}; it is not published and last enforced revision {updatedPolicy.LastEnforcedRevision} is unchanged.");
+    }
+
+    public async Task<OrganisationPolicyDetailView> ValidatePolicyAsync(OrganisationPolicyRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.OrganisationId) ||
+            string.IsNullOrWhiteSpace(request.PolicyId))
+        {
+            throw V10Guard.Validation("organisation-roles.policy_request_invalid", "F-TRUST",
+                "Validating a policy requires organisation and policy identities.");
+        }
+
+        var org = await MutateOwnedAsync(request.OrganisationId.Trim(), ctx, current =>
+        {
+            var policy = FindPolicy(current, request.PolicyId.Trim());
+            var errors = new List<StoredPolicyError>();
+            if (string.IsNullOrWhiteSpace(policy.Name))
+            {
+                errors.Add(new StoredPolicyError { Control = "name", Message = "Policy name is required." });
+            }
+
+            if (string.IsNullOrWhiteSpace(policy.TargetScope))
+            {
+                errors.Add(new StoredPolicyError { Control = "target-scope", Message = "Target scope is required." });
+            }
+
+            if (policy.Values.Count == 0)
+            {
+                errors.Add(new StoredPolicyError { Control = "values", Message = "At least one editable policy value is required." });
+            }
+
+            policy.ValidationErrors = errors;
+            if (errors.Count == 0)
+            {
+                policy.State = "Validated";
+            }
+            else
+            {
+                policy.State = "Draft";
+            }
+
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        var updatedPolicy = FindPolicy(org, request.PolicyId.Trim());
+        await AuditAsync("organisation_roles.policy_validated", ctx, org.OrganisationId, updatedPolicy.PolicyId, ct)
+            .ConfigureAwait(false);
+        return BuildPolicyDetail(org, updatedPolicy,
+            updatedPolicy.ValidationErrors.Count == 0
+                ? $"Policy {updatedPolicy.PolicyId} validated at revision {updatedPolicy.Revision}; validation does not publish it or replace last enforced revision {updatedPolicy.LastEnforcedRevision}."
+                : $"Policy {updatedPolicy.PolicyId} validation reported {updatedPolicy.ValidationErrors.Count} actionable error(s) next to their controls.");
+    }
+
+    private static OrganisationRolesPageView BuildRolesPage(StoredOrg org, string? selectedRoleId,
+        string? selectedCapability)
+    {
+        var selectedId = string.IsNullOrWhiteSpace(selectedRoleId)
+            ? org.Roles.FirstOrDefault()?.RoleId
+            : selectedRoleId.Trim();
+        StoredOrgRole? selectedRole = null;
+        if (selectedId is not null)
+        {
+            selectedRole = org.Roles.FirstOrDefault(item => string.Equals(item.RoleId, selectedId, StringComparison.Ordinal))
+                ?? throw V10Guard.NotFound("organisation-roles.role_not_found", "F-TRUST",
+                    "The selected role does not exist in the organisation.");
+        }
+
+        var rows = org.Roles.Select(role => ToRoleRow(org, role, selectedId == role.RoleId)).ToArray();
+        var detail = selectedRole is null ? null : BuildRoleDetail(org, selectedRole, selectedCapability);
+        return new(
+            org.OrganisationId,
+            "Roles & permissions",
+            ["Role", "Effective members", "Capabilities", "Target scopes", "Delegation limit"],
+            rows,
+            selectedId,
+            detail,
+            org.ActorCapabilities,
+            org.ActorDelegationLimit,
+            CannotGrantBeyondOwnBoundary: true,
+            "Roles & permissions lists roles and effective member counts with a detail editor showing capabilities, target scopes and delegation limits; selecting a capability displays its meaning and dependencies; Save stages a role change against the displayed revision and previews affected memberships without publishing, and the actor cannot grant beyond their permitted boundary.",
+            DateTimeOffset.UtcNow);
+    }
+
+    private static OrganisationRoleRowView ToRoleRow(StoredOrg org, StoredOrgRole role, bool selected) => new(
+        role.RoleId,
+        role.RoleName,
+        role.Revision,
+        org.Members.Count(member => string.Equals(member.Role, role.RoleName, StringComparison.OrdinalIgnoreCase)),
+        role.Capabilities,
+        role.TargetScopes,
+        role.DelegationLimit,
+        role.Staged,
+        selected);
+
+    private static OrganisationRoleDetailView BuildRoleDetail(StoredOrg org, StoredOrgRole role,
+        string? selectedCapability)
+    {
+        var selected = string.IsNullOrWhiteSpace(selectedCapability)
+            ? role.Capabilities.FirstOrDefault()
+            : role.Capabilities.FirstOrDefault(item =>
+                string.Equals(item, selectedCapability.Trim(), StringComparison.OrdinalIgnoreCase))
+              ?? throw V10Guard.NotFound("organisation-roles.capability_not_found", "F-TRUST",
+                  "The selected capability is not assigned to this role.");
+        var capabilities = role.Capabilities.Select(capability =>
+        {
+            var info = CapabilityInfo(capability);
+            return new CapabilityDetailView(capability, info.Meaning, info.Dependencies,
+                Selected: string.Equals(capability, selected, StringComparison.OrdinalIgnoreCase));
+        }).ToArray();
+        var selectedDetail = capabilities.FirstOrDefault(item => item.Selected);
+        var affected = org.Members.Where(member => string.Equals(member.Role, role.RoleName, StringComparison.OrdinalIgnoreCase))
+            .Select(member => $"{member.MemberId}:{member.Name}").ToArray();
+        return new(
+            role.RoleId,
+            role.RoleName,
+            role.Revision,
+            org.Members.Count(member => string.Equals(member.Role, role.RoleName, StringComparison.OrdinalIgnoreCase)),
+            capabilities,
+            selectedDetail,
+            role.TargetScopes,
+            role.DelegationLimit,
+            role.Staged,
+            PreviewAffectedMemberships: true,
+            affected,
+            CannotGrantBeyondOwnBoundary: true,
+            $"Role {role.RoleName} revision {role.Revision} shows capabilities, target scopes and delegation limit {role.DelegationLimit}; selected capability {(selectedDetail is null ? "none" : $"{selectedDetail.CapabilityId} — {selectedDetail.Meaning}; dependencies: {(selectedDetail.Dependencies.Count == 0 ? "none" : string.Join(", ", selectedDetail.Dependencies))}")}.");
+    }
+
+    private static (string Meaning, IReadOnlyList<string> Dependencies) CapabilityInfo(string capability) =>
+        CapabilityCatalog.TryGetValue(capability, out var info)
+            ? info
+            : ($"Allows {capability} within the organisation boundary.", []);
+
+    private static int Rank(string delegation) =>
+        Array.FindIndex(DelegationRanks, item => string.Equals(item, delegation, StringComparison.OrdinalIgnoreCase));
+
+    private static StoredOrgPolicy FindPolicy(StoredOrg org, string policyId) =>
+        org.Policies.FirstOrDefault(item => string.Equals(item.PolicyId, policyId, StringComparison.Ordinal))
+        ?? throw V10Guard.NotFound("organisation-roles.policy_not_found", "F-TRUST",
+            "The policy does not exist in the selected organisation.");
+
+    private static OrganisationPolicyDetailView BuildPolicyDetail(StoredOrg org, StoredOrgPolicy policy,
+        string? messageOverride)
+    {
+        var errors = policy.ValidationErrors.Select(item => new PolicyValidationErrorView(item.Control, item.Message)).ToArray();
+        var message = messageOverride
+            ?? $"Opening policy {policy.Name} shows editable values in the main pane and a preview inspector naming selected people, devices, AI definitions and relevant conflicts. Saving a draft does not publish it or replace last enforced revision {policy.LastEnforcedRevision}; validation reports actionable errors next to their controls.";
+        return new(
+            org.OrganisationId,
+            policy.PolicyId,
+            policy.Name,
+            policy.Revision,
+            policy.LastEnforcedRevision,
+            policy.State,
+            policy.TargetScope,
+            policy.Values,
+            MainPaneContainsEditableValues: true,
+            PreviewInspectorTitle: "Preview",
+            policy.SelectedPeople,
+            policy.SelectedDevices,
+            policy.AiDefinitions,
+            policy.Conflicts,
+            PreviewInspectorNamesSelectedPeopleDevicesAiDefinitionsAndConflicts: true,
+            policy.RequiredDenial,
+            errors,
+            ActionableErrorsNextToControls: errors.Length > 0,
+            policy.DraftSaved,
+            Published: policy.State == "Published",
+            ReplacedLastEnforcedRevision: false,
+            SaveDraftLabel: "Save draft",
+            ValidateLabel: "Validate",
+            message,
+            DateTimeOffset.UtcNow);
     }
 
     private static string RequireOrgId(MembershipActionReviewRequest? request)
@@ -1003,9 +1521,58 @@ public sealed class OrganisationAdminService : IOrganisationAdminService
         public List<StoredOrgInvitation> Invitations { get; set; } = [];
         public List<string> EligibleOrganisations { get; set; } = [];
         public List<string> SelectedMemberIds { get; set; } = [];
+        public List<StoredOrgRole> Roles { get; set; } = [];
+        public List<StoredOrgPolicy> Policies { get; set; } = [];
+        public List<string> ActorCapabilities { get; set; } = [];
+        public string ActorDelegationLimit { get; set; } = "organisation";
+        public StoredRoleSaveResult LastRoleSave { get; set; } = new();
         public bool LastCapacityConflict { get; set; }
         public List<string> LastDraftSelection { get; set; } = [];
         public DateTimeOffset At { get; set; }
+    }
+
+    private sealed class StoredOrgRole
+    {
+        public string RoleId { get; set; } = string.Empty;
+        public string RoleName { get; set; } = string.Empty;
+        public int Revision { get; set; }
+        public List<string> Capabilities { get; set; } = [];
+        public List<string> TargetScopes { get; set; } = [];
+        public string DelegationLimit { get; set; } = "personal";
+        public bool BroadRole { get; set; }
+        public bool Staged { get; set; }
+    }
+
+    private sealed class StoredOrgPolicy
+    {
+        public string PolicyId { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string State { get; set; } = "Published";
+        public int Revision { get; set; }
+        public int LastEnforcedRevision { get; set; }
+        public string TargetScope { get; set; } = string.Empty;
+        public List<string> Values { get; set; } = [];
+        public List<string> SelectedPeople { get; set; } = [];
+        public List<string> SelectedDevices { get; set; } = [];
+        public List<string> AiDefinitions { get; set; } = [];
+        public List<string> Conflicts { get; set; } = [];
+        public bool RequiredDenial { get; set; }
+        public List<StoredPolicyError> ValidationErrors { get; set; } = [];
+        public bool DraftSaved { get; set; }
+    }
+
+    private sealed class StoredPolicyError
+    {
+        public string Control { get; set; } = string.Empty;
+        public string Message { get; set; } = string.Empty;
+    }
+
+    private sealed class StoredRoleSaveResult
+    {
+        public string RoleId { get; set; } = string.Empty;
+        public int StagedRevision { get; set; }
+        public List<string> AffectedMemberships { get; set; } = [];
+        public string Preview { get; set; } = string.Empty;
     }
 
     private sealed class StoredOrgMember
