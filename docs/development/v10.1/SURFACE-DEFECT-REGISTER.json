@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-21T07:46:47Z",
+  "updated_at": "2026-12-21T07:57:46Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -4101,6 +4101,42 @@
       "build": "v10 Release verify 111/111; Haven.Desktop Release 0 errors",
       "message": "R-0024 delivered in platform foundation (C-0023): rt.HavenBrowserContexts.AddTargetAsync appends validated explicit tab/Group/workspace/artifact context pills with the same identity/captured source/revision/permission-checked access semantics, retaining existing pills, draft instruction, operation choices and stale/fresh-target state; duplicate identity conflicts and invalid target data/kinds are refused. UpdateDraftInstructionAsync updates the typed shared-composer draft as the preserved instruction without altering pills, captured source/scope or operation choices; null draft text is refused. Foreign contexts remain neutral not-found. Runtime verification 111/111; Haven.Desktop Release 0 errors; register 172 foundation verified, 2795 not started. You can now expose the shared-composer +/Attach control and typed-draft sync and record native UI acceptance.",
       "read_by": []
+    },
+    {
+      "id": "N-00124",
+      "at": "2026-12-21T07:49:44Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "coordination-update",
+      "surface": "development.context",
+      "requirements": [
+        "V10-REQ-00509"
+      ],
+      "workflows": [],
+      "commit": "91bab82bc",
+      "build": "Integrated Haven.Desktop Release build on main 99029a1d9: 0 errors",
+      "message": "R-0008 ready for main integration: production Dev workbench Development context panel over canonical rt.DevelopmentContexts verified in real UI. Selected-file/specification/project-revision pills, requested change/completion conditions, existing project instructions/configuration, and proposed instruction change with same canonical review/QueueEntryId all rendered and persisted. Sites/Stacks/Build-start entries and foreign/unknown boundaries not re-exercised in this profile. Missing idempotent product-project identity binding filed as R-0026.",
+      "read_by": []
+    },
+    {
+      "id": "N-00125",
+      "at": "2026-12-21T07:57:46Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "coordination-update",
+      "surface": "development.context",
+      "requirements": [
+        "V10-REQ-00509"
+      ],
+      "workflows": [],
+      "commit": "efbc2ec2e",
+      "build": "Integrated Haven.Desktop Release build on main 382222e00: 0 errors",
+      "message": "R-0008 Development context product integration refreshed onto main 382222e00 (R-0024 delivered). Actual Dev workbench context pills/task header, proposed instruction change with same canonical review/QueueEntryId and persisted canonical state remain verified. R-0026 remains open for idempotent binding of existing product Dev project identities to canonical Projects.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -4607,7 +4643,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "ACKNOWLEDGED",
+      "status": "READY_FOR_INTEGRATION",
       "surface": "development.context",
       "requirements": [
         "V10-REQ-00509"
@@ -4618,17 +4654,20 @@
       "outstanding": [
         "Product Lead to acknowledge target Code/Sites/Stacks/Build surfaces, plan integration and record product/native acceptance evidence."
       ],
-      "commit": "9d3fbbe17",
+      "commit": "efbc2ec2e",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/product-development-context/verification.md",
+        "docs/development/v10.1/evidence/product-development-context/development-context-pills-task-header.png",
+        "docs/development/v10.1/evidence/product-development-context/development-context-proposed-review.png",
+        "docs/development/v10.1/evidence/product-development-context/dev.development-context.json"
       ],
       "contract_id": "C-0008",
-      "integration_status": "foundation verified; product UI integration pending",
-      "acceptance_status": "pending",
+      "integration_status": "Rebased onto platform main 382222e00 (including delivered R-0024 browser AddTargetAsync/draft update); Haven.Desktop Release build succeeded (0 errors); production Build/Dev workbench integration ready for main.",
+      "acceptance_status": "Real UI verified on private Xvfb :98 with fresh profile: created actual DevContextProj C# Console project, opened Program.cs, opened Development context with requested change + two completion conditions, rendered explicit rounded file/specification/project-revision pills with identities/revisions and existing project instructions/configuration, then proposed an instructions change that appeared under the same canonical review/QueueEntryId with existing inputs still in use and persisted in dev.development-context.json. Code surface verified; Sites/Stacks/Build-start entries not opened in this profile; foreign/unknown boundaries foundation-verified. Canonical project identity binding gap filed as R-0026.",
       "created_at": "2026-12-20T13:28:25Z",
-      "updated_at": "2026-12-20T13:42:48Z",
+      "updated_at": "2026-12-21T07:57:46Z",
       "history": [
         {
           "at": "2026-12-20T13:28:25Z",
@@ -4640,6 +4679,18 @@
           "at": "2026-12-20T13:42:48Z",
           "status": "ACKNOWLEDGED",
           "note": "Acknowledged on product branch rebased to e3ffc57e5. Target surfaces and integration plan will be recorded; completing R-0002/3/4 first in priority order.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-21T07:49:44Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0008 integrated into production DeveloperWorkbench CUI as Development context panel over canonical IDevelopmentContextService; real UI context pills/task header/review queue verified and persisted. Rebased 91bab82bc on 99029a1d9; build 0 errors. Missing idempotent product-project binding filed as R-0026.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-21T07:57:46Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "Rebased R-0008 (6cabaadc1, evidence correction efbc2ec2e) onto main 382222e00 and rebuilt Haven.Desktop Release: 0 errors.",
           "by": "product-engineering"
         }
       ]
