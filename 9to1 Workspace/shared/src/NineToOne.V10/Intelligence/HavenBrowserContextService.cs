@@ -326,6 +326,82 @@ public sealed class HavenBrowserContextService : IHavenBrowserContextService
         return await ToViewAsync(updated, ctx, ct).ConfigureAwait(false);
     }
 
+    public async Task<HavenBrowserContextView> AddTargetAsync(string contextId, HavenContextTargetInput target,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        if (target is null || string.IsNullOrWhiteSpace(target.ItemId) ||
+            string.IsNullOrWhiteSpace(target.Title))
+        {
+            throw V10Guard.Validation("haven-context.target_invalid", "F-TRUST",
+                "An explicit context target requires its kind, item identity and title.");
+        }
+
+        var kind = NormalizeKind(target.Kind);
+        var itemId = target.ItemId.Trim();
+        var pillId = kind + ":" + itemId;
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            if (current.Targets.Any(item => string.Equals(item.PillId, pillId, StringComparison.Ordinal)))
+            {
+                throw V10Guard.Conflict("haven-context.target_exists", "F-TRUST",
+                    "A contextual target pill with this identity already exists.", ctx.TraceId);
+            }
+
+            current.Targets.Add(new StoredTarget
+            {
+                PillId = pillId,
+                Kind = kind,
+                ItemId = itemId,
+                Title = target.Title.Trim(),
+                Resource = target.Resource,
+                CapturedRevision = string.IsNullOrWhiteSpace(target.CapturedRevision)
+                    ? "captured-r1"
+                    : target.CapturedRevision.Trim(),
+                CapturedSource = target.CapturedSource ??
+                    $"Captured source for {kind} '{target.Title.Trim()}'.",
+                Stale = false,
+                NeedsFreshTarget = false,
+                StaleExplanation = null
+            });
+            current.FreshTargetRequested = current.Targets.Any(item => item.NeedsFreshTarget);
+            current.StaleMessage = current.Targets.Any(item => item.Stale)
+                ? "One or more context targets are stale; choose a fresh target. Your instruction is preserved."
+                : null;
+            current.Message =
+                $"Added explicit {kind} context pill '{target.Title.Trim()}' ({pillId}); the shared composer retains its draft instruction and existing context targets, while source access remains permission-checked.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("haven_context.target_added", ctx, updated, pillId, ct).ConfigureAwait(false);
+        return await ToViewAsync(updated, ctx, ct).ConfigureAwait(false);
+    }
+
+    public async Task<HavenBrowserContextView> UpdateDraftInstructionAsync(string contextId,
+        string draftInstruction, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        if (draftInstruction is null)
+        {
+            throw V10Guard.Validation("haven-context.draft_instruction_invalid", "F-TRUST",
+                "A draft instruction update requires the typed shared-composer text.");
+        }
+
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            current.DraftInstruction = draftInstruction;
+            current.Message =
+                "Shared-composer draft instruction updated; existing context pills, captured source and scope, fresh-target state and separate operation choices remain intact.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("haven_context.draft_instruction_updated", ctx, updated,
+            updated.ContextId, ct).ConfigureAwait(false);
+        return await ToViewAsync(updated, ctx, ct).ConfigureAwait(false);
+    }
+
     private static string NormalizeKind(string? kind)
     {
         var match = TargetKinds.FirstOrDefault(item =>

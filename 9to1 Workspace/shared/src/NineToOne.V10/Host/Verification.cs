@@ -10215,7 +10215,72 @@ public sealed class VerificationRunner
                !reopened.ReadPage && reopened.ControlCurrentTab && reopened.OperateSelectedTabs,
             "reopened Haven browser context lost its instruction, refreshed pill or composer state");
 
-        return "Haven's contextual agent entry opens the single shared composer with explicit rounded tab/Group/workspace/artifact context pills placing item-type icons before titles and separating Remove from Details; the composer retains plus/Aa/emoji/permission-level/action-stack arrangement and contextual option filtering; pills identify actual items, opening details shows captured source and available permission scope, and reading the page/controlling the current tab/operating selected tabs remain separate choices; navigation invalidation marks the target stale and requests a fresh target while preserving the instruction; unauthorised/revoked source access is denied neutrally without leaking source content and foreign contexts return not-found";
+        var explicitTarget = new HavenContextTargetInput("group", "group-new", "New Research Group", null,
+            "group-r5", "Captured new group source.");
+        var withAddedTarget = await rt.HavenBrowserContexts.AddTargetAsync(
+            "ctx-browser-1", explicitTarget, owner).ConfigureAwait(false);
+        var addedPill = withAddedTarget.Pills.SingleOrDefault(pill => pill.PillId == "group:group-new");
+        Expect(addedPill is not null && addedPill.Kind == "group" &&
+               addedPill.ItemId == "group-new" && addedPill.Title == "New Research Group" &&
+               addedPill.Icon == "group" && addedPill.IconBeforeTitle && addedPill.Rounded &&
+               addedPill.ItemIdentity == "group:group-new" &&
+               addedPill.CapturedRevision == "group-r5" &&
+               addedPill.CapturedSource == "Captured new group source." &&
+               addedPill.AvailableScope == "target-only" && addedPill.ScopeState == "available" &&
+               !addedPill.GrantsSourceAccess && !addedPill.Stale && !addedPill.NeedsFreshTarget &&
+               addedPill.RemovalDistinctFromDetails &&
+               withAddedTarget.Pills.Count == 4 &&
+               withAddedTarget.Pills.Any(pill => pill.PillId == "tab:tab-8") &&
+               withAddedTarget.Pills.Any(pill => pill.PillId == "workspace:ws-5") &&
+               withAddedTarget.Pills.Any(pill => pill.PillId == "artifact:art-9") &&
+               withAddedTarget.DraftInstruction == instruction && withAddedTarget.InstructionPreserved &&
+               !withAddedTarget.FreshTargetRequested && withAddedTarget.StaleMessage is null &&
+               !withAddedTarget.ReadPage && withAddedTarget.ControlCurrentTab &&
+               withAddedTarget.OperateSelectedTabs &&
+               (withAddedTarget.Message ?? string.Empty).Contains("Added explicit group context pill 'New Research Group'", StringComparison.Ordinal) &&
+               (withAddedTarget.Message ?? string.Empty).Contains("retains its draft instruction and existing context targets", StringComparison.Ordinal) &&
+               (withAddedTarget.Message ?? string.Empty).Contains("source access remains permission-checked", StringComparison.Ordinal),
+            "AddTargetAsync did not append an explicit rounded group pill with the same identity/captured-source/access semantics while retaining existing pills, draft and operation choices");
+        await ExpectV10Async(
+            () => rt.HavenBrowserContexts.AddTargetAsync("ctx-browser-1", explicitTarget, owner),
+            "haven-context.target_exists", "adding a duplicate explicit context target pill").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.HavenBrowserContexts.AddTargetAsync("ctx-browser-1",
+                new HavenContextTargetInput("group", "", "Missing identity"), owner),
+            "haven-context.target_invalid", "adding a context target without item identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.HavenBrowserContexts.AddTargetAsync("ctx-browser-1",
+                new HavenContextTargetInput("document", "doc-9", "Unsupported kind"), owner),
+            "haven-context.target_kind_invalid", "adding a context target with an invalid pill kind").ConfigureAwait(false);
+
+        const string updatedInstruction = "Updated shared draft: keep this instruction with every context pill.";
+        var instructionUpdated = await rt.HavenBrowserContexts.UpdateDraftInstructionAsync(
+            "ctx-browser-1", updatedInstruction, owner).ConfigureAwait(false);
+        Expect(instructionUpdated.DraftInstruction == updatedInstruction &&
+               instructionUpdated.InstructionPreserved &&
+               instructionUpdated.Pills.Count == 4 &&
+               instructionUpdated.Pills.Single(pill => pill.PillId == "group:group-new").CapturedSource ==
+                   "Captured new group source." &&
+               instructionUpdated.Pills.Any(pill => pill.PillId == "tab:tab-8") &&
+               instructionUpdated.Pills.Any(pill => pill.PillId == "artifact:art-9") &&
+               !instructionUpdated.ReadPage && instructionUpdated.ControlCurrentTab &&
+               instructionUpdated.OperateSelectedTabs &&
+               !instructionUpdated.FreshTargetRequested &&
+               (instructionUpdated.Message ?? string.Empty).Contains("draft instruction updated", StringComparison.Ordinal) &&
+               (instructionUpdated.Message ?? string.Empty).Contains("existing context pills", StringComparison.Ordinal) &&
+               (instructionUpdated.Message ?? string.Empty).Contains("remain intact", StringComparison.Ordinal),
+            "UpdateDraftInstructionAsync did not preserve the typed draft as the shared-composer instruction with existing pills, operation choices and captured source intact");
+        await ExpectV10Async(
+            () => rt.HavenBrowserContexts.UpdateDraftInstructionAsync("ctx-browser-1", null!, owner),
+            "haven-context.draft_instruction_invalid", "updating a draft instruction with null text").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.HavenBrowserContexts.AddTargetAsync("ctx-browser-1", explicitTarget, stranger),
+            "haven-context.not_found", "foreign explicit target add").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.HavenBrowserContexts.UpdateDraftInstructionAsync("ctx-browser-1", "Foreign draft", stranger),
+            "haven-context.not_found", "foreign draft instruction update").ConfigureAwait(false);
+
+        return "Haven's contextual agent entry opens the single shared composer with explicit rounded tab/Group/workspace/artifact context pills placing item-type icons before titles and separating Remove from Details; the composer retains plus/Aa/emoji/permission-level/action-stack arrangement and contextual option filtering; explicit AddTargetAsync appends validated target pills with the same identity/captured-source/access semantics while retaining existing pills, draft and operation choices, and UpdateDraftInstructionAsync keeps the typed shared-composer draft as the preserved instruction; pills identify actual items, opening details shows captured source and available permission scope, and reading the page/controlling the current tab/operating selected tabs remain separate choices; navigation invalidation marks the target stale and requests a fresh target while preserving the instruction; unauthorised/revoked source access is denied neutrally without leaking source content and foreign contexts return not-found";
     }
 
     private async Task<string> HavenActiveWorkContinuationAsync()

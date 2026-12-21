@@ -1799,6 +1799,10 @@ public interface IHavenBrowserContextService
         RequestContext ctx, CancellationToken ct = default);
     Task<HavenBrowserContextView> RefreshTargetAsync(string contextId, string pillId,
         HavenContextTargetInput replacement, RequestContext ctx, CancellationToken ct = default);
+    Task<HavenBrowserContextView> AddTargetAsync(string contextId, HavenContextTargetInput target,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<HavenBrowserContextView> UpdateDraftInstructionAsync(string contextId, string draftInstruction,
+        RequestContext ctx, CancellationToken ct = default);
 }
 
 /// <summary>Freefall donor identity and canonical Blitz command bridge. Freefall
