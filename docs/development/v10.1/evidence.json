@@ -478,6 +478,10 @@
     "info.development-no-assumptions": [
       "V10-REQ-00594",
       "V10-REQ-00595"
+    ],
+    "info.development-self-reflection": [
+      "V10-REQ-00596",
+      "V10-REQ-00597"
     ]
   },
   "product_checks": [

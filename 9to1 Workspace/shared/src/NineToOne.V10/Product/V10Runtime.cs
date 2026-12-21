@@ -177,6 +177,7 @@ public sealed class V10Runtime
         DevelopmentTeam = new DevelopmentTeamService(dataDirectory, Audit);
         DevelopmentAutonomous = new DevelopmentAutonomousControlService(dataDirectory, Audit);
         DevelopmentNoAssumptions = new DevelopmentNoAssumptionsControlService(dataDirectory, Audit);
+        DevelopmentSelfReflection = new DevelopmentSelfReflectionService(dataDirectory, Audit);
         CreateWorkspace = new CreateCandidateService(dataDirectory, Audit);
         WorkDocumentContexts = new WorkDocumentContextService(dataDirectory, Audit);
         EditableOutputs = new EditableOutputService(dataDirectory, Audit);
@@ -313,6 +314,7 @@ public sealed class V10Runtime
     public IDevelopmentTeamService DevelopmentTeam { get; }
     public IDevelopmentAutonomousControlService DevelopmentAutonomous { get; }
     public IDevelopmentNoAssumptionsControlService DevelopmentNoAssumptions { get; }
+    public IDevelopmentSelfReflectionService DevelopmentSelfReflection { get; }
     public ICreateCandidateService CreateWorkspace { get; }
     public IWorkDocumentContextService WorkDocumentContexts { get; }
     public IEditableOutputService EditableOutputs { get; }

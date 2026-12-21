@@ -136,6 +136,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.development-team", DevelopmentTeamAsync).ConfigureAwait(false);
         await Add(checks, "info.development-autonomous", DevelopmentAutonomousAsync).ConfigureAwait(false);
         await Add(checks, "info.development-no-assumptions", DevelopmentNoAssumptionsAsync).ConfigureAwait(false);
+        await Add(checks, "info.development-self-reflection", DevelopmentSelfReflectionAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -18520,6 +18521,230 @@ public sealed class VerificationRunner
             "development-no-assumptions.not_found", "unknown No Assumptions task").ConfigureAwait(false);
 
         return "No Assumptions Control detail uses a single rounded speech-bubble outline; without Autonomous the effective clarification rule sits in a tinted circled-info strip below Enable/Disable Control, followed by Question batch left with outlined speech bubble and Assumptions right with outlined light bulb. Question batch shows each uncertain decision, dependent work and Pending/Received/Applied status above the multiline Your answer field and Save answer button, with Back to task at upper-right; fields, badges and applicable buttons remain visible without hover. Saving an answer records Received and shows retained text beneath Saved answer; Received stays distinct from Applied because starting/resuming work alone does not apply an answer. A received answer exposes Affected work (Task decision plus eligible unfinished steps only), Resulting instruction or decision and Apply answer; applying to a future step records the instruction, retains the previous plan revision and increments the step revision, while Task decision creates a linked task decision before changing status to Applied. Completed evidence, deferred work and stale answer revisions are rejected; Applied entries replace the application form with the chosen affected work and resulting instruction while preserving the original answer. Ordinary owner-authorised task lifecycle retains scoped checkpoints and stopping with questions/answers/plan revisions retained; no offensive workflow capability is exposed. Validation and neutral foreign ownership boundaries verified";
+    }
+
+    private async Task<string> DevelopmentSelfReflectionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        await ExpectV10Async(
+            () => rt.DevelopmentSelfReflection.OpenAsync(new SelfReflectionOpenRequest(
+                "self-reflection-invalid", "   "), owner),
+            "development-self-reflection.open_invalid", "Self-Reflection without agent identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentSelfReflection.OpenAsync(new SelfReflectionOpenRequest(
+                "self-reflection-invalid", "agent-a", "Dreaming"), owner),
+            "development-self-reflection.save_destination_invalid", "invalid Self-Reflection save destination").ConfigureAwait(false);
+
+        var opened = await rt.DevelopmentSelfReflection.OpenAsync(new SelfReflectionOpenRequest(
+            "self-reflection-task-1", "agent-a", "Agent memory"), owner).ConfigureAwait(false);
+        Expect(opened.TaskId == "self-reflection-task-1" && opened.PrincipalId == rt.Owner.PrincipalId &&
+               opened.AgentIdentity == "agent-a" && opened.AgentIdentityOptions.Contains("agent-a") &&
+               opened.SaveDestination == "Agent memory" &&
+               opened.SaveDestinationOptions.SequenceEqual(["Agent memory", "This task only"], StringComparer.Ordinal) &&
+               opened.StatusRow.Contains("Selected memory destination: Agent memory", StringComparison.Ordinal) &&
+               opened.StatusRowNamesSelectedDestination && opened.PersistentMemoryAvailable &&
+               !opened.TemporaryConversation && opened.AgentMemoryAvailable && !opened.MemoryReadOnly &&
+               opened.SubmitButtonLabel == "Save lesson to agent memory" &&
+               opened.SubmitRequiresMistakeAndLesson &&
+               opened.MistakeLabel == "Mistake" && opened.CorrectionLabel == "Correction" &&
+               opened.LessonForFutureWorkLabel == "Lesson for future work" &&
+               opened.FieldsStackedVertically && opened.FieldsLabelledMultiline && opened.SubmitBelowFields &&
+               opened.Icon == "notebook" &&
+               opened.IconLayout.Contains("binding marks along its left edge and tabs on its right", StringComparison.Ordinal) &&
+               opened.NotebookBindingMarksLeftEdge && opened.NotebookTabsRightEdge &&
+               opened.AgentMemorySectionLabel == "Available agent memory" &&
+               opened.TaskRecordsSectionLabel == "This task's records" && opened.SeparateSectionsBelowForm &&
+               opened.AgentMemoryRecords.Count == 0 && opened.TaskRecords.Count == 0 &&
+               opened.ExistingTaskOnlyRecordsNotRetroactivelyAgentMemory &&
+               opened.MemorySeparateFromDreamingAndModelTraining &&
+               opened.RetrievalViaAuthorisedGmpAndGuardianAdmission &&
+               opened.SameIdentityAloneDoesNotWidenAccess &&
+               !opened.LastSaveSucceeded && !opened.LastPersistentSaveSucceeded &&
+               !opened.DraftAvailable && !opened.TaskOnlyFallbackSaved,
+            "Self-Reflection detail did not begin with Agent identity/Save destination dropdowns, status row, three stacked labelled multiline fields, destination-matching submit button, notebook icon and separate memory/task sections");
+        await ExpectV10Async(
+            () => rt.DevelopmentSelfReflection.SaveAsync(new SelfReflectionSaveRequest(
+                "self-reflection-task-1", "agent-a", "Agent memory", "   ", "Correction", "Lesson"), owner),
+            "development-self-reflection.mistake_required", "saving lesson without mistake").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentSelfReflection.SaveAsync(new SelfReflectionSaveRequest(
+                "self-reflection-task-1", "agent-a", "Agent memory", "Mistake", "Correction", "   "), owner),
+            "development-self-reflection.lesson_required", "saving lesson without reusable lesson").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentSelfReflection.SaveAsync(new SelfReflectionSaveRequest(
+                "self-reflection-task-1", "   ", "Agent memory", "Mistake", "Correction", "Lesson"), owner),
+            "development-self-reflection.agent_identity_required", "saving lesson without agent identity").ConfigureAwait(false);
+
+        var memorySaved = await rt.DevelopmentSelfReflection.SaveAsync(new SelfReflectionSaveRequest(
+            "self-reflection-task-1", "agent-a", "Agent memory", "Used placeholder chart colour",
+            "Used accessible contrast tokens", "Check contrast tokens in dashboards"), owner).ConfigureAwait(false);
+        var memoryCard = memorySaved.AgentMemoryRecords.Single();
+        Expect(memorySaved.LastSaveSucceeded && memorySaved.LastPersistentSaveSucceeded &&
+               memorySaved.LastSavedScope == "Agent memory" && !string.IsNullOrWhiteSpace(memorySaved.LastSavedCardId) &&
+               !memorySaved.DraftAvailable && !memorySaved.TaskOnlyFallbackSaved &&
+               memorySaved.TaskRecords.Count == 0 && memorySaved.AgentMemoryRecords.Count == 1 &&
+               memoryCard.RecordId == memorySaved.LastSavedCardId &&
+               memoryCard.Mistake == "Used placeholder chart colour" && memoryCard.MistakeAsHeading &&
+               memoryCard.Correction == "Used accessible contrast tokens" && memoryCard.CorrectionBeneathMistake &&
+               memoryCard.Lesson == "Check contrast tokens in dashboards" && memoryCard.LessonInHeavierText &&
+               memoryCard.Scope == "Agent memory" && memoryCard.AgentMemoryRetained &&
+               memoryCard.Time != default && memoryCard.OriginatingTask == "self-reflection-task-1" &&
+               memoryCard.SourceTaskProvenance == "source task self-reflection-task-1" &&
+               memoryCard.ScopeTimeOriginatingTaskBelow && memoryCard.AgentIdentity == "agent-a" &&
+               !memoryCard.ExistingTaskOnlyRecordNotAgentMemory &&
+               memorySaved.Message.Contains("retained in that agent's permitted persistent memory", StringComparison.Ordinal) &&
+               memorySaved.Message.Contains("source task provenance self-reflection-task-1", StringComparison.Ordinal),
+            "Saving to Agent memory did not retain the lesson with time, agent identity, originating task, card hierarchy and permitted persistent-memory provenance");
+
+        var sameIdentity = await rt.DevelopmentSelfReflection.RetainedLessonsAsync("agent-a", owner)
+            .ConfigureAwait(false);
+        var otherIdentity = await rt.DevelopmentSelfReflection.RetainedLessonsAsync("agent-b", owner)
+            .ConfigureAwait(false);
+        Expect(sameIdentity.AgentIdentity == "agent-a" && sameIdentity.Lessons.Count == 1 &&
+               sameIdentity.Lessons.Single().Lesson == "Check contrast tokens in dashboards" &&
+               sameIdentity.Lessons.Single().OriginatingTask == "self-reflection-task-1" &&
+               sameIdentity.UsesAuthorisedGmpAndGuardianAdmission &&
+               sameIdentity.SameIdentityAloneDoesNotWidenAccess &&
+               sameIdentity.MemorySeparateFromDreamingAndModelTraining &&
+               sameIdentity.IncludesSourceTaskProvenance &&
+               sameIdentity.Message.Contains("same identity alone does not widen access", StringComparison.Ordinal) &&
+               sameIdentity.Message.Contains("separate from Dreaming and model-parameter training", StringComparison.Ordinal) &&
+               otherIdentity.Lessons.Count == 0,
+            "Retained lessons were not scoped to the same agent identity with source task provenance, GMP/Guardian admission and separation from Dreaming/training");
+
+        var taskOnlySaved = await rt.DevelopmentSelfReflection.SaveAsync(new SelfReflectionSaveRequest(
+            "self-reflection-task-1", "agent-a", "This task only", "Forgot update tests",
+            "Added regression tests", "Add tests with behaviour changes"), owner).ConfigureAwait(false);
+        var taskOnlyCard = taskOnlySaved.TaskRecords.Single();
+        Expect(taskOnlySaved.LastSaveSucceeded && !taskOnlySaved.LastPersistentSaveSucceeded &&
+               taskOnlySaved.LastSavedScope == "This task only" &&
+               !taskOnlySaved.DraftAvailable && !taskOnlySaved.TaskOnlyFallbackSaved &&
+               taskOnlySaved.AgentMemoryRecords.Count == 1 && taskOnlySaved.TaskRecords.Count == 1 &&
+               taskOnlyCard.Scope == "This task only" && !taskOnlyCard.AgentMemoryRetained &&
+               taskOnlyCard.ExistingTaskOnlyRecordNotAgentMemory &&
+               taskOnlyCard.OriginatingTask == "self-reflection-task-1" &&
+               taskOnlyCard.LessonInHeavierText && taskOnlyCard.MistakeAsHeading &&
+               taskOnlySaved.Message.Contains("does not claim future retention", StringComparison.Ordinal) &&
+               taskOnlySaved.Message.Contains("not presented as Agent memory", StringComparison.Ordinal),
+            "Saving to This task only did not keep a labelled task-only record separate from Agent memory or avoid claiming future retention");
+        var afterTaskOnly = await rt.DevelopmentSelfReflection.RetainedLessonsAsync("agent-a", owner)
+            .ConfigureAwait(false);
+        Expect(afterTaskOnly.Lessons.Count == 1 &&
+               afterTaskOnly.Lessons.Single().Lesson == "Check contrast tokens in dashboards" &&
+               !afterTaskOnly.Lessons.Any(card => card.Lesson == "Add tests with behaviour changes"),
+            "Task-only record was retroactively presented as Agent memory or included in later-work retained lessons");
+
+        var laterWork = await rt.DevelopmentSelfReflection.OpenAsync(new SelfReflectionOpenRequest(
+            "self-reflection-task-2", "agent-a", "Agent memory"), owner).ConfigureAwait(false);
+        Expect(laterWork.TaskId == "self-reflection-task-2" && laterWork.AgentMemoryRecords.Count == 1 &&
+               laterWork.AgentMemoryRecords.Single().OriginatingTask == "self-reflection-task-1" &&
+               laterWork.AgentMemoryRecords.Single().SourceTaskProvenance == "source task self-reflection-task-1" &&
+               laterWork.TaskRecords.Count == 0 &&
+               laterWork.ExistingTaskOnlyRecordsNotRetroactivelyAgentMemory,
+            "Later work with the same agent identity did not receive available Agent memory lessons with source task provenance");
+
+        var temporaryOpened = await rt.DevelopmentSelfReflection.OpenAsync(new SelfReflectionOpenRequest(
+            "self-reflection-task-temp", "agent-a", "Agent memory", true, true, false), owner).ConfigureAwait(false);
+        Expect(!temporaryOpened.PersistentMemoryAvailable && temporaryOpened.TemporaryConversation &&
+               temporaryOpened.StatusRow.Contains("temporary conversation", StringComparison.OrdinalIgnoreCase) &&
+               temporaryOpened.StatusRow.Contains("draft remains available", StringComparison.Ordinal) &&
+               temporaryOpened.StatusRow.Contains("task-only record is labelled accordingly", StringComparison.Ordinal) &&
+               temporaryOpened.SubmitButtonLabel == "Save lesson to agent memory",
+            "Temporary conversation detail did not explain unavailable Agent memory, retained draft and labelled task-only record");
+        var temporarySave = await rt.DevelopmentSelfReflection.SaveAsync(new SelfReflectionSaveRequest(
+            "self-reflection-task-temp", "agent-a", "Agent memory", "Skipped container checks",
+            "Added container checks", "Verify container behaviour before handoff"), owner).ConfigureAwait(false);
+        Expect(!temporarySave.LastSaveSucceeded && !temporarySave.LastPersistentSaveSucceeded &&
+               temporarySave.LastSavedScope == "This task only" &&
+               temporarySave.DraftAvailable && temporarySave.DraftMistake == "Skipped container checks" &&
+               temporarySave.DraftCorrection == "Added container checks" &&
+               temporarySave.DraftLesson == "Verify container behaviour before handoff" &&
+               temporarySave.TaskOnlyFallbackSaved && temporarySave.TaskOnlyFallbackLabel.Contains("task-only record", StringComparison.Ordinal) &&
+               temporarySave.TaskRecords.Count == 1 && temporarySave.TaskRecords.Single().Scope == "This task only" &&
+               !temporarySave.TaskRecords.Single().AgentMemoryRetained &&
+               temporarySave.TaskRecords.Single().ExistingTaskOnlyRecordNotAgentMemory &&
+               temporarySave.AgentMemoryRecords.Count == 1 &&
+               temporarySave.Message.Contains("Temporary conversations cannot write persistent Agent memory", StringComparison.Ordinal) &&
+               temporarySave.Message.Contains("Draft remains available", StringComparison.Ordinal) &&
+               temporarySave.Message.Contains("does not claim future retention", StringComparison.Ordinal),
+            "Temporary conversation did not preserve the draft and label a task-only record without a successful persistent Agent-memory save");
+        var afterTemporary = await rt.DevelopmentSelfReflection.RetainedLessonsAsync("agent-a", owner)
+            .ConfigureAwait(false);
+        Expect(afterTemporary.Lessons.Count == 1 &&
+               !afterTemporary.Lessons.Any(card => card.Lesson == "Verify container behaviour before handoff"),
+            "Temporary-conversation task-only fallback leaked into persistent Agent memory lessons");
+
+        var unavailableOpened = await rt.DevelopmentSelfReflection.OpenAsync(new SelfReflectionOpenRequest(
+            "self-reflection-task-unavailable", "agent-b", "Agent memory", false, false, false), owner).ConfigureAwait(false);
+        Expect(!unavailableOpened.PersistentMemoryAvailable && unavailableOpened.StatusRow.Contains("Agent memory is unavailable", StringComparison.Ordinal) &&
+               unavailableOpened.StatusRow.Contains("draft remains available", StringComparison.Ordinal),
+            "Unavailable memory detail did not explain unavailable Agent memory and retained draft");
+        var unavailableSave = await rt.DevelopmentSelfReflection.SaveAsync(new SelfReflectionSaveRequest(
+            "self-reflection-task-unavailable", "agent-b", "Agent memory", "Skipped labels",
+            "Added labels", "Keep labels with form fields"), owner).ConfigureAwait(false);
+        Expect(!unavailableSave.LastSaveSucceeded && !unavailableSave.LastPersistentSaveSucceeded &&
+               unavailableSave.DraftAvailable && unavailableSave.TaskOnlyFallbackSaved &&
+               unavailableSave.TaskRecords.Count == 1 && unavailableSave.AgentMemoryRecords.Count == 0 &&
+               unavailableSave.TaskRecords.Single().Scope == "This task only" &&
+               unavailableSave.Message.Contains("Agent memory is unavailable", StringComparison.Ordinal),
+            "Unavailable Agent memory did not preserve the draft and label a task-only record without writing memory");
+
+        var readOnlyOpened = await rt.DevelopmentSelfReflection.OpenAsync(new SelfReflectionOpenRequest(
+            "self-reflection-task-readonly", "agent-c", "Agent memory", false, true, true), owner).ConfigureAwait(false);
+        Expect(!readOnlyOpened.PersistentMemoryAvailable && readOnlyOpened.MemoryReadOnly &&
+               readOnlyOpened.StatusRow.Contains("read-only", StringComparison.OrdinalIgnoreCase) &&
+               readOnlyOpened.StatusRow.Contains("draft remains available", StringComparison.Ordinal),
+            "Read-only memory detail did not explain unavailable persistent save and retained draft");
+        var readOnlySave = await rt.DevelopmentSelfReflection.SaveAsync(new SelfReflectionSaveRequest(
+            "self-reflection-task-readonly", "agent-c", "Agent memory", "Used stale API",
+            "Used supported API", "Check API version before editing"), owner).ConfigureAwait(false);
+        Expect(!readOnlySave.LastSaveSucceeded && !readOnlySave.LastPersistentSaveSucceeded &&
+               readOnlySave.DraftAvailable && readOnlySave.TaskOnlyFallbackSaved &&
+               readOnlySave.TaskRecords.Count == 1 && readOnlySave.AgentMemoryRecords.Count == 0 &&
+               readOnlySave.Message.Contains("Agent memory is read-only", StringComparison.Ordinal),
+            "Read-only Agent memory did not preserve the draft and label a task-only record without persistent save");
+
+        var buttonOpened = await rt.DevelopmentSelfReflection.OpenAsync(new SelfReflectionOpenRequest(
+            "self-reflection-task-button", "agent-d", "This task only"), owner).ConfigureAwait(false);
+        Expect(buttonOpened.SaveDestination == "This task only" &&
+               buttonOpened.SubmitButtonLabel == "Save task-only lesson" &&
+               buttonOpened.StatusRow.Contains("This task only", StringComparison.Ordinal) &&
+               buttonOpened.StatusRow.Contains("does not claim future retention", StringComparison.Ordinal),
+            "This task only destination did not show Save task-only lesson with a truthful status row");
+        var buttonSaved = await rt.DevelopmentSelfReflection.SaveAsync(new SelfReflectionSaveRequest(
+            "self-reflection-task-button", "agent-d", "This task only", "Assumed default route",
+            "Confirmed route", "Confirm explicit routes"), owner).ConfigureAwait(false);
+        Expect(buttonSaved.LastSaveSucceeded && !buttonSaved.LastPersistentSaveSucceeded &&
+               buttonSaved.LastSavedScope == "This task only" && buttonSaved.TaskRecords.Count == 1 &&
+               buttonSaved.AgentMemoryRecords.Count == 0 &&
+               buttonSaved.Message.Contains("does not claim future retention", StringComparison.Ordinal),
+            "Task-only submit did not save a labelled task-only record without claiming future retention");
+
+        await ExpectV10Async(
+            () => rt.DevelopmentSelfReflection.SaveAsync(new SelfReflectionSaveRequest(
+                "self-reflection-missing", "agent-a", "Agent memory", "Mistake", "Correction", "Lesson"), owner),
+            "development-self-reflection.task_not_found", "saving Self-Reflection for an unopened task").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentSelfReflection.RetainedLessonsAsync("   ", owner),
+            "value.agentIdentity.required", "retained lessons without agent identity").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-self-reflection-stranger",
+            PrincipalKind.User, "Self-Reflection Stranger", "self-reflection-stranger-pass").ConfigureAwait(false);
+        var strangerOpen = await rt.DevelopmentSelfReflection.OpenAsync(new SelfReflectionOpenRequest(
+            "self-reflection-task-1", "agent-a", "Agent memory"), stranger).ConfigureAwait(false);
+        Expect(strangerOpen.AgentMemoryRecords.Count == 0 && strangerOpen.TaskRecords.Count == 0,
+            "foreign principal saw another principal's Self-Reflection memory or task records");
+        var strangerLessons = await rt.DevelopmentSelfReflection.RetainedLessonsAsync("agent-a", stranger)
+            .ConfigureAwait(false);
+        Expect(strangerLessons.Lessons.Count == 0,
+            "foreign principal retrieved another principal's retained Agent memory lessons");
+        await ExpectV10Async(
+            () => rt.DevelopmentSelfReflection.SaveAsync(new SelfReflectionSaveRequest(
+                "self-reflection-task-unopened", "agent-a", "Agent memory", "Foreign", "Foreign", "Foreign"), stranger),
+            "development-self-reflection.task_not_found", "foreign Self-Reflection save without an opened task").ConfigureAwait(false);
+
+        return "Self-Reflection detail begins with Agent identity and Save destination dropdowns, followed by a status row naming the selected memory destination or explaining unavailability, then stacked labelled multiline Mistake, Correction and Lesson for future work fields and a submit button matching the destination (Save lesson to agent memory or Save task-only lesson). Saving requires mistake and reusable lesson; Agent memory retains the lesson with time, agent identity and originating task in permitted persistent memory for later applicable work, while This task only does not claim future retention. Each saved card shows mistake heading, correction beneath, lesson in heavier text, then scope, time and originating task; available Agent memory and This task's records are separate below the form, and task-only records are never retroactively presented as Agent memory. Temporary conversations, unavailable memory and read-only memory cannot produce a successful persistent save; the draft remains and a task-only record is labelled accordingly. Later work with the same agent identity receives available lessons with source task provenance, and retained lessons are retrieved only through authorised GMP/Guardian admission with the same identity alone not widening access; Self-Reflection memory remains separate from Dreaming and model-parameter training. Notebook icon uses left-edge binding marks and right-edge tabs. Validation and neutral foreign ownership boundaries verified";
     }
 
     private async Task<string> McpConnectorsAsync()
