@@ -11376,7 +11376,145 @@ public sealed class VerificationRunner
                sharedPlacement.Message.Contains("Conversation Options", StringComparison.Ordinal),
             "design inputs did not use the same shared Agent surface/task as the contextual Agent placement");
 
-        return "Visual Planning keeps the selected interface proposal available from the task design view using the shared Agent surfaces; In-Depth Plan keeps the complete specification beside the implementation plan; Ping Pong retains the user's supplied design/scaffold as an identified source with user provenance; an implementation change departing from an accepted design identifies the affected requirement and unresolved decision and blocks dependent work until the decision is resolved; design inputs persist and neutral foreign/unknown boundaries refuse access";
+        const string alternateProposal =
+            "Compact dashboard proposal: cards in a two-column grid with a right-hand detail panel.";
+        var alternateSelected = await rt.DevelopmentDesignInputs.SelectVisualInterfaceProposalAsync("devctx-design",
+            new DevelopmentVisualInterfaceProposalRequest("proposal-ui-2", "Compact dashboard proposal",
+                alternateProposal, "rev-4", "Alternative generated in Visual Planning", "layout",
+                "visual://proposal-ui-2/rev-4/thumb"), owner).ConfigureAwait(false);
+        Expect(alternateSelected.VisualPlanningView is { } alternateView &&
+               alternateView.SelectedProposalId == "proposal-ui-2" &&
+               alternateView.Title == "Compact dashboard proposal" &&
+               alternateView.Proposal == alternateProposal && alternateView.Revision == "rev-4" &&
+               alternateView.Selected && alternateView.AvailableFromDesignView,
+            "Visual Planning did not retain a second selectable generated proposal with its chosen composition");
+        var planningDetail = await rt.DevelopmentDesignInputs.OpenVisualPlanningDetailAsync(
+            "devctx-design", owner).ConfigureAwait(false);
+        Expect(planningDetail.ContextId == "devctx-design" &&
+               planningDetail.DesignViewId == "design-view-devctx-design" &&
+               planningDetail.Mode == "Visual Planning" && planningDetail.SelectableProposals &&
+               planningDetail.ProposalCardsStayVisible && planningDetail.Proposals.Count == 2 &&
+               planningDetail.Proposals[0].ProposalId == "proposal-ui-1" &&
+               planningDetail.Proposals[0].Title == "Dashboard layout" &&
+               planningDetail.Proposals[0].Proposal == interfaceProposal &&
+               planningDetail.Proposals[0].Revision == "rev-3" &&
+               planningDetail.Proposals[0].Label == "Dashboard layout" &&
+               planningDetail.Proposals[0].ThumbnailKind == "layout" &&
+               planningDetail.Proposals[0].ThumbnailReference ==
+                   "visual-planning://proposal-ui-1/rev-3/thumbnail" &&
+               !planningDetail.Proposals[0].Selected && !planningDetail.Proposals[0].AccentOutline &&
+               planningDetail.Proposals[0].ChangeNote == "Selected in Visual Planning" &&
+               planningDetail.Proposals[1].ProposalId == "proposal-ui-2" &&
+               planningDetail.Proposals[1].Title == "Compact dashboard proposal" &&
+               planningDetail.Proposals[1].Proposal == alternateProposal &&
+               planningDetail.Proposals[1].Revision == "rev-4" &&
+               planningDetail.Proposals[1].Label == "Compact dashboard proposal" &&
+               planningDetail.Proposals[1].ThumbnailKind == "layout" &&
+               planningDetail.Proposals[1].ThumbnailReference == "visual://proposal-ui-2/rev-4/thumb" &&
+               planningDetail.Proposals[1].Selected && planningDetail.Proposals[1].AccentOutline &&
+               planningDetail.Proposals[1].ChangeNote == "Alternative generated in Visual Planning" &&
+               planningDetail.SelectedProposalHasAccentOutline &&
+               planningDetail.SelectedProposalId == "proposal-ui-2" &&
+               planningDetail.SelectedTitle == "Compact dashboard proposal" &&
+               planningDetail.SelectedProposal == alternateProposal &&
+               planningDetail.SelectedRevision == "rev-4" &&
+               planningDetail.SelectedRetainedWithTask &&
+               planningDetail.DecisionsAndRevisions == string.Empty &&
+               planningDetail.DecisionsAndRevisionsEditable &&
+               !planningDetail.PlanningNotesSaved && planningDetail.PlanningNotesSavedAt is null &&
+               planningDetail.SavePlanningNotesLabel == "Save planning notes" &&
+               planningDetail.SavePlanningNotesIcon == "save" &&
+               planningDetail.OpenGenerativeUiStudyLabel == "Open generative UI study" &&
+               planningDetail.GenerativeUiStudyIcon == "window-layout" &&
+               planningDetail.SaveAndOpenControlsStayVisible &&
+               planningDetail.WindowOutline.Contains("rounded-rectangle", StringComparison.Ordinal) &&
+               planningDetail.WindowOutline.Contains("top bar and a left column", StringComparison.Ordinal) &&
+               planningDetail.Layout.Contains("horizontal row of rounded proposal cards", StringComparison.Ordinal) &&
+               planningDetail.Layout.Contains("Save planning notes then Open generative UI study", StringComparison.Ordinal) &&
+               planningDetail.Message.Contains("Visual Planning selected interface proposal proposal-ui-2@rev-4", StringComparison.Ordinal),
+            "Visual Planning detail did not show selectable proposal cards with layout thumbnails/accent selection, editable decisions field and persistent Save planning notes/Open generative UI study controls");
+
+        const string planningNotes =
+            "Use the compact dashboard composition; keep the left navigation and accessible contrast decisions.";
+        var savedPlanning = await rt.DevelopmentDesignInputs.SaveVisualPlanningNotesAsync("devctx-design",
+            new DevelopmentVisualPlanningNotesRequest(planningNotes, "proposal-ui-1"), owner).ConfigureAwait(false);
+        Expect(savedPlanning.SelectedProposalId == "proposal-ui-1" &&
+               savedPlanning.SelectedTitle == "Dashboard layout" &&
+               savedPlanning.SelectedProposal == interfaceProposal &&
+               savedPlanning.SelectedRevision == "rev-3" &&
+               savedPlanning.SelectedProposalHasAccentOutline &&
+               savedPlanning.Proposals.Single(proposal => proposal.ProposalId == "proposal-ui-1").Selected &&
+               savedPlanning.Proposals.Single(proposal => proposal.ProposalId == "proposal-ui-1").AccentOutline &&
+               !savedPlanning.Proposals.Single(proposal => proposal.ProposalId == "proposal-ui-2").Selected &&
+               savedPlanning.DecisionsAndRevisions == planningNotes &&
+               savedPlanning.DecisionsAndRevisionsEditable && savedPlanning.PlanningNotesSaved &&
+               savedPlanning.PlanningNotesSavedAt is not null &&
+               savedPlanning.Message.Contains("Saved Visual Planning decisions and revisions", StringComparison.Ordinal) &&
+               savedPlanning.Message.Contains("selected proposal and editable planning notes remain retained with the task", StringComparison.Ordinal),
+            "Saving Visual Planning notes did not retain the chosen proposal/decisions/revisions with the task");
+        const string revisedPlanningNotes =
+            "Updated decision: keep the sidebar navigation and responsive cards; revise the contrast check before implementation.";
+        var revisedPlanning = await rt.DevelopmentDesignInputs.SaveVisualPlanningNotesAsync("devctx-design",
+            new DevelopmentVisualPlanningNotesRequest(revisedPlanningNotes), owner).ConfigureAwait(false);
+        Expect(revisedPlanning.SelectedProposalId == "proposal-ui-1" &&
+               revisedPlanning.DecisionsAndRevisions == revisedPlanningNotes &&
+               revisedPlanning.PlanningNotesSaved,
+            "Visual Planning decisions/revisions could not be edited without changing the selected proposal");
+        var customProposal = await rt.DevelopmentDesignInputs.SelectVisualInterfaceProposalAsync("devctx-design",
+            new DevelopmentVisualInterfaceProposalRequest("proposal-ui-3", "Sidebar proposal",
+                "Sidebar navigation with a focused detail canvas.", "rev-5", "Third option", "wireframe",
+                "visual://proposal-ui-3/rev-5/wireframe"), owner).ConfigureAwait(false);
+        var customDetail = await rt.DevelopmentDesignInputs.OpenVisualPlanningDetailAsync(
+            "devctx-design", owner).ConfigureAwait(false);
+        Expect(customProposal.VisualPlanningView?.SelectedProposalId == "proposal-ui-3" &&
+               customDetail.DesignViewId == "design-view-devctx-design" &&
+               customDetail.Proposals.Count == 3 &&
+               customDetail.Proposals.Single(proposal => proposal.ProposalId == "proposal-ui-3") is
+                   { Selected: true, AccentOutline: true, ThumbnailKind: "wireframe", ThumbnailReference: "visual://proposal-ui-3/rev-5/wireframe" } &&
+               customDetail.Proposals.Single(proposal => proposal.ProposalId == "proposal-ui-1").Selected == false &&
+               customDetail.DecisionsAndRevisions == revisedPlanningNotes,
+            "Selecting a custom generated proposal did not retain it with the task's decisions/revisions and thumbnail");
+        var generativeStudy = await rt.DevelopmentDesignInputs.OpenGenerativeUiStudyAsync(
+            "devctx-design", owner).ConfigureAwait(false);
+        Expect(generativeStudy.StudyId == "generative-ui-study-devctx-design" &&
+               generativeStudy.ContextId == "devctx-design" &&
+               generativeStudy.Mode == "Visual Planning" &&
+               generativeStudy.SelectedProposalId == "proposal-ui-3" &&
+               generativeStudy.SelectedTitle == "Sidebar proposal" &&
+               generativeStudy.SelectedProposal == "Sidebar navigation with a focused detail canvas." &&
+               generativeStudy.SelectedRevision == "rev-5" &&
+               generativeStudy.ThumbnailKind == "wireframe" &&
+               generativeStudy.ThumbnailReference == "visual://proposal-ui-3/rev-5/wireframe" &&
+               generativeStudy.DecisionsAndRevisions == revisedPlanningNotes &&
+               generativeStudy.RetainsSelectedComposition && generativeStudy.RetainsDecisions &&
+               generativeStudy.OpensBeforeImplementation && !generativeStudy.ImplementationStarted &&
+               generativeStudy.WindowLayout.Contains("rounded-rectangle", StringComparison.Ordinal) &&
+               generativeStudy.Message.Contains("Opened generative UI study generative-ui-study-devctx-design before implementation", StringComparison.Ordinal) &&
+               generativeStudy.Message.Contains("retains its chosen composition and decisions/revisions for implementation", StringComparison.Ordinal),
+            "Open generative UI study did not retain the selected composition and decisions before implementation");
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.SaveVisualPlanningNotesAsync("devctx-design",
+                new DevelopmentVisualPlanningNotesRequest(null!), owner),
+            "development-design.planning_notes_invalid", "saving Visual Planning notes without decisions/revisions text").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.SaveVisualPlanningNotesAsync("devctx-design",
+                new DevelopmentVisualPlanningNotesRequest("Notes", "proposal-missing"), owner),
+            "development-design.visual_proposal_not_found", "saving Visual Planning notes with an unknown selected proposal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.OpenGenerativeUiStudyAsync("devctx-missing", owner),
+            "development-context.not_found", "opening a generative UI study for an unknown development context").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.OpenVisualPlanningDetailAsync("devctx-design", stranger),
+            "development-context.not_found", "foreign Visual Planning detail").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.SaveVisualPlanningNotesAsync("devctx-design",
+                new DevelopmentVisualPlanningNotesRequest("Foreign notes"), stranger),
+            "development-context.not_found", "foreign Visual Planning notes").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.OpenGenerativeUiStudyAsync("devctx-design", stranger),
+            "development-context.not_found", "foreign generative UI study").ConfigureAwait(false);
+
+        return "Visual Planning keeps the selected interface proposal available from the task design view using the shared Agent surfaces, with selectable rounded proposal cards/layout thumbnails, accent-selected composition, editable decisions/revisions saved with the task and Open generative UI study before implementation; In-Depth Plan keeps the complete specification beside the implementation plan; Ping Pong retains the user's supplied design/scaffold as an identified source with user provenance; an implementation change departing from an accepted design identifies the affected requirement and unresolved decision and blocks dependent work until the decision is resolved; design inputs persist and neutral foreign/unknown boundaries refuse access";
     }
 
     private async Task<string> DevelopmentReviewVerificationAsync()

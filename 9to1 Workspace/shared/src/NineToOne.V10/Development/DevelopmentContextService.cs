@@ -898,6 +898,12 @@ public sealed class DevelopmentContextService : IDevelopmentContextService, IDev
                     Revision = request.Revision.Trim(),
                     Source = "visual-planning",
                     ChangeNote = request.ChangeNote?.Trim(),
+                    ThumbnailKind = string.IsNullOrWhiteSpace(request.ThumbnailKind)
+                        ? "layout"
+                        : request.ThumbnailKind.Trim(),
+                    ThumbnailReference = string.IsNullOrWhiteSpace(request.ThumbnailReference)
+                        ? $"visual-planning://{proposalId}/{request.Revision.Trim()}/thumbnail"
+                        : request.ThumbnailReference.Trim(),
                     At = DateTimeOffset.UtcNow
                 });
             }
@@ -908,6 +914,12 @@ public sealed class DevelopmentContextService : IDevelopmentContextService, IDev
                 existing.Revision = request.Revision.Trim();
                 existing.Source = "visual-planning";
                 existing.ChangeNote = request.ChangeNote?.Trim();
+                existing.ThumbnailKind = string.IsNullOrWhiteSpace(request.ThumbnailKind)
+                    ? existing.ThumbnailKind
+                    : request.ThumbnailKind.Trim();
+                existing.ThumbnailReference = string.IsNullOrWhiteSpace(request.ThumbnailReference)
+                    ? existing.ThumbnailReference
+                    : request.ThumbnailReference.Trim();
                 existing.At = DateTimeOffset.UtcNow;
             }
 
@@ -919,6 +931,130 @@ public sealed class DevelopmentContextService : IDevelopmentContextService, IDev
         }, ct).ConfigureAwait(false);
         await AuditAsync("development_design.visual_proposal_selected", ctx, updated, proposalId, ct).ConfigureAwait(false);
         return BuildDesignInputsView(updated);
+    }
+
+    public async Task<DevelopmentVisualPlanningDetailView> OpenVisualPlanningDetailAsync(string contextId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        return BuildVisualPlanningDetail(await ReadOwnedAsync(contextId, ctx, ct).ConfigureAwait(false));
+    }
+
+    public async Task<DevelopmentVisualPlanningDetailView> SaveVisualPlanningNotesAsync(string contextId,
+        DevelopmentVisualPlanningNotesRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        if (request is null || request.DecisionsAndRevisions is null)
+        {
+            throw V10Guard.Validation("development-design.planning_notes_invalid", "F-PLAT",
+                "Saving Visual Planning notes requires the editable decisions and revisions text.");
+        }
+
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            if (!string.IsNullOrWhiteSpace(request.SelectedProposalId))
+            {
+                var proposalId = request.SelectedProposalId.Trim();
+                if (current.VisualProposals.All(proposal => !string.Equals(proposal.ProposalId, proposalId, StringComparison.Ordinal)))
+                {
+                    throw V10Guard.NotFound("development-design.visual_proposal_not_found", "F-PLAT",
+                        "The selected Visual Planning proposal does not exist for this development task.");
+                }
+
+                current.SelectedVisualProposalId = proposalId;
+            }
+
+            current.PlanningNotes = request.DecisionsAndRevisions;
+            current.PlanningNotesSavedAt = DateTimeOffset.UtcNow;
+            current.Message =
+                "Saved Visual Planning decisions and revisions; the selected proposal and editable planning notes remain retained with the task.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_design.planning_notes_saved", ctx, updated,
+            updated.SelectedVisualProposalId ?? "none", ct).ConfigureAwait(false);
+        return BuildVisualPlanningDetail(updated);
+    }
+
+    public async Task<DevelopmentGenerativeUiStudyView> OpenGenerativeUiStudyAsync(string contextId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        var current = await ReadOwnedAsync(contextId, ctx, ct).ConfigureAwait(false);
+        var selected = current.VisualProposals.FirstOrDefault(proposal =>
+            string.Equals(proposal.ProposalId, current.SelectedVisualProposalId, StringComparison.Ordinal))
+            ?? throw V10Guard.Validation("development-design.visual_proposal_required", "F-PLAT",
+                "Visual Planning requires a selected proposal before opening the generative UI study.");
+        await AuditAsync("development_design.generative_ui_study_opened", ctx, current, selected.ProposalId, ct)
+            .ConfigureAwait(false);
+        return new(
+            $"generative-ui-study-{current.ContextId}",
+            current.ContextId,
+            "Visual Planning",
+            selected.ProposalId,
+            selected.Title,
+            selected.Proposal,
+            selected.Revision,
+            string.IsNullOrWhiteSpace(selected.ThumbnailKind) ? "layout" : selected.ThumbnailKind,
+            string.IsNullOrWhiteSpace(selected.ThumbnailReference)
+                ? $"visual-planning://{selected.ProposalId}/{selected.Revision}/thumbnail"
+                : selected.ThumbnailReference,
+            current.PlanningNotes ?? string.Empty,
+            RetainsSelectedComposition: true,
+            RetainsDecisions: true,
+            OpensBeforeImplementation: true,
+            ImplementationStarted: false,
+            "rounded-rectangle window outline divided by a top bar and a left column",
+            $"Opened generative UI study generative-ui-study-{current.ContextId} before implementation; selected proposal {selected.ProposalId}@{selected.Revision} retains its chosen composition and decisions/revisions for implementation.",
+            DateTimeOffset.UtcNow);
+    }
+
+    private static DevelopmentVisualPlanningDetailView BuildVisualPlanningDetail(StoredDevelopmentContext current)
+    {
+        var cards = current.VisualProposals.OrderBy(proposal => proposal.At).Select(proposal => new DevelopmentVisualProposalCardView(
+            proposal.ProposalId,
+            proposal.Title,
+            proposal.Proposal,
+            proposal.Revision,
+            string.IsNullOrWhiteSpace(proposal.ThumbnailKind) ? "layout" : proposal.ThumbnailKind,
+            string.IsNullOrWhiteSpace(proposal.ThumbnailReference)
+                ? $"visual-planning://{proposal.ProposalId}/{proposal.Revision}/thumbnail"
+                : proposal.ThumbnailReference,
+            proposal.Title,
+            string.Equals(proposal.ProposalId, current.SelectedVisualProposalId, StringComparison.Ordinal),
+            string.Equals(proposal.ProposalId, current.SelectedVisualProposalId, StringComparison.Ordinal),
+            proposal.ChangeNote)).ToArray();
+        var selected = current.VisualProposals.FirstOrDefault(proposal =>
+            string.Equals(proposal.ProposalId, current.SelectedVisualProposalId, StringComparison.Ordinal));
+        return new(
+            current.ContextId,
+            $"design-view-{current.ContextId}",
+            "Visual Planning",
+            cards,
+            SelectableProposals: true,
+            SelectedProposalHasAccentOutline: selected is not null,
+            ProposalCardsStayVisible: true,
+            selected?.ProposalId ?? string.Empty,
+            selected?.Title ?? string.Empty,
+            selected?.Proposal ?? string.Empty,
+            selected?.Revision ?? string.Empty,
+            SelectedRetainedWithTask: true,
+            current.PlanningNotes ?? string.Empty,
+            DecisionsAndRevisionsEditable: true,
+            PlanningNotesSaved: current.PlanningNotesSavedAt is not null,
+            current.PlanningNotesSavedAt,
+            SavePlanningNotesLabel: "Save planning notes",
+            SavePlanningNotesIcon: "save",
+            OpenGenerativeUiStudyLabel: "Open generative UI study",
+            GenerativeUiStudyIcon: "window-layout",
+            SaveAndOpenControlsStayVisible: true,
+            WindowOutline: "rounded-rectangle window outline divided by a top bar and a left column",
+            Layout: "horizontal row of rounded proposal cards with layout thumbnails above labels, selected accent outline, decisions/revisions multiline field below, Save planning notes then Open generative UI study",
+            current.Message ?? $"Visual Planning shows {cards.Length} selectable proposal(s); selected proposal {current.SelectedVisualProposalId ?? "(none)"} retains the chosen composition and decisions for implementation.",
+            DateTimeOffset.UtcNow);
     }
 
     public async Task<DevelopmentDesignInputsView> RecordInDepthPlanAsync(string contextId,
@@ -1753,6 +1889,8 @@ public sealed class DevelopmentContextService : IDevelopmentContextService, IDev
         public List<DevelopmentCheckSummary> Checks { get; set; } = [];
         public List<StoredVisualProposal> VisualProposals { get; set; } = [];
         public string? SelectedVisualProposalId { get; set; }
+        public string? PlanningNotes { get; set; }
+        public DateTimeOffset? PlanningNotesSavedAt { get; set; }
         public StoredInDepthPlan? InDepthPlan { get; set; }
         public List<StoredPingPongSource> PingPongSources { get; set; } = [];
         public List<StoredAcceptedDesign> AcceptedDesigns { get; set; } = [];
@@ -1815,6 +1953,8 @@ public sealed class DevelopmentContextService : IDevelopmentContextService, IDev
         public string Revision { get; set; } = string.Empty;
         public string Source { get; set; } = "visual-planning";
         public string? ChangeNote { get; set; }
+        public string ThumbnailKind { get; set; } = "layout";
+        public string ThumbnailReference { get; set; } = string.Empty;
         public DateTimeOffset At { get; set; }
     }
 

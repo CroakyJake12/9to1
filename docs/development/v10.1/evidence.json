@@ -355,7 +355,9 @@
     ],
     "platform.development-design-inputs": [
       "V10-REQ-00511",
-      "V10-REQ-00531"
+      "V10-REQ-00531",
+      "V10-REQ-00575",
+      "V10-REQ-00576"
     ],
     "platform.organise-section-ownership": [
       "V10-REQ-00512"

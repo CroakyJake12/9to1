@@ -638,7 +638,9 @@ public sealed record DevelopmentVisualInterfaceProposalRequest(
     string Title,
     string Proposal,
     string Revision,
-    string? ChangeNote = null);
+    string? ChangeNote = null,
+    string? ThumbnailKind = null,
+    string? ThumbnailReference = null);
 
 public sealed record DevelopmentVisualPlanningView(
     string Mode,
@@ -651,6 +653,68 @@ public sealed record DevelopmentVisualPlanningView(
     bool AvailableFromDesignView,
     string Source,
     string? ChangeNote,
+    DateTimeOffset At);
+
+public sealed record DevelopmentVisualProposalCardView(
+    string ProposalId,
+    string Title,
+    string Proposal,
+    string Revision,
+    string ThumbnailKind,
+    string ThumbnailReference,
+    string Label,
+    bool Selected,
+    bool AccentOutline,
+    string? ChangeNote);
+
+public sealed record DevelopmentVisualPlanningDetailView(
+    string ContextId,
+    string DesignViewId,
+    string Mode,
+    IReadOnlyList<DevelopmentVisualProposalCardView> Proposals,
+    bool SelectableProposals,
+    bool SelectedProposalHasAccentOutline,
+    bool ProposalCardsStayVisible,
+    string SelectedProposalId,
+    string SelectedTitle,
+    string SelectedProposal,
+    string SelectedRevision,
+    bool SelectedRetainedWithTask,
+    string DecisionsAndRevisions,
+    bool DecisionsAndRevisionsEditable,
+    bool PlanningNotesSaved,
+    DateTimeOffset? PlanningNotesSavedAt,
+    string SavePlanningNotesLabel,
+    string SavePlanningNotesIcon,
+    string OpenGenerativeUiStudyLabel,
+    string GenerativeUiStudyIcon,
+    bool SaveAndOpenControlsStayVisible,
+    string WindowOutline,
+    string Layout,
+    string Message,
+    DateTimeOffset At);
+
+public sealed record DevelopmentVisualPlanningNotesRequest(
+    string DecisionsAndRevisions,
+    string? SelectedProposalId = null);
+
+public sealed record DevelopmentGenerativeUiStudyView(
+    string StudyId,
+    string ContextId,
+    string Mode,
+    string SelectedProposalId,
+    string SelectedTitle,
+    string SelectedProposal,
+    string SelectedRevision,
+    string ThumbnailKind,
+    string ThumbnailReference,
+    string DecisionsAndRevisions,
+    bool RetainsSelectedComposition,
+    bool RetainsDecisions,
+    bool OpensBeforeImplementation,
+    bool ImplementationStarted,
+    string WindowLayout,
+    string Message,
     DateTimeOffset At);
 
 public sealed record DevelopmentInDepthPlanRequest(
@@ -766,4 +830,10 @@ public interface IDevelopmentDesignInputsService
         DevelopmentImplementationChangeRequest request, RequestContext ctx, CancellationToken ct = default);
     Task<DevelopmentDesignInputsView> ResolveDesignDecisionAsync(string contextId, string changeId,
         string resolution, RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentVisualPlanningDetailView> OpenVisualPlanningDetailAsync(string contextId,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentVisualPlanningDetailView> SaveVisualPlanningNotesAsync(string contextId,
+        DevelopmentVisualPlanningNotesRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentGenerativeUiStudyView> OpenGenerativeUiStudyAsync(string contextId,
+        RequestContext ctx, CancellationToken ct = default);
 }
