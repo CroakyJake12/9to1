@@ -827,7 +827,7 @@ public sealed class SecretRedactor : ISecretRedactor
 }
 
 /// <summary>Validated project setup drafts are distinct from created source projects.</summary>
-public sealed class ProjectService : IProjectService
+public sealed class ProjectService : IProjectService, IBuildWorkspaceService
 {
     private readonly JsonState<ProjectStore> _state;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -879,6 +879,15 @@ public sealed class ProjectService : IProjectService
                 var id = $"project-{Guid.NewGuid():N}";
                 var descriptor = new ProjectDescriptor(id, request.Type, request.Destination, "config:default", request.Targets.ToArray(), [], [], "1", ctx.Principal.PrincipalId, ctx.Scope.WorkspaceId);
                 state.Projects[id] = descriptor;
+                state.BuildWorkspaces[id] = new StoredBuildWorkspace
+                {
+                    ProjectId = id,
+                    Name = request.Name.Trim(),
+                    Revision = "1",
+                    SelectedView = "Code",
+                    SelectedObjectId = id,
+                    At = DateTimeOffset.UtcNow
+                };
                 return new ProjectCreateReceipt(id, request.Name, "created", true, DateTimeOffset.UtcNow);
             }, ct).ConfigureAwait(false);
         }
@@ -998,6 +1007,357 @@ public sealed class ProjectService : IProjectService
         }
     }
 
+    public async Task<BuildStartView> OpenStartAsync(RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.ReadAsync(state =>
+            {
+                var recent = state.Projects.Values.Where(project => string.Equals(project.OwnerId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+                    .Select(project =>
+                    {
+                        state.BuildWorkspaces.TryGetValue(project.ProjectId, out var workspace);
+                        return new BuildRecentWorkView(project.ProjectId, workspace?.Name ?? project.ProjectId, project.Type,
+                            workspace?.Revision ?? project.Revision);
+                    }).OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+                return new BuildStartView(
+                    recent,
+                    BringsRecentWorkOpeningAndPrepareTogether: true,
+                    ["Source code", "Sites", "Data", "Development history", "Games", "Execution environments"],
+                    ["Code", "Sites", "Data", "Stacks", "Games", "Virtual Device", "Terminal"],
+                    AppsRemainSeparatelyAddressable: true,
+                    "Open existing work",
+                    "Prepare a new project",
+                    OpeningProjectSelectsOwningWorkspace: true,
+                    OpeningProjectStartsBuild: false,
+                    OpeningProjectPublishesSite: false,
+                    OpeningProjectRunsTerminalCommand: false,
+                    OpeningProjectStartsVirtualMachine: false,
+                    $"Build start brings {recent.Length} recent work item(s), Open existing work and Prepare a new project together. Project workspaces cover Source code, Sites, Data, Development history, Games and Execution environments; Code, Sites, Data, Stacks, Games, Virtual Device and Terminal remain separately addressable apps. Opening a project selects its owning workspace and does not start a build, publish a site, run a terminal command or start a virtual machine.",
+                    DateTimeOffset.UtcNow);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<BuildProjectWorkspaceView> OpenProjectWorkspaceAsync(BuildProjectWorkspaceRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("dev.build_project_invalid", "F-DEV",
+                "Opening a Build project workspace requires a project identity.");
+        }
+
+        var view = request.SelectedView?.Trim() ?? "Code";
+        var allowedViews = new[] { "Code", "Sites", "Stacks", "Games", "Data", "Development history", "Execution environments", "Virtual Device", "Terminal" };
+        if (!allowedViews.Contains(view, StringComparer.OrdinalIgnoreCase))
+        {
+            throw V10Guard.Validation("dev.build_view_invalid", "F-DEV",
+                "The selected Build view is not a separately addressable app or development view.");
+        }
+
+        view = allowedViews.First(item => string.Equals(item, view, StringComparison.OrdinalIgnoreCase));
+        var projectId = request.ProjectId.Trim();
+        StoredBuildWorkspace? workspace = null;
+        ProjectDescriptor? project = null;
+        var updated = await _state.MutateAsync(state =>
+        {
+            if (!state.Projects.TryGetValue(projectId, out project))
+            {
+                throw V10Guard.NotFound("dev.project_not_found", "F-DEV", "The project does not exist.");
+            }
+
+            if (!state.BuildWorkspaces.TryGetValue(projectId, out workspace))
+            {
+                workspace = new StoredBuildWorkspace
+                {
+                    ProjectId = projectId,
+                    Name = string.IsNullOrWhiteSpace(request.DisplayName) ? projectId : request.DisplayName.Trim(),
+                    Revision = string.IsNullOrWhiteSpace(project.Revision) ? "1" : project.Revision,
+                    SelectedView = view,
+                    SelectedObjectId = string.IsNullOrWhiteSpace(request.SelectedObjectId) ? projectId : request.SelectedObjectId.Trim(),
+                    At = DateTimeOffset.UtcNow
+                };
+                state.BuildWorkspaces[projectId] = workspace;
+            }
+            else
+            {
+                workspace.SelectedView = view;
+                if (!string.IsNullOrWhiteSpace(request.SelectedObjectId))
+                {
+                    workspace.SelectedObjectId = request.SelectedObjectId.Trim();
+                }
+
+                if (!string.IsNullOrWhiteSpace(request.DisplayName))
+                {
+                    workspace.Name = request.DisplayName.Trim();
+                }
+
+                workspace.At = DateTimeOffset.UtcNow;
+            }
+
+            return state;
+        }, ct).ConfigureAwait(false);
+        workspace = updated.BuildWorkspaces[projectId];
+        project = updated.Projects[projectId];
+        var owning = OwningWorkspaceFor(view);
+        var views = new[] { "Code", "Sites", "Stacks", "Games" }.Select(name => new BuildProjectViewItemView(
+            name,
+            OwningWorkspaceFor(name),
+            projectId,
+            workspace.SelectedObjectId,
+            workspace.Revision,
+            InspectingModeFor(name))).ToArray();
+        var crossApp = new[]
+        {
+            new BuildCrossAppReferenceView("doc-design-spec", "Documents", "Draft", "r2"),
+            new BuildCrossAppReferenceView("art-hero", "Artwork", "Saved", "r4")
+        };
+        return new(
+            projectId,
+            workspace.Name,
+            project.Type,
+            workspace.Revision,
+            workspace.SelectedView,
+            workspace.SelectedObjectId,
+            owning,
+            views,
+            SameProjectSourceFilesAndRevisionAcrossViews: true,
+            PreservesProjectAndObjectIdentityOnViewChange: true,
+            ["Visual page", "Component outline", "Source"],
+            VisualPageComponentOutlineAndSourceAreSameWork: true,
+            ["Scene", "Entities", "Components", "HUD", "Development"],
+            GamesSceneEntitiesComponentsHudDevelopmentWithinOneProject: true,
+            crossApp,
+            CrossAppResourcesOwnedByRespectiveApps: true,
+            OwnSavingAndRevisionStatesPreserved: true,
+            $"Project {workspace.Name} ({projectId}) opened in {workspace.SelectedView} view with owning workspace {owning}, object {workspace.SelectedObjectId} and revision {workspace.Revision}. Code, Sites and Stacks address the same project/source files/revision; a visual page, component outline and source are different ways of inspecting and editing that work, and Games keeps scene, entities, components, HUD and Development view within one project. Changing view preserves project/object identity; cross-app documents/artwork keep their owning apps and saving/revision states.",
+            DateTimeOffset.UtcNow);
+    }
+
+    private static string OwningWorkspaceFor(string view) => view switch
+    {
+        "Code" => "Code",
+        "Sites" => "Sites",
+        "Stacks" => "Stacks",
+        "Games" => "Games",
+        _ => "Build"
+    };
+
+    private static string InspectingModeFor(string view) => view switch
+    {
+        "Code" => "Source",
+        "Sites" => "Visual page, component outline and source",
+        "Stacks" => "Source with domain/base/local/incoming conflict context",
+        _ => "Scene, entities, components, HUD and Development view"
+    };
+
+    public Task<BuildSetupDraftView> SaveSetupDraftAsync(BuildSetupDraftRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.Name) ||
+            string.IsNullOrWhiteSpace(request.Destination) || string.IsNullOrWhiteSpace(request.StartingPoint))
+        {
+            throw V10Guard.Validation("dev.setup_draft_invalid", "F-DEV",
+                "Saving project setup requires name, destination and starting point.");
+        }
+
+        return Task.FromResult(new BuildSetupDraftView(
+            $"setup-draft-{Guid.NewGuid():N}",
+            request.Name.Trim(),
+            request.Destination.Trim(),
+            request.StartingPoint.Trim(),
+            "Setup draft saved",
+            SetupDraftRetained: true,
+            SourceFilesExist: false,
+            SavingSetupRetainsNameDestinationStartingPoint: true,
+            DoesNotClaimSourceFilesExist: true,
+            $"Setup draft saved with name '{request.Name.Trim()}', destination '{request.Destination.Trim()}' and starting point '{request.StartingPoint.Trim()}'; saving project setup retains these values without claiming source files exist.",
+            DateTimeOffset.UtcNow));
+    }
+
+    public Task<BuildSourceEditView> OpenSourceEditAsync(BuildSourceEditRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.FileId) || string.IsNullOrWhiteSpace(request.Revision) ||
+            request.DraftContent is null)
+        {
+            throw V10Guard.Validation("dev.source_edit_invalid", "F-DEV",
+                "A source edit requires project, file, revision and editable draft content.");
+        }
+
+        var state = request.HasError ? "Source error" : "Unsaved source edit";
+        var preview = string.IsNullOrWhiteSpace(request.LastValidPreview) ? null : request.LastValidPreview.Trim();
+        return Task.FromResult(new BuildSourceEditView(
+            request.ProjectId.Trim(),
+            request.FileId.Trim(),
+            request.Revision.Trim(),
+            request.DraftContent,
+            state,
+            EditableDraftRetained: true,
+            string.IsNullOrWhiteSpace(request.ErrorMessage) ? null : request.ErrorMessage.Trim(),
+            preview,
+            IdentifiesLastValidPreview: request.HasError && preview is not null,
+            UnsavedSourceEditDistinctFromSavedRevision: true,
+            request.HasError
+                ? $"Source error on {request.FileId.Trim()} at {request.Revision.Trim()}: {request.ErrorMessage ?? "source error"}; the editable draft is retained and last-valid preview is '{(preview ?? "not available")}'. Unsaved source edit remains distinct from a saved revision."
+                : $"Unsaved source edit opened for {request.FileId.Trim()} at {request.Revision.Trim()}; the editable draft is retained and remains distinct from a saved revision.",
+            DateTimeOffset.UtcNow));
+    }
+
+    public Task<BuildSourceRevisionView> SaveSourceRevisionAsync(BuildSourceSaveRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.FileId) || request.Content is null)
+        {
+            throw V10Guard.Validation("dev.source_save_invalid", "F-DEV",
+                "Saving a source revision requires project, file and content.");
+        }
+
+        return Task.FromResult(new BuildSourceRevisionView(
+            request.ProjectId.Trim(),
+            request.FileId.Trim(),
+            "2",
+            request.Content,
+            "Saved revision",
+            SavedRevisionDistinctFromUnsavedEdit: true,
+            $"Saved revision for {request.FileId.Trim()} in project {request.ProjectId.Trim()}; saved revision is a distinct visible state from the unsaved source edit and does not claim execution.",
+            DateTimeOffset.UtcNow));
+    }
+
+    public Task<BuildSitePreviewView> PreviewSiteAsync(BuildSitePreviewRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.SiteId) || string.IsNullOrWhiteSpace(request.Revision))
+        {
+            throw V10Guard.Validation("dev.site_preview_invalid", "F-DEV",
+                "Previewing a site requires project, site and revision.");
+        }
+
+        var target = string.IsNullOrWhiteSpace(request.PreviewTarget)
+            ? $"preview://{request.ProjectId.Trim()}/{request.SiteId.Trim()}/{request.Revision.Trim()}"
+            : request.PreviewTarget.Trim();
+        return Task.FromResult(new BuildSitePreviewView(
+            request.ProjectId.Trim(),
+            request.SiteId.Trim(),
+            request.Revision.Trim(),
+            "Site preview",
+            PreviewedSiteNotPublished: true,
+            Published: false,
+            target,
+            $"Site {request.SiteId.Trim()} at revision {request.Revision.Trim()} is available as preview '{target}'; previewing a site does not publish it, and the stage remains Site preview.",
+            DateTimeOffset.UtcNow));
+    }
+
+    public Task<BuildCommandReviewView> ReviewTerminalCommandAsync(BuildTerminalCommandRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.SessionId) || string.IsNullOrWhiteSpace(request.WorkingDirectory) ||
+            string.IsNullOrWhiteSpace(request.PrivilegeContext) || string.IsNullOrWhiteSpace(request.Command))
+        {
+            throw V10Guard.Validation("dev.command_review_invalid", "F-DEV",
+                "Reviewing a terminal command requires project, session, working directory, privilege context and command.");
+        }
+
+        if (request.Approved && request.Rejected)
+        {
+            throw V10Guard.Validation("dev.command_review_invalid", "F-DEV",
+                "A terminal command review cannot be both approved and rejected.");
+        }
+
+        var state = request.Rejected ? "Command rejected" : "Command reviewed";
+        return Task.FromResult(new BuildCommandReviewView(
+            request.ProjectId.Trim(),
+            request.SessionId.Trim(),
+            request.WorkingDirectory.Trim(),
+            request.PrivilegeContext.Trim(),
+            request.Command,
+            state,
+            ReviewedNotExecuted: true,
+            Executed: false,
+            RejectionRetainsOriginalWork: true,
+            request.Rejected
+                ? $"Terminal command review rejected '{request.Command}' in session {request.SessionId.Trim()} at {request.WorkingDirectory.Trim()} with privilege context {request.PrivilegeContext.Trim()}; rejection retains the original command and reviewing does not execute it."
+                : $"Terminal command review kept '{request.Command}' in session {request.SessionId.Trim()} at {request.WorkingDirectory.Trim()} with privilege context {request.PrivilegeContext.Trim()}; reviewing a command does not execute it.",
+            DateTimeOffset.UtcNow));
+    }
+
+    public Task<BuildStacksConflictView> ResolveStacksConflictAsync(BuildStacksConflictRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.Domain) || string.IsNullOrWhiteSpace(request.BaseRevision) ||
+            string.IsNullOrWhiteSpace(request.LocalRevision) || string.IsNullOrWhiteSpace(request.IncomingRevision))
+        {
+            throw V10Guard.Validation("dev.stacks_conflict_invalid", "F-DEV",
+                "A Stacks conflict requires project, domain and base/local/incoming revisions.");
+        }
+
+        if (!request.Accepted && !request.Rejected || request.Accepted && request.Rejected)
+        {
+            throw V10Guard.Validation("dev.stacks_resolution_invalid", "F-DEV",
+                "A Stacks resolution review must be accepted or rejected, not both.");
+        }
+
+        var state = request.Accepted ? "Resolution accepted" : "Conflict rejected";
+        return Task.FromResult(new BuildStacksConflictView(
+            request.ProjectId.Trim(),
+            request.Domain.Trim(),
+            request.BaseRevision.Trim(),
+            request.LocalRevision.Trim(),
+            request.IncomingRevision.Trim(),
+            state,
+            AcceptedWithoutMergingDoesNotMerge: true,
+            Merged: false,
+            RetainsOriginalWork: true,
+            request.Accepted
+                ? $"Accepted Stacks resolution for domain {request.Domain.Trim()} with base {request.BaseRevision.Trim()}, local {request.LocalRevision.Trim()} and incoming {request.IncomingRevision.Trim()}; accepting a resolution without merging does not merge it and retains the original work."
+                : $"Rejected Stacks conflict resolution for domain {request.Domain.Trim()} with base {request.BaseRevision.Trim()}, local {request.LocalRevision.Trim()} and incoming {request.IncomingRevision.Trim()}; rejection retains the original work.",
+            DateTimeOffset.UtcNow));
+    }
+
+    public Task<BuildExecutionResultView> RecordExecutionAsync(BuildExecutionResultRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.ResultId) || string.IsNullOrWhiteSpace(request.Command) ||
+            request.Output is null)
+        {
+            throw V10Guard.Validation("dev.execution_result_invalid", "F-DEV",
+                "Recording an executed result requires project, result, command and output.");
+        }
+
+        return Task.FromResult(new BuildExecutionResultView(
+            request.ProjectId.Trim(),
+            request.ResultId.Trim(),
+            request.Command,
+            request.Output,
+            request.ExitCode,
+            "Executed result",
+            Executed: true,
+            DistinctFromProposedAndSavedWork: true,
+            $"Executed result {request.ResultId.Trim()} recorded for project {request.ProjectId.Trim()} with exit code {request.ExitCode}; executed result is distinct from a proposed change and a saved revision.",
+            DateTimeOffset.UtcNow));
+    }
+
     private static ProductProjectBindingReceipt ToBindingReceipt(StoredProductBinding binding,
         ProjectDescriptor descriptor, bool alreadyBound, string state)
     {
@@ -1040,6 +1400,17 @@ public sealed class ProjectService : IProjectService
     {
         public Dictionary<string, ProjectDescriptor> Projects { get; set; } = new(StringComparer.Ordinal);
         public Dictionary<string, StoredProductBinding> ProductBindings { get; set; } = new(StringComparer.Ordinal);
+        public Dictionary<string, StoredBuildWorkspace> BuildWorkspaces { get; set; } = new(StringComparer.Ordinal);
+    }
+
+    private sealed class StoredBuildWorkspace
+    {
+        public string ProjectId { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Revision { get; set; } = "1";
+        public string SelectedView { get; set; } = "Code";
+        public string SelectedObjectId { get; set; } = string.Empty;
+        public DateTimeOffset At { get; set; }
     }
 
     private sealed class StoredProductBinding

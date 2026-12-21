@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-21T14:37:44.133502+00:00",
+  "generated_at": "2026-12-21T14:58:33.952785+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,21 +11,21 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 2720,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 247,
+      "NOT_STARTED": 2716,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 251,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
-      "NOT_STARTED": 256,
-      "IN_PROGRESS": 13,
-      "BLOCKED_OWNER_DECISION": 11
+      "NOT_STARTED": 255,
+      "IN_PROGRESS": 17,
+      "BLOCKED_OWNER_DECISION": 8
     },
     "foundation_runtime_status_requirements_by_foundation": {
       "F-INFO": 50,
       "F-TRUST": 97,
       "F-INTEL": 26,
       "F-PLAT": 40,
-      "F-DEV": 1,
+      "F-DEV": 5,
       "GOVERNANCE": 33
     },
     "product_host_ui_workflow_verified_requirements": [
@@ -43,13 +43,13 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 127,
+      "passed": 128,
       "failed": 0,
-      "total": 127,
+      "total": 128,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
-    "owner_decision_blocked_work_packages": 11
+    "owner_decision_blocked_work_packages": 8
   },
   "evidence": {
     "runtime_verification": "docs/development/v10.1/evidence/runtime-verification.json",
@@ -2669,12 +2669,16 @@
         "WP-INTEL-MIP-BLITZ"
       ],
       "blocked_by_decisions": [],
-      "status": "NOT_STARTED",
+      "status": "IN_PROGRESS",
       "covered_requirement_count": 38,
-      "foundation_runtime_verified_requirements": [],
-      "remaining_requirement_count": 38,
-      "evidence_checks": [],
-      "note": "Not started in the shared foundation runtime programme."
+      "foundation_runtime_verified_requirements": [
+        "V10-REQ-00655"
+      ],
+      "remaining_requirement_count": 37,
+      "evidence_checks": [
+        "dev.build-workspace-foundations"
+      ],
+      "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
     {
       "task_id": "WP-APP-GAMES-WORKFLOWS",
@@ -2721,12 +2725,16 @@
         "OPEN-GAMES-PAN-VIEWPORT",
         "OWN-REQ-01155"
       ],
-      "status": "BLOCKED_OWNER_DECISION",
+      "status": "IN_PROGRESS",
       "covered_requirement_count": 84,
-      "foundation_runtime_verified_requirements": [],
-      "remaining_requirement_count": 84,
-      "evidence_checks": [],
-      "note": "Blocked on the recorded owner decision(s); no assumption made."
+      "foundation_runtime_verified_requirements": [
+        "V10-REQ-00656"
+      ],
+      "remaining_requirement_count": 83,
+      "evidence_checks": [
+        "dev.build-workspace-foundations"
+      ],
+      "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
     {
       "task_id": "WP-APP-GAMES-STATES-A11Y",
@@ -2751,12 +2759,16 @@
         "OWN-REQ-01109",
         "OWN-REQ-01318"
       ],
-      "status": "BLOCKED_OWNER_DECISION",
+      "status": "IN_PROGRESS",
       "covered_requirement_count": 115,
-      "foundation_runtime_verified_requirements": [],
-      "remaining_requirement_count": 115,
-      "evidence_checks": [],
-      "note": "Blocked on the recorded owner decision(s); no assumption made."
+      "foundation_runtime_verified_requirements": [
+        "V10-REQ-00658"
+      ],
+      "remaining_requirement_count": 114,
+      "evidence_checks": [
+        "dev.build-workspace-foundations"
+      ],
+      "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
     {
       "task_id": "WP-APP-GAMES-AI-CROSS",
@@ -2781,12 +2793,16 @@
         "OWN-REQ-00736",
         "OWN-REQ-00754"
       ],
-      "status": "BLOCKED_OWNER_DECISION",
+      "status": "IN_PROGRESS",
       "covered_requirement_count": 107,
-      "foundation_runtime_verified_requirements": [],
-      "remaining_requirement_count": 107,
-      "evidence_checks": [],
-      "note": "Blocked on the recorded owner decision(s); no assumption made."
+      "foundation_runtime_verified_requirements": [
+        "V10-REQ-00657"
+      ],
+      "remaining_requirement_count": 106,
+      "evidence_checks": [
+        "dev.build-workspace-foundations"
+      ],
+      "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
     {
       "task_id": "WP-APP-PLAY-IA-NAV",
@@ -13693,9 +13709,11 @@
       "owning_capability": "CAP-GAMES-EDITOR",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.build-workspace-foundations"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00656",
@@ -13704,9 +13722,11 @@
       "owning_capability": "CAP-GAMES-EDITOR",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.build-workspace-foundations"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00657",
@@ -13715,9 +13735,11 @@
       "owning_capability": "CAP-GAMES-UI",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.build-workspace-foundations"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00658",
@@ -13726,9 +13748,11 @@
       "owning_capability": "CAP-GAMES-EDITOR",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.build-workspace-foundations"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00659",

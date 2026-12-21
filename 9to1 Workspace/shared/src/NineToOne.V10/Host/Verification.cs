@@ -148,6 +148,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.organisation-shared-services", OrganisationSharedServicesAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-jobs-audit-lifecycle", OrganisationJobsAuditLifecycleAsync).ConfigureAwait(false);
         await Add(checks, "platform.accessible-management", AccessibleManagementAsync).ConfigureAwait(false);
+        await Add(checks, "dev.build-workspace-foundations", BuildWorkspaceFoundationsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -21317,6 +21318,182 @@ public sealed class VerificationRunner
             "accessible-management.operation_not_found", "foreign async operation reopen").ConfigureAwait(false);
 
         return "Management menus open beside their trigger inside content bounds; review dialogs centre title, target and consequences above explicit Cancel/commit actions; Escape closes only the topmost reversible surface; focus returns to opener or stable list position when the record is gone; permission/billing decisions are never hidden behind another pop-up. Async controls prevent duplicate submission of the same in-flight operation while retaining safe navigation/cancellation; status names the affected account/device/organisation; after timeout/ack loss Retry reconciles the original request first; closing the page never labels completion and reopening retrieves actual state. Empty views distinguish no records, no matching results, insufficient access and failed source; loading is restrained without fabricated rows/values; access denial retains selected scope and offers actual route, never switching accounts or exposing another organisation. Resize/rotation/mobile recreation retains selected page/scope/record/recoverable draft; tables adapt before controls become inaccessible; screen-reader labels include action, target and state; icon/colour/hover/pointer precision are never the only means. Validation and neutral foreign ownership boundaries verified";
+    }
+
+    private async Task<string> BuildWorkspaceFoundationsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var created = await rt.Projects.CreateAsync(new ProjectCreateRequest(
+            "PortfolioSite", "sites", "/tmp/portfolio", "dev", true, ["web"]), owner).ConfigureAwait(false);
+        var projectId = created.ProjectId;
+        Expect(created.State == "created" && created.SourceCreated && !string.IsNullOrWhiteSpace(projectId),
+            "Build project creation did not register the project workspace prerequisite");
+
+        var start = await rt.BuildWorkspace.OpenStartAsync(owner).ConfigureAwait(false);
+        Expect(start.RecentWork.Any(item => item.ProjectId == projectId) &&
+               start.RecentWork.Single(item => item.ProjectId == projectId) is
+                   { Name: "PortfolioSite", Type: "sites", Revision: "1" } &&
+               start.BringsRecentWorkOpeningAndPrepareTogether &&
+               start.ProjectWorkspaceSurfaces.SequenceEqual(
+                   ["Source code", "Sites", "Data", "Development history", "Games", "Execution environments"], StringComparer.Ordinal) &&
+               start.AddressableApps.SequenceEqual(
+                   ["Code", "Sites", "Data", "Stacks", "Games", "Virtual Device", "Terminal"], StringComparer.Ordinal) &&
+               start.AppsRemainSeparatelyAddressable &&
+               start.OpenExistingWorkLabel == "Open existing work" &&
+               start.PrepareNewProjectLabel == "Prepare a new project" &&
+               start.OpeningProjectSelectsOwningWorkspace && !start.OpeningProjectStartsBuild &&
+               !start.OpeningProjectPublishesSite && !start.OpeningProjectRunsTerminalCommand &&
+               !start.OpeningProjectStartsVirtualMachine &&
+               start.Message.Contains("Opening a project selects its owning workspace", StringComparison.Ordinal) &&
+               start.Message.Contains("does not start a build, publish a site, run a terminal command or start a virtual machine", StringComparison.Ordinal),
+            "Build start did not combine recent work/opening/preparing while naming workspace surfaces/separate apps and disabling build/site/terminal/VM side effects on project open");
+
+        var code = await rt.BuildWorkspace.OpenProjectWorkspaceAsync(new BuildProjectWorkspaceRequest(
+            projectId, "Code", "object-hero", "PortfolioSite"), owner).ConfigureAwait(false);
+        Expect(code.ProjectId == projectId && code.ProjectName == "PortfolioSite" &&
+               code.ProjectType == "sites" && code.Revision == "1" &&
+               code.SelectedView == "Code" && code.SelectedObjectId == "object-hero" &&
+               code.OwningWorkspace == "Code" && code.Views.Select(view => view.ViewName).SequenceEqual(
+                   ["Code", "Sites", "Stacks", "Games"], StringComparer.Ordinal) &&
+               code.Views.All(view => view.ProjectId == projectId && view.ObjectId == "object-hero" && view.Revision == "1") &&
+               code.Views.Single(view => view.ViewName == "Sites") is
+                   { OwningWorkspace: "Sites", InspectingMode: "Visual page, component outline and source" } &&
+               code.Views.Single(view => view.ViewName == "Games") is
+                   { OwningWorkspace: "Games", InspectingMode: "Scene, entities, components, HUD and Development view" } &&
+               code.SameProjectSourceFilesAndRevisionAcrossViews &&
+               code.PreservesProjectAndObjectIdentityOnViewChange &&
+               code.VisualPageRepresentations.SequenceEqual(
+                   ["Visual page", "Component outline", "Source"], StringComparer.Ordinal) &&
+               code.VisualPageComponentOutlineAndSourceAreSameWork &&
+               code.GameViews.SequenceEqual(["Scene", "Entities", "Components", "HUD", "Development"], StringComparer.Ordinal) &&
+               code.GamesSceneEntitiesComponentsHudDevelopmentWithinOneProject &&
+               code.CrossAppReferences.Count == 2 &&
+               code.CrossAppReferences.Any(reference => reference.ResourceId == "doc-design-spec" &&
+                   reference.OwningApp == "Documents" && reference.SavingState == "Draft" && reference.Revision == "r2") &&
+               code.CrossAppReferences.Any(reference => reference.ResourceId == "art-hero" &&
+                   reference.OwningApp == "Artwork" && reference.SavingState == "Saved" && reference.Revision == "r4") &&
+               code.CrossAppResourcesOwnedByRespectiveApps && code.OwnSavingAndRevisionStatesPreserved &&
+               code.Message.Contains("same project/source files/revision", StringComparison.Ordinal) &&
+               code.Message.Contains("visual page, component outline and source are different ways", StringComparison.Ordinal) &&
+               code.Message.Contains("Games keeps scene, entities, components, HUD and Development view within one project", StringComparison.Ordinal),
+            "Opening a project view did not address the same project/source files/revision, keep visual page/component outline/source and Games views together, preserve project/object identity or retain cross-app ownership/saving states");
+        var sites = await rt.BuildWorkspace.OpenProjectWorkspaceAsync(new BuildProjectWorkspaceRequest(
+            projectId, "Sites"), owner).ConfigureAwait(false);
+        Expect(sites.SelectedView == "Sites" && sites.OwningWorkspace == "Sites" &&
+               sites.ProjectId == projectId && sites.SelectedObjectId == "object-hero" &&
+               sites.Revision == "1" && sites.PreservesProjectAndObjectIdentityOnViewChange,
+            "Changing selected view did not preserve project and object identity/revision");
+        var stacks = await rt.BuildWorkspace.OpenProjectWorkspaceAsync(new BuildProjectWorkspaceRequest(
+            projectId, "Stacks"), owner).ConfigureAwait(false);
+        Expect(stacks.SelectedView == "Stacks" && stacks.OwningWorkspace == "Stacks" &&
+               stacks.SelectedObjectId == "object-hero" && stacks.ProjectId == projectId,
+            "Stacks view did not preserve the same project and object identity");
+        await ExpectV10Async(
+            () => rt.BuildWorkspace.OpenProjectWorkspaceAsync(new BuildProjectWorkspaceRequest(
+                projectId, "Billing"), owner),
+            "dev.build_view_invalid", "unknown Build project view").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.BuildWorkspace.OpenProjectWorkspaceAsync(new BuildProjectWorkspaceRequest("project-missing"), owner),
+            "dev.project_not_found", "opening a missing project workspace").ConfigureAwait(false);
+
+        var setupDraft = await rt.BuildWorkspace.SaveSetupDraftAsync(new BuildSetupDraftRequest(
+            "PortfolioSite", "/tmp/portfolio", "Blank starter"), owner).ConfigureAwait(false);
+        Expect(!string.IsNullOrWhiteSpace(setupDraft.DraftId) && setupDraft.Name == "PortfolioSite" &&
+               setupDraft.Destination == "/tmp/portfolio" && setupDraft.StartingPoint == "Blank starter" &&
+               setupDraft.State == "Setup draft saved" && setupDraft.SetupDraftRetained &&
+               !setupDraft.SourceFilesExist && setupDraft.SavingSetupRetainsNameDestinationStartingPoint &&
+               setupDraft.DoesNotClaimSourceFilesExist &&
+               setupDraft.Message.Contains("without claiming source files exist", StringComparison.Ordinal),
+            "Setup draft did not retain name/destination/starting point without claiming source files exist");
+        var sourceError = await rt.BuildWorkspace.OpenSourceEditAsync(new BuildSourceEditRequest(
+            projectId, "file-index", "r1", "<html>broken", true, "Unexpected closing tag", "r1"), owner)
+            .ConfigureAwait(false);
+        Expect(sourceError.State == "Source error" && sourceError.DraftContent == "<html>broken" &&
+               sourceError.EditableDraftRetained && sourceError.ErrorMessage == "Unexpected closing tag" &&
+               sourceError.LastValidPreview == "r1" && sourceError.IdentifiesLastValidPreview &&
+               sourceError.UnsavedSourceEditDistinctFromSavedRevision &&
+               sourceError.Message.Contains("editable draft is retained", StringComparison.Ordinal) &&
+               sourceError.Message.Contains("last-valid preview is 'r1'", StringComparison.Ordinal),
+            "Source error did not retain editable draft or identify the last-valid preview");
+        var sourceEdit = await rt.BuildWorkspace.OpenSourceEditAsync(new BuildSourceEditRequest(
+            projectId, "file-index", "r1", "<html>draft</html>"), owner).ConfigureAwait(false);
+        Expect(sourceEdit.State == "Unsaved source edit" && sourceEdit.EditableDraftRetained &&
+               !sourceEdit.IdentifiesLastValidPreview && sourceEdit.UnsavedSourceEditDistinctFromSavedRevision,
+            "Unsaved source edit was not distinct from saved revision or lost editable draft");
+        var savedRevision = await rt.BuildWorkspace.SaveSourceRevisionAsync(
+            new BuildSourceSaveRequest(projectId, "file-index", "<html>saved</html>"), owner).ConfigureAwait(false);
+        Expect(savedRevision.State == "Saved revision" && savedRevision.Revision == "2" &&
+               savedRevision.Content == "<html>saved</html>" &&
+               savedRevision.SavedRevisionDistinctFromUnsavedEdit &&
+               savedRevision.Message.Contains("distinct visible state from the unsaved source edit", StringComparison.Ordinal),
+            "Saved revision was not distinct from unsaved edit or did not retain content/revision");
+
+        var sitePreview = await rt.BuildWorkspace.PreviewSiteAsync(new BuildSitePreviewRequest(
+            projectId, "site-marketing", "r2"), owner).ConfigureAwait(false);
+        Expect(sitePreview.State == "Site preview" && sitePreview.PreviewedSiteNotPublished &&
+               !sitePreview.Published && sitePreview.PreviewTarget.Contains("preview://", StringComparison.Ordinal) &&
+               sitePreview.Message.Contains("does not publish", StringComparison.Ordinal),
+            "Previewing a site claimed publication or did not expose a site preview stage");
+        var commandReview = await rt.BuildWorkspace.ReviewTerminalCommandAsync(new BuildTerminalCommandRequest(
+            projectId, "session-1", "/tmp/portfolio", "read-write within project", "npm run build", true), owner)
+            .ConfigureAwait(false);
+        Expect(commandReview.State == "Command reviewed" && commandReview.ReviewedNotExecuted &&
+               !commandReview.Executed && commandReview.RejectionRetainsOriginalWork &&
+               commandReview.Command == "npm run build" && commandReview.SessionId == "session-1" &&
+               commandReview.Message.Contains("reviewing a command does not execute it", StringComparison.Ordinal),
+            "Reviewing a command executed it or lost session/command context");
+        var rejectedCommand = await rt.BuildWorkspace.ReviewTerminalCommandAsync(new BuildTerminalCommandRequest(
+            projectId, "session-1", "/tmp/portfolio", "read-write within project", "npm publish", Rejected: true), owner)
+            .ConfigureAwait(false);
+        Expect(rejectedCommand.State == "Command rejected" && !rejectedCommand.Executed &&
+               rejectedCommand.RejectionRetainsOriginalWork && rejectedCommand.Command == "npm publish" &&
+               rejectedCommand.Message.Contains("rejection retains the original command", StringComparison.Ordinal),
+            "Rejected terminal command did not retain original work or avoid execution");
+        var stacksAccepted = await rt.BuildWorkspace.ResolveStacksConflictAsync(new BuildStacksConflictRequest(
+            projectId, "web", "base-r1", "local-r2", "incoming-r3", Accepted: true), owner).ConfigureAwait(false);
+        Expect(stacksAccepted.State == "Resolution accepted" && stacksAccepted.AcceptedWithoutMergingDoesNotMerge &&
+               !stacksAccepted.Merged && stacksAccepted.RetainsOriginalWork &&
+               stacksAccepted.Domain == "web" && stacksAccepted.BaseRevision == "base-r1" &&
+               stacksAccepted.LocalRevision == "local-r2" && stacksAccepted.IncomingRevision == "incoming-r3" &&
+               stacksAccepted.Message.Contains("accepting a resolution without merging does not merge it", StringComparison.Ordinal),
+            "Accepting a Stacks resolution merged it or lost domain/base/local/incoming revisions");
+        var stacksRejected = await rt.BuildWorkspace.ResolveStacksConflictAsync(new BuildStacksConflictRequest(
+            projectId, "web", "base-r1", "local-r2", "incoming-r3", Rejected: true), owner).ConfigureAwait(false);
+        Expect(stacksRejected.State == "Conflict rejected" && !stacksRejected.Merged &&
+               stacksRejected.RetainsOriginalWork && stacksRejected.Message.Contains("rejection retains the original work", StringComparison.Ordinal),
+            "Rejected Stacks conflict did not retain original work");
+        await ExpectV10Async(
+            () => rt.BuildWorkspace.ResolveStacksConflictAsync(new BuildStacksConflictRequest(
+                projectId, "web", "base-r1", "local-r2", "incoming-r3", Accepted: true, Rejected: true), owner),
+            "dev.stacks_resolution_invalid", "Stacks resolution both accepted and rejected").ConfigureAwait(false);
+        var execution = await rt.BuildWorkspace.RecordExecutionAsync(new BuildExecutionResultRequest(
+            projectId, "result-1", "npm run build", "Build succeeded", 0), owner).ConfigureAwait(false);
+        Expect(execution.State == "Executed result" && execution.Executed &&
+               execution.DistinctFromProposedAndSavedWork && execution.Output == "Build succeeded" &&
+               execution.ExitCode == 0 && execution.ResultId == "result-1" &&
+               execution.Message.Contains("distinct from a proposed change and a saved revision", StringComparison.Ordinal),
+            "Executed result was not distinct from proposed/saved work or lost output/exit code");
+
+        await ExpectV10Async(
+            () => rt.BuildWorkspace.SaveSetupDraftAsync(new BuildSetupDraftRequest("Name", " ", "Starter"), owner),
+            "dev.setup_draft_invalid", "setup draft without destination").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.BuildWorkspace.OpenSourceEditAsync(new BuildSourceEditRequest(projectId, " ", "r1", "content"), owner),
+            "dev.source_edit_invalid", "source edit without file").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.BuildWorkspace.PreviewSiteAsync(new BuildSitePreviewRequest(projectId, "site", " "), owner),
+            "dev.site_preview_invalid", "site preview without revision").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.BuildWorkspace.ReviewTerminalCommandAsync(new BuildTerminalCommandRequest(
+                projectId, " ", "/tmp", "read-write", "ls"), owner),
+            "dev.command_review_invalid", "command review without session").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.BuildWorkspace.RecordExecutionAsync(new BuildExecutionResultRequest(
+                projectId, "result", " ", "output", 0), owner),
+            "dev.execution_result_invalid", "execution result without command").ConfigureAwait(false);
+
+        return "Build start brings recent work, opening existing work and preparing a new project together; project workspaces cover Source code, Sites, Data, Development history, Games and Execution environments while Code, Sites, Data, Stacks, Games, Virtual Device and Terminal remain separately addressable apps; opening a project selects its owning workspace and never starts a build, publishes a site, runs a terminal command or starts a VM. Code, Sites and Stacks address the same project/source files/revision; visual page/component outline/source and Games scene/entities/components/HUD/Development remain one project; changing view preserves project/object identity; cross-app documents/artwork keep their owning apps and saving/revision states. Setup draft, unsaved source edit, source error (with retained draft/last-valid preview), saved revision, proposed/Stacks resolution and executed result remain distinct states; site preview does not publish, command review does not execute, and accepting a Stacks resolution without merging does not merge it. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

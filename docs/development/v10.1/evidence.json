@@ -561,6 +561,12 @@
       "V10-REQ-00652",
       "V10-REQ-00653",
       "V10-REQ-00654"
+    ],
+    "dev.build-workspace-foundations": [
+      "V10-REQ-00655",
+      "V10-REQ-00656",
+      "V10-REQ-00657",
+      "V10-REQ-00658"
     ]
   },
   "product_checks": [
