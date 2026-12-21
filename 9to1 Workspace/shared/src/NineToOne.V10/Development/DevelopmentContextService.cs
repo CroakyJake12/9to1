@@ -1095,6 +1095,122 @@ public sealed class DevelopmentContextService : IDevelopmentContextService, IDev
         return BuildDesignInputsView(updated);
     }
 
+    public async Task<DevelopmentPingPongDetailView> OpenPingPongDetailAsync(string contextId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        return BuildPingPongDetail(await ReadOwnedAsync(contextId, ctx, ct).ConfigureAwait(false));
+    }
+
+    public async Task<DevelopmentPingPongHandoverView> HandOverToAgentAsync(string contextId,
+        DevelopmentPingPongHandoverRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        if (request is null || string.IsNullOrWhiteSpace(request.Contribution))
+        {
+            throw V10Guard.Validation("development-design.ping_pong_contribution_required", "F-PLAT",
+                "Handover requires a non-empty design or creative contribution.");
+        }
+
+        var contributionId = string.IsNullOrWhiteSpace(request.ContributionId)
+            ? $"ping-pong-contribution-{Guid.NewGuid():N}"
+            : request.ContributionId.Trim();
+        var author = string.IsNullOrWhiteSpace(request.Author)
+            ? ctx.Principal.PrincipalId
+            : request.Author.Trim();
+        StoredPingPongContribution? stored = null;
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            if (current.PingPongContributions.Any(item =>
+                string.Equals(item.ContributionId, contributionId, StringComparison.Ordinal)))
+            {
+                throw V10Guard.Conflict("development-design.ping_pong_contribution_exists", "F-PLAT",
+                    "A Ping Pong contribution with this identity already exists.", ctx.TraceId);
+            }
+
+            stored = new StoredPingPongContribution
+            {
+                ContributionId = contributionId,
+                Author = author,
+                Text = request.Contribution,
+                At = DateTimeOffset.UtcNow,
+                Sequence = current.PingPongSources.Count + current.PingPongContributions.Count + 1
+            };
+            current.PingPongContributions.Add(stored);
+            current.PingPongHandedOver = true;
+            current.Message =
+                $"Handed contribution {contributionId} over to the agent; author {author} and time are saved, phase moved to agent development, and earlier design input remains visible in exchange history.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_design.ping_pong_handover", ctx, updated, contributionId, ct).ConfigureAwait(false);
+        var detail = BuildPingPongDetail(updated);
+        return new(
+            updated.ContextId,
+            detail.Phase,
+            stored!.ContributionId,
+            stored.Author,
+            stored.At,
+            stored.Text,
+            HandedOver: true,
+            PhaseMovedToAgentDevelopment: detail.Phase == "agent-development",
+            detail.ExchangeHistory,
+            $"Handed contribution {stored.ContributionId} over to the agent; author {stored.Author} and time are saved, phase moved to agent development, and {detail.ExchangeHistory.Count} exchange-history contribution(s) remain visible without overwriting earlier design input.",
+            DateTimeOffset.UtcNow);
+    }
+
+    private static DevelopmentPingPongDetailView BuildPingPongDetail(StoredDevelopmentContext current)
+    {
+        var entries = new List<(string Id, string Kind, string Author, string Text, DateTimeOffset At, bool Source)>();
+        entries.AddRange(current.PingPongSources.Select(source => (
+            source.SourceId, "retained-source", source.SuppliedBy, source.Content, source.At, true)));
+        entries.AddRange(current.PingPongContributions.Select(item => (
+            item.ContributionId, "handover", item.Author, item.Text, item.At, false)));
+        var ordered = entries.OrderBy(entry => entry.At).ThenBy(entry => entry.Id, StringComparer.Ordinal)
+            .ToArray();
+        var history = ordered.Select((entry, index) => new DevelopmentPingPongContributionView(
+            entry.Id,
+            entry.Kind,
+            entry.Author,
+            entry.Text,
+            entry.At,
+            AuthorAboveText: true,
+            TimestampBelowText: true,
+            TimestampStyle: "smaller muted",
+            HasShortVerticalRule: true,
+            Sequence: index + 1,
+            FromRetainedSource: entry.Source)).ToArray();
+        var latest = current.PingPongContributions.OrderBy(item => item.At).ThenBy(item => item.ContributionId, StringComparer.Ordinal)
+            .LastOrDefault();
+        var phase = current.PingPongHandedOver ? "agent-development" : "user-contribution";
+        var message = latest is null
+            ? "Ping Pong is open for user contribution; enter a design or creative contribution and hand it over to the agent, retaining earlier design inputs in exchange history."
+            : $"Ping Pong exchange history retains {history.Length} contribution(s) without overwriting earlier design input; phase is {phase} and latest handover {latest.ContributionId} by {latest.Author} is visible.";
+        return new(
+            current.ContextId,
+            $"design-view-{current.ContextId}",
+            "Ping Pong",
+            phase,
+            "ping-pong",
+            "two horizontal arrows pointing in opposite directions: the upper arrow points left and the lower arrow points right",
+            "Ping Pong supports the user actively supplying creative or ambiguous parts, such as an interface design, for the agent to develop.",
+            "Your design or creative contribution",
+            latest?.Text ?? string.Empty,
+            FullWidthMultilineField: true,
+            FieldBelowDescriptionAndEnablement: true,
+            HandOverButtonLabel: "Hand over to agent",
+            HandOverButtonIcon: "arrow-right",
+            HandOverBelowField: true,
+            HandOverEnabled: true,
+            history,
+            ContributionsRetained: true,
+            LaterContributionsDoNotOverwrite: true,
+            message,
+            DateTimeOffset.UtcNow);
+    }
+
     public async Task<DevelopmentDesignInputsView> RetainPingPongSourceAsync(string contextId,
         DevelopmentPingPongSourceRequest request, RequestContext ctx, CancellationToken ct = default)
     {
@@ -1893,6 +2009,8 @@ public sealed class DevelopmentContextService : IDevelopmentContextService, IDev
         public DateTimeOffset? PlanningNotesSavedAt { get; set; }
         public StoredInDepthPlan? InDepthPlan { get; set; }
         public List<StoredPingPongSource> PingPongSources { get; set; } = [];
+        public List<StoredPingPongContribution> PingPongContributions { get; set; } = [];
+        public bool PingPongHandedOver { get; set; }
         public List<StoredAcceptedDesign> AcceptedDesigns { get; set; } = [];
         public List<StoredImplementationChange> ImplementationChanges { get; set; } = [];
         public List<StoredAgentContextTarget> AgentContextTargets { get; set; } = [];
@@ -1978,6 +2096,15 @@ public sealed class DevelopmentContextService : IDevelopmentContextService, IDev
         public string SuppliedByPrincipalId { get; set; } = string.Empty;
         public string SuppliedBy { get; set; } = string.Empty;
         public string Origin { get; set; } = "user-supplied";
+        public DateTimeOffset At { get; set; }
+    }
+
+    private sealed class StoredPingPongContribution
+    {
+        public string ContributionId { get; set; } = string.Empty;
+        public string Author { get; set; } = string.Empty;
+        public string Text { get; set; } = string.Empty;
+        public int Sequence { get; set; }
         public DateTimeOffset At { get; set; }
     }
 

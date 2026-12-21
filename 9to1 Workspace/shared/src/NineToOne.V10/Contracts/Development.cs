@@ -757,6 +757,59 @@ public sealed record DevelopmentPingPongSourceView(
     bool IdentifiedSource,
     DateTimeOffset At);
 
+public sealed record DevelopmentPingPongContributionView(
+    string ContributionId,
+    string Kind,
+    string Author,
+    string Text,
+    DateTimeOffset At,
+    bool AuthorAboveText,
+    bool TimestampBelowText,
+    string TimestampStyle,
+    bool HasShortVerticalRule,
+    int Sequence,
+    bool FromRetainedSource);
+
+public sealed record DevelopmentPingPongDetailView(
+    string ContextId,
+    string DesignViewId,
+    string Mode,
+    string Phase,
+    string Icon,
+    string IconLayout,
+    string Description,
+    string ContributionFieldLabel,
+    string ActiveContribution,
+    bool FullWidthMultilineField,
+    bool FieldBelowDescriptionAndEnablement,
+    string HandOverButtonLabel,
+    string HandOverButtonIcon,
+    bool HandOverBelowField,
+    bool HandOverEnabled,
+    IReadOnlyList<DevelopmentPingPongContributionView> ExchangeHistory,
+    bool ContributionsRetained,
+    bool LaterContributionsDoNotOverwrite,
+    string Message,
+    DateTimeOffset At);
+
+public sealed record DevelopmentPingPongHandoverRequest(
+    string Contribution,
+    string? ContributionId = null,
+    string? Author = null);
+
+public sealed record DevelopmentPingPongHandoverView(
+    string ContextId,
+    string Phase,
+    string ContributionId,
+    string Author,
+    DateTimeOffset ContributedAt,
+    string Contribution,
+    bool HandedOver,
+    bool PhaseMovedToAgentDevelopment,
+    IReadOnlyList<DevelopmentPingPongContributionView> ExchangeHistory,
+    string Message,
+    DateTimeOffset At);
+
 public sealed record DevelopmentDesignAcceptanceRequest(
     string DesignId,
     string DesignRevision,
@@ -836,4 +889,8 @@ public interface IDevelopmentDesignInputsService
         DevelopmentVisualPlanningNotesRequest request, RequestContext ctx, CancellationToken ct = default);
     Task<DevelopmentGenerativeUiStudyView> OpenGenerativeUiStudyAsync(string contextId,
         RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentPingPongDetailView> OpenPingPongDetailAsync(string contextId, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<DevelopmentPingPongHandoverView> HandOverToAgentAsync(string contextId,
+        DevelopmentPingPongHandoverRequest request, RequestContext ctx, CancellationToken ct = default);
 }

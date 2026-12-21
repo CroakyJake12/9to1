@@ -357,7 +357,9 @@
       "V10-REQ-00511",
       "V10-REQ-00531",
       "V10-REQ-00575",
-      "V10-REQ-00576"
+      "V10-REQ-00576",
+      "V10-REQ-00577",
+      "V10-REQ-00578"
     ],
     "platform.organise-section-ownership": [
       "V10-REQ-00512"

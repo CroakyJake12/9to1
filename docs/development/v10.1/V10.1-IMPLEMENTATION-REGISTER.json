@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-21T08:18:49.241518+00:00",
+  "generated_at": "2026-12-21T08:33:36.061345+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 2793,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 174,
+      "NOT_STARTED": 2791,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 176,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
@@ -22,9 +22,9 @@
     },
     "foundation_runtime_status_requirements_by_foundation": {
       "F-INFO": 47,
-      "F-TRUST": 56,
+      "F-TRUST": 57,
       "F-INTEL": 18,
-      "F-PLAT": 20,
+      "F-PLAT": 21,
       "GOVERNANCE": 33
     },
     "product_host_ui_workflow_verified_requirements": [
@@ -264,9 +264,10 @@
         "V10-REQ-00531",
         "V10-REQ-00541",
         "V10-REQ-00575",
-        "V10-REQ-00576"
+        "V10-REQ-00576",
+        "V10-REQ-00578"
       ],
-      "remaining_requirement_count": 165,
+      "remaining_requirement_count": 164,
       "evidence_checks": [
         "info.integration-package-registry",
         "intel.experiment-trial-results",
@@ -1151,12 +1152,13 @@
         "V10-REQ-00543",
         "V10-REQ-00546",
         "V10-REQ-00548",
+        "V10-REQ-00577",
         "V10-REQ-00603",
         "V10-REQ-00607",
         "V10-REQ-00608",
         "V10-REQ-02677"
       ],
-      "remaining_requirement_count": 78,
+      "remaining_requirement_count": 77,
       "evidence_checks": [
         "info.canonical-artifact-links",
         "info.clipboard-payload",
@@ -1184,6 +1186,7 @@
         "intel.user-direction",
         "intel.work-state",
         "interface.shared-cui-workspaces",
+        "platform.development-design-inputs",
         "product.haven-settings-ui.v10-permissions-grants-narrow-revoke-block",
         "trust.action-log-details-evidence",
         "trust.agent-context-scope",
@@ -12558,9 +12561,11 @@
       "owning_capability": "CAP-TRUST-PERMISSIONS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "platform.development-design-inputs"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00578",
@@ -12569,9 +12574,11 @@
       "owning_capability": "CAP-PLAT-RUNTIME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "platform.development-design-inputs"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00579",

@@ -11514,7 +11514,141 @@ public sealed class VerificationRunner
             () => rt.DevelopmentDesignInputs.OpenGenerativeUiStudyAsync("devctx-design", stranger),
             "development-context.not_found", "foreign generative UI study").ConfigureAwait(false);
 
-        return "Visual Planning keeps the selected interface proposal available from the task design view using the shared Agent surfaces, with selectable rounded proposal cards/layout thumbnails, accent-selected composition, editable decisions/revisions saved with the task and Open generative UI study before implementation; In-Depth Plan keeps the complete specification beside the implementation plan; Ping Pong retains the user's supplied design/scaffold as an identified source with user provenance; an implementation change departing from an accepted design identifies the affected requirement and unresolved decision and blocks dependent work until the decision is resolved; design inputs persist and neutral foreign/unknown boundaries refuse access";
+        var pingPong = await rt.DevelopmentDesignInputs.OpenPingPongDetailAsync("devctx-design", owner)
+            .ConfigureAwait(false);
+        Expect(pingPong.ContextId == "devctx-design" &&
+               pingPong.DesignViewId == "design-view-devctx-design" &&
+               pingPong.Mode == "Ping Pong" &&
+               pingPong.Phase == "user-contribution" &&
+               pingPong.Icon == "ping-pong" &&
+               pingPong.IconLayout.Contains("two horizontal arrows pointing in opposite directions", StringComparison.Ordinal) &&
+               pingPong.IconLayout.Contains("upper arrow points left", StringComparison.Ordinal) &&
+               pingPong.IconLayout.Contains("lower arrow points right", StringComparison.Ordinal) &&
+               pingPong.Description.Contains("user actively supplying creative or ambiguous parts", StringComparison.Ordinal) &&
+               pingPong.ContributionFieldLabel == "Your design or creative contribution" &&
+               pingPong.FullWidthMultilineField &&
+               pingPong.FieldBelowDescriptionAndEnablement &&
+               pingPong.HandOverButtonLabel == "Hand over to agent" &&
+               pingPong.HandOverButtonIcon == "arrow-right" &&
+               pingPong.HandOverBelowField && pingPong.HandOverEnabled &&
+               pingPong.ExchangeHistory.Count == 2 &&
+               pingPong.ExchangeHistory[0] is
+               {
+                   ContributionId: "source-design-1",
+                   Kind: "retained-source",
+                   Author: var designAuthor,
+                   Text: var designText,
+                   AuthorAboveText: true,
+                   TimestampBelowText: true,
+                   TimestampStyle: "smaller muted",
+                   HasShortVerticalRule: true,
+                   Sequence: 1,
+                   FromRetainedSource: true
+               } &&
+               designAuthor == rt.Owner.PrincipalId && designText == suppliedDesign &&
+               pingPong.ExchangeHistory[1] is
+               {
+                   ContributionId: "source-scaffold-1",
+                   Kind: "retained-source",
+                   Text: var scaffoldText,
+                   Sequence: 2,
+                   FromRetainedSource: true
+               } &&
+               scaffoldText == suppliedScaffold &&
+               pingPong.ContributionsRetained &&
+               pingPong.LaterContributionsDoNotOverwrite &&
+               (pingPong.Message ?? string.Empty).Contains("open for user contribution", StringComparison.OrdinalIgnoreCase),
+            "Ping Pong detail did not show the two-arrow Control icon/description, full-width multiline contribution field and Hand over to agent button with retained design/scaffold exchange history");
+
+        const string firstHandover = "Move the primary action into the header and use two columns for cards.";
+        var handedOver = await rt.DevelopmentDesignInputs.HandOverToAgentAsync("devctx-design",
+            new DevelopmentPingPongHandoverRequest(firstHandover, "contribution-1"), owner).ConfigureAwait(false);
+        Expect(handedOver.ContextId == "devctx-design" &&
+               handedOver.Phase == "agent-development" &&
+               handedOver.ContributionId == "contribution-1" &&
+               handedOver.Author == rt.Owner.PrincipalId &&
+               handedOver.Contribution == firstHandover &&
+               handedOver.HandedOver && handedOver.PhaseMovedToAgentDevelopment &&
+               handedOver.ExchangeHistory.Count == 3 &&
+               handedOver.ExchangeHistory[0].ContributionId == "source-design-1" &&
+               handedOver.ExchangeHistory[0].FromRetainedSource &&
+               handedOver.ExchangeHistory[0].Text == suppliedDesign &&
+               handedOver.ExchangeHistory[1].ContributionId == "source-scaffold-1" &&
+               handedOver.ExchangeHistory[1].FromRetainedSource &&
+               handedOver.ExchangeHistory[2] is
+               {
+                   ContributionId: "contribution-1",
+                   Kind: "handover",
+                   Author: var handoverAuthor,
+                   Text: var handoverText,
+                   AuthorAboveText: true,
+                   TimestampBelowText: true,
+                   TimestampStyle: "smaller muted",
+                   HasShortVerticalRule: true,
+                   Sequence: 3,
+                   FromRetainedSource: false
+               } &&
+               handoverAuthor == rt.Owner.PrincipalId && handoverText == firstHandover &&
+               !string.IsNullOrWhiteSpace(handedOver.Message) &&
+               (handedOver.Message ?? string.Empty).Contains("author", StringComparison.OrdinalIgnoreCase) &&
+               (handedOver.Message ?? string.Empty).Contains("time are saved", StringComparison.OrdinalIgnoreCase) &&
+               (handedOver.Message ?? string.Empty).Contains("phase moved to agent development", StringComparison.OrdinalIgnoreCase) &&
+               (handedOver.Message ?? string.Empty).Contains("without overwriting earlier design input", StringComparison.OrdinalIgnoreCase),
+            "Ping Pong handover did not save author/time, move the phase to agent development or append the contribution without overwriting earlier design input");
+
+        const string secondHandover = "Keep the sidebar collapsed on narrow screens and show status chips above cards.";
+        var secondHandedOver = await rt.DevelopmentDesignInputs.HandOverToAgentAsync("devctx-design",
+            new DevelopmentPingPongHandoverRequest(secondHandover, "contribution-2", "external-designer"),
+            owner).ConfigureAwait(false);
+        var updatedPingPong = await rt.DevelopmentDesignInputs.OpenPingPongDetailAsync("devctx-design", owner)
+            .ConfigureAwait(false);
+        Expect(secondHandedOver.Phase == "agent-development" &&
+               secondHandedOver.ContributionId == "contribution-2" &&
+               secondHandedOver.Author == "external-designer" &&
+               secondHandedOver.ExchangeHistory.Count == 4 &&
+               secondHandedOver.ExchangeHistory[0].Text == suppliedDesign &&
+               secondHandedOver.ExchangeHistory[1].Text == suppliedScaffold &&
+               secondHandedOver.ExchangeHistory[2] is
+                   { ContributionId: "contribution-1", Text: var firstText, Sequence: 3 } &&
+               firstText == firstHandover &&
+               secondHandedOver.ExchangeHistory[3] is
+               {
+                   ContributionId: "contribution-2",
+                   Kind: "handover",
+                   Author: "external-designer",
+                   Text: var secondText,
+                   Sequence: 4,
+                   FromRetainedSource: false
+               } &&
+               secondText == secondHandover &&
+               updatedPingPong.Phase == "agent-development" &&
+               updatedPingPong.ActiveContribution == secondHandover &&
+               updatedPingPong.ExchangeHistory.Count == 4 &&
+               updatedPingPong.ExchangeHistory.Count(entry => entry.FromRetainedSource) == 2 &&
+               updatedPingPong.ExchangeHistory.Count(entry => entry.Kind == "handover") == 2 &&
+               updatedPingPong.ExchangeHistory.Select(entry => entry.Sequence).SequenceEqual([1, 2, 3, 4]) &&
+               updatedPingPong.ContributionsRetained && updatedPingPong.LaterContributionsDoNotOverwrite &&
+               (updatedPingPong.Message ?? string.Empty).Contains("retains 4 contribution(s)", StringComparison.Ordinal),
+            "a later Ping Pong handover did not remain visible in exchange history or overwrote the earlier design input/handover");
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.HandOverToAgentAsync("devctx-design",
+                new DevelopmentPingPongHandoverRequest(firstHandover, "contribution-1"), owner),
+            "development-design.ping_pong_contribution_exists", "duplicate Ping Pong handover identity")
+            .ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.HandOverToAgentAsync("devctx-design",
+                new DevelopmentPingPongHandoverRequest("   "), owner),
+            "development-design.ping_pong_contribution_required", "empty Ping Pong handover contribution")
+            .ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.OpenPingPongDetailAsync("devctx-design", stranger),
+            "development-context.not_found", "foreign Ping Pong detail").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.HandOverToAgentAsync("devctx-design",
+                new DevelopmentPingPongHandoverRequest("Foreign handover", "contribution-foreign"), stranger),
+            "development-context.not_found", "foreign Ping Pong handover").ConfigureAwait(false);
+
+        return "Visual Planning keeps the selected interface proposal available from the task design view using the shared Agent surfaces, with selectable rounded proposal cards/layout thumbnails, accent-selected composition, editable decisions/revisions saved with the task and Open generative UI study before implementation; In-Depth Plan keeps the complete specification beside the implementation plan; Ping Pong retains the user's supplied design/scaffold as an identified source with user provenance and shows the two-arrow icon, full-width multiline contribution field and Hand over to agent button, saving author/time and moving the phase to agent development while later handovers append to the vertical exchange history without overwriting earlier design input; an implementation change departing from an accepted design identifies the affected requirement and unresolved decision and blocks dependent work until the decision is resolved; design inputs persist and neutral foreign/unknown boundaries refuse access";
     }
 
     private async Task<string> DevelopmentReviewVerificationAsync()
