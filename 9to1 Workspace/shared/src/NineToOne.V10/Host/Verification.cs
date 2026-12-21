@@ -133,6 +133,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.integration-package-registry", IntegrationPackageRegistryAsync).ConfigureAwait(false);
         await Add(checks, "info.integration-controls", IntegrationControlsAsync).ConfigureAwait(false);
         await Add(checks, "info.delegated-work", DelegatedWorkAsync).ConfigureAwait(false);
+        await Add(checks, "info.development-team", DevelopmentTeamAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -17630,6 +17631,264 @@ public sealed class VerificationRunner
             "value.rootRunId.required", "delegated root open without identity").ConfigureAwait(false);
 
         return "Delegated work shows each child's identity, objective, explicit model/route, attempt, state, output/error and Inspect-first card actions plus child detail with causal parent, starting context, requested scope within parent authorisation, depth, continuation type and recorded events. Running/queued counts, spent tokens, reservations and aggregate limits form a row above the two-column work area; the wider left column has Child runs then New child run and the narrower right column Join and execution policy then Recovery checkpoints, with All workers/left arrow at upper-right. New child run stacks name/objective, pairs Explicit model with Provider route, then Parent run, Starting context (None/Parent snapshot/Selected content), Requested scope and Token reservation above Create child run; policies support Collect/Join all/Join any/Require all/Best effort/Fail fast, Join any continue/stop declaration, parent-pause policy, max active children/depth and aggregate budget with Save policies below and Apply join policy/Pause children sharing the next row, paired fields stacking on mobile; limits never replace actual resource availability. Stop subtree stops chosen child/descendants while retaining sibling results, root Stop propagates to unfinished descendants and retains completed results without automatic continuation; Retry child creates a linked new attempt retaining prior evidence and the exact explicit model/route. Checkpoints list saved entries above Save checkpoint with outlined flag icon; Restore returns unfinished work as paused reconstructed work under current permission, not an exact continuation, without replaying completed effects or substituting explicit models, and explicit Retry/Restore is never automatic after root Stop. Validation and neutral foreign boundaries verified";
+    }
+
+    private async Task<string> DevelopmentTeamAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var emptyTeam = await rt.DevelopmentTeam.OpenTeamDetailAsync(owner).ConfigureAwait(false);
+        Expect(emptyTeam.Mode == "Team" && emptyTeam.Icon == "team" &&
+               emptyTeam.IconLayout == "outline of two people" &&
+               emptyTeam.Description.Contains("two or more agents", StringComparison.OrdinalIgnoreCase) &&
+               emptyTeam.TeamMembersFieldLabel == "Team members" && emptyTeam.TeamMembers == string.Empty &&
+               emptyTeam.TeamMembersFullWidthMultiline && emptyTeam.TeamMembersBelowDescriptionAndEnablement &&
+               emptyTeam.SaveTeamLabel == "Save team" && emptyTeam.SaveTeamBelowField &&
+               emptyTeam.Members.Count == 0 && emptyTeam.MemberCount == 0 &&
+               emptyTeam.MemberCountBadge == "0 members" && emptyTeam.MemberCountBadgeRounded &&
+               emptyTeam.MemberCountBadgeFollowsForm &&
+               emptyTeam.ParticipantsButtonLabel == "Participants" &&
+               emptyTeam.ParticipantsButtonIcon == "team" && emptyTeam.ParticipantsButtonNextToBadge &&
+               emptyTeam.ControlsVisibleWhileSelected && !emptyTeam.ReadyTeam && !emptyTeam.CanSaveAsReadyTeam &&
+               emptyTeam.ResponsibilitiesAndContributionsVisible && emptyTeam.CoordinationRolesPermitted &&
+               emptyTeam.Message.Contains("Fewer than two members cannot be saved as a ready Team", StringComparison.Ordinal),
+            "Team Control detail did not show the two-person outline icon, full-width multiline Team members field below description/enablement, Save team, rounded member-count badge next to Participants with the same icon, and truthful empty readiness");
+
+        await ExpectV10Async(
+            () => rt.DevelopmentTeam.SaveTeamAsync(new TeamMembersRequest("   "), owner),
+            "development-team.members_required", "saving Team without members").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentTeam.SaveTeamAsync(new TeamMembersRequest(
+                "Alex | Research | Contributed design review"), owner),
+            "development-team.minimum_members_required", "saving ready Team with fewer than two members").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentTeam.SaveTeamAsync(new TeamMembersRequest(
+                "Alex | Research | Contributed design review\nAlex | Implementation | Contributed code review"), owner),
+            "development-team.member_exists", "saving duplicate Team member identity").ConfigureAwait(false);
+        var savedTeam = await rt.DevelopmentTeam.SaveTeamAsync(new TeamMembersRequest(
+            "Alex | Research | Contributed design review | Coordinator\nSam | Implementation | Contributed code review"), owner)
+            .ConfigureAwait(false);
+        Expect(savedTeam.ReadyTeam && savedTeam.CanSaveAsReadyTeam && savedTeam.MemberCount == 2 &&
+               savedTeam.MemberCountBadge == "2 members" &&
+               savedTeam.Members.Count == 2 && savedTeam.Members[0] is
+               {
+                   Name: "Alex",
+                   Responsibility: "Research",
+                   Contributions: "Contributed design review",
+                   CoordinationRole: "Coordinator",
+                   IsCoordinationRole: true
+               } &&
+               savedTeam.Members[1] is
+               {
+                   Name: "Sam",
+                   Responsibility: "Implementation",
+                   Contributions: "Contributed code review",
+                   CoordinationRole: "",
+                   IsCoordinationRole: false
+               } && savedTeam.ResponsibilitiesAndContributionsVisible &&
+               savedTeam.CoordinationRolesPermitted &&
+               savedTeam.TeamMembers.Contains("Alex | Research | Contributed design review | Coordinator", StringComparison.Ordinal) &&
+               savedTeam.Message.Contains("Saved ready Team with 2 member(s)", StringComparison.Ordinal),
+            "saving a ready Team did not retain two members, responsibilities/contributions, coordination role and member-count badge");
+
+        var normal = await rt.DevelopmentTeam.OpenParticipantsAsync(
+            new ParticipantsOpenRequest("conversation-normal", "Normal", false), owner).ConfigureAwait(false);
+        Expect(normal.ConversationId == "conversation-normal" && normal.ConversationType == "Normal" &&
+               normal.SavedLocally && !normal.IsMultiAgentChat &&
+               normal.SeparateFromTeamControl && normal.SeparateFromDelegatedChildRuns &&
+               normal.SidebarEntryLabel == "Participants" && normal.SidebarIcon == "team" &&
+               normal.SidebarPosition == "between Controls and Delegated work" &&
+               normal.BackToTaskVisibleWithoutHover && normal.BackToTaskLabel == "Back to task" &&
+               normal.BackToTaskIcon == "arrow-left" &&
+               normal.BackToTaskPosition == "upper-right-of-page-header" &&
+               normal.WiderLeftColumn && normal.ConversationAndParticipantCardsAboveAddParticipant &&
+               normal.NarrowerRightColumn &&
+               normal.ConversationTypeCardLabel == "Conversation type" &&
+               normal.DelegatedWorkersCardLabel == "Delegated workers" &&
+               normal.PromotionHistoryCardLabel == "Promotion history" &&
+               normal.RightColumnOrder.SequenceEqual(
+                   ["Conversation type", "Delegated workers", "Promotion history"], StringComparer.Ordinal) &&
+               normal.Participants.Count == 0 && normal.PromotionProposals.Count == 0 &&
+               normal.PromotionHistory.Count == 0 &&
+               normal.AddParticipantForm.AgentIdentityLabel == "Agent identity" &&
+               normal.AddParticipantForm.RoleLabel == "Role in this conversation" &&
+               normal.AddParticipantForm.ModelOrConfigurationLabel == "Model or agent configuration" &&
+               normal.AddParticipantForm.SharedContextLabel == "Shared context" &&
+               normal.AddParticipantForm.ActionLabel == "Add to promotion review" &&
+               normal.AddParticipantForm.FieldsStackAboveActionButton &&
+               normal.AddParticipantForm.ButtonReadsAddToPromotionReview &&
+               normal.AddParticipantForm.ControlsDependOnConversationStateNotHover &&
+               normal.PromotionButtonLabel == "Promote to Multi-Agent" &&
+               normal.PromotionButtonIcon == "team" && normal.PromotionButtonEmphasised &&
+               normal.PromotionButtonHasTwoPersonIcon && normal.PromotionButtonVisibleWithoutHover &&
+               !normal.PromotionAvailable && !normal.SaveLocallyFirstVisible &&
+               normal.AddParticipantForm.ActionLabel == "Add to promotion review" &&
+               normal.Message.Contains("Add participant prepares a promotion review", StringComparison.Ordinal),
+            "Normal conversation Participants page did not show conversation type/saved state/participant area, right-column cards, Add to promotion review form and two-person Promote button without hover");
+
+        var prepared = await rt.DevelopmentTeam.AddParticipantAsync(new AddParticipantRequest(
+            "conversation-normal", "agent-researcher", "Researcher", "model-alpha",
+            "Shared task context for research"), owner).ConfigureAwait(false);
+        var proposal = prepared.PromotionProposals.Single();
+        Expect(prepared.ConversationType == "Normal" && prepared.Participants.Count == 0 &&
+               proposal.Identity == "agent-researcher" && proposal.Role == "Researcher" &&
+               proposal.SharedContext == "Shared task context for research" &&
+               proposal.NameRoleAndScopeVisible && proposal.PreparedForPromotionReview &&
+               prepared.PromotionAvailable && prepared.HistoricalAuthors.Count == 0 &&
+               prepared.AddParticipantForm.ButtonReadsAddToPromotionReview &&
+               prepared.Message.Contains("Promotion review prepared", StringComparison.Ordinal) &&
+               prepared.Message.Contains("only shared context is included", StringComparison.Ordinal),
+            "Add participant for a Normal conversation did not prepare a right-column promotion review containing identity/role/shared context without changing the existing conversation");
+
+        var promoted = await rt.DevelopmentTeam.PromoteToMultiAgentAsync(
+            new PromoteConversationRequest("conversation-normal"), owner).ConfigureAwait(false);
+        var promotedParticipant = promoted.Participants.Single();
+        var history = promoted.PromotionHistory.Single();
+        Expect(promoted.ConversationType == "Multi-Agent" && promoted.IsMultiAgentChat &&
+               promoted.SavedLocally && promoted.PromotionProposals.Count == 0 &&
+               promotedParticipant.Identity == "agent-researcher" && promotedParticipant.Role == "Researcher" &&
+               promotedParticipant.SharedContext == "Shared task context for research" &&
+               promotedParticipant.State == "Active" && promotedParticipant.StateBadge == "Active" &&
+               promotedParticipant.NameLeftStateBadgeRight && promotedParticipant.RoleModelAndScopeBelow &&
+               promotedParticipant.Actions.Count == 2 && promotedParticipant.Actions[0] is
+                   { ActionId: "pause", Label: "Pause", Enabled: true } &&
+               promotedParticipant.Actions[1] is
+                   { ActionId: "remove", Label: "Remove from future turns", Enabled: true } &&
+               promotedParticipant.ActionsBelowInformation && promotedParticipant.ActionsVisibleWithoutHover &&
+               promotedParticipant.EarlierAuthorshipRetained &&
+               promoted.HistoricalAuthors.SequenceEqual(["agent-researcher"], StringComparer.Ordinal) &&
+               history.PromotedParticipantCount == 1 &&
+               history.PromotedIdentities.SequenceEqual(["agent-researcher"], StringComparer.Ordinal) &&
+               history.ExistingConversationPreserved && history.HistoricalAuthorshipPreserved &&
+               history.PermissionBoundariesPreserved && history.PrivateMemoryNotExposed && history.SharedScopeOnly &&
+               promoted.AddParticipantForm.ActionLabel == "Add participant" &&
+               !promoted.AddParticipantForm.ButtonReadsAddToPromotionReview &&
+               promoted.Message.Contains("Pause/Resume and Remove from future turns affect future turns", StringComparison.Ordinal),
+            "promotion to Multi-Agent did not preserve the conversation, historical authorship and permission boundaries, expose shared context only without private memory, or add the participant with Pause/Resume/Remove actions");
+
+        var paused = await rt.DevelopmentTeam.PauseParticipantAsync(
+            new ParticipantActionRequest("conversation-normal", promotedParticipant.ParticipantId), owner)
+            .ConfigureAwait(false);
+        var pausedParticipant = paused.Participants.Single();
+        Expect(pausedParticipant.State == "Paused" && pausedParticipant.StateBadge == "Paused" &&
+               pausedParticipant.Actions.Count == 2 && pausedParticipant.Actions[0] is
+                   { ActionId: "resume", Label: "Resume", Enabled: true } &&
+               pausedParticipant.Actions[1] is { ActionId: "remove", Label: "Remove from future turns" } &&
+               pausedParticipant.EarlierAuthorshipRetained &&
+               paused.HistoricalAuthors.SequenceEqual(["agent-researcher"], StringComparer.Ordinal) &&
+               paused.PromotionHistory.Count == 1,
+            "Pausing a participant did not affect future turns while retaining earlier authorship and replacing Pause with Resume");
+        var resumed = await rt.DevelopmentTeam.ResumeParticipantAsync(
+            new ParticipantActionRequest("conversation-normal", promotedParticipant.ParticipantId), owner)
+            .ConfigureAwait(false);
+        Expect(resumed.Participants.Single().State == "Active" &&
+               resumed.Participants.Single().Actions[0] is { ActionId: "pause", Label: "Pause" },
+            "Resuming a participant did not restore Active state and Pause action");
+        var removed = await rt.DevelopmentTeam.RemoveParticipantAsync(
+            new ParticipantActionRequest("conversation-normal", promotedParticipant.ParticipantId), owner)
+            .ConfigureAwait(false);
+        Expect(removed.Participants.Count == 0 &&
+               removed.HistoricalAuthors.SequenceEqual(["agent-researcher"], StringComparer.Ordinal) &&
+               removed.PromotionHistory.Count == 1 &&
+               removed.Message.Contains("earlier authorship remains retained", StringComparison.OrdinalIgnoreCase),
+            "Removing a participant from future turns did not retain earlier authorship and promotion history");
+        await ExpectV10Async(
+            () => rt.DevelopmentTeam.RemoveParticipantAsync(
+                new ParticipantActionRequest("conversation-normal", promotedParticipant.ParticipantId), owner),
+            "development-team.participant_not_found", "removing a participant already removed").ConfigureAwait(false);
+
+        var temporary = await rt.DevelopmentTeam.OpenParticipantsAsync(
+            new ParticipantsOpenRequest("conversation-temp", "Temporary", false), owner).ConfigureAwait(false);
+        Expect(temporary.ConversationType == "Temporary" && !temporary.SavedLocally &&
+               temporary.SaveLocallyFirstVisible && temporary.SaveLocallyFirstLabel == "Save locally first" &&
+               temporary.SaveLocallyFirstIcon == "save" && temporary.SaveLocallyFirstOutlinedFloppyDiskIcon &&
+               !temporary.PromotionAvailable && temporary.AddParticipantForm.ButtonReadsAddToPromotionReview,
+            "Temporary conversation did not show Save locally first with an outlined floppy-disk icon in the Conversation type card before promotion");
+        await ExpectV10Async(
+            () => rt.DevelopmentTeam.AddParticipantAsync(new AddParticipantRequest(
+                "conversation-temp", "agent-temp", "Reviewer", "model-temp", "Temporary shared context"), owner),
+            "development-team.save_locally_required", "adding participant to an unsaved Temporary conversation").ConfigureAwait(false);
+        var savedLocally = await rt.DevelopmentTeam.SaveLocallyAsync(
+            new SaveConversationLocallyRequest("conversation-temp"), owner).ConfigureAwait(false);
+        Expect(savedLocally.SavedLocally && !savedLocally.SaveLocallyFirstVisible &&
+               !savedLocally.SaveLocallyFirstOutlinedFloppyDiskIcon && !savedLocally.PromotionAvailable &&
+               savedLocally.AddParticipantForm.ButtonReadsAddToPromotionReview,
+            "saving a Temporary conversation locally did not make the promotion form available without local-save warning");
+        var tempPrepared = await rt.DevelopmentTeam.AddParticipantAsync(new AddParticipantRequest(
+            "conversation-temp", "agent-temp", "Reviewer", "model-temp", "Temporary shared context"), owner)
+            .ConfigureAwait(false);
+        Expect(tempPrepared.PromotionProposals.Count == 1 && tempPrepared.PromotionAvailable &&
+               tempPrepared.Participants.Count == 0,
+            "Add participant after saving Temporary conversation locally did not prepare promotion review");
+        var tempPromoted = await rt.DevelopmentTeam.PromoteToMultiAgentAsync(
+            new PromoteConversationRequest("conversation-temp"), owner).ConfigureAwait(false);
+        Expect(tempPromoted.ConversationType == "Multi-Agent" && tempPromoted.Participants.Count == 1 &&
+               tempPromoted.Participants.Single().Identity == "agent-temp" &&
+               tempPromoted.PromotionHistory.Single().PromotedIdentities.SequenceEqual(["agent-temp"], StringComparer.Ordinal) &&
+               tempPromoted.PromotionHistory.Single().HistoricalAuthorshipPreserved &&
+               tempPromoted.PromotionHistory.Single().PermissionBoundariesPreserved &&
+               tempPromoted.PromotionHistory.Single().PrivateMemoryNotExposed,
+            "Temporary conversation promotion did not preserve conversation/history/permission boundaries after local save");
+        await ExpectV10Async(
+            () => rt.DevelopmentTeam.PromoteToMultiAgentAsync(
+                new PromoteConversationRequest("conversation-temp"), owner),
+            "development-team.already_multi_agent", "promoting an already Multi-Agent conversation").ConfigureAwait(false);
+
+        var multi = await rt.DevelopmentTeam.OpenParticipantsAsync(
+            new ParticipantsOpenRequest("conversation-multi", "Multi-Agent", true), owner).ConfigureAwait(false);
+        Expect(multi.IsMultiAgentChat && multi.ConversationType == "Multi-Agent" &&
+               multi.AddParticipantForm.ActionLabel == "Add participant" &&
+               !multi.AddParticipantForm.ButtonReadsAddToPromotionReview &&
+               multi.Participants.Count == 0 && multi.PromotionProposals.Count == 0,
+            "Multi-Agent conversation did not add participants directly with Add participant instead of promotion review");
+        var multiAdded = await rt.DevelopmentTeam.AddParticipantAsync(new AddParticipantRequest(
+            "conversation-multi", "agent-multi", "Planner", "model-multi", "Shared multi-agent context"), owner)
+            .ConfigureAwait(false);
+        Expect(multiAdded.Participants.Count == 1 && multiAdded.PromotionProposals.Count == 0 &&
+               multiAdded.Participants.Single().Identity == "agent-multi" &&
+               multiAdded.Participants.Single().Role == "Planner" &&
+               multiAdded.Participants.Single().ModelOrConfiguration == "model-multi" &&
+               multiAdded.Participants.Single().SharedContext == "Shared multi-agent context" &&
+               multiAdded.HistoricalAuthors.SequenceEqual(["agent-multi"], StringComparer.Ordinal),
+            "Multi-Agent conversation Add participant did not add the participant directly with identity/role/model/shared context");
+        await ExpectV10Async(
+            () => rt.DevelopmentTeam.PromoteToMultiAgentAsync(
+                new PromoteConversationRequest("conversation-multi"), owner),
+            "development-team.already_multi_agent", "promoting Multi-Agent conversation").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.DevelopmentTeam.OpenParticipantsAsync(
+                new ParticipantsOpenRequest("conversation-invalid", "Broadcast"), owner),
+            "development-team.conversation_type_invalid", "invalid conversation type").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentTeam.AddParticipantAsync(new AddParticipantRequest(
+                "conversation-missing", "agent-x", "Role", "model-x", "Shared"), owner),
+            "development-team.conversation_not_found", "adding participant to unknown conversation").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentTeam.OpenParticipantsAsync(new ParticipantsOpenRequest("   "), owner),
+            "development-team.conversation_invalid", "opening Participants without conversation identity").ConfigureAwait(false);
+        var emptyHistoryConversation = await rt.DevelopmentTeam.OpenParticipantsAsync(
+            new ParticipantsOpenRequest("conversation-no-review", "Normal"), owner).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentTeam.PromoteToMultiAgentAsync(
+                new PromoteConversationRequest("conversation-no-review"), owner),
+            "development-team.promotion_review_required", "promoting Normal conversation with an empty promotion review").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-development-team-stranger",
+            PrincipalKind.User, "Development Team Stranger", "development-team-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentTeam.AddParticipantAsync(new AddParticipantRequest(
+                "conversation-normal", "agent-foreign", "Role", "model", "Shared"), stranger),
+            "development-team.conversation_not_found", "foreign participant addition").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentTeam.PauseParticipantAsync(
+                new ParticipantActionRequest("conversation-normal", "participant-missing"), stranger),
+            "development-team.conversation_not_found", "foreign participant pause").ConfigureAwait(false);
+        var strangerTeam = await rt.DevelopmentTeam.OpenTeamDetailAsync(stranger).ConfigureAwait(false);
+        Expect(strangerTeam.Members.Count == 0 && !strangerTeam.ReadyTeam,
+            "foreign principal saw another principal's Team detail");
+
+        return "Team Control detail uses the two-person outline icon, full-width multiline Team members field below description and enablement with Save team underneath, a rounded member-count badge next to a Participants button with the same two-person icon, all visible while selected; fewer than two members cannot be saved as a ready Team, while saved members retain responsibilities, contributions and permitted coordination roles. Participants is separate from Team Control and delegated child runs with its sidebar entry between Controls and Delegated work; the wider left column holds conversation and participant cards above Add participant and the narrower right column holds Conversation type, Delegated workers and Promotion history, with Back to task at upper-right. Participant cards show name left/state badge right, role/model/configuration and shared scope below, visible Pause/Resume and Remove from future turns actions; pausing/removing affects future turns and retains earlier authorship. Normal/Temporary Add participant prepares a promotion review in Conversation type; Temporary must first be saved locally with Save locally first/outlined floppy-disk icon; Promote to Multi-Agent is an emphasised two-person-icon button preserving the existing conversation, historical authorship and permission boundaries while exposing only selected shared context and never private agent memory. Validation and neutral foreign boundaries verified";
     }
 
     private async Task<string> McpConnectorsAsync()

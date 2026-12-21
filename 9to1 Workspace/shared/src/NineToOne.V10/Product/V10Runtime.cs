@@ -174,6 +174,7 @@ public sealed class V10Runtime
         TaskEffects = new TaskEffectActivityService(dataDirectory, Audit);
         ScheduledWork = new ScheduledWorkService(dataDirectory, Audit);
         DelegatedWork = new DelegatedWorkService(dataDirectory, Audit);
+        DevelopmentTeam = new DevelopmentTeamService(dataDirectory, Audit);
         CreateWorkspace = new CreateCandidateService(dataDirectory, Audit);
         WorkDocumentContexts = new WorkDocumentContextService(dataDirectory, Audit);
         EditableOutputs = new EditableOutputService(dataDirectory, Audit);
@@ -307,6 +308,7 @@ public sealed class V10Runtime
     public ITaskEffectActivityService TaskEffects { get; }
     public IScheduledWorkService ScheduledWork { get; }
     public IDelegatedWorkService DelegatedWork { get; }
+    public IDevelopmentTeamService DevelopmentTeam { get; }
     public ICreateCandidateService CreateWorkspace { get; }
     public IWorkDocumentContextService WorkDocumentContexts { get; }
     public IEditableOutputService EditableOutputs { get; }

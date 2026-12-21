@@ -460,6 +460,12 @@
       "V10-REQ-00581",
       "V10-REQ-00582",
       "V10-REQ-00583"
+    ],
+    "info.development-team": [
+      "V10-REQ-00584",
+      "V10-REQ-00585",
+      "V10-REQ-00586",
+      "V10-REQ-00587"
     ]
   },
   "product_checks": [
