@@ -59,10 +59,39 @@ public sealed record ProjectCreateRequest(
 
 public sealed record ProjectCreateReceipt(string ProjectId, string Name, string State, bool SourceCreated, DateTimeOffset At, string? SetupDraftId = null);
 
+public sealed record ProductProjectBindingRequest(
+    string WorkspaceId,
+    string WorkspaceRevision,
+    string ProjectId,
+    string ProjectRevision,
+    string Name,
+    string Type,
+    string RootRef,
+    string Destination,
+    IReadOnlyList<string> Targets);
+
+public sealed record ProductProjectBindingReceipt(
+    string ProjectId,
+    string WorkspaceId,
+    string WorkspaceRevision,
+    string ProjectRevision,
+    string Name,
+    string Destination,
+    ProjectDescriptor Project,
+    bool Bound,
+    bool AlreadyBound,
+    bool DuplicateProjectCreated,
+    bool AccessGranted,
+    string State,
+    string Message,
+    DateTimeOffset At);
+
 public interface IProjectService
 {
     Task<IReadOnlyList<string>> ValidateAsync(ProjectDescriptor descriptor, RequestContext ctx, CancellationToken ct = default);
     Task<ProjectCreateReceipt> CreateAsync(ProjectCreateRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ProductProjectBindingReceipt> BindProductProjectAsync(ProductProjectBindingRequest request,
+        RequestContext ctx, CancellationToken ct = default);
     Task<ProjectDescriptor> OpenAsync(string projectId, RequestContext ctx, CancellationToken ct = default);
 }
 

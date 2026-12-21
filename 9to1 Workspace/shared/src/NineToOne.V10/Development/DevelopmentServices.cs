@@ -888,6 +888,139 @@ public sealed class ProjectService : IProjectService
         }
     }
 
+    public async Task<ProductProjectBindingReceipt> BindProductProjectAsync(ProductProjectBindingRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.WorkspaceId) ||
+            string.IsNullOrWhiteSpace(request.WorkspaceRevision) ||
+            string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.ProjectRevision) ||
+            string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.Type) ||
+            string.IsNullOrWhiteSpace(request.RootRef) || string.IsNullOrWhiteSpace(request.Destination) ||
+            request.Targets is null || request.Targets.Count == 0 ||
+            request.Targets.Any(string.IsNullOrWhiteSpace))
+        {
+            throw V10Guard.Validation("dev.product_project_invalid", "F-DEV",
+                "Binding an existing product Dev project requires workspace and project identities/revisions, name, type, root, destination and at least one target.");
+        }
+
+        var workspaceId = request.WorkspaceId.Trim();
+        if (!string.Equals(workspaceId, ctx.Scope.WorkspaceId, StringComparison.Ordinal))
+        {
+            throw V10Guard.Denied("dev.product_project_reference_unavailable", "F-DEV",
+                "The product project reference is not available in this workspace.", ctx.TraceId);
+        }
+
+        var projectId = request.ProjectId.Trim();
+        var workspaceRevision = request.WorkspaceRevision.Trim();
+        var projectRevision = request.ProjectRevision.Trim();
+        var name = request.Name.Trim();
+        var type = request.Type.Trim();
+        var rootRef = request.RootRef.Trim();
+        var destination = request.Destination.Trim();
+        var targets = request.Targets.Select(target => target.Trim()).Distinct(StringComparer.Ordinal).ToArray();
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                if (state.ProductBindings.TryGetValue(projectId, out var existing))
+                {
+                    if (!string.Equals(existing.OwnerId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+                    {
+                        throw V10Guard.Denied("dev.product_project_reference_unavailable", "F-DEV",
+                            "The product project reference is not available for this principal.", ctx.TraceId);
+                    }
+
+                    if (!string.Equals(existing.WorkspaceId, workspaceId, StringComparison.Ordinal) ||
+                        !string.Equals(existing.WorkspaceRevision, workspaceRevision, StringComparison.Ordinal) ||
+                        !string.Equals(existing.ProjectRevision, projectRevision, StringComparison.Ordinal) ||
+                        !string.Equals(existing.RootRef, rootRef, StringComparison.Ordinal) ||
+                        !string.Equals(existing.Destination, destination, StringComparison.Ordinal) ||
+                        !string.Equals(existing.Type, type, StringComparison.Ordinal) ||
+                        !string.Equals(existing.Name, name, StringComparison.Ordinal) ||
+                        !existing.Targets.SequenceEqual(targets, StringComparer.Ordinal))
+                    {
+                        throw V10Guard.Conflict("dev.product_project_stale", "F-DEV",
+                            $"The product project reference is stale or changed (bound workspace revision '{existing.WorkspaceRevision}', project revision '{existing.ProjectRevision}'); refresh to workspace revision '{workspaceRevision}', project revision '{projectRevision}', root '{rootRef}' and destination '{destination}' before binding.", ctx.TraceId);
+                    }
+
+                    if (!state.Projects.TryGetValue(projectId, out var alreadyBound))
+                    {
+                        throw V10Guard.Conflict("dev.product_project_conflict", "F-DEV",
+                            "The product project binding exists without its canonical project descriptor.", ctx.TraceId);
+                    }
+
+                    return ToBindingReceipt(existing, alreadyBound, alreadyBound: true,
+                        "bound");
+                }
+
+                if (state.Projects.ContainsKey(projectId))
+                {
+                    throw V10Guard.Conflict("dev.product_project_conflict", "F-DEV",
+                        "A canonical project with this identity already exists without a product project binding; resolve that project identity before binding.", ctx.TraceId);
+                }
+
+                var descriptor = new ProjectDescriptor(
+                    projectId,
+                    type,
+                    rootRef,
+                    destination,
+                    targets,
+                    [],
+                    [],
+                    projectRevision,
+                    ctx.Principal.PrincipalId,
+                    workspaceId);
+                var binding = new StoredProductBinding
+                {
+                    ProjectId = projectId,
+                    OwnerId = ctx.Principal.PrincipalId,
+                    WorkspaceId = workspaceId,
+                    WorkspaceRevision = workspaceRevision,
+                    ProjectRevision = projectRevision,
+                    Name = name,
+                    Type = type,
+                    RootRef = rootRef,
+                    Destination = destination,
+                    Targets = targets.ToList(),
+                    BoundAt = DateTimeOffset.UtcNow
+                };
+                state.Projects[projectId] = descriptor;
+                state.ProductBindings[projectId] = binding;
+                return ToBindingReceipt(binding, descriptor, alreadyBound: false, "bound");
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static ProductProjectBindingReceipt ToBindingReceipt(StoredProductBinding binding,
+        ProjectDescriptor descriptor, bool alreadyBound, string state)
+    {
+        var message = alreadyBound
+            ? $"Product Dev project {binding.Name} ({binding.ProjectId}) is already bound to workspace {binding.WorkspaceId}@{binding.WorkspaceRevision} at root {binding.RootRef} and destination {binding.Destination} for project revision {binding.ProjectRevision}; no duplicate project record was created and no access was granted."
+            : $"Bound existing product Dev project {binding.Name} ({binding.ProjectId}) to workspace {binding.WorkspaceId}@{binding.WorkspaceRevision} at root {binding.RootRef} and destination {binding.Destination} for project revision {binding.ProjectRevision}; the canonical project identity is the product identity, no duplicate project record was created and no access was granted.";
+        return new(
+            binding.ProjectId,
+            binding.WorkspaceId,
+            binding.WorkspaceRevision,
+            binding.ProjectRevision,
+            binding.Name,
+            binding.Destination,
+            descriptor,
+            Bound: true,
+            AlreadyBound: alreadyBound,
+            DuplicateProjectCreated: false,
+            AccessGranted: false,
+            state,
+            message,
+            DateTimeOffset.UtcNow);
+    }
+
     public async Task<ProjectDescriptor> OpenAsync(string projectId, RequestContext ctx, CancellationToken ct = default)
     {
         V10Guard.EnsureContext(ctx, ct);
@@ -906,6 +1039,22 @@ public sealed class ProjectService : IProjectService
     private sealed class ProjectStore
     {
         public Dictionary<string, ProjectDescriptor> Projects { get; set; } = new(StringComparer.Ordinal);
+        public Dictionary<string, StoredProductBinding> ProductBindings { get; set; } = new(StringComparer.Ordinal);
+    }
+
+    private sealed class StoredProductBinding
+    {
+        public string ProjectId { get; set; } = string.Empty;
+        public string OwnerId { get; set; } = string.Empty;
+        public string WorkspaceId { get; set; } = string.Empty;
+        public string WorkspaceRevision { get; set; } = string.Empty;
+        public string ProjectRevision { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Type { get; set; } = string.Empty;
+        public string RootRef { get; set; } = string.Empty;
+        public string Destination { get; set; } = string.Empty;
+        public List<string> Targets { get; set; } = [];
+        public DateTimeOffset BoundAt { get; set; }
     }
 }
 

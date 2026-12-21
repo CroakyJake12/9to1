@@ -10833,7 +10833,100 @@ public sealed class VerificationRunner
                 instructions, configuration), stranger),
             "development-context.not_found", "foreign project development context").ConfigureAwait(false);
 
-        return "Code, Sites, Stacks and the Build start surface open an agent conversation beside the active project; context pills identify the selected files, specification and current project revision with stable identities; the task header shows the requested change and completion conditions; the agent uses the project's existing instructions and configuration; proposed instruction/configuration changes stay proposed and appear in the same review queue as their affected work; foreign/unknown development contexts return neutral not-found";
+        const string productProjectId = "product-dev-project-1";
+        var ownerWorkspaceId = owner.Scope.WorkspaceId;
+        var bindingRequest = new ProductProjectBindingRequest(
+            ownerWorkspaceId, "ws-r3", productProjectId, "proj-r2", "ProductDevProject", "code",
+            "/tmp/product-dev", "/tmp/product-dev/destination", ["main", "tests"]);
+        var bound = await rt.Projects.BindProductProjectAsync(bindingRequest, owner).ConfigureAwait(false);
+        Expect(bound.ProjectId == productProjectId && bound.WorkspaceId == ownerWorkspaceId &&
+               bound.WorkspaceRevision == "ws-r3" && bound.ProjectRevision == "proj-r2" &&
+               bound.Name == "ProductDevProject" && bound.Destination == "/tmp/product-dev/destination" &&
+               bound.Project.ProjectId == productProjectId && bound.Project.Type == "code" &&
+               bound.Project.RootRef == "/tmp/product-dev" &&
+               bound.Project.ConfigRef == "/tmp/product-dev/destination" &&
+               bound.Project.Targets.SequenceEqual(["main", "tests"], StringComparer.Ordinal) &&
+               bound.Project.Revision == "proj-r2" &&
+               bound.Project.OwnerId == rt.Owner.PrincipalId &&
+               bound.Project.ScopeKey == ownerWorkspaceId &&
+               bound.Bound && !bound.AlreadyBound && !bound.DuplicateProjectCreated &&
+               !bound.AccessGranted && bound.State == "bound" &&
+               bound.Message.Contains("Bound existing product Dev project ProductDevProject", StringComparison.Ordinal) &&
+               bound.Message.Contains("no duplicate project record was created", StringComparison.Ordinal) &&
+               bound.Message.Contains("no access was granted", StringComparison.Ordinal),
+            "Binding an existing product Dev project did not use the product project identity as the canonical project without duplicate registration or access grant");
+        var boundProject = await rt.Projects.OpenAsync(productProjectId, owner).ConfigureAwait(false);
+        Expect(boundProject.ProjectId == productProjectId &&
+               boundProject.RootRef == "/tmp/product-dev" &&
+               boundProject.ConfigRef == "/tmp/product-dev/destination" &&
+               boundProject.Revision == "proj-r2" &&
+               boundProject.OwnerId == rt.Owner.PrincipalId &&
+               boundProject.ScopeKey == ownerWorkspaceId &&
+               boundProject.Targets.SequenceEqual(["main", "tests"], StringComparer.Ordinal),
+            "the bound product project identity did not resolve to the canonical project descriptor");
+        var boundContext = await rt.DevelopmentContexts.StartAsync(new DevelopmentContextStartRequest(
+            "devctx-product-bound", productProjectId, "Code", "Change from the bound product project",
+            ["Build remains green."],
+            [new DevelopmentContextFile("product-file-1", "src/Product.cs", "r1")],
+            "Product specification", "proj-r2", instructions, configuration), owner).ConfigureAwait(false);
+        Expect(boundContext.ProjectId == productProjectId &&
+               boundContext.EntrySurface == "code" &&
+               boundContext.ConversationPosition == "beside-active-project" &&
+               boundContext.ConversationBesideActiveProject &&
+               boundContext.ContextPills.Any(pill => pill.Kind == "file" && pill.ItemId == "product-file-1") &&
+               boundContext.ContextPills.Any(pill => pill.Kind == "project-revision" &&
+                   pill.ItemId == productProjectId && pill.Revision == "proj-r2"),
+            "starting a development context from the bound product project did not use the product identity or retain its context pills");
+
+        var rebound = await rt.Projects.BindProductProjectAsync(bindingRequest, owner).ConfigureAwait(false);
+        Expect(rebound.Bound && rebound.AlreadyBound && rebound.ProjectId == productProjectId &&
+               rebound.Project.ProjectId == productProjectId && rebound.Project.Revision == "proj-r2" &&
+               !rebound.DuplicateProjectCreated && !rebound.AccessGranted &&
+               rebound.State == "bound" &&
+               rebound.Message.Contains("is already bound", StringComparison.Ordinal) &&
+               rebound.Message.Contains("no duplicate project record was created", StringComparison.Ordinal) &&
+               rebound.Message.Contains("no access was granted", StringComparison.Ordinal),
+            "repeating product Dev project binding was not idempotent or created a duplicate record/granted access");
+        var stillBoundProject = await rt.Projects.OpenAsync(productProjectId, owner).ConfigureAwait(false);
+        var stillBoundContext = await rt.DevelopmentContexts.InspectAsync("devctx-product-bound", owner).ConfigureAwait(false);
+        Expect(stillBoundProject.ProjectId == productProjectId && stillBoundProject.Revision == "proj-r2" &&
+               stillBoundContext.ProjectId == productProjectId &&
+               stillBoundContext.EntrySurface == "code",
+            "repeating the binding changed the canonical project or bound development context");
+
+        await ExpectV10Async(
+            () => rt.Projects.BindProductProjectAsync(bindingRequest with { WorkspaceRevision = "ws-r4" }, owner),
+            "dev.product_project_stale", "stale workspace revision for a bound product project").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Projects.BindProductProjectAsync(bindingRequest with { ProjectRevision = "proj-r3" }, owner),
+            "dev.product_project_stale", "stale project revision for a bound product project").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Projects.BindProductProjectAsync(bindingRequest with { Destination = "/tmp/product-dev/other" }, owner),
+            "dev.product_project_stale", "changed destination for a bound product project revision").ConfigureAwait(false);
+        var afterStale = await rt.Projects.OpenAsync(productProjectId, owner).ConfigureAwait(false);
+        Expect(afterStale.ProjectId == productProjectId && afterStale.Revision == "proj-r2" &&
+               afterStale.ConfigRef == "/tmp/product-dev/destination" &&
+               afterStale.ScopeKey == ownerWorkspaceId,
+            "stale product project reference overwrote the previously bound canonical descriptor");
+        await ExpectV10Async(
+            () => rt.Projects.BindProductProjectAsync(new ProductProjectBindingRequest(
+                "foreign-workspace", "ws-r3", "product-foreign-project", "proj-r2", "ForeignProject",
+                "code", "/tmp/foreign", "/tmp/foreign/destination", ["main"]), owner),
+            "dev.product_project_reference_unavailable", "foreign workspace product project reference").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Projects.OpenAsync("product-foreign-project", owner),
+            "dev.project_invalid", "foreign workspace reference was persisted").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Projects.BindProductProjectAsync(bindingRequest, stranger),
+            "dev.product_project_reference_unavailable", "foreign principal binding product project").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Projects.BindProductProjectAsync(bindingRequest with { RootRef = "" }, owner),
+            "dev.product_project_invalid", "product project binding without a root reference").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Projects.BindProductProjectAsync(bindingRequest with { Targets = [] }, owner),
+            "dev.product_project_invalid", "product project binding without targets").ConfigureAwait(false);
+
+        return "Code, Sites, Stacks and the Build start surface open an agent conversation beside the active project; context pills identify the selected files, specification and current project revision with stable identities; the task header shows the requested change and completion conditions; the agent uses the project's existing instructions and configuration; proposed instruction/configuration changes stay proposed and appear in the same review queue as their affected work; an existing product Dev project can bind idempotently to the canonical project identity with workspace/project revisions and root/destination without duplicate records or access grant, while stale/foreign references are neutrally refused; foreign/unknown development contexts return neutral not-found";
     }
 
     private async Task<string> OrganiseSectionOwnershipAsync()
