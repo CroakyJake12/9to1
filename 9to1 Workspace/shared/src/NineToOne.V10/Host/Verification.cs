@@ -186,6 +186,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.planner-calendar-workspace", PlannerCalendarWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.planner-tasks-workspace", PlannerTasksWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.planner-recurrence-workspace", PlannerRecurrenceWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.connect-identities", ConnectIdentitiesAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -31708,6 +31709,109 @@ public sealed class VerificationRunner
             "Conflict/recovery did not show local/provider revisions with affected record, avoid duplicate retry, preserve local work or avoid indiscriminate missed-event firing");
 
         return "Planner recurrence: Repeat opens the recurrence editor showing frequency, selected days, end condition and upcoming occurrences; editing/deleting a generated occurrence asks This occurrence/This and following/Entire series where supported and exceptions stay associated with the original series rather than untraceable duplicate events. Event timezone remains visible when it differs from the viewer's; ambiguous/nonexistent local times receive explicit interpretation before save; DST-crossing changes preview affected occurrences; all-day dates remain dates when the viewer timezone changes. Reminder controls show delivery time relative to event/task and the shared notification destination; Scheduled/Fired/Snoozed/Dismissed are distinct states; Snooze changes delivery time without changing event start/task due date; dismissing does not complete the task. A provider-backed event identifies supported attendee/meeting/notification operations; save-only changes and sending invitations or cancellations are distinguishable before commitment; offline edits remain pending/recoverable; provider rejection is never a confirmed invitation. Links to Files, a Maps destination, a Connect message or canonical Agent task retain source identity/permissions; a date suggested from a message remains editable and shows its source; opening a linked place uses Maps; an overdue task never auto-sends a message without an explicitly configured Automation. Concurrent changes present local and provider revisions with the affected event/task named; retry never duplicates an already accepted change; failed refresh preserves locally saved work and names the unavailable source; recurrence/reminder recovery does not fire every missed event indiscriminately. Validation verified";
+    }
+
+    private async Task<string> ConnectIdentitiesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<ConnectIdentityView> ConnectAsync(ConnectIdentityRequest request) =>
+            await rt.ConnectIdentities.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var mail = await ConnectAsync(new ConnectIdentityRequest("MailAlias", Surface: "Mail",
+            AccountId: "acct-1", Provider: "Example Mail", Transport: "Mail",
+            Subject: "Same subject", UseSharedEditingAttachments: true,
+            RecipientSend: true, RecipientSchedule: true, RecipientUndo: true,
+            ModelPromptAction: false, ContextualAiOpen: true)).ConfigureAwait(false);
+        Expect(mail.SectionHeading == "Connect identities and availability" &&
+               mail.MailIsEmailModeOfConnect && mail.MailAliasOpensMailSurface &&
+               mail.Surface == "Mail" && mail.AccountId == "acct-1" &&
+               mail.Provider == "Example Mail" &&
+               mail.AccountScopedMessagesFoldersDraftsAndProviderState &&
+               mail.Transport == "Mail" &&
+               mail.NativeMailAndSmsRcsRemainDifferentTransportObjects &&
+               mail.MatchingNamesOrSubjectsDoNotMergeIdentitiesOrStorage &&
+               mail.Subject == "Same subject" && mail.ReusesSharedEditingAndAttachments &&
+               mail.RecipientSendScheduleAndUndoAreConnectOperations &&
+               mail.RecipientSendScheduleUndoAreNotModelPromptActions &&
+               mail.ContextualAiKeepsRecipientAddressedDraftSeparate,
+            "Mail alias/mode, account-scoped provider state, transport identities, shared editing or Connect recipient actions were not preserved");
+        var sms = await ConnectAsync(new ConnectIdentityRequest("Open", Surface: "Messages",
+            Transport: "SMS", Subject: "Same subject")).ConfigureAwait(false);
+        Expect(sms.Transport == "SMS" &&
+               sms.NativeMailAndSmsRcsRemainDifferentTransportObjects &&
+               sms.MatchingNamesOrSubjectsDoNotMergeIdentitiesOrStorage &&
+               sms.Subject == "Same subject",
+            "SMS was not kept distinct from mail or matching subject merged identity/storage");
+
+        var picked = await ConnectAsync(new ConnectIdentityRequest("SelectRecipient",
+            Endpoint: "alice@example.com", DisplayName: "Alice", EndpointId: "ep-1",
+            SelectEndpoint: true, ExistingDraftRecipient: "alice@example.com")).ConfigureAwait(false);
+        Expect(picked.SelectedDisplayName == "Alice" &&
+               picked.SelectedActualChannelAddressOrVerifiedEndpoint == "alice@example.com" &&
+               picked.EndpointVerified && picked.PickerShowsActualAddressAlongsideDisplayName &&
+               picked.SelectedRecipientPillId == "pill:ep-1:alice@example.com" &&
+               picked.SelectedRecipientPillStable &&
+               picked.ExistingDraftRecipient == "alice@example.com" &&
+               !picked.DraftRecipientChanged,
+            "People picker did not show actual address alongside display name or create a stable recipient pill");
+        var editedPerson = await ConnectAsync(new ConnectIdentityRequest("EditPerson",
+            Endpoint: "alice@example.com", DisplayName: "Alice", EndpointId: "ep-1",
+            EditDisplayName: true, NewDisplayName: "Alice Smith", MoveToTeam: true,
+            TeamId: "team-1", ExistingDraftRecipient: "alice@example.com"))
+            .ConfigureAwait(false);
+        Expect(editedPerson.SelectedDisplayName == "Alice Smith" &&
+               editedPerson.SelectedActualChannelAddressOrVerifiedEndpoint == "alice@example.com" &&
+               editedPerson.EndpointVerified &&
+               editedPerson.MovedToTeam &&
+               editedPerson.EditingDisplayNameOrMovingPersonDoesNotRetargetExistingDraft &&
+               editedPerson.ExistingDraftRecipient == "alice@example.com" &&
+               !editedPerson.DraftRecipientChanged,
+            "Editing a display name or moving a person into a team retargeted the existing draft");
+
+        var disconnected = await ConnectAsync(new ConnectIdentityRequest("Availability",
+            AccountState: "Disconnected", TransportState: "Unsupported",
+            AccessDenied: true, ContactMissing: true)).ConfigureAwait(false);
+        Expect(disconnected.AccountState == "Disconnected" && !disconnected.AccountConnected &&
+               disconnected.DisconnectedAccountStateClear &&
+               disconnected.TransportState == "Unsupported" && !disconnected.TransportSupported &&
+               disconnected.UnsupportedTransportStateClear &&
+               disconnected.AccessDeniedStateClear &&
+               disconnected.MissingContactStateClear &&
+               !disconnected.TransportAdvertisedEncrypted &&
+               !disconnected.TransportAdvertisedDelivered &&
+               !disconnected.TransportAdvertisedRead && !disconnected.TransportAvailable &&
+               disconnected.AdvertisingUsesOnlyActualProtocolEvidence,
+            "Disconnected/unsupported/denied/missing availability states were not clear or transport was advertised without protocol evidence");
+        var unverified = await ConnectAsync(new ConnectIdentityRequest("Availability",
+            ProtocolEncrypted: true, EncryptionEvidence: null,
+            ProtocolDelivered: true, DeliveryEvidence: null,
+            ProtocolRead: true, ReadEvidence: null)).ConfigureAwait(false);
+        Expect(!unverified.TransportAdvertisedEncrypted &&
+               !unverified.TransportAdvertisedDelivered &&
+               !unverified.TransportAdvertisedRead &&
+               unverified.AdvertisingUsesOnlyActualProtocolEvidence,
+            "Transport advertised encryption/delivery/read without actual protocol evidence");
+        var verified = await ConnectAsync(new ConnectIdentityRequest("Availability",
+            ProtocolEncrypted: true, EncryptionEvidence: "TLS 1.3 verified",
+            ProtocolDelivered: true, DeliveryEvidence: "provider ack 1",
+            ProtocolRead: true, ReadEvidence: "read receipt 1")).ConfigureAwait(false);
+        Expect(verified.TransportAdvertisedEncrypted &&
+               verified.TransportAdvertisedDelivered &&
+               verified.TransportAdvertisedRead &&
+               verified.TransportAvailable &&
+               verified.AdvertisingUsesOnlyActualProtocolEvidence,
+            "Transport did not advertise encrypted/delivered/read/available from actual protocol evidence");
+
+        var reconnecting = await ConnectAsync(new ConnectIdentityRequest("Availability",
+            Reconnecting: true, PretendSent: true,
+            ExistingDraftRecipient: "alice@example.com")).ConfigureAwait(false);
+        Expect(reconnecting.DraftRetainedWhileReconnecting &&
+               !reconnecting.ClaimedMessageSent &&
+               reconnecting.ReconnectingDoesNotPretendMessageSent,
+            "Reconnecting did not retain the draft or pretended the message was sent");
+
+        return "Connect communication identities: Mail is the email mode of Connect and the Mail alias opens that surface with account-scoped messages/folders/drafts/provider state; native messages, mail and SMS/RCS remain different transport objects and matching names/subjects never merge identities/storage; Connect reuses shared editing/attachments where compatible. Recipient Send/Schedule/Undo are Connect operations rather than model-prompt actions, and opening contextual AI keeps the recipient-addressed draft separate. People/recipient pickers show actual channel address or verified endpoint alongside display name; choosing an endpoint creates a stable recipient pill; editing a display name or moving someone into a team never retargets an existing draft. Disconnected accounts, unsupported transports, denied access and missing contacts have clear scoped states; transport is advertised encrypted/delivered/read/available only from actual protocol evidence; a conversation retains its draft while reconnecting without pretending the message was sent. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

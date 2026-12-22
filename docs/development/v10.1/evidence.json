@@ -1369,6 +1369,13 @@
       "V10-REQ-01399",
       "V10-REQ-01400",
       "V10-REQ-01401"
+    ],
+    "dev.connect-identities": [
+      "V10-REQ-01402",
+      "V10-REQ-01403",
+      "V10-REQ-01404",
+      "V10-REQ-01405",
+      "V10-REQ-01406"
     ]
   },
   "product_checks": [
