@@ -187,6 +187,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.planner-tasks-workspace", PlannerTasksWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.planner-recurrence-workspace", PlannerRecurrenceWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.connect-identities", ConnectIdentitiesAsync).ConfigureAwait(false);
+        await Add(checks, "dev.connect-mail-workspace", ConnectMailWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -31812,6 +31813,179 @@ public sealed class VerificationRunner
             "Reconnecting did not retain the draft or pretended the message was sent");
 
         return "Connect communication identities: Mail is the email mode of Connect and the Mail alias opens that surface with account-scoped messages/folders/drafts/provider state; native messages, mail and SMS/RCS remain different transport objects and matching names/subjects never merge identities/storage; Connect reuses shared editing/attachments where compatible. Recipient Send/Schedule/Undo are Connect operations rather than model-prompt actions, and opening contextual AI keeps the recipient-addressed draft separate. People/recipient pickers show actual channel address or verified endpoint alongside display name; choosing an endpoint creates a stable recipient pill; editing a display name or moving someone into a team never retargets an existing draft. Disconnected accounts, unsupported transports, denied access and missing contacts have clear scoped states; transport is advertised encrypted/delivered/read/available only from actual protocol evidence; a conversation retains its draft while reconnecting without pretending the message was sent. Validation verified";
+    }
+
+    private async Task<string> ConnectMailWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<ConnectMailView> MailAsync(ConnectMailRequest request) =>
+            await rt.ConnectMail.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var workspace = await MailAsync(new ConnectMailRequest("Open", Mailbox: "Inbox",
+            AccountId: "acct-1", AccountLabel: "alice@example.com", FolderName: "Inbox",
+            ProviderState: "Synced", UnreadCount: 3, SelectedMessageId: "msg-1",
+            SenderName: "Bob", SenderAddress: "bob@example.com",
+            Recipients: ["alice@example.com"], Timestamp: "2026-12-22 09:00",
+            Subject: "Project update", PreviewSnippet: "Short preview", HasAttachment: true,
+            Selected: true, Unread: true, SubjectMatchesDifferentAccount: true,
+            Body: "Hello body", HtmlBody: true, CompleteHeadersAvailable: true,
+            RemoteContentEnabled: false, BlockedImagePresent: true,
+            Reply: true, ReplyAll: true, Forward: true, Archive: true,
+            MarkRead: true, MarkUnread: true, Move: true, Trash: true,
+            BulkSelectionCount: 3, BulkActionSupported: true)).ConfigureAwait(false);
+        Expect(workspace.SectionHeading == "Connect mail" && workspace.Mailbox == "Inbox" &&
+               workspace.AccountId == "acct-1" && workspace.AccountLabel == "alice@example.com" &&
+               workspace.FolderName == "Inbox" && workspace.ProviderState == "Synced" &&
+               workspace.UnreadCount == 3 &&
+               workspace.FolderAccountColumnLeftMessageListMiddleAndReadingComposeRight &&
+               workspace.HeaderIdentifiesCurrentMailboxAndNewMessage &&
+               workspace.MailboxScopedSearchAboveList &&
+               workspace.SelectionRemainsVisibleWhileReadingPaneOpen &&
+               workspace.FolderNames.SequenceEqual(
+                   ["Inbox", "Drafts", "Sent", "Archive", "Trash"], StringComparer.Ordinal) &&
+               workspace.InboxDraftsSentArchiveTrashShowRealProviderOrLocalStatesAndUnreadCounts &&
+               workspace.MessageRowShowsSenderTimeSubjectPreviewAndAttachmentIndicator &&
+               workspace.UnreadEmphasisDistinctFromSelectionTint &&
+               workspace.SubjectMatchAloneDoesNotCombineDifferentAccountsIntoThread,
+            "Mail workspace did not show the three-column layout, header/New message, mailbox search or real folder/message-row states");
+
+        Expect(workspace.SelectedMessageId == "msg-1" && workspace.ReadingSubject == "Project update" &&
+               workspace.ReadingSenderAddress == "bob@example.com" &&
+               workspace.ReadingRecipients.SequenceEqual(["alice@example.com"], StringComparer.Ordinal) &&
+               workspace.ReadingTimestamp == "2026-12-22 09:00" &&
+               workspace.ReadingBody == "Hello body" &&
+               workspace.CompleteHeadersDisclosureAvailable && workspace.HtmlRenderedSafely &&
+               workspace.RemoteResourcesRespectCurrentSetting &&
+               workspace.BlockedImageIdentifiesLoadChoice &&
+               workspace.BlockedImageLoadChoiceAvailable &&
+               workspace.MessageBodyStaysVisibleWhenImageBlocked,
+            "Reading pane did not show subject/sender/recipients/timestamp/body/headers or safe HTML/remote content/blocked-image behavior");
+        Expect(workspace.AvailableMessageActions.SequenceEqual(
+                   ["Reply", "Reply all", "Forward", "Archive", "Mark read", "Mark unread", "Move", "Trash"],
+                   StringComparer.Ordinal) &&
+               workspace.SecondaryActions.SequenceEqual(
+                   ["Forward", "Mark unread", "Move", "Trash"], StringComparer.Ordinal) &&
+               workspace.SecondaryOperationsInCompactEllipsisMenu &&
+               workspace.HoverAndKeyboardFocusRevealRowActionsWithoutShiftingText &&
+               workspace.BulkSelectionCount == 3 &&
+               workspace.BulkSelectionShowsCountAndAppliesOnlySupportedActions &&
+               workspace.BulkActionSupportedBySelectedAccountAndProvider,
+            "Message actions did not expose supported primary/secondary operations, hover/focus row actions or bulk selection count/support rules");
+
+        var newMessage = await MailAsync(new ConnectMailRequest("NewMessage", NewMessage: true,
+            FromIdentity: "alice@example.com", To: ["bob@example.com", "carol@example.com"],
+            CcBcc: ["dave@example.com"], CcBccDisclosed: true,
+            RecipientPills: ["bob@example.com", "carol@example.com"],
+            Subject: "New subject", Body: "Draft body", UnknownOrIncompleteAddress: true))
+            .ConfigureAwait(false);
+        Expect(newMessage.NewMessageDraftRetained && newMessage.FromIdentity == "alice@example.com" &&
+               newMessage.FromIdentityExplicitBeforeSending &&
+               newMessage.To.SequenceEqual(["bob@example.com", "carol@example.com"], StringComparer.Ordinal) &&
+               newMessage.CcBcc.SequenceEqual(["dave@example.com"], StringComparer.Ordinal) &&
+               newMessage.CcBccDisclosure && newMessage.Subject == "New subject" &&
+               newMessage.RichMessageBody &&
+               newMessage.RecipientPills.SequenceEqual(
+                   ["bob@example.com", "carol@example.com"], StringComparer.Ordinal) &&
+               newMessage.RecipientFieldsResolveIntoPillsWithRemoveAction &&
+               newMessage.UnknownOrIncompleteAddressesRemainEditableAndPreventInvalidSubmission &&
+               newMessage.InvalidSubmissionPrevented,
+            "New-message form did not retain the draft with explicit From/To/Cc-Bcc/Subject/rich body, stable recipient pills or invalid-address prevention");
+        var reply = await MailAsync(new ConnectMailRequest("Reply", Reply: true,
+            FromIdentity: "alice@example.com", Recipients: ["bob@example.com", "carol@example.com"],
+            To: ["bob@example.com"], Body: "Reply draft")).ConfigureAwait(false);
+        Expect(reply.ReplyAndReplyAllRetainSourceAccountMessageRelationshipAndAddressedRecipients &&
+               reply.ReplyRecipients.SequenceEqual(
+                   ["bob@example.com", "carol@example.com"], StringComparer.Ordinal) &&
+               reply.UserMayDeliberatelyChangeFromIdentityOrRecipientsSeeingActualAddresses &&
+               reply.QuotedSourceContentEditableWhereFormatSupports &&
+               reply.EditingDraftDoesNotAlterReceivedOriginal,
+            "Reply did not retain source account/relationship/recipients, allow deliberate changes or keep quoted source editable without altering the original");
+        var replyAll = await MailAsync(new ConnectMailRequest("ReplyAll", ReplyAll: true,
+            Recipients: ["bob@example.com", "carol@example.com"])).ConfigureAwait(false);
+        Expect(replyAll.ReplyAndReplyAllRetainSourceAccountMessageRelationshipAndAddressedRecipients &&
+               replyAll.ReplyRecipients.Count == 2,
+            "Reply all did not retain the addressed recipients");
+
+        var composition = await MailAsync(new ConnectMailRequest("Compose", NewMessage: true,
+            FromIdentity: "alice@example.com", To: ["bob@example.com"], Subject: "Rich body",
+            Body: "Formatted body", FormattingControls: true, TransportRequiresPlainText: true,
+            SignatureIdentity: "alice@example.com", UnsupportedEmbeddedObject: true,
+            ExplicitConvertOrAttachChoice: true)).ConfigureAwait(false);
+        Expect(composition.InlineFormattingControlsInCompositionArea &&
+               composition.PlainTextConversionSupportedWhenTransportRequires &&
+               composition.SignatureSendingIdentity == "alice@example.com" &&
+               composition.SignaturesBelongToSelectedSendingIdentity &&
+               composition.UnsupportedEmbeddedObjectConvertedOrAttachedThroughExplicitChoice &&
+               !composition.SilentStripOfUnsupportedEmbeddedObject,
+            "Rich composition did not offer formatting/plain-text conversion, identity signatures or explicit conversion/attachment of unsupported embedded objects");
+
+        var attachments = await MailAsync(new ConnectMailRequest("Attachments",
+            Attachments: ["file1.pdf", "image.png"], AttachmentReadiness: "Preparing",
+            AttachmentSelected: true)).ConfigureAwait(false);
+        Expect(attachments.Attachments.SequenceEqual(["file1.pdf", "image.png"], StringComparer.Ordinal) &&
+               attachments.AttachmentReadiness == "Preparing" &&
+               attachments.AttachmentPickerUsesCanonicalSourcePicker &&
+               attachments.AttachmentPillsShowFilenameSizeAndReadiness &&
+               attachments.SelectedAttachmentShowsPreviewRemoveAndDownload &&
+               attachments.AttachmentStates.SequenceEqual(
+                   ["Preparing", "Ready", "Failed", "Unavailable"], StringComparer.Ordinal) &&
+               attachments.PreparingReadyFailedAndUnavailableBytesAreDistinct,
+            "Attachments did not show filename/size/readiness, preview/remove/download, distinct readiness states or canonical picker");
+        var hostedImplicit = await MailAsync(new ConnectMailRequest("Attachments",
+            HostedLinkUsed: true, HostedLinkExplicitChoice: false)).ConfigureAwait(false);
+        Expect(!hostedImplicit.HostedLinkIsExplicitSharingChoice &&
+               !hostedImplicit.HostedLinkIsNotInvisibleReplacementForAttachedFileContent,
+            "A hosted link was allowed to invisibly replace attached file content");
+        var hostedExplicit = await MailAsync(new ConnectMailRequest("Attachments",
+            HostedLinkUsed: true, HostedLinkExplicitChoice: true)).ConfigureAwait(false);
+        Expect(hostedExplicit.HostedLinkIsExplicitSharingChoice &&
+               hostedExplicit.HostedLinkIsNotInvisibleReplacementForAttachedFileContent,
+            "An explicit hosted-link sharing choice was not represented");
+
+        var draft = await MailAsync(new ConnectMailRequest("Draft", NewMessage: true,
+            FromIdentity: "alice@example.com", To: ["bob@example.com"], Subject: "Draft",
+            Body: "Unsent text", DraftLocalSaved: true, DraftSyncSupported: true,
+            ClosingDraft: true, ReopeningDraft: true, ConcurrentProviderDraft: true,
+            BothRevisionsRecoverable: true, ReviewableMerge: false, AutosaveFailed: true))
+            .ConfigureAwait(false);
+        Expect(draft.NewMessageDraftRetained &&
+               draft.DraftTextRecipientsFromIdentitySubjectAndAttachmentReferencesSavedLocally &&
+               draft.DraftVisibleLocalSaveStatus && draft.DraftSynchronisedWhereSupported &&
+               draft.ClosingAndReopeningRestoresUnsentWork &&
+               draft.ConcurrentProviderDraftRetainsBothRecoverableRevisionsOrReviewableMerge &&
+               draft.BothRevisionsRecoverable && !draft.ReviewableMerge &&
+               draft.FailedAutosaveLeavesEditorOpenAndTextAvailable,
+            "Draft persistence did not save locally/sync, restore on reopen, retain concurrent revisions or keep text available on autosave failure");
+        var mergeDraft = await MailAsync(new ConnectMailRequest("Draft", NewMessage: true,
+            ConcurrentProviderDraft: true, ReviewableMerge: true)).ConfigureAwait(false);
+        Expect(mergeDraft.ConcurrentProviderDraftRetainsBothRecoverableRevisionsOrReviewableMerge &&
+               mergeDraft.ReviewableMerge,
+            "A concurrent provider draft did not support a reviewable merge revision");
+
+        var search = await MailAsync(new ConnectMailRequest("Search", SearchQuery: "invoice",
+            AccountLabel: "alice@example.com", FolderName: "Inbox",
+            SearchSender: "bob@example.com", SearchRecipient: "alice@example.com",
+            SearchDate: "2026-12-22", SearchHasAttachment: true,
+            SearchMissingBodies: true, SearchOffline: true,
+            SearchResultMessageId: "msg-9")).ConfigureAwait(false);
+        Expect(search.SearchQuery == "invoice" &&
+               search.SearchScopeLabel == "alice@example.com/Inbox" &&
+               search.SearchShowsAccountAndFolderScope &&
+               search.SearchNarrowingFields.SequenceEqual(
+                   ["Sender", "Recipient", "Date", "Attachment presence"], StringComparer.Ordinal) &&
+               search.SearchDisclosesMissingBodiesOrOfflineLimitations &&
+               search.SearchMissingBodies && search.SearchOffline && !search.FailedSync &&
+               search.NoMatchesDistinctFromFailedSync && search.SearchResultMessageId == "msg-9" &&
+               search.SelectingSearchResultOpensExactAccountOwnedMessage &&
+               search.SearchRetainedForReturn,
+            "Mail search did not show account/folder scope, narrowing fields, missing/offline disclosure, distinct no-match/failure or exact result/open/retention");
+        var failedSearch = await MailAsync(new ConnectMailRequest("Search", SearchQuery: "invoice",
+            FailedSync: true)).ConfigureAwait(false);
+        Expect(failedSearch.FailedSync && !failedSearch.NoMatchesDistinctFromFailedSync,
+            "Failed sync was treated as no matches in mail search");
+
+        return "Connect Mail workspace uses folder/account column left, message list middle and reading/compose pane right; header identifies the current mailbox and New message; mailbox-scoped search sits above the list and selection remains visible while reading. Inbox, Drafts, Sent, Archive and Trash show real provider/local states and unread counts; rows show sender/time/subject/preview/attachment indicator; unread emphasis and selection tint are distinct; a subject match alone never combines messages from different accounts. Reading shows subject, sender address, recipients, timestamp, body and complete-headers disclosure; HTML renders safely, remote resources respect the setting and a blocked image identifies a load choice without hiding the message. Reply, Reply all, Forward, Archive, mark read/unread, Move and Trash are available where supported with secondary operations in a compact ellipsis; hover/keyboard focus reveal row actions without shifting text; bulk selection shows its count and applies only supported actions. Search shows account/folder scope, narrows by sender/recipient/date/attachment presence, discloses missing bodies/offline limitations, separates no matches from failed sync, opens the exact account-owned message and retains search for return. New message opens a retained draft with explicit From, To, Cc/Bcc disclosure, Subject and rich body; recipient pills have remove actions; unknown/incomplete addresses remain editable and prevent invalid submission. Reply/Reply all retain source account/relationship/recipients, allow deliberate From/recipient changes showing actual addresses, keep quoted source editable where supported and never alter the received original. Rich composition offers inline formatting, plain-text conversion when required, sending-identity signatures and explicit conversion/attachment of unsupported embedded objects rather than silent stripping. Attachments use the canonical picker with filename/size/readiness pills, preview/remove/download, distinct Preparing/Ready/Failed/Unavailable states and explicit hosted-link sharing rather than invisible replacement. Drafts save locally with visible status and sync where supported, restore unsent work on close/reopen, retain both recoverable concurrent provider revisions or a reviewable merge, and keep the editor open with text available on autosave failure. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

@@ -203,6 +203,7 @@ public sealed class V10Runtime
         PlannerTasks = new PlannerTasksService();
         PlannerRecurrence = new PlannerRecurrenceService();
         ConnectIdentities = new ConnectIdentityService();
+        ConnectMail = new ConnectMailService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -371,6 +372,7 @@ public sealed class V10Runtime
     public IPlannerTasksService PlannerTasks { get; }
     public IPlannerRecurrenceService PlannerRecurrence { get; }
     public IConnectIdentityService ConnectIdentities { get; }
+    public IConnectMailService ConnectMail { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
