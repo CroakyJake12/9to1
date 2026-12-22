@@ -232,6 +232,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.boards-text-tables-content", BoardsTextTablesContentAsync).ConfigureAwait(false);
         await Add(checks, "dev.boards-drawing-ink", BoardsDrawingInkAsync).ConfigureAwait(false);
         await Add(checks, "dev.boards-data-linked-blocks", BoardsDataLinkedBlocksAsync).ConfigureAwait(false);
+        await Add(checks, "dev.boards-board-expert", BoardsBoardExpertAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -38607,6 +38608,200 @@ public sealed class VerificationRunner
             "Failed migration that lost recoverable block/read-only access was treated as safe");
 
         return "Boards blocks linked directly to Data: Data-linked replaces the former database-block type; Data owns workbook/tables/schema/records/formulas/relationships/charts/dataset revision while Boards owns placement/selected region/view config/presentation overrides; Board keeps no parallel database or second authoritative copy; authored layout tables stay separate and catalogue/Properties use the Data-linked label exposing the owning Data source. Selecting a block opens a source dialog with Search Data at top, authorised workbook list left, tables/named ranges/charts right, rows with name/owner-location/availability, region preview below and a footer naming destination page with Cancel/Insert link; selected source/region/revision policy are visible before insertion and Create in Data returns a selectable new source. The header places Data icon/source name/region name, Live/Pinned policy label, separate offline snapshot/freshness state and actual rendered revision, with View/Refresh/Open in Data/overflow at right; the source chip opens details without editing, Open in Data opens the exact workbook/region, refresh spinner replaces only Refresh and loading/stale/unavailable/permission-denied states stay readable beside retained identity. View offers Table/Board/List/Gallery/Calendar/Chart only when source fields/chart objects support them (Board grouping, Calendar date, Gallery title/image); setup explains missing requirements/Open in Data, placement owns filters/columns/sorting/grouping/density unless saved as a reusable Data view, and changing Board view never creates datasets or rewrites source values. Single click selects rows/cards; Open record/double-click/Enter opens the registered Data record editor with source identity, fields follow source types/validation, Save commits through Data and shows the resulting revision before Board success, view-only stays readable with disabled controls/reason, manual group drag previews field changes and commits exact authorised Data mutations, agent changes pass the Data action-review contract and card reorder never implies a source-field change. Live policy updates preserve nearest surviving selection/scroll; Pinned opens a revision picker and retains the exact version; Refresh requests the policy-selected version without switching Pinned; failed refresh retains last rendering labelled with its actual revision/stale; deleted rows/renamed fields/schema changes identify affected mapping and offer Repair view without positional retarget. Overflow contains View settings/Source and revision/Copy reference/Duplicate placement/Open in Data/Remove from page; Duplicate references the same original while copying view settings, Remove deletes only placement, dataset management opens Data, Make independent copy names its Data destination/new original and placement Undo stays separate from acknowledged Data record Undo. Legacy database blocks show a migration notice naming block/data, review the proposed destination/schema/records/formulas/relationships/view mapping, validate before replacing only after success, retain recoverable block/precise report on failure, keep read-only content available while unresolved and never claim the legacy engine remains supported. Validation verified";
+    }
+
+    private async Task<string> BoardsBoardExpertAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<BoardsExpertView> ExpertAsync(BoardsExpertRequest request) =>
+            await rt.BoardsExpert.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var identity = await ExpertAsync(new BoardsExpertRequest("Open",
+            BoardId: "board-1", BoardName: "Island Plan",
+            ExpertId: "board-expert:board-1", PageId: "page-1",
+            WorkingTarget: "paragraph-1",
+            PersistentBoardExpertIdentity: true,
+            RetainsConversationsMemoryInstructionsIndependentlyOfPage: true,
+            KnowledgeScopeIncludesAuthorisedPagesSectionsOwnedContentPermittedLinkedSources: true,
+            SelectedWorkingTargetProvidesAdditionalTargetWithoutErasingBoardContext: true,
+            PageContextualAgentRetainsOwnConversationAndEditingScope: true,
+            SwitchingAgentsMergesHistories: true,
+            PromotesPageInstructionsIntoBoardMemory: true)).ConfigureAwait(false);
+        Expect(identity.PersistentIdentityAssociatedWithBoard &&
+               identity.RetainsConversationsMemoryInstructionsIndependentlyOfPage &&
+               identity.KnowledgeScopeCoversAuthorisedPagesSectionsOwnedContentPermittedLinkedSources &&
+               identity.SelectedTargetAddsWorkingContextWithoutErasingBoardContext &&
+               identity.PageContextualAgentRetainsOwnConversationAndEditingScope &&
+               !identity.SwitchingAgentsMergesHistories &&
+               !identity.PromotesPageInstructionsIntoBoardMemory,
+            "Board Expert identity/scope did not persist per Board, retain context independently of page, include authorised scope or keep page-agent histories/instructions separate");
+
+        var opening = await ExpertAsync(new BoardsExpertRequest("Opening",
+            ExpertRowBelowSearchPagesWithAssistantIconLabelAndActivity: true,
+            ClickingAddressesBottomAgentWorkspaceAndOpensRightConversation: true,
+            NarrowWidthExpandsUpwardFromComposer: true,
+            RemembersAndTemporarilyReplacesPriorRightInspectorAndRestoresOnClose: true,
+            HeaderControls: ["History", "Memory", "Open in Spaces", "Close"],
+            BoardContextChipAboveComposerWithOptionalSelectionChip: true,
+            OpeningStartsInferenceOrGrantsAdditionalSources: true)).ConfigureAwait(false);
+        Expect(opening.ExpertRowBelowSearchPagesWithAssistantIconLabelAndActivity &&
+               opening.ClickingAddressesBottomAgentWorkspaceAndOpensRightConversation &&
+               opening.NarrowWidthExpandsUpwardFromComposer &&
+               opening.RemembersAndTemporarilyReplacesPriorRightInspectorAndRestoresOnClose &&
+               opening.HeaderShowsBoardExpertBoardNameHistoryMemorySpacesClose &&
+               opening.HeaderControls.SequenceEqual(
+                   ["History", "Memory", "Open in Spaces", "Close"], StringComparer.Ordinal) &&
+               opening.BoardContextChipAboveComposerWithOptionalSelectionChip &&
+               !opening.OpeningStartsInferenceOrGrantsAdditionalSources,
+            "Opening expert did not place row/icon/activity, address bottom workspace/right conversation, expand upward, replace/restore inspector, show header controls/context chip or avoid inference/access grants");
+        var badHeader = await ExpertAsync(new BoardsExpertRequest("Opening",
+            HeaderControls: ["History", "Close"])).ConfigureAwait(false);
+        Expect(!badHeader.HeaderShowsBoardExpertBoardNameHistoryMemorySpacesClose,
+            "Incomplete Board Expert header controls were treated as complete");
+
+        var continuity = await ExpertAsync(new BoardsExpertRequest("Continuity",
+            DefaultConversationResumesLastMessageAndUnsentDraft: true,
+            HistoryRows: ["Island layout review — updated 5 min ago — idle",
+                "Terrain copy adjustments — updated 1 hr ago — running"],
+            HistoryShowsTitleUpdatedTimeAndActivityState: true,
+            NewConversationStartsUnderSameExpertAndBoardRetainingMemory: true,
+            SelectingEarlierConversationRestoresMessagesDraftAttachmentsAndTask: true,
+            ClosingPanelPageChangeOrLeavingBoardCancelsRunningTask: true,
+            ActivityIndicatorRoutesBackWithWaitingReasonAndPauseResumeStop: true))
+            .ConfigureAwait(false);
+        Expect(continuity.DefaultConversationResumesLastMessageAndUnsentDraft &&
+               continuity.HistoryShowsTitleUpdatedTimeAndActivityState &&
+               continuity.HistoryRows.Count == 2 &&
+               continuity.NewConversationStartsUnderSameExpertAndBoardRetainingMemory &&
+               continuity.SelectingEarlierConversationRestoresMessagesDraftAttachmentsAndTask &&
+               !continuity.ClosingPanelPageChangeOrLeavingBoardCancelsRunningTask &&
+               continuity.ActivityIndicatorRoutesBackWithWaitingReasonAndPauseResumeStop,
+            "Conversation continuity did not resume message/draft, show History rows, start new under same Expert, restore earlier state, preserve running tasks or provide activity route/Pause/Resume/Stop");
+
+        var context = await ExpertAsync(new BoardsExpertRequest("Context",
+            ScopeSources: ["Page: Scene notes — owner user:jacob — rev-4 — included",
+                "Source: Island Workbook — owner Data — pinned rev-7 — included"],
+            ContextChipOpensScopePanelWithBoardSectionsPagesAndSourcePolicies: true,
+            SourceRowsShowNameOwnerAccessibleRevisionInclusionState: true,
+            CurrentSelectionShownAsAdditionalTargetWithRemoveSelection: true,
+            RemoveSelectionDoesNotRemoveBoardScope: true,
+            RefreshContextReconcilesChangedOrNewlyAccessiblePages: true,
+            UnavailableSourceRemainsUnavailableKnowingOnlyLink: true,
+            ScopeChangesSavedExplicitlyAffectLaterWorkNotPreviousCitations: true))
+            .ConfigureAwait(false);
+        Expect(context.ContextChipOpensScopePanelWithBoardSectionsPagesAndSourcePolicies &&
+               context.ScopeSources.Count == 2 &&
+               context.SourceRowsShowNameOwnerAccessibleRevisionInclusionState &&
+               context.CurrentSelectionShownAsAdditionalTargetWithRemoveSelection &&
+               context.RemoveSelectionDoesNotRemoveBoardScope &&
+               context.RefreshContextReconcilesChangedOrNewlyAccessiblePages &&
+               !context.UnavailableSourceRemainsUnavailableKnowingOnlyLink &&
+               context.ScopeChangesSavedExplicitlyAffectLaterWorkNotPreviousCitations,
+            "Context inspection did not list Board/sections/pages/source policies, source rows, selection target/remove, refresh reconciliation or keep unavailable sources unavailable and scope changes non-retroactive");
+
+        var answers = await ExpertAsync(new BoardsExpertRequest("Answers",
+            AnswersLinkRelevantPagesBlocksOrAuthorisedSourceRegions: true,
+            SelectingCitationRevealsLocationAndRetainsRouteBack: true,
+            FindSupportsOrdinarySearchAndExplicitAiSearch: true,
+            AiResultsShowWhyMatchedSourceLocationAndCurrentOrPinned: true,
+            EmptyInaccessibleAndIncompleteIndexingDistinguishable: true,
+            ExcludedPageAppearsInExcerptsOrInferredAnswer: true)).ConfigureAwait(false);
+        Expect(answers.AnswersLinkRelevantPagesBlocksOrAuthorisedSourceRegions &&
+               answers.SelectingCitationRevealsLocationAndRetainsRouteBack &&
+               answers.FindSupportsOrdinarySearchAndExplicitAiSearch &&
+               answers.AiResultsShowWhyMatchedSourceLocationAndCurrentOrPinned &&
+               answers.EmptyInaccessibleAndIncompleteIndexingDistinguishable &&
+               !answers.ExcludedPageAppearsInExcerptsOrInferredAnswer,
+            "Answers/AI search did not link locations, reveal citations with route back, support ordinary+AI search, show why/source/location/policy, distinguish empty/inaccessible/indexing or exclude out-of-scope page");
+
+        var editing = await ExpertAsync(new BoardsExpertRequest("Editing",
+            UsesSharedAgentPermissionControlAndNativeWorkOperations: true,
+            RequestsIdentifyAffectedBoardOrSourceOwner: true,
+            SuggestedEditsUseSharedReviewWithOriginalTargetsAndRevisions: true,
+            DirectChangesOnlyWithinCurrentPermissionAndResourceScope: true,
+            SelectedPageConstrainsExplicitBoardWideRequest: true,
+            RewritingOneParagraphPreservesRestOfBoard: true,
+            AgentDataMutationsUseExactDataActionReview: true,
+            AuthorisedBoardEditBypassesDataReview: true,
+            DeniedSourceMutationsRemainDenied: true)).ConfigureAwait(false);
+        Expect(editing.UsesSharedAgentPermissionControlAndNativeWorkOperations &&
+               editing.RequestsIdentifyAffectedBoardOrSourceOwner &&
+               editing.SuggestedEditsUseSharedReviewWithOriginalTargetsAndRevisions &&
+               editing.DirectChangesOnlyWithinCurrentPermissionAndResourceScope &&
+               !editing.SelectedPageConstrainsExplicitBoardWideRequest &&
+               editing.RewritingOneParagraphPreservesRestOfBoard &&
+               editing.AgentDataMutationsUseExactDataActionReview &&
+               !editing.AuthorisedBoardEditBypassesDataReview &&
+               editing.DeniedSourceMutationsRemainDenied,
+            "Editing/permissions did not use shared Agent controls, identify owners, review suggestions, scope direct changes, allow Board-wide requests, preserve rest of Board, require Data action-review or enforce denied source mutations");
+
+        var memory = await ExpertAsync(new BoardsExpertRequest("Memory",
+            MemoryPanelHasInstructionsAndRememberedTabs: true,
+            SavedMemoryItems: ["Keep headings sentence case — Board shared — updated today",
+                "Prefer concise editorial notes — personal — updated yesterday"],
+            SavedItemsShowTextOriginAndLastUpdate: true,
+            AddEditDeleteWithExplicitSaveCancel: true,
+            DeletionRemovesOriginatingConversation: true,
+            SuggestedVsSavedMemoriesDistinguishableWithConsent: true,
+            PersonalAndBoardSharedScopesLabelled: true,
+            GrantingBoardAccessExposesOthersPrivateConversationOrMemory: true))
+            .ConfigureAwait(false);
+        Expect(memory.MemoryPanelHasInstructionsAndRememberedTabs &&
+               memory.SavedItemsShowTextOriginAndLastUpdate &&
+               memory.SavedMemoryItems.Count == 2 &&
+               memory.AddEditDeleteWithExplicitSaveCancel &&
+               !memory.DeletionRemovesOriginatingConversation &&
+               memory.SuggestedVsSavedMemoriesDistinguishableWithConsent &&
+               memory.PersonalAndBoardSharedScopesLabelled &&
+               !memory.GrantingBoardAccessExposesOthersPrivateConversationOrMemory,
+            "Memory/instructions did not show Instructions/Remembered tabs, item text/origin/update, explicit Add/Edit/Delete Save/Cancel, preserve originating conversation, distinguish suggested/saved consent, label scopes or protect private conversations/memory");
+
+        var spaces = await ExpertAsync(new BoardsExpertRequest("Spaces",
+            OpenInSpacesOpensSameConversationTaskBoardIdentityHistoryDraftAndSelection: true,
+            ReturnToBoardRevealsBoardAndLastSelectedPage: true,
+            ModelOrSpecialistChangeRetainsExpertIdentityContextAndRecordsModel: true,
+            HumanCollaboratorsSeeOnlyExplicitlySharedConversationsAndOutputs: true,
+            SharedActionReceiptIdentifiesActualAuthoringAgentAndChangedObjects: true,
+            ExpertImpersonatesBoardOwnerWhenEditing: true)).ConfigureAwait(false);
+        Expect(spaces.OpenInSpacesOpensSameConversationTaskBoardIdentityHistoryDraftAndSelection &&
+               spaces.ReturnToBoardRevealsBoardAndLastSelectedPage &&
+               spaces.ModelOrSpecialistChangeRetainsExpertIdentityContextAndRecordsModel &&
+               spaces.HumanCollaboratorsSeeOnlyExplicitlySharedConversationsAndOutputs &&
+               spaces.SharedActionReceiptIdentifiesActualAuthoringAgentAndChangedObjects &&
+               !spaces.ExpertImpersonatesBoardOwnerWhenEditing,
+            "Spaces/collaboration did not open same Expert conversation/task/Board identity, return to Board, retain identity across model changes, limit human visibility, identify receipt author or avoid impersonating owner");
+
+        var failure = await ExpertAsync(new BoardsExpertRequest("Failure",
+            ModelCannotStart: true,
+            KeepsPendingRequestAndOffersRetryOrChangeModel: true,
+            SourceDisappearsWhileRunning: true,
+            IdentifiesMissingSourceAndKeepsPartialWorkReviewable: true,
+            DeletingBoardRetainsExpertRecordsAccordingToRecoveryState: true,
+            RestoringReconnectsSameEligibleRecords: true,
+            LegacyScopedChatPresent: true,
+            OffersExplicitMigrationIntoExpertHistoryPreservingSourceScopeAndAuthorship: true,
+            MigrationBroadensEarlierPrivateContentToAllMembers: true,
+            OrdinaryChatPagesBecomeExpertsAutomatically: true)).ConfigureAwait(false);
+        Expect(failure.ModelCannotStart && failure.KeepsPendingRequestAndOffersRetryOrChangeModel &&
+               failure.SourceDisappearsWhileRunning &&
+               failure.IdentifiesMissingSourceAndKeepsPartialWorkReviewable &&
+               failure.DeletingBoardRetainsExpertRecordsAccordingToRecoveryState &&
+               failure.RestoringReconnectsSameEligibleRecords &&
+               failure.LegacyScopedChatPresent &&
+               failure.OffersExplicitMigrationIntoExpertHistoryPreservingSourceScopeAndAuthorship &&
+               !failure.MigrationBroadensEarlierPrivateContentToAllMembers &&
+               !failure.OrdinaryChatPagesBecomeExpertsAutomatically,
+            "Failure/removal/migration did not keep pending requests with Retry/Change model, retain partial work on missing source, preserve Expert records across Board deletion/restore, offer explicit legacy migration preserving privacy or keep Chat pages separate");
+        var lostWork = await ExpertAsync(new BoardsExpertRequest("Failure",
+            ModelCannotStart: true, KeepsPendingRequestAndOffersRetryOrChangeModel: false,
+            SourceDisappearsWhileRunning: true,
+            IdentifiesMissingSourceAndKeepsPartialWorkReviewable: false)).ConfigureAwait(false);
+        Expect(!lostWork.KeepsPendingRequestAndOffersRetryOrChangeModel &&
+               !lostWork.IdentifiesMissingSourceAndKeepsPartialWorkReviewable,
+            "Failed model start/missing source that lost pending request or partial work was treated as safe");
+
+        return "Board Expert: each Board has one persistent Expert identity retaining conversations, memory and instructions independently of the selected page; knowledge scope covers authorised pages/sections/owned content/permitted linked sources; selected targets add working context without erasing Board context; page Contextual Agent keeps its own conversation/scope; switching agents never merges histories or promotes page instructions into Board memory. The Expert row sits below Search pages with assistant icon/label/activity; clicking it addresses the bottom agent workspace and opens right conversation with same composer, expands upward at narrow widths, remembers/replaces the prior right inspector and restores it on close; header shows Board Expert/Board name at left with History/Memory/Open in Spaces/Close at right, Board context chip and optional selection chip above the composer, and opening never starts inference or grants access. Default conversation resumes last message/unsent draft; History lists title/updated time/activity; New conversation starts under the same Expert/Board retaining memory; selecting earlier conversations restores messages/draft/attachments/task; closing/leaving never cancels running tasks; activity indicator routes back with waiting reason and Pause/Resume/Stop. Context chip opens the scope panel with Board/sections/pages/linked-source policies, source rows show name/owner/accessible revision/inclusion state, the current selection is an additional target with non-destructive Remove selection, Refresh reconciles changed/new pages, unavailable sources stay unavailable, and explicit scope changes affect later work without rewriting prior citations. Answers link pages/blocks/authorised source regions; citations reveal locations and retain a route back; Find supports ordinary and explicit AI search; AI results show why matched, source/location, current-or-pinned status; empty/inaccessible/incomplete indexing are distinct and out-of-scope pages never leak into excerpts/answers. Editing uses the shared Agent permission control/native Work operations, identifies affected Board/source owner, routes suggestions through shared review, limits direct changes to current scope, allows Board-wide requests despite page selection, preserves the rest of the Board on paragraph rewrites, routes all agent Data mutations through exact Data action-review and keeps denied source mutations denied. Memory shows Instructions and Remembered tabs with text/origin/last update, explicit Add/Edit/Delete Save/Cancel, preserves originating conversations, distinguishes suggested vs saved memories with consent, labels personal vs Board-shared scope and protects others' private conversations/memory. Open in Spaces opens the same conversation/task/Board identity/history/draft/selection; Return to Board reveals Board/last page; model/Specialist changes retain Expert identity/context and record which model produced responses; human collaborators see only explicitly shared conversations/outputs; shared receipts identify the actual authoring agent/changed objects and the Expert never impersonates the Board owner. Failure keeps pending requests with Retry/Change model, missing sources keep partial work reviewable, Board deletion/restoration preserves eligible Expert records, legacy Scoped Chat is offered explicit privacy-preserving migration and ordinary Chat pages never become Experts automatically. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
