@@ -207,6 +207,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.projector-launcher-navigation", ProjectorLauncherNavigationAsync).ConfigureAwait(false);
         await Add(checks, "dev.launcher-layout-restoration", LauncherLayoutRestorationAsync).ConfigureAwait(false);
         await Add(checks, "dev.collection-browsing-launching", CollectionBrowsingLaunchingAsync).ConfigureAwait(false);
+        await Add(checks, "dev.collection-authoring-maintenance", CollectionAuthoringMaintenanceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -34481,6 +34482,113 @@ public sealed class VerificationRunner
             "Empty collection did not offer Add item or clearing");
 
         return "Collection browsing and launching: visible product name is Collection with Shelf route/data identities compatible; it organises launch references to apps, documents, websites, projects and supported platform targets and is not a second filesystem or mobile home layout manager. Sidebar shows All items, Favourites, Recently opened and named collections with New collection; header shows selected collection, item count and Add item; search, sort order and Card/List controls sit above entries. Items show artwork/owning-app icon, display name, target type and independently focusable Open; Card/List resolve the same item and preserve selection; long labels truncate with full name on focus/hover without changing the target. Open delegates to the actual owning app/browser/project/platform launcher using the stored canonical target; file path/package/profile/website origin remains inspectable before launch; missing targets show repair and never silently substitute similarly named items. One LaunchItem can belong to several collections without copying its target; removal from one preserves others and original content; favourite changes only favourite membership; delete/remove states whether it removes placement, saved launch entry or underlying target. Search filters the selected collection or clearly chosen All items scope; manual order is editable through drag and visible move actions; filtered reorder preserves undisplayed memberships and stale changes are rejected; empty/no-match states offer Add item or clearing the query. Validation verified";
+    }
+
+    private async Task<string> CollectionAuthoringMaintenanceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CollectionAuthoringView> AuthorAsync(CollectionAuthoringRequest request) =>
+            await rt.CollectionAuthoring.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var form = await AuthorAsync(new CollectionAuthoringRequest("AddItem",
+            CollectionId: "collection-1", SelectedCollection: "Favourite Projects",
+            ItemType: "9to1 document",
+            SelectedTarget: "9to1://documents/redvsblue/design",
+            DisplayName: "Design doc", Collection: "Favourite Projects",
+            SubmitAdd: true)).ConfigureAwait(false);
+        Expect(form.AddItemFormHeading == "Add to Favourite Projects" &&
+               form.ShowsOnlyCompatibleTargetsForItemType &&
+               form.CompatibleTargets.All(t => t.ItemType == "9to1 document") &&
+               form.CompatibleTargetTypes.Contains("9to1 document", StringComparer.Ordinal) &&
+               form.CompatibleTargetTypes.Contains("Local folder", StringComparer.Ordinal) &&
+               form.CompatibleTargetTypes.Contains("Installed app", StringComparer.Ordinal) &&
+               form.CompatibleTargetTypes.Contains("Saved website", StringComparer.Ordinal) &&
+               form.TargetResolved &&
+               form.SelectedTarget == "9to1://documents/redvsblue/design" &&
+               form.SelectedTargetIdentity == "file:/Projects/RedVsBlue/Design.md" &&
+               form.SelectedTargetLocation == "RedVsBlue / Design.md" &&
+               form.PickerIdentifiesActualAppProfileOrFileIdentity &&
+               form.FormHasItemTypeTargetPickerDisplayNameAndCollection &&
+               form.FormResultsShowActualTargetAndLocation &&
+               form.FormStatesOriginalStaysInPlace &&
+               form.FormHasCancelAndPrimaryAddItem &&
+               form.ItemAdded && !form.DraftPreserved,
+            "Add-item form did not show compact heading/fields, compatible target identity/location, original-stays statement, Cancel/Add or complete the add");
+
+        var website = await AuthorAsync(new CollectionAuthoringRequest("AddItem",
+            ItemType: "Saved website", SelectedTarget: "https://docs.unrealengine.com/verse"))
+            .ConfigureAwait(false);
+        Expect(website.ShowsOnlyCompatibleTargetsForItemType &&
+               website.CompatibleTargets.Count == 1 &&
+               website.CompatibleTargets[0].ItemType == "Saved website" &&
+               website.SelectedTarget == "https://docs.unrealengine.com/verse" &&
+               website.SelectedTargetIdentity == "origin:https://docs.unrealengine.com" &&
+               !website.ItemAdded,
+            "Changing Item type did not show only compatible targets or preserve the typed website identity");
+
+        var unresolved = await AuthorAsync(new CollectionAuthoringRequest("AddItem",
+            ItemType: "Installed app", SelectedTarget: "app:com.example.missing",
+            SubmitAdd: true, TargetUnresolved: true,
+            AddsUnresolvedAsDifferentGuessedItem: true)).ConfigureAwait(false);
+        Expect(unresolved.TargetUnresolved &&
+               !unresolved.TargetResolved &&
+               unresolved.UnresolvedTypedTargetRemainsIncompleteDraft &&
+               !unresolved.ItemAdded && unresolved.DraftPreserved &&
+               !unresolved.AddsUnresolvedAsDifferentGuessedItem &&
+               unresolved.FormResultsShowActualTargetAndLocation,
+            "Unresolved typed target was added as a different guessed item instead of remaining an incomplete draft");
+
+        var edited = await AuthorAsync(new CollectionAuthoringRequest("EditItem",
+            OriginalTarget: "9to1://documents/redvsblue/design",
+            EditDisplayName: "Island Design", Artwork: "artwork:design",
+            Tags: ["design", "island", "verse"],
+            LaunchSettings: ["Default app"],
+            UnsupportedLaunchSettings: ["Custom protocol handler", "Beta launch flag"],
+            ReplaceTarget: false,
+            RenameEntryRenamesSource: true,
+            DiscardsUnsupportedLaunchSettings: true)).ConfigureAwait(false);
+        Expect(edited.EditDisplayName == "Island Design" &&
+               edited.Artwork == "artwork:design" &&
+               edited.Tags.SequenceEqual(["design", "island", "verse"], StringComparer.Ordinal) &&
+               edited.LaunchSettings.SequenceEqual(["Default app"], StringComparer.Ordinal) &&
+               edited.UnsupportedLaunchSettings.SequenceEqual(
+                   ["Custom protocol handler", "Beta launch flag"], StringComparer.Ordinal) &&
+               edited.UnsupportedLaunchSettingsVisibleUnavailable &&
+               !edited.DiscardsUnsupportedLaunchSettingsOnSave &&
+               edited.EffectiveTarget == "9to1://documents/redvsblue/design" &&
+               edited.RetainsOriginalTargetIdentityUnlessDeliberateReplace &&
+               !edited.RenameEntryRenamesSourceFileOrApp,
+            "Item editing did not preserve original target identity unless replaced, keep unsupported settings visible unavailable or avoid renaming source on entry rename");
+        var replaced = await AuthorAsync(new CollectionAuthoringRequest("EditItem",
+            OriginalTarget: "9to1://documents/redvsblue/design",
+            ReplaceTarget: true, ReplacementTarget: "9to1://documents/redvsblue/design-v2"))
+            .ConfigureAwait(false);
+        Expect(replaced.ReplaceTarget && replaced.DeliberateReplaceTarget &&
+               replaced.EffectiveTarget == "9to1://documents/redvsblue/design-v2",
+            "Deliberate Replace target did not update the effective target identity");
+
+        var collection = await AuthorAsync(new CollectionAuthoringRequest("NewCollection",
+            NewCollectionName: "Game Jam", Presentation: "List",
+            RemoveCollection: true,
+            RemovedCollectionPlacements: ["item-1", "item-2", "item-3"],
+            DeletesReferencedTargets: true,
+            UndoOrRecoverableArchive: true)).ConfigureAwait(false);
+        Expect(collection.NewCollectionName == "Game Jam" && collection.Presentation == "List" &&
+               collection.NewCollectionAsksNameAndPresentation &&
+               collection.RenameAndReorderPreserveMembershipIdentity &&
+               collection.RemovalReviewsPlacements &&
+               collection.RemovedCollectionPlacements.SequenceEqual(
+                   ["item-1", "item-2", "item-3"], StringComparer.Ordinal) &&
+               collection.ReferencedAppsDocumentsWebsitesRemainIntact &&
+               collection.UndoOrRecoverableArchiveAvailable,
+            "Collection editing did not ask name/presentation, preserve membership identity, review placements, keep referenced targets intact or provide undo/archive");
+        var noUndo = await AuthorAsync(new CollectionAuthoringRequest("NewCollection",
+            RemoveCollection: true, UndoOrRecoverableArchive: false)).ConfigureAwait(false);
+        Expect(!noUndo.UndoOrRecoverableArchiveAvailable,
+            "Collection removal without undo/recoverable archive was reported recoverable");
+
+        return "Collection adding and maintaining references: Add item opens a compact form headed Add to the selected collection with Item type, target picker, Display name and Collection; results show actual target/location; the bottom states the original stays in place with Cancel and primary Add item. Changing Item type shows only compatible 9to1 document/local folder/installed app/saved website targets; picker identifies actual app/profile or file identity; unresolved typed targets remain incomplete drafts and are not added as guessed items. Edit item exposes display name, supported artwork, tags and launch settings while retaining original target identity unless a deliberate Replace target is used; renaming the collection entry never renames source file/app; unsupported launch settings stay visible unavailable rather than being discarded on save. New collection asks name and supported presentation; rename/reorder preserve membership identity; removing a collection reviews placements and leaves referenced apps/documents/websites intact; undo/recoverable archive is supported. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

@@ -1534,6 +1534,13 @@
       "V10-REQ-01528",
       "V10-REQ-01529",
       "V10-REQ-01530"
+    ],
+    "dev.collection-authoring-maintenance": [
+      "V10-REQ-01531",
+      "V10-REQ-01532",
+      "V10-REQ-01533",
+      "V10-REQ-01534",
+      "V10-REQ-01535"
     ]
   },
   "product_checks": [
