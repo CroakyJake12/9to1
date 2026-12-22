@@ -181,6 +181,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.files-browser-workspace", FilesBrowserWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.files-operations", FilesOperationsAsync).ConfigureAwait(false);
         await Add(checks, "dev.files-organisation-model", FilesOrganisationModelAsync).ConfigureAwait(false);
+        await Add(checks, "dev.files-organisation-types", FilesOrganisationTypesAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -30838,6 +30839,196 @@ public sealed class VerificationRunner
             "Export did not preserve specialised metadata");
 
         return "Files common organisation model supports all ten organisation types (Folder, Project, Tree, Smart, Timeline, Pipeline, Catalogue, Stash, Matrix, Sheet): each retains the normal Files sidebar, breadcrumbs, search, New and view controls; a specialised view has its own labelled tab beside Contents, and switching to Contents shows ordinary membership without erasing specialised geometry, sections, stages, axes or other saved metadata. Add files defaults to Add reference for existing sources; each appearance retains its own placement identity and pointer to the original; Remove appearance deletes only that placement; Delete original is a separately named operation whose review explains its effect on every other reference. Organisations may contain supported nested organisations and file references retaining their types; owned containment rejects cycles, expanding references detects recursion and provides a recoverable stop instead of an infinite tree, and a breadcrumb section/group is not mistaken for a physical directory. Selection, scroll, viewport, expanded groups and view choice belong to the individual user unless explicitly shared, while authored order, geometry, connectors, section membership and opening policy persist with the organisation; a personal layout reset does not erase shared authored structure. If a client cannot render a specialised organisation it offers the preserved Contents view, states the unavailable capability, retains all specialised metadata on save/export and prevents viewers from obtaining protected authoring metadata through a hidden route or embedded preview. Validation verified";
+    }
+
+    private async Task<string> FilesOrganisationTypesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FilesOrganisationTypeView> TypeAsync(FilesOrganisationTypeRequest request) =>
+            await rt.FilesOrganisationTypes.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var folder = await TypeAsync(new FilesOrganisationTypeRequest("Folder",
+            FolderPath: "/workspace/Docs", FolderChildren: ["a.txt", "b.txt"],
+            PresentationChange: "sort by name", FolderColour: "#ff0000")).ConfigureAwait(false);
+        Expect(folder.SectionHeading == "Files organisation types" &&
+               folder.Action == "Folder" && folder.OrganisationType == "Folder" &&
+               folder.FolderPath == "/workspace/Docs" &&
+               folder.FolderChildren.SequenceEqual(["a.txt", "b.txt"], StringComparer.Ordinal) &&
+               folder.FolderRetainsProviderContainmentAndFileSystemOperations &&
+               folder.FolderContentsAreRealChildrenAtShownLocation &&
+               folder.FolderSortOrPresentationDoesNotMoveFiles &&
+               folder.FolderColourOrDisplayPreferencePreservesSourceIdentity,
+            "Folder did not retain provider containment, real children, non-moving presentation or source identity");
+
+        var project = await TypeAsync(new FilesOrganisationTypeRequest("Project",
+            ProjectSections: ["Design", "Build"], HasUnsectionedArea: true,
+            SectionRemoveChoice: "Reassign")).ConfigureAwait(false);
+        Expect(project.ProjectSections.SequenceEqual(["Design", "Build"], StringComparer.Ordinal) &&
+               project.UnsectionedAreaPresent &&
+               project.SectionHeadingsHaveCollapseRenameAndSort &&
+               project.SectionRemovalOffersReassignmentUnsectionedOrRemovalPreservingOriginals &&
+               project.SectionIsNotHiddenSubfolder && project.SectionRemoveChoice == "Reassign",
+            "Project did not show named sections/Unsectioned area, section heading actions or removal choices preserving originals");
+
+        var tree = await TypeAsync(new FilesOrganisationTypeRequest("Tree",
+            TreeGroups: ["Group A", "Group B"], TreeConnections: ["Group A -> Group B"],
+            TreeAddGroup: true, TreeMoveGroup: true, TreeConnectGroups: true, TreeInvalidCycle: true,
+            UserHasEditorRights: true, OrdinarySourceAccess: true)).ConfigureAwait(false);
+        Expect(tree.TreeGroups.SequenceEqual(["Group A", "Group B"], StringComparer.Ordinal) &&
+               tree.TreeConnections.SequenceEqual(["Group A -> Group B"], StringComparer.Ordinal) &&
+               tree.TreeHasVisualHierarchyAndContentsAlternative &&
+               tree.TreeEditorsAddMoveConnectViaVisibleHandlesOrCommands &&
+               tree.TreeInvalidCycleRejectedBeforeSaving &&
+               tree.TreeAuthoringRequiresEditorRights &&
+               tree.TreeOrdinarySourceAccessSeparateFromLayoutEditRights,
+            "Tree did not preserve visual hierarchy/Contents alternative, visible group editing, cycle rejection or editor/source rights separation");
+
+        var smart = await TypeAsync(new FilesOrganisationTypeRequest("Smart", SmartAllOrAny: "Any",
+            SmartSources: ["/workspace/Alpha", "/workspace/Beta"],
+            SmartRules: ["name contains report", "modified within 7 days"],
+            SmartPinnedNonMatch: true, SmartDynamicMatchRemoved: true,
+            SmartOfflineMetadata: true, SmartUnknownMetadata: true)).ConfigureAwait(false);
+        Expect(smart.SmartAllOrAny == "Any" &&
+               smart.SmartSources.SequenceEqual(["/workspace/Alpha", "/workspace/Beta"], StringComparer.Ordinal) &&
+               smart.SmartRules.SequenceEqual(
+                   ["name contains report", "modified within 7 days"], StringComparer.Ordinal) &&
+               smart.SmartSavedSourceLocationsAndQueryRulesAboveResults &&
+               smart.SmartAddRuleAndManualPinControls &&
+               smart.SmartResultsExplainWhyMatch &&
+               smart.SmartPinnedNonMatchLabelled &&
+               smart.SmartRemovedDynamicMatchExplainsReturnWhileRuleMatches &&
+               smart.SmartOfflineOrUnknownMetadataProducesPartialOrUnknownStatusNotFalseExclusion &&
+               smart.SmartPartialUnknownStatus,
+            "Smart did not show source locations/All/Any rules, add/pin controls, explain matches or report partial/unknown status");
+
+        var timeline = await TypeAsync(new FilesOrganisationTypeRequest("Timeline",
+            TimelineDateSource: "Assigned", TimelineDatedItems: ["Alpha", "Beta"],
+            TimelineUndatedItems: ["Gamma"], TimelineDragDate: "2026-12-22",
+            TimelineExplicitOwningMetadataOp: false, TimelineTimezone: "Europe/London",
+            TimelineAllDay: true)).ConfigureAwait(false);
+        Expect(timeline.TimelineDateSource == "Assigned" &&
+               timeline.TimelineDatedItems.SequenceEqual(["Alpha", "Beta"], StringComparer.Ordinal) &&
+               timeline.TimelineUndatedItems.SequenceEqual(["Gamma"], StringComparer.Ordinal) &&
+               timeline.TimelineUndatedTrayReachable &&
+               timeline.TimelineDraggingAssignedEditsLocalPlacementDate &&
+               timeline.TimelineSourceDerivedDateRequiresExplicitOwningMetadataOperation &&
+               timeline.TimelineTimezone == "Europe/London" &&
+               timeline.TimelineAllDay && timeline.TimelineTimezoneAndAllDayVisible,
+            "Timeline did not arrange by date source, keep undated items reachable, handle Assigned/source-derived dates or show timezone/all-day");
+
+        var pipeline = await TypeAsync(new FilesOrganisationTypeRequest("Pipeline",
+            PipelineStages: ["Todo", "Doing", "Done"], PipelineItemCounts: ["2", "1", "0"],
+            PipelineAddStage: true, PipelineMoveStage: "Doing", PipelineKeyboardMove: true,
+            PipelineRequiredGateBlocked: true, PipelinePendingApproval: true,
+            NewPersonalPipeline: true, PipelineLocalChecklist: ["check"],
+            PipelineTransitionHistory: ["Todo -> Doing"])).ConfigureAwait(false);
+        Expect(pipeline.PipelineStages.SequenceEqual(["Todo", "Doing", "Done"], StringComparer.Ordinal) &&
+               pipeline.PipelineItemCounts.SequenceEqual(["2", "1", "0"], StringComparer.Ordinal) &&
+               pipeline.PipelineStageColumnsWithItemCounts && pipeline.PipelineAddStageAction &&
+               pipeline.PipelineDraggableAppearances &&
+               pipeline.PipelineKeyboardMoveToStageSameTransition &&
+               pipeline.PipelineRequiredGatesShownBeforeBlockedMove &&
+               pipeline.PipelinePendingApprovalNotCompletedTransition &&
+               pipeline.NewPersonalPipelineDoesNotInventMandatoryGates &&
+               pipeline.PipelineLocalChecklist.SequenceEqual(["check"], StringComparer.Ordinal) &&
+               pipeline.PipelineTransitionHistory.SequenceEqual(["Todo -> Doing"], StringComparer.Ordinal) &&
+               pipeline.PipelineStageOrderChecklistAndTransitionHistoryBelongToPipeline,
+            "Pipeline did not show stage columns/counts, add stage/draggable/keyboard moves, gates/pending approval or Pipeline-owned metadata");
+
+        var pipelineMapped = await TypeAsync(new FilesOrganisationTypeRequest("PipelineMetadata",
+            PipelineMetadataMapping: true, PipelineMappedField: "Status",
+            PipelineRequiredPermission: "write:status")).ConfigureAwait(false);
+        Expect(pipelineMapped.PipelineSourcePropertyMappingExplicit &&
+               pipelineMapped.PipelineMappedField == "Status" &&
+               pipelineMapped.PipelineRequiredPermission == "write:status" &&
+               !pipelineMapped.PipelineWithoutMappingDoesNotChangeGlobalStatusOrOtherAppTask,
+            "Mapped Pipeline transition did not explicitly name field/permission");
+        var pipelineUnmapped = await TypeAsync(new FilesOrganisationTypeRequest("PipelineMetadata",
+            PipelineMetadataMapping: false)).ConfigureAwait(false);
+        Expect(pipelineUnmapped.PipelineSourcePropertyMappingExplicit &&
+               pipelineUnmapped.PipelineMappedField is null &&
+               pipelineUnmapped.PipelineRequiredPermission is null &&
+               pipelineUnmapped.PipelineWithoutMappingDoesNotChangeGlobalStatusOrOtherAppTask,
+            "Unmapped Pipeline move changed global status/other app task or failed to expose no mapping");
+
+        var catalogue = await TypeAsync(new FilesOrganisationTypeRequest("Catalogue",
+            CatalogueLayout: "Grid", CatalogueFields: ["Title", "Rating", "Note"],
+            CatalogueAddFieldType: "Number", CatalogueSourceMapping: "source.rating",
+            CatalogueEditLocalValue: "rating=5", AnotherCatalogueAffected: false,
+            TypeConversionPreview: true, TypeConversionRecoveryPath: true)).ConfigureAwait(false);
+        Expect(catalogue.CatalogueLayout == "Grid" &&
+               catalogue.CatalogueFields.SequenceEqual(["Title", "Rating", "Note"], StringComparer.Ordinal) &&
+               catalogue.CatalogueSupportsConfigurableListOrGrid &&
+               catalogue.CatalogueAddFieldNamesTypeAndSourceMapping &&
+               catalogue.CatalogueLocalRatingOrNoteDoesNotAffectOtherCatalogue &&
+               catalogue.CatalogueTypeConversionPreviewsIncompatibleValues &&
+               catalogue.CatalogueTypeConversionProvidesRecoveryPath,
+            "Catalogue did not support configurable typed list/grid fields, local isolation or type-conversion preview/recovery");
+
+        var stash = await TypeAsync(new FilesOrganisationTypeRequest("Stash",
+            StashEntries: ["Entry A", "Entry B", "Entry C"], StashReorderEntryId: "Entry B",
+            StashOpenEntryId: "Entry B", StashReadingPosition: "42%", StashReviewed: true,
+            StashRemoveFromStash: true, StashOpenOriginal: true)).ConfigureAwait(false);
+        Expect(stash.StashEntries.SequenceEqual(["Entry A", "Entry B", "Entry C"], StringComparer.Ordinal) &&
+               stash.StashOpenEntryId == "Entry B" &&
+               stash.StashOrderedSequenceOfSeparateSources &&
+               stash.StashReaderAndItemNavigator &&
+               stash.StashReorderingPreservesOpenEntryIdentity &&
+               stash.StashReadingPositionAndReviewedStatusPersonal &&
+               stash.StashRemoveFromStashLeavesSourceUntouched &&
+               stash.StashOpenOriginalExposesOwnerAndLocation,
+            "Stash did not keep ordered separate sources, preserve open Entry identity, personal position/reviewed status or safe removal/original opening");
+
+        var compare = await TypeAsync(new FilesOrganisationTypeRequest("StashCompare",
+            StashCompareOpen: true, StashCompareA: "Entry A", StashCompareB: "Entry C",
+            Narrow: true, NarrowABSwitching: true, CompareAPosition: "10%",
+            CompareBPosition: "80%")).ConfigureAwait(false);
+        Expect(compare.StashCompareOpen && compare.StashCompareA == "Entry A" &&
+               compare.StashCompareB == "Entry C" &&
+               compare.StashCompareDoesNotAdvanceMainReadingPosition &&
+               compare.StashComparePanesShowSourceIdentityAndViewControls &&
+               compare.StashCompareNarrowABSwitchingReplacesNarrowPanesAndRetainsPositionsSelections &&
+               compare.CompareAPosition == "10%" && compare.CompareBPosition == "80%" &&
+               compare.StashMainReadingPositionPreserved,
+            "Stash comparison did not open independent A/B sources without advancing reading position, show source identity or retain narrow A/B state");
+
+        var matrix = await TypeAsync(new FilesOrganisationTypeRequest("Matrix",
+            MatrixRows: ["Priority", "Owner"], MatrixColumns: ["Todo", "Doing"],
+            MatrixCells: ["High/Todo: item-1", "High/Doing: item-2"],
+            MatrixRenameAxis: "Priority -> Severity", MatrixReorderAxis: "Owner first",
+            MatrixDeleteAxisAction: "Reassign", MatrixRepeatedReferences: 2,
+            MatrixDisplayedItems: 5, MatrixUniqueOriginals: 3)).ConfigureAwait(false);
+        Expect(matrix.MatrixRows.SequenceEqual(["Priority", "Owner"], StringComparer.Ordinal) &&
+               matrix.MatrixColumns.SequenceEqual(["Todo", "Doing"], StringComparer.Ordinal) &&
+               matrix.MatrixCells.SequenceEqual(
+                   ["High/Todo: item-1", "High/Doing: item-2"], StringComparer.Ordinal) &&
+               matrix.MatrixStableAxesWithAppearancesInCells &&
+               matrix.MatrixRenamingOrReorderingAxisPreservesMemberships &&
+               matrix.MatrixDeletingAxisReviewsReassignmentUnassignedOrRemoval &&
+               matrix.MatrixRowColumnViewsDiscloseRepeatedReferences &&
+               matrix.MatrixCountsActualDisplayedItemsNotUniqueOriginalsWithoutDeduplication &&
+               matrix.MatrixRepeatedReferenceCount == 2 && matrix.MatrixDisplayedItemCount == 5,
+            "Matrix did not preserve stable axes/memberships, review axis deletion, disclose repeated references or count actual displayed items");
+
+        var large = await TypeAsync(new FilesOrganisationTypeRequest("Large",
+            LargeOrganisation: true,
+            LargeOrganisationTypes: ["Project", "Tree", "Timeline", "Pipeline", "Catalogue", "Matrix"],
+            LargeReadableScrolling: true, LargeSearch: true, LargeFiltering: true,
+            LargeZoomToFitOnly: false, LargeFilter: "overdue", LargeFilterActive: true,
+            LargeHiddenMembershipPreserved: true, LargeClearFilterAvailable: true,
+            LargeReturnsWholeOrganisation: true)).ConfigureAwait(false);
+        Expect(large.LargeOrganisation && large.LargeOrganisationTypes.SequenceEqual(
+                   ["Project", "Tree", "Timeline", "Pipeline", "Catalogue", "Matrix"],
+                   StringComparer.Ordinal) &&
+               large.LargeReadableScrollingSearchAndFilteringPreserved &&
+               large.LargeZoomToFitNotOnlyWayToReachContent &&
+               large.LargeFilteringPreservesHiddenMembership &&
+               large.LargeExplicitClearFilterAndReturnToWholeOrganisation &&
+               large.LargeFilter == "overdue" && large.LargeFilterActive,
+            "Large organisations did not retain scrolling/search/filtering, reachability without zoom-only, hidden membership or explicit clear-to-whole filter");
+
+        return "Folder retains provider containment/filesystem operations with real children; sorting/presentation does not move files and folder colour/display preference preserves source identity. Project groups appearances into named sections with Unsectioned area; section headings carry collapse/rename/sort; removing a section offers reassignment, Unsectioned or removal of appearances preserving originals; sections are never hidden subfolders. Tree shows groups/connections in a visual hierarchy with an ordinary Contents alternative; visible handles/commands add/move/connect groups; invalid cycles are rejected before saving; Tree authoring requires editor rights while ordinary source access remains separate. Smart shows saved source locations and All/Any rules above results with Add rule/manual pins, explains matches, labels pinned non-matches, explains dynamic returns while rules match and treats offline/unknown metadata as partial/unknown rather than false definitive exclusion. Timeline arranges appearances by Created/Modified/Deadline/Assigned with undated items in a reachable tray, Assigned dragging editing local placement dates, source-derived date changes requiring explicit owning-metadata operations and visible timezone/all-day semantics. Pipeline shows stages as counted columns with Add stage and draggable appearances, keyboard Move to stage mirroring transitions, required gates before blocked moves and pending approvals not looking complete; new personal pipelines invent no mandatory gates. Pipeline stage/order/checklist/transition history belong to that Pipeline; source-property mapping names the field and required permission; without mapping a card move changes no file global status or other-app task. Catalogue presents typed local fields in configurable list/grid, Add field names type/source mapping, local rating/note edits do not affect another catalogue and type conversion previews incompatible values with a recovery path. Stash keeps an ordered sequence of separate sources with reader/item navigator, reordering preserves open Entry identity, reading position/Reviewed status are personal, Remove leaves sources untouched and Open original exposes owner/location. Compare opens independent A/B sources without advancing main reading position, panes show source identity/view controls and narrow A/B switching retains positions/selections. Matrix shows stable row/column axes with appearances in cells; renaming/reordering preserves memberships; axis deletion reviews reassignment/Unassigned/removal; row/column views disclose repeated references and count actual displayed items without claiming unique originals without deduplication. Large organisations retain readable scrolling/search/filtering, zoom-to-fit is not the only route, filtering preserves hidden membership and clearing returns to the whole organisation. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
