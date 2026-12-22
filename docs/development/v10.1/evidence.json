@@ -1335,6 +1335,20 @@
       "V10-REQ-01371",
       "V10-REQ-01372",
       "V10-REQ-01373"
+    ],
+    "dev.planner-calendar-workspace": [
+      "V10-REQ-01374",
+      "V10-REQ-01375",
+      "V10-REQ-01376",
+      "V10-REQ-01377",
+      "V10-REQ-01378",
+      "V10-REQ-01379",
+      "V10-REQ-01380",
+      "V10-REQ-01381",
+      "V10-REQ-01382",
+      "V10-REQ-01383",
+      "V10-REQ-01384",
+      "V10-REQ-01385"
     ]
   },
   "product_checks": [

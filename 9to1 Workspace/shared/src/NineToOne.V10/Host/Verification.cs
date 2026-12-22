@@ -183,6 +183,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.files-organisation-model", FilesOrganisationModelAsync).ConfigureAwait(false);
         await Add(checks, "dev.files-organisation-types", FilesOrganisationTypesAsync).ConfigureAwait(false);
         await Add(checks, "dev.files-sheet-workspace", FilesSheetWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.planner-calendar-workspace", PlannerCalendarWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -31165,6 +31166,214 @@ public sealed class VerificationRunner
             "A failed preview did not preserve Sheet notes/geometry or keep Contents recovery available");
 
         return "Sheet shows the saved organisation title above Sheet and Contents tabs; Edit and Add files remain visible; the canvas contains file appearances, notes, drawings, shapes and connectors with a selection inspector and readable zoom controls; the outline lists meaningful selected/authored entries without replacing the spatial view. In Edit, clicking an appearance selects it and reveals handles/inspector while explicit Open opens the file separately; dragging or keyboard movement changes coordinates and undo applies to Sheet geometry without undoing an unrelated source-document edit. New Sheets default File opening to Pop-up; the inspector shows the current policy and allows Owning app; a one-off Open in Write/another owner never silently changes the Sheet default; a pop-up editor states when edits change the original. The appearance inspector shows source name, original location, reference/live status, current source permission, opening policy, position, size and layer, with Open, Open in owning app, Show original location and Remove appearance visually distinct from source delete. Coordinates, size, layer order, connector endpoints and shared opening policy save as Sheet content; renaming/moving an original updates the reference by identity. A denied source never reveals a protected preview through the Sheet; a missing source retains a labelled placeholder with Locate or remove-appearance actions; a failed preview preserves Sheet notes/geometry and Contents remains available for recovery. Validation verified";
+    }
+
+    private async Task<string> PlannerCalendarWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PlannerCalendarView> CalendarAsync(PlannerCalendarRequest request) =>
+            await rt.PlannerCalendar.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var displayed = await CalendarAsync(new PlannerCalendarRequest("Open", ViewMode: "Week",
+            CurrentDate: "2026-12-22", Timezone: "Europe/London", Title: "Design review",
+            CalendarName: "Work", Starts: "09:00", Ends: "10:30")).ConfigureAwait(false);
+        Expect(displayed.SectionHeading == "Planner calendar" &&
+               displayed.SharedFeaturesContextAccessAndContinuity &&
+               displayed.UsesSharedSchedulerAndGrantChecks &&
+               displayed.CalendarAndTaskDomainSemantics &&
+               displayed.ViewMode == "Week" && displayed.CurrentDate == "2026-12-22" &&
+               displayed.Timezone == "Europe/London" &&
+               displayed.PreviousAndNextMoveByViewInterval &&
+               displayed.DayAndWeekPlaceTimeLabelsBesideGridAndDateLabelsAboveColumns &&
+               displayed.AllDayItemsOccupySeparateRegion &&
+               displayed.TimedEventShowsTitleAndExactIntervalWhenSpacePermits &&
+               displayed.TimezoneIndependentEventInterval.Contains("09:00") &&
+               displayed.TimezoneIndependentEventInterval.Contains("10:30") &&
+               displayed.TimezoneIndependentEventInterval.Contains("Europe/London") &&
+               displayed.CategoryColourUsesInsetVerticalNibWithOwnRadius &&
+               !displayed.CategoryColourUsesColouredContainerBorder,
+            "Calendar display did not place labels/all-day region/timed event interval/category nib correctly or use shared scheduler/domain semantics");
+
+        var previous = await CalendarAsync(new PlannerCalendarRequest("Previous", ViewMode: "Week",
+            CurrentDate: "2026-12-22", Timezone: "UTC", Previous: true)).ConfigureAwait(false);
+        Expect(previous.CurrentDate == "2026-12-15" &&
+               previous.PreviousAndNextMoveByViewInterval,
+            "Previous did not move by the selected view interval");
+        var next = await CalendarAsync(new PlannerCalendarRequest("Next", ViewMode: "Week",
+            CurrentDate: "2026-12-22", Timezone: "UTC", Next: true)).ConfigureAwait(false);
+        Expect(next.CurrentDate == "2026-12-29" &&
+               next.PreviousAndNextMoveByViewInterval,
+            "Next did not move by the selected view interval");
+        var dayPrevious = await CalendarAsync(new PlannerCalendarRequest("Previous", ViewMode: "Day",
+            CurrentDate: "2026-12-22", Timezone: "UTC", Previous: true)).ConfigureAwait(false);
+        Expect(dayPrevious.CurrentDate == "2026-12-21",
+            "Day Previous did not move by one day");
+        var today = await CalendarAsync(new PlannerCalendarRequest("Today", ViewMode: "Week",
+            CurrentDate: "2026-12-22", Timezone: "Europe/London", Today: true)).ConfigureAwait(false);
+        Expect(today.CurrentDate == "2026-12-22" && today.TodayReturnsCurrentDateInTimezone,
+            "Today did not return to the current date in the selected timezone");
+        var chooser = await CalendarAsync(new PlannerCalendarRequest("DateChooser", ViewMode: "Week",
+            CurrentDate: "2026-12-22", Timezone: "UTC", DateChooserDate: "2027-01-10"))
+            .ConfigureAwait(false);
+        Expect(chooser.CurrentDate == "2027-01-10" && chooser.DateChooserPermitsDirectNavigation,
+            "Date chooser did not navigate directly");
+        var keyboardTraversal = await CalendarAsync(new PlannerCalendarRequest("Next", ViewMode: "Week",
+            CurrentDate: "2026-12-22", Timezone: "UTC", Next: true, KeyboardTraversal: true))
+            .ConfigureAwait(false);
+        Expect(keyboardTraversal.KeyboardTraversalPreservesFocusAndAnnouncesNewPeriodWithoutChangingEventData &&
+               keyboardTraversal.CurrentDate == "2026-12-29" &&
+               keyboardTraversal.CalendarAndTaskDomainSemantics,
+            "Keyboard date traversal did not preserve focus/announce the period or changed event data");
+
+        var freeInterval = await CalendarAsync(new PlannerCalendarRequest("SelectFreeInterval",
+            CurrentDate: "2026-12-22", Timezone: "UTC", SelectFreeInterval: true,
+            FreeStart: "14:00", FreeEnd: "15:00")).ConfigureAwait(false);
+        Expect(freeInterval.SelectFreeIntervalPreviewsStartAndEndBeforeOpen &&
+               freeInterval.FreeIntervalPreviewStart == "14:00" &&
+               freeInterval.FreeIntervalPreviewEnd == "15:00" &&
+               freeInterval.FreeIntervalPreviewOpenedEventEditor &&
+               freeInterval.EditorOpen,
+            "Selecting a free interval did not preview start/end before opening the same event editor");
+        var hover = await CalendarAsync(new PlannerCalendarRequest("Open", CurrentDate: "2026-12-22",
+            Hovering: true, BeginDrag: true)).ConfigureAwait(false);
+        Expect(!hover.CalendarRecordCommittedByHoverOrBeginningDrag &&
+               !hover.CalendarRecordCommitted && hover.ExistingEventsPreserved,
+            "Hovering or beginning a drag committed a calendar record");
+        var cancelledDraft = await CalendarAsync(new PlannerCalendarRequest("NewEvent",
+            CurrentDate: "2026-12-22", NewEvent: true, CancelNewDraft: true)).ConfigureAwait(false);
+        Expect(cancelledDraft.NewEventOpensSameEditorWithAppropriateDateDefaults &&
+               cancelledDraft.NewDraftCancelledOnly && cancelledDraft.ExistingEventsPreserved &&
+               cancelledDraft.EditorOpen,
+            "Cancel did not discard only the new draft or preserve existing events");
+        var created = await CalendarAsync(new PlannerCalendarRequest("NewEvent",
+            CurrentDate: "2026-12-22", NewEvent: true, ConfirmCreate: true,
+            Title: "Planning event", CalendarName: "Work", Starts: "09:00", Ends: "10:00"))
+            .ConfigureAwait(false);
+        Expect(created.EditorOpen && created.NewEventOpensSameEditorWithAppropriateDateDefaults &&
+               created.CalendarRecordCommitted && created.EditorFields.SequenceEqual(
+                   [
+                       "Title", "Calendar", "Date", "Repeat", "Starts", "Ends", "Timezone",
+                       "All-day event", "Reminder", "Location", "Notes"
+                   ], StringComparer.Ordinal) &&
+               created.DeletePlacedSeparatelyFromCancelAndPrimarySave &&
+               created.PrimarySaveEventLabel == "Save event",
+            "New event/editor did not show all fields, separate Delete from Cancel/Save or commit on confirmation");
+
+        var missingField = await CalendarAsync(new PlannerCalendarRequest("SaveEvent",
+            CurrentDate: "2026-12-22", SaveEvent: true,
+            MissingRequiredField: true)).ConfigureAwait(false);
+        Expect(!missingField.SaveEventCommitted &&
+               missingField.MissingRequiredFieldMarkedBesideField &&
+               missingField.EnteredValuesKeptAvailableForCorrection &&
+               missingField.ValidationField == "Title" &&
+               !string.IsNullOrWhiteSpace(missingField.ValidationMessage) &&
+               missingField.EditorOpen,
+            "A missing required field did not mark the field, keep entered values or prevent save");
+        var invalidInterval = await CalendarAsync(new PlannerCalendarRequest("SaveEvent",
+            CurrentDate: "2026-12-22", SaveEvent: true, InvalidInterval: true)).ConfigureAwait(false);
+        Expect(!invalidInterval.SaveEventCommitted &&
+               invalidInterval.InvalidIntervalMarkedBesideField &&
+               invalidInterval.EnteredValuesKeptAvailableForCorrection &&
+               invalidInterval.ValidationField == "Ends" &&
+               !string.IsNullOrWhiteSpace(invalidInterval.ValidationMessage),
+            "An invalid interval did not mark the field or keep entered values");
+        var validSave = await CalendarAsync(new PlannerCalendarRequest("SaveEvent",
+            CurrentDate: "2026-12-22", SaveEvent: true)).ConfigureAwait(false);
+        Expect(validSave.SaveEventCommitted && validSave.DeletePlacedSeparatelyFromCancelAndPrimarySave,
+            "A valid Save event did not commit or separate Delete from Cancel/Save");
+
+        var dragged = await CalendarAsync(new PlannerCalendarRequest("DragEvent",
+            CurrentDate: "2026-12-22", Timezone: "UTC", DragEvent: true,
+            ProposedDate: "2026-12-23", ProposedStart: "11:00", ProposedEnd: "12:00",
+            OverlappingEvents: true, SourceCalendarCanAccept: true)).ConfigureAwait(false);
+        Expect(dragged.MoveResizeProposalShownBeforeCommit &&
+               dragged.ProposedDate == "2026-12-23" && dragged.ProposedStart == "11:00" &&
+               dragged.ProposedEnd == "12:00" && dragged.ProposedTimezone == "UTC" &&
+               dragged.OverlappingEventsRemainIndependentlySelectable &&
+               dragged.MoveOrResizeCommitted && !dragged.SourceCalendarRejectedChange,
+            "Dragging an event did not show the proposed date/interval/timezone before commitment or keep overlaps independently selectable");
+        var resized = await CalendarAsync(new PlannerCalendarRequest("ResizeEvent",
+            CurrentDate: "2026-12-22", Timezone: "UTC", ResizeEvent: true,
+            ProposedDate: "2026-12-22", ProposedStart: "09:00", ProposedEnd: "11:00"))
+            .ConfigureAwait(false);
+        Expect(resized.MoveResizeProposalShownBeforeCommit && resized.MoveOrResizeCommitted &&
+               resized.ProposedEnd == "11:00",
+            "Resize handle did not show the proposal or commit equivalent interval edit");
+        var keyboardMove = await CalendarAsync(new PlannerCalendarRequest("KeyboardMoveEvent",
+            CurrentDate: "2026-12-22", Timezone: "UTC", KeyboardMoveResize: true,
+            ProposedDate: "2026-12-23", ProposedStart: "10:00", ProposedEnd: "11:00"))
+            .ConfigureAwait(false);
+        Expect(keyboardMove.KeyboardMoveResizeProvidesEquivalentEdits &&
+               keyboardMove.MoveResizeProposalShownBeforeCommit &&
+               keyboardMove.MoveOrResizeCommitted,
+            "Keyboard move/resize did not provide equivalent edits");
+        var rejected = await CalendarAsync(new PlannerCalendarRequest("DragEvent",
+            CurrentDate: "2026-12-22", Timezone: "UTC", DragEvent: true,
+            ProposedDate: "2026-12-23", ProposedStart: "11:00", ProposedEnd: "12:00",
+            SourceCalendarCanAccept: false, SourceRejectionReason: "Read-only source calendar"))
+            .ConfigureAwait(false);
+        Expect(rejected.SourceCalendarRejectedChange &&
+               rejected.SourceRejectionReason == "Read-only source calendar" &&
+               rejected.OriginalEventRetainedUntilSuccessfulSave &&
+               !rejected.MoveOrResizeCommitted,
+            "A rejecting source calendar did not explain why or retain the original event until a successful save");
+
+        var allDay = await CalendarAsync(new PlannerCalendarRequest("Open", CurrentDate: "2026-12-22",
+            Timezone: "Europe/London", AllDay: true, AllDayToggle: true, MultiDaySpan: true,
+            StartDate: "2026-12-22", EndDate: "2026-12-24", ReturnToTimed: true,
+            TimedIntervalAfterReview: "2026-12-22 00:00–2026-12-25 00:00")).ConfigureAwait(false);
+        Expect(allDay.AllDayUsesDatesWithoutMidnightTimezoneConversion &&
+               allDay.MultiDaySpanInclusiveExclusiveBoundaryShownUnderstandably &&
+               allDay.SpanBoundaryLabel is not null &&
+               allDay.SpanBoundaryLabel.Contains("inclusive") &&
+               allDay.SpanBoundaryLabel.Contains("exclusive") &&
+               allDay.ReturningToTimedModeShowsResultingIntervalForReview &&
+               allDay.ReviewedTimedInterval == "2026-12-22 00:00–2026-12-25 00:00",
+            "All-day events did not use dates without timezone-shifted midnights, show inclusive/exclusive spans or review the timed interval on return");
+
+        var agenda = await CalendarAsync(new PlannerCalendarRequest("Open", CurrentDate: "2026-12-22",
+            AgendaSelected: true, AgendaEventId: "event-1", Narrow: true, ShowAgenda: true))
+            .ConfigureAwait(false);
+        Expect(agenda.AgendaListsDatedRowsWithTitleTimeAndCalendarUnderDayHeadings &&
+               agenda.AgendaSelectingEntryOpensSameCanonicalEventAsGrid &&
+               agenda.AgendaAvailableAlternativeAtNarrowWidths && agenda.AgendaShown,
+            "Agenda did not list dated rows under day headings, open the same event or remain available at narrow widths");
+
+        var calendar = await CalendarAsync(new PlannerCalendarRequest("Open", CurrentDate: "2026-12-22",
+            CalendarName: "Work", CalendarSourceAccount: "work@example.com",
+            ReadCapability: true, WriteCapability: true, CalendarVisibility: "Hidden"))
+            .ConfigureAwait(false);
+        Expect(calendar.CalendarName == "Work" &&
+               calendar.CalendarSourceAccount == "work@example.com" &&
+               calendar.CalendarReadCapability && calendar.CalendarWriteCapability &&
+               calendar.VisibilitySwitchHidesOrRevealsWithoutDeleting &&
+               calendar.HiddenCalendarItemsStillExist,
+            "Calendar did not expose source/account/read-write capability or hide without deleting items");
+        var localSave = await CalendarAsync(new PlannerCalendarRequest("Save", SaveToProvider: true,
+            ProviderSaveState: "LocalSaved")).ConfigureAwait(false);
+        Expect(localSave.ProviderSaveState == "LocalSaved" &&
+               localSave.DistinguishesLocalSavePendingSyncAppliedProviderChangeAndFailure &&
+               !localSave.ProviderChangeApplied && !localSave.SaveFailureReported,
+            "Provider save did not distinguish local save");
+        var pendingSync = await CalendarAsync(new PlannerCalendarRequest("Save", SaveToProvider: true,
+            ProviderSaveState: "SyncPending")).ConfigureAwait(false);
+        Expect(pendingSync.ProviderSaveState == "SyncPending" &&
+               !pendingSync.ProviderChangeApplied && !pendingSync.SaveFailureReported &&
+               pendingSync.DistinguishesLocalSavePendingSyncAppliedProviderChangeAndFailure,
+            "Provider save did not distinguish pending sync");
+        var applied = await CalendarAsync(new PlannerCalendarRequest("Save", SaveToProvider: true,
+            ProviderSaveState: "ProviderApplied")).ConfigureAwait(false);
+        Expect(applied.ProviderSaveState == "ProviderApplied" && applied.ProviderChangeApplied &&
+               !applied.SaveFailureReported,
+            "Provider save did not distinguish applied provider change");
+        var failedSave = await CalendarAsync(new PlannerCalendarRequest("Save", SaveToProvider: true,
+            SaveFailed: true, ProviderSaveState: "Failed")).ConfigureAwait(false);
+        Expect(failedSave.ProviderSaveState == "Failed" && failedSave.SaveFailureReported &&
+               !failedSave.ProviderChangeApplied,
+            "Provider save did not distinguish failure");
+
+        return "Planner calendar contributes calendar/task domain semantics using the shared scheduler and grant checks with context/access/continuity. Day/Week place time labels beside the grid and date/day labels above columns; all-day items occupy a separate region; timed events show title/exact interval when space permits; category colour is an inset vertical nib with its own radius, not a coloured container border. Previous/Next move by the selected view interval, Today returns the current date in the selected timezone, a date chooser navigates directly and keyboard traversal preserves focus/announces the new period without changing event data. Free interval selection previews start/end before opening the event editor; New event opens the same editor with date defaults; hover/beginning drag never commits a record; Cancel discards only the new draft. The event editor shows Title, Calendar, Date, Repeat, Starts, Ends, timezone, All-day event, Reminder, Location and Notes with Delete separate from Cancel/Save; invalid interval/missing required field are marked beside the field and keep entered values available. Drag/resize shows proposed date/start/end/timezone before commitment; keyboard move/resize is equivalent; overlapping events stay independently selectable; rejecting source calendars explain why and retain the original until a successful save. All-day mode uses dates without timezone-shifted midnight conversion; multi-day spans show inclusive/exclusive boundaries; returning to timed mode reviews the resulting interval. Agenda groups dated rows with title/time/calendar under day headings, opens the same canonical event as the grid and remains an available alternative at narrow widths. Calendar visibility switches hide/reveal without deletion; calendars expose source/account and read/write capability; provider saves distinguish local save, pending sync, applied provider change and failure. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
