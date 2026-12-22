@@ -54,8 +54,15 @@ internal sealed class OrganiseConversationCuiView : ContentControl, ICuiWritable
             using var reader = new StreamReader(stream);
             var document = new CuiRichParser().Parse(reader.ReadToEnd(), "OrganiseConversation.cui");
             await Dispatcher.UIThread.InvokeAsync(async () =>
+            {
                 await _host.ShowAsync(new CuiNativeScene("organise.conversation", "Organise conversation", "Organise",
-                    document, this, this, ChatComposerReadiness.Instance)));
+                    document, this, this, ChatComposerReadiness.Instance));
+                if (_service is not null && StartConversationId.Length > 0)
+                {
+                    try { Apply(await _service.OpenConversationAsync(StartConversationId)); }
+                    catch (Exception) { /* no persisted conversation yet: keep the start form */ }
+                }
+            });
         }
         catch (Exception exception)
         {

@@ -101,3 +101,23 @@ file move was applied.
   `An Organise conversation with this identity already exists.` (conflict, no
   change). The panel should open the persisted conversation on toggle instead of
   showing the start form. Evidence: `organise-cui-start-conflict.png`.
+
+## Auto-load on panel show — verified (2026-12-22)
+
+- `OrganiseConversationCuiView.InitializeAsync` now opens the persisted
+  `organise-conv-1` conversation via canonical `OpenConversationAsync` after the
+  CUI scene shows.
+- Release build: `Build succeeded, 0 Error(s)`.
+- Real Files UI on the disposable profile: opening **Organise** auto-loaded the
+  persisted conversation. The authored CUI panel showed:
+  - `Synthetic account · acct-synthetic-1`, Files app
+  - editable message draft updated for 1 recipient, not sent
+  - selected account and items: `Synthetic item` (`file · files:file:item-1@rev-1`,
+    `files:file:item-2@rev-1`)
+  - proposed move `move-1`: `Inbox/Synthetic item → Archive/Synthetic item`,
+    state `proposed`, original remains in place until reviewed.
+- Evidence: `organise-cui-auto-loaded.png`.
+- Still outstanding: Connect/Planner entry surfaces unavailable in this profile;
+  Automations native app failed startup; search-result selection needs a registered
+  owning application (foundation missing-owner); no canonical app registration.
+  R-0012 remains not `READY_FOR_INTEGRATION`.
