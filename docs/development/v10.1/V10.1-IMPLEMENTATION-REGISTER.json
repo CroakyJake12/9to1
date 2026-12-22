@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-22T09:01:23.962081+00:00",
+  "generated_at": "2026-12-22T09:14:32.456381+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 1942,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1025,
+      "NOT_STARTED": 1934,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1033,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
@@ -21,7 +21,7 @@
       "BLOCKED_OWNER_DECISION": 7
     },
     "foundation_runtime_status_requirements_by_foundation": {
-      "F-INFO": 176,
+      "F-INFO": 184,
       "F-TRUST": 98,
       "F-INTEL": 27,
       "F-PLAT": 40,
@@ -43,9 +43,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 171,
+      "passed": 172,
       "failed": 0,
-      "total": 171,
+      "total": 172,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -5412,10 +5412,14 @@
       "foundation_runtime_verified_requirements": [
         "V10-REQ-01443",
         "V10-REQ-01446",
-        "V10-REQ-01447"
+        "V10-REQ-01447",
+        "V10-REQ-01449",
+        "V10-REQ-01450",
+        "V10-REQ-01454"
       ],
-      "remaining_requirement_count": 6,
+      "remaining_requirement_count": 3,
       "evidence_checks": [
+        "dev.automation-graph-workspace",
         "dev.automation-library-workspace"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -5456,10 +5460,16 @@
       "covered_requirement_count": 12,
       "foundation_runtime_verified_requirements": [
         "V10-REQ-01442",
-        "V10-REQ-01445"
+        "V10-REQ-01445",
+        "V10-REQ-01451",
+        "V10-REQ-01452",
+        "V10-REQ-01453",
+        "V10-REQ-01455",
+        "V10-REQ-01456"
       ],
-      "remaining_requirement_count": 10,
+      "remaining_requirement_count": 5,
       "evidence_checks": [
+        "dev.automation-graph-workspace",
         "dev.automation-library-workspace"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -24955,9 +24965,11 @@
       "owning_capability": "CAP-AUTOMATIONS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.automation-graph-workspace"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01450",
@@ -24966,9 +24978,11 @@
       "owning_capability": "CAP-AUTOMATIONS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.automation-graph-workspace"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01451",
@@ -24977,9 +24991,11 @@
       "owning_capability": "CAP-AUTOMATIONS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.automation-graph-workspace"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01452",
@@ -24988,9 +25004,11 @@
       "owning_capability": "CAP-AUTOMATIONS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.automation-graph-workspace"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01453",
@@ -24999,9 +25017,11 @@
       "owning_capability": "CAP-AUTOMATIONS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.automation-graph-workspace"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01454",
@@ -25010,9 +25030,11 @@
       "owning_capability": "CAP-AUTOMATIONS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.automation-graph-workspace"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01455",
@@ -25021,9 +25043,11 @@
       "owning_capability": "CAP-AUTOMATIONS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.automation-graph-workspace"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01456",
@@ -25032,9 +25056,11 @@
       "owning_capability": "CAP-AUTOMATIONS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.automation-graph-workspace"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01457",

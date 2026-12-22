@@ -1428,6 +1428,16 @@
       "V10-REQ-01446",
       "V10-REQ-01447",
       "V10-REQ-01448"
+    ],
+    "dev.automation-graph-workspace": [
+      "V10-REQ-01449",
+      "V10-REQ-01450",
+      "V10-REQ-01451",
+      "V10-REQ-01452",
+      "V10-REQ-01453",
+      "V10-REQ-01454",
+      "V10-REQ-01455",
+      "V10-REQ-01456"
     ]
   },
   "product_checks": [

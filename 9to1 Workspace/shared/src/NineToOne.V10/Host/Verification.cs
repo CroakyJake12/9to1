@@ -192,6 +192,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.connect-messages-workspace", ConnectMessagesWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.connect-calls-workspace", ConnectCallsWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.automation-library-workspace", AutomationLibraryWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.automation-graph-workspace", AutomationGraphWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -32573,6 +32574,141 @@ public sealed class VerificationRunner
             "Contextual editing did not propose changes to the same graph, show affected nodes/fields/trigger/effects or avoid implying activation/effect permission");
 
         return "Automations library lists name, purpose, active/disabled state, current revision and latest run outcome; New creates an inactive draft; opening an existing entry retains its active revision while the draft is edited; search/filters never change activation or scheduling. The editor shows Draft and Active revision labels together where they differ with an indication that the existing schedule continues on the active revision; Save saves the draft only; Test draft never enables/replaces the live graph; failed draft save retains graph/field edits. Validation checks required fields, supported nodes, compatible typed connections, missing sources, invalid cycles and execution requirements; errors link exact node/port/edge and remain visible until resolved; a malformed draft never disables the valid active revision. Validate & activate shows revised trigger, executor, required sources and consequential actions before committing the new active revision, identifies changed grants/scheduling consequences, commits atomically when successful and leaves the previous active revision clearly identified on error. Disable prevents new starts, explains already running work, lets the user stop eligible runs or reach a supported boundary and never pretends a submitted email/remote action was undone. Connections identify required capabilities/availability, provide setup/repair for missing connections and reconnecting never widens grants or runs every previously missed action. Contextual editing proposes changes to the same graph with affected nodes/fields/trigger/external effects, lets the user inspect/edit in Graph or When/If/Then and never implies activation/external-effect permission from accepting a draft change. Validation verified";
+    }
+
+    private async Task<string> AutomationGraphWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<AutomationGraphView> GraphAsync(AutomationGraphRequest request) =>
+            await rt.AutomationGraph.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var graph = await GraphAsync(new AutomationGraphRequest("Open", GraphId: "graph-1",
+            NodeId: "node-1", NodeType: "Schedule", NodeName: "Schedule trigger",
+            NodePurpose: "Starts daily", NodeInputPorts: ["trigger"], NodeOutputPorts: ["started"],
+            NodeStatus: "Ready", SelectedNodeId: "node-1", ZoomPercent: 125,
+            AddNodeQuery: "schedule")).ConfigureAwait(false);
+        Expect(graph.SectionHeading == "Automations graph and trigger editing" &&
+               graph.GraphId == "graph-1" && graph.NodeCardsAreReadable &&
+               graph.NodeId == "node-1" && graph.NodeName == "Schedule trigger" &&
+               graph.NodePurpose == "Starts daily" &&
+               graph.NodeInputPorts.SequenceEqual(["trigger"], StringComparer.Ordinal) &&
+               graph.NodeOutputPorts.SequenceEqual(["started"], StringComparer.Ordinal) &&
+               graph.NodeStatus == "Ready" && graph.SelectedNodeId == "node-1" &&
+               graph.CanvasPanAndZoom &&
+               graph.SelectedNodeInspectorOccupiesAvailableSideArea &&
+               graph.ZoomPercent == 125 &&
+               graph.ZoomVisiblePercentageAndResetFitActions &&
+               !graph.ShrinksAllLabelsAsOnlyRouteToLargeGraph &&
+               graph.AddNodeQuery == "schedule" &&
+               graph.RegisteredNodeTypes.Contains("Schedule") &&
+               graph.RegisteredNodeTypes.Contains("Email") &&
+               graph.RegisteredNodeTypes.Contains("Condition") &&
+               graph.AddNodeAndCanvasSearchShowRegisteredNodeTypesFromActualCapabilityCatalogue &&
+               graph.AddedNodePlacedAtRequestedGraphPoint && graph.NewNodeFocusesRequiredFields,
+            "Graph did not show readable node cards/ports/status, side inspector, zoom percentage/reset/fit or registered Add-node catalogue placement");
+
+        var imported = await GraphAsync(new AutomationGraphRequest("Open",
+            UnsupportedImportedNode: true, ImportedNodeName: "Legacy imported node"))
+            .ConfigureAwait(false);
+        Expect(imported.UnsupportedImportedNodeRetainedAsNamedPlaceholder &&
+               imported.ImportedNodeName == "Legacy imported node" &&
+               imported.ImportedNodeSavedDataPreserved &&
+               !imported.UnsupportedImportedNodeDroppedOnOpen,
+            "Unsupported imported node was dropped or lost saved data instead of remaining a named placeholder");
+
+        var ports = await GraphAsync(new AutomationGraphRequest("Connect",
+            DragFromPort: true, DragPortType: "Number", ReleaseOnIncompatibleTarget: true,
+            IncompatibleMismatch: "Expected Text but received Number")).ConfigureAwait(false);
+        Expect(ports.DraggingFromPortShowsPortType && ports.DragPortType == "Number" &&
+               ports.DragHighlightsCompatibleTargets &&
+               ports.ReleasingOnIncompatibleTargetExplainsMismatch &&
+               ports.IncompatibleMismatch == "Expected Text but received Number" &&
+               !ports.InvalidHiddenEdgeCreated,
+            "Port drag/release did not show type/highlight compatible targets or explain mismatch without hidden edge");
+        var deletedEdge = await GraphAsync(new AutomationGraphRequest("DeleteConnection",
+            SelectedConnection: true, SelectedConnectionId: "edge-1",
+            DeleteConnection: true)).ConfigureAwait(false);
+        Expect(deletedEdge.SelectedConnectionExposesDeleteByContextMenuAndKeyboard &&
+               deletedEdge.DeletingEdgePreservesBothNodes &&
+               deletedEdge.ConnectionDeleted && deletedEdge.SelectedConnectionId == "edge-1",
+            "Selected connection did not expose Delete by context menu/keyboard or deleting edge did not preserve both nodes");
+
+        var gestures = await GraphAsync(new AutomationGraphRequest("Gestures",
+            DragNodeHeader: true, DragBlankCanvas: true, EditingTextField: true,
+            MultiSelectionCount: 3, KeyboardMove: true, ContextCommands: true,
+            UndoDraftEdit: true)).ConfigureAwait(false);
+        Expect(gestures.ClickingNodeSelects && gestures.DraggingHeaderMovesNode &&
+               gestures.DraggingBlankCanvasPansView &&
+               gestures.EditingTextFieldDoesNotPanOrMoveNode &&
+               gestures.MultiSelectionCount == 3 && gestures.KeyboardMovement &&
+               gestures.ContextCommands && gestures.UndoDraftEdit &&
+               gestures.MultiSelectionKeyboardAndContextCommandsAddressSelectedGraphObjectsConsistently &&
+               gestures.UndoSupportedForDraftEdits,
+            "Editing gestures did not separate node move/canvas pan/text editing or support multi-selection/keyboard/context/undo consistently");
+
+        var simplified = await GraphAsync(new AutomationGraphRequest("WhenIfThen",
+            SimplifiedView: "When / If / Then", GraphRepresentableInSimplifiedView: false,
+            UnrepresentableLimit: "Graph includes parallel branches")).ConfigureAwait(false);
+        Expect(simplified.SimplifiedView == "When / If / Then" &&
+               simplified.WhenIfThenDisplaysTriggerConditionsAndActionsAsEditableSections &&
+               simplified.PreservesUnderlyingGraphIdentity &&
+               !simplified.GraphRepresentableInSimplifiedView &&
+               simplified.UnrepresentableStructureLimitIdentified &&
+               simplified.UnrepresentableLimit == "Graph includes parallel branches" &&
+               simplified.UnrepresentableNodesKeptIntact &&
+               !simplified.SilentlyFlattensStructure,
+            "When/If/Then did not preserve graph identity, identify structural limits or keep unrepresentable nodes intact");
+        var representable = await GraphAsync(new AutomationGraphRequest("WhenIfThen",
+            GraphRepresentableInSimplifiedView: true)).ConfigureAwait(false);
+        Expect(representable.GraphRepresentableInSimplifiedView &&
+               !representable.UnrepresentableStructureLimitIdentified &&
+               representable.PreservesUnderlyingGraphIdentity,
+            "Representable graph was wrongly marked unrepresentable");
+
+        var schedule = await GraphAsync(new AutomationGraphRequest("ScheduleTrigger",
+            SelectScheduleNode: true, StartTime: "09:00", Timezone: "Europe/London",
+            SelectedDays: "Mon, Wed, Fri",
+            MissedRunPolicy: "Run once after a missed occurrence",
+            NextOccurrences: ["2026-12-23 09:00", "2026-12-24 09:00"],
+            SaveTrigger: true, ActiveRevisionSchedule: "Daily 09:00 UTC"))
+            .ConfigureAwait(false);
+        Expect(schedule.ScheduleNodeSelected && schedule.StartTime == "09:00" &&
+               schedule.ScheduleTimezone == "Europe/London" &&
+               schedule.DayRepeatControls && schedule.SelectedDays == "Mon, Wed, Fri" &&
+               schedule.DayChipsExposeSelectedStateByMoreThanColourAlone &&
+               schedule.MissedRunPolicy == "Run once after a missed occurrence" &&
+               schedule.NextOccurrences.SequenceEqual(
+                   ["2026-12-23 09:00", "2026-12-24 09:00"], StringComparer.Ordinal) &&
+               schedule.SaveTriggerUpdatesDraftOnly &&
+               schedule.PanelStatesActiveRevisionExistingScheduleUntilActivation &&
+               schedule.ActiveRevisionSchedule == "Daily 09:00 UTC",
+            "Schedule trigger did not show start/timezone/day-repeat/missed policy/next occurrences, non-colour chip state or draft-only save with active schedule statement");
+
+        var desktop = await GraphAsync(new AutomationGraphRequest("DeviceBindings",
+            DeviceBinding: "Desktop", EnableDesktop: true, EnableMobile: false,
+            ExecutionLocation: "This device", Offline: true, Restricted: false,
+            Waiting: false)).ConfigureAwait(false);
+        Expect(desktop.DeviceBindings.SequenceEqual(["Desktop", "Mobile"], StringComparer.Ordinal) &&
+               desktop.DeviceBinding == "Desktop" && desktop.EnabledOnThisDevice &&
+               desktop.ExecutionLocation == "This device" &&
+               desktop.ChangingOneBindingLeavesAnotherDeviceUnchanged &&
+               desktop.ThisDeviceAndAuthorisedRemoteExecutorAreExplicitChoices &&
+               desktop.Offline && !desktop.Restricted && !desktop.Waiting &&
+               desktop.OfflineRestrictedAndWaitingStatesShownTruthfully,
+            "Desktop device binding did not show selectors/enabled/location/offline state or leave other device unchanged");
+        var mobile = await GraphAsync(new AutomationGraphRequest("DeviceBindings",
+            DeviceBinding: "Mobile", EnableDesktop: true, EnableMobile: false,
+            ExecutionLocation: "Authorised remote executor", Waiting: true))
+            .ConfigureAwait(false);
+        Expect(mobile.DeviceBinding == "Mobile" && !mobile.EnabledOnThisDevice &&
+               mobile.ExecutionLocation == "Authorised remote executor" &&
+               mobile.Waiting && mobile.OfflineRestrictedAndWaitingStatesShownTruthfully &&
+               mobile.ChangingOneBindingLeavesAnotherDeviceUnchanged &&
+               mobile.ThisDeviceAndAuthorisedRemoteExecutorAreExplicitChoices,
+            "Mobile device binding did not keep its binding independent or show waiting/explicit executor state");
+
+        return "Automations graph places readable node cards on a pan-and-zoom canvas with name, short purpose, input/output ports and status; the selected node inspector occupies the side area; zoom remains readable with visible percentage and reset/fit actions without shrinking all labels as the only route. Add node and canvas context search show registered node types from the actual capability catalogue; choosing one places it at the requested point and focuses required fields; unsupported imported nodes remain named placeholders with saved data rather than dropped. Dragging from a port shows its type and highlights compatible targets; releasing on an incompatible target explains the mismatch without creating an invalid hidden edge; selected connections expose Delete via context menu/keyboard and deletion preserves both nodes. Clicking selects, header drag moves, blank-canvas drag pans, and editing a text field never pans/moves the node; multi-selection, keyboard movement and context commands address selected graph objects consistently with undo for draft edits. When/If/Then shows trigger, conditions and actions as readable editable sections while preserving graph identity; unrepresentable graphs identify the limit and keep nodes intact rather than flattening. Schedule trigger shows Start time, Timezone, day/repeat controls, missed-run policy and next occurrences; day chips expose selected state by more than colour alone; Save trigger updates the draft while stating the active revision's existing schedule until activation. Device bindings expose Desktop/Mobile selectors, Enabled on this device, trigger, execution location, conditions and missed-trigger policy; changing one binding leaves the other device unchanged; This device and an authorised remote executor are explicit choices with offline/restricted/waiting states shown truthfully. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

@@ -208,6 +208,7 @@ public sealed class V10Runtime
         ConnectMessages = new ConnectMessagesService();
         ConnectCalls = new ConnectCallsService();
         AutomationLibrary = new AutomationLibraryService();
+        AutomationGraph = new AutomationGraphService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -381,6 +382,7 @@ public sealed class V10Runtime
     public IConnectMessagesService ConnectMessages { get; }
     public IConnectCallsService ConnectCalls { get; }
     public IAutomationLibraryService AutomationLibrary { get; }
+    public IAutomationGraphService AutomationGraph { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
