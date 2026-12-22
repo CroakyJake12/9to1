@@ -1704,6 +1704,21 @@
       "V10-REQ-01662",
       "V10-REQ-01663",
       "V10-REQ-01664"
+    ],
+    "dev.shared-authoring-behaviour": [
+      "V10-REQ-01665",
+      "V10-REQ-01666",
+      "V10-REQ-01667",
+      "V10-REQ-01668",
+      "V10-REQ-01669",
+      "V10-REQ-01670",
+      "V10-REQ-01671",
+      "V10-REQ-01672",
+      "V10-REQ-01673",
+      "V10-REQ-01674",
+      "V10-REQ-01675",
+      "V10-REQ-01676",
+      "V10-REQ-01677"
     ]
   },
   "product_checks": [

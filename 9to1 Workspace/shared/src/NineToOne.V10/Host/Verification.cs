@@ -225,6 +225,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.sculpt-modes-transform-creation", SculptModesTransformCreationAsync).ConfigureAwait(false);
         await Add(checks, "dev.sculpt-assets-checkpoints-outputs", SculptAssetsCheckpointsOutputsAsync).ConfigureAwait(false);
         await Add(checks, "dev.media-authoring-behaviour", MediaAuthoringBehaviourAsync).ConfigureAwait(false);
+        await Add(checks, "dev.shared-authoring-behaviour", SharedAuthoringBehaviourAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -37095,6 +37096,181 @@ public sealed class VerificationRunner
             "Cross-app placement with invalid policy or missing link was treated as inspectable");
 
         return "Media authoring behaviour: each application retains native objects, media references and editable properties; saving preserves those structures; exporting image/mix/video/render creates an output with its own destination/status while the editable project remains available. Trimming/masking/fades/transforms/adjustments preserve original media, allow source inspection and undo; removing a project placement never deletes its original file; source-file deletion uses the source owner's explicit operation. Previews identify project and selection/time; loading/stale/unavailable/reduced-quality previews are distinguishable from a current rendered result; thumbnails, waveform caches or queued jobs are never presented as evidence final output exists. Application boundaries assign compositions to Frame, audio projects to Wave, sequences to Motion and native 3D projects to Sculpt; shared assets retain owner/identity/revision; cross-app placement declares follow-source, pinned-revision or independent-copy policy with an inspectable link back to the source. Validation verified";
+    }
+
+    private async Task<string> SharedAuthoringBehaviourAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SharedAuthoringView> SharedAsync(SharedAuthoringRequest request) =>
+            await rt.SharedAuthoring.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var agent = await SharedAsync(new SharedAuthoringRequest("Open",
+            ProjectId: "project-1", SelectedArtifact: "layer-title", PermissionLevel: "edit",
+            AgentEntryBelowEditorOrInSharedContextualPanel: true,
+            AgentProposesEditsShowsAffectedLayersClipsObjects: true,
+            OpeningAgentStartsMediaCaptureOrGeneration: true)).ConfigureAwait(false);
+        Expect(agent.AgentEntryBelowEditorOrSharedPanelWithArtifactAndPermission &&
+               agent.SelectedArtifact == "layer-title" && agent.PermissionLevel == "edit" &&
+               agent.AgentProposesEditsAgainstSourceShowsAffectedObjects &&
+               !agent.OpeningAgentStartsMediaCaptureOrGeneration,
+            "Contextual agent did not sit below editor/contextual panel with artifact/permission, propose source-ground edits/affected objects or avoid starting capture/generation on open");
+
+        var content = await SharedAsync(new SharedAuthoringRequest("SharedContent",
+            SharedObjectTypes: ["text", "vector", "image", "media"],
+            UsesSharedEditAndMediaContractsPreservingDomainSemantics: true,
+            MovingContentPreservesStructureAndSourceReferences: true,
+            ConversionOrFlatteningDisclosedBeforeCommit: true,
+            EditableOriginalRetained: true)).ConfigureAwait(false);
+        Expect(content.SharedObjectTypes.SequenceEqual(
+                   ["text", "vector", "image", "media"], StringComparer.Ordinal) &&
+               content.SharedContentUsesSharedContractsAndPreservesDomainSemantics &&
+               content.MovingContentPreservesStructureAndSourceReferences &&
+               content.ConversionOrFlatteningDisclosedBeforeCommitWithEditableOriginalRetained,
+            "Shared content did not use shared contracts/domain semantics, preserve structure/source refs or disclose conversion with editable original retained");
+        var hiddenConversion = await SharedAsync(new SharedAuthoringRequest("SharedContent",
+            ConversionOrFlatteningDisclosedBeforeCommit: false,
+            EditableOriginalRetained: true)).ConfigureAwait(false);
+        Expect(!hiddenConversion.ConversionOrFlatteningDisclosedBeforeCommitWithEditableOriginalRetained,
+            "Undisclosed conversion was treated as disclosed before commitment");
+
+        var history = await SharedAsync(new SharedAuthoringRequest("History",
+            CanonicalHistory: ["add layer", "trim clip", "apply adjustment"],
+            UndoRedoActOnCanonicalProjectOperationHistory: true,
+            ViewNavigationDistinctFromSourceEdits: true,
+            RestoreOrExternalUpdateIdentifiesRevisionAndScope: true,
+            ExternalUpdateRevision: "rev-8", ExternalUpdateScope: "layer-title",
+            LaterUndoTargetsStaleOrUnrelatedWork: true)).ConfigureAwait(false);
+        Expect(history.CanonicalHistory.SequenceEqual(
+                   ["add layer", "trim clip", "apply adjustment"], StringComparer.Ordinal) &&
+               history.UndoRedoActOnCanonicalProjectOperationHistory &&
+               history.ViewNavigationDistinctFromSourceEdits &&
+               history.RestoreOrExternalUpdateIdentifiesRevisionAndScope &&
+               history.ExternalUpdateRevision == "rev-8" &&
+               history.ExternalUpdateScope == "layer-title" &&
+               !history.LaterUndoTargetsStaleOrUnrelatedWork,
+            "History did not use canonical project operation history, separate view navigation, identify external/restore revision/scope or avoid stale/unrelated undo");
+        var noRevision = await SharedAsync(new SharedAuthoringRequest("History",
+            RestoreOrExternalUpdateIdentifiesRevisionAndScope: true,
+            ExternalUpdateRevision: null, ExternalUpdateScope: null)).ConfigureAwait(false);
+        Expect(!noRevision.RestoreOrExternalUpdateIdentifiesRevisionAndScope,
+            "Restore/external update without revision/scope was treated as identified");
+        var emptyHistory = await SharedAsync(new SharedAuthoringRequest("History",
+            CanonicalHistory: [])).ConfigureAwait(false);
+        Expect(!emptyHistory.UndoRedoActOnCanonicalProjectOperationHistory,
+            "Empty canonical history was treated as supporting Undo/Redo");
+
+        var collab = await SharedAsync(new SharedAuthoringRequest("Collaboration",
+            CollaboratorMembers: ["user:owner", "user:designer", "assistant:reviewer"],
+            UserRole: "Owner",
+            ShowsProjectMembersAndEffectiveRoles: true,
+            CollaboratorSelectionDistinguishableFromUserSelection: true,
+            ConflictingEditsRevokedAccessInterruptedSyncRetainLocalWork: true,
+            IdentifiesAffectedSourceInsteadOfUnrelatedCopy: true)).ConfigureAwait(false);
+        Expect(collab.ShowsProjectMembersAndEffectiveRoles &&
+               collab.CollaboratorMembers.Count == 3 && collab.UserRole == "Owner" &&
+               collab.CollaboratorSelectionDistinguishableFromUserSelection &&
+               collab.ConflictingEditsRevokedAccessInterruptedSyncRetainLocalWork &&
+               collab.IdentifiesAffectedSourceInsteadOfUnrelatedCopy,
+            "Collaboration did not show members/roles, distinguish selections, retain recoverable local work on conflict/revocation/sync issue or identify affected source");
+        var conflictLost = await SharedAsync(new SharedAuthoringRequest("Collaboration",
+            ConflictingEditsRevokedAccessInterruptedSyncRetainLocalWork: false,
+            IdentifiesAffectedSourceInsteadOfUnrelatedCopy: false)).ConfigureAwait(false);
+        Expect(!conflictLost.ConflictingEditsRevokedAccessInterruptedSyncRetainLocalWork &&
+               !conflictLost.IdentifiesAffectedSourceInsteadOfUnrelatedCopy,
+            "Conflicting edit state that lost local work or replaced with unrelated copy was treated as recoverable");
+
+        var narrow = await SharedAsync(new SharedAuthoringRequest("NarrowLayout",
+            NarrowScreen: true, MainCanvasOrTimelinePrimary: true,
+            PanelsBecomeReachableDrawersOrTabsForSameSelection: true,
+            OpeningPanelsPreservesPlayheadAndUnsavedFields: true,
+            KeyboardCoversActiveFieldOrCommitCancel: true)).ConfigureAwait(false);
+        Expect(narrow.NarrowScreen && narrow.MainCanvasOrTimelineRemainsPrimary &&
+               narrow.PanelsReachableAsDrawersOrTabsForSameSelection &&
+               narrow.OpeningPanelsPreservesPlayheadAndUnsavedFields &&
+               !narrow.KeyboardCoversActiveFieldOrCommitCancel,
+            "Narrow layout did not keep canvas/timeline primary, panels reachable as drawers/tabs, playhead/unsaved fields preserved or keyboard clear of active field");
+        var wide = await SharedAsync(new SharedAuthoringRequest("NarrowLayout",
+            NarrowScreen: false, MainCanvasOrTimelinePrimary: false,
+            PanelsBecomeReachableDrawersOrTabsForSameSelection: false,
+            OpeningPanelsPreservesPlayheadAndUnsavedFields: false)).ConfigureAwait(false);
+        Expect(!wide.NarrowScreen && wide.MainCanvasOrTimelineRemainsPrimary &&
+               wide.PanelsReachableAsDrawersOrTabsForSameSelection &&
+               wide.OpeningPanelsPreservesPlayheadAndUnsavedFields,
+            "Wide layout unnecessarily imposed narrow-screen constraints");
+
+        var precision = await SharedAsync(new SharedAuthoringRequest("Precision",
+            NumericPositionAndTimeControlsAccompanyPrecisionGestures: true,
+            NamedCommands: ["Move up", "Move down", "Set position", "Set time"],
+            KeyboardFocusSelectedStateValidationAndStatusAvailableToAssistiveTech: true,
+            ReducedMotionSimplifiesUiAnimationWithoutChangingMediaTiming: true))
+            .ConfigureAwait(false);
+        Expect(precision.NumericPositionAndTimeControlsAccompanyPrecisionGestures &&
+               precision.NamedCommands.SequenceEqual(
+                   ["Move up", "Move down", "Set position", "Set time"], StringComparer.Ordinal) &&
+               precision.KeyboardFocusSelectionValidationAndOperationStatusAvailableToAssistiveTech &&
+               precision.ReducedMotionSimplifiesUiWithoutChangingMediaTiming,
+            "Accessible precision did not provide numeric position/time controls with named commands, assistive-tech state or reduced-motion without media timing changes");
+
+        var resources = await SharedAsync(new SharedAuthoringRequest("Permissions",
+            ProcessingLocal: false, ProcessingDestinationShown: true,
+            LocalOrRemoteDestinationAndCapabilityShown: true,
+            MissingPermissionsDevicesOrResourcesScopedUnavailable: true,
+            ChangingAppSettingGrantsNewExternalCapabilityOrStartsService: true))
+            .ConfigureAwait(false);
+        Expect(!resources.ProcessingLocal && resources.ProcessingDestinationShown &&
+               resources.LocalOrRemoteDestinationAndCapabilityShown &&
+               resources.MissingPermissionsDevicesOrResourcesScopedUnavailable &&
+               !resources.ChangingAppSettingGrantsNewExternalCapabilityOrStartsService,
+            "Permission/resources did not show actual destination/capability, scoped unavailable states or prevent settings granting capability/starting services");
+        var hiddenDestination = await SharedAsync(new SharedAuthoringRequest("Permissions",
+            ProcessingDestinationShown: false,
+            LocalOrRemoteDestinationAndCapabilityShown: true)).ConfigureAwait(false);
+        Expect(!hiddenDestination.LocalOrRemoteDestinationAndCapabilityShown,
+            "Processing destination without display was treated as shown");
+
+        var settings = await SharedAsync(new SharedAuthoringRequest("Settings",
+            SettingsOpenAppRowAndWorkflowLinks: true,
+            SettingsSharedAppSettingsAndPermissions: true,
+            FrameExportOptionsReopensImageExportReview: true,
+            WaveStemsOpensStemControls: true,
+            MotionRenderOptionsOpensVideoExportReview: true,
+            WorkflowLinksRetainProjectRealState: true,
+            SharedAppearanceLayoutAndAiUseExistingOwners: true)).ConfigureAwait(false);
+        Expect(settings.SettingsShowOpenAppWorkflowLinksSharedSettingsAndPermissions &&
+               settings.FrameExportOptionsReopensImageExportReview &&
+               settings.WaveStemsOpensStemControls &&
+               settings.MotionRenderOptionsOpensVideoExportReview &&
+               settings.WorkflowLinksRetainSelectedProjectRealState &&
+               settings.SharedAppearanceLayoutAndAiUseExistingOwners,
+            "Settings did not show app row/workflow links/shared settings/permissions, reopen Frame/Wave/Motion reviews or retain project state/existing owners");
+
+        var header = await SharedAsync(new SharedAuthoringRequest("Header",
+            HostedApp: true, UsesHavenAccountControlInHostedApp: true,
+            HasVersionHistoryAndCommentsIconButtons: true,
+            CommentsOpensSourceAnchoredDiscussionWithoutReplacingSelection: true,
+            BadgesReflectActualRecords: true)).ConfigureAwait(false);
+        Expect(header.VersionHistoryAndCommentsIconButtonsPresent &&
+               header.HistoryOpensProjectRevisions &&
+               header.CommentsOpenSourceAnchoredDiscussionWithoutReplacingSelection &&
+               header.BadgesReflectActualRecords &&
+               header.HostedApp && header.UsesHavenAccountControlInHostedAppOrStandaloneAccess,
+            "Header did not place History/Comments icons, open revisions/source-anchored comments without replacing selection, reflect actual badges or use Haven account control when hosted");
+
+        var agentCollab = await SharedAsync(new SharedAuthoringRequest("AgentCollaborators",
+            SupportsAgentCollaborators: true,
+            AgentInvitationNamesProjectRoleAndScope: true,
+            InvitingAgentStartsJobOrGrantsUnrelatedAccessOrDuplicatesDocument: true,
+            SupportedAgentRoles: ["Reviewer assistant", "Lighting specialist"]))
+            .ConfigureAwait(false);
+        Expect(agentCollab.SupportsAgentCollaborators &&
+               agentCollab.AgentInvitationWorkflowNamesProjectRoleAndScope &&
+               agentCollab.SupportedAgentRoles.SequenceEqual(
+                   ["Reviewer assistant", "Lighting specialist"], StringComparer.Ordinal) &&
+               !agentCollab.InvitingAgentStartsJobOrGrantsUnrelatedAccessOrDuplicatesDocument,
+            "Agent collaborators did not expose invitation workflow naming project/role/scope or invited agent wrongly started job/granted access/duplicated identity");
+
+        return "Shared authoring behaviour: contextual agent entry sits below the main editor or in the shared contextual panel with selected artifact/permission identifiable, proposing edits against that source and showing affected layers/clips/objects before consequential changes; opening never starts capture/generation. Compatible text/vector/image/media objects use shared CAP-EDIT/CAP-MEDIA contracts preserving domain-native semantics; moving preserves structure/source references; conversion/flattening is disclosed before commitment with editable original retained. Undo/Redo act on canonical project operation history; view navigation stays distinct; restore/external updates identify revision/scope so later undo never targets stale/unrelated work. Collaborate shows project/members/effective roles; collaborator selection is distinguishable; conflicting edits/revoked access/interrupted sync retain recoverable local work and identify the affected source rather than replacing with an unrelated copy. Narrow layouts keep canvas/timeline primary with reachable drawers/tabs for same selection, preserving playhead/unsaved fields and keyboard clearance. Numeric position/time controls and named commands accompany precision gestures; focus/selection/validation/status are exposed to assistive tech; reduced motion simplifies UI without changing media timing/authored animation. Processing shows actual local/remote destination and capability; missing permissions/devices/resources produce scoped unavailable states; app setting changes never grant external capability or start services. Settings show Open app/workflow links/Shared app settings/Permissions; Frame Export, Wave Stems and Motion Render links reopen their reviews retaining the selected project's real state; shared appearance/layout/AI use existing owners. Header places History/Comments icon buttons beside collaboration, uses Haven's account control when hosted, opens revisions/source-anchored comments without replacing editor selection and badges reflect actual records. Collaborate exposes agent collaborator invitations naming project/role/scope without silently starting jobs, granting unrelated access or duplicating document identity. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
