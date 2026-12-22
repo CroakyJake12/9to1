@@ -1731,6 +1731,18 @@
       "V10-REQ-01685",
       "V10-REQ-01686",
       "V10-REQ-01687"
+    ],
+    "dev.boards-pages-navigation": [
+      "V10-REQ-01688",
+      "V10-REQ-01689",
+      "V10-REQ-01690",
+      "V10-REQ-01691",
+      "V10-REQ-01692",
+      "V10-REQ-01693",
+      "V10-REQ-01694",
+      "V10-REQ-01695",
+      "V10-REQ-01696",
+      "V10-REQ-01697"
     ]
   },
   "product_checks": [

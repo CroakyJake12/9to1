@@ -227,6 +227,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.media-authoring-behaviour", MediaAuthoringBehaviourAsync).ConfigureAwait(false);
         await Add(checks, "dev.shared-authoring-behaviour", SharedAuthoringBehaviourAsync).ConfigureAwait(false);
         await Add(checks, "dev.boards-workspace-architecture", BoardsWorkspaceArchitectureAsync).ConfigureAwait(false);
+        await Add(checks, "dev.boards-pages-navigation", BoardsPagesNavigationAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -37506,6 +37507,218 @@ public sealed class VerificationRunner
             "Choosing View during an unfinished geometry gesture did not cancel preview/preserve last committed geometry");
 
         return "Boards architecture and workspace: a Board is a persistent document with an ordered section/page hierarchy; a Native page combines flowing blocks, positioned objects and editable page ink, while Write/Canvas/Chat pages open their owning editor/conversation retaining original content identity; page references and originals remain distinct, moving pages changes Board hierarchy not external files, and Board Expert belongs to the whole Board. The start view uses the shared Work launch layout with New board/Open/Import/Templates above recent Boards; New board creates an Untitled local draft with focused Native page and recovery-journal retention before canonical save, keeping the Unsaved draft label until canonical save succeeds and never requiring model load. Open restores the selected page/navigation/scroll/editing mode/permitted pending work; missing recent items show recorded name/location/recovery actions; templates use shared preview/creation. Desktop uses a 256-unit sidebar, 760-unit centred Native column without sheet cards/inner windows, consistent 9UI, compact toolbar above page below Haven controls, document coordinates beyond the column and reserved bottom agent space with no content/recovery hidden behind it. Sidebar identity places Boards/Collapse, Board identity/file-menu, save state, Undo/Redo/Search pages, Board Expert row, scrolling tree, footer New page/account avatar and Trash; Board name click does not rename. The Board file menu is rounded/aligned/bounded with all grouped commands, shared Document tools, destination-aware Save, unsaved-draft Name/Destination form committing only there, recoverable cancel, Save as preserving Board identity, independent Save a copy, small Rename field, invalid-name explanation and dismissal that preserves page/caret. Compact toolbar orders Add/Drawing/Format left and Edit-View/Collaborate/Page settings right with visible labels, no repeated title/save/breadcrumb, full page settings and authored page title. Inline Format expands within the same toolbar, wraps, shows chevron/accessible state, stays open while selecting/typing/nested menus, toggles collapse and closes nested menus before toolbar on Escape. Edit/View, Locked layout, Snap and agent permission are independent states; View preserves navigation/selection/copy/search/reading while preventing edits; Locked layout blocks positioned moves/resizes while allowing flowing text/ink; agent authority never alters controls or grants rights. Validation verified";
+    }
+
+    private async Task<string> BoardsPagesNavigationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<BoardsNavigationView> NavAsync(BoardsNavigationRequest request) =>
+            await rt.BoardsNavigation.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var rows = await NavAsync(new BoardsNavigationRequest("Open",
+            RowHeight: 32, IndentPerLevel: 16,
+            DisclosureChevronBeforeContainerIconAndLabel: true,
+            PageRowsUseOwningIconAndSectionsFolderIcon: true,
+            HoverRevealsOverflowAndGripWithoutLabelShift: true,
+            SelectedPageRoundedAccentAndStrongerText: true,
+            KeyboardFocusSeparateOutline: true,
+            ClickPageLabelOpensPage: true, ClickChevronOnlyExpandCollapse: true,
+            ClickSectionSelectsOrganisationalDestinationNotEditablePage: true))
+            .ConfigureAwait(false);
+        Expect(rows.PageTreeRowsAre32UnitsWith16Indent &&
+               rows.RowHeight == 32 && rows.IndentPerLevel == 16 &&
+               rows.ChevronPrecedesContainerIconAndLabel &&
+               rows.PageRowsUseOwningIconAndSectionsFolderIcon &&
+               rows.HoverRevealsOverflowAndGripWithoutLabelShift &&
+               rows.SelectedPageRoundedAccentAndStrongerText &&
+               rows.KeyboardFocusSeparateOutline &&
+               rows.ClickPageLabelOpensPage &&
+               rows.ClickChevronOnlyExpandsOrCollapsesDescendants &&
+               rows.ClickSectionSelectsOrganisationalDestinationNotEditablePage,
+            "Page tree rows did not use 32/16 metrics, chevrons/icons/hover controls, selection/focus treatments or separate label/chevron/section clicks");
+        var badRows = await NavAsync(new BoardsNavigationRequest("Open",
+            RowHeight: 28, IndentPerLevel: 12,
+            ClickSectionSelectsOrganisationalDestinationNotEditablePage: false))
+            .ConfigureAwait(false);
+        Expect(!badRows.PageTreeRowsAre32UnitsWith16Indent &&
+               !badRows.ClickSectionSelectsOrganisationalDestinationNotEditablePage,
+            "Wrong row metrics/section click were treated as specified");
+
+        var returning = await NavAsync(new BoardsNavigationRequest("Returning",
+            CurrentPageId: "page-3", NextPageId: "page-2",
+            RetainsScrollCaretSelectedObjectsZoomAndUnsentAgentDraft: true,
+            SelectingAnotherSwitchesEditorToolbarPropertiesTogetherAfterRetainingDraft: true,
+            ReturningRestoresAgainstSurvivingAnchors: true,
+            DelayedLoadFromPreviousPageReplacesCurrent: true,
+            LoadingPageKeepsRowAndTitleWithBoundedArea: true))
+            .ConfigureAwait(false);
+        Expect(returning.RetainsScrollCaretSelectedObjectsZoomAndAgentDraft &&
+               returning.SelectingAnotherSwitchesEditorToolbarPropertiesTogether &&
+               returning.ReturningRestoresStatesAgainstSurvivingAnchors &&
+               !returning.DelayedLoadReplacesCurrentPage &&
+               returning.LoadingKeepsRowAndTitleWithBoundedArea,
+            "Opening/returning did not retain per-page state, switch editor/toolbar/Properties together or shield from delayed loads");
+        var missing = await NavAsync(new BoardsNavigationRequest("Returning",
+            MissingOrInaccessiblePage: true,
+            MissingPagePlaceholderHasRetryLocateOriginalAndRemoveReference: true))
+            .ConfigureAwait(false);
+        Expect(missing.MissingPage && missing.MissingPageShowsNamedPlaceholderWithRetryLocateRemove,
+            "Missing/inaccessible page did not show named placeholder with Retry/Locate original/Remove reference");
+        var missingPlaceholder = await NavAsync(new BoardsNavigationRequest("Returning",
+            MissingOrInaccessiblePage: true,
+            MissingPagePlaceholderHasRetryLocateOriginalAndRemoveReference: false))
+            .ConfigureAwait(false);
+        Expect(!missingPlaceholder.MissingPageShowsNamedPlaceholderWithRetryLocateRemove,
+            "Missing page without placeholder actions was treated as recoverable");
+
+        var search = await NavAsync(new BoardsNavigationRequest("SearchPages",
+            SearchFieldOpensBelowIdentityWithIconClearAndScope: true,
+            SearchQuery: "island", Shortcut: "Ctrl+P",
+            ShortcutOpensPagePickerWhileWorkspaceFocused: true,
+            PrintingRemainsInFileMenu: true,
+            ResultsShowPageIconTitleSectionPathAndMatchingExcerpt: true,
+            ArrowKeysMoveHighlightEnterOpensEscapeCloses: true,
+            OriginalTreeSelectionRemainsUntilActivation: true,
+            AiSearchIsExplicitOptionBesideConventionalSearch: true,
+            AiSearchUsesSharedCitedResultBehaviour: true)).ConfigureAwait(false);
+        Expect(search.SearchFieldBelowIdentityWithIconClearAndScope &&
+               search.ShortcutOpensPagePickerWhileWorkspaceFocused &&
+               search.Shortcut == "Ctrl+P" && search.PrintingRemainsInFileMenu &&
+               search.ResultsShowIconTitleSectionPathAndExcerpt &&
+               search.ArrowKeysMoveHighlightEnterOpensEscapeCloses &&
+               search.OriginalTreeSelectionRemainsUntilActivation &&
+               search.AiSearchExplicitOptionBesideConventionalSearch &&
+               search.AiSearchUsesSharedCitedResultBehaviour,
+            "Search pages did not place field/shortcut/results/controls/AI option or keep original tree selection until activation");
+        var badShortcut = await NavAsync(new BoardsNavigationRequest("SearchPages",
+            Shortcut: "Ctrl+Print",
+            ShortcutOpensPagePickerWhileWorkspaceFocused: true)).ConfigureAwait(false);
+        Expect(!badShortcut.ShortcutOpensPagePickerWhileWorkspaceFocused,
+            "Invalid page picker shortcut was treated as active");
+
+        var creation = await NavAsync(new BoardsNavigationRequest("Creation",
+            CreationTypes: ["Native", "Write", "Canvas", "Chat", "New section"],
+            DestinationSectionOrParent: "section-1",
+            NewPageOpensAddToBoardAboveFooterWithCloseAndDestinationField: true,
+            MenuShowsNativeWriteCanvasChatThenNewSection: true,
+            EachCreationRowHasIconLabelAndOneLinePurpose: true,
+            ScopedChatAppears: true,
+            AddExistingOpensAuthorisedOriginalPicker: true,
+            OpeningMenuOrChangingDestinationAllocatesNothing: true,
+            SelectingCreationTypeCreatesOneItemRevealsInTreeAndFocusesEditable: true,
+            DestinationFieldOpensHierarchyWithProposedParentHighlighted: true,
+            ChoosingNewParentUpdatesDraftAndDestinationLabel: true,
+            AddExistingShowsNameOwnerLocationAndRevisionPolicyBeforeAdd: true,
+            UnavailableEditorReason: "Canvas editor unavailable",
+            TreePlacementFailedAfterOwnerCreation: false))
+            .ConfigureAwait(false);
+        Expect(creation.NewPageOpensAddToBoardAboveFooterWithCloseAndDestination &&
+               creation.MenuShowsNativeWriteCanvasChatAndNewSection &&
+               creation.CreationTypes.SequenceEqual(
+                   ["Native", "Write", "Canvas", "Chat", "New section"], StringComparer.Ordinal) &&
+               creation.EachCreationRowHasIconLabelAndPurpose &&
+               !creation.ScopedChatAppears &&
+               creation.AddExistingOpensAuthorisedOriginalPicker &&
+               creation.OpeningMenuOrChangingDestinationAllocatesNothing &&
+               creation.SelectingCreationTypeCreatesOneItemRevealsAndFocuses &&
+               creation.DestinationFieldShowsHierarchyWithProposedParentHighlighted &&
+               creation.ChoosingNewParentUpdatesDraftAndLabel &&
+               creation.AddExistingShowsNameOwnerLocationRevisionBeforeAdd,
+            "Creation entry did not place Add-to-Board menu above footer, list creation types/purpose, exclude scoped Chat, allocate nothing on open or update destination/draft");
+        var placementFailed = await NavAsync(new BoardsNavigationRequest("Creation",
+            TreePlacementFailedAfterOwnerCreation: true,
+            CreatedOriginalName: "New Native page",
+            RecoveryOffersFinishAddingWithoutCreatingAnother: true)).ConfigureAwait(false);
+        Expect(placementFailed.TreePlacementFailed &&
+               placementFailed.CreatedOriginalName == "New Native page" &&
+               placementFailed.RecoveryOffersFinishAddingWithoutAnotherOriginal,
+            "Owner-created page with failed tree placement did not offer Finish adding without creating another original");
+
+        var menu = await NavAsync(new BoardsNavigationRequest("RowMenu",
+            RowMenuTargetId: "page-2", ActivePageId: "page-3",
+            OverflowRightClickLongPressOpenSameMenuForExactRow: true,
+            RowMenuCommands: ["Open", "Rename", "Change icon", "New child page", "New section",
+                "Move to", "Duplicate", "Copy page link", "Move to Trash"],
+            EmbeddedOriginalAddsOpenInAppAndInspectReference: true,
+            RenameEditableFieldEnterCommitsEscapeRestoresF2Invokes: true,
+            ActivePageSelectionAndMenuTargetRemainDistinct: true)).ConfigureAwait(false);
+        Expect(menu.RowMenuOpensForExactRowFromOverflowRightClickLongPress &&
+               menu.RowMenuHasApplicableCommands &&
+               menu.RowMenuCommands.Count == 9 &&
+               menu.EmbeddedOriginalAddsOpenInAppAndInspectReference &&
+               menu.RenameInlineWithEnterEscapeAndF2 &&
+               menu.ActivePageSelectionAndMenuTargetRemainDistinct &&
+               menu.RowMenuTargetId == "page-2" && menu.ActivePageId == "page-3",
+            "Row menu did not open for exact row with applicable commands, embedded original actions, inline rename or distinct active page/menu target");
+
+        var moving = await NavAsync(new BoardsNavigationRequest("Move",
+            MovingRowId: "page-2", DropDestinationId: "section-2",
+            DragBeyondThresholdLiftsPage: true,
+            InsertionLineBeforeAfterAndHighlightedContainer: true,
+            HoverExpandsCollapsedAndTreeScrollsAtEdges: true,
+            EscapeOrInvalidDropRestoresOriginalHierarchy: true,
+            MoveToProvidesSameDestinationsWithoutDragging: true,
+            CyclesDescendantMovesAndDeniedDestinationsRejectedWithExplanation: true,
+            DuplicateCreatesIndependentBoardOwnedContentAndNewIdentities: true,
+            DuplicateRetainsExternalRefsAndPreservesInternalLinks: true)).ConfigureAwait(false);
+        Expect(moving.DragLiftsCapturedPageBeyondThreshold &&
+               moving.InsertionLineAndHighlightedContainerShown &&
+               moving.HoverExpandsCollapsedAndEdgesScroll &&
+               moving.EscapeOrInvalidDropRestoresOriginalHierarchy &&
+               moving.MoveToProvidesSameDestinationsWithoutDrag &&
+               moving.CyclesDescendantAndDeniedDestinationsRejectedWithExplanation &&
+               moving.DuplicateCreatesIndependentContentWithNewIdentities &&
+               moving.DuplicateRetainsExternalRefsAndPreservesInternalLinks,
+            "Moving/duplicating did not show lift/insertion/containers/hover/edge scroll, restore on cancel/invalid drop, reject bad destinations or duplicate independently preserving refs/links");
+
+        var mobile = await NavAsync(new BoardsNavigationRequest("Collapse",
+            SidebarCollapsed: true, CompactWidth: true,
+            CollapseLeavesLabelledPagesControlAtToolbarLeft: true,
+            CompactPagesDrawerOverDimmedBackdropWithIdentityExpertHierarchyAndFooter: true,
+            DrawerScrollsIndependentlyWithHeaderAndCloseVisible: true,
+            SelectingPageOpensAndClosesDrawer: true,
+            EscapeXOrBackdropDismissesWithoutChangingPage: true,
+            FocusReturnsToPagesUnlessOtherVisibleControlActivated: true,
+            CaretAndPendingWorkRemainRecoverableOnResize: true)).ConfigureAwait(false);
+        Expect(mobile.SidebarCollapsed && mobile.CompactWidth &&
+               mobile.CollapseLeavesLabelledPagesControlAtToolbarLeft &&
+               mobile.CompactPagesDrawerOverContentWithFullNavigation &&
+               mobile.DrawerScrollsIndependentlyWithHeaderAndCloseVisible &&
+               mobile.SelectingPageOpensAndClosesDrawer &&
+               mobile.EscapeXOrBackdropDismissesWithoutChangingPage &&
+               mobile.FocusReturnsToPagesUnlessOtherControlActivated &&
+               mobile.CaretAndPendingWorkRecoverableThroughoutResize,
+            "Collapse/mobile navigation did not leave Pages control, provide drawer with identity/hierarchy/footers, independent scroll, dismiss/restore focus or preserve caret/pending work");
+
+        var trash = await NavAsync(new BoardsNavigationRequest("Trash",
+            TrashItemId: "trash-1", FormerParentId: "section-1",
+            FormerOrder: 2, Author: "user:jacob",
+            MoveToTrashRetainsFormerParentOrderAuthorAndDeletionTime: true,
+            TrashViewShowsFieldsAndPreview: true,
+            FormerParentAvailable: false,
+            RestoreUsesDestinationPickerWhenParentUnavailable: true,
+            RestoredKeepsRecoverableIdentitiesAndRevealedInTree: true,
+            DeletePermanentlyNamesExactContentAndDescendantsWithSeparateConfirmation: true,
+            PurgingReferenceDeletesIndependentlyOwnedSource: true)).ConfigureAwait(false);
+        Expect(trash.TrashRetainsFormerParentOrderAuthorAndDeletionTime &&
+               trash.FormerParentId == "section-1" && trash.FormerOrder == 2 &&
+               trash.Author == "user:jacob" &&
+               trash.TrashViewShowsFieldsAndPreview &&
+               !trash.FormerParentAvailable &&
+               trash.RestoreUsesDestinationPickerWhenParentUnavailable &&
+               trash.RestoredKeepsRecoverableIdentitiesAndRevealedInTree &&
+               trash.DeletePermanentlyNamesContentAndDescendantsWithSeparateConfirmation &&
+               !trash.PurgingReferenceDeletesIndependentlyOwnedSource,
+            "Trash/restoration did not retain former parent/order/author/time, show fields/preview, use destination picker when parent unavailable, preserve identities or protect independent sources");
+        var trashBad = await NavAsync(new BoardsNavigationRequest("Trash",
+            FormerParentId: "", Author: "",
+            MoveToTrashRetainsFormerParentOrderAuthorAndDeletionTime: true))
+            .ConfigureAwait(false);
+        Expect(!trashBad.TrashRetainsFormerParentOrderAuthorAndDeletionTime,
+            "Trash item without former parent/author was treated as retaining recoverable metadata");
+
+        return "Boards pages, sections and navigation: page tree uses 32-unit rows and 16-unit indentation, disclosure chevrons before container icons/labels, owning icons for pages and folder icons for sections, hover overflow/grip without label shift, rounded accent selection, separate keyboard focus outline, label clicks that open pages, chevron clicks that only expand/collapse and section clicks that select organisational destinations. Each page retains scroll/caret/selected objects/zoom/unsent agent draft; selecting another switches editor/toolbar/Properties together after retaining the draft; returning restores against surviving anchors; delayed loads never replace the current page; loading keeps row/title with bounded area; missing pages show named placeholders with Retry/Locate original/Remove reference. Search pages opens a compact field with icon/clear/scope, Ctrl/Cmd+P opens the picker while workspace is focused, printing stays in File, results show icon/title/section path/excerpt, arrows/Enter/Escape navigate, original tree selection remains until activation, and AI search is explicit beside conventional search using shared cited results. New page opens Add to your Board above the footer with close/Destination, lists Native/Write/Canvas/Chat/New section with icon/label/purpose, never shows scoped Chat, and Add existing opens the authorised original picker; opening/changing destination allocates nothing; selecting a type creates one item/reveals/focuses it. Destination opens the highlighted hierarchy; choosing a parent updates draft/label; Add existing shows name/owner/location/revision policy; unavailable editors are disabled with a reason; owner-created pages that fail tree placement offer Finish adding without creating another original. Row menus open from overflow/right-click/long-press for the exact row with Open/Rename/Change icon/New child page/New section/Move to/Duplicate/Copy page link/Move to Trash plus embedded Open in app/Inspect reference; inline rename supports Enter/Escape/F2; active page and menu target stay distinct. Moving shows lift/insertion line/highlighted container, hover expansion/edge scroll, escape/invalid-drop restore, Move to alternatives, rejects cycles/descendants/denied destinations and duplicates independently with new identities preserving external references/internal links. Collapse leaves a labelled Pages control; compact widths open a Pages drawer over a dimmed backdrop with identity/Expert/hierarchy/footer, independent scroll, visible header/close, select-to-open-close, Escape/X/backdrop dismissal without page change, focus return and caret/pending-work recovery across resizing. Move to Trash retains former parent/order/author/deletion time; Trash shows fields/preview; Restore returns to valid parent or destination picker; restored items keep identities and reveal in tree; permanent deletion names content/descendants with separate confirmation and never deletes independently owned sources. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
