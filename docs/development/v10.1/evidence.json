@@ -1679,6 +1679,16 @@
       "V10-REQ-01643",
       "V10-REQ-01644",
       "V10-REQ-01645"
+    ],
+    "dev.sculpt-modes-transform-creation": [
+      "V10-REQ-01646",
+      "V10-REQ-01647",
+      "V10-REQ-01648",
+      "V10-REQ-01649",
+      "V10-REQ-01650",
+      "V10-REQ-01651",
+      "V10-REQ-01652",
+      "V10-REQ-01653"
     ]
   },
   "product_checks": [

@@ -222,6 +222,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.motion-titles-properties-deliver", MotionTitlesPropertiesDeliverAsync).ConfigureAwait(false);
         await Add(checks, "dev.motion-render-recovery", MotionRenderRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "dev.sculpt-workspace-project", SculptWorkspaceProjectAsync).ConfigureAwait(false);
+        await Add(checks, "dev.sculpt-modes-transform-creation", SculptModesTransformCreationAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -36666,6 +36667,163 @@ public sealed class VerificationRunner
             "View navigation did not expose named orientations/orbit/zoom/axis indicator or kept wire/display changes display-only");
 
         return "Sculpt workspace and native project: retains full compatible Blender-derived scope (modelling/sculpting, UV/material, rigging/animation, procedural nodes, simulation, lighting, rendering, compositing, drawing, video editing, scripting/extensions) beyond initial tabs and Games assets with donor adaptations recorded against the pinned version. Initial layout places viewport centrally, Outliner/Properties right and Asset Browser lower edge; header shows project/save/revision/Checkpoint/Restore/destination links; Layout/Modeling/Sculpting/Shading are direct tabs with remaining workspaces reachable via selector. Open/Save preserve native .blend structure and linked/appended data semantics with stable scene/collection/object/data-block/material identities; unsupported data stays explicitly identified and recoverable rather than silently dropped. Outliner shows hierarchy/disclosure/type icons and selected-row treatment, synchronizes selection with viewport/properties, operates named-object commands with keyboard alternatives to dragging. Properties/Assets controls show/hide without changing project, expose active state, restore relevant selection/view on reopen and never delete inspected objects/assets on close. View controls expose named Front/Right/Top/Isometric orientations with orbit/zoom and compact axis indicator; wire/display controls alter display only and never create source revisions or change transforms. Validation verified";
+    }
+
+    private async Task<string> SculptModesTransformCreationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SculptEditingView> SculptAsync(SculptEditingRequest request) =>
+            await rt.SculptEditing.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var modes = await SculptAsync(new SculptEditingRequest("Modes",
+            HeaderModes: ["Object", "Edit", "Sculpt"], ActiveMode: "Sculpt",
+            ActiveTargetKind: "mesh", ValidModesEnabledOnly: true,
+            SwitchingPreservesSelectedObjectIdentityAndToolContext: true)).ConfigureAwait(false);
+        Expect(modes.ModesAppearTogetherInViewportContextHeader &&
+               modes.HeaderModes.SequenceEqual(
+                   ["Object", "Edit", "Sculpt"], StringComparer.Ordinal) &&
+               modes.OnlyValidModesForActiveTargetEnabled &&
+               modes.NonMeshEditingUnavailableReason is null &&
+               modes.SwitchingModePreservesSelectedObjectIdentityAndToolContext,
+            "Modes did not appear together in viewport context header, enable only valid target modes or preserve object identity/tool context");
+        var nonMesh = await SculptAsync(new SculptEditingRequest("Modes",
+            ActiveMode: "Edit", ActiveTargetKind: "curve")).ConfigureAwait(false);
+        Expect(!nonMesh.OnlyValidModesForActiveTargetEnabled &&
+               nonMesh.NonMeshEditingUnavailableReason is not null &&
+               nonMesh.NonMeshEditingUnavailableReason.Contains("Mesh editing", StringComparison.OrdinalIgnoreCase),
+            "Non-mesh selection did not disable mesh editing or explain why");
+
+        var tools = await SculptAsync(new SculptEditingRequest("Tools",
+            Tools: ["Select", "Move", "Rotate", "Scale"], ActiveTool: "Move",
+            ToolsUseRecognisableIconsShortTooltipsAndSelectedTreatment: true,
+            ActiveToolExposesRelevantManipulator: true,
+            KeyboardAndNumericControlsProvideSameOperations: true,
+            TouchLayoutsExposeNamedControlsWithoutHover: true)).ConfigureAwait(false);
+        Expect(tools.ToolsUseRecognisableIconsShortTooltipsAndSelectedTreatment &&
+               tools.ActiveTool == "Move" &&
+               tools.ActiveToolExposesRelevantManipulator &&
+               tools.KeyboardAndNumericControlsProvideSameOperations &&
+               tools.TouchLayoutsExposeNamedControlsWithoutHover,
+            "Tools did not use recognisable icons/tooltips/selected treatment, expose active manipulator, keyboard/numeric equivalents or touch named controls");
+        var badTool = await SculptAsync(new SculptEditingRequest("Tools",
+            Tools: ["Select", "Move"], ActiveTool: "Extrude",
+            ToolsUseRecognisableIconsShortTooltipsAndSelectedTreatment: true)).ConfigureAwait(false);
+        Expect(!badTool.ToolsUseRecognisableIconsShortTooltipsAndSelectedTreatment,
+            "Active tool outside the tool list was treated as available");
+
+        var transform = await SculptAsync(new SculptEditingRequest("Transforms",
+            LocationX: "1.0", LocationY: "2.0", LocationZ: "3.0",
+            RotationX: "10°", RotationY: "0°", RotationZ: "45°",
+            ScaleX: "1.5", ScaleY: "1.5", ScaleZ: "1.5",
+            CoordinateSpace: "Local",
+            NumericEditsAndManipulatorsChangeSameValues: true,
+            CancelGestureRestoresStartingState: true,
+            UndoRecoversCompleteAcceptedTransform: true)).ConfigureAwait(false);
+        Expect(transform.PropertiesShowLocationRotationScaleInLabelledXyzFields &&
+               transform.CoordinateSpace == "Local" && transform.CoordinateSpaceStated &&
+               transform.NumericEditsAndManipulatorsChangeSameValues &&
+               transform.CancelGestureRestoresStartingState &&
+               transform.UndoRecoversCompleteAcceptedTransform,
+            "Transforms did not show labelled Location/Rotation/Scale X/Y/Z with coordinate space, same numeric/manipulator values, cancel restore or complete undo");
+
+        var geometry = await SculptAsync(new SculptEditingRequest("Geometry",
+            ConnectedGeometryEngine: true, ActiveBrushOrTool: "Draw",
+            BrushParameters: "Radius 24 px, Strength 0.5",
+            HeaderShowsActiveBrushAndParameters: true,
+            ViewportCursorIndicatesScope: true,
+            CompletedOperationsUndoable: true,
+            PreviewLabelledUnavailableForSourceEditingWhenDisconnected: true,
+            ClaimsSuccessfulStrokeWithoutGeometryEngine: true)).ConfigureAwait(false);
+        Expect(geometry.ConnectedGeometryEngine &&
+               geometry.ActiveBrushOrTool == "Draw" &&
+               geometry.BrushParameters == "Radius 24 px, Strength 0.5" &&
+               geometry.HeaderShowsActiveBrushAndParameters &&
+               geometry.ViewportCursorIndicatesScope &&
+               geometry.CompletedOperationsUndoable &&
+               !geometry.ClaimsSuccessfulStrokeWithoutGeometryEngine,
+            "Geometry/sculpting did not show active brush/params/scope/undo or avoid success claims without engine");
+        var disconnected = await SculptAsync(new SculptEditingRequest("Geometry",
+            ConnectedGeometryEngine: false,
+            PreviewLabelledUnavailableForSourceEditingWhenDisconnected: true,
+            ClaimsSuccessfulStrokeWithoutGeometryEngine: true)).ConfigureAwait(false);
+        Expect(!disconnected.ConnectedGeometryEngine &&
+               disconnected.PreviewLabelledUnavailableForSourceEditingWhenDisconnected &&
+               !disconnected.ClaimsSuccessfulStrokeWithoutGeometryEngine,
+            "Preview without a connected geometry engine was not labelled unavailable for source editing");
+        var disconnectedUnlabelled = await SculptAsync(new SculptEditingRequest("Geometry",
+            ConnectedGeometryEngine: false,
+            PreviewLabelledUnavailableForSourceEditingWhenDisconnected: false))
+            .ConfigureAwait(false);
+        Expect(!disconnectedUnlabelled.PreviewLabelledUnavailableForSourceEditingWhenDisconnected,
+            "Disconnected preview without unavailable label was treated as labelled");
+
+        var materials = await SculptAsync(new SculptEditingRequest("MaterialsAndUvs",
+            AssignedMaterial: "material-terrain",
+            ShadingAndMaterialPropertiesExposeAssignedMaterial: true,
+            UvMaterialAndTextureEditorsOperateOnNativeData: true,
+            ApplicationThemeChangesAuthoredMaterialColoursOrTextureLighting: true))
+            .ConfigureAwait(false);
+        Expect(materials.AssignedMaterial == "material-terrain" &&
+               materials.ShadingAndMaterialPropertiesExposeAssignedMaterial &&
+               materials.UvMaterialAndTextureEditorsOperateOnNativeData &&
+               !materials.ApplicationThemeChangesAuthoredMaterialColoursOrTextureLighting,
+            "Materials/UVs did not expose assigned material, operate on native data or keep app theme from changing authored colours/texture lighting");
+
+        var animation = await SculptAsync(new SculptEditingRequest("AnimationAndRigging",
+            SceneRange: "1-240", PlayheadTime: "00:00:05:12",
+            SelectedRigOrObject: "rig-character",
+            AnimationChannels: ["Location X", "Rotation Z", "Scale"],
+            Keyframes: ["frame 1: 0.0", "frame 48: 1.5"],
+            PlaybackStateDistinctFromSourceEditing: true,
+            KeyframeOrRigChangeSavedWithNativeProjectAndUndoable: true,
+            PreviewCacheReplacesEditableSource: true)).ConfigureAwait(false);
+        Expect(animation.AnimationWorkspacesExposeRangePlayheadSelectionChannelsKeyframes &&
+               animation.SceneRange == "1-240" &&
+               animation.PlayheadTime == "00:00:05:12" &&
+               animation.SelectedRigOrObject == "rig-character" &&
+               animation.AnimationChannels.Count == 3 && animation.Keyframes.Count == 2 &&
+               animation.PlaybackStateDistinctFromSourceEditing &&
+               animation.KeyframeOrRigChangeSavedWithNativeProjectAndUndoable &&
+               !animation.PreviewCacheReplacesEditableSource,
+            "Animation/rigging did not expose range/playhead/selection/channels/keyframes, separate playback from editing, save/undo keyframes or preserve editable source over cache");
+        var noRange = await SculptAsync(new SculptEditingRequest("AnimationAndRigging",
+            SceneRange: "", PlayheadTime: "", SelectedRigOrObject: "",
+            AnimationChannels: [], Keyframes: [])).ConfigureAwait(false);
+        Expect(!noRange.AnimationWorkspacesExposeRangePlayheadSelectionChannelsKeyframes,
+            "Animation workspace without range/playhead/selection/channels/keyframes was treated as exposed");
+
+        var nodes = await SculptAsync(new SculptEditingRequest("NodesAndSimulation",
+            NodeEditorDomain: "material",
+            ValidPorts: ["Color", "Vector", "Fac"],
+            NodeEditorShowsRelevantDomainAndValidPorts: true,
+            SimulationSource: "geometry:terrain", SimulationRange: "1-120",
+            SimulationDependencies: ["material-terrain", "collision-plane"],
+            SimulationCacheLocation: "cache/simulation/terrain",
+            SimulationControlsIdentifySourceRangeDependenciesAndCache: true,
+            SimulationRunIsExplicitOperation: true,
+            ReportsActualProgressAndErrors: true,
+            StaticSuccessLookingPreviewWithoutRunning: true)).ConfigureAwait(false);
+        Expect(nodes.NodeEditorDomain == "material" &&
+               nodes.ValidPorts.SequenceEqual(["Color", "Vector", "Fac"], StringComparer.Ordinal) &&
+               nodes.NodeEditorShowsRelevantDomainAndValidPorts &&
+               nodes.SimulationSource == "geometry:terrain" &&
+               nodes.SimulationRange == "1-120" &&
+               nodes.SimulationDependencies.SequenceEqual(
+                   ["material-terrain", "collision-plane"], StringComparer.Ordinal) &&
+               nodes.SimulationCacheLocation == "cache/simulation/terrain" &&
+               nodes.SimulationControlsIdentifySourceRangeDependenciesAndCache &&
+               nodes.SimulationRunIsExplicitOperation &&
+               nodes.ReportsActualProgressAndErrors &&
+               !nodes.StaticSuccessLookingPreviewWithoutRunning,
+            "Nodes/simulation did not show domain/valid ports, identify source/range/dependencies/cache, require explicit run with real progress/errors or avoid static success preview");
+        var incompleteSim = await SculptAsync(new SculptEditingRequest("NodesAndSimulation",
+            SimulationDependencies: [], NodeEditorShowsRelevantDomainAndValidPorts: true))
+            .ConfigureAwait(false);
+        Expect(!incompleteSim.SimulationControlsIdentifySourceRangeDependenciesAndCache,
+            "Simulation without dependencies was treated as fully identified");
+
+        return "Sculpt modes, transforms and creation: Object/Edit/Sculpt appear together in viewport context header with only valid target modes enabled; non-mesh selections explain mesh editing unavailability; switching preserves object identity and tool context. Select/Move/Rotate/Scale use recognisable icons, tooltips and selected treatment; active tool exposes its manipulator; keyboard/numeric controls provide the same operations and touch exposes named controls without hover. Properties show Location/Rotation/Scale in labelled X/Y/Z fields with stated coordinate space; numeric edits and manipulators change the same values; cancelling restores starting state and undo recovers the complete accepted transform. Edit operations/sculpt brushes target actual selected geometry with header brush/params, cursor scope, undoable operations; disconnected preview is labelled unavailable for source editing and never claims a successful stroke. Materials/UVs expose assigned material, operate on native data and keep app theme from changing authored colours/texture data/lighting. Animation exposes scene range/playhead/selected rig/channels/keyframes, distinct playback, native saved undoable keyframe/rig changes and no cache replacing source. Node editors show domain/valid ports; simulation/bake controls identify source/range/dependencies/cache, run explicitly with actual progress/errors and never present a static success-looking preview. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
