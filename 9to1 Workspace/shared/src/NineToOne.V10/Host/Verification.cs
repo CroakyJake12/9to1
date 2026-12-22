@@ -178,6 +178,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.terminal-workspace", TerminalWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.prototype-workspace", PrototypeWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.organise-domain", OrganiseDomainAsync).ConfigureAwait(false);
+        await Add(checks, "dev.files-browser-workspace", FilesBrowserWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -29971,6 +29972,390 @@ public sealed class VerificationRunner
             "Source revocation did not remove protected previews, stop future unauthorised actions or preserve the owner's original");
 
         return "Organise preserves app boundaries: Connect owns communication, Planner owns time/planned work, Files owns storage navigation/organisation, Automations owns repeatable workflows, Maps owns places/routes, Projector owns external-display experiences, Launcher owns mobile home layout and Collection owns launch references; opening one app's object from another preserves its owner/identity. A file appearance, calendar reference, Collection entry or Projector tile identifies its original target; renaming/moving does not create an unrelated copy; removing a placement is distinct from deleting the original, and denied/missing targets remain explicit recoverable states. Users perform workflows through visible controls and contextual Agents use the same authorised operations/objects; suggestions or generated drafts remain reviewable until their commit action and descriptions are never presented as evidence that an operation occurred. Interface principles use shared compact density, upright typography, consistent spacing and seamless navigation surfaces; hosted apps use Haven tab/address rows without duplicate title bars; floating panels remain above content and inside bounds; specialised authoring surfaces retain content-specific layouts. Real states keep local save, sync, external submission, remote acknowledgement and completion distinct; unavailable providers/executors are never fictional success; retrying after an uncertain external effect reconciles the original before submitting a duplicate. Sharing an organisation or joining a room never grants every referenced source; UI, Agent, Automation and direct-link operations respect current owner permissions; source revocation removes protected previews and stops future unauthorised actions without silently deleting the owner's original. Validation verified";
+    }
+
+    private async Task<string> FilesBrowserWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FilesBrowserWorkspaceView> FilesAsync(FilesBrowserRequest request) =>
+            await rt.FilesBrowser.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var wrapper = await FilesAsync(new FilesBrowserRequest("OpenWrapper",
+            WrapperId: "games-scenes", AppIdentity: "Games", AppIcon: "gamepad-2",
+            Accent: "games-accent", AuthorisedRoot: "/games/project", ProjectContext: "proj-game",
+            NavigationDestinations: ["Scenes", "Contents"], TypePresentation: ["Scene", "Script"],
+            CreationMenu: ["New scene", "Import"], RegisteredCommands: ["Set as Main Scene", "Open"],
+            Properties: ["Name", "Type"], Compact: true)).ConfigureAwait(false);
+        Expect(wrapper.SectionHeading == "Files" && wrapper.WrapperId == "games-scenes" &&
+               wrapper.AppIdentity == "Games" && wrapper.AppIcon == "gamepad-2" &&
+               wrapper.Accent == "games-accent" && wrapper.AuthorisedRoot == "/games/project" &&
+               wrapper.ProjectContext == "proj-game" &&
+               wrapper.NavigationDestinations.SequenceEqual(["Scenes", "Contents"], StringComparer.Ordinal) &&
+               wrapper.TypePresentation.SequenceEqual(["Scene", "Script"], StringComparer.Ordinal) &&
+               wrapper.CreationMenu.SequenceEqual(["New scene", "Import"], StringComparer.Ordinal) &&
+               wrapper.RegisteredCommands.SequenceEqual(["Set as Main Scene", "Open"], StringComparer.Ordinal) &&
+               wrapper.Properties.SequenceEqual(["Name", "Type"], StringComparer.Ordinal) &&
+               wrapper.EditorRouting && wrapper.CompactPresentation && wrapper.PreviewsEnabled &&
+               wrapper.CurrentPath == "/games/project" &&
+               wrapper.ReusableEmbeddableFoundation &&
+               wrapper.SpecialisedProjectBrowsersBuiltOnFoundation &&
+               wrapper.ReusesActualLocationNavigationListGridSelectionSearchSortFolderManagementDragDropClipboardFileOperationsPreviewsDetailsAndContextMenu &&
+               wrapper.WrapperScopeConstrainsSearchAndActions &&
+               wrapper.WrapperNeverGrantsAdditionalAccess && wrapper.NoSecondSourceOfTruth &&
+               wrapper.PreventsEscapingProjectScopeWithoutAuthorisedRoute &&
+               wrapper.CommandsRegisteredThroughSharedActionAuthority &&
+               wrapper.CommandsResolvedAgainstActualResourceAndProject &&
+               wrapper.WrapperMayReplaceOrHideIrrelevantGenericCommands &&
+               wrapper.PreservesApplicableFilesOperations &&
+               wrapper.OwningOperationsUsedForRenameMoveDeleteAndCreation &&
+               wrapper.PreservesProjectReferencesAndValidationReview &&
+               wrapper.SharedBrowserChangesBenefitAllWrappers &&
+               wrapper.DomainSpecificBehaviourStaysWithOwner &&
+               wrapper.ManageGameAndSceneContentsDrawerAreFirstSpecialisedConsumers &&
+               wrapper.SuitableForFutureBuildAndCreateBrowsers &&
+               wrapper.ExistingStandaloneFilesBehaviourSupported &&
+               wrapper.VerifiedCommonBehaviourAndWrapperCommandsAgainstRealSharedResources,
+            "Files browser wrapper did not supply its identity/root/context/commands/compact presentation or preserve shared foundation/scope/owning-operation rules");
+        await ExpectV10Async(
+            () => rt.FilesBrowser.ApplyAsync(new FilesBrowserRequest("Navigate",
+                WrapperId: "games-scenes", NavigatePath: "/outside"), owner),
+            "files.scope_denied", "escaping the wrapper scope without an authorised route")
+            .ConfigureAwait(false);
+
+        var standalone = await FilesAsync(new FilesBrowserRequest("OpenWrapper",
+            WrapperId: "files", AppIdentity: "Files", AppIcon: "folder", Accent: "blue",
+            AuthorisedRoot: "/", Compact: false)).ConfigureAwait(false);
+        Expect(standalone.AppIdentity == "Files" && standalone.AuthorisedRoot == "/" &&
+               !standalone.CompactPresentation && standalone.ExistingStandaloneFilesBehaviourSupported,
+            "Standalone Files wrapper was not supported after using a specialised wrapper");
+        var navigated = await FilesAsync(new FilesBrowserRequest("Navigate",
+            NavigatePath: "/workspace")).ConfigureAwait(false);
+        Expect(navigated.CurrentPath == "/workspace" &&
+               navigated.Breadcrumbs.Count == 2 &&
+               navigated.Breadcrumbs[0] is { Label: "Files", Path: "/", Current: false } &&
+               navigated.Breadcrumbs[1] is { Label: "workspace", Path: "/workspace", Current: true } &&
+               navigated.LocationShownAsNavigableBreadcrumbsOrTypedLocation &&
+               navigated.SearchFieldScope == "/workspace" &&
+               navigated.LocalSearchFieldNamesFolderScope &&
+               navigated.LocationControlsOrder.SequenceEqual(
+                   ["Search", "New", "Sort", "List/Grid"], StringComparer.Ordinal) &&
+               navigated.EditingPathDoesNotStartGlobalWebSearch &&
+               navigated.BackForwardAndUpPreserveLocationHistory &&
+               navigated.LocationHistoryPreserved,
+            "Location controls did not show breadcrumbs/search/new/sort/view order, folder scope or location-history semantics");
+
+        foreach (var item in new[]
+        {
+            new FilesBrowserRequest("CreateItem", ItemId: "folder-docs", Name: "Docs",
+                Path: "/workspace/Docs", Kind: "folder", OwnerApp: "Files"),
+            new FilesBrowserRequest("CreateItem", ItemId: "board-main", Name: "Alpha.9to1board",
+                Path: "/workspace/Alpha.9to1board", Kind: "file", OwnerApp: "Boards",
+                Extension: ".9to1board", SizeBytes: 4096, Tags: ["design", "board"]),
+            new FilesBrowserRequest("CreateItem", ItemId: "image-alpha", Name: "Alpha.png",
+                Path: "/workspace/Alpha.png", Kind: "file", OwnerApp: "Pictures",
+                Extension: ".png", SizeBytes: 2048, Availability: "CloudOnly", ThumbnailFailed: true),
+            new FilesBrowserRequest("CreateItem", ItemId: "notes-a", Name: "notes.txt",
+                Path: "/workspace/Alpha/notes.txt", Kind: "file", OwnerApp: "Notes", Extension: ".txt"),
+            new FilesBrowserRequest("CreateItem", ItemId: "notes-b", Name: "notes.txt",
+                Path: "/workspace/Beta/notes.txt", Kind: "file", OwnerApp: "Notes", Extension: ".txt")
+        })
+        {
+            await FilesAsync(item).ConfigureAwait(false);
+        }
+
+        var listed = await FilesAsync(new FilesBrowserRequest("Open", WrapperId: "files"))
+            .ConfigureAwait(false);
+        Expect(listed.ViewMode == "List" && listed.SortField == "Name" &&
+               listed.SortDirection == "Ascending" &&
+               listed.ListShowsNameModifiedSizeAvailability && listed.LeadingAppFileIcon &&
+               listed.IconContentInsetPx == 16 && listed.CompleteRowTintOnSelectedRow &&
+               listed.ComfortableCellPadding && listed.HeaderSortingShowsFieldAndDirection &&
+               listed.SortingDoesNotChangeItemIdentity && listed.ListRows.Count == 3 &&
+               listed.ListRows.Single(row => row.ItemId == "board-main") is
+               {
+                   Name: "Alpha.9to1board",
+                   Size: "4 KB",
+                   Availability: "Available",
+                   LeadingIcon: "layout-board",
+                   IconContentInsetPx: 16,
+                   Selected: false,
+                   CompleteRowTint: true,
+                   ComfortableCellPadding: true,
+                   IdentityStable: true
+               } &&
+               listed.ListRows.Single(row => row.ItemId == "image-alpha") is
+               {
+                   Name: "Alpha.png",
+                   Size: "2 KB",
+                   Availability: "CloudOnly",
+                   LeadingIcon: "image"
+               } &&
+               listed.ListRows.Single(row => row.ItemId == "folder-docs") is
+               {
+                   Name: "Docs",
+                   LeadingIcon: "folder"
+               } &&
+               listed.ListRows.All(row => !string.IsNullOrWhiteSpace(row.Modified)),
+            "List view did not show Name/Modified/Size/Availability, leading icon/16px inset, row tint/padding or stable sorted identities");
+
+        var sorted = await FilesAsync(new FilesBrowserRequest("SetSort",
+            SortField: "Size", SortDirection: "Descending")).ConfigureAwait(false);
+        Expect(sorted.SortField == "Size" && sorted.SortDirection == "Descending" &&
+               sorted.SortingDoesNotChangeItemIdentity &&
+               sorted.ListRows.Select(row => row.ItemId).OrderBy(id => id, StringComparer.Ordinal)
+                   .SequenceEqual(["board-main", "folder-docs", "image-alpha"], StringComparer.Ordinal) &&
+               listed.ListRows.Select(row => row.ItemId).OrderBy(id => id, StringComparer.Ordinal)
+                   .SequenceEqual(sorted.ListRows.Select(row => row.ItemId).OrderBy(id => id, StringComparer.Ordinal)),
+            "Header sorting did not show field/direction or changed item identities");
+
+        var selected = await FilesAsync(new FilesBrowserRequest("SelectItem",
+            SelectItemId: "board-main")).ConfigureAwait(false);
+        Expect(selected.SelectedItemIds.SequenceEqual(["board-main"], StringComparer.Ordinal) &&
+               selected.SelectionCount == 1 && selected.SingleClickSelects &&
+               selected.OpeningActionDistinctFromSelection && selected.ExplicitOpenButtonPresent &&
+               selected.DoubleClickOrExplicitOpenButton && selected.ShiftCtrlExtendsSelection &&
+               selected.DetailsShowsTypeSizeModifiedLocationAvailabilityAndTags &&
+               selected.DetailsType == "file" && selected.DetailsSize == "4 KB" &&
+               selected.DetailsLocation == "/workspace/Alpha.9to1board" &&
+               selected.DetailsAvailability == "Available" &&
+               selected.DetailsTags.SequenceEqual(["design", "board"], StringComparer.Ordinal) &&
+               selected.DetailsHasOpenInOwningApp &&
+               selected.ListRows.Single(row => row.ItemId == "board-main").Selected,
+            "Single-click selection or Details did not show type/size/modified/location/availability/tags/open in owning app");
+
+        var openedBoard = await FilesAsync(new FilesBrowserRequest("OpenItem",
+            ItemId: "board-main")).ConfigureAwait(false);
+        Expect(openedBoard.OpenResolvedOwnerApp == "Boards" &&
+               openedBoard.OpenResolvedActualOwner && openedBoard.SameEditableBoardsDocumentForBoardFile &&
+               openedBoard.OpenWithCompatibleAvailableApps.Contains("Boards") &&
+               openedBoard.OpenWithCompatibleAvailableApps.Contains("Files") &&
+               openedBoard.OpenDefaultApp == "Boards" &&
+               openedBoard.OpenWithShowsDeliberateDefaultChoice && openedBoard.OpenSucceeded &&
+               openedBoard.OpenFailureState is null && openedBoard.OpenFailureNextStep is null,
+            "Opening a .9to1board did not resolve the actual Boards owner, same editable document or deliberate Open-with default");
+        var openedWith = await FilesAsync(new FilesBrowserRequest("OpenItem", ItemId: "board-main",
+            OpenWithApps: ["Boards", "Code"], OpenWithApp: "Code", SetDefaultOpenApp: true))
+            .ConfigureAwait(false);
+        Expect(openedWith.OpenWithCompatibleAvailableApps.SequenceEqual(["Boards", "Code"], StringComparer.Ordinal) &&
+               openedWith.OpenDefaultApp == "Code" &&
+               openedWith.OpenWithShowsDeliberateDefaultChoice && openedWith.OpenSucceeded,
+            "Open with did not show compatible available applications with a deliberate default choice");
+
+        await FilesAsync(new FilesBrowserRequest("CreateItem", ItemId: "orphan", Name: "orphan.txt",
+            Path: "/workspace/orphan.txt", Kind: "file", OwnerApp: "Notes", Extension: ".txt",
+            OwnerAvailable: false)).ConfigureAwait(false);
+        await FilesAsync(new FilesBrowserRequest("CreateItem", ItemId: "previewless", Name: "previewless.bin",
+            Path: "/workspace/previewless.bin", Kind: "file", OwnerApp: "Files",
+            Extension: ".bin", PreviewSupported: false)).ConfigureAwait(false);
+        await FilesAsync(new FilesBrowserRequest("CreateItem", ItemId: "locked", Name: "locked.txt",
+            Path: "/workspace/locked.txt", Kind: "file", OwnerApp: "Notes", Extension: ".txt",
+            Availability: "Inaccessible")).ConfigureAwait(false);
+
+        var cloudOnly = await FilesAsync(new FilesBrowserRequest("OpenItem", ItemId: "image-alpha"))
+            .ConfigureAwait(false);
+        Expect(!cloudOnly.OpenSucceeded && cloudOnly.OpenFailureState == "Cloud-only file" &&
+               cloudOnly.OpenFailureNextStep is not null &&
+               cloudOnly.OpenFailureNextStep.Contains("download", StringComparison.OrdinalIgnoreCase),
+            "A cloud-only file did not present its specific next step");
+        var missingOwner = await FilesAsync(new FilesBrowserRequest("OpenItem", ItemId: "orphan"))
+            .ConfigureAwait(false);
+        Expect(!missingOwner.OpenSucceeded && missingOwner.OpenFailureState == "Missing owner" &&
+               missingOwner.OpenFailureNextStep is not null &&
+               missingOwner.OpenFailureNextStep.Contains("application", StringComparison.OrdinalIgnoreCase),
+            "A missing owner did not present its specific next step");
+        var unsupportedPreview = await FilesAsync(new FilesBrowserRequest("OpenItem", ItemId: "previewless"))
+            .ConfigureAwait(false);
+        Expect(!unsupportedPreview.OpenSucceeded &&
+               unsupportedPreview.OpenFailureState == "Unsupported preview" &&
+               unsupportedPreview.OpenFailureNextStep is not null &&
+               unsupportedPreview.OpenFailureNextStep.Contains("owning application", StringComparison.OrdinalIgnoreCase),
+            "An unsupported preview did not present its specific next step");
+        var inaccessible = await FilesAsync(new FilesBrowserRequest("OpenItem", ItemId: "locked"))
+            .ConfigureAwait(false);
+        Expect(!inaccessible.OpenSucceeded && inaccessible.OpenFailureState == "Inaccessible source" &&
+               inaccessible.OpenFailureNextStep is not null &&
+               inaccessible.OpenFailureNextStep.Contains("access", StringComparison.OrdinalIgnoreCase),
+            "An inaccessible source did not present its specific next step");
+
+        var grid = await FilesAsync(new FilesBrowserRequest("SetView", ViewMode: "Grid"))
+            .ConfigureAwait(false);
+        Expect(grid.ViewMode == "Grid" && grid.CurrentPath == "/workspace" &&
+               grid.SelectedItemIds.SequenceEqual(["board-main"], StringComparer.Ordinal) &&
+               grid.SortField == "Size" && grid.SortDirection == "Descending" &&
+               grid.SwitchingListToGridPreservesFolderSelectionAndSorting &&
+               grid.GridShowsPreviewOrTypeArtworkAboveNameAndAvailability &&
+               grid.GridTiles.Count == 6 &&
+               grid.GridTiles.Single(tile => tile.ItemId == "image-alpha") is
+               {
+                   PreviewKind: "Icon",
+                   ThumbnailFailed: true,
+                   RetainsFileIconAndIdentity: true,
+                   Preview: "image"
+               } &&
+               grid.GridTiles.Single(tile => tile.ItemId == "board-main") is
+               {
+                   PreviewKind: "Thumbnail",
+                   ThumbnailFailed: false,
+                   RetainsFileIconAndIdentity: true,
+                   Selected: true
+               } &&
+               grid.FailedThumbnailRetainsFileIconAndIdentity,
+            "Grid view did not show preview/type artwork, preserve folder/selection/sorting or retain failed-thumbnail file identity");
+
+        var multi = await FilesAsync(new FilesBrowserRequest("SelectItem",
+            SelectItemId: "image-alpha", ExtendSelection: true)).ConfigureAwait(false);
+        Expect(multi.SelectedItemIds.SequenceEqual(["board-main", "image-alpha"], StringComparer.Ordinal) &&
+               multi.SelectionCount == 2 &&
+               multi.MultipleSelectionShowsCountAndSharedActions &&
+               multi.MultipleSelectionSharedActions.Count >= 4 &&
+               multi.MultipleSelectionSharedActions.Contains("Open") &&
+               multi.MultipleSelectionSharedActions.Contains("Move to Trash"),
+            "Shift/Ctrl multi-selection did not show the count and applicable shared actions");
+
+        var context = await FilesAsync(new FilesBrowserRequest("ContextMenu",
+            ContextItemId: "board-main", KeyboardContextMenu: true)).ConfigureAwait(false);
+        Expect(context.ContextMenuOpen && context.ContextMenuBesideSelectedItem &&
+               context.ContextMenuCompact && context.ContextMenuDoesNotMoveSelectionToAnotherRow &&
+               context.SelectedItemIds.SequenceEqual(["board-main", "image-alpha"], StringComparer.Ordinal) &&
+               context.ContextActions.Select(action => action.Action).SequenceEqual(
+                   [
+                       "Open", "Open with", "Rename", "Cut", "Copy", "Move to", "Add to Favourites",
+                       "Move to Trash", "Properties"
+                   ], StringComparer.Ordinal) &&
+               context.ContextActions.All(action => !string.IsNullOrWhiteSpace(action.KeyboardHint)) &&
+               context.ContextMenuKeyboardHintsOnTrailingEdge &&
+               context.DisabledContextActionsExplainMissingCapabilityOrPermission,
+            "Context menu did not open beside the selected item without moving selection, list actions/hints or explain disabled actions");
+        await FilesAsync(new FilesBrowserRequest("SelectItem", SelectItemId: "folder-docs"))
+            .ConfigureAwait(false);
+        var folderContext = await FilesAsync(new FilesBrowserRequest("ContextMenu",
+            ContextItemId: "folder-docs", KeyboardContextMenu: true)).ConfigureAwait(false);
+        Expect(folderContext.ContextMenuDoesNotMoveSelectionToAnotherRow &&
+               folderContext.ContextActions.Single(action => action.Action == "Open with") is
+               {
+                   Enabled: false,
+                   DisabledReason: not null
+               } &&
+               folderContext.DisabledContextActionsExplainMissingCapabilityOrPermission,
+            "A disabled context action for a folder did not explain the missing capability");
+
+        var search = await FilesAsync(new FilesBrowserRequest("Search", SearchQuery: "notes.txt",
+            SearchProvider: "Files", SearchScope: "/")).ConfigureAwait(false);
+        Expect(search.SearchActive && search.SearchQuery == "notes.txt" &&
+               search.SearchProvider == "Files" && search.SearchScope == "/" &&
+               search.SearchRetainsQueryAndIdentifiesProviderAndScope &&
+               search.SearchResultsShowLocationContext && search.SearchResults.Count == 2 &&
+               search.SearchResults.Select(result => result.DisplayLocation).Distinct(StringComparer.Ordinal).Count() == 2 &&
+               search.SearchResults.Any(result => result.LocationPath == "/workspace/Alpha/notes.txt") &&
+               search.SearchResults.Any(result => result.LocationPath == "/workspace/Beta/notes.txt"),
+            "Search did not retain query/provider/scope or show enough location context for identically named files");
+        var noMatches = await FilesAsync(new FilesBrowserRequest("Search", SearchQuery: "zzz-missing",
+            SearchProvider: "Files", SearchScope: "/")).ConfigureAwait(false);
+        Expect(noMatches.SearchActive && noMatches.SearchResults.Count == 0 &&
+               noMatches.BrowseState == "NoMatches" && noMatches.NoMatchesState &&
+               !noMatches.EmptyFolderState && !noMatches.FailedListingState &&
+               !noMatches.OfflineProviderState && !noMatches.AccessDeniedState &&
+               noMatches.SeparateNoMatchesEmptyFolderFailedListingOfflineProviderAndAccessDeniedStates,
+            "No matches was not a distinct search failure state");
+
+        await FilesAsync(new FilesBrowserRequest("Search", SearchQuery: "", SearchProvider: "Files",
+            SearchScope: "/")).ConfigureAwait(false);
+        await FilesAsync(new FilesBrowserRequest("Navigate", NavigatePath: "/workspace/Empty"))
+            .ConfigureAwait(false);
+        var emptyFolder = await FilesAsync(new FilesBrowserRequest("Open")).ConfigureAwait(false);
+        Expect(emptyFolder.CurrentPath == "/workspace/Empty" &&
+               emptyFolder.BrowseState == "EmptyFolder" && emptyFolder.EmptyFolderState &&
+               !emptyFolder.FailedListingState && !emptyFolder.OfflineProviderState &&
+               !emptyFolder.AccessDeniedState,
+            "Empty folder was not a distinct state");
+        var failedListing = await FilesAsync(new FilesBrowserRequest("Open",
+            FolderState: "FailedListing")).ConfigureAwait(false);
+        Expect(failedListing.BrowseState == "FailedListing" && failedListing.FailedListingState,
+            "Failed listing was not a distinct state");
+        var offlineProvider = await FilesAsync(new FilesBrowserRequest("Open",
+            FolderState: "OfflineProvider")).ConfigureAwait(false);
+        Expect(offlineProvider.BrowseState == "OfflineProvider" &&
+               offlineProvider.OfflineProviderState,
+            "Offline provider was not a distinct state");
+        var accessDenied = await FilesAsync(new FilesBrowserRequest("Open",
+            FolderState: "AccessDenied", CloudOutage: true)).ConfigureAwait(false);
+        Expect(accessDenied.BrowseState == "AccessDenied" && accessDenied.AccessDeniedState &&
+               accessDenied.CloudOutage &&
+               accessDenied.LocalFolderViewRemainsUsableDuringCloudOutage &&
+               accessDenied.SeparateNoMatchesEmptyFolderFailedListingOfflineProviderAndAccessDeniedStates,
+            "Access denied or local usability during a cloud outage was not preserved");
+
+        await FilesAsync(new FilesBrowserRequest("Navigate", NavigatePath: "/workspace")).ConfigureAwait(false);
+        await FilesAsync(new FilesBrowserRequest("Navigate", NavigatePath: "/workspace/Docs")).ConfigureAwait(false);
+        var backed = await FilesAsync(new FilesBrowserRequest("Back")).ConfigureAwait(false);
+        Expect(backed.CurrentPath == "/workspace" && backed.LocationHistoryPreserved &&
+               backed.BackForwardAndUpPreserveLocationHistory,
+            "Back did not preserve/restore actual location history");
+        var forwarded = await FilesAsync(new FilesBrowserRequest("Forward")).ConfigureAwait(false);
+        Expect(forwarded.CurrentPath == "/workspace/Docs" && forwarded.LocationHistoryPreserved,
+            "Forward did not preserve/restore actual location history");
+        var up = await FilesAsync(new FilesBrowserRequest("Up")).ConfigureAwait(false);
+        Expect(up.CurrentPath == "/workspace" && up.LocationHistoryPreserved &&
+               up.Breadcrumbs.Last().Path == "/workspace" && up.Breadcrumbs.Last().Current,
+            "Up did not navigate to the parent and preserve location history");
+
+        var newMenu = await FilesAsync(new FilesBrowserRequest("Open")).ConfigureAwait(false);
+        Expect(newMenu.NewMenuCompact &&
+               newMenu.NewMenuItems.SequenceEqual(
+                   [
+                       "Folder", "Project", "Sheet", "Tree", "Smart", "Timeline", "Pipeline",
+                       "Catalogue", "Stash", "Matrix", "New document"
+                   ], StringComparer.Ordinal) &&
+               newMenu.NewMenuShowsBackingLocationAndNameBeforeCommit &&
+               newMenu.CreationRequiresBackingLocationAndName &&
+               newMenu.BackingLocation == "/workspace" &&
+               newMenu.SupportedNewDocumentOwningAppTypes.SequenceEqual(
+                   ["Board", "Document", "Sheet", "Site", "Note"], StringComparer.Ordinal) &&
+               newMenu.NewDocumentOffersSupportedOwningAppTypes &&
+               newMenu.NewDocumentRejectsUnsupportedExtension &&
+               !newMenu.NewProjectCreatesRegisteredBuildOrGamesProject &&
+               !newMenu.NewProjectGrantsWriteGrant,
+            "New menu did not show the compact creation menu, backing location/name or supported New document types");
+        var newFolder = await FilesAsync(new FilesBrowserRequest("New", NewType: "Folder",
+            NewName: "NewFolder", ConfirmCreation: true)).ConfigureAwait(false);
+        Expect(newFolder.CreationCommitted && newFolder.CreatedItemId is not null &&
+               !newFolder.CreationRejected && newFolder.BackingLocation == "/workspace" &&
+               newFolder.BackingName == "NewFolder" &&
+               newFolder.ListRows.Any(row => row.Name == "NewFolder"),
+            "Confirmed Folder creation did not identify backing location/name and create the item");
+        var unsupportedDocument = await FilesAsync(new FilesBrowserRequest("New",
+            NewType: "New document", NewName: "Alien", NewOwnerType: "Alien",
+            ConfirmCreation: true)).ConfigureAwait(false);
+        Expect(unsupportedDocument.CreationRejected && !unsupportedDocument.CreationCommitted &&
+               unsupportedDocument.CreatedItemId is null &&
+               !string.IsNullOrWhiteSpace(unsupportedDocument.CreationNextStep) &&
+               unsupportedDocument.NewDocumentRejectsUnsupportedExtension,
+            "New document did not reject an unsupported owning-app type/extension with a next step");
+        var newBoard = await FilesAsync(new FilesBrowserRequest("New", NewType: "New document",
+            NewName: "Plan", NewOwnerType: "Board", ConfirmCreation: true)).ConfigureAwait(false);
+        Expect(newBoard.CreationCommitted && newBoard.CreatedItemId is not null &&
+               newBoard.NewDocumentOffersSupportedOwningAppTypes,
+            "New document did not create a supported owning-app document");
+        var openedPlan = await FilesAsync(new FilesBrowserRequest("OpenItem",
+            ItemId: newBoard.CreatedItemId)).ConfigureAwait(false);
+        Expect(openedPlan.OpenSucceeded && openedPlan.OpenResolvedOwnerApp == "Boards" &&
+               openedPlan.SameEditableBoardsDocumentForBoardFile,
+            "New Board document did not open as the same editable Boards document");
+        var newProject = await FilesAsync(new FilesBrowserRequest("New", NewType: "Project",
+            NewName: "MyFilesProject", ConfirmCreation: true)).ConfigureAwait(false);
+        Expect(newProject.CreationCommitted && newProject.CreatedItemId is not null &&
+               newProject.NewProjectCreatesFilesOrganisationType &&
+               !newProject.NewProjectCreatesRegisteredBuildOrGamesProject &&
+               !newProject.NewProjectGrantsWriteGrant,
+            "Files New -> Project did not create the Files organisation type without creating a Build/Games project or write grant");
+        var deleted = await FilesAsync(new FilesBrowserRequest("DeleteItem", ItemId: "previewless"))
+            .ConfigureAwait(false);
+        Expect(deleted.DeletedItemIdRemoved && deleted.DeleteOperationUsesOwningOperation &&
+               deleted.ListRows.All(row => row.ItemId != "previewless"),
+            "Delete did not use the owning operation or remove the item");
+
+        return "Files browser foundation is a reusable/embeddable component with wrappers supplying identity/icon/accent/authorised root/project context/navigation destinations/type presentation/previews/creation menu/registered commands/properties/editor routing/compact-full presentation; Manage Game and Scene Contents drawer are first specialised consumers and it is suitable for future Build/Create browsers while standalone Files remains supported. Wrapper scope constrains search/actions without granting access, creating a second source of truth or escaping project scope without an authorised route; commands use shared action authority resolved against real resources/projects, owning operations handle rename/move/delete/create with references/validation/review preserved, shared browser changes benefit all wrappers and domain behaviour stays with owners. Location controls show navigable breadcrumbs/typed location with folder-scoped Search, New, Sort and List/Grid control; Back/Forward/Up preserve actual history and editing a path never starts a web search. List view shows Name/Modified/Size/Availability with leading app/file icon and 16px inset, full-row selection tint/padding and header sort field/direction without changing identity. Grid view shows preview/type artwork above name/availability; List/Grid switching preserves folder, selection and compatible sorting; failed thumbnails retain file icon/identity. Single click selects while Open stays distinct with explicit Open button/double-click; Shift/Ctrl extends selection; Details shows type/size/modified/location/availability/tags and Open in owning app; multi-selection shows count/shared actions. Context menu opens beside the selected item without changing selection, contains Open, Open with, Rename, Cut, Copy, Move to, Add to Favourites, Move to Trash and Properties with trailing keyboard hints and explanations for disabled actions. Open resolves actual registered owners (same editable Boards document for .9to1board), Open with shows compatible apps with deliberate default choice, and missing owner/inaccessible source/unsupported preview/cloud-only files present specific next steps. Search retains query/provider/scope, shows location context for identical names, keeps No matches, Empty folder, Failed listing, Offline provider and Access denied separate and keeps local folders usable during cloud outages. New menu is compact with Folder/Project/Sheet/Tree/Smart/Timeline/Pipeline/Catalogue/Stash/Matrix/New document; creation identifies backing location/name before commitment; New document offers supported owning-app types and rejects unavailable extensions; Files New -> Project creates the Files organisation type, never a registered Build/Games project or write grant. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
