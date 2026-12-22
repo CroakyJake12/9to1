@@ -200,6 +200,7 @@ public sealed class V10Runtime
         FilesOrganisationTypes = new FilesOrganisationTypesService();
         FilesSheets = new FilesSheetService();
         PlannerCalendar = new PlannerCalendarService();
+        PlannerTasks = new PlannerTasksService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -365,6 +366,7 @@ public sealed class V10Runtime
     public IFilesOrganisationTypesService FilesOrganisationTypes { get; }
     public IFilesSheetService FilesSheets { get; }
     public IPlannerCalendarService PlannerCalendar { get; }
+    public IPlannerTasksService PlannerTasks { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

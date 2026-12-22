@@ -184,6 +184,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.files-organisation-types", FilesOrganisationTypesAsync).ConfigureAwait(false);
         await Add(checks, "dev.files-sheet-workspace", FilesSheetWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.planner-calendar-workspace", PlannerCalendarWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.planner-tasks-workspace", PlannerTasksWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -31374,6 +31375,207 @@ public sealed class VerificationRunner
             "Provider save did not distinguish failure");
 
         return "Planner calendar contributes calendar/task domain semantics using the shared scheduler and grant checks with context/access/continuity. Day/Week place time labels beside the grid and date/day labels above columns; all-day items occupy a separate region; timed events show title/exact interval when space permits; category colour is an inset vertical nib with its own radius, not a coloured container border. Previous/Next move by the selected view interval, Today returns the current date in the selected timezone, a date chooser navigates directly and keyboard traversal preserves focus/announces the new period without changing event data. Free interval selection previews start/end before opening the event editor; New event opens the same editor with date defaults; hover/beginning drag never commits a record; Cancel discards only the new draft. The event editor shows Title, Calendar, Date, Repeat, Starts, Ends, timezone, All-day event, Reminder, Location and Notes with Delete separate from Cancel/Save; invalid interval/missing required field are marked beside the field and keep entered values available. Drag/resize shows proposed date/start/end/timezone before commitment; keyboard move/resize is equivalent; overlapping events stay independently selectable; rejecting source calendars explain why and retain the original until a successful save. All-day mode uses dates without timezone-shifted midnight conversion; multi-day spans show inclusive/exclusive boundaries; returning to timed mode reviews the resulting interval. Agenda groups dated rows with title/time/calendar under day headings, opens the same canonical event as the grid and remains an available alternative at narrow widths. Calendar visibility switches hide/reveal without deletion; calendars expose source/account and read/write capability; provider saves distinguish local save, pending sync, applied provider change and failure. Validation verified";
+    }
+
+    private async Task<string> PlannerTasksWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PlannerTasksView> TasksAsync(PlannerTasksRequest request) =>
+            await rt.PlannerTasks.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var initial = await TasksAsync(new PlannerTasksRequest("Open", TaskId: "task-1",
+            Title: "Write report", DueDate: "2026-12-24", CurrentDate: "2026-12-22"))
+            .ConfigureAwait(false);
+        Expect(initial.SectionHeading == "Planner tasks" &&
+               initial.TaskId == "task-1" && initial.TaskTitle == "Write report" &&
+               initial.TaskDraftFields.SequenceEqual(
+                   ["Title", "Notes", "Due date", "Estimated duration", "Priority", "List/Category"],
+                   StringComparer.Ordinal) &&
+               initial.AddTaskOpensDraftWithTitleNotesDueDateDurationPriorityAndListCategory &&
+               initial.CompletionUsesExplicitCheckboxOrCompleteAction &&
+               initial.CompletionSeparateFromOpeningAndEditing &&
+               !initial.TaskCompleted && initial.TaskIncomplete &&
+               initial.CompletedTaskRetainsIdentityAndHistory &&
+               initial.DeliberateMarkIncompleteAvailable &&
+               initial.UnscheduledTasksCount == 1 &&
+               initial.UnscheduledTaskTitles.SequenceEqual(["Write report"], StringComparer.Ordinal) &&
+               initial.UnscheduledTaskDueDates.SequenceEqual(["2026-12-24"], StringComparer.Ordinal) &&
+               initial.TaskHasDueDateWithoutTimeInterval &&
+               initial.DraggingTaskOntoGridSchedulesSameTask &&
+               !initial.DraggingCreatesUnrelatedEventWithCopiedText &&
+               !initial.SchedulePreviewShown &&
+               initial.DeleteTaskIsSeparateAction &&
+               !initial.LinkedAgentTaskRemainsReferenceToAgentWorkItem &&
+               initial.LinkedAgentTaskDoesNotSharePlannerCompletionControlImplicitly &&
+               initial.TaskView == "List" && initial.StatusGrouping == "Status" &&
+               initial.TaskListAndStatusGroupingProjectSamePlannerRecords &&
+               initial.SortField == "DueDate" && initial.SortDirection == "Ascending" &&
+               initial.FilterCriteria is null && initial.SortAndFilterExposeActiveCriteria &&
+               initial.ClearCriteriaAvailable && !initial.EmptyState && !initial.NoMatchState &&
+               !initial.OverdueState && !initial.CompletedState &&
+               initial.EmptyNoMatchOverdueAndCompletedStatesDistinguishable &&
+               initial.TaskDueStateCalculatedFromActualDateAndTimezone &&
+               initial.TaskDueState == "Due" && initial.CurrentDate == "2026-12-22" &&
+               initial.Timezone == "UTC",
+            "Planner tasks initial view did not show draft fields, completion separation, Unscheduled tasks panel or task-view criteria/states");
+
+        var scheduledPreview = await TasksAsync(new PlannerTasksRequest("ScheduleTask",
+            TaskId: "task-1", Title: "Write report", SchedulePreview: true, ScheduleTask: true,
+            ScheduleStart: "2026-12-22 09:00", ScheduleEnd: "2026-12-22 10:00",
+            ScheduleCalendar: "Work")).ConfigureAwait(false);
+        Expect(scheduledPreview.SchedulePreviewShown &&
+               scheduledPreview.SchedulePreviewStart == "2026-12-22 09:00" &&
+               scheduledPreview.SchedulePreviewEnd == "2026-12-22 10:00" &&
+               scheduledPreview.SchedulePreviewCalendar == "Work" &&
+               scheduledPreview.ScheduledTaskId == "task-1" &&
+               scheduledPreview.UnscheduledTasksCount == 0 &&
+               scheduledPreview.DraggingTaskOntoGridSchedulesSameTask &&
+               !scheduledPreview.DraggingCreatesUnrelatedEventWithCopiedText,
+            "Schedule did not preview the task interval/calendar or schedule the same task");
+        var unscheduled = await TasksAsync(new PlannerTasksRequest("Unschedule", TaskId: "task-1",
+            Title: "Write report", DueDate: "2026-12-24", Complete: true, Unschedule: true,
+            ScheduleStart: "2026-12-22 09:00", ScheduleEnd: "2026-12-22 10:00"))
+            .ConfigureAwait(false);
+        Expect(unscheduled.UnscheduleRemovesTimeAllocationWhileRetainingDueContentAndCompletion &&
+               unscheduled.UnscheduledTasksCount == 1 && unscheduled.TaskCompleted &&
+               unscheduled.DeleteTaskIsSeparateAction &&
+               unscheduled.UnscheduledTaskDueDates.SequenceEqual(["2026-12-24"], StringComparer.Ordinal),
+            "Unschedule did not remove the time allocation while retaining due date/content/completion or separate Delete task");
+
+        var draft = await TasksAsync(new PlannerTasksRequest("AddTask", Title: "New task",
+            Notes: "Draft notes", DueDate: "2026-12-25", EstimatedDurationMinutes: 45,
+            Priority: "High", ListCategory: "Personal", AddTask: true)).ConfigureAwait(false);
+        Expect(draft.AddTaskOpensDraftWithTitleNotesDueDateDurationPriorityAndListCategory &&
+               draft.TaskTitle == "New task" && draft.TaskDraftFields.Count == 6 &&
+               draft.CompletionSeparateFromOpeningAndEditing &&
+               draft.CompletionUsesExplicitCheckboxOrCompleteAction,
+            "Add task did not open a draft with the required fields or separate completion from opening/editing");
+        var completed = await TasksAsync(new PlannerTasksRequest("Complete", TaskId: "task-1",
+            Title: "Write report", Complete: true)).ConfigureAwait(false);
+        Expect(completed.TaskCompleted && !completed.TaskIncomplete &&
+               completed.CompletedTaskRetainsIdentityAndHistory &&
+               completed.CompletionSeparateFromOpeningAndEditing &&
+               completed.DeliberateMarkIncompleteAvailable &&
+               completed.CompletedState && completed.TaskDueState == "Completed",
+            "Complete did not mark the task complete while retaining identity/history or distinguish completed state");
+        var incomplete = await TasksAsync(new PlannerTasksRequest("Complete", TaskId: "task-1",
+            Title: "Write report", MarkIncomplete: true)).ConfigureAwait(false);
+        Expect(!incomplete.TaskCompleted && incomplete.TaskIncomplete &&
+               incomplete.DeliberateMarkIncompleteAvailable &&
+               !incomplete.CompletedState,
+            "A deliberate mark-incomplete action did not restore incomplete state");
+        var agentTask = await TasksAsync(new PlannerTasksRequest("LinkedAgent", TaskId: "task-agent",
+            Title: "Agent work", LinkedToAgentTask: true, AgentWorkItemId: "agent-task-1"))
+            .ConfigureAwait(false);
+        Expect(agentTask.LinkedAgentTaskRemainsReferenceToAgentWorkItem &&
+               agentTask.LinkedAgentTaskDoesNotSharePlannerCompletionControlImplicitly &&
+               agentTask.DeleteTaskIsSeparateAction,
+            "A linked Agent task did not remain a reference without sharing Planner's completion control implicitly");
+
+        var overdue = await TasksAsync(new PlannerTasksRequest("Open", TaskId: "task-overdue",
+            Title: "Overdue task", DueDate: "2026-12-20", CurrentDate: "2026-12-22",
+            Timezone: "Europe/London", FilterCriteria: "overdue")).ConfigureAwait(false);
+        Expect(overdue.TaskDueState == "Overdue" && overdue.OverdueState &&
+               overdue.TaskDueStateCalculatedFromActualDateAndTimezone &&
+               overdue.FilterCriteria == "overdue" && overdue.SortAndFilterExposeActiveCriteria &&
+               overdue.ClearCriteriaAvailable && !overdue.EmptyState && !overdue.NoMatchState &&
+               overdue.EmptyNoMatchOverdueAndCompletedStatesDistinguishable,
+            "Task views did not distinguish overdue state, calculate due from actual date/timezone or expose active filter criteria");
+        var noMatch = await TasksAsync(new PlannerTasksRequest("Open", TaskId: "task-1",
+            FilterCriteria: "blocked", ScheduleItems: [])).ConfigureAwait(false);
+        Expect(noMatch.NoMatchState && !noMatch.EmptyState && noMatch.FilterCriteria == "blocked" &&
+               noMatch.EmptyNoMatchOverdueAndCompletedStatesDistinguishable,
+            "No-match task state was not distinct from an empty task view");
+        var empty = await TasksAsync(new PlannerTasksRequest("Open", TaskId: "task-1",
+            ScheduleItems: [])).ConfigureAwait(false);
+        Expect(empty.EmptyState && !empty.NoMatchState &&
+               empty.EmptyNoMatchOverdueAndCompletedStatesDistinguishable,
+            "Empty task state was not distinct from no-match");
+        var cleared = await TasksAsync(new PlannerTasksRequest("Open", TaskId: "task-1",
+            FilterCriteria: "blocked", ClearSortAndFilter: true)).ConfigureAwait(false);
+        Expect(cleared.FilterCriteria is null && cleared.ClearCriteriaAvailable &&
+               cleared.SortAndFilterExposeActiveCriteria &&
+               cleared.SortField == "DueDate" && cleared.SortDirection == "Ascending",
+            "Clearing sort/filter did not clear active criteria or expose defaults");
+
+        var schedule = await TasksAsync(new PlannerTasksRequest("ScheduleProgress",
+            ScheduleName: "Morning plan",
+            ScheduleItems: ["08:00–09:00 E1", "09:00–10:00 E2", "10:00–11:00 E3"],
+            CurrentScheduleItem: "09:00–10:00 E2", NextScheduleItem: "10:00–11:00 E3",
+            PreviousScheduleItem: "08:00–09:00 E1", CurrentClock: "09:30",
+            ElapsedMinutes: 30, RemainingMinutes: 30, DayElapsedMinutes: 570,
+            DayRemainingMinutes: 870, GapBeforeNext: true)).ConfigureAwait(false);
+        Expect(schedule.ScheduleName == "Morning plan" &&
+               schedule.OrderedScheduleItems.SequenceEqual(
+                   ["08:00–09:00 E1", "09:00–10:00 E2", "10:00–11:00 E3"], StringComparer.Ordinal) &&
+               schedule.CurrentScheduleItem == "09:00–10:00 E2" &&
+               schedule.NextScheduleItem == "10:00–11:00 E3" &&
+               schedule.PreviousScheduleItem == "08:00–09:00 E1" &&
+               schedule.EachScheduleItemShowsStartEndAndReferencedEventOrTask &&
+               schedule.EditingSchedulePreservesReferences &&
+               schedule.DisplayingPlannedItemDoesNotAutomaticallyMarkWorkCompleted &&
+               schedule.ElapsedMinutes == 30 && schedule.RemainingMinutes == 30 &&
+               schedule.DayElapsedMinutes == 570 && schedule.DayRemainingMinutes == 870 &&
+               schedule.DistinguishesItemElapsedFractionFromShareOfWholeDay &&
+               schedule.GapShowsNextScheduledItem &&
+               !schedule.OverlappingOrInvalidIntervalsRequireCorrection,
+            "Schedules/progress did not show current/next/previous items, start/end references or distinguish item elapsed fraction from whole-day share");
+        var overlapping = await TasksAsync(new PlannerTasksRequest("ScheduleProgress",
+            OverlappingIntervals: true)).ConfigureAwait(false);
+        Expect(overlapping.OverlappingOrInvalidIntervalsRequireCorrection &&
+               overlapping.OverlappingItemsNotPresentedAsSoleCurrent,
+            "Overlapping schedule intervals did not require correction or presented two items as sole current");
+        var invalidInterval = await TasksAsync(new PlannerTasksRequest("ScheduleProgress",
+            InvalidInterval: true)).ConfigureAwait(false);
+        Expect(invalidInterval.OverlappingOrInvalidIntervalsRequireCorrection &&
+               invalidInterval.OverlappingItemsNotPresentedAsSoleCurrent,
+            "Invalid schedule intervals did not require correction");
+
+        var burrow = await TasksAsync(new PlannerTasksRequest("Burrow", OpenBurrow: true,
+            BurrowId: "burrow-1", BurrowName: "Focus", BurrowGroup: "Default",
+            BurrowReferences: ["event-1", "task-1"])).ConfigureAwait(false);
+        Expect(burrow.BurrowId == "burrow-1" && burrow.BurrowName == "Focus" &&
+               burrow.BurrowReferences.SequenceEqual(["event-1", "task-1"], StringComparer.Ordinal) &&
+               burrow.BurrowsOrganisePlanningReferencesIntoNamedGroups &&
+               burrow.BurrowsCanOpenReorderOrRemove && burrow.BurrowOpened &&
+               burrow.ReferencedPlanningWorkIntact && burrow.RemindersRemain,
+            "Burrows did not organise planning references into named groups or keep referenced work/reminders intact");
+        var removedMembership = await TasksAsync(new PlannerTasksRequest("Burrow",
+            RemoveMembership: true, HideBurrow: true, BurrowReferences: ["event-1", "task-1"]))
+            .ConfigureAwait(false);
+        Expect(removedMembership.MembershipRemoved && removedMembership.BurrowHidden &&
+               removedMembership.RemovingMembershipOrHidingBurrowDoesNotDeleteReferencedWorkOrCancelReminders &&
+               removedMembership.ReferencedPlanningWorkIntact && removedMembership.RemindersRemain &&
+               removedMembership.BurrowReferences.SequenceEqual(["event-1", "task-1"], StringComparer.Ordinal),
+            "Removing membership or hiding a Burrow deleted referenced work or cancelled reminders");
+        var removedBurrow = await TasksAsync(new PlannerTasksRequest("Burrow", RemoveBurrow: true))
+            .ConfigureAwait(false);
+        Expect(removedBurrow.BurrowRemoved &&
+               removedBurrow.RemovingMembershipOrHidingBurrowDoesNotDeleteReferencedWorkOrCancelReminders &&
+               removedBurrow.ReferencedPlanningWorkIntact && removedBurrow.RemindersRemain,
+            "Removing a Burrow deleted referenced work or cancelled reminders");
+
+        var contextual = await TasksAsync(new PlannerTasksRequest("Propose",
+            AgentEntryVisible: true, AgentAccessLevel: "Edit",
+            SelectedItems: "task-1,event-1",
+            ProposedChange: "Move task to 11:00–12:00", BeforeTime: "09:00–10:00",
+            AfterTime: "11:00–12:00", AffectedRecords: ["task-1", "event-1"],
+            SchedulingSuggestion: true)).ConfigureAwait(false);
+        Expect(contextual.AgentEntryVisible && contextual.AgentAccessLevel == "Edit" &&
+               contextual.AgentContext is not null &&
+               contextual.AgentContext.Contains("task-1,event-1") &&
+               contextual.AgentEntryIdentifiesVisibleCalendarsTasksSelectedItemsAndAccessLevel &&
+               contextual.ProposedChange == "Move task to 11:00–12:00" &&
+               contextual.BeforeTime == "09:00–10:00" &&
+               contextual.AfterTime == "11:00–12:00" &&
+               contextual.AffectedRecords.SequenceEqual(["task-1", "event-1"], StringComparer.Ordinal) &&
+               contextual.ProposedMovesAdditionsOrDeletionsShownWithBeforeAfterTimesAndAffectedRecordsBeforeApplication &&
+               contextual.SchedulingSuggestionDoesNotSilentlyNotifyAttendees &&
+               contextual.SchedulingSuggestionDoesNotCreateAutomation,
+            "Contextual planning did not identify visible context/access, show before/after times and affected records or avoid silent notifications/Automation creation");
+
+        return "Planner tasks: Add task opens a draft with title/notes/due date/estimated duration/priority/list-category; completion uses an explicit checkbox or Complete action separate from opening/editing, keeps completed task identity/history and provides deliberate mark-incomplete. Week view's Unscheduled tasks panel shows count/titles/due dates; a task may have a due date without a time interval; dragging onto the grid schedules the same task rather than creating an unrelated event with copied text. Schedule previews interval/calendar context; Unschedule removes time allocation while retaining due date/content/completion; Delete task is separate; a linked Agent task remains a reference to the Agent work item without sharing Planner completion control implicitly. Task list/status grouping project the same Planner records; sort/filter expose active criteria and clear them; Empty, No-match, Overdue and Completed are distinct and due state is calculated from actual date/timezone. Schedules show named ordered timetables with current/next/previous items, start/end and referenced events/tasks; editing preserves references and displaying a planned item never marks work complete. Elapsed/remaining derive from the current clock and selected item; item elapsed fraction is distinguished from share of whole day; gaps show the next item; overlapping/invalid intervals require correction rather than presenting two items as sole current. Burrows organise planning references into named groups that open/reorder/remove; removing membership or hiding/removing a Burrow never deletes referenced work or cancels reminders. Contextual planning identifies visible calendars/tasks/selected items and access level, shows proposed moves/additions/deletions with before/after times and affected records before application, and scheduling suggestions never silently notify attendees or create Automations. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

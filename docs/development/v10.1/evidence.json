@@ -1349,6 +1349,17 @@
       "V10-REQ-01383",
       "V10-REQ-01384",
       "V10-REQ-01385"
+    ],
+    "dev.planner-tasks-workspace": [
+      "V10-REQ-01386",
+      "V10-REQ-01387",
+      "V10-REQ-01388",
+      "V10-REQ-01389",
+      "V10-REQ-01390",
+      "V10-REQ-01391",
+      "V10-REQ-01392",
+      "V10-REQ-01393",
+      "V10-REQ-01394"
     ]
   },
   "product_checks": [
