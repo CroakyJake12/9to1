@@ -1757,6 +1757,16 @@
       "V10-REQ-01707",
       "V10-REQ-01708",
       "V10-REQ-01709"
+    ],
+    "dev.boards-text-tables-content": [
+      "V10-REQ-01710",
+      "V10-REQ-01711",
+      "V10-REQ-01712",
+      "V10-REQ-01713",
+      "V10-REQ-01714",
+      "V10-REQ-01715",
+      "V10-REQ-01716",
+      "V10-REQ-01717"
     ]
   },
   "product_checks": [

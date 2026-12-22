@@ -229,6 +229,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.boards-workspace-architecture", BoardsWorkspaceArchitectureAsync).ConfigureAwait(false);
         await Add(checks, "dev.boards-pages-navigation", BoardsPagesNavigationAsync).ConfigureAwait(false);
         await Add(checks, "dev.boards-native-blocks-layout", BoardsNativeBlocksLayoutAsync).ConfigureAwait(false);
+        await Add(checks, "dev.boards-text-tables-content", BoardsTextTablesContentAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -37981,6 +37982,202 @@ public sealed class VerificationRunner
             "Incomplete page settings sections were treated as covering General/Layout/Background");
 
         return "Boards native blocks and page layout: Native pages start with changeable icon, editable title, optional description and reading-order blocks on a seamless surface; empty paragraphs show muted hints only while empty; left gutter grip/plus appears on hover/focus without displacement or borders on every paragraph; selected block has restrained outline/handles only when needed; authored text/object colours/ink survive 9UI theme changes. Toolbar Add, inline plus and slash open the shared searchable catalogue with Search blocks at top and labelled rows; core entries include all 20 blocks from Text through Data-linked block with no independent Database block; each row states purpose and owned-content vs reference. Insertion captures block/caret/boundary with an insertion line, filters while typing, arrows highlight without creating, Enter/click selects, simple types insert immediately, required-value types open forms first, Cancel creates nothing and retains typed text, slash insertion replaces only its token/empty paragraph and invalidated boundaries require new selection. Structural typing uses the unified rich-text engine: Enter splits paragraphs, Shift+Enter adds soft break, Enter at heading end creates normal paragraph, Enter on empty item exits list, Tab/Shift+Tab indent/outdent, Backspace merges once preserving text/marks, IME finishes first and text selection never moves blocks/draws ink. Block menus open from grip/right-click with Turn into/Colour and style/Move up/Move down/Move to/Duplicate/Copy block link/Save as component/Delete block, unavailable operations disabled/explained, conversion review, owned descendants, linked appearance preservation and Escape focus restore. Dragging respects threshold, shows horizontal insertion/bounded preview, cross-page picker, one identity-preserving committed move, Escape cancel, precise Move up/down touch alternatives, text drag selection and collaboration-change cancellation. Columns hold ordered child columns with a selected equal two-column divider respecting minimum widths and committing one change; container menu adds/removes/equalizes/stacks, nonempty removal requires moving children/decision and compact stacks authored order without rewriting desktop. Free placement exposes layout lock/snap, explicit x/y/w/h document coordinates separate from reading order, handles on selection only, In flow/Positioned conversion, snap guides, numeric alternatives and Escape restore. Tabbers have horizontal strip over one content area, restore nested caret/scroll, tab menu/reorder, populated deletion disclosure/Undo, hidden-tab retention/suspension and non-intercepting keyboard navigation. Toggles indent/retain collapsed children; To-do checkbox/focused Space toggles only task completion while typing Space stays ordinary; numbered lists offer Continue/Restart with explicit start and nested state survives copy/reuse/export/reopen. Page settings open below the trigger with breadcrumb/type top, General/Layout/Background sections, provisional preview/commit, authored background protected from 9UI theme, Reset disclosures and close preserving selection/discarding only uncommitted drafts. Validation verified";
+    }
+
+    private async Task<string> BoardsTextTablesContentAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<BoardsContentView> ContentAsync(BoardsContentRequest request) =>
+            await rt.BoardsContent.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var format = await ContentAsync(new BoardsContentRequest("Formatting",
+            FormatGroups: ["Style", "Font", "Size", "Weight", "Bold", "Italic", "Underline",
+                "Strikethrough", "Text colour", "Highlight", "Alignment", "Lists", "Spacing",
+                "Link", "More"],
+            RetainedTextRangeState: "Mixed",
+            ControlsReflectRetainedRangeIncludingMixed: true,
+            StyleChangesParagraphsAndHeadingSemantics: true,
+            FontOrEmphasisChangesSelectedRunsOrFutureTyping: true,
+            MoreCommands: ["casing", "superscript", "subscript", "clear formatting",
+                "applicable paragraph controls"],
+            NestedMenusAnchoredToTriggers: true,
+            ToolbarFocusDiscardsSelectedText: true)).ConfigureAwait(false);
+        Expect(format.ExpandedFormatHasRequiredGroupOrder &&
+               format.FormatGroups.Count == 15 &&
+               format.ControlsReflectRetainedRangeIncludingMixed &&
+               format.StyleChangesParagraphsAndHeadingSemantics &&
+               format.FontOrEmphasisChangesSelectedRunsOrFutureTyping &&
+               format.MoreExposesRequiredCommands &&
+               format.NestedMenusAnchoredToTriggers &&
+               !format.ToolbarFocusDiscardsSelectedText,
+            "Format groups did not show required order/groups, retained Mixed range, style/font effects, More commands, anchored menus or preserve selection on toolbar focus");
+        var badGroups = await ContentAsync(new BoardsContentRequest("Formatting",
+            FormatGroups: ["Bold", "Style"])).ConfigureAwait(false);
+        Expect(!badGroups.ExpandedFormatHasRequiredGroupOrder,
+            "Wrong Format group order was treated as specified");
+
+        var inspector = await ContentAsync(new BoardsContentRequest("Properties",
+            InspectorTitle: "Properties", SelectedObjectName: "Heading 1",
+            InspectorOnRightWithHeadingAndClose: true,
+            NamesSelectedBlockOrObjectBelowHeading: true,
+            TextInspectorFields: ["style", "typography", "line spacing", "spacing before", "spacing after"],
+            PositionedInspectorFields: ["geometry", "alignment", "stacking", "lock state"],
+            MediaInspectorFields: ["source", "alternative text", "presentation settings"],
+            InspectorPositionFixedWhileContentsFollowSelection: true,
+            InvalidNumericInput: null,
+            ClosingInspectorPreservesSelectionAndValidValues: true)).ConfigureAwait(false);
+        Expect(inspector.InspectorOnRightWithHeadingAndClose &&
+               inspector.InspectorTitle == "Properties" &&
+               inspector.InspectorNamesSelectedBlockOrObject &&
+               inspector.TextInspectorFields.Count == 5 &&
+               inspector.PositionedInspectorFields.Count == 4 &&
+               inspector.MediaInspectorFields.Count == 3 &&
+               inspector.InspectorPositionFixedWhileContentsFollowSelection &&
+               inspector.InvalidNumericKeepsUnitAndError &&
+               inspector.ClosingInspectorPreservesSelectionAndValidValues,
+            "Properties inspector did not sit right/headed with X, name selected block, expose text/positioned/media fields, stay fixed while following selection or preserve values on close");
+        var badNumeric = await ContentAsync(new BoardsContentRequest("Properties",
+            InvalidNumericInput: "12 gigawatts", InvalidNumericKeepsUnitAndError: true))
+            .ConfigureAwait(false);
+        Expect(badNumeric.InvalidNumericInput == "12 gigawatts" &&
+               badNumeric.InvalidNumericKeepsUnitAndError,
+            "Invalid numeric input did not remain visible with its unit/error");
+        var coercedNumeric = await ContentAsync(new BoardsContentRequest("Properties",
+            InvalidNumericInput: "12 gigawatts", InvalidNumericKeepsUnitAndError: false))
+            .ConfigureAwait(false);
+        Expect(!coercedNumeric.InvalidNumericKeepsUnitAndError,
+            "Silently coerced invalid numeric input was treated as reported");
+
+        var table = await ContentAsync(new BoardsContentRequest("Table",
+            TableRows: 3, TableColumns: 4,
+            TableOwnedLayoutNotDataLinked: true,
+            HasRowColumnChooserAndNumericAlternative: true,
+            SingleClickSelectsCellAndEnterDoubleClickEntersContent: true,
+            ActiveCellClickMovesCaretWithoutSecondGesture: true,
+            TableMenu: ["Insert row", "Insert column", "Delete row", "Delete column",
+                "Clear content", "Merge", "Unmerge", "Header row", "Header column", "Properties"],
+            RectangularCellSelectionVisible: true,
+            BordersHaveResizeHandlesAndHeaderGripsReorder: true,
+            MergePreservesPopulatedContentsExplainedReversible: true,
+            CellEditorHandlesEnterAndTabWithoutOuterBlock: true)).ConfigureAwait(false);
+        Expect(table.TableOwnedLayoutNotDataLinked &&
+               table.TableRows == 3 && table.TableColumns == 4 &&
+               table.HasRowColumnChooserAndNumericAlternative &&
+               table.SingleClickSelectsCellAndEnterDoubleClickEntersContent &&
+               table.ActiveCellClickMovesCaretWithoutSecondGesture &&
+               table.TableMenuHasRequiredCommands &&
+               table.TableMenu.Count == 10 &&
+               table.RectangularCellSelectionVisible &&
+               table.BordersHaveResizeHandlesAndHeaderGripsReorder &&
+               table.MergePreservesPopulatedContentsExplainedReversible &&
+               table.CellEditorHandlesEnterAndTabWithoutOuterBlock,
+            "Authored table did not remain owned layout, offer row/column chooser, cell selection/entry, full context menu, resize/reorder, merge preservation or independent cell Enter/Tab");
+        var badTable = await ContentAsync(new BoardsContentRequest("Table",
+            TableRows: 0, TableColumns: 0,
+            TableMenu: ["Merge"])).ConfigureAwait(false);
+        Expect(!badTable.TableOwnedLayoutNotDataLinked &&
+               !badTable.TableMenuHasRequiredCommands,
+            "Invalid authored table or incomplete table menu was treated as valid");
+
+        var media = await ContentAsync(new BoardsContentRequest("Media",
+            MediaType: "Image", MediaSourceName: "hero.png",
+            MediaAssetDetail: "1920x1080", MediaDestinationBlock: "block-image",
+            SharedPickerIdentifiesInsertCopyAndLinkOriginal: true,
+            InsertionPreviewShowsAssetSourceNameDimensionsOrDurationDestination: true,
+            ImageRetainsCropRotationAltTextAndOriginalDataSeparately: true,
+            MediaControlsExplicitPlayPauseSeekVolumeCaptions: true,
+            SelectingMediaBlockStartsPlayback: true,
+            LeavingPageOrHidingTabberPausesNonBackgroundMedia: true,
+            MissingSourceBoundedPlaceholderWithIdentityAndRepair: true))
+            .ConfigureAwait(false);
+        Expect(media.SharedPickerIdentifiesInsertCopyAndLinkOriginal &&
+               media.InsertionPreviewShowsAssetSourceNameDimensionsOrDurationDestination &&
+               media.MediaSourceName == "hero.png" && media.MediaAssetDetail == "1920x1080" &&
+               media.MediaDestinationBlock == "block-image" &&
+               media.ImageRetainsCropRotationAltTextAndOriginalDataSeparately &&
+               media.MediaControlsExplicitPlayPauseSeekVolumeCaptions &&
+               !media.SelectingMediaBlockStartsPlayback &&
+               media.LeavingPageOrHidingTabberPausesNonBackgroundMedia &&
+               media.MissingSourceBoundedPlaceholderWithIdentityAndRepair,
+            "Images/media did not identify Insert copy/Link original, preview asset/source/detail/destination, keep image data separate, expose media controls, avoid playback on selection or placeholder missing sources");
+
+        var embedded = await ContentAsync(new BoardsContentRequest("EmbeddedOriginals",
+            EmbeddedOriginalLinked: true, EmbeddedOriginalApp: "Write",
+            SourceChipOnHoverOrSelection: true,
+            ClickingBorderSelectsPlacement: true,
+            OpenOriginalNavigatesToSourceSectionAndReturnRestoresPosition: true,
+            EditOriginalOnlyWhereOwnerSupportsAndUserHasRights: true,
+            EditingBoundaryClearWithDoneReturningToPlacement: true,
+            RemovingMovingOrResizingPlacementIsBoardOperation: true,
+            EditingSourceContentIsOwnerOperation: true)).ConfigureAwait(false);
+        Expect(embedded.EmbeddedOriginalLinked && embedded.EmbeddedOriginalApp == "Write" &&
+               embedded.LinkedOriginalShowsSourceChipOnHoverOrSelection &&
+               embedded.ClickingBorderSelectsPlacement &&
+               embedded.OpenOriginalNavigatesToSourceSectionAndReturnRestoresPosition &&
+               embedded.EditOriginalOnlyWhereOwnerSupportsAndUserHasRights &&
+               embedded.EditingBoundaryClearWithDoneReturningToPlacement &&
+               embedded.RemovingMovingOrResizingPlacementIsBoardOperation &&
+               embedded.EditingSourceContentIsOwnerOperation,
+            "Embedded original did not show source chip, select placement on border, navigate/restore position, gate Edit original, mark editing boundary or separate Board/owner operations");
+        var unlinkedOriginal = await ContentAsync(new BoardsContentRequest("EmbeddedOriginals",
+            EmbeddedOriginalLinked: false, EmbeddedOriginalApp: "Write")).ConfigureAwait(false);
+        Expect(!unlinkedOriginal.EmbeddedOriginalLinked &&
+               unlinkedOriginal.EmbeddedOriginalApp is null &&
+               unlinkedOriginal.LinkedOriginalShowsSourceChipOnHoverOrSelection,
+            "Unlinked media block exposed an embedded original app/chip requirement");
+
+        var equationGraph = await ContentAsync(new BoardsContentRequest("EquationGraphCode",
+            EquationExpression: "E=mc^2",
+            EquationOpensSharedMathEditorAndRetainsSemanticExpression: true,
+            GraphExpressions: "y = sin(x)", GraphAxes: "x: -6..6, y: -2..2",
+            GraphParameters: "a=1; b=1",
+            GraphRetainsAuthoredExpressionsAxesAndExplorationParameters: true,
+            SelectedGraphShowsEditExpressionsAxesParametersResetExplorationProperties: true,
+            ParameterSliderUpdatesPreview: true,
+            SavingChangedDefaultSeparateNamedAction: true,
+            DatasetBackedGraphUsesDataReference: true,
+            CodeText: "const x = 1;", CodeLanguage: "javascript", CodeWrapping: true,
+            CodeRetainsPlainSourceLanguageAndWrapping: true,
+            CopyCodeSeparateFromAuthorisedExecution: true)).ConfigureAwait(false);
+        Expect(equationGraph.EquationExpression == "E=mc^2" &&
+               equationGraph.EquationOpensSharedMathEditorAndRetainsSemanticExpression &&
+               equationGraph.GraphRetainsAuthoredExpressionsAxesAndExplorationParameters &&
+               equationGraph.GraphExpressions == "y = sin(x)" &&
+               equationGraph.GraphAxes == "x: -6..6, y: -2..2" &&
+               equationGraph.GraphParameters == "a=1; b=1" &&
+               equationGraph.SelectedGraphShowsEditExpressionsAxesParametersResetExplorationProperties &&
+               equationGraph.ParameterSliderUpdatesPreview &&
+               equationGraph.SavingChangedDefaultSeparateNamedAction &&
+               equationGraph.DatasetBackedGraphUsesDataReference &&
+               equationGraph.CodeRetainsPlainSourceLanguageAndWrapping &&
+               equationGraph.CodeLanguage == "javascript" &&
+               equationGraph.CopyCodeSeparateFromAuthorisedExecution,
+            "Equations/graphs/code did not retain semantic expression, authored expressions/axes/parameters, selected graph controls, separate default-saving action, Data reference for datasets, code language/wrapping or separate Copy code from execution");
+
+        var references = await ContentAsync(new BoardsContentRequest("References",
+            CopyBlockLinkCreatesBoardAndStableAnchor: true,
+            FollowingLinkOpensPageAndRevealsBlockWithoutChangingContents: true,
+            ExternalHyperlinksEditableViaSharedDialog: true,
+            SaveAsComponentShowsContentNameCategoryAndDependencyPolicy: true,
+            InsertingComponentPreservesEditableObjects: true,
+            DefinitionUpdateUsesSharedPropagationReview: true,
+            MissingAnchorIdentifiesTargetAndOffersSurvivingPage: true))
+            .ConfigureAwait(false);
+        Expect(references.CopyBlockLinkCreatesBoardAndStableAnchor &&
+               references.FollowingLinkOpensPageAndRevealsBlockWithoutChangingContents &&
+               references.ExternalHyperlinksEditableViaSharedDialog &&
+               references.SaveAsComponentShowsContentNameCategoryAndDependencyPolicy &&
+               references.InsertingComponentPreservesEditableObjects &&
+               references.DefinitionUpdateUsesSharedPropagationReview &&
+               references.MissingAnchorIdentifiesTargetAndOffersSurvivingPage,
+            "References/components did not create stable anchors, reveal blocks without changing content, edit external links, show component form, preserve inserted objects, use propagation review or identify missing anchors");
+        var missingAnchor = await ContentAsync(new BoardsContentRequest("References",
+            MissingAnchorIdentifiesTargetAndOffersSurvivingPage: false)).ConfigureAwait(false);
+        Expect(!missingAnchor.MissingAnchorIdentifiesTargetAndOffersSurvivingPage,
+            "Missing anchor without identified target/surviving page was treated as recoverable");
+
+        return "Boards text, tables and embedded content: expanded Format shows Style/Font/Size/Weight, bold/italic/underline/strikethrough, text colour/highlight/alignment/lists/spacing/Link/More in order; controls reflect the retained range including Mixed; style changes paragraphs/heading semantics; font/emphasis changes selected runs or future typing; More exposes casing/superscript/subscript/clear formatting/paragraph controls; nested menus stay anchored; toolbar focus never discards selected text. Properties opens a right-hand inspector headed Properties with X, names the selected block/object, exposes text style/typography/line/paragraph spacing, positioned geometry/alignment/stacking/lock, media source/alt text/presentation settings; panel position stays fixed while contents follow valid selections; invalid numeric input retains its unit/error; closing preserves selection and committed values. Authored Table creates an owned layout table distinct from Data-linked blocks with row/column chooser and numeric alternative; single click selects cells, Enter/double-click enters rich-text content, active-cell clicks move the caret; context menu offers Insert/Delete row/column, Clear content, Merge/Unmerge, Header row/column, Properties; rectangular selection, resize handles and header reorder work; Merge preserves populated contents reversibly; cell Enter/Tab never creates outer blocks. Image/Audio/Video shared pickers clearly distinguish Insert copy vs Link original, show asset/source/dimensions-or-duration/destination block preview, retain crop/rotation/alt text/original data separately, use explicit Play/Pause/seek/volume/captions controls without starting playback on selection, pause non-background media when leaving/hiding, and keep bounded placeholders with identity/repair for missing sources. Embedded originals show a source chip on hover/selection, select placement on border click, Open original navigates to the owning app and restores Board position, Edit original is gated by owner support/source-edit rights with a clear boundary/Done, and removing/moving/resizing the placement is a Board operation while source editing belongs to the owner. Equation opens the shared math editor and retains semantic expression. Graph retains authored expressions/axes/exploration parameters in the shared graph object with Edit expressions/Axes/Parameters/Reset exploration/Properties, slider updates preview, saving changed defaults is a separate named action and dataset graphs use Data references. Code blocks retain plain source/language/wrapping with Copy code separate from explicitly authorised execution. Copy block link creates a stable Board anchor; following links opens the containing page and reveals blocks by expanding parents without changing authored content; external hyperlinks use the shared link dialog; Save as component shows content/name/category/dependencies-as-copies-or-references; component insertion preserves editable objects; reusable definition updates use shared propagation review; missing anchors identify the target and offer the surviving page. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
