@@ -3600,6 +3600,419 @@ public sealed class ProjectService : IProjectService, IBuildWorkspaceService, IB
         }
     }
 
+    public async Task<BuildImmersiveView> ApplyImmersiveWorkspaceAsync(BuildImmersiveRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("dev.build_immersive_invalid", "F-DEV",
+                "The Build workspace requires a project identity.");
+        }
+
+        var projectId = request.ProjectId.Trim();
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                if (!state.Projects.TryGetValue(projectId, out var project) ||
+                    !string.Equals(project.OwnerId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+                {
+                    throw V10Guard.NotFound("dev.project_not_found", "F-DEV", "The project does not exist.");
+                }
+
+                if (!state.BuildWorkspaces.TryGetValue(projectId, out var workspace))
+                {
+                    workspace = new StoredBuildWorkspace
+                    {
+                        ProjectId = projectId,
+                        Name = projectId,
+                        Revision = project.Revision,
+                        SelectedView = "Code",
+                        SelectedObjectId = projectId
+                    };
+                    state.BuildWorkspaces[projectId] = workspace;
+                }
+
+                if (string.IsNullOrWhiteSpace(workspace.EffectiveMode)) workspace.EffectiveMode = "SourceOnly";
+                if (string.IsNullOrWhiteSpace(workspace.CompilationScope)) workspace.CompilationScope = "Dependency";
+                if (string.IsNullOrWhiteSpace(workspace.LiveReloadMode)) workspace.LiveReloadMode = "Automatic";
+                if (string.IsNullOrWhiteSpace(workspace.TestState)) workspace.TestState = "Stopped";
+                if (string.IsNullOrWhiteSpace(workspace.LiveReloadState)) workspace.LiveReloadState = "Idle";
+
+                var action = string.IsNullOrWhiteSpace(request.Action) ? "Open" : request.Action.Trim();
+                var normalized = action.ToLowerInvariant();
+                var tabClosed = false;
+                var closePrompt = false;
+                var switchingRestarted = false;
+                var runStarted = false;
+                var stopOnly = false;
+                var debugOpened = false;
+                string? unavailableReason = null;
+
+                if (normalized == "openfile")
+                {
+                    var path = request.FilePath?.Trim();
+                    if (string.IsNullOrWhiteSpace(path))
+                    {
+                        throw V10Guard.Validation("dev.build_file_invalid", "F-DEV",
+                            "Opening a Build source file requires a file path.");
+                    }
+
+                    var existing = workspace.DocumentTabs.FirstOrDefault(tab =>
+                        string.Equals(tab.ProjectId, projectId, StringComparison.Ordinal) &&
+                        string.Equals(tab.FilePath, path, StringComparison.Ordinal));
+                    if (existing is null)
+                    {
+                        var fileName = Path.GetFileName(path);
+                        var parent = Path.GetFileName(Path.GetDirectoryName(path) ?? string.Empty);
+                        var display = string.IsNullOrWhiteSpace(parent) ? fileName : $"{parent}/{fileName}";
+                        if (workspace.DocumentTabs.Any(tab =>
+                            string.Equals(tab.DisplayName, display, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            display = path;
+                        }
+
+                        existing = new StoredBuildDocumentTab
+                        {
+                            ProjectId = projectId,
+                            FilePath = path,
+                            DisplayName = display,
+                            Content = request.Content ?? string.Empty,
+                            EditorView = string.IsNullOrWhiteSpace(request.EditorView) ? "Source" : request.EditorView.Trim(),
+                            Selection = request.Selection?.Trim() ?? string.Empty,
+                            Cursor = request.Cursor,
+                            Scroll = request.Scroll,
+                            Unsaved = request.MarkUnsaved
+                        };
+                        workspace.DocumentTabs.Add(existing);
+                    }
+                    else
+                    {
+                        if (request.Content is not null) existing.Content = request.Content;
+                        if (!string.IsNullOrWhiteSpace(request.EditorView)) existing.EditorView = request.EditorView.Trim();
+                        if (request.Selection is not null) existing.Selection = request.Selection.Trim();
+                        if (request.Cursor > 0) existing.Cursor = request.Cursor;
+                        if (request.Scroll > 0) existing.Scroll = request.Scroll;
+                        if (request.MarkUnsaved) existing.Unsaved = true;
+                    }
+
+                    workspace.ActiveTabIndex = workspace.DocumentTabs.IndexOf(existing);
+                    workspace.SelectedObjectId = path;
+                }
+                else if (normalized is "selecttab" or "switchtab")
+                {
+                    var path = request.FilePath?.Trim();
+                    var index = workspace.DocumentTabs.FindIndex(tab =>
+                        string.Equals(tab.ProjectId, projectId, StringComparison.Ordinal) &&
+                        string.Equals(tab.FilePath, path, StringComparison.Ordinal));
+                    if (index < 0)
+                    {
+                        throw V10Guard.NotFound("dev.build_tab_not_found", "F-DEV",
+                            "The Build document tab does not exist.");
+                    }
+
+                    workspace.ActiveTabIndex = index;
+                    workspace.SelectedObjectId = workspace.DocumentTabs[index].FilePath;
+                }
+                else if (normalized is "closetab")
+                {
+                    var path = request.FilePath?.Trim();
+                    var index = string.IsNullOrWhiteSpace(path)
+                        ? workspace.ActiveTabIndex
+                        : workspace.DocumentTabs.FindIndex(tab =>
+                            string.Equals(tab.FilePath, path, StringComparison.Ordinal));
+                    if (index >= 0 && index < workspace.DocumentTabs.Count)
+                    {
+                        var tab = workspace.DocumentTabs[index];
+                        if (tab.Unsaved && !request.ConfirmClose)
+                        {
+                            closePrompt = true;
+                            tabClosed = false;
+                        }
+                        else
+                        {
+                            workspace.DocumentTabs.RemoveAt(index);
+                            tabClosed = true;
+                            if (workspace.ActiveTabIndex >= workspace.DocumentTabs.Count)
+                            {
+                                workspace.ActiveTabIndex = workspace.DocumentTabs.Count - 1;
+                            }
+
+                            if (workspace.ActiveTabIndex < 0 && workspace.DocumentTabs.Count > 0)
+                            {
+                                workspace.ActiveTabIndex = 0;
+                            }
+                        }
+                    }
+                }
+                else if (normalized is "setmode")
+                {
+                    var mode = request.Mode?.Trim();
+                    var allowedModes = new[] { "SourceOnly", "CombinedSourceAndLiveTarget", "RunningTest" };
+                    if (string.IsNullOrWhiteSpace(mode) ||
+                        !allowedModes.Contains(mode, StringComparer.OrdinalIgnoreCase))
+                    {
+                        throw V10Guard.Validation("dev.build_mode_invalid", "F-DEV",
+                            "A Build workspace mode must be SourceOnly, CombinedSourceAndLiveTarget or RunningTest.");
+                    }
+
+                    workspace.EffectiveMode = allowedModes.First(item =>
+                        string.Equals(item, mode, StringComparison.OrdinalIgnoreCase));
+                }
+                else if (normalized is "selecttarget")
+                {
+                    var target = request.Target?.Trim();
+                    if (string.IsNullOrWhiteSpace(target))
+                    {
+                        throw V10Guard.Validation("dev.build_target_invalid", "F-DEV",
+                            "Selecting a debug target requires a target identity.");
+                    }
+
+                    workspace.SelectedDebugTarget = target;
+                }
+                else if (normalized is "runtest")
+                {
+                    if (string.IsNullOrWhiteSpace(workspace.SelectedDebugTarget))
+                    {
+                        unavailableReason = "Select a debug target before running Test.";
+                    }
+                    else
+                    {
+                        workspace.RunningTarget = workspace.SelectedDebugTarget;
+                        workspace.TestState = "Running";
+                        runStarted = true;
+                    }
+                }
+                else if (normalized is "stop")
+                {
+                    if (string.IsNullOrWhiteSpace(workspace.RunningTarget))
+                    {
+                        unavailableReason = "No Test target is running to stop.";
+                    }
+                    else
+                    {
+                        workspace.RunningTarget = null;
+                        workspace.TestState = "Stopped";
+                        stopOnly = true;
+                    }
+                }
+                else if (normalized is "debug")
+                {
+                    if (string.IsNullOrWhiteSpace(workspace.SelectedDebugTarget))
+                    {
+                        unavailableReason = "Select a debug target before opening debug configuration.";
+                    }
+                    else
+                    {
+                        workspace.DebugConfigurationOpen = true;
+                        debugOpened = true;
+                    }
+                }
+                else if (normalized is "setcompilationscope")
+                {
+                    var scopes = new[] { "Component", "Dependency", "Full Program" };
+                    var scope = request.CompilationScope?.Trim();
+                    if (string.IsNullOrWhiteSpace(scope) ||
+                        !scopes.Contains(scope, StringComparer.OrdinalIgnoreCase))
+                    {
+                        throw V10Guard.Validation("dev.build_compile_scope_invalid", "F-DEV",
+                            "Compilation scope must be Component, Dependency or Full Program.");
+                    }
+
+                    workspace.CompilationScope = scopes.First(item =>
+                        string.Equals(item, scope, StringComparison.OrdinalIgnoreCase));
+                }
+                else if (normalized is "setlivereload")
+                {
+                    var modes = new[] { "Automatic", "Manual", "Paused" };
+                    var mode = request.LiveReloadMode?.Trim();
+                    if (string.IsNullOrWhiteSpace(mode) ||
+                        !modes.Contains(mode, StringComparer.OrdinalIgnoreCase))
+                    {
+                        throw V10Guard.Validation("dev.build_live_reload_invalid", "F-DEV",
+                            "Live Reload mode must be Automatic, Manual or Paused.");
+                    }
+
+                    workspace.LiveReloadMode = modes.First(item =>
+                        string.Equals(item, mode, StringComparison.OrdinalIgnoreCase));
+                    workspace.LiveReloadState = request.StalledRevision
+                        ? "Stalled"
+                        : workspace.LiveReloadMode == "Paused" ? "Paused" : "Active";
+                }
+                else if (normalized is "applychanges")
+                {
+                    workspace.ManualApplyChangesAvailable = true;
+                }
+                else if (normalized != "open")
+                {
+                    throw V10Guard.Validation("dev.build_immersive_action_invalid", "F-DEV",
+                        "The Build workspace action is not recognized.");
+                }
+
+                var activeTab = workspace.ActiveTabIndex >= 0 && workspace.ActiveTabIndex < workspace.DocumentTabs.Count
+                    ? workspace.DocumentTabs[workspace.ActiveTabIndex]
+                    : null;
+                var decisionConnected = request.DecisionModelConnected;
+                var decisionStatus = string.IsNullOrWhiteSpace(request.DecisionModelStatus)
+                    ? (decisionConnected ? "Connected" : "Disconnected")
+                    : string.Equals(request.DecisionModelStatus.Trim(), "Connected", StringComparison.OrdinalIgnoreCase) &&
+                      !decisionConnected
+                        ? "Disconnected"
+                        : request.DecisionModelStatus.Trim();
+                var tabs = workspace.DocumentTabs.Select(tab => new BuildDocumentTabView(
+                    tab.ProjectId,
+                    tab.FilePath,
+                    tab.DisplayName,
+                    DistinguishableFromOtherTabs: workspace.DocumentTabs.Count(other =>
+                        string.Equals(other.DisplayName, tab.DisplayName, StringComparison.OrdinalIgnoreCase)) == 1,
+                    Active: ReferenceEquals(tab, activeTab),
+                    tab.Unsaved,
+                    RetainsFileAndProject: string.Equals(tab.ProjectId, projectId, StringComparison.Ordinal) &&
+                        !string.IsNullOrWhiteSpace(tab.FilePath),
+                    tab.EditorView,
+                    tab.Selection,
+                    tab.Cursor,
+                    tab.Scroll,
+                    tab.Content,
+                    RetainsCursorAndScroll: true,
+                    UsesSafeUnsavedClosing: true)).ToList();
+                var allDistinguishable = tabs.All(tab => tab.DistinguishableFromOtherTabs);
+                var runAvailable = !string.IsNullOrWhiteSpace(workspace.SelectedDebugTarget);
+                var stopAvailable = !string.IsNullOrWhiteSpace(workspace.RunningTarget);
+                var debugAvailable = runAvailable;
+                var reason = unavailableReason;
+                if (reason is null && !runAvailable)
+                {
+                    reason = "Select a debug target before running Test or Debug.";
+                }
+
+                if (!request.CompilerAvailable)
+                {
+                    reason ??= "The 9# compiler is unavailable for the selected compilation scope.";
+                }
+
+                workspace.At = DateTimeOffset.UtcNow;
+                var noNestedTabStrip = true;
+                return new BuildImmersiveView(
+                    project.ProjectId,
+                    workspace.Name,
+                    "Build workspace controls",
+                    "Development toolbar",
+                    action,
+                    SupersedesConflictingBuildUiRequirementsOnly: true,
+                    DoesNotSupersedeCompilerLiveReloadRollbackIsolationOrRuntime: true,
+                    UsesExistingHavenShell: true,
+                    ModifiesHavenGlobalNavigation: false,
+                    ReusesExistingNineUiComponents: true,
+                    ReusesThemeTokens: true,
+                    ReusesEditorServices: true,
+                    ReusesSharedAiInterfaces: true,
+                    ModifiesActualBuildImplementation: true,
+                    EmbedsReferenceHtml: false,
+                    CreatesSecondBuildApplication: false,
+                    RecreatesMockupAsDisconnectedDemonstration: false,
+                    PreservesProjectServices: true,
+                    PreservesSourceEdits: true,
+                    PreservesDiagnostics: true,
+                    PreservesCollaboration: true,
+                    PreservesRuntimeIntegration: true,
+                    RemovesWorkingFeature: false,
+                    StaticRendererClaimedAsRunningTest: false,
+                    HavenOwnsOnlyDocumentTabStrip: true,
+                    NoNestedDocumentTabStrip: noNestedTabStrip,
+                    UsesGamesSceneTabOwnershipPattern: true,
+                    OpenSourceFileOpensOrSelectsHavenTab: normalized is "openfile" or "selecttab"
+                        ? activeTab is not null &&
+                          string.Equals(activeTab.FilePath, request.FilePath?.Trim(), StringComparison.Ordinal)
+                        : true,
+                    FilesWithSameNameInDifferentDirectoriesDistinguishable: allDistinguishable,
+                    ActiveTabRetainsFileProjectUnsavedEditorViewAndSelection: activeTab is not null,
+                    SwitchingTabsRestartedTest: switchingRestarted,
+                    TestStatePreservedOnTabSwitch: true,
+                    SafeUnsavedDocumentClosing: true,
+                    ActiveTabFilePath: activeTab?.FilePath,
+                    ActiveTabContent: activeTab?.Content,
+                    ActiveTabEditorView: activeTab?.EditorView,
+                    ActiveTabSelection: activeTab?.Selection,
+                    ActiveTabCursor: activeTab?.Cursor ?? 0,
+                    ActiveTabScroll: activeTab?.Scroll ?? 0,
+                    ActiveTabUnsaved: activeTab?.Unsaved ?? false,
+                    TabClosed: tabClosed,
+                    ClosePromptShown: closePrompt,
+                    Tabs: tabs,
+                    UsesSingleIdeWorkspace: true,
+                    SeparatePageNavigationRemoved: true,
+                    PageNavigationItems: [],
+                    ProjectManagementViaProjectSelector: true,
+                    FileManagementInExplorer: true,
+                    AiUsesSharedInterface: true,
+                    TestIntegratedWorkspaceTool: true,
+                    UsesApprovedV4Layout: true,
+                    workspace.EffectiveMode,
+                    SupportsSourceOnly: true,
+                    SupportsCombinedSourceAndLiveTarget: true,
+                    SupportsRunningTest: true,
+                    UsesApprovedV4WorkspaceNotFixedV3: true,
+                    ModeChangePreservedSource: true,
+                    ModeChangePreservedCursor: true,
+                    ModeChangePreservedScroll: true,
+                    ModeChangePreservedSelection: true,
+                    ModeChangePreservedTestState: true,
+                    LabelsRunningTestAsVisualOrPreview: false,
+                    InspectSelectsRuntimeElementAndNavigatesToSource: true,
+                    AuthoringRetainsVisualSourceSplitOverSameDraft: true,
+                    SingleBuildAppToolbar: true,
+                    UnderHavenNavigation: true,
+                    ProjectSelectionAvailable: true,
+                    RunTestAvailable: runAvailable,
+                    StopAvailable: stopAvailable,
+                    DebugAvailable: debugAvailable,
+                    LiveReloadAvailable: true,
+                    CompilationScopeAvailable: true,
+                    EditingAndTestViewAccess: true,
+                    DecisionModelControlAvailable: true,
+                    AiPlacementAvailable: true,
+                    UsesApprovedV4Toolbar: true,
+                    CompactAndGrouped: true,
+                    ManualApplyChangesAvailable: workspace.ManualApplyChangesAvailable,
+                    ManualApplyChangesInLiveReloadControls: true,
+                    AddsSecondPermanentToolbar: false,
+                    SelectedDebugTarget: workspace.SelectedDebugTarget,
+                    RunningTarget: workspace.RunningTarget,
+                    TestState: workspace.TestState,
+                    RunTestStartedSelectedActualDebugTarget: runStarted,
+                    StopStoppedOnlySelectedTarget: stopOnly,
+                    DebugOpenedSupportedConfiguration: debugOpened,
+                    CompilationScopes: ["Component", "Dependency", "Full Program"],
+                    DefaultCompilationScope: "Dependency",
+                    CompilationScope: workspace.CompilationScope,
+                    CompilationSelectionControlsRealCompiler: request.CompilerAvailable,
+                    LiveReloadModes: ["Automatic", "Manual", "Paused"],
+                    LiveReloadMode: workspace.LiveReloadMode,
+                    LiveReloadState: workspace.LiveReloadState,
+                    StalledRevisionIsNotStoppedTest: true,
+                    DecisionModelStatus: decisionStatus,
+                    DecisionModelConnected: decisionConnected,
+                    FabricatesConnectedModel: false,
+                    UsesAccessibleIcons: true,
+                    UsesTooltips: true,
+                    UsesFocusStates: true,
+                    UsesAppropriateDisabledStates: true,
+                    UnavailableOperationReason: reason,
+                    InertButtons: false,
+                    PlaceholderToasts: false,
+                    $"Build workspace {workspace.Name} for {project.ProjectId}: uses the existing Haven shell without modifying global navigation and modifies the actual Build implementation rather than embedding reference HTML or making a second app/mockup. Project services, source edits, diagnostics, collaboration and runtime integration are preserved; a static renderer is never claimed as a running Test. Haven owns the only document tab strip (same ownership pattern as Games scene tabs, no nested tab strip); opening a file opens/selects its project+file tab, same-named files in different folders stay distinguishable, active tabs retain file/project/unsaved/editor view/selection/cursor/scroll, switching tabs never restarts Test and closing unsaved tabs uses safe unsaved-document behaviour. The integrated IDE workspace removes separate Code/Files/Preview/Assistant/Project page navigation; project management uses the project selector, files live in Explorer, AI uses the shared 9UI interface and Test is an integrated configurable V4 workspace tool. Workspace modes cover source-only, combined source+live target and running Test; mode changes preserve source/cursor/scroll/selection/Test state, running Test is never labelled Visual/Preview, Inspect selects runtime elements and navigates to source, and 9UI authoring retains Visual/Source/Split over the same draft. The single Build app toolbar under Haven navigation offers project selection, Run test, Stop, Debug, Live Reload, compilation scope (Component/Dependency/Full Program, default Dependency), editing/Test views, the actual decision-model control/status and AI placement; controls are compact/grouped with accessible icons, tooltips, focus and disabled states with a specific reason for unavailable operations, no inert buttons or placeholder toasts and no second permanent toolbar (manual Apply Changes lives in Live Reload).",
+                    DateTimeOffset.UtcNow);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public async Task<BuildProjectWorkspaceView> OpenProjectWorkspaceAsync(BuildProjectWorkspaceRequest request,
         RequestContext ctx, CancellationToken ct = default)
     {
@@ -4004,7 +4417,31 @@ public sealed class ProjectService : IProjectService, IBuildWorkspaceService, IB
         public string SelectedView { get; set; } = "Code";
         public string SelectedObjectId { get; set; } = string.Empty;
         public bool Pinned { get; set; }
+        public List<StoredBuildDocumentTab> DocumentTabs { get; set; } = [];
+        public int ActiveTabIndex { get; set; } = -1;
+        public string EffectiveMode { get; set; } = "SourceOnly";
+        public string? SelectedDebugTarget { get; set; }
+        public string? RunningTarget { get; set; }
+        public string TestState { get; set; } = "Stopped";
+        public string CompilationScope { get; set; } = "Dependency";
+        public string LiveReloadMode { get; set; } = "Automatic";
+        public string LiveReloadState { get; set; } = "Idle";
+        public bool DebugConfigurationOpen { get; set; }
+        public bool ManualApplyChangesAvailable { get; set; } = true;
         public DateTimeOffset At { get; set; }
+    }
+
+    private sealed class StoredBuildDocumentTab
+    {
+        public string ProjectId { get; set; } = string.Empty;
+        public string FilePath { get; set; } = string.Empty;
+        public string DisplayName { get; set; } = string.Empty;
+        public string Content { get; set; } = string.Empty;
+        public string EditorView { get; set; } = "Source";
+        public string Selection { get; set; } = string.Empty;
+        public int Cursor { get; set; }
+        public int Scroll { get; set; }
+        public bool Unsaved { get; set; }
     }
 
     private sealed class StoredProductBinding

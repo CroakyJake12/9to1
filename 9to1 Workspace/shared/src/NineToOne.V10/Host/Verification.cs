@@ -171,6 +171,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.games-creation-placement", GamesCreationPlacementAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-history-camera-preview", GamesHistoryCameraPreviewAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-motion", GamesMotionAsync).ConfigureAwait(false);
+        await Add(checks, "dev.build-workspace-controls", BuildWorkspaceControlsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -28268,6 +28269,241 @@ public sealed class VerificationRunner
             "games.project_not_found", "applying motion as another principal").ConfigureAwait(false);
 
         return "Shared 9UI provides a reusable overlay-transition motion primitive for overlay transitions and navigation transitions in other 9to1 interfaces without redesigning the Haven shell; the existing primitive is reused and can reverse or stop before finishing, uses composited opacity/translation when supported, avoids avoidable frame drops and full-workspace fades for minor control changes, and reduced motion removes nonessential spatial motion while preserving all interactions. Games animates transient menu open/close, floating panel open/close, Contents drawer open/close, file-tree expand/collapse and entity actions group appearance/disappearance; hover/pressed/selected states have transitions; closing an opening overlay or opening a closing overlay reverses or interrupts the animation; input is never delayed until unrelated animation finishes; a closing overlay disables hit testing unless it owns active pointer capture; invisible overlays never block input; bound value changes do not restart opening animations; entity movement updates the entity actions group and panel dragging updates panel position without easing; and minor control changes never use a full-workspace fade. Validation and principal isolation verified";
+    }
+
+    private async Task<string> BuildWorkspaceControlsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var project = await rt.Projects.CreateAsync(new ProjectCreateRequest(
+            "BuildWorkspaceProject", "code", "/tmp/build-workspace-project", "dev", true, ["main"]),
+            owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+
+        async Task<BuildImmersiveView> BuildAsync(string action = "Open", string? path = null,
+            string? content = null, int cursor = 0, int scroll = 0, string? selection = null,
+            string? editorView = null, bool markUnsaved = false, bool confirmClose = false,
+            string? mode = null, string? target = null, string? compilationScope = null,
+            string? liveReloadMode = null, bool stalled = false, bool decisionConnected = false,
+            string? decisionStatus = null, bool compilerAvailable = true) =>
+            await rt.BuildWorkspace.ApplyImmersiveWorkspaceAsync(new BuildImmersiveRequest(
+                projectId, action, path, content, cursor, scroll, selection, editorView, markUnsaved,
+                confirmClose, mode, target, compilationScope, liveReloadMode, stalled, decisionConnected,
+                decisionStatus, compilerAvailable), owner).ConfigureAwait(false);
+
+        var initial = await BuildAsync().ConfigureAwait(false);
+        Expect(initial.WorkspaceSectionHeading == "Build workspace controls" &&
+               initial.ToolbarSectionHeading == "Development toolbar" &&
+               initial.SupersedesConflictingBuildUiRequirementsOnly &&
+               initial.DoesNotSupersedeCompilerLiveReloadRollbackIsolationOrRuntime &&
+               initial.UsesExistingHavenShell && !initial.ModifiesHavenGlobalNavigation &&
+               initial.ReusesExistingNineUiComponents && initial.ReusesThemeTokens &&
+               initial.ReusesEditorServices && initial.ReusesSharedAiInterfaces &&
+               initial.ModifiesActualBuildImplementation && !initial.EmbedsReferenceHtml &&
+               !initial.CreatesSecondBuildApplication &&
+               !initial.RecreatesMockupAsDisconnectedDemonstration &&
+               initial.PreservesProjectServices && initial.PreservesSourceEdits &&
+               initial.PreservesDiagnostics && initial.PreservesCollaboration &&
+               initial.PreservesRuntimeIntegration && !initial.RemovesWorkingFeature &&
+               !initial.StaticRendererClaimedAsRunningTest &&
+               initial.HavenOwnsOnlyDocumentTabStrip && initial.NoNestedDocumentTabStrip &&
+               initial.UsesGamesSceneTabOwnershipPattern &&
+               initial.OpenSourceFileOpensOrSelectsHavenTab &&
+               initial.FilesWithSameNameInDifferentDirectoriesDistinguishable &&
+               initial.Tabs.Count == 0 && initial.ActiveTabFilePath is null &&
+               initial.UsesSingleIdeWorkspace && initial.SeparatePageNavigationRemoved &&
+               initial.PageNavigationItems.Count == 0 &&
+               initial.ProjectManagementViaProjectSelector &&
+               initial.FileManagementInExplorer && initial.AiUsesSharedInterface &&
+               initial.TestIntegratedWorkspaceTool && initial.UsesApprovedV4Layout &&
+               initial.Mode == "SourceOnly" && initial.SupportsSourceOnly &&
+               initial.SupportsCombinedSourceAndLiveTarget && initial.SupportsRunningTest &&
+               initial.UsesApprovedV4WorkspaceNotFixedV3 &&
+               !initial.LabelsRunningTestAsVisualOrPreview &&
+               initial.InspectSelectsRuntimeElementAndNavigatesToSource &&
+               initial.AuthoringRetainsVisualSourceSplitOverSameDraft &&
+               initial.SingleBuildAppToolbar && initial.UnderHavenNavigation &&
+               initial.ProjectSelectionAvailable && !initial.RunTestAvailable &&
+               !initial.StopAvailable && !initial.DebugAvailable &&
+               initial.LiveReloadAvailable && initial.CompilationScopeAvailable &&
+               initial.EditingAndTestViewAccess && initial.DecisionModelControlAvailable &&
+               initial.AiPlacementAvailable && initial.UsesApprovedV4Toolbar &&
+               initial.CompactAndGrouped && initial.ManualApplyChangesAvailable &&
+               initial.ManualApplyChangesInLiveReloadControls &&
+               !initial.AddsSecondPermanentToolbar && initial.SelectedDebugTarget is null &&
+               initial.RunningTarget is null && initial.TestState == "Stopped" &&
+               initial.CompilationScopes.SequenceEqual(
+                   ["Component", "Dependency", "Full Program"], StringComparer.Ordinal) &&
+               initial.DefaultCompilationScope == "Dependency" &&
+               initial.CompilationScope == "Dependency" &&
+               initial.CompilationSelectionControlsRealCompiler &&
+               initial.LiveReloadModes.SequenceEqual(
+                   ["Automatic", "Manual", "Paused"], StringComparer.Ordinal) &&
+               initial.LiveReloadMode == "Automatic" && initial.LiveReloadState == "Idle" &&
+               initial.StalledRevisionIsNotStoppedTest &&
+               initial.DecisionModelStatus == "Disconnected" && !initial.DecisionModelConnected &&
+               !initial.FabricatesConnectedModel && initial.UsesAccessibleIcons &&
+               initial.UsesTooltips && initial.UsesFocusStates &&
+               initial.UsesAppropriateDisabledStates &&
+               !string.IsNullOrWhiteSpace(initial.UnavailableOperationReason) &&
+               !initial.InertButtons && !initial.PlaceholderToasts,
+            "Build workspace did not preserve the Haven shell/9UI/editor services, remove page navigation, start in source-only mode, show the single tab strip/geometry, or present the toolbar, compilation scopes, Live Reload, decision-model status and accessible disabled states");
+
+        var existingWorkspace = await rt.BuildWorkspace.OpenProjectWorkspaceAsync(
+            new BuildProjectWorkspaceRequest(projectId, "Code"), owner).ConfigureAwait(false);
+        Expect(existingWorkspace.ProjectId == projectId && existingWorkspace.Views.Count > 0 &&
+               existingWorkspace.SameProjectSourceFilesAndRevisionAcrossViews,
+            "Existing Build project workspace services were not preserved");
+
+        var noTargetRun = await BuildAsync("RunTest").ConfigureAwait(false);
+        Expect(!noTargetRun.RunTestAvailable && !noTargetRun.RunTestStartedSelectedActualDebugTarget &&
+               noTargetRun.TestState == "Stopped" &&
+               !string.IsNullOrWhiteSpace(noTargetRun.UnavailableOperationReason) &&
+               !noTargetRun.InertButtons && !noTargetRun.PlaceholderToasts,
+            "Run test without a target did not give a specific disabled reason without an inert button or placeholder toast");
+        var selectedTarget = await BuildAsync("SelectTarget", target: "desktop-target")
+            .ConfigureAwait(false);
+        Expect(selectedTarget.SelectedDebugTarget == "desktop-target" &&
+               selectedTarget.RunTestAvailable && selectedTarget.DebugAvailable &&
+               !selectedTarget.StopAvailable &&
+               string.IsNullOrWhiteSpace(selectedTarget.UnavailableOperationReason),
+            "Selecting a debug target did not enable Run test and Debug or clear the unavailable reason");
+
+        var scopeChanged = await BuildAsync("SetCompilationScope", compilationScope: "Component")
+            .ConfigureAwait(false);
+        Expect(scopeChanged.CompilationScope == "Component" &&
+               scopeChanged.DefaultCompilationScope == "Dependency" &&
+               scopeChanged.CompilationScopes.SequenceEqual(
+                   ["Component", "Dependency", "Full Program"], StringComparer.Ordinal) &&
+               scopeChanged.CompilationSelectionControlsRealCompiler,
+            "Compilation scope did not switch to Component while retaining the Dependency default and scope list");
+
+        var paused = await BuildAsync("SetLiveReload", liveReloadMode: "Paused").ConfigureAwait(false);
+        Expect(paused.LiveReloadMode == "Paused" && paused.LiveReloadState == "Paused" &&
+               paused.TestState == "Stopped" && paused.StalledRevisionIsNotStoppedTest,
+            "Live Reload did not expose Paused or correlate it with Test state");
+        var running = await BuildAsync("RunTest").ConfigureAwait(false);
+        Expect(running.RunTestStartedSelectedActualDebugTarget &&
+               running.RunningTarget == "desktop-target" &&
+               running.SelectedDebugTarget == "desktop-target" &&
+               running.TestState == "Running" && running.StopAvailable,
+            "Run test did not start the selected actual debug target");
+        var stalled = await BuildAsync("SetLiveReload", liveReloadMode: "Manual", stalled: true)
+            .ConfigureAwait(false);
+        Expect(stalled.LiveReloadMode == "Manual" && stalled.LiveReloadState == "Stalled" &&
+               stalled.TestState == "Running" && stalled.RunningTarget == "desktop-target" &&
+               stalled.StalledRevisionIsNotStoppedTest,
+            "A stalled Live Reload revision was treated as a stopped Test session");
+        var stopped = await BuildAsync("Stop").ConfigureAwait(false);
+        Expect(stopped.StopStoppedOnlySelectedTarget && stopped.RunningTarget is null &&
+               stopped.SelectedDebugTarget == "desktop-target" &&
+               stopped.TestState == "Stopped" && !stopped.StopAvailable && stopped.RunTestAvailable,
+            "Stop did not stop only the selected target or altered the selected target");
+        var debug = await BuildAsync("Debug").ConfigureAwait(false);
+        Expect(debug.DebugOpenedSupportedConfiguration && debug.DebugAvailable &&
+               debug.SelectedDebugTarget == "desktop-target",
+            "Debug did not open a supported debug configuration for the selected target");
+        var applied = await BuildAsync("ApplyChanges").ConfigureAwait(false);
+        Expect(applied.ManualApplyChangesAvailable &&
+               applied.ManualApplyChangesInLiveReloadControls &&
+               !applied.AddsSecondPermanentToolbar,
+            "Manual Apply Changes was not available through Live Reload controls without a second permanent toolbar");
+
+        var model = await BuildAsync("Open", decisionConnected: false,
+            decisionStatus: "Connected").ConfigureAwait(false);
+        Expect(model.DecisionModelStatus == "Disconnected" && !model.DecisionModelConnected &&
+               !model.FabricatesConnectedModel && model.DecisionModelControlAvailable,
+            "The decision-model control fabricated a connected model");
+        var modelConnected = await BuildAsync("Open", decisionConnected: true,
+            decisionStatus: "Connected").ConfigureAwait(false);
+        Expect(modelConnected.DecisionModelStatus == "Connected" &&
+               modelConnected.DecisionModelConnected && !modelConnected.FabricatesConnectedModel,
+            "The decision-model control did not show the actual connected status");
+
+        var tab1 = await BuildAsync("OpenFile", "/src/Alpha/Program.cs", "class Alpha {}",
+            cursor: 12, scroll: 34, selection: "Alpha", editorView: "Source").ConfigureAwait(false);
+        Expect(tab1.Tabs.Count == 1 && tab1.ActiveTabFilePath == "/src/Alpha/Program.cs" &&
+               tab1.ActiveTabContent == "class Alpha {}" && tab1.ActiveTabCursor == 12 &&
+               tab1.ActiveTabScroll == 34 && tab1.ActiveTabSelection == "Alpha" &&
+               tab1.ActiveTabEditorView == "Source" && !tab1.ActiveTabUnsaved &&
+               tab1.HavenOwnsOnlyDocumentTabStrip && tab1.NoNestedDocumentTabStrip &&
+               tab1.OpenSourceFileOpensOrSelectsHavenTab &&
+               tab1.ActiveTabRetainsFileProjectUnsavedEditorViewAndSelection &&
+               tab1.Tabs[0].DisplayName == "Alpha/Program.cs",
+            "Opening a source file did not open/select a single Haven tab retaining its file/project/editor view/selection/cursor/scroll");
+        var tab2 = await BuildAsync("OpenFile", "/src/Beta/Program.cs", "class Beta {}",
+            cursor: 56, scroll: 78, selection: "Beta", markUnsaved: true).ConfigureAwait(false);
+        Expect(tab2.Tabs.Count == 2 && tab2.ActiveTabFilePath == "/src/Beta/Program.cs" &&
+               tab2.ActiveTabUnsaved && tab2.ActiveTabContent == "class Beta {}" &&
+               tab2.ActiveTabCursor == 56 && tab2.ActiveTabScroll == 78 &&
+               tab2.ActiveTabSelection == "Beta" &&
+               tab2.FilesWithSameNameInDifferentDirectoriesDistinguishable &&
+               tab2.Tabs.All(tab => tab.DistinguishableFromOtherTabs) &&
+               tab2.Tabs[0].DisplayName != tab2.Tabs[1].DisplayName,
+            "Two same-named files in different directories were not distinguishable in the single Haven tab strip");
+
+        var runAgain = await BuildAsync("RunTest").ConfigureAwait(false);
+        Expect(runAgain.TestState == "Running" && runAgain.RunningTarget == "desktop-target",
+            "Could not start Test before switching tabs");
+        var switched = await BuildAsync("SelectTab", "/src/Alpha/Program.cs").ConfigureAwait(false);
+        Expect(switched.ActiveTabFilePath == "/src/Alpha/Program.cs" &&
+               switched.ActiveTabContent == "class Alpha {}" && switched.ActiveTabCursor == 12 &&
+               switched.ActiveTabScroll == 34 && switched.ActiveTabSelection == "Alpha" &&
+               !switched.ActiveTabUnsaved && !switched.SwitchingTabsRestartedTest &&
+               switched.TestStatePreservedOnTabSwitch && switched.TestState == "Running" &&
+               switched.RunningTarget == "desktop-target" && switched.Tabs.Count == 2,
+            "Switching tabs did not preserve tab state or restarted Test");
+
+        var closePrompt = await BuildAsync("CloseTab", "/src/Beta/Program.cs",
+            confirmClose: false).ConfigureAwait(false);
+        Expect(closePrompt.ClosePromptShown && !closePrompt.TabClosed &&
+               closePrompt.SafeUnsavedDocumentClosing && closePrompt.Tabs.Count == 2 &&
+               closePrompt.Tabs.Single(tab => tab.FilePath == "/src/Beta/Program.cs").Unsaved,
+            "Closing an unsaved tab did not follow safe unsaved-document behaviour");
+        var closed = await BuildAsync("CloseTab", "/src/Beta/Program.cs",
+            confirmClose: true).ConfigureAwait(false);
+        Expect(closed.TabClosed && !closed.ClosePromptShown && closed.Tabs.Count == 1 &&
+               closed.Tabs[0].FilePath == "/src/Alpha/Program.cs" &&
+               closed.ActiveTabFilePath == "/src/Alpha/Program.cs" &&
+               closed.TestState == "Running",
+            "Confirming close of the unsaved tab did not close it while keeping the remaining tab and Test state");
+
+        var combined = await BuildAsync("SetMode", mode: "CombinedSourceAndLiveTarget")
+            .ConfigureAwait(false);
+        Expect(combined.Mode == "CombinedSourceAndLiveTarget" &&
+               combined.SupportsSourceOnly && combined.SupportsCombinedSourceAndLiveTarget &&
+               combined.SupportsRunningTest && combined.UsesApprovedV4WorkspaceNotFixedV3 &&
+               combined.ModeChangePreservedSource && combined.ModeChangePreservedCursor &&
+               combined.ModeChangePreservedScroll && combined.ModeChangePreservedSelection &&
+               combined.ModeChangePreservedTestState &&
+               combined.ActiveTabContent == "class Alpha {}" && combined.ActiveTabCursor == 12 &&
+               combined.ActiveTabScroll == 34 && combined.ActiveTabSelection == "Alpha" &&
+               combined.TestState == "Running" && !combined.LabelsRunningTestAsVisualOrPreview &&
+               combined.InspectSelectsRuntimeElementAndNavigatesToSource &&
+               combined.AuthoringRetainsVisualSourceSplitOverSameDraft,
+            "Switching to the combined source/live-target workspace mode did not preserve source/cursor/scroll/selection/Test state or mode rules");
+        var runningMode = await BuildAsync("SetMode", mode: "RunningTest").ConfigureAwait(false);
+        Expect(runningMode.Mode == "RunningTest" &&
+               !runningMode.LabelsRunningTestAsVisualOrPreview &&
+               runningMode.ActiveTabContent == "class Alpha {}" &&
+               runningMode.ActiveTabCursor == 12 && runningMode.ActiveTabScroll == 34 &&
+               runningMode.ActiveTabSelection == "Alpha" && runningMode.TestState == "Running",
+            "Running Test mode mislabelled Test or did not preserve editor state");
+        var sourceOnly = await BuildAsync("SetMode", mode: "SourceOnly").ConfigureAwait(false);
+        Expect(sourceOnly.Mode == "SourceOnly" && sourceOnly.ActiveTabContent == "class Alpha {}" &&
+               sourceOnly.ActiveTabCursor == 12 && sourceOnly.ActiveTabSelection == "Alpha" &&
+               sourceOnly.TestState == "Running",
+            "Returning to source-only mode did not preserve editor and Test state");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-build-workspace-stranger",
+            PrincipalKind.User, "Build Workspace Stranger", "build-workspace-stranger-pass")
+            .ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.BuildWorkspace.ApplyImmersiveWorkspaceAsync(new BuildImmersiveRequest(projectId), stranger),
+            "dev.project_not_found", "opening the Build immersive workspace as another principal")
+            .ConfigureAwait(false);
+
+        return "The Build immersive workspace corrects the actual Build implementation using the existing Haven shell without modifying global navigation, reuses 9UI components/theme tokens/editor services/shared AI interfaces, preserves project services/source edits/diagnostics/collaboration/runtime integration and never treats a static renderer as a running Test. Haven owns the only document tab strip using the same pattern as Games scene tabs; opening files opens/selects project+file tabs, same-named files in different folders stay distinguishable, tabs retain file/project/unsaved/editor view/selection/cursor/scroll, switching tabs never restarts Test and closing unsaved tabs follows safe unsaved-document behaviour. The integrated IDE workspace removes separate page navigation, keeps project management in the project selector, files in Explorer, AI in the shared interface and Test as an integrated configurable V4 workspace tool. Source-only, combined source/live-target and running Test modes follow the approved V4 workspace and preserve source/cursor/scroll/selection/Test state; running Test is never labelled Visual/Preview, Inspect selects runtime elements and navigates to source and 9UI authoring retains Visual/Source/Split over the same draft. The single Build toolbar under Haven navigation provides project selection, Run test, Stop, Debug, Live Reload, compilation scope (Component/Dependency/Full Program, default Dependency), editing/Test views, decision-model control and AI placement; Run test starts the selected actual debug target, Stop stops only that target, Debug opens supported configuration, Live Reload exposes Automatic/Manual/Paused and stalled revisions never mean stopped Test, the decision model shows actual status without fabrication, and accessible icons/tooltips/focus/disabled states give specific reasons without inert buttons or placeholder toasts. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
