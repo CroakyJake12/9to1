@@ -87,7 +87,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         IBrowserOriginalDownloadFilesService? originalDownloadFilesService, IHavenHostContext? sharedContext,
         Func<AppContentAddress, string?>? tabIconSource, IBrowseNativeWindowControls? windowControls = null,
         Func<string>? tabSearchShortcut = null, IBrowseContextualAgentHost? contextualAgent = null,
-        Control? organiseConversationView = null, Control? taskEffectsView = null, Control? blitzView = null, Control? createView = null, Control? workView = null, Control? outputsView = null, Control? experimentsView = null, Control? manageView = null, Control? devAgentView = null, Control? actionsView = null)
+        Control? organiseConversationView = null, Control? taskEffectsView = null, Control? blitzView = null, Control? createView = null, Control? workView = null, Control? outputsView = null, Control? experimentsView = null, Control? manageView = null, Control? devAgentView = null, Control? actionsView = null, Control? integrationsView = null)
     {
         _tabIconSource = tabIconSource;
         _windowControls = windowControls;
@@ -105,6 +105,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         _manageView = manageView;
         _devAgentView = devAgentView;
         _actionsView = actionsView;
+        _integrationsView = integrationsView;
         _chrome = originalChrome ?? throw new ArgumentNullException(nameof(originalChrome));
         _originalActionAvailability = originalActionAvailability ?? throw new ArgumentNullException(nameof(originalActionAvailability));
         _snapshot = _chrome.State; _observedPageTab = _snapshot.SelectedTabId; _address = _snapshot.SelectedTab.Address.ToString(); _status = _snapshot.Status;
@@ -146,6 +147,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     private readonly Control? _actionsView;
     private bool _actionsOpen;
     public Control ActionsView => _actionsView ?? new Border();
+    private readonly Control? _integrationsView;
+    private bool _integrationsOpen;
+    public Control IntegrationsView => _integrationsView ?? new Border();
     public Control OrganiseConversationView => _organiseConversationView ?? new Border();
 
     private void OnContextualAgentChanged()
@@ -317,6 +321,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "Haven.DevAgentOpen" => _devAgentOpen,
             "Haven.ActionsAvailable" => _actionsView is not null,
             "Haven.ActionsOpen" => _actionsOpen,
+            "Haven.IntegrationsAvailable" => _integrationsView is not null,
+            "Haven.IntegrationsOpen" => _integrationsOpen,
             "Haven.ProfileAvailable" => _hostContext?.ProfileSupported == true,
             "Haven.ModelName" => model?.Name ?? string.Empty,
             "Haven.ModelDisplayName" => string.IsNullOrWhiteSpace(model?.Name) ? "Choose model" : model.Name,
@@ -458,6 +464,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (command == "9to1.Browse.ToggleManage") return _manageView is not null;
         if (command == "9to1.Browse.ToggleDevAgent") return _devAgentView is not null;
         if (command == "9to1.Browse.ToggleActions") return _actionsView is not null;
+        if (command == "9to1.Browse.ToggleIntegrations") return _integrationsView is not null;
         var shared = HavenSharedActionAvailable(command);
         if (shared.HasValue) return shared;
         var tab = _snapshot.SelectedTab; var interactive = tab.EngineState == BrowseEngineState.Ready && _chrome.ObserveOriginalEngine(tab.Id) is not null;
@@ -614,6 +621,12 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (command == "9to1.Browse.ToggleActions")
         {
             _actionsOpen = !_actionsOpen;
+            Changed();
+            return ValueTask.CompletedTask;
+        }
+        if (command == "9to1.Browse.ToggleIntegrations")
+        {
+            _integrationsOpen = !_integrationsOpen;
             Changed();
             return ValueTask.CompletedTask;
         }

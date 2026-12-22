@@ -1,0 +1,246 @@
+<Cui id="intel.integration-management" version="1">
+  <Actions>
+    <Action name="int.toggle" command="int.toggle" />
+    <Action name="int.close" command="int.close" />
+    <Action name="int.register-package" command="int.register-package" />
+    <Action name="int.list-packages" command="int.list-packages" />
+    <Action name="int.discovery" command="int.discovery" />
+    <Action name="int.open-package" command="int.open-package" />
+    <Action name="int.install" command="int.install" />
+    <Action name="int.enable" command="int.enable" />
+    <Action name="int.disable" command="int.disable" />
+    <Action name="int.credential" command="int.credential" />
+    <Action name="int.authorise" command="int.authorise" />
+    <Action name="int.assign" command="int.assign" />
+    <Action name="int.stage-update" command="int.stage-update" />
+    <Action name="int.review-update" command="int.review-update" />
+    <Action name="int.apply-update" command="int.apply-update" />
+    <Action name="int.rollback-update" command="int.rollback-update" />
+    <Action name="int.quarantine" command="int.quarantine" />
+    <Action name="int.replace" command="int.replace" />
+    <Action name="int.check-callable" command="int.check-callable" />
+    <Action name="int.attach-action" command="int.attach-action" />
+    <Action name="int.navigation" command="int.navigation" />
+    <Action name="int.search-attach" command="int.search-attach" />
+    <Action name="int.select-attach" command="int.select-attach" />
+    <Action name="int.close-attach" command="int.close-attach" />
+    <Action name="int.register-control" command="int.register-control" />
+    <Action name="int.register-preset" command="int.register-preset" />
+    <Action name="int.open-controls" command="int.open-controls" />
+    <Action name="int.select-control-row" command="int.select-control-row" />
+    <Action name="int.enable-control" command="int.enable-control" />
+    <Action name="int.disable-control" command="int.disable-control" />
+    <Action name="int.save-control-settings" command="int.save-control-settings" />
+    <Action name="int.apply-preset" command="int.apply-preset" />
+    <Action name="int.search-controls" command="int.search-controls" />
+    <Action name="int.select-control" command="int.select-control" />
+    <Action name="int.open-control-pill" command="int.open-control-pill" />
+    <Action name="int.add-server" command="int.add-server" />
+    <Action name="int.list-servers" command="int.list-servers" />
+    <Action name="int.open-server" command="int.open-server" />
+    <Action name="int.save-server-config" command="int.save-server-config" />
+    <Action name="int.connect-server" command="int.connect-server" />
+    <Action name="int.reconnect-server" command="int.reconnect-server" />
+    <Action name="int.stop-server" command="int.stop-server" />
+    <Action name="int.toggle-capability" command="int.toggle-capability" />
+  </Actions>
+  <Theme Name="user_preference">
+    <Page id="integrations-page">
+      <Container id="integrations-panel" Type="Vertical Stack" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="6" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Integrations.PanelOpen}" AccessibleName="Integration management: packages, Controls and MCP connectors">
+        <Text id="int-title" Text="{Binding Integrations.Title}" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
+        <Text id="int-status" Text="{Binding Integrations.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        <Container id="int-pkg-register" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
+          <Text id="int-pkg-heading" Text="Integration packages (discovery, registry, manifest, lifecycle; synthetic only)" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+          <Container id="int-pkg-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-pkg-id" Column="0" Type="Text" Value="{Binding Integrations.PackageId, mode=TwoWay}" placeholdertext="Package identity" accessible-name="Package identity" MinHeight="28" />
+            <Input id="int-pkg-type" Column="1" Type="Text" Value="{Binding Integrations.PackageType, mode=TwoWay}" placeholdertext="Type: action, skill, external-app-connector" accessible-name="Package type" MinHeight="28" />
+          </Container>
+          <Container id="int-pkg-row2" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-pkg-version" Column="0" Type="Text" Value="{Binding Integrations.PackageVersion, mode=TwoWay}" placeholdertext="Package version" accessible-name="Package version" MinHeight="28" />
+            <Input id="int-pkg-validation" Column="1" Type="Text" Value="{Binding Integrations.ValidationResult, mode=TwoWay}" placeholdertext="Validation: valid, invalid" accessible-name="Validation result" MinHeight="28" />
+          </Container>
+          <Input id="int-pkg-name" Type="Text" Value="{Binding Integrations.PackageName, mode=TwoWay}" placeholdertext="Package name" accessible-name="Package name" MinHeight="28" />
+          <Input id="int-pkg-description" Type="Text" Value="{Binding Integrations.PackageDescription, mode=TwoWay}" placeholdertext="Package description" accessible-name="Package description" MinHeight="28" />
+          <Container id="int-pkg-row3" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-pkg-author" Column="0" Type="Text" Value="{Binding Integrations.PackageAuthor, mode=TwoWay}" placeholdertext="Author" accessible-name="Package author" MinHeight="28" />
+            <Input id="int-pkg-origin" Column="1" Type="Text" Value="{Binding Integrations.PackageOrigin, mode=TwoWay}" placeholdertext="Origin" accessible-name="Package origin" MinHeight="28" />
+          </Container>
+          <Input id="int-pkg-requested-scopes" Type="Text" Value="{Binding Integrations.RequestedScopes, mode=TwoWay}" placeholdertext="Requested scopes: scope-1,scope-2" accessible-name="Requested scopes" MinHeight="28" />
+          <Input id="int-pkg-items" Type="Text" Value="{Binding Integrations.PackageItems, mode=TwoWay}" placeholdertext="Items: itemId|kind|label|schema|authority;..." accessible-name="Package items" MinHeight="28" />
+          <Input id="int-pkg-dependencies" Type="Text" Value="{Binding Integrations.PackageDependencies, mode=TwoWay}" placeholdertext="Dependencies (optional): dep-1,dep-2" accessible-name="Package dependencies" MinHeight="28" />
+          <Button id="int-register-package" action="int.register-package" content="Register package" HorizontalAlignment="Left" Interactive="{Binding Integrations.CanRegisterPackage}" MinHeight="32" CornerRadius="10" />
+          <Text id="int-pkg-message" Text="{Binding Integrations.PackageMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+        <Container id="int-pkg-ops" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
+          <Text id="int-pkg-ops-heading" Text="Package discovery, lifecycle, updates and quarantine" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+          <Container id="int-filter-row" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-filter-search" Column="0" Type="Text" Value="{Binding Integrations.FilterSearch, mode=TwoWay}" placeholdertext="Search filter" accessible-name="Package search filter" MinHeight="28" />
+            <Input id="int-filter-type" Column="1" Type="Text" Value="{Binding Integrations.FilterType, mode=TwoWay}" placeholdertext="Type filter" accessible-name="Package type filter" MinHeight="28" />
+          </Container>
+          <Container id="int-filter-row2" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-filter-state" Column="0" Type="Text" Value="{Binding Integrations.FilterState, mode=TwoWay}" placeholdertext="State filter: available, installed, ..." accessible-name="Package state filter" MinHeight="28" />
+            <Input id="int-discovery-category" Column="1" Type="Text" Value="{Binding Integrations.DiscoveryCategory, mode=TwoWay}" placeholdertext="Discovery category" accessible-name="Discovery category" MinHeight="28" />
+          </Container>
+          <Container id="int-list-actions" Type="Horizontal Stack" CellGap="6">
+            <Button id="int-list-packages" action="int.list-packages" content="List packages" Interactive="{Binding Integrations.CanList}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-discovery" action="int.discovery" content="Discovery" Interactive="{Binding Integrations.CanList}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-open-package" action="int.open-package" content="Open package" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Text id="int-list-message" Text="{Binding Integrations.ListMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container id="int-pkg-row4" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-expected-version" Column="0" Type="Text" Value="{Binding Integrations.ExpectedVersion, mode=TwoWay}" placeholdertext="Expected version" accessible-name="Expected version" MinHeight="28" />
+            <Input id="int-credential-ref" Column="1" Type="Text" Value="{Binding Integrations.CredentialRef, mode=TwoWay}" placeholdertext="Credential reference" accessible-name="Credential reference" MinHeight="28" />
+          </Container>
+          <Input id="int-authorise-scopes" Type="Text" Value="{Binding Integrations.AuthoriseScopes, mode=TwoWay}" placeholdertext="Authorise scopes: scope-1,scope-2" accessible-name="Authorise scopes" MinHeight="28" />
+          <Input id="int-assignment-scopes" Type="Text" Value="{Binding Integrations.AssignmentScopes, mode=TwoWay}" placeholdertext="Assignment scopes: Agent,Assistant,Research,This conversation" accessible-name="Assignment scopes" MinHeight="28" />
+          <Container id="int-pkg-actions1" Type="Horizontal Stack" CellGap="6">
+            <Button id="int-install" action="int.install" content="Install package" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-enable" action="int.enable" content="Enable" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-disable" action="int.disable" content="Disable" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Container id="int-pkg-actions2" Type="Horizontal Stack" CellGap="6">
+            <Button id="int-credential" action="int.credential" content="Connect credential" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-authorise" action="int.authorise" content="Authorise scopes" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-assign" action="int.assign" content="Save assignment" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Container id="int-pkg-row5" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-update-version" Column="0" Type="Text" Value="{Binding Integrations.UpdateVersion, mode=TwoWay}" placeholdertext="Update version" accessible-name="Update version" MinHeight="28" />
+            <Input id="int-update-scopes" Column="1" Type="Text" Value="{Binding Integrations.UpdateAdditionalScopes, mode=TwoWay}" placeholdertext="Additional requested scopes" accessible-name="Update additional scopes" MinHeight="28" />
+          </Container>
+          <Button id="int-stage-update" action="int.stage-update" content="Stage update" HorizontalAlignment="Left" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
+          <Container id="int-update-actions" Type="Horizontal Stack" CellGap="6">
+            <Button id="int-review-update" action="int.review-update" content="Open update review" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-apply-update" action="int.apply-update" content="Apply update" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-rollback-update" action="int.rollback-update" content="Rollback" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Container id="int-pkg-row6" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-quarantine-kind" Column="0" Type="Text" Value="{Binding Integrations.QuarantineKind, mode=TwoWay}" placeholdertext="Failure kind: integrity, schema" accessible-name="Quarantine failure kind" MinHeight="28" />
+            <Input id="int-quarantine-reason" Column="1" Type="Text" Value="{Binding Integrations.QuarantineReason, mode=TwoWay}" placeholdertext="Quarantine failure reason" accessible-name="Quarantine failure reason" MinHeight="28" />
+          </Container>
+          <Container id="int-quarantine-actions" Type="Horizontal Stack" CellGap="6">
+            <Button id="int-quarantine" action="int.quarantine" content="Quarantine package" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-replace" action="int.replace" content="Replace quarantined" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Input id="int-callable-context" Type="Text" Value="{Binding Integrations.CallableContext, mode=TwoWay}" placeholdertext="Callable context label" accessible-name="Callable context" MinHeight="28" />
+          <Input id="int-callable-capability" Type="Text" Value="{Binding Integrations.CallableCapability, mode=TwoWay}" placeholdertext="Callable capability" accessible-name="Callable capability" MinHeight="28" />
+          <Container id="int-attach-actions1" Type="Horizontal Stack" CellGap="6">
+            <Button id="int-check-callable" action="int.check-callable" content="Check callable" Interactive="{Binding Integrations.CanCallable}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-attach-action" action="int.attach-action" content="Attach action" Interactive="{Binding Integrations.CanAttachAction}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-navigation" action="int.navigation" content="Attach navigation" Interactive="{Binding Integrations.CanList}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Input id="int-attach-context" Type="Text" Value="{Binding Integrations.AttachContextId, mode=TwoWay}" placeholdertext="Attach context identity" accessible-name="Attach context identity" MinHeight="28" />
+          <Container id="int-attach-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-attach-category" Column="0" Type="Text" Value="{Binding Integrations.AttachCategory, mode=TwoWay}" placeholdertext="Attach category: actions, skills" accessible-name="Attach category" MinHeight="28" />
+            <Input id="int-attach-query" Column="1" Type="Text" Value="{Binding Integrations.AttachQuery, mode=TwoWay}" placeholdertext="Attach search query" accessible-name="Attach search query" MinHeight="28" />
+          </Container>
+          <Container id="int-attach-actions2" Type="Horizontal Stack" CellGap="6">
+            <Button id="int-search-attach" action="int.search-attach" content="Search attach" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-select-attach" action="int.select-attach" content="Select attach result" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Text id="int-attach-message" Text="{Binding Integrations.AttachMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+        <Container id="int-controls-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
+          <Text id="int-controls-heading" Text="Controls catalogue, presets, pilling and readiness (synthetic only)" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+          <Container id="int-controls-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-control-id" Column="0" Type="Text" Value="{Binding Integrations.ControlId, mode=TwoWay}" placeholdertext="Control identity" accessible-name="Control identity" MinHeight="28" />
+            <Input id="int-control-category" Column="1" Type="Text" Value="{Binding Integrations.ControlCategory, mode=TwoWay}" placeholdertext="Category" accessible-name="Control category" MinHeight="28" />
+          </Container>
+          <Input id="int-control-name" Type="Text" Value="{Binding Integrations.ControlName, mode=TwoWay}" placeholdertext="Control name" accessible-name="Control name" MinHeight="28" />
+          <Input id="int-control-short" Type="Text" Value="{Binding Integrations.ControlShortDescription, mode=TwoWay}" placeholdertext="Short description" accessible-name="Control short description" MinHeight="28" />
+          <Input id="int-control-outcome" Type="Text" Value="{Binding Integrations.ControlOutcomeDescription, mode=TwoWay}" placeholdertext="Outcome description" accessible-name="Control outcome description" MinHeight="28" />
+          <Container id="int-controls-row2" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-control-behaviour" Column="0" Type="Text" Value="{Binding Integrations.ControlBehaviour, mode=TwoWay}" placeholdertext="Behaviour" accessible-name="Control behaviour" MinHeight="28" />
+            <Input id="int-control-icon" Column="1" Type="Text" Value="{Binding Integrations.ControlIcon, mode=TwoWay}" placeholdertext="Icon" accessible-name="Control icon" MinHeight="28" />
+          </Container>
+          <Input id="int-control-prerequisites" Type="Text" Value="{Binding Integrations.ControlPrerequisites, mode=TwoWay}" placeholdertext="Prerequisites (optional): control-a,control-b" accessible-name="Control prerequisites" MinHeight="28" />
+          <Input id="int-control-incompatible" Type="Text" Value="{Binding Integrations.ControlIncompatibleWith, mode=TwoWay}" placeholdertext="Incompatible with (optional): control-x" accessible-name="Incompatible controls" MinHeight="28" />
+          <Input id="int-control-required-settings" Type="Text" Value="{Binding Integrations.ControlRequiredSettings, mode=TwoWay}" placeholdertext="Required settings (optional): setting-1,setting-2" accessible-name="Required control settings" MinHeight="28" />
+          <Button id="int-register-control" action="int.register-control" content="Register control" HorizontalAlignment="Left" Interactive="{Binding Integrations.CanRegisterControl}" MinHeight="32" CornerRadius="10" />
+          <Container id="int-preset-row" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-preset-id" Column="0" Type="Text" Value="{Binding Integrations.PresetId, mode=TwoWay}" placeholdertext="Preset identity" accessible-name="Preset identity" MinHeight="28" />
+            <Input id="int-preset-name" Column="1" Type="Text" Value="{Binding Integrations.PresetName, mode=TwoWay}" placeholdertext="Preset name" accessible-name="Preset name" MinHeight="28" />
+          </Container>
+          <Input id="int-preset-controls" Type="Text" Value="{Binding Integrations.PresetControlIds, mode=TwoWay}" placeholdertext="Preset control identities: control-1,control-2" accessible-name="Preset controls" MinHeight="28" />
+          <Input id="int-preset-defaults" Type="Text" Value="{Binding Integrations.PresetDefaults, mode=TwoWay}" placeholdertext="Preset config defaults: key=value; key2=value" accessible-name="Preset configuration defaults" MinHeight="28" />
+          <Button id="int-register-preset" action="int.register-preset" content="Register preset" HorizontalAlignment="Left" Interactive="{Binding Integrations.CanRegisterControl}" MinHeight="32" CornerRadius="10" />
+          <Container id="int-control-task-row" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-control-task-id" Column="0" Type="Text" Value="{Binding Integrations.ControlTaskId, mode=TwoWay}" placeholdertext="Task identity" accessible-name="Control task identity" MinHeight="28" />
+            <Input id="int-control-conv-id" Column="1" Type="Text" Value="{Binding Integrations.ControlConversationId, mode=TwoWay}" placeholdertext="Conversation identity" accessible-name="Control conversation identity" MinHeight="28" />
+          </Container>
+          <Container id="int-control-flags" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-control-linked" Column="0" Type="Text" Value="{Binding Integrations.HasLinkedTask, mode=TwoWay}" placeholdertext="Has linked task: true, false" accessible-name="Has linked task" MinHeight="28" />
+            <Input id="int-control-selected" Column="1" Type="Text" Value="{Binding Integrations.SelectedControlId, mode=TwoWay}" placeholdertext="Selected control identity" accessible-name="Selected control identity" MinHeight="28" />
+          </Container>
+          <Container id="int-controls-actions1" Type="Horizontal Stack" CellGap="6">
+            <Button id="int-open-controls" action="int.open-controls" content="Open controls" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-select-control-row" action="int.select-control-row" content="Select control row" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-enable-control" action="int.enable-control" content="Enable control" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Container id="int-controls-actions2" Type="Horizontal Stack" CellGap="6">
+            <Button id="int-disable-control" action="int.disable-control" content="Disable control" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-save-control-settings" action="int.save-control-settings" content="Save settings" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-apply-preset" action="int.apply-preset" content="Apply preset" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Input id="int-control-settings" Type="Text" Value="{Binding Integrations.ControlSettings, mode=TwoWay}" placeholdertext="Settings: key=value; key2=value" accessible-name="Control settings" MinHeight="28" />
+          <Input id="int-control-query" Type="Text" Value="{Binding Integrations.ControlQuery, mode=TwoWay}" placeholdertext="Control search query" accessible-name="Control search query" MinHeight="28" />
+          <Input id="int-control-draft" Type="Text" Value="{Binding Integrations.ControlDraft, mode=TwoWay}" placeholdertext="Existing draft" accessible-name="Control existing draft" MinHeight="28" />
+          <Container id="int-controls-actions3" Type="Horizontal Stack" CellGap="6">
+            <Button id="int-search-controls" action="int.search-controls" content="Search controls" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-select-control" action="int.select-control" content="Select control" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-open-control-pill" action="int.open-control-pill" content="Open control pill" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Text id="int-control-message" Text="{Binding Integrations.ControlMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+        <Container id="int-mcp-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
+          <Text id="int-mcp-heading" Text="MCP connector registry, config, connection states and capability snapshots" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+          <Container id="int-mcp-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-mcp-id" Column="0" Type="Text" Value="{Binding Integrations.McpServerId, mode=TwoWay}" placeholdertext="Server identity" accessible-name="MCP server identity" MinHeight="28" />
+            <Input id="int-mcp-role" Column="1" Type="Text" Value="{Binding Integrations.McpRole, mode=TwoWay}" placeholdertext="Role" accessible-name="MCP server role" MinHeight="28" />
+          </Container>
+          <Input id="int-mcp-name" Type="Text" Value="{Binding Integrations.McpName, mode=TwoWay}" placeholdertext="Server name" accessible-name="MCP server name" MinHeight="28" />
+          <Container id="int-mcp-row2" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-mcp-transport" Column="0" Type="Text" Value="{Binding Integrations.McpTransport, mode=TwoWay}" placeholdertext="Transport: stdio, http" accessible-name="MCP transport" MinHeight="28" />
+            <Input id="int-mcp-command" Column="1" Type="Text" Value="{Binding Integrations.McpProcessCommand, mode=TwoWay}" placeholdertext="Process command" accessible-name="MCP process command" MinHeight="28" />
+          </Container>
+          <Input id="int-mcp-endpoint" Type="Text" Value="{Binding Integrations.McpEndpoint, mode=TwoWay}" placeholdertext="Endpoint (optional)" accessible-name="MCP endpoint" MinHeight="28" />
+          <Container id="int-mcp-row3" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-mcp-credential" Column="0" Type="Text" Value="{Binding Integrations.McpCredential, mode=TwoWay}" placeholdertext="Credential reference" accessible-name="MCP credential reference" MinHeight="28" />
+            <Input id="int-mcp-owner" Column="1" Type="Text" Value="{Binding Integrations.McpOwner, mode=TwoWay}" placeholdertext="Owner" accessible-name="MCP server owner" MinHeight="28" />
+          </Container>
+          <Container id="int-mcp-row4" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-mcp-scopes" Column="0" Type="Text" Value="{Binding Integrations.McpAuthorisedScopes, mode=TwoWay}" placeholdertext="Authorised scopes: tools.read" accessible-name="MCP authorised scopes" MinHeight="28" />
+            <Input id="int-mcp-trust" Column="1" Type="Text" Value="{Binding Integrations.McpTrust, mode=TwoWay}" placeholdertext="Trust" accessible-name="MCP server trust" MinHeight="28" />
+          </Container>
+          <Container id="int-mcp-actions1" Type="Horizontal Stack" CellGap="6">
+            <Button id="int-add-server" action="int.add-server" content="Add server" Interactive="{Binding Integrations.CanMcp}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-list-servers" action="int.list-servers" content="List servers" Interactive="{Binding Integrations.CanMcp}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-open-server" action="int.open-server" content="Open server" Interactive="{Binding Integrations.CanMcp}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Container id="int-mcp-filter-row" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-mcp-search" Column="0" Type="Text" Value="{Binding Integrations.McpSearch, mode=TwoWay}" placeholdertext="Server search" accessible-name="MCP server search" MinHeight="28" />
+            <Input id="int-mcp-state-filter" Column="1" Type="Text" Value="{Binding Integrations.McpStateFilter, mode=TwoWay}" placeholdertext="Connection state filter" accessible-name="MCP connection state filter" MinHeight="28" />
+          </Container>
+          <Button id="int-save-server-config" action="int.save-server-config" content="Save configuration" HorizontalAlignment="Left" Interactive="{Binding Integrations.CanMcp}" MinHeight="32" CornerRadius="10" />
+          <Input id="int-mcp-capabilities" Type="Text" Value="{Binding Integrations.McpCapabilitiesSpec, mode=TwoWay}" placeholdertext="Capabilities: type|name|qualifiedName|description|schema|resourceUri|enabled;..." accessible-name="MCP capabilities" MinHeight="28" />
+          <Container id="int-mcp-row5" Type="Grid" ColumnSizes="1fr 1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-mcp-degraded" Column="0" Type="Text" Value="{Binding Integrations.McpDegraded, mode=TwoWay}" placeholdertext="Degraded: true, false" accessible-name="MCP degraded" MinHeight="28" />
+            <Input id="int-mcp-protocol" Column="1" Type="Text" Value="{Binding Integrations.McpProtocol, mode=TwoWay}" placeholdertext="Protocol" accessible-name="MCP protocol" MinHeight="28" />
+            <Input id="int-mcp-failure" Column="2" Type="Text" Value="{Binding Integrations.McpFailureReason, mode=TwoWay}" placeholdertext="Failure reason" accessible-name="MCP failure reason" MinHeight="28" />
+          </Container>
+          <Container id="int-mcp-actions2" Type="Horizontal Stack" CellGap="6">
+            <Button id="int-connect-server" action="int.connect-server" content="Connect" Interactive="{Binding Integrations.CanMcp}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-reconnect-server" action="int.reconnect-server" content="Reconnect" Interactive="{Binding Integrations.CanMcp}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-stop-server" action="int.stop-server" content="Stop connection" Interactive="{Binding Integrations.CanMcp}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Input id="int-mcp-reason" Type="Text" Value="{Binding Integrations.McpStopReason, mode=TwoWay}" placeholdertext="Stop/disconnect reason" accessible-name="MCP stop reason" MinHeight="28" />
+          <Container id="int-mcp-row6" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-mcp-capability-id" Column="0" Type="Text" Value="{Binding Integrations.McpCapabilityId, mode=TwoWay}" placeholdertext="Capability identity" accessible-name="MCP capability identity" MinHeight="28" />
+            <Input id="int-mcp-capability-enabled" Column="1" Type="Text" Value="{Binding Integrations.McpCapabilityEnabled, mode=TwoWay}" placeholdertext="Capability enabled: true, false" accessible-name="MCP capability enabled" MinHeight="28" />
+          </Container>
+          <Button id="int-toggle-capability" action="int.toggle-capability" content="Toggle capability" HorizontalAlignment="Left" Interactive="{Binding Integrations.CanMcp}" MinHeight="32" CornerRadius="10" />
+          <Text id="int-mcp-message" Text="{Binding Integrations.McpMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>

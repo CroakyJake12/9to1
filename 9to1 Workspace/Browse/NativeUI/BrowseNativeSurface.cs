@@ -58,6 +58,7 @@ public static class BrowseNativeSurface
         registry.RegisterObjectRenderer("manage.tasks", _ => workspace.ManageView);
         registry.RegisterObjectRenderer("dev.contextual-agent", _ => workspace.DevAgentView);
         registry.RegisterObjectRenderer("organise.actions", _ => workspace.ActionsView);
+        registry.RegisterObjectRenderer("intel.integrations", _ => workspace.IntegrationsView);
         registry.BindAuthoredControl("HavenHostMark", _ => new Image { Source = HostMark.Value });
         foreach (var (id, action) in new[]
         {

@@ -634,7 +634,9 @@ public sealed partial class App
                 devAgentView: new Haven.Desktop.Views.Pages.DevelopmentAgent.DevelopmentAgentCuiView(
                     _services.GetService<V10DevelopmentAgentService>()),
                 actionsView: new Haven.Desktop.Views.Pages.ActionsReview.ActionsReviewCuiView(
-                    _services.GetService<V10OrganisationActionService>()));
+                    _services.GetService<V10OrganisationActionService>()),
+                integrationsView: new Haven.Desktop.Views.Pages.Integrations.IntegrationsCuiView(
+                    _services.GetService<V10IntegrationService>()));
             var theme = _homeTheme?.Context
                 ?? throw new InvalidOperationException("The original Home theme owner is unavailable.");
             var scene = BrowseNativeSurface.CreateScene(_workspace, this, appearance: null, theme)
