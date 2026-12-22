@@ -1776,6 +1776,17 @@
       "V10-REQ-01722",
       "V10-REQ-01723",
       "V10-REQ-01724"
+    ],
+    "dev.boards-data-linked-blocks": [
+      "V10-REQ-01725",
+      "V10-REQ-01726",
+      "V10-REQ-01727",
+      "V10-REQ-01728",
+      "V10-REQ-01729",
+      "V10-REQ-01730",
+      "V10-REQ-01731",
+      "V10-REQ-01732",
+      "V10-REQ-01733"
     ]
   },
   "product_checks": [

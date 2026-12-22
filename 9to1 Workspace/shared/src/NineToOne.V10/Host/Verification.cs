@@ -231,6 +231,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.boards-native-blocks-layout", BoardsNativeBlocksLayoutAsync).ConfigureAwait(false);
         await Add(checks, "dev.boards-text-tables-content", BoardsTextTablesContentAsync).ConfigureAwait(false);
         await Add(checks, "dev.boards-drawing-ink", BoardsDrawingInkAsync).ConfigureAwait(false);
+        await Add(checks, "dev.boards-data-linked-blocks", BoardsDataLinkedBlocksAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -38409,6 +38410,203 @@ public sealed class VerificationRunner
             "Shared drawing continuity did not preserve editable strokes/grouping/colours, preview paste scale, allow Edit ink under layout lock, prevent View draw/erase, survive agent/model changes or export clean ink");
 
         return "Boards drawing and ink: Drawing switches the contextual toolbar to Text/Pen/Highlighter/Eraser/Select ink/stroke preview/Width/colour swatches/More colours/Opacity while keeping Add/Format/Edit-View/Collaborate/Page accessible; selected tool has filled/pressed accessible state; Text returns to normal editing without flattening ink; drawing uses the same document-space surface as blocks, never a separate Canvas/raster layer. Pen/Highlighter draw only in Edit when the pointer starts on the page, capture the pointer until completion/cancellation, preserve pressure/tilt with constant-width fallback, apply scroll/zoom consistently and follow shared touch-scroll/palm-rejection preferences; each completed stroke is one undoable transaction; interrupted strokes retain a recoverable draft or cancel cleanly without falsely saving a partial object. Width opens a numeric field with units/preview, Opacity a labelled percentage control, colour uses the shared palette; choices affect future strokes without selection, label Apply to selected ink with selected strokes, presets show colour/width/opacity/type with Add/Rename/Delete, choosing a preset never rewrites earlier ink and unsupported device features are explained without changing saved style. Eraser offers Segment and Whole stroke modes; Segment retains remaining editable segments/attributes, Whole stroke removes touched strokes, cursor previews show radius/touched stroke, eligible targets are unlocked native ink or permitted editors while raster/text/tables/filled shapes/unopened linked content are excluded, ineligible targets show unavailable cursor/reason without transaction, failed erasure keeps originals with reason/Retry and Segment never falls back to whole stroke, with one undo per gesture. Select ink offers Lasso/Rectangle with visible containment/intersection rule, document-coordinate highlighting, Escape lasso clearing, reversible Delete and locked exclusions. Selected ink shows bounding box handles and numeric position/size/angle/Group/Ungroup/Bring/Send with lockable aspect ratio and shared page snap guides; page ink keeps document coordinates through text reflow, anchoring uses the block picker with search/preview/Cancel/Apply and saves identities/offsets without changing geometry; moving blocks translates attached ink by origin change, reflow never silently scales/rotates/reshapes, anchored menus offer Change/Detach and deleting anchored blocks reviews Keep on page/Move/Remove/Cancel/Delete with an explicit one-transaction disposition and Undo restores block/geometry/anchor policy. Copying ink to Canvas/Write/other Work editors preserves editable strokes/grouping/colours via the shared engine, paste previews destination/scale with aspect preservation, layout lock still allows ink in Edit while View prevents draw/erase, Board Expert/model changes never interrupt transactions, and export includes authored ink within output bounds while omitting handles/guides/cursors. Validation verified";
+    }
+
+    private async Task<string> BoardsDataLinkedBlocksAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<BoardsDataLinkView> LinkAsync(BoardsDataLinkRequest request) =>
+            await rt.BoardsDataLink.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var ownership = await LinkAsync(new BoardsDataLinkRequest("Open",
+            BlockId: "data-block-1", PageId: "page-1",
+            DataOwnsWorkbookAndDatasetRevision: true,
+            BoardsOwnsPlacementRegionViewAndPresentationOverrides: true,
+            BoardMaintainsParallelDatabaseOrSecondAuthoritativeCopy: true,
+            AuthoredLayoutTableRemainsSeparateBlockType: true,
+            CatalogueAndPropertiesUseDataLinkedBlockLabel: true,
+            EveryDataLinkedBlockExposesOwningDataSource: true,
+            SourceName: "Island Workbook")).ConfigureAwait(false);
+        Expect(ownership.DataLinkedReplacesFormerDatabaseBlockType &&
+               ownership.DataOwnsWorkbookTablesSchemaRecordsFormulasRelationshipsChartsAndDatasetRevision &&
+               ownership.BoardsOwnsPlacementRegionViewConfigAndPresentationOverrides &&
+               !ownership.BoardMaintainsParallelDatabaseOrSecondAuthoritativeCopy &&
+               ownership.AuthoredLayoutTableRemainsSeparate &&
+               ownership.CatalogueAndPropertiesUseDataLinkedLabel &&
+               ownership.ExposesOwningDataSource,
+            "Data-linked ownership did not keep Data authoritative, Boards placement-owned, no parallel database, separate layout table or Data-linked label/source");
+
+        var source = await LinkAsync(new BoardsDataLinkRequest("SourceSelection",
+            SelectingBlockOpensSourceDialogWithSearchDataAndAuthorisedWorkbookList: true,
+            SourceDialogColumns: ["name", "owner/location", "availability"],
+            RowsShowNameOwnerOrLocationAndAvailability: true,
+            SelectingRegionShowsPreviewBelowRegionList: true,
+            DestinationPage: "page-1",
+            FooterStatesDestinationPageWithCancelAndInsertLink: true,
+            SelectedSourceRegionAndRevisionPolicyVisibleBeforeInsertion: true,
+            NoSuitableOriginalOffersCreateInData: true,
+            CreatedOriginalReturnedAsSelectableSource: true)).ConfigureAwait(false);
+        Expect(source.SelectingBlockOpensSourceDialogWithSearchAndAuthorisedList &&
+               source.SourceDialogColumns.SequenceEqual(
+                   ["name", "owner/location", "availability"], StringComparer.Ordinal) &&
+               source.RowsShowNameOwnerLocationAndAvailability &&
+               source.SelectingRegionPreviewsBelowList &&
+               source.DestinationPage == "page-1" &&
+               source.FooterStatesDestinationAndCancelInsertLink &&
+               source.SelectedSourceRegionPolicyVisibleBeforeInsertion &&
+               source.CreateInDataAvailableAndReturnsSelectableSource,
+            "Source selection did not show Search Data/workbook list/columns/preview/footer destination/region-policy or Create in Data flow");
+        var noCreate = await LinkAsync(new BoardsDataLinkRequest("SourceSelection",
+            NoSuitableOriginalOffersCreateInData: false)).ConfigureAwait(false);
+        Expect(!noCreate.CreateInDataAvailableAndReturnsSelectableSource,
+            "No suitable original without Create in Data was treated as offering creation");
+
+        var header = await LinkAsync(new BoardsDataLinkRequest("Header",
+            SourceName: "Island Workbook", SourceRegionName: "Terrain table",
+            RevisionPolicyLabel: "Pinned", FreshnessState: "Offline snapshot",
+            RenderedRevision: "rev-7",
+            HeaderShowsDataIconSourceNameRegionPolicyAndRenderedRevision: true,
+            HeaderActions: ["View", "Refresh", "Open in Data", "overflow menu"],
+            SourceChipOpensDetailsWithoutStartingEdit: true,
+            OpenInDataOpensExactWorkbookAndRegion: true,
+            RefreshSpinnerReplacesOnlyRefreshWhilePending: true,
+            LoadingStaleUnavailableAndPermissionDeniedReadableBesideIdentity: true))
+            .ConfigureAwait(false);
+        Expect(header.HeaderShowsIconSourceRegionPolicyFreshnessRevisionAndActions &&
+               header.SourceName == "Island Workbook" && header.SourceRegionName == "Terrain table" &&
+               header.RevisionPolicyLabel == "Pinned" &&
+               header.FreshnessState == "Offline snapshot" &&
+               header.RenderedRevision == "rev-7" &&
+               header.HeaderActions.SequenceEqual(
+                   ["View", "Refresh", "Open in Data", "overflow menu"], StringComparer.Ordinal) &&
+               header.SourceChipOpensDetailsWithoutEditing &&
+               header.OpenInDataOpensExactWorkbookAndRegion &&
+               header.RefreshSpinnerReplacesOnlyRefreshWhilePending &&
+               header.LoadingStaleUnavailableAndPermissionDeniedReadableBesideIdentity,
+            "Linked-block header did not show Data icon/source/region/Live-or-Pinned label/freshness/actual revision, actions, non-editing chip, exact Open in Data or refresh/state presentation");
+
+        var views = await LinkAsync(new BoardsDataLinkRequest("NaturalViews",
+            NaturalViewChoices: ["Table", "Board", "List", "Gallery", "Calendar", "Chart"],
+            SelectedViewType: "Board",
+            NaturalViewsOnlyWhenSourceSupportsRequiredFields: true,
+            BoardViewRequestsGroupingField: true,
+            CalendarRequestsDateField: true,
+            GalleryRequestsTitleAndOptionalImageField: true,
+            SetupExplainsMissingRequirementsAndOpenInData: true,
+            FiltersColumnsSortingGroupingAndDensityBelongToPlacementUnlessSavedDataView: true,
+            ChangingBoardViewCreatesDatasetOrRewritesFieldValues: true))
+            .ConfigureAwait(false);
+        Expect(views.NaturalViewsRequireSupportedFieldsOrChartObject &&
+               views.NaturalViewChoices.SequenceEqual(
+                   ["Table", "Board", "List", "Gallery", "Calendar", "Chart"], StringComparer.Ordinal) &&
+               views.SelectedViewType == "Board" &&
+               views.SetupExplainsMissingRequirementsAndOpenInData &&
+               views.PlacementViewConfigBelongsUnlessSavedDataView &&
+               !views.ChangingBoardViewCreatesDatasetOrRewritesFieldValues,
+            "Natural views did not require supported fields/chart, offer all view choices, explain setup/Open in Data, keep config placement-owned or avoid creating datasets/rewriting fields");
+        var unsupportedView = await LinkAsync(new BoardsDataLinkRequest("NaturalViews",
+            NaturalViewsOnlyWhenSourceSupportsRequiredFields: false))
+            .ConfigureAwait(false);
+        Expect(!unsupportedView.NaturalViewsRequireSupportedFieldsOrChartObject,
+            "Natural views were offered without source field support");
+
+        var records = await LinkAsync(new BoardsDataLinkRequest("Records",
+            SingleClickSelectsRowOrCard: true,
+            OpenRecordDoubleClickOrEnterOpensRegisteredDataRecordEditor: true,
+            RecordEditorShowsSourceIdentityAtTop: true,
+            EditableFieldsFollowSourceTypesAndValidation: true,
+            SaveCommitsThroughDataAndShowsRevisionBeforeBoardSuccess: true,
+            ViewOnlyAccessReadableWithDisabledControlsAndReason: true,
+            ManualDragBetweenGroupsPreviewsFieldChangeAndCommitsExactDataMutation: true,
+            AgentGeneratedChangePassesExactDataActionReview: true,
+            ReorderingCardsImpliesUnrequestedSourceFieldChange: true))
+            .ConfigureAwait(false);
+        Expect(records.SingleClickSelectsRowOrCard &&
+               records.OpenRecordOpensRegisteredDataRecordEditorWithSourceIdentity &&
+               records.EditableFieldsFollowSourceTypesAndValidation &&
+               records.SaveCommitsThroughDataAndShowsRevisionBeforeBoardSuccess &&
+               records.ViewOnlyAccessReadableWithDisabledEditingAndReason &&
+               records.ManualDragPreviewsFieldChangeAndCommitsExactAuthorisedDataMutation &&
+               records.AgentGeneratedChangePassesExactDataActionReview &&
+               !records.ReorderingCardsImpliesUnrequestedSourceFieldChange,
+            "Record reading/editing did not select/open Data editor with source identity, follow types/validation, save through Data/revision, disable view-only edits, preview/commit exact drag mutation, route agent changes through review or avoid implying source changes on reorder");
+
+        var live = await LinkAsync(new BoardsDataLinkRequest("RevisionPolicy",
+            RevisionPolicyLabel: "Live",
+            LivePolicyUpdatesWhilePreservingNearestSurvivingSelectionAndScroll: true,
+            RefreshRequestsCurrentPolicyVersionWithoutSwitchingPinned: true,
+            FailedRefreshRetainsLastRenderingLabelledActualRevisionAndStale: true,
+            DeletedRowRenamedFieldOrChangedSchemaIdentifiesMappingAndOffersRepair: true,
+            SilentlyRetargetsDifferentColumnByPosition: true)).ConfigureAwait(false);
+        Expect(live.RevisionPolicyLabel == "Live" &&
+               live.LivePolicyUpdatesPreservingSurvivingSelectionAndScroll &&
+               live.RefreshRequestsCurrentPolicyVersionWithoutSwitchingPinned &&
+               live.FailedRefreshRetainsLastRenderingLabelledStale &&
+               live.DeletedRowRenamedFieldOrChangedSchemaIdentifiesMappingAndOffersRepair &&
+               !live.SilentlyRetargetsDifferentColumnByPosition,
+            "Live revision policy did not update preserving selection/scroll, keep Refresh policy-bound, retain stale last rendering, identify schema mapping repair or avoid positional retarget");
+        var pinned = await LinkAsync(new BoardsDataLinkRequest("RevisionPolicy",
+            RevisionPolicyLabel: "Pinned",
+            SelectingPinnedOpensRevisionPickerAndRetainsExactVersion: true,
+            RefreshRequestsCurrentPolicyVersionWithoutSwitchingPinned: true)).ConfigureAwait(false);
+        Expect(pinned.RevisionPolicyLabel == "Pinned" &&
+               pinned.PinnedPolicyOpensRevisionPickerAndRetainsExactVersion &&
+               pinned.RefreshRequestsCurrentPolicyVersionWithoutSwitchingPinned,
+            "Pinned revision policy did not open revision picker, retain exact version or keep Refresh from switching to Live");
+        var liveLostAnchor = await LinkAsync(new BoardsDataLinkRequest("RevisionPolicy",
+            RevisionPolicyLabel: "Live",
+            LivePolicyUpdatesWhilePreservingNearestSurvivingSelectionAndScroll: false)).ConfigureAwait(false);
+        Expect(!liveLostAnchor.LivePolicyUpdatesPreservingSurvivingSelectionAndScroll,
+            "Live update losing surviving selection/scroll was treated as preserving anchor");
+
+        var actions = await LinkAsync(new BoardsDataLinkRequest("Actions",
+            OverflowMenu: ["View settings", "Source and revision", "Copy reference",
+                "Duplicate placement", "Open in Data", "Remove from page"],
+            DuplicatePlacementReferencesSameOriginalWhileCopyingViewSettings: true,
+            RemoveFromPageRemovesOnlyBoardPlacement: true,
+            DatasetManagementOpensData: true,
+            MakeIndependentCopyNamesDataDestinationAndCreatesNewOriginal: true,
+            PlacementUndoSeparateFromDataRecordUndo: true)).ConfigureAwait(false);
+        Expect(actions.OverflowMenuHasRequiredActions &&
+               actions.OverflowMenu.Count == 6 &&
+               actions.DuplicatePlacementReferencesSameOriginalWithCopiedViewSettings &&
+               actions.RemoveFromPageRemovesOnlyBoardPlacement &&
+               actions.DatasetManagementOpensData &&
+               actions.MakeIndependentCopyNamesDataDestinationAndCreatesNewOriginal &&
+               actions.PlacementUndoSeparateFromDataRecordUndo,
+            "Source/placement actions did not provide overflow commands, duplicate same-original placement, remove placement only, open Data management, create independent Data-owned copy or separate Undo scopes");
+        var badMenu = await LinkAsync(new BoardsDataLinkRequest("Actions",
+            OverflowMenu: ["View settings"])).ConfigureAwait(false);
+        Expect(!badMenu.OverflowMenuHasRequiredActions,
+            "Incomplete overflow menu was treated as complete");
+
+        var migration = await LinkAsync(new BoardsDataLinkRequest("Migration",
+            LegacyDatabaseBlockPresent: true, LegacyBlockName: "Legacy DB block",
+            MigrationNoticeNamesBlockAndRetainedData: true,
+            ReviewMigrationShowsProposedDestinationSchemaRecordsFormulasRelationshipsMapping: true,
+            MigrateValidatesAndReplacesOnlyAfterSuccess: true,
+            FailedOrIncompleteMigrationKeepsRecoverableBlockAndReport: true,
+            ReadOnlyRetainedContentAvailableWhileUnresolved: true,
+            ClaimsLegacyEngineRemainsSupportedImplementation: true)).ConfigureAwait(false);
+        Expect(migration.LegacyDatabaseBlockPresent &&
+               migration.LegacyBlockName == "Legacy DB block" &&
+               migration.MigrationNoticeNamesBlockAndRetainedData &&
+               migration.ReviewMigrationShowsProposedMapping &&
+               migration.MigrateValidatesAndReplacesOnlyAfterSuccess &&
+               migration.FailedOrIncompleteMigrationKeepsRecoverableBlockAndReport &&
+               migration.ReadOnlyRetainedContentAvailableWhileUnresolved &&
+               !migration.ClaimsLegacyEngineRemainsSupportedImplementation,
+            "Legacy database-block migration did not show notice/review, validate before replacement, keep recoverable block/report, allow read-only retained content or avoid claiming legacy engine support");
+        var migrationIncomplete = await LinkAsync(new BoardsDataLinkRequest("Migration",
+            LegacyDatabaseBlockPresent: true, LegacyBlockName: "Legacy DB block",
+            FailedOrIncompleteMigrationKeepsRecoverableBlockAndReport: false,
+            ReadOnlyRetainedContentAvailableWhileUnresolved: false)).ConfigureAwait(false);
+        Expect(!migrationIncomplete.FailedOrIncompleteMigrationKeepsRecoverableBlockAndReport &&
+               !migrationIncomplete.ReadOnlyRetainedContentAvailableWhileUnresolved,
+            "Failed migration that lost recoverable block/read-only access was treated as safe");
+
+        return "Boards blocks linked directly to Data: Data-linked replaces the former database-block type; Data owns workbook/tables/schema/records/formulas/relationships/charts/dataset revision while Boards owns placement/selected region/view config/presentation overrides; Board keeps no parallel database or second authoritative copy; authored layout tables stay separate and catalogue/Properties use the Data-linked label exposing the owning Data source. Selecting a block opens a source dialog with Search Data at top, authorised workbook list left, tables/named ranges/charts right, rows with name/owner-location/availability, region preview below and a footer naming destination page with Cancel/Insert link; selected source/region/revision policy are visible before insertion and Create in Data returns a selectable new source. The header places Data icon/source name/region name, Live/Pinned policy label, separate offline snapshot/freshness state and actual rendered revision, with View/Refresh/Open in Data/overflow at right; the source chip opens details without editing, Open in Data opens the exact workbook/region, refresh spinner replaces only Refresh and loading/stale/unavailable/permission-denied states stay readable beside retained identity. View offers Table/Board/List/Gallery/Calendar/Chart only when source fields/chart objects support them (Board grouping, Calendar date, Gallery title/image); setup explains missing requirements/Open in Data, placement owns filters/columns/sorting/grouping/density unless saved as a reusable Data view, and changing Board view never creates datasets or rewrites source values. Single click selects rows/cards; Open record/double-click/Enter opens the registered Data record editor with source identity, fields follow source types/validation, Save commits through Data and shows the resulting revision before Board success, view-only stays readable with disabled controls/reason, manual group drag previews field changes and commits exact authorised Data mutations, agent changes pass the Data action-review contract and card reorder never implies a source-field change. Live policy updates preserve nearest surviving selection/scroll; Pinned opens a revision picker and retains the exact version; Refresh requests the policy-selected version without switching Pinned; failed refresh retains last rendering labelled with its actual revision/stale; deleted rows/renamed fields/schema changes identify affected mapping and offer Repair view without positional retarget. Overflow contains View settings/Source and revision/Copy reference/Duplicate placement/Open in Data/Remove from page; Duplicate references the same original while copying view settings, Remove deletes only placement, dataset management opens Data, Make independent copy names its Data destination/new original and placement Undo stays separate from acknowledged Data record Undo. Legacy database blocks show a migration notice naming block/data, review the proposed destination/schema/records/formulas/relationships/view mapping, validate before replacing only after success, retain recoverable block/precise report on failure, keep read-only content available while unresolved and never claim the legacy engine remains supported. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
