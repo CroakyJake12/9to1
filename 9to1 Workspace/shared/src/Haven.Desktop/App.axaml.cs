@@ -67,6 +67,7 @@ public sealed partial class App : Avalonia.Application
         collection.AddSingleton<Haven.Desktop.Services.V10EditableOutputService>();
         collection.AddSingleton<Haven.Desktop.Services.V10ExperimentService>();
         collection.AddSingleton<Haven.Desktop.Services.V10TaskInventoryService>();
+        collection.AddSingleton<Haven.Desktop.Services.V10DevelopmentAgentService>();
         collection.AddSingleton<HavenOS.Files.NativeHost.IFilesCanonicalOperationRecorder>(provider =>
             provider.GetRequiredService<Haven.Desktop.Services.V10FoundationService>());
         collection.AddHavenPlannerInfrastructure();
