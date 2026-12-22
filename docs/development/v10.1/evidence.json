@@ -1498,6 +1498,13 @@
       "V10-REQ-01500",
       "V10-REQ-01501",
       "V10-REQ-01502"
+    ],
+    "dev.projector-disconnection-recovery": [
+      "V10-REQ-01503",
+      "V10-REQ-01504",
+      "V10-REQ-01505",
+      "V10-REQ-01506",
+      "V10-REQ-01507"
     ]
   },
   "product_checks": [

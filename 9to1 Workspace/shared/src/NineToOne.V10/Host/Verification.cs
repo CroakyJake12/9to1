@@ -203,6 +203,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.projector-controls-requests", ProjectorControlsRequestsAsync).ConfigureAwait(false);
         await Add(checks, "dev.action-authorisation-security", ActionAuthorisationSecurityAsync).ConfigureAwait(false);
         await Add(checks, "dev.agent-action-gateways", AgentActionGatewaysAsync).ConfigureAwait(false);
+        await Add(checks, "dev.projector-disconnection-recovery", ProjectorDisconnectionRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -34019,6 +34020,98 @@ public sealed class VerificationRunner
             "Denied MCP gateway action executed or was not recorded as a protected-resource denial");
 
         return "All agent execution pathways carry the independent action authorisation boundary: explicit adapters registered for Blitz, Freefall, Dulche, Terminal, Automations and MCP (plus Browser/Subagent/Shell/PowerShell/Python/Scheduled), each normalising pathway metadata before review. Every pathway denied the protected-application launcher/anti-cheat operation and allowed a legitimate project-scoped action; Terminal failed closed when the reviewer was unavailable. Canonical OperationRuntime dispatch now invokes the independent boundary before approval consumption/handler execution, so a security-boundary operation is denied with no handler call. Allowed Terminal gateway action executed once through OperationRuntime with a committed receipt; denied MCP action never executed. Validation verified";
+    }
+
+    private async Task<string> ProjectorDisconnectionRecoveryAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<ProjectorRecoveryView> RecoveryAsync(ProjectorRecoveryRequest request) =>
+            await rt.ProjectorRecovery.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var disconnected = await RecoveryAsync(new ProjectorRecoveryRequest("Disconnect",
+            ConnectionState: "Disconnected", RuntimeDisplayNumber: "12",
+            AssumesReusedRuntimeDisplayNumberIsSameScreen: true,
+            RetainsOwningAppDurableState: true,
+            ReleasesUnavailableInputRoutes: false)).ConfigureAwait(false);
+        Expect(disconnected.ControllerShowsDisconnected &&
+               disconnected.InputRoutesReleased &&
+               !disconnected.UnavailableInputRoutesRemainHeld &&
+               disconnected.OwningAppDurableStateRetained &&
+               !disconnected.AssumesReusedRuntimeDisplayNumberIsSamePhysicalScreen,
+            "Connection loss did not show Disconnected, release unavailable input routes, retain durable state or refuse runtime-number identity assumption");
+        var reconnect = await RecoveryAsync(new ProjectorRecoveryRequest("Reconnect",
+            ConnectionState: "Connected", RuntimeDisplayNumber: "12",
+            PriorPhysicalDisplayId: "display-1", TargetIdentityProven: false,
+            ChoosesTargetAgain: true,
+            AssumesReusedRuntimeDisplayNumberIsSameScreen: true)).ConfigureAwait(false);
+        Expect(!reconnect.ControllerShowsDisconnected &&
+               !reconnect.AssumesReusedRuntimeDisplayNumberIsSamePhysicalScreen &&
+               reconnect.RequiresTargetReselection && reconnect.UserChoosesTargetAgain &&
+               !reconnect.ContentOpeningAllowed,
+            "Reconnect assumed a reused runtime display number identified the previous physical screen or skipped target reselection");
+
+        var checkpoint = await RecoveryAsync(new ProjectorRecoveryRequest("Restore",
+            TargetIdentityProven: true, ExperienceReference: "experience:island",
+            WorkspaceReference: "workspace:redvsblue", RelevantRevisions: ["rev-7", "rev-8"],
+            UpdatedAt: "2026-12-22T12:00:05Z", TrustChecked: true, AccessChecked: true))
+            .ConfigureAwait(false);
+        Expect(checkpoint.CheckpointRetainsProvenIdentityExperienceWorkspaceRevisionsAndTime &&
+               checkpoint.ExperienceReference == "experience:island" &&
+               checkpoint.WorkspaceReference == "workspace:redvsblue" &&
+               checkpoint.RelevantRevisions.SequenceEqual(["rev-7", "rev-8"], StringComparer.Ordinal) &&
+               checkpoint.UpdatedAt == "2026-12-22T12:00:05Z" &&
+               checkpoint.RestoringChecksTrustAndAccessBeforeOpeningContent &&
+               checkpoint.ContentOpeningAllowed && !checkpoint.RequiresTargetReselection,
+            "Recovery checkpoint did not retain proven identity/experience/workspace/revisions/time or check trust/access before opening content");
+        var deniedRestore = await RecoveryAsync(new ProjectorRecoveryRequest("Restore",
+            TargetIdentityProven: true, TrustChecked: false, AccessChecked: true)).ConfigureAwait(false);
+        Expect(!deniedRestore.ContentOpeningAllowed &&
+               deniedRestore.RestoringChecksTrustAndAccessBeforeOpeningContent,
+            "Restoring did not check trust/access before opening content");
+        var missing = await RecoveryAsync(new ProjectorRecoveryRequest("Restore",
+            TargetIdentityProven: true, TrustChecked: true, AccessChecked: true,
+            MissingApps: ["Editor"], MissingFiles: ["MainIsland.umap"])).ConfigureAwait(false);
+        Expect(missing.MissingAppsAndFilesReportedIndividually &&
+               missing.RestoreBlockedByMissingItems &&
+               missing.IndividualMissingItems.SequenceEqual(
+                   ["app:Editor", "file:MainIsland.umap"], StringComparer.Ordinal),
+            "Missing apps/files were not reported individually or did not block full restore");
+
+        var stop = await RecoveryAsync(new ProjectorRecoveryRequest("Stop",
+            StopThroughRealOwner: true, DeletesWorkspaceOrClosesUnrelatedApps: true))
+            .ConfigureAwait(false);
+        Expect(stop.StopThroughRealOwner && stop.ClearsAutomaticRestorationIntent &&
+               stop.EndsExternalDisplaySessionOnly &&
+               !stop.DeletesWorkspaceOrClosesUnrelatedPhoneApps &&
+               !stop.StopFailed,
+            "End session did not stop through real owner, clear restoration intent or wrongly delete workspace/close unrelated phone apps");
+        var failedStop = await RecoveryAsync(new ProjectorRecoveryRequest("Stop",
+            StopThroughRealOwner: true, StopFailed: true,
+            RemainingActiveState: "Island preview still active",
+            RecoveryRoute: "Retry End session from Phone controls")).ConfigureAwait(false);
+        Expect(failedStop.StopFailed &&
+               failedStop.RemainingActiveState == "Island preview still active" &&
+               failedStop.RecoveryRoute == "Retry End session from Phone controls" &&
+               failedStop.FailedStopShowsRemainingActiveStateAndRecoveryRoute,
+            "Failed stop did not show remaining active state and recovery route");
+        var failedStopMissing = await RecoveryAsync(new ProjectorRecoveryRequest("Stop",
+            StopFailed: true, RemainingActiveState: null, RecoveryRoute: null)).ConfigureAwait(false);
+        Expect(!failedStopMissing.FailedStopShowsRemainingActiveStateAndRecoveryRoute,
+            "Failed stop without remaining state/recovery route was treated as explained");
+
+        var layout = await RecoveryAsync(new ProjectorRecoveryRequest("Layout",
+            ExternalResize: true, Rotation: true, PhonePostureChange: true,
+            ResourceLimitsActive: true, DiscardsUnsavedOwnerState: true,
+            ExternalDisplayPrerequisiteForPhoneBuildApps: true)).ConfigureAwait(false);
+        Expect(layout.ReflowsControlsAroundSameSession &&
+               layout.ResourceLimitsReduceBackgroundRenderWorkWithoutDiscardingUnsavedState &&
+               !layout.DiscardsUnsavedOwnerState &&
+               !layout.ExternalDisplayPrerequisiteForPhoneBuildApps &&
+               layout.PhoneBuildAppsUsableWithoutExternalDisplay,
+            "External resize/rotation/posture or resource limits discarded owner state or made an external display a prerequisite for phone Build apps");
+
+        return "Projector disconnection and recovery: connection loss shows Disconnected on the controller, releases unavailable input routes, retains the owning app's durable state and never assumes a reused runtime display number identifies the previous physical screen. Recovery checkpoints retain proven target identity, experience/workspace references, relevant revisions and updated time; unproven identity requires the user to choose the target again. Restoring checks trust and access before opening content and reports missing apps/files individually. End session stops the active experience through its real owner, clears automatic restoration intent for that session, ends only the external display session without deleting the workspace or unrelated phone apps, and a failed stop shows remaining active state plus recovery route. External resize, rotation, phone posture and resource limits reflow controls around the same session and reduce background/render work without discarding unsaved owner state; external displays are never a prerequisite for supported mobile Build apps on the phone. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

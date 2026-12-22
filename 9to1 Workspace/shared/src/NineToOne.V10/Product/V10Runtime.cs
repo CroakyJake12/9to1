@@ -219,6 +219,7 @@ public sealed class V10Runtime
         ProjectorGallery = new ProjectorGalleryService();
         ProjectorSessions = new ProjectorSessionsService();
         ProjectorControls = new ProjectorControlsService();
+        ProjectorRecovery = new ProjectorRecoveryService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -402,6 +403,7 @@ public sealed class V10Runtime
     public IProjectorGalleryService ProjectorGallery { get; }
     public IProjectorSessionsService ProjectorSessions { get; }
     public IProjectorControlsService ProjectorControls { get; }
+    public IProjectorRecoveryService ProjectorRecovery { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
