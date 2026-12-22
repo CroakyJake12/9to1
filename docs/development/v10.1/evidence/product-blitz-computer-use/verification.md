@@ -243,3 +243,29 @@ Blitz session, click, type, launch or OS action was performed.
 - Thus Guardian deny-by-default permission enforcement and a canonical
   denied-permission `blitz.action` remain unverified. No OS action was performed.
 - The recording opt-in state and evidence from the prior section remain valid.
+
+## Guardian deny policy layer and denied dispatch verified (2026-12-22)
+
+- Clicked **Set deny policy layer** at the corrected real pointer coordinate on the
+  active session panel. Canonical `guardian.authority.json` now records:
+  - `policyLayers = [{ "layer": "synthetic-deny", "allowedScopes": [], "deny": true }]`
+  - `policyRevision = 80`
+  - CUI policy status: `Canonical Guardian deny policy layer set for synthetic verification.`
+  - No OS action was performed.
+- Clicked **Dispatch typed command** with the active synthetic session and approved
+  synthetic approval. Canonical Guardian denied before operation dispatch; CUI
+  showed `No canonical receipt: The principal is not authorised to …`
+  (permission denied). No `ActionAck`, receipt, or OS action was produced by
+  this step; the earlier acknowledged receipt from before the deny layer remains
+  recorded in canonical history.
+- Evidence: `blitz-deny-layer-set.png`,
+  `blitz-guardian-denied-dispatch.png`, `guardian.authority.json`,
+  `intel.blitz.json`, `audit-actions.txt`.
+- Release build: `Build succeeded, 0 Error(s)`.
+
+## Remaining R-0014 gaps
+
+- Recording-policy denial (`allowRecording=false`) was not exercised.
+- Platform-adapter qualification for Linux X11/Wayland, Windows and macOS
+  (V10-ADD-047) is not recorded.
+- R-0014 remains `ACKNOWLEDGED`; not `READY_FOR_INTEGRATION`.
