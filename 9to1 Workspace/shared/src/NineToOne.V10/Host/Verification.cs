@@ -209,6 +209,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.collection-browsing-launching", CollectionBrowsingLaunchingAsync).ConfigureAwait(false);
         await Add(checks, "dev.collection-authoring-maintenance", CollectionAuthoringMaintenanceAsync).ConfigureAwait(false);
         await Add(checks, "dev.frame-workspace-selection", FrameWorkspaceSelectionAsync).ConfigureAwait(false);
+        await Add(checks, "dev.frame-tools-editing", FrameToolsEditingAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -34725,6 +34726,150 @@ public sealed class VerificationRunner
             "Multiple selection with hidden Mixed state was reported as showing shared/Mixed values");
 
         return "Frame workspace and selection: canvas shows actual document proportions/background/authored colours; app theme changes chrome and selection treatment without recolouring artwork/text/masks/export settings; content outside the output boundary stays distinguishable from the rendered composition. Zoom sits at the canvas edge as percentage with Fit/zoom actions; wheel/trackpad/touch preserve the inspected point; zoom/pan changes viewport only, never layers or saved output dimensions. Clicking an unlocked visible element selects its stable object, highlights its Layers row and shows outline/transform handles; empty canvas clears selection; overlapping elements remain selectable via Layers and a named Select object list without precise pointer placement. Transform handles show live preview and numeric properties, keyboard-editable values, one undo step per completed gesture and Escape restore; locked targets show lock state and never move. Contextual properties identify the selected target type: text shows Font/Size/Opacity/Fill/Blend; image shows transform and source; multiple selection shows shared values or Mixed state without replacing differing values on panel open. Validation verified";
+    }
+
+    private async Task<string> FrameToolsEditingAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FrameToolsView> ToolsAsync(FrameToolsRequest request) =>
+            await rt.FrameTools.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var commands = await ToolsAsync(new FrameToolsRequest("Toolbar",
+            ToolbarCommands: ["Add layer", "Undo", "Redo", "Layers", "Properties"],
+            ToolbarUsesIconAndLabelWhenNotObvious: true,
+            IconOnlyTooltip: "Add layer", IconOnlyTooltipOnHoverAndKeyboardFocus: true,
+            TouchHitAreaAvailable: true, UnavailableCommandReason: "Select a layer",
+            UnavailableCommandRetainsVisibleExplanation: true)).ConfigureAwait(false);
+        Expect(commands.ToolbarCommands.SequenceEqual(
+                   ["Add layer", "Undo", "Redo", "Layers", "Properties"], StringComparer.Ordinal) &&
+               commands.ToolbarUsesIconAndLabelWhenNotObvious &&
+               commands.IconOnlyTooltip == "Add layer" &&
+               commands.IconOnlyTooltipOnHoverAndKeyboardFocus &&
+               commands.TouchHitAreaAvailable &&
+               commands.UnavailableCommandReason == "Select a layer" &&
+               commands.UnavailableCommandRetainsVisibleExplanation,
+            "Toolbar/tooltips did not show icon/label or icon-only tooltip on hover/focus, touch hit area or unavailable-command explanation");
+
+        var empty = await ToolsAsync(new FrameToolsRequest("Empty",
+            EmptyComposition: true, EmptyOffersAddLayerAndImportImage: true)).ConfigureAwait(false);
+        Expect(empty.EmptyComposition && empty.EmptyCanvasOffersAddLayerAndImportImage,
+            "Empty composition did not offer Add layer and Import image in the canvas area");
+        var loading = await ToolsAsync(new FrameToolsRequest("Loading",
+            OpeningProject: true, LoadingStateInCanvasArea: true,
+            RetainsTitleAndShellDuringLoading: true)).ConfigureAwait(false);
+        Expect(loading.OpeningProject &&
+               loading.LoadingShownWithinCanvasAreaWhileRetainingTitleAndShell,
+            "Opening project did not show loading in the canvas area while retaining title/shell");
+        var failedSources = await ToolsAsync(new FrameToolsRequest("Open",
+            FailedSources: ["cover.png", "logo.svg"],
+            FailedSourcePlaceholderBoundedWithName: true,
+            RelinkActionAvailable: true,
+            ExistingObjectsAndUnsavedEditsRemainAvailable: true)).ConfigureAwait(false);
+        Expect(failedSources.FailedSources.SequenceEqual(["cover.png", "logo.svg"], StringComparer.Ordinal) &&
+               failedSources.FailedSourcesLeaveBoundedPlaceholdersWithNames &&
+               failedSources.RelinkActionAvailable &&
+               failedSources.ExistingObjectsAndUnsavedEditsRemainAvailable,
+            "Failed sources did not leave bounded named placeholders with Relink while preserving existing objects/unsaved edits");
+
+        var strip = await ToolsAsync(new FrameToolsRequest("ToolStrip",
+            ToolStripTools: ["Select", "Move", "Crop", "Brush", "Eraser", "Text", "Shape", "Sample colour"],
+            VerticalAtLeftEdge: true, ActiveTool: "Brush",
+            ActiveToolFilledSelectedTreatment: true, ActiveToolCursor: "brush",
+            UndoRedoInUpperToolbar: true,
+            LayersAndPropertiesToggleExistingRightPanel: true,
+            CreatesAnotherInspector: true)).ConfigureAwait(false);
+        Expect(strip.ToolStripTools.SequenceEqual(
+                   ["Select", "Move", "Crop", "Brush", "Eraser", "Text", "Shape", "Sample colour"],
+                   StringComparer.Ordinal) &&
+               strip.ToolStripCompactVerticalAtLeftEdge &&
+               strip.ActiveTool == "Brush" && strip.ActiveToolFilledTreatment &&
+               strip.ActiveToolCursor == "brush" &&
+               strip.UndoRedoInUpperToolbar &&
+               strip.LayersAndPropertiesToggleExistingRightPanel &&
+               !strip.CreatesAnotherInspector,
+            "Tool strip did not contain required tools at left edge, active selected treatment/cursor, Undo/Redo upper toolbar or existing right-panel toggle without another inspector");
+
+        var crop = await ToolsAsync(new FrameToolsRequest("Crop",
+            CropBoundaryShown: true, EdgeAndCornerHandlesShown: true,
+            NumericDimensions: "1600x900", AspectRatioControl: "16:9",
+            ApplyCrop: true, CropIsRecoverableEdit: true,
+            CancelOrEscapeRestoresPriorBoundary: true,
+            CropChangesExportDimensions: true, CropResamplesSourcePixels: true,
+            PriorBoundary: "1920x1080", NewBoundary: "1600x900")).ConfigureAwait(false);
+        Expect(crop.CropBoundaryWithEdgeCornerHandlesAndNumericDimensions &&
+               crop.NumericDimensions == "1600x900" && crop.AspectRatioControl == "16:9" &&
+               crop.ApplyChangesOutputBoundaryAsRecoverableEdit &&
+               crop.CancelOrEscapeRestoresPriorBoundary &&
+               crop.CroppingDistinctFromExportDimensionsAndResampling &&
+               crop.PriorBoundary == "1920x1080" && crop.NewBoundary == "1600x900",
+            "Crop did not show boundary/handles/dimensions/aspect control, apply recoverable output boundary or keep distinct from export/resampling");
+        var cancelledCrop = await ToolsAsync(new FrameToolsRequest("Crop",
+            ApplyCrop: false, CancelOrEscapeRestoresPriorBoundary: true,
+            PriorBoundary: "1920x1080", NewBoundary: "1600x900")).ConfigureAwait(false);
+        Expect(!cancelledCrop.ApplyChangesOutputBoundaryAsRecoverableEdit &&
+               cancelledCrop.NewBoundary == "1920x1080" &&
+               cancelledCrop.CancelOrEscapeRestoresPriorBoundary,
+            "Cancelled crop did not restore the prior output boundary");
+
+        var brush = await ToolsAsync(new FrameToolsRequest("Brush",
+            BrushColour: "#FFAA00", BrushSize: "24 px", BrushOpacity: "80%",
+            BrushSoftness: "20%", SelectedPaintableLayer: "layer-paint",
+            CommittedStrokeUndoable: true, StrokeCount: 2)).ConfigureAwait(false);
+        Expect(brush.BrushExposesColourSizeOpacityAndApplicableSoftness &&
+               brush.BrushColour == "#FFAA00" && brush.BrushSize == "24 px" &&
+               brush.BrushOpacity == "80%" && brush.BrushSoftness == "20%" &&
+               brush.CommittedStrokeUndoable && brush.StrokeCount == 2,
+            "Brush did not expose colour/size/opacity/softness or undoable committed strokes");
+        var eraser = await ToolsAsync(new FrameToolsRequest("Eraser",
+            EraserTarget: "layer-paint", EraserIsRecoverableChange: true,
+            EraserDeletesOriginalImportedFile: true)).ConfigureAwait(false);
+        Expect(eraser.EraserIdentifiesTargetAndIsRecoverable &&
+               eraser.EraserTarget == "layer-paint" &&
+               !eraser.OriginalImportedFileDeleted,
+            "Eraser did not identify target, stay recoverable or avoid deleting original imported file");
+        var nonPaintable = await ToolsAsync(new FrameToolsRequest("Brush",
+            NonPaintableTarget: true, RequiredLayerOrMaskChoice: "layer-mask",
+            RequiredChoiceShownBeforeStroke: true, CommittedStrokeUndoable: true))
+            .ConfigureAwait(false);
+        Expect(nonPaintable.NonPaintableTarget &&
+               nonPaintable.RequiredLayerOrMaskChoiceShownBeforeStroke &&
+               nonPaintable.RequiredLayerOrMaskChoice == "layer-mask" &&
+               nonPaintable.CommittedStrokeUndoable,
+            "Non-paintable target did not require a layer/mask choice before stroke");
+        var nonPaintableNoChoice = await ToolsAsync(new FrameToolsRequest("Brush",
+            NonPaintableTarget: true, RequiredLayerOrMaskChoice: null,
+            RequiredChoiceShownBeforeStroke: false)).ConfigureAwait(false);
+        Expect(!nonPaintableNoChoice.RequiredLayerOrMaskChoiceShownBeforeStroke,
+            "Non-paintable target without required layer/mask choice was treated as ready for stroke");
+
+        var shape = await ToolsAsync(new FrameToolsRequest("Shape",
+            SupportedShapes: ["Rectangle", "Ellipse", "Line", "Arrow"],
+            SelectedShape: "Ellipse", Fill: "#FFAA00", Stroke: "#FFFFFF",
+            InsertsEditableObject: true)).ConfigureAwait(false);
+        Expect(shape.ShapeExposesBasicShapesFillStrokeAndInsertsEditableObject &&
+               shape.SupportedShapes.SequenceEqual(
+                   ["Rectangle", "Ellipse", "Line", "Arrow"], StringComparer.Ordinal) &&
+               shape.SelectedShape == "Ellipse" && shape.Fill == "#FFAA00" &&
+               shape.Stroke == "#FFFFFF",
+            "Shape did not expose basic shapes/fill/stroke or insert an editable object");
+        var sampled = await ToolsAsync(new FrameToolsRequest("SampleColour",
+            SampleSourceColour: "#00AAFF", SampledColourPreview: "#00AAFF",
+            NamedColourField: "Fill", ApplySampledColourAfterSelection: true,
+            ChangesAppAccent: true)).ConfigureAwait(false);
+        Expect(sampled.SampleColourPreviewAndAppliesOnlyToNamedFieldAfterSelection &&
+               sampled.SampledColourPreview == "#00AAFF" &&
+               sampled.NamedColourField == "Fill" &&
+               !sampled.ChangesApplicationAccent,
+            "Sample colour did not preview/apply only to named colour field after selection or changed app accent");
+        var text = await ToolsAsync(new FrameToolsRequest("Text",
+            TextContent: "Island", TextEntersOrCreatesEditableTextObject: true,
+            UsesSameSelectionModel: true)).ConfigureAwait(false);
+        Expect(text.TextContent == "Island" &&
+               text.TextEntersOrCreatesEditableTextObjectWithSameSelectionModel,
+            "Text tool did not enter/create an editable text object using the same selection model");
+
+        return "Frame tools and editing: toolbar/layer actions use compact icon-and-label controls where not obvious; icon-only controls show a short tooltip on hover/keyboard focus, hit areas remain available on touch and unavailable commands retain a visible explanation. Empty compositions offer Add layer and Import image within the canvas area; opening projects show loading there while retaining title and shell; failed sources leave bounded named placeholders with Relink while existing objects/unsaved edits remain available. The compact vertical left tool strip contains Select/Move/Crop/Brush/Eraser/Text/Shape/Sample colour with a filled active-tool treatment and cursor; Undo/Redo remain in the upper toolbar and Layers/properties toggle the existing right panel without another inspector. Crop shows a boundary with edge/corner handles, numeric dimensions and aspect control; Apply changes the output boundary as a recoverable edit, Cancel/Escape restores the prior boundary, and cropping stays distinct from export dimensions/resampling. Brush exposes colour/size/opacity/softness for the selected paintable layer; Eraser identifies its target, stays recoverable and never deletes the original imported file; non-paintable targets require a layer/mask choice before a stroke; strokes are undoable. Shape exposes basic shapes/fill/stroke and inserts editable objects; sample colour previews and applies only to the named colour field after selection without changing app accent; Text enters/creates an editable text object with the same selection model. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

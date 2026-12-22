@@ -225,6 +225,7 @@ public sealed class V10Runtime
         CollectionBrowsing = new CollectionBrowsingService();
         CollectionAuthoring = new CollectionAuthoringService();
         FrameWorkspace = new FrameWorkspaceService();
+        FrameTools = new FrameToolsService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -414,6 +415,7 @@ public sealed class V10Runtime
     public ICollectionBrowsingService CollectionBrowsing { get; }
     public ICollectionAuthoringService CollectionAuthoring { get; }
     public IFrameWorkspaceService FrameWorkspace { get; }
+    public IFrameToolsService FrameTools { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
