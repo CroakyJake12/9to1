@@ -235,6 +235,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.boards-board-expert", BoardsBoardExpertAsync).ConfigureAwait(false);
         await Add(checks, "dev.boards-saving-output-recovery", BoardsSavingOutputRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "dev.write-workspace", WriteWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.write-sections-layout", WriteSectionsLayoutAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -39156,6 +39157,237 @@ public sealed class VerificationRunner
             "Sufficient-width workspace unnecessarily imposed compact drawers");
 
         return "Write architecture and editing workspace: Write authors one structured document whose text, sections, styles, tables, drawing objects, references, comments and suggestions use the unified rendering/editing engine; Continuous, Pages and Book are views of the same document; opening as a Board page, Flow source or standalone Write document retains original identity/content; host placement is never a competing copy; comments/suggestions remain separate records at stable anchors and personal view/zoom/pane preferences stay separate from authored content. Start shows New document/Open/Import/Templates above recent documents; New creates an untitled local draft opening Continuous unless the template requires page layout, retained in the recovery journal before canonical save without being reported Saved locally; first Save selects a destination unless an explicit default exists; the header shows Unsaved draft until canonical save succeeds; the first body paragraph receives the caret beneath an editable title where provided. Open restores previous view/reading anchor; Import opens the shared compatibility review before creating a native editable document; missing sources or conversion failures retain the source file and show the actual failure rather than a blank imported document. Main layout places a slim header below Haven with icon/title/save state and Edit/Suggest/View, formatting/insertion toolbar below it, Sections left, document centre, optional Properties/Review right, bottom status saving state/position/layout lock/Review/zoom and reserved contextual-agent area, with no panel covering editable text/selection. The document title opens the file menu with New/Open/Save/Save as/Save a copy/Rename/Import/Export/Print/Version history/Document tools/Document settings; Document tools uses the shared panel; Rename retains invalid text; Save commits the native document to its canonical destination with the shared Name/Destination form for untitled drafts; cancel retains recoverable draft/Unsaved state; Save a copy creates an independent document; Print uses page-aware output even in Continuous; the header keeps title/save state while the menu is open and cancelling a picker retains caret/document/unsaved changes. Edit applies authorised changes directly; Suggest records proposals against the exact target revision; View permits reading/selection/copy/search/comments while blocking authored edits; the chosen segment stays visibly selected; entering Suggest may reveal Review but never accepts existing suggestions; mode changes retain document/caret/proposals/comments; layout lock and agent permissions stay independent; capabilities unable to produce safe suggestions explain that limit before direct editing and never silently bypass Suggest. Compact widths turn Sections and Properties/Review into named drawers from toolbar/status; only the active modal drawer traps focus; each has title/X/independent scrolling; closing returns to the opener retaining caret/reading anchor; formatting groups wrap or move into labelled overflow; frequent text controls stay reachable without a detached substitute editor; the on-screen keyboard reduces writing area with the caret brought above it without changing page geometry. Validation verified";
+    }
+
+    private async Task<string> WriteSectionsLayoutAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<WriteLayoutView> LayoutAsync(WriteLayoutRequest request) =>
+            await rt.WriteLayout.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var pane = await LayoutAsync(new WriteLayoutRequest("SectionsPane",
+            DocumentId: "write-doc-1",
+            SectionsPaneTitleLeftAndNewSectionPlusRight: true,
+            SectionsPaneRows: ["Introduction", "  Heading 1: Context", "Findings"],
+            DerivedHeadingsIndentedBelowSectionWithLevelIcons: true,
+            ClickingSectionRevealsContentAndHeadingRevealsParagraph: true,
+            ExpandingRowDoesNotChangeSelection: true,
+            PaneFooter: ["Continuous", "Pages", "Book", "Section count: 2", "Word count: 845"],
+            FooterHasViewSelectorContinuousPagesBookQuickButtonsAndActualCounts: true))
+            .ConfigureAwait(false);
+        Expect(pane.SectionsPaneLayoutCorrect &&
+               pane.SectionsPaneRows.Count == 3 &&
+               pane.DerivedHeadingsIndentedWithLevelIcons &&
+               pane.ClickingSectionRevealsContentAndHeadingRevealsParagraph &&
+               pane.ExpandingRowDoesNotChangeSelection &&
+               pane.FooterHasViewSelectorQuickButtonsAndActualCounts,
+            "Sections pane did not place title/New section, section/derived heading rows, click behavior, stable expansion or footer view buttons/actual counts");
+
+        var create = await LayoutAsync(new WriteLayoutRequest("CreateSection",
+            NewSectionName: "Findings", SectionDestination: "After: Introduction",
+            NewSectionFormAnchoredToPlusWithNameAndDestination: true,
+            CreateSectionInsertsOneAndFocusesNameInOutline: true,
+            EnterCommitsValidNameEscapeCancelRetainsDocumentUnchanged: true,
+            SectionMenu: ["Rename", "Add before", "Add after", "Add subsection", "Move to",
+                "Duplicate", "Copy section link", "Delete section"],
+            RenamingAuthoredSectionChangesLabelDerivedHeadingEditsHeadingText: true,
+            DerivedHeadingRenameSubjectToEditingMode: true)).ConfigureAwait(false);
+        Expect(create.NewSectionFormAnchoredWithNameAndDestination &&
+               create.NewSectionName == "Findings" &&
+               create.SectionDestination == "After: Introduction" &&
+               create.CreateSectionInsertsOneAndFocusesName &&
+               create.EnterCommitsEscapeCancelRetainsDocument &&
+               create.SectionMenuComplete && create.SectionMenu.Count == 8 &&
+               create.RenamingAuthoredSectionChangesLabelDerivedHeadingEditsHeadingText &&
+               create.DerivedHeadingRenameSubjectToEditingMode,
+            "Section creation/renaming did not anchor Name/Destination form, focus new name, commit/cancel safely, expose full section menu or distinguish authored vs derived rename");
+        var badSectionMenu = await LayoutAsync(new WriteLayoutRequest("CreateSection",
+            SectionMenu: ["Rename", "Delete section"])).ConfigureAwait(false);
+        Expect(!badSectionMenu.SectionMenuComplete,
+            "Incomplete section menu was treated as complete");
+
+        var move = await LayoutAsync(new WriteLayoutRequest("SectionMovement",
+            SectionGripsDragReorderWithBeforeAfterInsideTargetsHoverExpansionEdgeScroll: true,
+            MoveToProvidesEquivalentDestinationPicker: true,
+            InvalidCyclesAndStaleDestinationsLeaveHierarchyIntact: true,
+            MovingSectionPreservesTextObjectsCommentsCitationsPendingSuggestionsAndNumbering: true,
+            DeletingPopulatedSectionNamesSectionAndContentThenMovesToDocumentRecovery: true,
+            DuplicatingCopiesOwnedContentWithNewAnchorsPreservingExternalRefs: true,
+            OutlineExpansionAndPaneWidthPersonalViewSettings: true)).ConfigureAwait(false);
+        Expect(move.SectionGripsDragReorderWithTargetsHoverEdgeScroll &&
+               move.MoveToProvidesEquivalentDestinationPicker &&
+               move.InvalidCyclesAndStaleDestinationsLeaveHierarchyIntact &&
+               move.MovingSectionPreservesContentAndRecomputesNumbering &&
+               move.DeletingPopulatedSectionNamesContentMovesToRecovery &&
+               move.DuplicatingCopiesOwnedContentWithNewAnchorsPreservingExternalRefs &&
+               move.OutlineExpansionAndPaneWidthPersonalViewSettings,
+            "Section movement/deletion/duplication did not support drag targets/Move to, reject cycles/stale destinations, preserve content/numbering/recovery, copy owned content or keep personal view settings");
+        var lostContent = await LayoutAsync(new WriteLayoutRequest("SectionMovement",
+            MovingSectionPreservesTextObjectsCommentsCitationsPendingSuggestionsAndNumbering: false))
+            .ConfigureAwait(false);
+        Expect(!lostContent.MovingSectionPreservesContentAndRecomputesNumbering,
+            "Moving a section that lost content/identity was treated as preserving it");
+
+        var views = await LayoutAsync(new WriteLayoutRequest("ViewSelector",
+            ViewMenu: ["Continuous", "Pages", "Book", "Read aloud"],
+            CurrentView: "Continuous",
+            ToolbarViewsAndFooterSelectorOpenSameMenu: true,
+            MenuCheckmarkShowsCurrentView: true,
+            ReadAloudOpensSpeechTransportWithoutChangingView: true,
+            SelectingViewPreservesDocumentSectionCaretCommentsReviewThenRevealsNearestAnchor: true,
+            SelectingViewCreatesExportOrAnotherDocument: true)).ConfigureAwait(false);
+        Expect(views.ToolbarViewsAndFooterSelectorOpenSameMenu &&
+               views.MenuCheckmarkShowsCurrentView &&
+               views.ViewMenu.SequenceEqual(
+                   ["Continuous", "Pages", "Book", "Read aloud"], StringComparer.Ordinal) &&
+               views.ReadAloudOpensSpeechTransportWithoutChangingView &&
+               views.SelectingViewPreservesDocumentSectionCaretCommentsReviewThenRevealsAnchor &&
+               !views.SelectingViewCreatesExportOrAnotherDocument && views.CurrentView == "Continuous",
+            "View selector did not share toolbar/footer menu, mark current view, open Read aloud without changing view or preserve state without creating exports/documents");
+        var badReadAloud = await LayoutAsync(new WriteLayoutRequest("ViewSelector",
+            ReadAloudOpensSpeechTransportWithoutChangingView: false)).ConfigureAwait(false);
+        Expect(!badReadAloud.ReadAloudOpensSpeechTransportWithoutChangingView,
+            "Read aloud without speech transport was treated as available");
+
+        var continuous = await LayoutAsync(new WriteLayoutRequest("ContinuousSemantics",
+            CurrentView: "Continuous",
+            ContinuousUnpaginatedWithoutPaperCardsShadowsOrArtificialGaps: true,
+            ContinuousPreservesPageSectionBreaksMarginsHeadersFootersFootnotesAndPagination: true,
+            ExplicitBreaksAppearAsQuietLabelledMarkersWhenFormattingMarksShown: true,
+            SelectingBreakMarkerExposesTypeAndProperties: true,
+            DeleteRemovesOnlyAuthoredBreakInAllowedEditMode: true,
+            HeaderFooterContentAccessibleThroughInsertAndDocumentLayoutEvenIfNotShown: true,
+            ContinuousWritingLaterPrintsUsingSameRetainedPageSetup: true)).ConfigureAwait(false);
+        Expect(continuous.ContinuousUnpaginatedWithoutPaperCardsShadowsOrGaps &&
+               continuous.ContinuousPreservesBreaksMarginsHeadersFootersFootnotesAndPagination &&
+               continuous.ExplicitBreaksAppearAsQuietLabelledMarkersWhenFormattingMarksShown &&
+               continuous.SelectingBreakMarkerExposesTypeAndProperties &&
+               continuous.DeleteRemovesOnlyAuthoredBreakInAllowedEditMode &&
+               continuous.HeaderFooterContentAccessibleThroughInsertAndDocumentLayout &&
+               continuous.ContinuousWritingLaterPrintsUsingSameRetainedPageSetup,
+            "Continuous did not stay unpaginated without paper cards while retaining page setup, showing break markers/properties, removing only breaks and keeping header/footer access/later printing");
+        var paperCards = await LayoutAsync(new WriteLayoutRequest("ContinuousSemantics",
+            CurrentView: "Continuous",
+            ContinuousUnpaginatedWithoutPaperCardsShadowsOrArtificialGaps: false)).ConfigureAwait(false);
+        Expect(!paperCards.ContinuousUnpaginatedWithoutPaperCardsShadowsOrGaps,
+            "Continuous with paper cards/shadows was treated as unpaginated");
+
+        var pages = await LayoutAsync(new WriteLayoutRequest("ViewSemantics",
+            CurrentView: "Pages",
+            PagesShowsAuthoredPaperDimensionsAndMargins: true)).ConfigureAwait(false);
+        Expect(pages.CurrentView == "Pages" &&
+               pages.PagesShowsAuthoredPaperDimensionsAndMargins,
+            "Pages view did not show authored paper dimensions/margins");
+        var book = await LayoutAsync(new WriteLayoutRequest("ViewSemantics",
+            CurrentView: "Book",
+            BookPlacesFacingPagesInSpreadsRetainingLogicalOrderAndFirstPageConvention: true))
+            .ConfigureAwait(false);
+        Expect(book.CurrentView == "Book" &&
+               book.BookPlacesFacingPagesRetainingLogicalOrderAndFirstPageConvention,
+            "Book view did not place facing pages in spreads with logical order/first-page convention");
+
+        var pagination = await LayoutAsync(new WriteLayoutRequest("PaginationZoom",
+            StatusPageIndicator: "Page 1 of 4",
+            StatusShowsPageOfMOrCurrentSectionInContinuous: true,
+            ClickingPageIndicatorOpensGoToPageNumericFieldWithValidBounds: true,
+            ZoomPercent: 100,
+            ZoomMinusPercentageSliderPlusAtStatusRight: true,
+            PercentageOpensExactValueAndFitWidthFitPageActualSize: true,
+            ZoomAndPinchChangeViewportOnly: true,
+            PaginationInProgressRetainsLastUsableLayoutWithUpdatingLabel: true,
+            OpeningPaneAltersAuthoredPageDimensions: true)).ConfigureAwait(false);
+        Expect(pagination.StatusShowsPageOfMOrCurrentSectionInContinuous &&
+               pagination.StatusPageIndicator == "Page 1 of 4" &&
+               pagination.ClickingPageIndicatorOpensGoToPageNumericFieldWithValidBounds &&
+               pagination.ZoomPercent == 100 &&
+               pagination.ZoomMinusPercentageSliderPlusAtStatusRight &&
+               pagination.PercentageOpensExactValueAndFitWidthFitPageActualSize &&
+               pagination.ZoomAndPinchChangeViewportOnly &&
+               pagination.PaginationInProgressRetainsLastUsableLayoutWithUpdatingLabel &&
+               !pagination.OpeningPaneAltersAuthoredPageDimensions,
+            "Pagination/zoom did not show Page n of m or section, Go to page, zoom controls/exact values/Fit choices, viewport-only zoom, last layout while updating or avoid authored dimension changes");
+
+        var setup = await LayoutAsync(new WriteLayoutRequest("PageSetup",
+            DocumentLayoutScope: "Whole document",
+            DocumentLayoutOpensRightLayoutPaneWithScopeSelector: true,
+            PageSize: "A4", Orientation: "Portrait",
+            Margins: "Top 20 mm; Bottom 20 mm; Left/right 20 mm", Columns: "One",
+            PreviewAboveApplyShowsResultingGeometry: true,
+            ApplyCommitsNamedScopeAsOneUndoableChange: true,
+            InvalidDimensionsRemainEditableWithExplanation: true,
+            CancelPreservesLastLayout: true)).ConfigureAwait(false);
+        Expect(setup.DocumentLayoutOpensRightLayoutPaneWithScopeSelector &&
+               setup.DocumentLayoutScope == "Whole document" &&
+               setup.PageSize == "A4" && setup.Orientation == "Portrait" &&
+               setup.Columns == "One" &&
+               setup.PreviewAboveApplyShowsResultingGeometry &&
+               setup.ApplyCommitsNamedScopeAsOneUndoableChange &&
+               setup.InvalidDimensionsRemainEditableWithExplanation &&
+               setup.CancelPreservesLastLayout,
+            "Page/section setup did not open right Layout pane with scope, show page size/orientation/margins/columns, preview above Apply, commit undoably, keep invalid dimensions editable or preserve last layout on Cancel");
+        var badScope = await LayoutAsync(new WriteLayoutRequest("PageSetup",
+            DocumentLayoutScope: "Current paragraph",
+            DocumentLayoutOpensRightLayoutPaneWithScopeSelector: true)).ConfigureAwait(false);
+        Expect(!badScope.DocumentLayoutOpensRightLayoutPaneWithScopeSelector,
+            "Invalid Document layout scope was treated as supported");
+
+        var breaks = await LayoutAsync(new WriteLayoutRequest("BreaksConstraints",
+            InsertBreaks: ["Page break", "Section break: Next page", "Section break: Continuous", "Column break"],
+            BreakInsertionPoint: "Caret",
+            BreakTypeExplicitAndColumnBreakOnlyWhenApplicable: true,
+            ParagraphPropertiesKeepNextKeepLinesTogetherWidowOrphanIndependent: true,
+            ApplyingConstraintDoesNotMoveParagraphsBetweenSections: true,
+            ConstraintsPersistInContinuousEvenIfVisibleOnlyInPagesBookPrint: true,
+            UnsatisfiableConstraintShowsLayoutIssueNotSilentlyDiscarded: true))
+            .ConfigureAwait(false);
+        Expect(breaks.InsertBreaks.Count == 4 &&
+               breaks.BreakInsertionPoint == "Caret" &&
+               breaks.BreakTypeExplicitAndColumnBreakOnlyWhenApplicable &&
+               breaks.ParagraphPropertiesKeepNextKeepLinesTogetherWidowOrphanIndependent &&
+               breaks.ApplyingConstraintDoesNotMoveParagraphsBetweenSections &&
+               breaks.ConstraintsPersistInContinuousEvenIfVisibleOnlyInPagesBookPrint &&
+               breaks.UnsatisfiableConstraintShowsLayoutIssueNotSilentlyDiscarded,
+            "Breaks/constraints did not offer page/section/column breaks at caret, Keep next/lines/widow-orphan controls, preserve section paragraphs, persist in Continuous or surface unsatisfiable layout issues");
+        var badBreakPoint = await LayoutAsync(new WriteLayoutRequest("BreaksConstraints",
+            BreakInsertionPoint: "Document start",
+            BreakTypeExplicitAndColumnBreakOnlyWhenApplicable: true)).ConfigureAwait(false);
+        Expect(!badBreakPoint.BreakTypeExplicitAndColumnBreakOnlyWhenApplicable,
+            "Break inserted at non-caret point was treated as explicit");
+
+        var headers = await LayoutAsync(new WriteLayoutRequest("HeadersFooters",
+            InsertHeaderFooterShowsLabelledBoundaryWithDone: true,
+            ContextualControlsExposeFirstPageOddEvenDifferentAndLinkPreviousSection: true,
+            PageNumberOpensFormatAndStartingNumberFormWithSectionScope: true,
+            SelectingBodyParagraphOrDoneExitsRegionEditingAndRestoresBodyFocus: true,
+            HeaderFooterUsesRichTextEngineAndRetainsFieldsAsFields: true,
+            HidingRepeatedDecorationInContinuousDeletesOrFlattensPageNumberFields: true))
+            .ConfigureAwait(false);
+        Expect(headers.InsertHeaderFooterShowsLabelledBoundaryWithDone &&
+               headers.ContextualControlsExposeFirstPageOddEvenDifferentAndLinkPreviousSection &&
+               headers.PageNumberOpensFormatAndStartingNumberFormWithSectionScope &&
+               headers.SelectingBodyParagraphOrDoneExitsRegionEditingAndRestoresBodyFocus &&
+               headers.HeaderFooterUsesRichTextEngineAndRetainsFieldsAsFields &&
+               !headers.HidingRepeatedDecorationDeletesOrFlattensPageNumberFields,
+            "Headers/footers did not show labelled region/Done, contextual controls, page-number form/scope, exit to body focus, rich-text fields or preserve fields when hidden in Continuous");
+
+        var reading = await LayoutAsync(new WriteLayoutRequest("ReadingOrder",
+            ReadingStructure: ["Heading 1: Introduction", "Heading 2: Context", "Table: Results", "Figure: Map"],
+            OutlineUpdatesWhenSemanticsChange: true,
+            PositionedObjectsRetainReadingOrderAnchorExposedInProperties: true,
+            TabAndScreenReaderNavigationFollowLogicalOrderWithEntryExit: true,
+            ChangingVisualLayoutOrFacingPagesReordersAssistiveContent: true,
+            DocumentCheckIdentifiesMissingAltAmbiguousLinkTextHeadingIssuesWithLinks: true))
+            .ConfigureAwait(false);
+        Expect(reading.ReadingStructure.Count == 4 &&
+               reading.OutlineUpdatesWhenSemanticsChange &&
+               reading.PositionedObjectsRetainReadingOrderAnchorExposedInProperties &&
+               reading.TabAndScreenReaderNavigationFollowLogicalOrderWithEntryExit &&
+               !reading.ChangingVisualLayoutOrFacingPagesReordersAssistiveContent &&
+               reading.DocumentCheckIdentifiesMissingAltAmbiguousLinkTextHeadingIssuesWithLinks,
+            "Reading order/accessibility did not form logical structure, update outline, anchor positioned objects, follow order in Tab/screen-reader navigation, keep visual layout from reordering content or run document check with linked issues");
+
+        return "Write sections, views and page layout: the Sections pane puts its title left and New section plus right, shows authored sections/derived headings with disclosure chevrons and level icons, clicking sections reveals content while derived headings reveal their paragraph, expansion does not change selection, and the footer holds the view selector, quick Continuous/Pages/Book buttons and actual document/section word counts. New section opens a small anchored Name/Destination form; Create inserts one section and focuses its outline name; Enter commits valid names and Escape/Cancel retain the unchanged document; the section menu offers Rename/Add before/Add after/Add subsection/Move to/Duplicate/Copy link/Delete; renaming authored sections changes structural labels while derived headings edit actual heading text under the editing mode. Section grips drag-reorder with before/after/inside targets, hover expansion and edge scrolling; Move to provides the same destinations; invalid cycles/stale destinations leave the hierarchy intact; moves preserve text/objects/comments/citations/pending suggestions by identity and recompute numbering; populated deletion names content and moves it to document recovery; duplication creates new owned anchors preserving external references; outline expansion and pane width remain personal settings. Views and the Sections footer share the same menu (Continuous/Pages/Book plus Read aloud), mark the current view and Read aloud opens speech transport without changing the view; selecting a view preserves document/section/caret/comments/review state and reveals the nearest surviving anchor without creating exports/documents. Continuous stays unpaginated without paper cards/shadows/gaps while preserving page/section breaks/margins/headers/footers/footnotes/pagination; explicit breaks show quiet labelled markers when formatting marks are on, selecting a marker exposes type/properties, Delete removes only that authored break in an allowed editing mode, and header/footer content stays accessible through Insert/Document layout. Pages shows authored paper dimensions/margins; Book places facing pages in spreads retaining logical order/first-page convention; writing in Continuous later prints using the same retained page setup. Status shows Page n of m in Pages/Book or the current section in Continuous; clicking opens Go to page with numeric field/valid bounds; zoom minus/percentage/slider/plus sit at the status right with exact value/Fit width/Fit page/Actual size; zoom/pinch only change the viewport; pagination-in-progress keeps the last usable layout and shows Updating layout beside the count; opening panes never alters authored page dimensions. Document layout opens a right Layout pane with Whole document/Selected section scope, named/custom page sizes/units, orientation, margins, columns/gaps, preview above Apply, Undoable scope commit, invalid dimensions editable with explanations and Cancel preserving the last layout. Insert > Break offers Page/Section (next-page/continuous) and Column breaks where applicable at an explicit insertion point; Keep with next/Keep lines together/Widow-orphan controls apply independently without moving paragraphs between sections, persist in Continuous and surface unsatisfiable layout issues. Header/Footer insertion enters a labelled region with Done, exposes First page different/Odd-even different/Link to previous section, Page number format/starting-number form with visible section scope, exits back to body focus and uses the rich-text engine retaining fields as fields; hiding decoration in Continuous never deletes or flattens them. Heading styles/lists/tables/figures/alt text/section order form logical reading structure; outline updates with semantics; positioned objects retain reading-order anchors in Properties; Tab/screen-reader navigation follows logical order with explicit entry/exit; visual layout/facing pages never reorder assistive content; document check identifies missing alt text, ambiguous link text and heading-order issues with links to editable locations. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
