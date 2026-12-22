@@ -232,3 +232,14 @@ Blitz session, click, type, launch or OS action was performed.
   verified in real UI; recording-policy denial (`allowRecording=false`) not
   exercised; platform-adapter qualification for Linux X11/Wayland, Windows and
   macOS (V10-ADD-047) still unrecorded. R-0014 remains `ACKNOWLEDGED`.
+
+## Deny-layer retest attempt (2026-12-22)
+
+- After recording opt-in succeeded (above), clicked **Set deny policy layer** on the
+  active session panel. Canonical `guardian.authority.json` still reports
+  `policyLayers: []` and `policyRevision` unchanged at the value after the
+  synthetic approval/recording; the panel status text remained the recording
+  opt-in message, so the deny-policy action did not dispatch in this run.
+- Thus Guardian deny-by-default permission enforcement and a canonical
+  denied-permission `blitz.action` remain unverified. No OS action was performed.
+- The recording opt-in state and evidence from the prior section remain valid.
