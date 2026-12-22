@@ -131,6 +131,7 @@
     <EmbeddedResource Include="Views/Pages/Blitz/BlitzWorkspace.cui" LogicalName="Haven.Desktop.Blitz.Workspace.cui" />
     <EmbeddedResource Include="Views/Pages/Create/CreateWorkspace.cui" LogicalName="Haven.Desktop.Create.Workspace.cui" />
     <EmbeddedResource Include="Views/Pages/Work/WorkDocumentContext.cui" LogicalName="Haven.Desktop.Work.DocumentContext.cui" />
+    <EmbeddedResource Include="Views/Pages/Outputs/EditableOutputs.cui" LogicalName="Haven.Desktop.Outputs.EditableOutputs.cui" />
     <EmbeddedResource Include="Views/Pages/Home/HomeSettingsKeyboard.cui" LogicalName="Haven.Desktop.Home.SettingsKeyboard.cui" />
     <EmbeddedResource Include="Views/Pages/Home/PreferenceRecovery.cui" LogicalName="Haven.Desktop.PreferenceRecovery.cui" />
     <EmbeddedResource Include="Views/Pages/Home/UnifiedHomeApps.cui" LogicalName="Haven.Desktop.Home.UnifiedApps.cui" />
