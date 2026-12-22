@@ -1,0 +1,2 @@
+1186 2026-12-22T15:45:59.7634684+00:00 task_inventory.registered outcome=task-1 actor=user:local-owner
+1187 2026-12-22T15:50:57.1524631+00:00 task_inventory.registered outcome=task-2 actor=user:local-owner
