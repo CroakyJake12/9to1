@@ -121,3 +121,16 @@ file move was applied.
   Automations native app failed startup; search-result selection needs a registered
   owning application (foundation missing-owner); no canonical app registration.
   R-0012 remains not `READY_FOR_INTEGRATION`.
+
+## Automations entry surface verified after private-profile setup (2026-12-22)
+
+- The earlier `Cold recovery requires a private current-principal directory…`
+  startup error was the disposable fixture's permissions (home/profile were mode
+  775 and database/key files not owner-private/single-link), not an app defect.
+  Setting the disposable home/profile tree to owner-only `700`/`600` let
+  Automations start normally and open its Saved automation library.
+- With the Automations tab active, the global **Organise** button and authored
+  `Organise embedded conversation` panel were verified: it kept the loaded
+  `organise-conv-1` synthetic account/items and proposed move while Automations
+  UI rendered independently. Nothing was sent or applied.
+- Evidence: `organise-automations-verified.png`.
