@@ -213,6 +213,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.frame-layers-content", FrameLayersContentAsync).ConfigureAwait(false);
         await Add(checks, "dev.frame-masks-adjustments", FrameMasksAdjustmentsAsync).ConfigureAwait(false);
         await Add(checks, "dev.frame-export", FrameExportAsync).ConfigureAwait(false);
+        await Add(checks, "dev.wave-timeline-transport", WaveTimelineTransportAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -35327,6 +35328,165 @@ public sealed class VerificationRunner
             "Incomplete write reported success");
 
         return "Frame Export: compact Export image sheet above composition shows document name, format, width, height, aspect lock, transparency, colour profile, file name and destination with source visible behind; Cancel and format-specific Export sit together at bottom. Width/Height show units and validate positive supported values; aspect lock preserves ratio while editing either field; export sizing affects derived output only while native canvas sizing stays a separate document edit. Transparent background explains the omitted background and never hides/deletes the authored background layer; formats unable to preserve alpha show effective background treatment before export. Validation checks selected revision, media, fonts, format, profile and destination; missing dependencies are listed with repair actions; export is disabled for unresolved blocking failures; existing destination files require chosen replace/rename behaviour. Progress shows preparing/rendering/writing/completion or failure with measured progress or an honest running state; Cancel stops the owned export preserving project and prior completed files. Completion reports actual output name/format/dimensions/destination with Open and Show in Files; incomplete writes never report success; repeated export captures the selected current revision without silently reusing older cached composition. Validation verified";
+    }
+
+    private async Task<string> WaveTimelineTransportAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<WaveTransportView> WaveAsync(WaveTransportRequest request) =>
+            await rt.WaveTransport.ApplyAsync(request, owner).ConfigureAwait(false);
+        var tracks = new[]
+        {
+            new WaveTrackInfo("track-1", "Drums", false, false, false, true, "clip-1"),
+            new WaveTrackInfo("track-2", "Bass", true, false, true, false, null)
+        };
+        var clips = new[]
+        {
+            new WaveClipInfo("clip-1", "Drum loop", "track-1", 0, 4, true),
+            new WaveClipInfo("clip-2", "Bass line", "track-2", 4, 4, false)
+        };
+
+        var trackView = await WaveAsync(new WaveTransportRequest("Open",
+            Tracks: tracks, Clips: clips, SelectedTrackId: "track-1", SelectedClipId: "clip-1",
+            MuteSoloDistinctAccessibleNamesAndTooltips: true,
+            MuteSoloChangesRemoveClipsOrAlterSources: true)).ConfigureAwait(false);
+        Expect(trackView.Tracks.Count == 2 &&
+               trackView.TrackHeadersShowNameMuteSoloAndRecordState &&
+               trackView.MuteAndSoloDistinctStatesWithAccessibleNamesAndTooltips &&
+               trackView.SelectionVisibleInHeaderAndTimelineLane &&
+               !trackView.MuteOrSoloChangesRemoveClipsOrAlterSources &&
+               trackView.Clips.Count == 2,
+            "Track headers did not show name/Mute/Solo/record state, selection in header/lane or preserve clips/sources on Mute/Solo");
+
+        var timeline = await WaveAsync(new WaveTransportRequest("Timeline",
+            Tracks: tracks, Clips: clips, SelectedClipId: "clip-1",
+            SelectedClipAccentOutlineTrimEdgesAndFadeHandles: true,
+            ScrollSeconds: 2, TimelineZoom: 1.5,
+            ScrollZoomPreservesClipTiming: true,
+            WaveformCalculating: true, AnalysisState: "Analysing waveform…",
+            InventsSignal: true)).ConfigureAwait(false);
+        Expect(timeline.ClipsShowLabelledBlocksWithWaveformsAlignedToRulerAndPlayhead &&
+               timeline.SelectedClipUsesAccentOutlineTrimEdgesAndFadeHandles &&
+               timeline.ScrollAndZoomChangeRangePreservingClipTiming &&
+               timeline.WaveformAnalysisStateShownWithoutInventedSignal,
+            "Timeline did not show labelled/waveform clips, selected accent/trim/fade handles, preserve timing on scroll/zoom or show analysis state without invented signal");
+        var missingAnalysis = await WaveAsync(new WaveTransportRequest("Timeline",
+            Tracks: tracks, Clips: clips, WaveformCalculating: true, AnalysisState: null))
+            .ConfigureAwait(false);
+        Expect(missingAnalysis.WaveformAnalysisStateShownWithoutInventedSignal,
+            "Calculating waveform did not default to an honest analysis state");
+
+        var transport = await WaveAsync(new WaveTransportRequest("Transport",
+            TransportState: "Playing", PlayPauseAndStopBesideTimeDisplay: true,
+            PlayheadSeconds: 12, WaveformCursorSeconds: 12, Meters: "L/R -3 dB",
+            AudibleOutputSeconds: 12, AllReferToSameProjectTimebase: true,
+            StopDeletesClipsOrResetsEdits: true)).ConfigureAwait(false);
+        Expect(transport.TransportState == "Playing" &&
+               transport.PlayPauseAndStopBesideTimeDisplay &&
+               transport.PlaybackPositionWaveformCursorMetersAndAudibleOutputShareTimebase &&
+               transport.Meters == "L/R -3 dB" &&
+               transport.StopStopsTransportWithoutDeletingClipsOrResettingSavedEdits,
+            "Transport did not align playhead/cursor/meters/audible output on one timebase or stop without deleting clips/resetting edits");
+        var unsynced = await WaveAsync(new WaveTransportRequest("Transport",
+            PlayheadSeconds: 12, WaveformCursorSeconds: 11, AudibleOutputSeconds: 12))
+            .ConfigureAwait(false);
+        Expect(!unsynced.PlaybackPositionWaveformCursorMetersAndAudibleOutputShareTimebase,
+            "Mismatched transport positions were treated as sharing the project timebase");
+
+        var beat = await WaveAsync(new WaveTransportRequest("Beat",
+            TimeDisplayMode: "Bars/Beats", CurrentPosition: "3.2.1",
+            BeatGridActive: true, Tempo: 120, TimeSignature: "4/4",
+            SnapTarget: "Bar", SnapIdentifiesSelectedTarget: true,
+            SnappingPreviewsDestinationBeforeCommit: true,
+            NumericTimingAvailableForUnsnappedEdits: true)).ConfigureAwait(false);
+        Expect(beat.TimeDisplayMode == "Bars/Beats" && beat.CurrentPosition == "3.2.1" &&
+               beat.TempoTimeSignatureAndSnapShownBesideTransport &&
+               beat.SnapTarget == "Bar" && beat.SnapIdentifiesSelectedTarget &&
+               beat.SnappingPreviewsDestinationBeforeCommit &&
+               beat.NumericTimingAvailableForPreciseUnsnappedEdits,
+            "Time/beat display did not show position, tempo/time signature/snap beside transport, snap preview or numeric unsnapped timing");
+        var noBeat = await WaveAsync(new WaveTransportRequest("Beat",
+            BeatGridActive: false, SnapTarget: "", SnapIdentifiesSelectedTarget: true))
+            .ConfigureAwait(false);
+        Expect(noBeat.TempoTimeSignatureAndSnapShownBesideTransport &&
+               !noBeat.SnapIdentifiesSelectedTarget,
+            "Beat grid off did not hide tempo requirement or invalid snap target was treated as identified");
+
+        var import = await WaveAsync(new WaveTransportRequest("Import",
+            SharedFilePickerOpened: true,
+            SupportedAudioFileTypes: ["wav", "aiff", "mp3", "flac"],
+            ImportedFile: "drums.wav", ImportTargetTrackId: "track-1",
+            ClipsAdded: 1)).ConfigureAwait(false);
+        Expect(import.SharedFilePickerOpened &&
+               import.SupportedAudioFileTypes.SequenceEqual(
+                   ["wav", "aiff", "mp3", "flac"], StringComparer.Ordinal) &&
+               import.ImportsToSelectedCompatibleOrClearlyNamedNewTrack &&
+               import.ImportTargetTrackId == "track-1" && import.ClipsAdded == 1,
+            "Import did not open shared picker, identify supported audio files or add clip to selected compatible track");
+        var newTrack = await WaveAsync(new WaveTransportRequest("Import",
+            SharedFilePickerOpened: true, ImportedFile: "vocals.wav",
+            NewTrackName: "Vocals", ClipsAdded: 1)).ConfigureAwait(false);
+        Expect(newTrack.ImportsToSelectedCompatibleOrClearlyNamedNewTrack &&
+               newTrack.NewTrackName == "Vocals" && newTrack.ImportTargetTrackId is null,
+            "Import with no selected compatible track did not use clearly named new track");
+        var failedDecode = await WaveAsync(new WaveTransportRequest("Import",
+            SharedFilePickerOpened: true, ImportedFile: "broken.mp3",
+            FailedDecodeSource: "broken.mp3", UnsupportedDecode: true,
+            IdentifiesDecodeSource: true, ExistingTracksIntact: true, ClipsAdded: 1))
+            .ConfigureAwait(false);
+        Expect(failedDecode.FailedDecodeSource == "broken.mp3" &&
+               failedDecode.UnsupportedDecode &&
+               failedDecode.FailedDecodeIdentifiesSourceAndLeavesTracksIntact &&
+               failedDecode.ClipsAdded == 0,
+            "Failed/unsupported decode did not identify source, leave tracks intact or avoid adding a clip");
+        var cancelled = await WaveAsync(new WaveTransportRequest("Import",
+            SharedFilePickerOpened: true, CancelImport: true,
+            AddsNothingOnCancel: true, ClipsAdded: 1)).ConfigureAwait(false);
+        Expect(!cancelled.SharedFilePickerOpened && cancelled.CancelImportAddsNothing &&
+               cancelled.ClipsAdded == 0,
+            "Cancelled import opened picker, added a clip or failed to add nothing");
+
+        var selection = await WaveAsync(new WaveTransportRequest("Selection",
+            Tracks: tracks, Clips: clips, ClickedClipId: "clip-1",
+            ClickedRulerSeconds: 5, DraggingClipOrEdge: false,
+            ClipMenuAndKeyboardOperations: ["Cut", "Copy", "Split", "Delete"],
+            FocusStartsPlaybackUnexpectedly: true)).ConfigureAwait(false);
+        Expect(selection.ClickingClipSelectsIt &&
+               selection.ClickingRulerMovesPlayhead &&
+               selection.SelectionDistinctFromDraggingClipOrEdge &&
+               selection.ClipMenuAndKeyboardExposeSameEditOperations &&
+               !selection.FocusStartsPlaybackUnexpectedly,
+            "Selection did not select clips/move playhead distinctly from dragging, expose same menu/keyboard edits or avoid playback on focus");
+        var drag = await WaveAsync(new WaveTransportRequest("Selection",
+            Tracks: tracks, Clips: clips, ClickedClipId: "clip-1",
+            ClickedRulerSeconds: 5, DraggingClipOrEdge: true)).ConfigureAwait(false);
+        Expect(!drag.ClickingClipSelectsIt && !drag.ClickingRulerMovesPlayhead &&
+               drag.SelectionDistinctFromDraggingClipOrEdge,
+            "Dragging a clip/edge was treated as a click selection or ruler move");
+
+        var loop = await WaveAsync(new WaveTransportRequest("Loop",
+            Tracks: tracks, Clips: clips, SelectedClipId: "clip-1",
+            ReturnToStart: true, LoopEnabled: true,
+            LoopRangeHandles: "start/end", LoopNumericEndpoints: "4.0 - 8.0",
+            LoopStartSeconds: 4, LoopEndSeconds: 8,
+            LoopCreatesDuplicateClips: true, ImpliesRecordedTakeComplete: true))
+            .ConfigureAwait(false);
+        Expect(loop.ReturnToStartPreservesSelection &&
+               loop.LoopEnabled &&
+               loop.LoopHandlesAndNumericEndpointsDescribeSameInterval &&
+               loop.LoopRepeatsSelectedValidPlaybackInterval &&
+               !loop.LoopCreatesDuplicateClips && !loop.ImpliesRecordedTakeComplete &&
+               loop.SelectedClipId == "clip-1",
+            "Return/loop did not preserve selection, match handles/endpoints, repeat valid interval or avoid duplicate clips/take completion claims");
+        var invalidLoop = await WaveAsync(new WaveTransportRequest("Loop",
+            LoopEnabled: true, LoopStartSeconds: 8, LoopEndSeconds: 4,
+            LoopNumericEndpoints: "8.0 - 4.0")).ConfigureAwait(false);
+        Expect(!invalidLoop.LoopHandlesAndNumericEndpointsDescribeSameInterval &&
+               !invalidLoop.LoopRepeatsSelectedValidPlaybackInterval,
+            "Invalid loop interval was treated as valid or described the same interval");
+
+        return "Wave timeline and transport: track headers show name with compact Mute/Solo and record state; selection is visible in header and lane; Mute/Solo are distinct accessible states with tooltips and never remove clips or alter source files. Timeline clips are labelled blocks with waveforms aligned to ruler/playhead; selected clip uses accent outline, trim edges and fade handles; scroll/zoom preserve clip timing; calculating waveforms show an analysis state without invented signal. Play/Pause and Stop sit beside the time display with a visible playhead; position, waveform cursor, meters and audible output share the project timebase; Stop stops transport without deleting clips or resetting edits. Current position uses the selected display; active beat grid shows tempo/time signature beside transport and Snap identifies its selected target; snapping previews the destination before commit and numeric timing allows precise unsnapped edits. Import opens the shared picker for supported audio files and adds the clip to the selected compatible track or a clearly named new track; failed/unsupported decoding identifies the source and leaves existing tracks intact; cancelling adds nothing. Clicking clips selects them and clicking the ruler moves the playhead, distinct from dragging; menu/keyboard commands expose the same edit operations and focus never starts playback. Return to start preserves selection; loop handles/numeric endpoints describe the same valid interval, loop repeats that interval without duplicating clips and never implies a recorded take is complete. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

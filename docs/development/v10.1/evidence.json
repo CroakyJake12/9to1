@@ -1589,6 +1589,17 @@
       "V10-REQ-01571",
       "V10-REQ-01572",
       "V10-REQ-01573"
+    ],
+    "dev.wave-timeline-transport": [
+      "V10-REQ-01574",
+      "V10-REQ-01575",
+      "V10-REQ-01576",
+      "V10-REQ-01577",
+      "V10-REQ-01578",
+      "V10-REQ-01579",
+      "V10-REQ-01580",
+      "V10-REQ-01581",
+      "V10-REQ-01582"
     ]
   },
   "product_checks": [
