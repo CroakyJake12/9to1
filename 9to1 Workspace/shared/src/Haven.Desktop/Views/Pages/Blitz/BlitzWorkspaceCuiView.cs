@@ -143,7 +143,7 @@ internal sealed class BlitzWorkspaceCuiView : ContentControl, ICuiWritableBindin
         "blitz.open-session" => CanOpenSession,
         "blitz.create-approval" => CanCreateApproval,
         "blitz.set-recording" => CanRecord,
-        "blitz.set-policy" => CanSetPolicy,
+        "blitz.deny-policy" or "blitz.clear-policy" => CanSetPolicy,
         "blitz.create-thread" => CanCreateThread,
         "blitz.observe" => CanObserve,
         "blitz.takeover" or "blitz.close-session" => CanTakeover,
@@ -217,9 +217,9 @@ internal sealed class BlitzWorkspaceCuiView : ContentControl, ICuiWritableBindin
                 PolicyMessage = $"Recording: enabled {recording.RecordingEnabled} · classification {recording.RecordingClassification} · state {recording.State} · revision {recording.Revision}";
                 Status = "Opted the synthetic Blitz session into recording; no OS capture was started by this product panel.";
             }
-            else if (command == "blitz.set-policy")
+            else if (command is "blitz.deny-policy" or "blitz.clear-policy")
             {
-                var deny = parameter is true;
+                var deny = command == "blitz.deny-policy";
                 await _service.SetDenyLayerAsync(deny, token);
                 PolicyMessage = deny ? "Canonical Guardian deny policy layer set for synthetic verification." : "Canonical Guardian deny policy layer cleared; wildcard grant applies again.";
                 Status = deny ? "Set deny layer: next Blitz open/action should be denied by Guardian without OS action." : "Cleared the synthetic deny policy layer.";

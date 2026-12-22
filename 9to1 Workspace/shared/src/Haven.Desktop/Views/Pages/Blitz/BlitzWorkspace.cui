@@ -11,7 +11,8 @@
     <Action name="blitz.close-session" command="blitz.close-session" />
     <Action name="blitz.create-approval" command="blitz.create-approval" />
     <Action name="blitz.set-recording" command="blitz.set-recording" />
-    <Action name="blitz.set-policy" command="blitz.set-policy" />
+    <Action name="blitz.deny-policy" command="blitz.deny-policy" />
+    <Action name="blitz.clear-policy" command="blitz.clear-policy" />
   </Actions>
   <Theme Name="user_preference">
     <Page id="blitz-page">
@@ -49,8 +50,8 @@
           <Button id="blitz-create-approval" action="blitz.create-approval" content="Create synthetic approval" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanCreateApproval}" MinHeight="32" CornerRadius="10" />
           <Text id="blitz-approval-message" Text="{Binding Blitz.ApprovalMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Button id="blitz-set-recording" action="blitz.set-recording" content="Start session recording" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanRecord}" MinHeight="32" CornerRadius="10" />
-          <Button id="blitz-deny-policy" action="blitz.set-policy" parameter="true" content="Set deny policy layer" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanSetPolicy}" MinHeight="32" CornerRadius="10" />
-          <Button id="blitz-clear-policy" action="blitz.set-policy" parameter="false" content="Clear deny policy layer" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanSetPolicy}" MinHeight="32" CornerRadius="10" />
+          <Button id="blitz-deny-policy" action="blitz.deny-policy" content="Set deny policy layer" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanSetPolicy}" MinHeight="32" CornerRadius="10" />
+          <Button id="blitz-clear-policy" action="blitz.clear-policy" content="Clear deny policy layer" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanSetPolicy}" MinHeight="32" CornerRadius="10" />
           <Text id="blitz-policy-message" Text="{Binding Blitz.PolicyMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Button id="blitz-execute" action="blitz.execute" content="Dispatch typed command" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanExecute}" MinHeight="32" CornerRadius="10" />
           <Text id="blitz-ack" Text="{Binding Blitz.AckMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />

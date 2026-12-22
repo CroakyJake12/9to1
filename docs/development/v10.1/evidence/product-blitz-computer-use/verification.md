@@ -206,3 +206,29 @@ Blitz session, click, type, launch or OS action was performed.
   recording-policy denial and the **Guardian deny policy layer** transport were
   not exercised; no new screenshots/canonical state were captured for them.
 - No OS action was performed. R-0014 remains `ACKNOWLEDGED`.
+
+## Recording opt-in verified; deny-layer UI did not dispatch (2026-12-22)
+
+- Replaced the parameterised deny-policy CUI buttons with explicit
+  `blitz.deny-policy` and `blitz.clear-policy` actions.
+- Release build: `Build succeeded, 0 Error(s)`.
+- Opened the Blitz panel in the real Automations shell (Task effects → Tab →
+  Blitz) on the disposable profile and created a new synthetic fixture thread
+  `thread-49d4873ca9c04fe1ab7a47bc663deaf2` with active session
+  `blitz-db11df8b41dd484abec43de698102151`.
+- Clicked **Start session recording** through the CUI:
+  canonical `intel.blitz.json` session handle now has
+  `recordingEnabled = true`, `recordingClassification = "synthetic-session"`,
+  session `state = active`, revision `rev-1`; CUI status showed
+  `Opted the synthetic Blitz session into recording; no OS capture was started
+  by this product panel.` Evidence: `blitz-recording-enabled.png`,
+  `blitz-recording-state.png`.
+- **Guardian deny policy layer did not change** in the disposable profile:
+  `policyLayers = []` and `policyRevision = 77` after clicking **Set deny
+  policy layer** (and Clear); no canonical deny-layer state was written this
+  run and no Guardian-denied `blitz.action` re-test followed. No OS action was
+  performed by the panel.
+- Remaining R-0014 gaps: Guardian deny-by-default enforcement path still not
+  verified in real UI; recording-policy denial (`allowRecording=false`) not
+  exercised; platform-adapter qualification for Linux X11/Wayland, Windows and
+  macOS (V10-ADD-047) still unrecorded. R-0014 remains `ACKNOWLEDGED`.
