@@ -64,3 +64,24 @@ file move was applied.
   host; the authored `OrganiseConversation.cui` file is not yet the rendered
   source.
 - R-0012 remains **ACKNOWLEDGED**, not `READY_FOR_INTEGRATION`.
+
+## Additional entry-surface and foundation checks (2026-12-22)
+
+- Home → Apps shows the Organise group with only **Files** and **Automations**
+  installed; **Connect** and **Planner** are not present as installed apps in
+  this disposable profile. Evidence: `home-organise-installed.png`.
+- Selecting **Automations** opens the Automations tab and keeps the global
+  **Organise** button/panel visible, but the Automations app itself reports
+  `Couldn't open Automations — The original native app could not finish
+  starting. Its owner is retained.` Evidence: `organise-automations-entry.png`.
+- Search-result selection limitation is a foundation gap for this product setup:
+  canonical `ResourceOpenService` resolves an owning `ApplicationRegistration`
+  via `FindApplicationAsync(request.Owner)` and returns `missing-owner` when no
+  application is registered for that owner/resource type. No product application
+  registration is present for the synthetic `files` target, so the observed
+  message `The owning application for this target is not available.` is the
+  canonical foundation response; no selection was recorded.
+- Still not `READY_FOR_INTEGRATION`: Connect/Planner entry surfaces could not
+  be opened here, Automations failed its own native start, search-result
+  selection needs a registered owning app target, and the rendered panel remains
+  the code-built Avalonia host rather than the authored CUI file.
