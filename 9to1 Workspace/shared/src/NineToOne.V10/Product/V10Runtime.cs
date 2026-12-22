@@ -249,6 +249,7 @@ public sealed class V10Runtime
         BoardsInk = new BoardsInkService();
         BoardsDataLink = new BoardsDataLinkService();
         BoardsExpert = new BoardsExpertService();
+        BoardsSaving = new BoardsSavingService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -462,6 +463,7 @@ public sealed class V10Runtime
     public IBoardsInkService BoardsInk { get; }
     public IBoardsDataLinkService BoardsDataLink { get; }
     public IBoardsExpertService BoardsExpert { get; }
+    public IBoardsSavingService BoardsSaving { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

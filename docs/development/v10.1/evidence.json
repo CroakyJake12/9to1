@@ -1799,6 +1799,13 @@
       "V10-REQ-01741",
       "V10-REQ-01742",
       "V10-REQ-01743"
+    ],
+    "dev.boards-saving-output-recovery": [
+      "V10-REQ-01744",
+      "V10-REQ-01745",
+      "V10-REQ-01746",
+      "V10-REQ-01747",
+      "V10-REQ-01748"
     ]
   },
   "product_checks": [

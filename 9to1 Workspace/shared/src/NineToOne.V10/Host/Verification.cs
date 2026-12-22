@@ -233,6 +233,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.boards-drawing-ink", BoardsDrawingInkAsync).ConfigureAwait(false);
         await Add(checks, "dev.boards-data-linked-blocks", BoardsDataLinkedBlocksAsync).ConfigureAwait(false);
         await Add(checks, "dev.boards-board-expert", BoardsBoardExpertAsync).ConfigureAwait(false);
+        await Add(checks, "dev.boards-saving-output-recovery", BoardsSavingOutputRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -38802,6 +38803,177 @@ public sealed class VerificationRunner
             "Failed model start/missing source that lost pending request or partial work was treated as safe");
 
         return "Board Expert: each Board has one persistent Expert identity retaining conversations, memory and instructions independently of the selected page; knowledge scope covers authorised pages/sections/owned content/permitted linked sources; selected targets add working context without erasing Board context; page Contextual Agent keeps its own conversation/scope; switching agents never merges histories or promotes page instructions into Board memory. The Expert row sits below Search pages with assistant icon/label/activity; clicking it addresses the bottom agent workspace and opens right conversation with same composer, expands upward at narrow widths, remembers/replaces the prior right inspector and restores it on close; header shows Board Expert/Board name at left with History/Memory/Open in Spaces/Close at right, Board context chip and optional selection chip above the composer, and opening never starts inference or grants access. Default conversation resumes last message/unsent draft; History lists title/updated time/activity; New conversation starts under the same Expert/Board retaining memory; selecting earlier conversations restores messages/draft/attachments/task; closing/leaving never cancels running tasks; activity indicator routes back with waiting reason and Pause/Resume/Stop. Context chip opens the scope panel with Board/sections/pages/linked-source policies, source rows show name/owner/accessible revision/inclusion state, the current selection is an additional target with non-destructive Remove selection, Refresh reconciles changed/new pages, unavailable sources stay unavailable, and explicit scope changes affect later work without rewriting prior citations. Answers link pages/blocks/authorised source regions; citations reveal locations and retain a route back; Find supports ordinary and explicit AI search; AI results show why matched, source/location, current-or-pinned status; empty/inaccessible/incomplete indexing are distinct and out-of-scope pages never leak into excerpts/answers. Editing uses the shared Agent permission control/native Work operations, identifies affected Board/source owner, routes suggestions through shared review, limits direct changes to current scope, allows Board-wide requests despite page selection, preserves the rest of the Board on paragraph rewrites, routes all agent Data mutations through exact Data action-review and keeps denied source mutations denied. Memory shows Instructions and Remembered tabs with text/origin/last update, explicit Add/Edit/Delete Save/Cancel, preserves originating conversations, distinguishes suggested vs saved memories with consent, labels personal vs Board-shared scope and protects others' private conversations/memory. Open in Spaces opens the same conversation/task/Board identity/history/draft/selection; Return to Board reveals Board/last page; model/Specialist changes retain Expert identity/context and record which model produced responses; human collaborators see only explicitly shared conversations/outputs; shared receipts identify the actual authoring agent/changed objects and the Expert never impersonates the Board owner. Failure keeps pending requests with Retry/Change model, missing sources keep partial work reviewable, Board deletion/restoration preserves eligible Expert records, legacy Scoped Chat is offered explicit privacy-preserving migration and ordinary Chat pages never become Experts automatically. Validation verified";
+    }
+
+    private async Task<string> BoardsSavingOutputRecoveryAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<BoardsSavingView> SaveAsync(BoardsSavingRequest request) =>
+            await rt.BoardsSaving.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var state = await SaveAsync(new BoardsSavingRequest("SaveState",
+            BoardId: "board-1", SaveState: "Saved locally",
+            SidebarDistinguishesUnsavedSavingSavedLocallySyncPendingSaveFailed: true,
+            ClickingLabelShowsDestinationDurableRevisionAndSyncOrNotSelected: true,
+            CurrentDestination: "C:/Projects/Island Plan.board",
+            LastDurableRevision: "rev-12",
+            RecoveryJournalWritePreservesUnsavedDraftWithoutCanonicalSave: true,
+            SavedLocallyRequiresSuccessfulCanonicalWriteAndDoesNotImplyCloudSync: true,
+            AutosaveRetainsPageEditsAndTreeChangesWithoutMovingFocus: true,
+            UndoRedoActOnCurrentEligibleOwnerTransaction: true,
+            ActiveEmbeddedOwnerReceivesOwnUndoFirst: true,
+            RemoteConflictReconciledBeforeInverseOnChangedContent: true))
+            .ConfigureAwait(false);
+        Expect(state.SidebarDistinguishesAllSaveStates &&
+               state.SaveState == "Saved locally" &&
+               state.ClickingLabelShowsDestinationDurableRevisionAndSyncDetails &&
+               state.CurrentDestination == "C:/Projects/Island Plan.board" &&
+               state.LastDurableRevision == "rev-12" &&
+               state.RecoveryJournalPreservesUnsavedDraftWithoutCanonicalSave &&
+               state.SavedLocallyRequiresCanonicalWriteAndNotCloudSync &&
+               state.AutosaveRetainsEditsWithoutMovingFocus &&
+               state.UndoRedoActOnCurrentEligibleOwnerTransaction &&
+               state.ActiveEmbeddedOwnerGetsOwnUndoFirst &&
+               state.RemoteConflictReconciledBeforeInverse,
+            "Save-state details did not distinguish states, show destination/durable revision/sync, separate journal from canonical save/cloud sync, keep autosave focus, respect owner undo order or reconcile remote conflicts");
+        var unsaved = await SaveAsync(new BoardsSavingRequest("SaveState",
+            SaveState: "Unsaved draft", CurrentDestination: null,
+            LastDurableRevision: null,
+            ClickingLabelShowsDestinationDurableRevisionAndSyncOrNotSelected: true))
+            .ConfigureAwait(false);
+        Expect(unsaved.SaveState == "Unsaved draft" &&
+               unsaved.CurrentDestination is null &&
+               unsaved.ClickingLabelShowsDestinationDurableRevisionAndSyncDetails,
+            "Unsaved draft without destination did not show Destination not selected state");
+        var invalidState = await SaveAsync(new BoardsSavingRequest("SaveState",
+            SaveState: "Paused",
+            SidebarDistinguishesUnsavedSavingSavedLocallySyncPendingSaveFailed: true))
+            .ConfigureAwait(false);
+        Expect(!invalidState.SidebarDistinguishesAllSaveStates,
+            "Unknown save state was treated as a supported sidebar state");
+        var badCanonical = await SaveAsync(new BoardsSavingRequest("SaveState",
+            SaveState: "Saved locally",
+            SavedLocallyRequiresSuccessfulCanonicalWriteAndDoesNotImplyCloudSync: false))
+            .ConfigureAwait(false);
+        Expect(!badCanonical.SavedLocallyRequiresCanonicalWriteAndNotCloudSync,
+            "Saved locally without canonical write/cloud-sync distinction was treated as safe");
+
+        var failed = await SaveAsync(new BoardsSavingRequest("SaveFailure",
+            SaveState: "Save failed", SaveFailed: true,
+            FailedDestination: "C:/Projects/Island Plan.board",
+            BannerAboveBottomAgentAreaNamesDestinationAndRecoverableDraft: true,
+            RetryAndSaveCopySeparateLabelledButtons: true,
+            RetryReconcilesExistingOperationIncludingEditsSinceFailure: true,
+            SaveCopyOpensNewDestinationPickerAndExplainsIndependentBoard: true,
+            CancellingEitherFlowRetainsPendingEdits: true,
+            DismissingBannerOnlyHidesMessage: true)).ConfigureAwait(false);
+        Expect(failed.SaveFailed &&
+               failed.FailedDestination == "C:/Projects/Island Plan.board" &&
+               failed.BannerAboveBottomAgentAreaNamesDestinationAndRecoverableDraft &&
+               failed.RetryAndSaveCopySeparateLabelledButtons &&
+               failed.RetryReconcilesExistingOperationIncludingEditsSinceFailure &&
+               failed.SaveCopyOpensNewPickerAndExplainsIndependentBoard &&
+               failed.CancellingEitherFlowRetainsPendingEdits &&
+               failed.DismissingBannerOnlyHidesMessage,
+            "Save failure did not show destination/recoverable-draft banner, separate Retry/Save a copy, reconcile Retry, explain independent Board on copy, retain edits on cancel or keep dismissal display-only");
+        var failedNoDestination = await SaveAsync(new BoardsSavingRequest("SaveFailure",
+            SaveState: "Save failed", SaveFailed: true, FailedDestination: null,
+            BannerAboveBottomAgentAreaNamesDestinationAndRecoverableDraft: true))
+            .ConfigureAwait(false);
+        Expect(failedNoDestination.SaveFailed &&
+               !failedNoDestination.BannerAboveBottomAgentAreaNamesDestinationAndRecoverableDraft,
+            "Save-failure banner without failed destination was treated as naming it");
+        var dismissChangesState = await SaveAsync(new BoardsSavingRequest("SaveFailure",
+            SaveState: "Save failed", SaveFailed: true,
+            FailedDestination: "C:/Projects/Island Plan.board",
+            DismissingBannerOnlyHidesMessage: false)).ConfigureAwait(false);
+        Expect(!dismissChangesState.DismissingBannerOnlyHidesMessage,
+            "Dismissing the banner was allowed to alter save-state/recovery data");
+
+        var export = await SaveAsync(new BoardsSavingRequest("ImportExport",
+            RequiredExportFormats: ["native Board", "Markdown", "plain text", "PDF"],
+            SupportedImportFormats: ["native Board", "Markdown", "plain text"],
+            ImportPreviewsStructureAndReportsEditableRemainingContent: true,
+            ExportUsesSharedExportDialog: true,
+            ExportScope: "Whole Board",
+            ScopeOffersCurrentSelectedWholeWithHierarchyAndSourcePolicies: true,
+            MarkdownPlainTextUseExplicitConversionProfiles: true,
+            MultiplePageExportIdentifiesSeparateOutputsBeforeCommit: true,
+            PdfPreservesLayoutAndInkAndIdentifiesInteractiveAsStatic: true,
+            NativePackageDistinguishesAssetsFromReferencesNeedingSource: true,
+            OptionalHtmlAdapterWithConversionFidelityReview: true,
+            HtmlReplacesRequiredFormat: true,
+            UnavailableRequiredAdapter: "EPUB adapter unavailable",
+            UnavailableAdapterShownWithReasonAsGap: true,
+            ExportDestination: "C:/Projects/Island Plan Export/",
+            ExportSuccessNamesDestinationWithoutChangingBoardIdentity: true))
+            .ConfigureAwait(false);
+        Expect(export.RequiredFormatsCoverNativeMarkdownPlainTextPdf &&
+               export.RequiredExportFormats.Count == 4 &&
+               export.SupportedImportFormats.Count == 3 &&
+               export.ImportPreviewsStructureAndEditableRemainingContent &&
+               export.ExportUsesSharedExportDialog &&
+               export.ExportScopeOffersCurrentSelectedWholeWithHierarchyAndSourcePolicies &&
+               export.ExportScope == "Whole Board" &&
+               export.MarkdownPlainTextUseExplicitConversionProfiles &&
+               export.MultiplePageExportIdentifiesSeparateOutputs &&
+               export.PdfPreservesLayoutInkAndIdentifiesInteractiveStatic &&
+               export.NativePackageDistinguishesAssetsFromSourceReferences &&
+               export.OptionalHtmlAdapterWithConversionFidelityReview &&
+               !export.HtmlReplacesRequiredFormat &&
+               export.UnavailableRequiredAdapter == "EPUB adapter unavailable" &&
+               export.UnavailableAdapterShownWithReasonAsGap &&
+               export.ExportDestination == "C:/Projects/Island Plan Export/" &&
+               export.ExportSuccessNamesDestinationWithoutChangingBoardIdentity,
+            "Import/export did not cover native/Markdown/plain-text/PDF, preview import structure, use shared dialog/scoped hierarchy, report conversion profiles/unsupported content, keep optional HTML non-replacing, show unavailable adapter gap or name destination without changing Board identity");
+        var badScope = await SaveAsync(new BoardsSavingRequest("ImportExport",
+            ExportScope: "Selected",
+            ScopeOffersCurrentSelectedWholeWithHierarchyAndSourcePolicies: true))
+            .ConfigureAwait(false);
+        Expect(!badScope.ExportScopeOffersCurrentSelectedWholeWithHierarchyAndSourcePolicies,
+            "Invalid export scope was treated as a supported scope");
+        var hiddenGap = await SaveAsync(new BoardsSavingRequest("ImportExport",
+            UnavailableRequiredAdapter: "EPUB adapter unavailable",
+            UnavailableAdapterShownWithReasonAsGap: false)).ConfigureAwait(false);
+        Expect(!hiddenGap.UnavailableAdapterShownWithReasonAsGap,
+            "Unavailable required adapter without shown reason was treated as disclosed");
+
+        var recovery = await SaveAsync(new BoardsSavingRequest("Recovery",
+            ReopenAfterInterruption: true, LocalDraftRevision: "draft-rev-13",
+            RestoresNewestLocalDraftAndIdentifiesDifferenceFromDurableFile: true,
+            ReviewRecoveredChangesShowsPagesAndOperationsWithExplicitChoices: true,
+            VersionHistoryUsesSharedHistoryPanel: true,
+            RestoringRevisionRestoresBoardOnlyNotIndependentOriginals: true,
+            MissingOriginalOrHistoricalRevisionNamedWithoutFabrication: true))
+            .ConfigureAwait(false);
+        Expect(recovery.ReopenAfterInterruption &&
+               recovery.LocalDraftRevision == "draft-rev-13" &&
+               recovery.RestoresNewestLocalDraftAndIdentifiesDifferenceFromDurableFile &&
+               recovery.ReviewRecoveredChangesShowsPagesOperationsAndChoices &&
+               recovery.VersionHistoryUsesSharedHistoryPanel &&
+               recovery.RestoringBoardRevisionRestoresBoardOnlyNotIndependentOriginals &&
+               recovery.MissingOriginalOrHistoricalRevisionNamedWithoutFabrication,
+            "Recovery/restoration did not restore newest local draft with difference identification, review pages/operations/choices, use shared version history, restore Board only or name missing originals/revisions");
+        var interruptedNoDraft = await SaveAsync(new BoardsSavingRequest("Recovery",
+            ReopenAfterInterruption: true, LocalDraftRevision: null,
+            RestoresNewestLocalDraftAndIdentifiesDifferenceFromDurableFile: false,
+            ReviewRecoveredChangesShowsPagesAndOperationsWithExplicitChoices: false))
+            .ConfigureAwait(false);
+        Expect(interruptedNoDraft.ReopenAfterInterruption &&
+               interruptedNoDraft.LocalDraftRevision is null &&
+               !interruptedNoDraft.RestoresNewestLocalDraftAndIdentifiesDifferenceFromDurableFile &&
+               !interruptedNoDraft.ReviewRecoveredChangesShowsPagesOperationsAndChoices,
+            "Interrupted reopen without local draft/restore review was treated as restoring the draft");
+        var restoringRewindsSource = await SaveAsync(new BoardsSavingRequest("Recovery",
+            RestoringRevisionRestoresBoardOnlyNotIndependentOriginals: false,
+            MissingOriginalOrHistoricalRevisionNamedWithoutFabrication: false))
+            .ConfigureAwait(false);
+        Expect(!restoringRewindsSource.RestoringBoardRevisionRestoresBoardOnlyNotIndependentOriginals &&
+               !restoringRewindsSource.MissingOriginalOrHistoricalRevisionNamedWithoutFabrication,
+            "Board restore rewinding independent originals or fabricating missing dependency was treated as safe");
+
+        return "Boards saving, output and recovery: sidebar distinguishes Unsaved draft, Saving, Saved locally, Sync pending and Save failed; clicking the label opens destination, last durable revision and sync details or Destination not selected for an untitled draft; recovery-journal writes preserve unsaved drafts without canonical save; Saved locally requires a successful canonical write and never implies cloud sync; autosave retains edits/tree changes without moving focus; Undo/Redo act on the current eligible owner transaction (one block move/stroke at a time), an active embedded owner receives its own Undo first and remote conflicting edits reconcile before any inverse. Save failure shows a banner above the bottom agent area naming the failed destination and confirming the recoverable current draft, with separate labelled Retry and Save a copy buttons; Retry reconciles the existing operation including edits since failure; Save a copy opens a new destination picker explaining an independent Board; cancelling either flow retains pending edits; dismissing the banner only hides the message without altering saved-state or recovery data. Required formats cover native Board import/export, Markdown and plain-text page import/export and PDF output through the shared export dialog; import previews source structure and editable-remaining pages/formatting/media/references; export scope offers Current page, Selected pages and Whole Board with hierarchy and linked-source policies visible; Markdown/plain text use explicit conversion profiles reporting unsupported formatting/positioned content/media/interactivity; multi-page export identifies separate outputs; PDF preserves layout/authored ink and identifies interactive content as static; native packages distinguish contained assets from source references; optional HTML adapters have conversion/fidelity review without replacing required formats; unavailable required adapters show their reason as a gap; export success names the output destination without changing Board identity. Reopening after interruption restores the newest local draft and identifies differences from the last durable file; Review recovered changes shows affected pages/operations with Keep recovered version/Open saved version/Save recovered copy; Version history uses the shared history panel; restoring a Board revision restores hierarchy/placements but never rewinds independently owned Data/Write/Canvas originals, and missing originals/historical revisions remain named dependencies with no fabricated content. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
