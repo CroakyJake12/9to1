@@ -1,0 +1,130 @@
+# Games / Unreal Engineer handoff — 22 December 2026
+
+**Role:** Principal Games & Unreal Engine Engineer (`games-unreal`)  
+**Worktree:** `/home/jacob/Documents/GitHub/9to1-worktrees/games-unreal-20261222`  
+**Branch:** `games/unreal-20261222`, base `832e484bc760d383faaca9cdf96e4e82536f9125`  
+**Implementation commit:** `39d3058c5` — *Games: qualify UE6 source and gate new games truthfully*  
+(The main checkout advanced to `13edda9d8` while this work was in progress; this branch was not rebased.)
+
+Read `UE6-ENGINE-QUALIFICATION.md` for the engine facts and `GAMES-VERTICAL-SLICE.md` for the
+14-step status. Both are committed next to this file. This handoff adds the QA runnable checks,
+the environment hazards and the next dependency.
+
+## 1. What changed, compiled, ran and is independently verified
+
+| Question | Answer |
+| --- | --- |
+| Changed | `Haven.Application/Games/GameEngineFoundation.cs` (new), `Haven.Infrastructure/Games/Ue6EngineProbe.cs` (new), `Haven.Desktop/Views/Pages/Games/GamesWorkspace.cui`, `GamesWorkspacePage.cs`, `GamesWorkspacePage.ProjectCreation.cs`. No change to `NineToOne.V10`, `Verification.cs`, `V10Runtime.cs`, shared CUI, the Godot bridge or any engine tree. |
+| Compiled | `dotnet build "9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj" -c Release -m:4` — **Build succeeded, 0 errors**, 1 pre-existing WebRtcVadSharp native-DLL warning. |
+| Ran | The native product (`dotnet Haven.dll`, Release) on a private Xvfb `:96` with fresh HOME/data; engine selected and New game dialog driven by real clicks/keys. Earlier candidate also ran the legacy Godot engine (`4.7.2.stable.mono.official.ed1daf0bf`) embedded with `--wid`. |
+| Passed (observed) | Engine selector shows UE6 first with the measured unavailability reason and disables Create; Godot legacy selection enables Create; legacy project **Baseline Slice** created with its files; earlier **Meadow Slice** created; legacy Play reached **Playing · engine**. |
+| Not verified | Any UE6 editor or Play behaviour; no UE6 engine build; no UE6 project creation; no C# component on a UE6 entity; no Verse transaction qualification; no ARM64 or Windows result. |
+| Independent verification | **None yet.** This is a lead-run, interaction-based check; QA has not accepted it. |
+
+The app was run with `NINE_TO_ONE_UE6_ROOT=/home/jacob/Documents/GitHub/9to1-games-unreal`.
+It displayed:
+
+> Unreal Engine 6.0.0 (UE6) source is present at …/9to1-games-unreal. The source is at the pinned
+> revision 8c550612d0b4; no editor binary exists at …/Engine/Binaries/Linux/UnrealEditor. The engine
+> dependency setup and Linux toolchain are absent (Engine/Build/OneTimeSetupPerformed is missing), so
+> the editor, Verse compilation and Play are unavailable.
+
+With the variable unset, the same entry says no UE6 source root is configured. Both are honest
+unavailable states. The revision and binary checks are read-only file reads.
+
+## 2. Runnable QA acceptance for this candidate
+
+### 2.1 Build and launch (no destructive environment changes)
+
+```bash
+WT=/home/jacob/Documents/GitHub/9to1-worktrees/games-unreal-20261222
+BIN="$WT/9to1 Workspace/shared/src/Haven.Desktop/bin/x64/Release/net10.0"
+export DOTNET_ROOT=$HOME/.dotnet10 PATH=$HOME/.dotnet10:$PATH
+
+# Optional rebuild. The built candidate already exists in $BIN.
+# Fresh worktrees must initialise framework/CUI/vendor/Avalonia/external/Avalonia.DBus and XamlX
+# first (git submodule update --init ...), or the vendored Avalonia build fails in XamlX types.
+dotnet build "$WT/9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj" -c Release -m:4
+
+# Use a FREE display. Check `ls /tmp/.X11-unix/` first; do not reuse :97/:98.
+Xvfb :96 -screen 0 1440x920x24 -nolisten tcp -ac &      # use the Xvfb found in
+#   ~/.local/state/9to1-reconverge-20261130/test-display/extracted/usr/bin/Xvfb
+export DISPLAY=:96
+rm -rf /tmp/opencode/games-qa-home /tmp/opencode/games-qa-profile
+mkdir -p /tmp/opencode/games-qa-home /tmp/opencode/games-qa-profile
+cd "$BIN"
+HOME=/tmp/opencode/games-qa-home HAVEN_DATA_DIR=/tmp/opencode/games-qa-profile \
+  NINE_TO_ONE_UE6_ROOT=/home/jacob/Documents/GitHub/9to1-games-unreal \
+  DOTNET_ROOT=$HOME/.dotnet10 DOTNET_gcServer=0 dotnet Haven.dll > /tmp/opencode/games-qa.log 2>&1 &
+echo $! > /tmp/opencode/games-qa.pid
+```
+
+The built `engines/godot` directory (Godot 4.7.2 mono) is already staged in `$BIN` for the legacy
+baseline; it is not tracked in Git. Launching as `dotnet Haven.dll` keeps the process name `dotnet`, so
+another worker's `pkill -x Haven` will not kill it. Identify the window by the PID you started
+(`xdotool search --onlyvisible --pid $(cat /tmp/opencode/games-qa.pid)`), **never** by `tail -1` of a
+name search: more than one Haven instance has already collided on the same display.
+
+### 2.2 New code checks
+
+| ID | Steps (normal visible controls) | Expected | Status |
+| --- | --- | --- | --- |
+| T-G1 | Fresh profile → Continue locally → Apps → Games → New game project. | **Engine** is shown; default is **Unreal Engine 6 — not available**; **Create game is disabled**; the notice states the pinned revision and missing editor binary. | Lead-observed, passed. |
+| T-G2 | Open the Engine list. | Exactly two entries: **Unreal Engine 6 — not available** and **Godot 4.7 — legacy compatibility**. | Lead-observed, passed. |
+| T-G3 | Select Unreal Engine 6, focus Name, type a unique name and press Enter. | Dialog stays open; no new project folder is created; the status/notice explains that UE6 creation is not implemented/unavailable. | **Not yet exercised through the name field** (X11 popup grab ate the typed input in the lead run). Code guard is in `CreateProjectFromDialogAsync` before any folder or file write; QA retest required. |
+| T-G4 | Select Godot 4.7 — legacy compatibility. | Create game becomes enabled; notice clears; help labels Godot as legacy compatibility, not the new-work target. | Lead-observed, passed. |
+| T-G5 | Enter a name and create. | Project folder and six files appear; Saved projects lists it; no UE6 project or engine was involved. | Lead-observed for **Baseline Slice**, passed. |
+| T-G6 | Relaunch with `NINE_TO_ONE_UE6_ROOT` unset and open New game. | UE6 entry still first and disabled; reason says no UE6 source root is configured. | Not run in this pass; expected from `UnconfiguredUe6EngineProbe`. |
+| T-G7 | Try to switch to UE6 after creating on Godot; press Enter then click Cancel. | No project is created on UE6; the existing legacy project is unchanged. | Partially lead-observed (no folder was created with UE6 selected; direct focus/Enter not isolated). |
+
+### 2.3 Legacy baseline for regression (not UE6 parity)
+
+Start at Continue locally → Apps → Games → New game project → Engine: **Godot 4.7 — legacy compatibility** →
+name → Create game. Then exercise Scene / Run / Stop. The lead observed creation, scene editor opening and
+Play reaching **Playing · engine** with the staged Godot engine. QA should independently verify:
+
+- Save (`project.9to1game` has schema `9to1.game-project`, version 1 and the right project name), close the
+  window, relaunch the same profile, reopen the project, and confirm the scene/entity survive.
+- Play starts the authored scene, Stop returns to the scene editor without writing transient play state into
+  the authored files.
+- C# attach/property/CUI button/runtime behaviour are **not exercised by this handoff**; the existing
+  legacy features still need independent end-to-end coverage.
+
+## 3. Environment hazards and incident
+
+- **Display collision on `:97`.** The Games lead launched on `:97` around 21:05. The QA worker later started a
+  separate Haven (`HOME=/tmp/opencode/qa/home1`, `DISPLAY=:97`) at 21:14. The Games lead's automation then
+  used `xdotool search --onlyvisible --name '9to1' | tail -1`, which resolved to the QA window. Clicks
+  opened/hovered Apps and Manage Game tabs and a New game dialog, and text `Orbit Foundry` was typed into
+  the QA document `QA Independent Document`. A Ctrl+Z undo, a Cancel click and a tab click were performed
+  in that window while trying to clean up. **The QA worker should discard that disposable profile/run and
+  repeat on a fresh profile/display.** The incident was recorded in the shared coordination register.
+- **Product-worker process kill.** A product worker's shell ran `pkill -x Haven` at ~21:48, which killed the
+  lead's legacy baseline `./Haven` process. This was not a defect in either candidate; it is why this
+  handoff recommends launching as `dotnet Haven.dll` on an exclusive display.
+- **Xvfb/openbox.** `openbox` could not start on `:96` (missing `libobrender`); without a window manager
+  `xdotool windowactivate` fails. Clicks/keys still reach the only window on an exclusive display.
+- **Popups.** The CUI ComboBox popup is a separate X window and can keep grabs; after keyboard selection
+  the lead's click on Name reopened the list. QA should use human-visible focus and verify T-G3 carefully.
+- **No resource-heavy build started.** No `Setup.sh`, UBT build or GitDependencies download was run; see
+  `UE6-ENGINE-QUALIFICATION.md` §3 for the 219.98 GB/276 GB capacity finding.
+- **Submodule workaround.** In this worktree the two Avalonia submodule paths are symlinks to the main
+  checkout so the CUI build can compile. They are not staged or committed. Do not commit them.
+
+## 4. Remaining gaps and next dependency
+
+1. **UE6 editor build** (P0) — blocked by disk/RAM capacity on this shared machine and the outstanding
+   131,600 dependency files (219.98 GB). Needs a dedicated build host or agreed capacity; then
+   `Setup.sh` + UBT `UnrealEditor` and a versioned build receipt.
+2. **9to1 UE6 editor bridge** (P1) — viewport surface, selection, transactions, Play/Stop through the real
+   editor; no code exists beyond the protocol options in `SEAM.md`.
+3. **UE6 C# gameplay host** (P3) — UnrealSharp does not support UE6; design/qualify a 9to1-owned host or
+   an Epic-supported C# path; TIB-01..06 stay fail-closed until real Verse commit/abort/retry is verified.
+4. **Canonical `.9to1game`/`.scene` authoring** — today's new game still writes a Godot project and a
+   `project.9to1game` sidecar. For UE6 this must become the sole authoritative authored form with
+   GFA-01..04 staging. Not implemented.
+5. **The 14-step UE6 milestone** — steps 1–14 remain unverified on UE6. Steps 2–14 cannot be claimed from
+   the legacy Godot run or from source alone.
+
+**Next productive action:** agree the P0 build host/capacity, or work the independent canonical
+`.9to1game`/`.scene` + GFA staging and the shared CUI authoring surfaces that do not require the UE6 editor.
