@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-22T19:58:53.887058+00:00",
+  "generated_at": "2026-12-22T20:13:27.396153+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,21 +11,21 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 1731,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1236,
+      "NOT_STARTED": 1726,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1241,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
-      "NOT_STARTED": 207,
-      "IN_PROGRESS": 66,
+      "NOT_STARTED": 206,
+      "IN_PROGRESS": 67,
       "BLOCKED_OWNER_DECISION": 7
     },
     "foundation_runtime_status_requirements_by_foundation": {
       "F-INFO": 333,
       "F-TRUST": 99,
       "F-INTEL": 27,
-      "F-PLAT": 93,
-      "F-DEV": 651,
+      "F-PLAT": 97,
+      "F-DEV": 652,
       "GOVERNANCE": 33
     },
     "product_host_ui_workflow_verified_requirements": [
@@ -43,9 +43,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 202,
+      "passed": 203,
       "failed": 0,
-      "total": 202,
+      "total": 203,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -286,10 +286,15 @@
         "V10-REQ-00644",
         "V10-REQ-00646",
         "V10-REQ-00652",
-        "V10-REQ-00653"
+        "V10-REQ-00653",
+        "V10-REQ-01661",
+        "V10-REQ-01662",
+        "V10-REQ-01663",
+        "V10-REQ-01664"
       ],
-      "remaining_requirement_count": 144,
+      "remaining_requirement_count": 140,
       "evidence_checks": [
+        "dev.media-authoring-behaviour",
         "info.delegated-work",
         "info.development-combined-controls",
         "info.development-no-assumptions",
@@ -1027,12 +1032,16 @@
         "WP-INTEL-THREAD-AGENT"
       ],
       "blocked_by_decisions": [],
-      "status": "NOT_STARTED",
+      "status": "IN_PROGRESS",
       "covered_requirement_count": 24,
-      "foundation_runtime_verified_requirements": [],
-      "remaining_requirement_count": 24,
-      "evidence_checks": [],
-      "note": "Not started in the shared foundation runtime programme."
+      "foundation_runtime_verified_requirements": [
+        "V10-REQ-01660"
+      ],
+      "remaining_requirement_count": 23,
+      "evidence_checks": [
+        "dev.media-authoring-behaviour"
+      ],
+      "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
     {
       "task_id": "WP-DEV-SOURCE-TOOLS",
@@ -28073,9 +28082,11 @@
       "owning_capability": "CAP-DEV-EXTENSION",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.media-authoring-behaviour"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01661",
@@ -28084,9 +28095,11 @@
       "owning_capability": "CAP-PLAT-RUNTIME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.media-authoring-behaviour"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01662",
@@ -28095,9 +28108,11 @@
       "owning_capability": "CAP-PLAT-RUNTIME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.media-authoring-behaviour"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01663",
@@ -28106,9 +28121,11 @@
       "owning_capability": "CAP-PLAT-RUNTIME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.media-authoring-behaviour"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01664",
@@ -28117,9 +28134,11 @@
       "owning_capability": "CAP-PLAT-RUNTIME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.media-authoring-behaviour"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01665",

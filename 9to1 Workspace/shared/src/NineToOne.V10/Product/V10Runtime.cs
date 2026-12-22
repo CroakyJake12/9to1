@@ -240,6 +240,7 @@ public sealed class V10Runtime
         SculptWorkspace = new SculptWorkspaceService();
         SculptEditing = new SculptEditingService();
         SculptAssets = new SculptAssetsService();
+        MediaAuthoring = new MediaAuthoringService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -444,6 +445,7 @@ public sealed class V10Runtime
     public ISculptWorkspaceService SculptWorkspace { get; }
     public ISculptEditingService SculptEditing { get; }
     public ISculptAssetsService SculptAssets { get; }
+    public IMediaAuthoringService MediaAuthoring { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

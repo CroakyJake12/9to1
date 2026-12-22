@@ -1697,6 +1697,13 @@
       "V10-REQ-01657",
       "V10-REQ-01658",
       "V10-REQ-01659"
+    ],
+    "dev.media-authoring-behaviour": [
+      "V10-REQ-01660",
+      "V10-REQ-01661",
+      "V10-REQ-01662",
+      "V10-REQ-01663",
+      "V10-REQ-01664"
     ]
   },
   "product_checks": [

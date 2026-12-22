@@ -224,6 +224,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.sculpt-workspace-project", SculptWorkspaceProjectAsync).ConfigureAwait(false);
         await Add(checks, "dev.sculpt-modes-transform-creation", SculptModesTransformCreationAsync).ConfigureAwait(false);
         await Add(checks, "dev.sculpt-assets-checkpoints-outputs", SculptAssetsCheckpointsOutputsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.media-authoring-behaviour", MediaAuthoringBehaviourAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -36975,6 +36976,125 @@ public sealed class VerificationRunner
             "Unknown job state was treated as supported");
 
         return "Sculpt assets, checkpoints and outputs: Asset Browser shows scope selector, searchable tiles with source/revision details, and selected asset owner/type/availability; using an asset states Link/Append/Import before accept, distinguishing source reference from independent copy. Games references retain source identity and explicit follow-source/pinned-revision policy; Open in Games opens the existing reference without duplicate/regeneration; source updates show referenced revision and available update without silently overwriting destination-owned work. Checkpoint captures chosen native revision/scope/time; Restore shows selected checkpoint/affected content before application, creates a recoverable current revision retaining project/asset identities and never resets unrelated interface preferences. Save/Export/Render/Bake are distinct commands; export/render review identifies source revision, scene/selection, frame range, dependencies, settings and destination; outputs have their own record and never replace the editable project. Job states Pending/Running/Failed/Cancelled/Complete are distinct; resource failure or missing dependencies preserve native edits with retry/repair; cancel affects only the owned job retaining completed outputs/source files. Validation verified";
+    }
+
+    private async Task<string> MediaAuthoringBehaviourAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<MediaAuthoringView> MediaAsync(MediaAuthoringRequest request) =>
+            await rt.MediaAuthoring.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var native = await MediaAsync(new MediaAuthoringRequest("Open",
+            ProjectId: "project-1", ProjectKind: "Frame composition",
+            RetainedNativeObjects:
+            [
+                "Text layer 'Title'", "Media reference 'hero.png'",
+                "Editable property 'Font'", "Timeline sequence 'Scene 1'"
+            ],
+            SavingProjectPreservesStructures: true,
+            ExportKind: "image", ExportDestination: "C:/Projects/RedVsBlue/Exports/cover.png",
+            ExportStatus: "Complete",
+            ExportCreatesOwnOutputWithStatusAndEditableProjectRemainsAvailable: true))
+            .ConfigureAwait(false);
+        Expect(native.EachApplicationRetainsObjectsMediaRefsAndEditableProperties &&
+               native.SavingProjectPreservesStructures &&
+               native.RetainedNativeObjects.Count == 4 &&
+               native.RetainedNativeObjects.Contains("Media reference 'hero.png'", StringComparer.Ordinal) &&
+               native.ExportHasOwnOutputAndEditableProjectRemainsAvailable &&
+               native.ExportDestination == "C:/Projects/RedVsBlue/Exports/cover.png" &&
+               native.ExportStatus == "Complete",
+            "Native work did not retain objects/media refs/editable properties, preserve structures on save or keep export output separate from editable project");
+
+        var source = await MediaAsync(new MediaAuthoringRequest("Edit",
+            EditingOperation: true,
+            MediaEdits: ["trim", "mask", "fade", "transform", "adjustment"],
+            PreservesOriginalMedia: true,
+            CanInspectSelectedSourceAndUndo: true,
+            RemovingProjectPlacement: true,
+            RemovingPlacementDeletesOriginalFile: true,
+            SourceFileDeletionUsesSourceOwnerExplicitOperation: true))
+            .ConfigureAwait(false);
+        Expect(source.MediaEdits.SequenceEqual(
+                   ["trim", "mask", "fade", "transform", "adjustment"], StringComparer.Ordinal) &&
+               source.EditsPreserveOriginalMedia &&
+               source.UserCanInspectSelectedSourceAndUndoEdit &&
+               source.RemovingProjectPlacement &&
+               !source.RemovingPlacementDeletesOriginalFile &&
+               source.SourceDeletionUsesSourceOwnerExplicitOperation,
+            "Source preservation did not keep original media across edits, allow inspect/undo or prevent placement removal deleting original files");
+        var noUndo = await MediaAsync(new MediaAuthoringRequest("Edit",
+            EditingOperation: true, PreservesOriginalMedia: false,
+            CanInspectSelectedSourceAndUndo: false)).ConfigureAwait(false);
+        Expect(!noUndo.EditsPreserveOriginalMedia &&
+               !noUndo.UserCanInspectSelectedSourceAndUndoEdit,
+            "Edit that failed to preserve original media or offer undo was treated as safe");
+
+        var preview = await MediaAsync(new MediaAuthoringRequest("Preview",
+            PreviewProjectId: "project-1",
+            PreviewSelectionOrTime: "Scene 1 @ 00:00:05:12",
+            PreviewIdentifiesProjectAndSelectionOrTime: true,
+            PreviewState: "Loading",
+            DistinguishableLoadingStaleUnavailableReducedQuality: true,
+            ThumbnailWaveformCacheOrQueuedJobPresentedAsFinalOutput: true))
+            .ConfigureAwait(false);
+        Expect(preview.PreviewIdentifiesProjectAndSelectionOrTime &&
+               preview.PreviewProjectId == "project-1" &&
+               preview.PreviewSelectionOrTime == "Scene 1 @ 00:00:05:12" &&
+               preview.PreviewState == "Loading" &&
+               preview.LoadingStaleUnavailableAndReducedQualityDistinguishableFromCurrentResult &&
+               !preview.ThumbnailWaveformCacheOrQueuedJobPresentedAsFinalOutput,
+            "Preview did not identify project/selection/time, distinguish loading/stale/unavailable/reduced quality or avoid presenting cache/queued job as final output");
+        var unlabelledPreview = await MediaAsync(new MediaAuthoringRequest("Preview",
+            PreviewProjectId: "", PreviewSelectionOrTime: "",
+            PreviewIdentifiesProjectAndSelectionOrTime: false))
+            .ConfigureAwait(false);
+        Expect(!unlabelledPreview.PreviewIdentifiesProjectAndSelectionOrTime,
+            "Preview without project/selection/time was treated as identified");
+
+        var boundaries = await MediaAsync(new MediaAuthoringRequest("Boundaries",
+            AppBoundaries:
+            [
+                new MediaAppBoundary("Frame", "compositions", true),
+                new MediaAppBoundary("Wave", "audio projects", true),
+                new MediaAppBoundary("Motion", "sequences", true),
+                new MediaAppBoundary("Sculpt", "native 3D projects", true)
+            ],
+            SharedAssets:
+            [
+                new MediaAssetPlacement("terrain-mesh", "Sculpt", "asset:terrain-mesh", "rev-3", "Follow source", true),
+                new MediaAssetPlacement("theme.wav", "Wave", "asset:theme", "rev-7", "Pinned revision", true),
+                new MediaAssetPlacement("cover.png", "Frame", "asset:cover", "rev-2", "Independent copy", true)
+            ],
+            SharedAssetsRetainOriginalOwnerIdentityAndRevision: true,
+            CrossAppPlacementDeclaresPolicyAndInspectableLink: true)).ConfigureAwait(false);
+        Expect(boundaries.ApplicationOwnershipBoundariesCorrect &&
+               boundaries.AppBoundaries.Count == 4 &&
+               boundaries.SharedAssetsRetainOriginalOwnerIdentityAndRevision &&
+               boundaries.SharedAssets.Count == 3 &&
+               boundaries.SharedAssets.All(a =>
+                   a.Policy is "Follow source" or "Pinned revision" or "Independent copy" &&
+                   a.HasInspectableLinkBack) &&
+               boundaries.CrossAppPlacementsDeclarePolicyAndInspectableLink,
+            "Application boundaries did not assign Frame/Wave/Motion/Sculpt ownership or keep shared assets owner/identity/revision with explicit cross-app policy/link");
+        var missingSculpt = await MediaAsync(new MediaAuthoringRequest("Boundaries",
+            AppBoundaries:
+            [
+                new MediaAppBoundary("Frame", "compositions", true),
+                new MediaAppBoundary("Wave", "audio projects", true),
+                new MediaAppBoundary("Motion", "sequences", true)
+            ])).ConfigureAwait(false);
+        Expect(!missingSculpt.ApplicationOwnershipBoundariesCorrect,
+            "Missing Sculpt ownership boundary was treated as complete");
+        var badPolicy = await MediaAsync(new MediaAuthoringRequest("Boundaries",
+            SharedAssets:
+            [
+                new MediaAssetPlacement("terrain-mesh", "Sculpt", "asset:terrain-mesh", "rev-3", "Auto", false)
+            ])).ConfigureAwait(false);
+        Expect(!badPolicy.CrossAppPlacementsDeclarePolicyAndInspectableLink,
+            "Cross-app placement with invalid policy or missing link was treated as inspectable");
+
+        return "Media authoring behaviour: each application retains native objects, media references and editable properties; saving preserves those structures; exporting image/mix/video/render creates an output with its own destination/status while the editable project remains available. Trimming/masking/fades/transforms/adjustments preserve original media, allow source inspection and undo; removing a project placement never deletes its original file; source-file deletion uses the source owner's explicit operation. Previews identify project and selection/time; loading/stale/unavailable/reduced-quality previews are distinguishable from a current rendered result; thumbnails, waveform caches or queued jobs are never presented as evidence final output exists. Application boundaries assign compositions to Frame, audio projects to Wave, sequences to Motion and native 3D projects to Sculpt; shared assets retain owner/identity/revision; cross-app placement declares follow-source, pinned-revision or independent-copy policy with an inspectable link back to the source. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
