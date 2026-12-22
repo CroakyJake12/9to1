@@ -214,6 +214,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.frame-masks-adjustments", FrameMasksAdjustmentsAsync).ConfigureAwait(false);
         await Add(checks, "dev.frame-export", FrameExportAsync).ConfigureAwait(false);
         await Add(checks, "dev.wave-timeline-transport", WaveTimelineTransportAsync).ConfigureAwait(false);
+        await Add(checks, "dev.wave-clip-editing", WaveClipEditingAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -35487,6 +35488,152 @@ public sealed class VerificationRunner
             "Invalid loop interval was treated as valid or described the same interval");
 
         return "Wave timeline and transport: track headers show name with compact Mute/Solo and record state; selection is visible in header and lane; Mute/Solo are distinct accessible states with tooltips and never remove clips or alter source files. Timeline clips are labelled blocks with waveforms aligned to ruler/playhead; selected clip uses accent outline, trim edges and fade handles; scroll/zoom preserve clip timing; calculating waveforms show an analysis state without invented signal. Play/Pause and Stop sit beside the time display with a visible playhead; position, waveform cursor, meters and audible output share the project timebase; Stop stops transport without deleting clips or resetting edits. Current position uses the selected display; active beat grid shows tempo/time signature beside transport and Snap identifies its selected target; snapping previews the destination before commit and numeric timing allows precise unsnapped edits. Import opens the shared picker for supported audio files and adds the clip to the selected compatible track or a clearly named new track; failed/unsupported decoding identifies the source and leaves existing tracks intact; cancelling adds nothing. Clicking clips selects them and clicking the ruler moves the playhead, distinct from dragging; menu/keyboard commands expose the same edit operations and focus never starts playback. Return to start preserves selection; loop handles/numeric endpoints describe the same valid interval, loop repeats that interval without duplicating clips and never implies a recorded take is complete. Validation verified";
+    }
+
+    private async Task<string> WaveClipEditingAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<WaveClipEditingView> ClipAsync(WaveClipEditingRequest request) =>
+            await rt.WaveClipEditing.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var properties = await ClipAsync(new WaveClipEditingRequest("Open",
+            ClipId: "clip-1", ClipName: "Drum loop", ClipSource: "media:drums.wav",
+            TimelineStart: 0, SourceOffset: 0, Duration: 4,
+            ClipGainDb: "0 dB", ClipGainDbValue: 0,
+            FadeIn: 0.5, FadeOut: 0.5, FadeCurve: "Linear")).ConfigureAwait(false);
+        Expect(properties.PanelCompactWithNameAndSource &&
+               properties.ClipName == "Drum loop" && properties.ClipSource == "media:drums.wav" &&
+               properties.TimelineStartSourceOffsetDurationAndGainAreSeparateLabelledFields &&
+               properties.FadeFieldsSitTogetherBelowMainFields &&
+               properties.ResetClipAndDoneReachableAtBottom &&
+               properties.FadeCurve == "Linear",
+            "Clip properties panel did not show compact name/source, separate labelled start/offset/duration/gain, fade fields or Reset clip/Done at bottom");
+
+        var move = await ClipAsync(new WaveClipEditingRequest("Move",
+            TimelineStart: 0, SourceOffset: 0, Duration: 4, DragBody: true,
+            PreviousTimelineStart: 0, PreviousDuration: 4)).ConfigureAwait(false);
+        Expect(move.DragBodyMovesInProjectTime && move.NewTimelineStart == 2 &&
+               move.DragEdgeChangesSourceRangeWithinAvailableMedia == false &&
+               move.LiveReadoutShowsStartAndDuration &&
+               move.LiveReadout == "start 2.0, duration 4.0" &&
+               move.PreservesOriginalSource,
+            "Move did not drag clip in project time with live start/duration readout while preserving source");
+        var trim = await ClipAsync(new WaveClipEditingRequest("Trim",
+            TimelineStart: 0, SourceOffset: 0, Duration: 4, DragEdge: true,
+            AvailableMediaDuration: 8)).ConfigureAwait(false);
+        Expect(trim.DragEdgeChangesSourceRangeWithinAvailableMedia &&
+               trim.SourceRangeWithinAvailableMedia &&
+               trim.NewDuration == 5 &&
+               trim.LiveReadout == "start 0.0, duration 5.0" &&
+               trim.PreservesOriginalSource,
+            "Edge drag did not change used source range within available media with live readout");
+        var trimOver = await ClipAsync(new WaveClipEditingRequest("Trim",
+            TimelineStart: 0, SourceOffset: 0, Duration: 8, DragEdge: true,
+            AvailableMediaDuration: 8)).ConfigureAwait(false);
+        Expect(!trimOver.DragEdgeChangesSourceRangeWithinAvailableMedia &&
+               !trimOver.SourceRangeWithinAvailableMedia,
+            "Edge drag beyond available media was treated as within range");
+        var escape = await ClipAsync(new WaveClipEditingRequest("Escape",
+            TimelineStart: 2, Duration: 5, SourceOffset: 1,
+            PreviousTimelineStart: 0, PreviousDuration: 4, PreviousSourceOffset: 0,
+            EscapeRestoresPreviousTiming: true)).ConfigureAwait(false);
+        Expect(escape.EscapeRestoredPreviousTiming &&
+               escape.NewTimelineStart == 0 && escape.NewDuration == 4 &&
+               escape.NewSourceOffset == 0,
+            "Escape did not restore previous timing before commitment");
+
+        var split = await ClipAsync(new WaveClipEditingRequest("Split",
+            ClipId: "clip-1", ClipSource: "media:drums.wav",
+            TimelineStart: 0, SourceOffset: 0, Duration: 4,
+            PlayheadSeconds: 2, UndoRestoresSingleClip: true)).ConfigureAwait(false);
+        Expect(split.SplitAvailable && split.SplitAtPlayhead &&
+               split.CreatesTwoAdjacentClipsReferencingSameSource &&
+               split.FirstSplitClipId == "clip-1:a" && split.SecondSplitClipId == "clip-1:b" &&
+               split.FirstSplitSource == "media:drums.wav" &&
+               split.SecondSplitSource == "media:drums.wav" &&
+               split.FirstSplitSourceOffset == 0 && split.SecondSplitSourceOffset == 2 &&
+               split.SplitOffsetsAndEnvelopesPreserveAudibleResult &&
+               split.UndoRestoresPriorSingleClip,
+            "Split did not create two adjacent same-source clips with preserved offsets/envelopes or undo restore");
+        var splitUnavailable = await ClipAsync(new WaveClipEditingRequest("Split",
+            TimelineStart: 0, SourceOffset: 0, Duration: 4, PlayheadSeconds: 5))
+            .ConfigureAwait(false);
+        Expect(!splitUnavailable.SplitAvailable && !splitUnavailable.SplitAtPlayhead &&
+               !splitUnavailable.CreatesTwoAdjacentClipsReferencingSameSource,
+            "Split outside the selected clip was treated as available");
+
+        var fades = await ClipAsync(new WaveClipEditingRequest("Fades",
+            TimelineStart: 0, SourceOffset: 0, Duration: 4,
+            FadeIn: 0.5, FadeOut: 0.5, FadeCurve: "S-curve",
+            FadeHandlesAndNumericFieldsEditSameEnvelope: true,
+            FadeLengthsWithinUsableClipRange: true, NamedCurveExposed: true,
+            PreviewAndFinalApplyEnvelopeConsistently: true,
+            ConsistentAfterTrimOrMove: true)).ConfigureAwait(false);
+        Expect(fades.FadeHandlesAndNumericFieldsSameEnvelope &&
+               fades.FadeLengthsWithinUsableRange &&
+               fades.NamedFadeCurveExposed && fades.FadeCurve == "S-curve" &&
+               fades.PreviewAndFinalRenderApplyEnvelopeConsistently &&
+               fades.FadeEnvelopeConsistentAfterTrimOrMove,
+            "Fades did not share handle/numeric envelope, stay within usable range, expose named curve or apply consistently after trim/move");
+        var badFades = await ClipAsync(new WaveClipEditingRequest("Fades",
+            Duration: 4, FadeIn: 3, FadeOut: 3, FadeCurve: "")).ConfigureAwait(false);
+        Expect(!badFades.FadeLengthsWithinUsableRange && !badFades.NamedFadeCurveExposed,
+            "Fade lengths beyond clip range or missing named curve were accepted");
+
+        var gain = await ClipAsync(new WaveClipEditingRequest("ResetClip",
+            ClipGainDb: "-3 dB", ClipGainDbValue: -3,
+            ClipGainSeparateFromTrackAndMasterFaders: true,
+            ResetClip: true, ResetClipStatesWhichEditsReset: true,
+            ResetsNeighbouringClipsTrackEffectsOrSource: true)).ConfigureAwait(false);
+        Expect(gain.ClipGainBeforeTrackMix &&
+               gain.ClipGainSeparateFromTrackAndMasterFaders &&
+               gain.ClipGainDb == "-3 dB" && gain.ClipGainDbValue == -3 &&
+               gain.ResetClipApplied && gain.ResetClipStatesWhichEditsReset &&
+               gain.ResetClipDoesNotResetNeighboursTrackEffectsOrSource,
+            "Clip gain did not stay before track mix/separate from faders or Reset clip did not state scope and avoid resetting neighbours/track effects/source");
+
+        var removal = await ClipAsync(new WaveClipEditingRequest("Remove",
+            ClipId: "clip-1")).ConfigureAwait(false);
+        Expect(removal.RemoveClipApplied && removal.RemovesSelectedPlacementOnly &&
+               removal.LeavesOriginalMediaAvailable &&
+               removal.LeavesSurroundingTimingIntact &&
+               removal.UndoRestoresClipIdentityTimingAndProperties,
+            "Remove clip did not remove placement only, preserve original media/surrounding timing or restore identity/timing/properties on undo");
+        var removeAgain = await ClipAsync(new WaveClipEditingRequest("Open", RemoveClip: true))
+            .ConfigureAwait(false);
+        Expect(removeAgain.RemoveClipApplied && removeAgain.LeavesOriginalMediaAvailable,
+            "RemoveClip request flag did not remove selected placement while preserving original media");
+
+        var speed = await ClipAsync(new WaveClipEditingRequest("Speed",
+            TimelineStart: 0, Duration: 4, ClipSpeed: 1.25,
+            PreservePitch: true, PreservePitchStateShown: true,
+            BackendSupportsPitchPreserving: true,
+            IgnoresPreservePitchOption: true)).ConfigureAwait(false);
+        Expect(speed.ClipSpeed == 1.25 && speed.PreviewDuration == 3.2 &&
+               speed.AffectedTimelineRange == "start 0.0, duration 3.2" &&
+               speed.SpeedDurationChangePreviewsAffectedTimelineRange &&
+               speed.PreservesOriginalAudio &&
+               speed.PreservePitchCurrentStateShown &&
+               speed.BackendLimitExplainedBeforeApplication &&
+               !speed.IgnoresSelectedPreservePitchOption,
+            "Speed did not preview affected range/duration, preserve original audio or ignore pitch-preserving selection");
+        var badBackend = await ClipAsync(new WaveClipEditingRequest("Speed",
+            Duration: 4, ClipSpeed: 1.25, PreservePitch: true,
+            BackendSupportsPitchPreserving: false,
+            ExplainsBackendLimitBeforeApplication: true)).ConfigureAwait(false);
+        Expect(!badBackend.BackendSupportsPitchPreserving &&
+               badBackend.BackendLimitExplainedBeforeApplication &&
+               !badBackend.IgnoresSelectedPreservePitchOption,
+            "Unsupported pitch-preserving backend did not explain its limit before application");
+        var unexplainedBackend = await ClipAsync(new WaveClipEditingRequest("Speed",
+            Duration: 4, ClipSpeed: 1.25, PreservePitch: true,
+            BackendSupportsPitchPreserving: false,
+            ExplainsBackendLimitBeforeApplication: false)).ConfigureAwait(false);
+        Expect(!unexplainedBackend.BackendLimitExplainedBeforeApplication,
+            "Unsupported pitch backend without explanation was treated as explained");
+
+        return "Wave clip editing: Clip properties panel shows compact name/source with separate labelled Timeline start, Source offset, Duration and Clip gain, Fade in/out/curve below and Reset clip/Done at bottom. Dragging clip body moves it in project time; dragging an edge changes used source range within available media; live readout shows resulting start/duration; source is preserved and Escape restores previous timing before commitment. Split at playhead creates adjacent clips referencing the same original source with offsets/envelopes preserving audible result, is unavailable outside the selected clip and undo restores the prior single clip. Fade handles and numeric fields edit the same envelope, fade lengths remain within usable clip range with a named curve, and preview/final render apply consistently including after trimming/moving. Clip gain changes contribution before track mix and remains separate from track/master faders; Reset clip states which edits it resets and never resets neighbouring clips, track effects or source. Remove clip removes only the placement, leaves original media available and surrounding timing intact, and undo restores identity/timing/properties. Speed shows Preserve pitch state, previews affected timeline range/duration while preserving original audio, and an unsupported pitch-preserving backend explains its limit before application rather than ignoring the option. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

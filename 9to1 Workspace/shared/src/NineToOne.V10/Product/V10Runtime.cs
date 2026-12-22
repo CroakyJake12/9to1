@@ -230,6 +230,7 @@ public sealed class V10Runtime
         FrameMasks = new FrameMasksService();
         FrameExport = new FrameExportService();
         WaveTransport = new WaveTransportService();
+        WaveClipEditing = new WaveClipEditingService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -424,6 +425,7 @@ public sealed class V10Runtime
     public IFrameMasksService FrameMasks { get; }
     public IFrameExportService FrameExport { get; }
     public IWaveTransportService WaveTransport { get; }
+    public IWaveClipEditingService WaveClipEditing { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
