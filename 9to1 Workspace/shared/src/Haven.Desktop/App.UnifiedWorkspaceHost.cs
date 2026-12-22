@@ -620,7 +620,9 @@ public sealed partial class App
                 taskEffectsView: new Haven.Desktop.Views.Pages.TaskEffects.TaskEffectActivityCuiView(
                     _services.GetService<V10TaskEffectActivityService>()),
                 blitzView: new Haven.Desktop.Views.Pages.Blitz.BlitzWorkspaceCuiView(
-                    _services.GetService<V10FreefallBlitzService>()));
+                    _services.GetService<V10FreefallBlitzService>()),
+                createView: new Haven.Desktop.Views.Pages.Create.CreateWorkspaceCuiView(
+                    _services.GetService<V10CreateCandidateService>()));
             var theme = _homeTheme?.Context
                 ?? throw new InvalidOperationException("The original Home theme owner is unavailable.");
             var scene = BrowseNativeSurface.CreateScene(_workspace, this, appearance: null, theme)
