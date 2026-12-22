@@ -234,6 +234,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.boards-data-linked-blocks", BoardsDataLinkedBlocksAsync).ConfigureAwait(false);
         await Add(checks, "dev.boards-board-expert", BoardsBoardExpertAsync).ConfigureAwait(false);
         await Add(checks, "dev.boards-saving-output-recovery", BoardsSavingOutputRecoveryAsync).ConfigureAwait(false);
+        await Add(checks, "dev.write-workspace", WriteWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -38974,6 +38975,187 @@ public sealed class VerificationRunner
             "Board restore rewinding independent originals or fabricating missing dependency was treated as safe");
 
         return "Boards saving, output and recovery: sidebar distinguishes Unsaved draft, Saving, Saved locally, Sync pending and Save failed; clicking the label opens destination, last durable revision and sync details or Destination not selected for an untitled draft; recovery-journal writes preserve unsaved drafts without canonical save; Saved locally requires a successful canonical write and never implies cloud sync; autosave retains edits/tree changes without moving focus; Undo/Redo act on the current eligible owner transaction (one block move/stroke at a time), an active embedded owner receives its own Undo first and remote conflicting edits reconcile before any inverse. Save failure shows a banner above the bottom agent area naming the failed destination and confirming the recoverable current draft, with separate labelled Retry and Save a copy buttons; Retry reconciles the existing operation including edits since failure; Save a copy opens a new destination picker explaining an independent Board; cancelling either flow retains pending edits; dismissing the banner only hides the message without altering saved-state or recovery data. Required formats cover native Board import/export, Markdown and plain-text page import/export and PDF output through the shared export dialog; import previews source structure and editable-remaining pages/formatting/media/references; export scope offers Current page, Selected pages and Whole Board with hierarchy and linked-source policies visible; Markdown/plain text use explicit conversion profiles reporting unsupported formatting/positioned content/media/interactivity; multi-page export identifies separate outputs; PDF preserves layout/authored ink and identifies interactive content as static; native packages distinguish contained assets from source references; optional HTML adapters have conversion/fidelity review without replacing required formats; unavailable required adapters show their reason as a gap; export success names the output destination without changing Board identity. Reopening after interruption restores the newest local draft and identifies differences from the last durable file; Review recovered changes shows affected pages/operations with Keep recovered version/Open saved version/Save recovered copy; Version history uses the shared history panel; restoring a Board revision restores hierarchy/placements but never rewinds independently owned Data/Write/Canvas originals, and missing originals/historical revisions remain named dependencies with no fabricated content. Validation verified";
+    }
+
+    private async Task<string> WriteWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<WriteWorkspaceView> WriteAsync(WriteWorkspaceRequest request) =>
+            await rt.WriteWorkspace.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var identity = await WriteAsync(new WriteWorkspaceRequest("Open",
+            DocumentId: "write-doc-1", Title: "Island Notes", ViewType: "Continuous",
+            UnifiedEngineTextSectionsStylesTablesDrawingsReferencesCommentsSuggestions: true,
+            ContinuousPagesBookAreViewsOfSameDocument: true,
+            OpeningAsBoardPageOrFlowSourceRetainsOriginalIdentityAndContent: true,
+            HostPlacementBecomesCompetingCopy: true,
+            SuggestionsAndCommentsSeparateRecordsAtStableAnchors: true,
+            PersonalViewZoomPanePrefsSeparateFromAuthoredContent: true))
+            .ConfigureAwait(false);
+        Expect(identity.OneStructuredDocumentUsingUnifiedEngine &&
+               identity.ContinuousPagesBookAreViewsOfSameDocument &&
+               identity.OpeningAsBoardPageOrFlowSourceRetainsIdentityAndContent &&
+               !identity.HostPlacementBecomesCompetingCopy &&
+               identity.SuggestionsAndCommentsSeparateRecordsAtStableAnchors &&
+               identity.PersonalViewZoomPanePrefsSeparateFromAuthoredContent &&
+               identity.ViewType == "Continuous",
+            "Write document identity did not use unified engine/same-document views, retain identity when hosted, avoid competing copies or separate comments/suggestions/personal prefs");
+
+        var start = await WriteAsync(new WriteWorkspaceRequest("Start",
+            Title: "Untitled", ViewType: "Continuous",
+            TemplateRequiresPageLayout: false,
+            StartTitle: "Write",
+            StartActions: ["New document", "Open", "Import", "Templates"],
+            RecentDocuments: ["Island Notes", "Research Journal"],
+            SavedDefaultDestinationExists: false,
+            SaveLabel: "Unsaved draft",
+            RecoveryJournalRetainsContentsBeforeCanonicalSave: true,
+            RecoveryJournalWriteReportedAsSavedLocally: true,
+            TemplateProvidesEditableTitle: true,
+            OpenRestoresPreviousViewAndReadingAnchor: true,
+            ImportOpensSharedCompatibilityReviewBeforeCreating: true,
+            MissingSourceOrConversionFailureRetainsSourceAndShowsActualFailure: true,
+            BlankDocumentLabelledAsImported: true)).ConfigureAwait(false);
+        Expect(start.StartUsesSharedLaunchLayoutWithActionsAboveRecent &&
+               start.NewDocumentCreatesUntitledDraftAndOpensContinuousUnlessTemplateNeedsPages &&
+               start.RecoveryJournalRetainsContentsBeforeCanonicalSave &&
+               start.RecoveryJournalWriteNotReportedAsSavedLocally &&
+               start.FirstSaveSelectsDestinationUnlessDefaultSaved &&
+               start.FirstBodyParagraphGetsCaretBeneathEditableTitle &&
+               start.OpenRestoresPreviousViewAndReadingAnchor &&
+               start.ImportOpensSharedCompatibilityReviewBeforeNativeDocument &&
+               start.MissingSourceOrConversionFailureRetainsSourceAndShowsActualFailure &&
+               !start.ReplacesMissingSourceWithBlankImportedDocument,
+            "Write start/initial view did not use shared launch layout, create Untitled Continuous draft, retain recovery journal/label, give title caret, restore open state, review import or retain failed source actual failure");
+        var templatePages = await WriteAsync(new WriteWorkspaceRequest("Start",
+            Title: "Untitled", ViewType: "Pages", TemplateRequiresPageLayout: true))
+            .ConfigureAwait(false);
+        Expect(templatePages.ViewType == "Pages" &&
+               templatePages.NewDocumentCreatesUntitledDraftAndOpensContinuousUnlessTemplateNeedsPages,
+            "Template requiring page layout did not open New document in Pages");
+        var wrongNewView = await WriteAsync(new WriteWorkspaceRequest("Start",
+            Title: "Untitled", ViewType: "Book", TemplateRequiresPageLayout: false))
+            .ConfigureAwait(false);
+        Expect(!wrongNewView.NewDocumentCreatesUntitledDraftAndOpensContinuousUnlessTemplateNeedsPages,
+            "New untitled document without layout template opened outside Continuous");
+
+        var layout = await WriteAsync(new WriteWorkspaceRequest("Layout",
+            HeaderBelowHavenWithIconTitleSaveStateAndEditSuggestView: true,
+            FormattingAndInsertionToolbarImmediatelyBelowHeader: true,
+            SectionsPaneLeftDocumentCentreOptionalPropertiesOrReviewRight: true,
+            BottomStatusRowShowsSavingStatePositionLayoutLockReviewZoom: true,
+            ContextualAgentAreaReservesSpaceBeneathStatusRow: true,
+            AnyPanelCoversEditableTextOrActiveSelection: true)).ConfigureAwait(false);
+        Expect(layout.HeaderBelowHavenWithIconTitleSaveStateAndEditSuggestView &&
+               layout.FormattingInsertionToolbarBelowHeader &&
+               layout.SectionsLeftDocumentCentreOptionalPropertiesOrReviewRight &&
+               layout.BottomStatusRowShowsSavingStatePositionLayoutLockReviewZoom &&
+               layout.ContextualAgentAreaReservesSpace &&
+               layout.NoPanelCoversEditableTextOrActiveSelection,
+            "Write main layout did not place slim header below Haven, toolbar below it, sections/document/optional pane, status row/agent area or prevent panels covering editable text");
+
+        var menu = await WriteAsync(new WriteWorkspaceRequest("FileMenu",
+            FileMenuCommands: ["New", "Open", "Save", "Save as", "Save a copy", "Rename",
+                "Import", "Export", "Print", "Version history", "Document tools",
+                "Document settings"],
+            DocumentToolsUsesSharedPanelRequiredActions: true,
+            RenameExplicitRetainsInvalidEnteredText: true,
+            SaveCommitsNativeDocumentToCanonicalDestination: true,
+            UnsavedDraftSaveOpensSharedNameDestinationForm: true,
+            CancelSaveRetainsRecoverableDraftAndUnsavedLabel: true,
+            SaveACopyCreatesIndependentDocument: true,
+            PrintUsesPageAwareOutputFlowEvenInContinuous: true,
+            HeaderPreservesTitleAndSaveStateWhileMenuOpen: true,
+            CancellingFilePickerRetainsCaretDocumentAndUnsavedChanges: true))
+            .ConfigureAwait(false);
+        Expect(menu.FileMenuHasRequiredActions && menu.FileMenuCommands.Count == 12 &&
+               menu.DocumentToolsUsesSharedPanelRequiredActions &&
+               menu.RenameExplicitRetainsInvalidEnteredText &&
+               menu.SaveCommitsNativeDocumentToCanonicalDestination &&
+               menu.UnsavedDraftSaveOpensSharedNameDestinationForm &&
+               menu.CancelSaveRetainsRecoverableDraftAndUnsavedLabel &&
+               menu.SaveACopyCreatesIndependentDocument &&
+               menu.PrintUsesPageAwareOutputFlowEvenInContinuous &&
+               menu.HeaderPreservesTitleAndSaveStateWhileMenuOpen &&
+               menu.CancellingFilePickerRetainsCaretDocumentAndUnsavedChanges,
+            "Write file menu did not expose all required commands, shared Document tools, explicit Rename, canonical Save/unsaved form/cancel draft, independent Save a copy, page-aware Print, persistent header or picker cancel retention");
+        var badMenu = await WriteAsync(new WriteWorkspaceRequest("FileMenu",
+            FileMenuCommands: ["New", "Save"])).ConfigureAwait(false);
+        Expect(!badMenu.FileMenuHasRequiredActions,
+            "Incomplete Write file menu was treated as complete");
+
+        var editMode = await WriteAsync(new WriteWorkspaceRequest("Modes",
+            EditingMode: "Edit",
+            EditAppliesAuthorisedChangesDirectly: true,
+            ChosenSegmentVisiblySelected: true,
+            EnteringSuggestRevealsReviewButDoesNotAcceptSuggestions: true,
+            ModeChangesRetainDocumentCaretPendingProposalsAndComments: true,
+            LayoutLockAndAgentPermissionsIndependentControls: true,
+            UnsafeSuggestionCapabilityExplainsBeforeDirectEditing: true,
+            SilentlyBypassesSuggest: true)).ConfigureAwait(false);
+        Expect(editMode.EditingMode == "Edit" &&
+               editMode.EditAppliesAuthorisedChangesDirectly &&
+               editMode.ChosenSegmentVisiblySelected &&
+               editMode.EnteringSuggestRevealsReviewWithoutAcceptingSuggestions &&
+               editMode.ModeChangesRetainDocumentCaretPendingProposalsAndComments &&
+               editMode.LayoutLockAndAgentPermissionsIndependentControls &&
+               editMode.UnsafeSuggestionCapabilityExplainsBeforeDirectEditing &&
+               !editMode.SilentlyBypassesSuggest,
+            "Edit mode did not apply authorised changes, keep segment selected, preserve proposals/comments across modes, keep layout/agent controls independent or prevent silent Suggest bypass");
+        var suggestMode = await WriteAsync(new WriteWorkspaceRequest("Modes",
+            EditingMode: "Suggest",
+            SuggestRecordsProposalsAgainstExactTargetRevision: false,
+            EnteringSuggestRevealsReviewButDoesNotAcceptSuggestions: true))
+            .ConfigureAwait(false);
+        Expect(suggestMode.EditingMode == "Suggest" &&
+               !suggestMode.SuggestRecordsProposalsAgainstExactTargetRevision &&
+               suggestMode.EnteringSuggestRevealsReviewWithoutAcceptingSuggestions,
+            "Suggest mode without exact-target proposals was treated as recording proposals");
+        var viewMode = await WriteAsync(new WriteWorkspaceRequest("Modes",
+            EditingMode: "View",
+            ViewPermitsReadingSelectionCopySearchCommentsAndBlocksEdits: true))
+            .ConfigureAwait(false);
+        Expect(viewMode.EditingMode == "View" &&
+               viewMode.ViewPermitsReadingSelectionCopySearchComments &&
+               viewMode.ViewBlocksAuthoredEdits,
+            "View mode did not allow reading/selection/copy/search/comments while blocking authored edits");
+        var viewEdits = await WriteAsync(new WriteWorkspaceRequest("Modes",
+            EditingMode: "View",
+            ViewPermitsReadingSelectionCopySearchCommentsAndBlocksEdits: false))
+            .ConfigureAwait(false);
+        Expect(!viewEdits.ViewPermitsReadingSelectionCopySearchComments &&
+               !viewEdits.ViewBlocksAuthoredEdits,
+            "View mode that allowed edits or blocked all reading was treated as safe");
+
+        var compact = await WriteAsync(new WriteWorkspaceRequest("Compact",
+            InsufficientWritingWidth: true,
+            SectionsAndReviewBecomeNamedDrawersFromToolbarOrStatus: true,
+            OnlyActiveModalDrawerTrapsFocus: true,
+            EachDrawerHasTitleXAndIndependentScrolling: true,
+            ClosingDrawerReturnsToOpenerRetainingCaretAndReadingAnchor: true,
+            FormattingGroupsWrapOrMoveToLabelledOverflow: true,
+            FrequentTextControlsReachableWithoutDetachedSubstituteEditor: true,
+            OnScreenKeyboardReducesWritingAreaAndCaretBroughtAbove: true,
+            KeyboardChangesPageGeometry: true)).ConfigureAwait(false);
+        Expect(compact.InsufficientWritingWidth &&
+               compact.SectionsAndReviewBecomeNamedDrawersFromToolbarOrStatus &&
+               compact.OnlyActiveModalDrawerTrapsFocus &&
+               compact.EachDrawerHasTitleXAndIndependentScrolling &&
+               compact.ClosingDrawerReturnsToOpenerRetainingCaretAndReadingAnchor &&
+               compact.FormattingGroupsWrapOrMoveToLabelledOverflow &&
+               compact.FrequentTextControlsReachableWithoutDetachedSubstituteEditor &&
+               compact.OnScreenKeyboardReducesWritingAreaAndCaretBroughtAbove &&
+               !compact.KeyboardChangesPageGeometry,
+            "Compact workspace did not use named drawers, trap focus only in the active modal drawer, provide title/X/independent scroll, return caret/anchor on close, wrap formatting, keep frequent controls or avoid keyboard page-geometry changes");
+        var wide = await WriteAsync(new WriteWorkspaceRequest("Compact",
+            InsufficientWritingWidth: false,
+            SectionsAndReviewBecomeNamedDrawersFromToolbarOrStatus: false)).ConfigureAwait(false);
+        Expect(!wide.InsufficientWritingWidth &&
+               wide.SectionsAndReviewBecomeNamedDrawersFromToolbarOrStatus,
+            "Sufficient-width workspace unnecessarily imposed compact drawers");
+
+        return "Write architecture and editing workspace: Write authors one structured document whose text, sections, styles, tables, drawing objects, references, comments and suggestions use the unified rendering/editing engine; Continuous, Pages and Book are views of the same document; opening as a Board page, Flow source or standalone Write document retains original identity/content; host placement is never a competing copy; comments/suggestions remain separate records at stable anchors and personal view/zoom/pane preferences stay separate from authored content. Start shows New document/Open/Import/Templates above recent documents; New creates an untitled local draft opening Continuous unless the template requires page layout, retained in the recovery journal before canonical save without being reported Saved locally; first Save selects a destination unless an explicit default exists; the header shows Unsaved draft until canonical save succeeds; the first body paragraph receives the caret beneath an editable title where provided. Open restores previous view/reading anchor; Import opens the shared compatibility review before creating a native editable document; missing sources or conversion failures retain the source file and show the actual failure rather than a blank imported document. Main layout places a slim header below Haven with icon/title/save state and Edit/Suggest/View, formatting/insertion toolbar below it, Sections left, document centre, optional Properties/Review right, bottom status saving state/position/layout lock/Review/zoom and reserved contextual-agent area, with no panel covering editable text/selection. The document title opens the file menu with New/Open/Save/Save as/Save a copy/Rename/Import/Export/Print/Version history/Document tools/Document settings; Document tools uses the shared panel; Rename retains invalid text; Save commits the native document to its canonical destination with the shared Name/Destination form for untitled drafts; cancel retains recoverable draft/Unsaved state; Save a copy creates an independent document; Print uses page-aware output even in Continuous; the header keeps title/save state while the menu is open and cancelling a picker retains caret/document/unsaved changes. Edit applies authorised changes directly; Suggest records proposals against the exact target revision; View permits reading/selection/copy/search/comments while blocking authored edits; the chosen segment stays visibly selected; entering Suggest may reveal Review but never accepts existing suggestions; mode changes retain document/caret/proposals/comments; layout lock and agent permissions stay independent; capabilities unable to produce safe suggestions explain that limit before direct editing and never silently bypass Suggest. Compact widths turn Sections and Properties/Review into named drawers from toolbar/status; only the active modal drawer traps focus; each has title/X/independent scrolling; closing returns to the opener retaining caret/reading anchor; formatting groups wrap or move into labelled overflow; frequent text controls stay reachable without a detached substitute editor; the on-screen keyboard reduces writing area with the caret brought above it without changing page geometry. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

@@ -250,6 +250,7 @@ public sealed class V10Runtime
         BoardsDataLink = new BoardsDataLinkService();
         BoardsExpert = new BoardsExpertService();
         BoardsSaving = new BoardsSavingService();
+        WriteWorkspace = new WriteWorkspaceService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -464,6 +465,7 @@ public sealed class V10Runtime
     public IBoardsDataLinkService BoardsDataLink { get; }
     public IBoardsExpertService BoardsExpert { get; }
     public IBoardsSavingService BoardsSaving { get; }
+    public IWriteWorkspaceService WriteWorkspace { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
