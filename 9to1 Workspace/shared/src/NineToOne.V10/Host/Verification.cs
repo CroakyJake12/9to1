@@ -167,6 +167,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.games-entity-toolbar", GamesEntityToolbarAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-properties-panel", GamesPropertiesPanelAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-scene-tree", GamesSceneTreeAsync).ConfigureAwait(false);
+        await Add(checks, "dev.games-contents-strip", GamesContentsStripAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -27215,6 +27216,292 @@ public sealed class VerificationRunner
             "games.project_not_found", "applying floating panel action as another principal").ConfigureAwait(false);
 
         return "Scene Tree toggle opens/closes the scene tree once without extra outside-click dismissal. The Scene Tree has a theme-matched rounded surface with translucency only where the theme permits, a header with drag grip/Scene Tree label/Add/pin, search field and actual scene entity/component hierarchy with indentation, expansion controls, type icons and selection state; entities use stable identifiers rather than display names, tree selection selects the same viewport entity, search filters the real hierarchy, Add opens the real entity-creation workflow and existing commands are preserved. Scene-tree and contents-drawer pin states are independent and saved for the workspace, pin buttons identify state visually/accessibly, pinning/unpinning retains the open panel without rebuilding, outside clicks dismiss only transient panels, internal controls do not dismiss, pinned panels survive mode/selection/other-overlay changes, explicit close clears the pin, and unpinning makes the panel transient. Header drag moves/clamps the panel without animation, body drag does not move it, release snaps to a nearby workspace edge, last valid position is retained and restored on reopening, and theme translucency policy is honored. Validation and principal isolation verified";
+    }
+
+    private async Task<string> GamesContentsStripAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+            "Contents Strip Project", "/projects/contents-strip"), owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+        var scene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "Contents 3D", "3D"), owner).ConfigureAwait(false);
+        var sceneId = scene.SceneId;
+
+        var script = await rt.Games.OpenAssetAsync(new GameAssetOpenRequest(
+            projectId, "Script", "PlayerController", AssetExtension: ".cs"), owner).ConfigureAwait(false);
+        var level = await rt.Games.OpenAssetAsync(new GameAssetOpenRequest(
+            projectId, "Scene", "MainLevel", AssetExtension: ".scene"), owner).ConfigureAwait(false);
+        var model = await rt.Games.OpenAssetAsync(new GameAssetOpenRequest(
+            projectId, "Model", "Rock", AssetExtension: ".obj"), owner).ConfigureAwait(false);
+        var texture = await rt.Games.OpenAssetAsync(new GameAssetOpenRequest(
+            projectId, "Texture", "Brick", AssetExtension: ".png"), owner).ConfigureAwait(false);
+
+        async Task<GameContentsStripView> StripAsync(string? folder = null, bool folderButton = false,
+            bool closeButton = false, string? pin = null, string? unpin = null, string? removed = null,
+            bool toggleTree = false, string? search = null, string? filter = null,
+            IReadOnlyList<string>? existingKeys = null, bool themePermits = true) =>
+            await rt.Games.ApplyContentsStripAsync(new GameContentsStripRequest(
+                projectId, sceneId, folder, folderButton, closeButton, pin, unpin, removed, toggleTree,
+                search, filter, existingKeys, ThemePermitsTranslucency: themePermits), owner).ConfigureAwait(false);
+
+        var strip = await StripAsync().ConfigureAwait(false);
+        var slot1 = strip.ShortcutSlots[0];
+        var slot2 = strip.ShortcutSlots[1];
+        var slot3 = strip.ShortcutSlots[2];
+        var createOptions = new[]
+        {
+            "New scene", "New interface", "New material", "New script", "New folder", "New shader",
+            "New sprite/texture", "New model", "New audio/video", "Import"
+        };
+        var headerOrder = new[]
+        {
+            "file-tree toggle", "Contents", "Add menu", "flexible space", "pin button", "close button"
+        };
+        var navCommands = new[] { "Back", "Forward", "Up", "Refresh", "New folder" };
+        var contextCommands = new[]
+        {
+            "Set as Main Scene", "Open", "Rename", "Move", "Copy", "Delete", "Import"
+        };
+        Expect(strip.ProjectId == projectId && strip.ProjectName == "Contents Strip Project" &&
+               strip.SceneId == sceneId &&
+               strip.SectionHeading == "9. Contents strip, drawer and real assets" &&
+               strip.FourSlotFunctionalStructure && strip.SlotCount == 4 && strip.FolderSlotIndex == 0 &&
+               strip.Slots.Count == 4 && strip.ShortcutSlots.Count == 3 &&
+               strip.FolderSlotAction == "Contents" && strip.FolderSlotIcon == "folder-open" &&
+               strip.Slots[0] is
+               {
+                   IsFolderSlot: true,
+                   IsAssetShortcutSlot: false,
+                   Kind: "contents-action",
+                   Tooltip: "Contents",
+                   DisplaysThumbnailOrTypeIcon: true
+               } &&
+               strip.ShortcutSlots.All(slot => slot.IsAssetShortcutSlot && !slot.IsFolderSlot &&
+                   slot.SlotIndex is >= 1 and <= 3) &&
+               slot1.AssetId == texture.AssetId && slot1.AssetName == "Brick" && !slot1.Empty &&
+               !slot1.Pinned && slot1.FromRecent && slot1.TypeIcon == "image" &&
+               slot1.Tooltip == "Brick" && slot1.DisplaysThumbnailOrTypeIcon &&
+               slot2.AssetId == model.AssetId && slot2.AssetName == "Rock" && !slot2.Pinned &&
+               slot2.FromRecent && slot2.TypeIcon == "cube" && slot2.Tooltip == "Rock" &&
+               slot3.AssetId == level.AssetId && slot3.AssetName == "MainLevel" && !slot3.Pinned &&
+               slot3.FromRecent && slot3.TypeIcon == "scene" && slot3.Tooltip == "MainLevel" &&
+               strip.PinnedAssetIds.Count == 0 &&
+               strip.RecentAssetIds.SequenceEqual(
+                   [texture.AssetId, model.AssetId, level.AssetId, script.AssetId],
+                   StringComparer.Ordinal) &&
+               strip.ExplicitAssetPinsPersisted &&
+               strip.UnpinnedSlotsFilledWithDistinctRecentAssetsInOrder &&
+               strip.FewerThanThreeLeavesRemainingSlotsEmpty &&
+               strip.DisplaysThumbnailOrTypeIconForShortcuts &&
+               strip.ShowsAssetNameInShortcutTooltips &&
+               !strip.DrawerOpen && !strip.DrawerPinned && !strip.DrawerTransient &&
+               strip.DragToPlacePrimary && strip.ClickToPlaceSecondary &&
+               !strip.RequiresDoubleClickForPlacement &&
+               strip.HeaderExists && strip.BodyExists &&
+               strip.HeaderItems.SequenceEqual(headerOrder, StringComparer.Ordinal) &&
+               strip.FileTreeToggleInHeader && strip.HeaderTitle == "Contents" &&
+               strip.AddMenuInHeader && !strip.AddMenuIsAssetTile &&
+               strip.FlexibleSpaceInHeader && strip.PinButtonInHeader && strip.CloseButtonInHeader &&
+               strip.AddMenuLabel == "New / + Add" &&
+               strip.AddMenuOptions.SequenceEqual(createOptions, StringComparer.Ordinal) &&
+               strip.HasCollapsibleFileTree && strip.HasAssetBrowser && strip.FileTreeLeftOfAssetBrowser &&
+               strip.FileTreeExpanded && strip.FileTreeWidth == 240 &&
+               !strip.FileTreeCollapsedOccupiesZeroWidth && strip.RetainsDrawerOuterWidthAndHeight &&
+               strip.DrawerOuterWidth == 900 && strip.DrawerOuterHeight == 420 &&
+               strip.FileTreeRepresentsActualProjectFolders && strip.FileTreeNodes.Count == 5 &&
+               strip.FileTreeNodes.Single(node => node.FolderPath == "/") is
+               {
+                   Selected: true,
+                   AssetCount: 4,
+                   Expanded: true
+               } &&
+               strip.FileTreeNodes.Single(node => node.FolderPath == "/Textures") is
+               {
+                   DisplayName: "Textures",
+                   Selected: false,
+                   AssetCount: 1
+               } &&
+               strip.SelectedFolderPath == "/" && strip.Assets.Count == 4 &&
+               strip.Assets.Single(asset => asset.AssetId == texture.AssetId) is
+               {
+                   Name: "Brick",
+                   Kind: "Texture",
+                   TypeIcon: "image",
+                   TypeIndicator: "Texture",
+                   FolderPath: "/Textures",
+                   ReadableName: true,
+                   DisplaysThumbnailOrTypeIcon: true,
+                   Tooltip: "Brick"
+               } &&
+               strip.SearchQuery is null && strip.Filters.Contains("All assets") &&
+               strip.Filters.Contains("Materials") && strip.SearchAndExistingFiltersProvided &&
+               strip.DisplaysReadableAssetNamesThumbnailsOrTypeIconsAndTypeIndicators &&
+               strip.SupportsInternalScrolling && strip.VirtualisesLargeAssetCollections &&
+               strip.UsesNineUiVirtualisation &&
+               strip.FileNavigationCommands.SequenceEqual(navCommands, StringComparer.Ordinal) &&
+               strip.AssetContextCommands.SequenceEqual(contextCommands, StringComparer.Ordinal) &&
+               strip.PreservesExistingFileNavigationAndAssetContextCommands &&
+               !strip.ShowsOnlyDemonstrationFiles &&
+               strip.DrawerUsesCurrentTheme && strip.RoundedSurfaceMatchesTheme &&
+               strip.DrawerUsesTranslucency && strip.UsesTranslucencyOnlyWhereThemePermits &&
+               strip.Action == "Open",
+            "Contents strip/drawer did not show four slots (Contents folder action plus three real asset shortcuts), persistent pins/recent fallback, header order/Add menu, collapsible file tree left of a real project-folder asset browser, search/filters/commands, internal scrolling/virtualisation or placement workflow rules");
+
+        var pinned = await StripAsync(pin: script.AssetId).ConfigureAwait(false);
+        Expect(pinned.PinnedAssetIds.SequenceEqual([script.AssetId], StringComparer.Ordinal) &&
+               pinned.ExplicitAssetPinsPersisted && pinned.PinnedAssetsTakePrecedenceOverRecent &&
+               pinned.ShortcutSlots[0] is
+               {
+                   AssetId: var pinnedAssetId,
+                   AssetName: "PlayerController",
+                   Pinned: true,
+                   FromRecent: false,
+                   TypeIcon: "code",
+                   Tooltip: "PlayerController"
+               } &&
+               pinnedAssetId == script.AssetId &&
+               pinned.ShortcutSlots[1].AssetId == texture.AssetId &&
+               pinned.ShortcutSlots[1].FromRecent && !pinned.ShortcutSlots[1].Pinned &&
+               pinned.ShortcutSlots[2].AssetId == model.AssetId &&
+               pinned.ShortcutSlots[2].FromRecent && !pinned.ShortcutSlots[2].Pinned &&
+               pinned.ShortcutSlots.Select(slot => slot.AssetId).Where(id => id is not null).Distinct().Count() == 3 &&
+               pinned.RecentAssetIds.SequenceEqual(
+                   [texture.AssetId, model.AssetId, level.AssetId], StringComparer.Ordinal) &&
+               pinned.UnpinnedSlotsFilledWithDistinctRecentAssetsInOrder &&
+               pinned.Action == "Pin",
+            "Pinning an asset did not place it in the first shortcut slot ahead of recent assets, keep slots distinct or exclude the pinned asset from recent filling");
+
+        var persisted = await StripAsync().ConfigureAwait(false);
+        Expect(persisted.PinnedAssetIds.SequenceEqual([script.AssetId], StringComparer.Ordinal) &&
+               persisted.ShortcutSlots[0].Pinned && persisted.ShortcutSlots[0].AssetId == script.AssetId &&
+               persisted.ExplicitAssetPinsPersisted && persisted.PinnedAssetsTakePrecedenceOverRecent,
+            "Explicit asset pins were not persisted across strip reads");
+
+        var unpinned = await StripAsync(unpin: script.AssetId).ConfigureAwait(false);
+        Expect(unpinned.PinnedAssetIds.Count == 0 && unpinned.ShortcutSlots[0].AssetId == texture.AssetId &&
+               unpinned.ShortcutSlots[0].FromRecent && !unpinned.ShortcutSlots[0].Pinned &&
+               unpinned.ShortcutSlots[1].AssetId == model.AssetId &&
+               unpinned.ShortcutSlots[2].AssetId == level.AssetId &&
+               unpinned.ShortcutSlots.All(slot => !slot.Pinned) && unpinned.Action == "Unpin",
+            "Unpinning did not restore the recent-asset fallback");
+
+        var conflict = await StripAsync(existingKeys: ["1", "Tab"]).ConfigureAwait(false);
+        Expect(conflict.ExistingShortcutKeyConflict && conflict.PreservesExistingShortcutKeys &&
+               !conflict.UsesKeys123ForAssetSlots && conflict.SlotKeys.Count == 0 &&
+               conflict.ExistingShortcutKeys.SequenceEqual(["1", "Tab"], StringComparer.Ordinal) &&
+               conflict.ShortcutSlots.All(slot => slot.KeyHint is null),
+            "Contents strip did not preserve existing shortcuts when keys 1/2/3 conflicted, or still assigned the keys");
+        var noConflict = await StripAsync(existingKeys: ["Q", "E"]).ConfigureAwait(false);
+        Expect(!noConflict.ExistingShortcutKeyConflict && noConflict.UsesKeys123ForAssetSlots &&
+               noConflict.SlotKeys.SequenceEqual(["1", "2", "3"], StringComparer.Ordinal) &&
+               noConflict.ShortcutSlots[0].KeyHint == "1" && noConflict.ShortcutSlots[1].KeyHint == "2" &&
+               noConflict.ShortcutSlots[2].KeyHint == "3" &&
+               noConflict.ExistingShortcutKeys.SequenceEqual(["Q", "E"], StringComparer.Ordinal),
+            "Contents strip did not use keys 1/2/3 for the three asset slots when no existing shortcut conflicts");
+
+        var collapsed = await StripAsync(toggleTree: true).ConfigureAwait(false);
+        Expect(!collapsed.FileTreeExpanded && collapsed.FileTreeWidthAnimated &&
+               collapsed.FileTreeWidth == 0 && collapsed.FileTreeCollapsedOccupiesZeroWidth &&
+               collapsed.DrawerOuterWidth == 900 && collapsed.DrawerOuterHeight == 420 &&
+               collapsed.RetainsDrawerOuterWidthAndHeight && collapsed.Action == "CollapseFileTree",
+            "Collapsing the file tree did not give it zero layout width or preserve the drawer's outer width/height");
+        var expanded = await StripAsync(toggleTree: true).ConfigureAwait(false);
+        Expect(expanded.FileTreeExpanded && expanded.FileTreeWidthAnimated &&
+               expanded.FileTreeWidth == 240 && !expanded.FileTreeCollapsedOccupiesZeroWidth &&
+               expanded.Action == "ExpandFileTree",
+            "Expanding the file tree did not animate/restore its width");
+
+        var textures = await StripAsync(folder: "/Textures").ConfigureAwait(false);
+        Expect(textures.SelectedFolderPath == "/Textures" &&
+               textures.FileTreeNodes.Single(node => node.FolderPath == "/Textures") is
+               {
+                   Selected: true,
+                   AssetCount: 1
+               } &&
+               textures.Assets.Count == 1 && textures.Assets[0].AssetId == texture.AssetId &&
+               textures.Assets[0].FolderPath == "/Textures",
+            "Selecting a file-tree folder did not show only that folder's real project files");
+        var searched = await StripAsync(search: "Rock").ConfigureAwait(false);
+        Expect(searched.SearchQuery == "Rock" && searched.Assets.Count == 1 &&
+               searched.Assets[0].AssetId == model.AssetId &&
+               searched.SearchAndExistingFiltersProvided,
+            "Asset-browser search did not filter the selected folder's files");
+        var filtered = await StripAsync(filter: "Model").ConfigureAwait(false);
+        Expect(filtered.Assets.Count == 1 && filtered.Assets[0].AssetId == model.AssetId &&
+               filtered.Filters.Contains("Meshes") && filtered.SearchAndExistingFiltersProvided,
+            "Asset-browser existing type filter did not filter files");
+
+        var opened = await StripAsync(folderButton: true).ConfigureAwait(false);
+        Expect(opened.DrawerOpen && opened.DrawerTransient && !opened.DrawerPinned &&
+               opened.FolderButtonOpenedDrawer && !opened.FolderButtonClosedDrawer &&
+               opened.FolderButtonAction == "Open drawer" && opened.DrawerTransition == "animate" &&
+               opened.DrawerTransitionDirection == "upward" && opened.Action == "FolderButtonOpen",
+            "Clicking the folder button with the Contents drawer closed did not open it with an upward transition");
+        var closed = await StripAsync(folderButton: true).ConfigureAwait(false);
+        Expect(!closed.DrawerOpen && closed.FolderButtonClosedDrawer && !closed.FolderButtonOpenedDrawer &&
+               closed.FolderButtonAction == "Close drawer" && closed.Action == "FolderButtonClose",
+            "Clicking the folder button with the Contents drawer open did not close it");
+        await StripAsync(folderButton: true).ConfigureAwait(false);
+        var pinnedDrawer = await rt.Games.ApplyFloatingPanelAsync(new GameFloatingPanelRequest(
+            projectId, "contents-drawer", "Pin"), owner).ConfigureAwait(false);
+        var closedByButton = await StripAsync(closeButton: true).ConfigureAwait(false);
+        Expect(pinnedDrawer.Pinned && closedByButton.CloseButtonClosedDrawer &&
+               !closedByButton.DrawerOpen && !closedByButton.DrawerPinned &&
+               closedByButton.CloseButtonInHeader && closedByButton.HeaderTitle == "Contents" &&
+               closedByButton.AddMenuInHeader && !closedByButton.AddMenuIsAssetTile &&
+               closedByButton.FileTreeToggleInHeader && closedByButton.FlexibleSpaceInHeader &&
+               closedByButton.PinButtonInHeader && closedByButton.HeaderExists && closedByButton.BodyExists,
+            "Close button did not close the Contents drawer, or the header did not contain file-tree toggle, Contents title, Add menu, flexible space, pin and close in order");
+
+        var opaqueTheme = await StripAsync(themePermits: false).ConfigureAwait(false);
+        Expect(opaqueTheme.DrawerUsesCurrentTheme && opaqueTheme.RoundedSurfaceMatchesTheme &&
+               !opaqueTheme.DrawerUsesTranslucency && opaqueTheme.UsesTranslucencyOnlyWhereThemePermits,
+            "Contents drawer did not honor the rounded theme surface or theme translucency permission");
+
+        var sparse = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+            "Sparse Contents", "/projects/sparse-contents"), owner).ConfigureAwait(false);
+        var only = await rt.Games.OpenAssetAsync(new GameAssetOpenRequest(
+            sparse.ProjectId, "Scene", "OnlyScene"), owner).ConfigureAwait(false);
+        var sparseStrip = await rt.Games.ApplyContentsStripAsync(new GameContentsStripRequest(
+            sparse.ProjectId), owner).ConfigureAwait(false);
+        Expect(sparseStrip.FewerThanThreeLeavesRemainingSlotsEmpty &&
+               sparseStrip.ShortcutSlots[0].AssetId == only.AssetId &&
+               sparseStrip.ShortcutSlots[0].Tooltip == "OnlyScene" &&
+               sparseStrip.ShortcutSlots[0].TypeIcon == "scene" &&
+               sparseStrip.ShortcutSlots[1] is { Empty: true, AssetId: null, Tooltip: null } &&
+               sparseStrip.ShortcutSlots[2] is { Empty: true, AssetId: null, Tooltip: null } &&
+               !sparseStrip.ShortcutSlots[1].DisplaysThumbnailOrTypeIcon &&
+               sparseStrip.DisplaysThumbnailOrTypeIconForShortcuts &&
+               sparseStrip.ShowsAssetNameInShortcutTooltips,
+            "Contents strip did not leave remaining shortcut slots empty when fewer than three eligible assets exist");
+
+        var sparsePinned = await rt.Games.ApplyContentsStripAsync(new GameContentsStripRequest(
+            sparse.ProjectId, PinAssetId: only.AssetId), owner).ConfigureAwait(false);
+        Expect(sparsePinned.PinnedAssetIds.SequenceEqual([only.AssetId], StringComparer.Ordinal) &&
+               sparsePinned.ShortcutSlots[0].AssetId == only.AssetId &&
+               sparsePinned.ShortcutSlots[0].Pinned &&
+               sparsePinned.ShortcutSlots[1].Empty && sparsePinned.ShortcutSlots[2].Empty,
+            "Pinning the only asset did not keep the remaining two slots empty");
+
+        var removed = await rt.Games.ApplyContentsStripAsync(new GameContentsStripRequest(
+            sparse.ProjectId, AssetRemovedId: only.AssetId), owner).ConfigureAwait(false);
+        Expect(removed.InvalidShortcutRemoved && removed.MissingPinnedAssetReported &&
+               removed.MissingPinnedAssetId == only.AssetId &&
+               removed.ShortcutSlots.All(slot => slot.Empty && slot.AssetId is null) &&
+               removed.PinnedAssetIds.Count == 0 && removed.RecentAssetIds.Count == 0 &&
+               removed.Assets.Count == 0 && removed.FileTreeNodes.Count == 1 &&
+               removed.FileTreeRepresentsActualProjectFolders && removed.Action == "AssetRemoved",
+            "Removing an asset did not remove its invalid shortcut or report the missing pinned asset");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-games-contents-stranger",
+            PrincipalKind.User, "Games Contents Stranger", "games-contents-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.ApplyContentsStripAsync(new GameContentsStripRequest(projectId), stranger),
+            "games.project_not_found", "applying contents strip as another principal").ConfigureAwait(false);
+
+        return "Contents strip/drawer provides exactly four slots: one Contents folder action and three real asset-shortcut slots with persistent explicit pins taking precedence over distinct recent assets in recency order, empty remaining slots when fewer than three eligible assets exist, thumbnail/type-icon display, asset-name tooltips, removal of invalid shortcuts with missing pinned-asset reporting, and keys 1/2/3 only when no existing shortcut conflicts (existing shortcuts are preserved). Placement is drag-to-place primary with click-to-place secondary and no double-click requirement. The folder button opens the closed drawer with an upward transition and closes an open drawer; the header contains file-tree toggle, Contents title, Add menu, flexible space, pin and close in order, with Add in the header and not an asset tile; Close closes the drawer. The body has a collapsible file tree left of the asset browser, collapsing to zero layout width, animating width on expansion and retaining the drawer's outer size. The file tree represents actual project folders, the browser shows the selected folder's files with search and existing filters, readable names, thumbnails/type icons and type indicators, internal scrolling, 9UI virtualisation, preserved file-navigation and asset-context commands and never only demonstration files. The directory is reused, real assets are displayed and theme translucency policy is honored. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

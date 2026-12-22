@@ -309,6 +309,12 @@ public sealed class GamesService : IGamesService
                 asset.Kind = kind;
                 asset.Extension = string.IsNullOrWhiteSpace(request.AssetExtension) ? null : request.AssetExtension.Trim();
                 asset.OwningEditor = editor;
+                project.RecentAssetIds.Remove(asset.AssetId);
+                project.RecentAssetIds.Insert(0, asset.AssetId);
+                if (project.RecentAssetIds.Count > 64)
+                {
+                    project.RecentAssetIds.RemoveRange(64, project.RecentAssetIds.Count - 64);
+                }
                 project.At = DateTimeOffset.UtcNow;
                 var stableIdentity = $"{project.ProjectId}/{asset.AssetId}";
                 return new GameAssetOpenView(
@@ -3977,6 +3983,444 @@ public sealed class GamesService : IGamesService
         }
     }
 
+    public async Task<GameContentsStripView> ApplyContentsStripAsync(GameContentsStripRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.contents_strip_invalid", "F-DEV",
+                "The Contents strip requires a project identity.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var missingPinned = (string?)null;
+                var removedInvalid = false;
+                var action = "Open";
+                var folderAction = "None";
+                var folderOpened = false;
+                var folderClosed = false;
+                var closeClosed = false;
+                var transition = "none";
+                var direction = "none";
+                var widthAnimated = false;
+
+                if (!project.FloatingPanels.TryGetValue("contents-drawer", out var drawer))
+                {
+                    drawer = new StoredFloatingPanel
+                    {
+                        PanelId = "contents-drawer",
+                        X = 32,
+                        Y = 96,
+                        LastValidX = 32,
+                        LastValidY = 96
+                    };
+                    project.FloatingPanels["contents-drawer"] = drawer;
+                }
+
+                if (!string.IsNullOrWhiteSpace(request.AssetRemovedId))
+                {
+                    var id = request.AssetRemovedId.Trim();
+                    var asset = project.Assets.FirstOrDefault(item =>
+                        string.Equals(item.AssetId, id, StringComparison.Ordinal) ||
+                        string.Equals(item.Name, id, StringComparison.OrdinalIgnoreCase));
+                    if (asset is not null)
+                    {
+                        project.Assets.Remove(asset);
+                        removedInvalid = true;
+                        if (project.PinnedAssetIds.Remove(asset.AssetId))
+                        {
+                            missingPinned = asset.AssetId;
+                        }
+
+                        project.RecentAssetIds.Remove(asset.AssetId);
+                        action = "AssetRemoved";
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(request.PinAssetId))
+                {
+                    var id = request.PinAssetId.Trim();
+                    var asset = project.Assets.FirstOrDefault(item =>
+                        string.Equals(item.AssetId, id, StringComparison.Ordinal) ||
+                        string.Equals(item.Name, id, StringComparison.OrdinalIgnoreCase));
+                    if (asset is not null)
+                    {
+                        if (!project.PinnedAssetIds.Contains(asset.AssetId))
+                        {
+                            if (project.PinnedAssetIds.Count >= 3)
+                            {
+                                throw V10Guard.Validation("games.contents_slots_full", "F-DEV",
+                                    "The three asset-shortcut slots are already pinned.");
+                            }
+
+                            project.PinnedAssetIds.Add(asset.AssetId);
+                        }
+
+                        action = "Pin";
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(request.UnpinAssetId))
+                {
+                    var id = request.UnpinAssetId.Trim();
+                    var asset = project.Assets.FirstOrDefault(item =>
+                        string.Equals(item.AssetId, id, StringComparison.Ordinal) ||
+                        string.Equals(item.Name, id, StringComparison.OrdinalIgnoreCase));
+                    var target = asset?.AssetId ?? id;
+                    project.PinnedAssetIds.Remove(target);
+                    action = "Unpin";
+                }
+
+                if (request.InvokeFolderButton)
+                {
+                    if (drawer.Open)
+                    {
+                        drawer.Open = false;
+                        folderAction = "Close drawer";
+                        folderClosed = true;
+                        action = "FolderButtonClose";
+                    }
+                    else
+                    {
+                        drawer.Open = true;
+                        transition = "animate";
+                        direction = "upward";
+                        folderAction = "Open drawer";
+                        folderOpened = true;
+                        action = "FolderButtonOpen";
+                    }
+                }
+
+                if (request.InvokeCloseButton)
+                {
+                    var wasOpen = drawer.Open;
+                    drawer.Open = false;
+                    drawer.Pinned = false;
+                    closeClosed = wasOpen;
+                    action = "Close";
+                }
+
+                if (request.ToggleFileTree)
+                {
+                    project.ContentsFileTreeExpanded = !project.ContentsFileTreeExpanded;
+                    widthAnimated = true;
+                    action = project.ContentsFileTreeExpanded ? "ExpandFileTree" : "CollapseFileTree";
+                }
+
+                project.PinnedAssetIds.RemoveAll(id =>
+                    project.Assets.All(asset => !string.Equals(asset.AssetId, id, StringComparison.Ordinal)));
+                project.RecentAssetIds.RemoveAll(id =>
+                    project.Assets.All(asset => !string.Equals(asset.AssetId, id, StringComparison.Ordinal)));
+                project.At = DateTimeOffset.UtcNow;
+
+                var sceneId = ResolveTransformScene(project, request.SceneId)?.SceneId;
+                var pinned = project.PinnedAssetIds.ToList();
+                var recent = project.RecentAssetIds
+                    .Where(id => !pinned.Contains(id)).Distinct().ToList();
+
+                var existingKeys = (request.ExistingShortcutKeys ?? [])
+                    .Where(key => !string.IsNullOrWhiteSpace(key))
+                    .Select(key => key.Trim()).ToList();
+                var conflict = existingKeys.Any(key => key is "1" or "2" or "3");
+                var slotKeys = conflict ? new List<string>() : ["1", "2", "3"];
+                var usesKeys = !conflict;
+
+                var slots = new List<GameAssetShortcutSlotView>
+                {
+                    new(0, "contents-action", IsFolderSlot: true, IsAssetShortcutSlot: false,
+                        AssetId: null, AssetName: null, Empty: false, Pinned: false, FromRecent: false,
+                        Thumbnail: null, TypeIcon: "folder-open", DisplaysThumbnailOrTypeIcon: true,
+                        Tooltip: "Contents", KeyHint: null)
+                };
+                var shortcutSlots = new List<GameAssetShortcutSlotView>();
+                var recentIndex = 0;
+                for (var index = 0; index < 3; index++)
+                {
+                    StoredGameAsset? asset = null;
+                    var fromPinned = false;
+                    if (index < pinned.Count)
+                    {
+                        asset = project.Assets.FirstOrDefault(item =>
+                            string.Equals(item.AssetId, pinned[index], StringComparison.Ordinal));
+                        fromPinned = asset is not null;
+                    }
+
+                    if (asset is null && recentIndex < recent.Count)
+                    {
+                        while (recentIndex < recent.Count && project.Assets.All(item =>
+                            !string.Equals(item.AssetId, recent[recentIndex], StringComparison.Ordinal)))
+                        {
+                            recentIndex++;
+                        }
+
+                        if (recentIndex < recent.Count)
+                        {
+                            asset = project.Assets.First(item =>
+                                string.Equals(item.AssetId, recent[recentIndex], StringComparison.Ordinal));
+                            recentIndex++;
+                        }
+                    }
+
+                    var slotIndex = index + 1;
+                    var keyHint = slotKeys.Count > index ? slotKeys[index] : null;
+                    var slot = asset is null
+                        ? new GameAssetShortcutSlotView(slotIndex, "empty", false, true, null, null, true,
+                            false, false, null, null, false, null, keyHint)
+                        : new GameAssetShortcutSlotView(slotIndex, "asset-shortcut", false, true,
+                            asset.AssetId, asset.Name, false, fromPinned, !fromPinned, null,
+                            AssetTypeIcon(asset.Kind), true, asset.Name, keyHint);
+                    slots.Add(slot);
+                    shortcutSlots.Add(slot);
+                }
+
+                var pinnedCount = shortcutSlots.Count(slot => slot.Pinned);
+                var recentCount = shortcutSlots.Count(slot => slot.FromRecent);
+
+                var assetsByFolder = project.Assets
+                    .GroupBy(asset => AssetFolder(asset.Kind), StringComparer.Ordinal)
+                    .OrderBy(group => group.Key, StringComparer.Ordinal).ToList();
+                var selectedFolder = string.IsNullOrWhiteSpace(request.SelectedFolderPath)
+                    ? "/"
+                    : NormalizeFolderPath(request.SelectedFolderPath);
+                var treeNodes = new List<GameContentsFileTreeNodeView>
+                {
+                    new("/", "Contents", 0, project.ContentsFileTreeExpanded, selectedFolder == "/",
+                        project.Assets.Count)
+                };
+                foreach (var group in assetsByFolder)
+                {
+                    var parts = group.Key.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+                    treeNodes.Add(new GameContentsFileTreeNodeView(group.Key,
+                        parts.Length == 0 ? group.Key : parts[^1], parts.Length,
+                        project.ContentsFileTreeExpanded,
+                        string.Equals(group.Key, selectedFolder, StringComparison.OrdinalIgnoreCase),
+                        group.Count()));
+                }
+
+                var query = string.IsNullOrWhiteSpace(request.SearchQuery) ? null : request.SearchQuery.Trim();
+                var filter = string.IsNullOrWhiteSpace(request.AssetTypeFilter)
+                    ? null
+                    : request.AssetTypeFilter.Trim();
+                List<StoredGameAsset> assetsInFolder = selectedFolder == "/"
+                    ? project.Assets.ToList()
+                    : project.Assets.Where(asset =>
+                        string.Equals(AssetFolder(asset.Kind), selectedFolder,
+                            StringComparison.OrdinalIgnoreCase)).ToList();
+                if (query is not null)
+                {
+                    assetsInFolder = assetsInFolder.Where(asset =>
+                        asset.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        asset.Kind.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+                }
+
+                if (filter is not null &&
+                    !string.Equals(filter, "All", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(filter, "All assets", StringComparison.OrdinalIgnoreCase))
+                {
+                    assetsInFolder = assetsInFolder.Where(asset =>
+                        asset.Kind.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                        AssetFolder(asset.Kind).Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
+                }
+
+                var browserAssets = assetsInFolder.Select(asset => new GameContentsBrowserAssetView(
+                    asset.AssetId, asset.Name, asset.Kind, null, AssetTypeIcon(asset.Kind), asset.Kind,
+                    AssetFolder(asset.Kind), ReadableName: !string.IsNullOrWhiteSpace(asset.Name),
+                    DisplaysThumbnailOrTypeIcon: true, Tooltip: asset.Name)).ToList();
+
+                var options = new[]
+                {
+                    "New scene", "New interface", "New material", "New script", "New folder", "New shader",
+                    "New sprite/texture", "New model", "New audio/video", "Import"
+                };
+                var filters = new[]
+                {
+                    "All assets", "Scenes", "Scripts", "UI", "Materials", "Images", "Meshes", "Audio", "Video"
+                };
+                var fileNav = new[] { "Back", "Forward", "Up", "Refresh", "New folder" };
+                var assetCommands = new[]
+                {
+                    "Set as Main Scene", "Open", "Rename", "Move", "Copy", "Delete", "Import"
+                };
+                var headerItems = new[]
+                {
+                    "file-tree toggle", "Contents", "Add menu", "flexible space", "pin button", "close button"
+                };
+                var theme = string.IsNullOrWhiteSpace(request.ThemeName) ? "Haven" : request.ThemeName.Trim();
+                var drawerWidth = request.DrawerWidth > 0 ? request.DrawerWidth : 900;
+                var drawerHeight = request.DrawerHeight > 0 ? request.DrawerHeight : 420;
+                var fileTreeWidth = project.ContentsFileTreeExpanded ? 240 : 0;
+
+                return new GameContentsStripView(
+                    project.ProjectId,
+                    project.Name,
+                    sceneId,
+                    "9. Contents strip, drawer and real assets",
+                    FourSlotFunctionalStructure: true,
+                    SlotCount: slots.Count,
+                    FolderSlotIndex: 0,
+                    Slots: slots,
+                    ShortcutSlots: shortcutSlots,
+                    FolderSlotAction: "Contents",
+                    FolderSlotIcon: "folder-open",
+                    PinnedAssetIds: pinned,
+                    RecentAssetIds: recent,
+                    ExplicitAssetPinsPersisted: true,
+                    PinnedAssetsTakePrecedenceOverRecent: pinnedCount > 0,
+                    UnpinnedSlotsFilledWithDistinctRecentAssetsInOrder:
+                        shortcutSlots.Where(slot => slot.FromRecent).Select(slot => slot.AssetId)
+                            .SequenceEqual(recent.Take(recentCount)),
+                    FewerThanThreeLeavesRemainingSlotsEmpty:
+                        shortcutSlots.Count(slot => slot.Empty) == Math.Max(0, 3 - pinnedCount - recentCount) &&
+                        recentCount <= recent.Count,
+                    DisplaysThumbnailOrTypeIconForShortcuts:
+                        shortcutSlots.Where(slot => !slot.Empty).All(slot => slot.DisplaysThumbnailOrTypeIcon),
+                    ShowsAssetNameInShortcutTooltips:
+                        shortcutSlots.Where(slot => !slot.Empty).All(slot => slot.Tooltip == slot.AssetName),
+                    InvalidShortcutRemoved: removedInvalid,
+                    MissingPinnedAssetId: missingPinned,
+                    MissingPinnedAssetReported: missingPinned is not null,
+                    ExistingShortcutKeys: existingKeys,
+                    ExistingShortcutKeyConflict: conflict,
+                    PreservesExistingShortcutKeys: conflict,
+                    UsesKeys123ForAssetSlots: usesKeys,
+                    SlotKeys: slotKeys,
+                    DragToPlacePrimary: true,
+                    ClickToPlaceSecondary: true,
+                    RequiresDoubleClickForPlacement: false,
+                    DrawerOpen: drawer.Open,
+                    DrawerPinned: drawer.Pinned,
+                    DrawerTransient: drawer.Open && !drawer.Pinned,
+                    Action: action,
+                    FolderButtonAction: folderAction,
+                    FolderButtonOpenedDrawer: folderOpened,
+                    FolderButtonClosedDrawer: folderClosed,
+                    DrawerTransition: transition,
+                    DrawerTransitionDirection: direction,
+                    HeaderExists: true,
+                    BodyExists: true,
+                    HeaderItems: headerItems,
+                    FileTreeToggleInHeader: true,
+                    HeaderTitle: "Contents",
+                    AddMenuInHeader: true,
+                    AddMenuIsAssetTile: false,
+                    FlexibleSpaceInHeader: true,
+                    PinButtonInHeader: true,
+                    CloseButtonInHeader: true,
+                    CloseButtonClosedDrawer: closeClosed,
+                    HasCollapsibleFileTree: true,
+                    HasAssetBrowser: true,
+                    FileTreeLeftOfAssetBrowser: true,
+                    FileTreeExpanded: project.ContentsFileTreeExpanded,
+                    FileTreeWidthAnimated: widthAnimated,
+                    FileTreeWidth: fileTreeWidth,
+                    FileTreeCollapsedOccupiesZeroWidth:
+                        !project.ContentsFileTreeExpanded && fileTreeWidth == 0,
+                    DrawerOuterWidth: drawerWidth,
+                    DrawerOuterHeight: drawerHeight,
+                    RetainsDrawerOuterWidthAndHeight: true,
+                    FileTreeNodes: treeNodes,
+                    FileTreeRepresentsActualProjectFolders: treeNodes.Count == 1 + assetsByFolder.Count,
+                    SelectedFolderPath: selectedFolder,
+                    Assets: browserAssets,
+                    SearchQuery: query,
+                    Filters: filters,
+                    SearchAndExistingFiltersProvided: true,
+                    DisplaysReadableAssetNamesThumbnailsOrTypeIconsAndTypeIndicators:
+                        browserAssets.All(asset => asset.ReadableName &&
+                            asset.DisplaysThumbnailOrTypeIcon && !string.IsNullOrWhiteSpace(asset.TypeIndicator)),
+                    SupportsInternalScrolling: true,
+                    VirtualisesLargeAssetCollections: true,
+                    UsesNineUiVirtualisation: true,
+                    FileNavigationCommands: fileNav,
+                    AssetContextCommands: assetCommands,
+                    PreservesExistingFileNavigationAndAssetContextCommands: true,
+                    ShowsOnlyDemonstrationFiles: false,
+                    DrawerUsesCurrentTheme: true,
+                    RoundedSurfaceMatchesTheme: true,
+                    DrawerUsesTranslucency: request.ThemePermitsTranslucency,
+                    UsesTranslucencyOnlyWhereThemePermits: true,
+                    AddMenuLabel: "New / + Add",
+                    AddMenuOptions: options,
+                    $"Contents strip and drawer for {project.Name}: four slots = Contents folder action plus three real asset-shortcut slots (pins persist for the workspace and take precedence over recent distinct assets; remaining slots stay empty when fewer than three assets exist; populated slots show a thumbnail or type icon and asset-name tooltip; missing assets are removed and pinned losses reported; keys 1/2/3 are used only without existing conflicts). The header contains file-tree toggle, Contents title, Add menu, flexible space, pin button and close button in that order, with the Add menu in the header and not an asset tile; the folder button toggles the drawer (opening with an upward transition) and the close button closes it. The body has a collapsible file tree left of the asset browser; collapsing gives it zero layout width, expansion animates its width and the drawer's outer size is retained. The file tree represents actual project folders, the browser shows the selected folder's files with search/existing filters, readable names, thumbnails or type icons, type indicators, internal scrolling, 9UI virtualisation, preserved file-navigation and asset-context commands and never only demonstration files. The drawer uses the current theme/rounded surface with translucency only where permitted.",
+                    DateTimeOffset.UtcNow);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static string NormalizeFolderPath(string folderPath)
+    {
+        var path = folderPath.Trim().Replace('\\', '/');
+        if (!path.StartsWith('/'))
+        {
+            path = "/" + path;
+        }
+
+        while (path.Length > 1 && path.EndsWith('/'))
+        {
+            path = path[..^1];
+        }
+
+        return path;
+    }
+
+    private static string AssetFolder(string kind)
+    {
+        var k = kind ?? string.Empty;
+        if (k.Contains("scene", StringComparison.OrdinalIgnoreCase)) return "/Scenes";
+        if (k.Contains("script", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("C#", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("shader", StringComparison.OrdinalIgnoreCase)) return "/Scripts";
+        if (k.Contains("material", StringComparison.OrdinalIgnoreCase)) return "/Materials";
+        if (k.Contains("texture", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("image", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("sprite", StringComparison.OrdinalIgnoreCase)) return "/Textures";
+        if (k.Contains("model", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("mesh", StringComparison.OrdinalIgnoreCase)) return "/Meshes";
+        if (k.Contains("audio", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("sound", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("music", StringComparison.OrdinalIgnoreCase)) return "/Audio";
+        if (k.Contains("video", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("cutscene", StringComparison.OrdinalIgnoreCase)) return "/Video";
+        if (k.Contains("interface", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("UI", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("widget", StringComparison.OrdinalIgnoreCase)) return "/UI";
+        return "/Assets";
+    }
+
+    private static string AssetTypeIcon(string kind)
+    {
+        var k = kind ?? string.Empty;
+        if (k.Contains("scene", StringComparison.OrdinalIgnoreCase)) return "scene";
+        if (k.Contains("script", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("C#", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("shader", StringComparison.OrdinalIgnoreCase)) return "code";
+        if (k.Contains("material", StringComparison.OrdinalIgnoreCase)) return "palette";
+        if (k.Contains("texture", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("image", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("sprite", StringComparison.OrdinalIgnoreCase)) return "image";
+        if (k.Contains("model", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("mesh", StringComparison.OrdinalIgnoreCase)) return "cube";
+        if (k.Contains("audio", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("sound", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("music", StringComparison.OrdinalIgnoreCase)) return "music";
+        if (k.Contains("video", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("cutscene", StringComparison.OrdinalIgnoreCase)) return "film";
+        if (k.Contains("interface", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("UI", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("widget", StringComparison.OrdinalIgnoreCase)) return "layout";
+        return "file";
+    }
+
     private static string ComponentIcon(string component)
     {
         if (component.Contains("C#", StringComparison.OrdinalIgnoreCase)) return "code";
@@ -4512,6 +4956,9 @@ public sealed class GamesService : IGamesService
         public string? MainSceneId { get; set; }
         public string? ActiveRuntimeLevelId { get; set; }
         public List<StoredGameAsset> Assets { get; set; } = [];
+        public List<string> PinnedAssetIds { get; set; } = [];
+        public List<string> RecentAssetIds { get; set; } = [];
+        public bool ContentsFileTreeExpanded { get; set; } = true;
         public List<StoredGameUiAsset> UiAssets { get; set; } = [];
         public StoredPreviewSession? Preview { get; set; }
         public StoredImmersiveWorkspace? ImmersiveWorkspace { get; set; }

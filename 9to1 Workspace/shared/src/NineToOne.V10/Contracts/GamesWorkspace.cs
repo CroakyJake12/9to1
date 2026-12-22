@@ -534,4 +534,6 @@ public interface IGamesService
         CancellationToken ct = default);
     Task<GameFloatingPanelView> ApplyFloatingPanelAsync(GameFloatingPanelRequest request,
         RequestContext ctx, CancellationToken ct = default);
+    Task<GameContentsStripView> ApplyContentsStripAsync(GameContentsStripRequest request,
+        RequestContext ctx, CancellationToken ct = default);
 }
