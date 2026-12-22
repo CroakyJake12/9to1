@@ -53,3 +53,41 @@ task/effect records only; nothing was sent, moved or written to real items.
   with an empty Task identity, so Task identity was defaulted for the run.
 - No node/build/connect verification beyond Automations; R-0013 remains
   `ACKNOWLEDGED`, not `READY_FOR_INTEGRATION`.
+
+## Follow-up: Confirm, receipt and reconciliation verified (2026-12-22)
+
+- **Confirm completed** `effect-1` through the real CUI Confirm action
+  (`effects.confirm`): canonical state `completed`, `receiptId = receipt-1`,
+  `currentItem = Archive/Synthetic item`, `canUndo = true`,
+  `undoAction = Undo move`; CUI status showed
+  `Confirmed effect effect-1: completed · receipt receipt-1 · undo: Undo move`.
+  Audit: `task_effects.effect_confirmed`.
+  Evidence: `task-effects-confirmed-receipt-undo.png`.
+- Queue `effect-2`, clicked **Report uncertain**: state
+  `reconciliation-in-progress`, `reconciliationState = in-progress`,
+  `canRetry = false`, message reconciliation in progress before retry;
+  audit `task_effects.uncertain_reported`.
+  Evidence: `task-effects-reconciliation-in-progress.png`.
+- Clicked **Resolve reconciliation** with outcome `confirmed`: canonical state
+  `completed`, `reconciliationState = resolved-confirmed`,
+  `receiptId = receipt-1`, `canUndo = true`, `undoAction = Undo move`;
+  audit `task_effects.reconciliation_resolved`.
+- Queued `effect-3`; a Ctrl+Tab keyboard navigation landed on Confirm instead of
+  Report uncertain and confirmed `effect-3` with receipt `receipt-1` / Undo move
+  (additional `effect_confirmed` audit entry). Final canonical state has three
+  completed entries: `effect-1` (confirmed), `effect-2` (confirmed after
+  reconciliation), `effect-3` (confirmed); all expose receipt `receipt-1` and
+  `Undo move`.
+  Evidence: `task-effects-final-state.png`.
+
+## Remaining R-0013 gaps
+
+- Reconcile outcomes `failed` and `retry-required`, **Retry after
+  reconciliation**, **Report failed**, and **Correct failed entry** were not
+  exercised in real UI; no failed/corrected canonical entry exists.
+- Completed-entry **Open entry** was not separately clicked (completed entries
+  display current item/receipt/undo from canonical projection).
+- CUI keyboard focus order is not obvious in the tall scrolling panel; a
+  Shift+Tab navigation hit Confirm instead of Report uncertain, producing the
+  extra confirmed `effect-3`.
+- R-0013 remains `ACKNOWLEDGED`; not `READY_FOR_INTEGRATION`.
