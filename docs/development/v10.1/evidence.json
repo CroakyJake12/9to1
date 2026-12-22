@@ -1448,6 +1448,15 @@
       "V10-REQ-01462",
       "V10-REQ-01463",
       "V10-REQ-01464"
+    ],
+    "dev.maps-places-workspace": [
+      "V10-REQ-01465",
+      "V10-REQ-01466",
+      "V10-REQ-01467",
+      "V10-REQ-01468",
+      "V10-REQ-01469",
+      "V10-REQ-01470",
+      "V10-REQ-01471"
     ]
   },
   "product_checks": [

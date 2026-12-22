@@ -194,6 +194,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.automation-library-workspace", AutomationLibraryWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.automation-graph-workspace", AutomationGraphWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.automation-runs-workspace", AutomationRunsWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.maps-places-workspace", MapsPlacesWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -32854,6 +32855,132 @@ public sealed class VerificationRunner
             "Sharing/portability did not include graph/versions/dependencies without credentials/grants, keep device nodes recoverable or check executor capabilities without substituting actions");
 
         return "Automations Test draft shows selected sample inputs, draft revision and whether actions are simulated or real; sample Planner data is labelled; real external actions pass the same permission/confirmation boundary as a normal run; simulated results are labelled Dry run, distinct from Live test, never escalated to real effects and never a live receipt. Run history shows start, triggering event, pinned revision, executor and outcome; selecting a run reveals per-node attempts, permitted inputs, outputs, errors and waiting conditions; sensitive values are redacted by source/viewer rather than copied to unrestricted logs. Running automations stay on their starting revision; repeated triggering events reconcile against the admitted run identity; new drafts apply to new starts only and never rewrite running-node instructions midway. Waiting runs show why they wait, resume condition and expected time, persist continuation and release resources; reopening/restarting restores waiting without replaying committed nodes. Executor truth identifies local/cloud/device execution, device-bound Waiting for device or a specific restriction, and mobile background/missed-trigger limits rather than an unconditional timing guarantee. Retry identifies the failed node and new attempt while retaining successful outputs; uncertain consequential effects require reconciliation before repetition; Cancel reports the supported stop boundary and already committed work; partial success stays visible rather than a generic failure or false rollback. Sharing/importing includes graph, required versions and declared dependencies without credentials or original grants; unsupported device nodes remain recoverable; selecting a new executor checks real capabilities and never substitutes a similarly named action. Validation verified";
+    }
+
+    private async Task<string> MapsPlacesWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<MapsPlacesView> MapsAsync(MapsPlacesRequest request) =>
+            await rt.MapsPlaces.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var search = await MapsAsync(new MapsPlacesRequest("Search", MapId: "map-1",
+            Query: "coffee", ActiveSource: "Provider A",
+            SupportedQueryTypes: ["place names", "addresses", "categories", "coordinates"],
+            AmbiguousResults: ["Cafe A", "Cafe B"])).ConfigureAwait(false);
+        Expect(search.SectionHeading == "Maps places and map surface" &&
+               search.MapId == "map-1" && search.ActiveSource == "Provider A" &&
+               search.Query == "coffee" &&
+               search.SupportedQueryTypes.SequenceEqual(
+                   ["place names", "addresses", "categories", "coordinates"], StringComparer.Ordinal) &&
+               search.AcceptsPlaceNamesAddressesCategoriesAndCoordinatesSupportedByActiveSource &&
+               search.SearchResultCount == 2 &&
+               search.AmbiguousResults.SequenceEqual(["Cafe A", "Cafe B"], StringComparer.Ordinal) &&
+               search.ResultsShowNameAddressOrLocationContextSourceAndFreshness &&
+               search.AmbiguousResultsRemainSelectableCandidates &&
+               !search.NoMatchState && !search.SourceFailureState &&
+               !search.LocationPermissionDenialState &&
+               search.NoMatchSourceFailureAndPermissionDenialAreSeparateStates,
+            "Map search did not accept active-source query types, show result context/freshness or keep ambiguous results selectable");
+        var noMatch = await MapsAsync(new MapsPlacesRequest("Search", NoMatch: true))
+            .ConfigureAwait(false);
+        Expect(noMatch.NoMatchState && !noMatch.SourceFailureState &&
+               !noMatch.LocationPermissionDenialState &&
+               noMatch.NoMatchSourceFailureAndPermissionDenialAreSeparateStates,
+            "No-match was not separate from source failure/permission denial");
+        var sourceFailure = await MapsAsync(new MapsPlacesRequest("Search", SourceFailure: true))
+            .ConfigureAwait(false);
+        Expect(sourceFailure.SourceFailureState && !sourceFailure.NoMatchState &&
+               !sourceFailure.LocationPermissionDenialState &&
+               sourceFailure.NoMatchSourceFailureAndPermissionDenialAreSeparateStates,
+            "Source failure was not separate from no-match/permission denial");
+        var denied = await MapsAsync(new MapsPlacesRequest("Search",
+            LocationPermissionDenied: true)).ConfigureAwait(false);
+        Expect(denied.LocationPermissionDenialState && !denied.NoMatchState &&
+               !denied.SourceFailureState &&
+               denied.NoMatchSourceFailureAndPermissionDenialAreSeparateStates,
+            "Location-permission denial was not separate from no-match/source failure");
+
+        var selected = await MapsAsync(new MapsPlacesRequest("SelectPlace",
+            SelectedPlaceId: "place-1", SelectedName: "Cafe",
+            SelectedAddress: "1 High Street", SelectedCoordinates: "51.5,-0.1",
+            SourceDetails: "Provider Map updated 2 min ago",
+            DirectionsVisible: true, SaveVisible: true, OpenSourceVisible: true,
+            CopyCoordinatesVisible: true)).ConfigureAwait(false);
+        Expect(selected.SelectedPlaceId == "place-1" && selected.SelectedName == "Cafe" &&
+               selected.SelectedAddress == "1 High Street" &&
+               selected.SelectedCoordinates == "51.5,-0.1" &&
+               selected.SourceDetails == "Provider Map updated 2 min ago" &&
+               selected.PlaceCardShowsActualNameLocationAndAvailableSourceDetails &&
+               selected.DirectionsVisible && selected.SaveVisible &&
+               selected.OpenSourceVisible && selected.CopyCoordinatesVisible &&
+               selected.SelectionDoesNotBeginNavigationOrRequestContinuousBackgroundLocation,
+            "Place selection did not show actual name/location/source details/actions or began navigation/continuous location");
+
+        var saved = await MapsAsync(new MapsPlacesRequest("SavePlace", Save: true,
+            SaveName: "Cafe", SaveNote: "Coffee", DestinationCollection: "Favourites",
+            SelectedCoordinates: "51.5,-0.1", SelectedPlaceId: "place-1")).ConfigureAwait(false);
+        Expect(saved.SaveFormOpen && saved.SaveFormName == "Cafe" &&
+               saved.SaveFormNote == "Coffee" &&
+               saved.DestinationCollection == "Favourites" &&
+               saved.SaveFormShowsSelectedCoordinatesAndDestinationCollection &&
+               saved.SavedPlaceCanonicalIdentity == "place:place-1" &&
+               saved.SavedRecordRetainsCanonicalIdentityDespiteDisplayNameChange,
+            "Save did not open a name/note form with coordinates/collection or retain canonical place identity");
+        var renamedSaved = await MapsAsync(new MapsPlacesRequest("SavePlace", Save: true,
+            SaveName: "My Cafe", RenameSavedPlace: true, SelectedPlaceId: "place-1"))
+            .ConfigureAwait(false);
+        Expect(renamedSaved.SaveFormName == "My Cafe" &&
+               renamedSaved.SavedPlaceCanonicalIdentity == "place:place-1" &&
+               renamedSaved.SavedRecordRetainsCanonicalIdentityDespiteDisplayNameChange,
+            "Renaming a saved place lost its canonical identity");
+        var removedSaved = await MapsAsync(new MapsPlacesRequest("RemoveSavedPlace",
+            RemoveSavedPlace: true, SelectedPlaceId: "place-1")).ConfigureAwait(false);
+        Expect(removedSaved.SavedPlaceRemoved &&
+               removedSaved.RemoveSavedPlaceRemovesPersonalEntryNotProviderPublicPlace &&
+               removedSaved.ProviderPublicPlaceStillExists,
+            "Removing a saved place did not remove only the personal entry or affected the provider public place");
+
+        var moved = await MapsAsync(new MapsPlacesRequest("MoveMap",
+            SelectedPlaceId: "place-1", PanX: 15, PanY: 25, Zoom: 2,
+            KeyboardMovement: true, Recenter: true, RecenterPermissionGranted: true,
+            LocationState: "Precise observed")).ConfigureAwait(false);
+        Expect(moved.PanX == 15 && moved.PanY == 25 && moved.Zoom == 2 &&
+               moved.KeyboardMovement &&
+               moved.PanningZoomAndKeyboardRetainSelectedPlaceAndPanelContext &&
+               moved.RecenterPermissionRequestedOrUsed &&
+               !moved.LocationUnavailableExplicitlyShown &&
+               moved.LocationState == "Precise observed" &&
+               moved.DistinguishesApproximateFromPreciseObservedLocation,
+            "Panning/zoom/keyboard movement did not retain selected place/panel context or recenter permission/location state");
+        var recenterDenied = await MapsAsync(new MapsPlacesRequest("MoveMap",
+            Recenter: true, RecenterPermissionGranted: false,
+            LocationState: "Precise observed")).ConfigureAwait(false);
+        Expect(recenterDenied.RecenterPermissionRequestedOrUsed &&
+               recenterDenied.LocationUnavailableExplicitlyShown &&
+               recenterDenied.LocationState == "Unavailable" &&
+               recenterDenied.DistinguishesApproximateFromPreciseObservedLocation,
+            "Unavailable location was not shown explicitly when recenter permission was denied");
+        var approximate = await MapsAsync(new MapsPlacesRequest("MoveMap",
+            LocationState: "Approximate network position")).ConfigureAwait(false);
+        Expect(approximate.LocationState == "Approximate network position" &&
+               approximate.DistinguishesApproximateFromPreciseObservedLocation &&
+               !approximate.LocationUnavailableExplicitlyShown,
+            "Approximate position was not distinguished from precise observed location");
+
+        var evidence = await MapsAsync(new MapsPlacesRequest("ProviderEvidence",
+            IllustrativeOrStaleMap: true, AgentLookup: true, AgentRouting: true,
+            AgentResultCitation: "route:verified", AgentProseOnly: "It is probably near the station."))
+            .ConfigureAwait(false);
+        Expect(evidence.ProviderEvidenceReflectsActualProvider &&
+               evidence.IllustrativeOrStaleMap && evidence.IllustrativeOrStaleMapLabelled &&
+               evidence.AgentLookup && evidence.AgentRouting &&
+               evidence.AgentResultCitation == "route:verified" &&
+               evidence.ContextualAgentPerformsSupportedLookupOrRoutingAndCitesResult &&
+               !evidence.ProseAloneCreatesVerifiedPlaceAccessibleRouteOrLiveTravelTime,
+            "Provider evidence did not reflect actual provider, label stale/illustrative maps, cite Agent lookup/routing or reject prose-only verification");
+
+        return "Maps places/search: search accepts place names, addresses, categories and coordinates supported by the active source; results show name, address/location context, source and available freshness; ambiguous results remain selectable candidates; no-match, source failure and location-permission denial are separate states. Selecting a result/marker opens a place card with actual name, location and available source details, with Directions, Save, applicable Open source and Copy coordinates visible; selection does not begin navigation or request continuous background location. Save opens a compact name/note form showing selected coordinates and destination collection; the saved record retains canonical identity across display-name changes; removing a saved place removes the personal entry without deleting the provider's public place. Panning, zoom controls and keyboard equivalents retain the selected place and panel context; recenter requests/uses location permission and shows unavailable location explicitly; approximate and precise observed positions are distinguished. Routes, coordinates and labels reflect actual provider evidence; illustrative/stale maps are labelled; the contextual Agent performs supported lookup/routing and cites results; prose alone never creates a verified place, accessible route or live travel-time estimate. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
