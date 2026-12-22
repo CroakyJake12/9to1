@@ -20,8 +20,8 @@ internal sealed class TaskEffectActivityCuiView : ContentControl, ICuiWritableBi
 {
     private readonly V10TaskEffectActivityService? _service;
     private readonly CuiSceneHost _host;
-    private bool _disposed, _panelOpen;
-    private string _taskId = string.Empty, _effectId = "effect-1", _currentItem = "Archive/Synthetic item", _receiptId = "receipt-1", _undoLabel = "Undo move";
+    private bool _disposed, _panelOpen = true;
+    private string _taskId = "task-synthetic-1", _effectId = "effect-1", _currentItem = "Archive/Synthetic item", _receiptId = "receipt-1", _undoLabel = "Undo move";
     private string _description = "Move synthetic item", _owningService = "files", _item = "Inbox/Synthetic item", _destination = "Archive/Synthetic item", _scheduledFor = "2026-12-23T10:00:00Z", _recipients = "synthetic@example.invalid";
     private string _uncertaintyReason = "Owning service response uncertain", _outcome = "confirmed", _correctionNote = "Retry with the corrected destination", _failureReason = "Destination unavailable", _status = "Synthetic-only task effect activity. Nothing is sent, moved or written.";
     private string _activitySummary = "Start a task, then queue an effect. Awaiting, completed, failed and reconciling entries appear here; nothing is sent or moved.", _entriesText = "No task-effect entries yet.";
@@ -29,6 +29,7 @@ internal sealed class TaskEffectActivityCuiView : ContentControl, ICuiWritableBi
     public TaskEffectActivityCuiView(V10TaskEffectActivityService? service)
     {
         _service = service;
+        if (service is null) _status = "Canonical task-effect activity service is not bound; synthetic flows are unavailable.";
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
         _host = new CuiSceneHost(registry);
         Content = _host;

@@ -616,7 +616,9 @@ public sealed partial class App
                 tabSearchShortcut: () => _services.GetRequiredService<KeybindingService>().GetBinding("SearchTabs"),
                 contextualAgent: _contextualAgentHost,
                 organiseConversationView: new Haven.Desktop.Views.Pages.Organise.OrganiseConversationCuiView(
-                    _services.GetService<V10OrganiseContextService>()));
+                    _services.GetService<V10OrganiseContextService>()),
+                taskEffectsView: new Haven.Desktop.Views.Pages.TaskEffects.TaskEffectActivityCuiView(
+                    _services.GetService<V10TaskEffectActivityService>()));
             var theme = _homeTheme?.Context
                 ?? throw new InvalidOperationException("The original Home theme owner is unavailable.");
             var scene = BrowseNativeSurface.CreateScene(_workspace, this, appearance: null, theme)
