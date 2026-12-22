@@ -204,6 +204,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.action-authorisation-security", ActionAuthorisationSecurityAsync).ConfigureAwait(false);
         await Add(checks, "dev.agent-action-gateways", AgentActionGatewaysAsync).ConfigureAwait(false);
         await Add(checks, "dev.projector-disconnection-recovery", ProjectorDisconnectionRecoveryAsync).ConfigureAwait(false);
+        await Add(checks, "dev.projector-launcher-navigation", ProjectorLauncherNavigationAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -34112,6 +34113,124 @@ public sealed class VerificationRunner
             "External resize/rotation/posture or resource limits discarded owner state or made an external display a prerequisite for phone Build apps");
 
         return "Projector disconnection and recovery: connection loss shows Disconnected on the controller, releases unavailable input routes, retains the owning app's durable state and never assumes a reused runtime display number identifies the previous physical screen. Recovery checkpoints retain proven target identity, experience/workspace references, relevant revisions and updated time; unproven identity requires the user to choose the target again. Restoring checks trust and access before opening content and reports missing apps/files individually. End session stops the active experience through its real owner, clears automatic restoration intent for that session, ends only the external display session without deleting the workspace or unrelated phone apps, and a failed stop shows remaining active state plus recovery route. External resize, rotation, phone posture and resource limits reflow controls around the same session and reduce background/render work without discarding unsaved owner state; external displays are never a prerequisite for supported mobile Build apps on the phone. Validation verified";
+    }
+
+    private async Task<string> ProjectorLauncherNavigationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<ProjectorLauncherView> LauncherAsync(ProjectorLauncherRequest request) =>
+            await rt.ProjectorLauncher.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var boundary = await LauncherAsync(new ProjectorLauncherRequest("Open",
+            DistinctFromHavenNewTabCollectionAndPackageManagement: true,
+            OwnsHomePagesDockDrawerFoldersShortcutsAndWidgets: true,
+            ReferencesCanonicalInstalledAppsAndProfiles: true,
+            InstallingOrUpdatingCreatesDuplicatePlacements: true,
+            MandatoryFixedAppList: true,
+            Grid: "4x6", HomeWidgets: ["Clock", "Weather", "Calendar"],
+            HomeApps: ["Browser", "Haven", "Collection"],
+            PersistentDock: true, SearchGoEntryReachable: true,
+            ClockDateWeatherCalendarUseActualSourceDataAndSavedVisibility: true,
+            AtlasArrangementEditableExample: true)).ConfigureAwait(false);
+        Expect(boundary.LauncherIsMobileHomeBoundary &&
+               boundary.DistinctFromHavenNewTabCollectionAndPackageManagement &&
+               boundary.OwnsHomePagesDockDrawerFoldersShortcutsAndWidgets &&
+               boundary.ReferencesCanonicalInstalledAppsAndProfiles &&
+               !boundary.InstallingOrUpdatingCreatesDuplicatePlacements &&
+               boundary.Grid == "4x6" &&
+               boundary.HomeWidgets.SequenceEqual(["Clock", "Weather", "Calendar"], StringComparer.Ordinal) &&
+               boundary.HomeApps.SequenceEqual(["Browser", "Haven", "Collection"], StringComparer.Ordinal) &&
+               boundary.PersistentDock && boundary.SearchGoEntryReachable &&
+               boundary.ClockDateWeatherCalendarUseActualSourceDataAndSavedVisibility &&
+               boundary.AtlasArrangementEditableLayoutExample && !boundary.MandatoryFixedAppList,
+            "Launcher boundary/home composition did not preserve home ownership, canonical app references, widgets/apps, dock/Search-Go or editable Atlas arrangement");
+
+        var launched = await LauncherAsync(new ProjectorLauncherRequest("Launch",
+            LaunchAction: "TapAppShortcut", ProfileId: "personal",
+            TappedAppOrActivity: "IslandNotes", InstalledTarget: "com.example.islandnotes.MainActivity",
+            LaunchedProfile: "personal", WorkProfileAndPersonalInstancesDistinguishable: true))
+            .ConfigureAwait(false);
+        Expect(launched.InvokesActualInstalledTargetAndProfile &&
+               launched.InstalledTarget == "com.example.islandnotes.MainActivity" &&
+               launched.LaunchedProfile == "personal" &&
+               launched.WorkProfileAndPersonalInstancesDistinguishable,
+            "App launch did not invoke the actual installed target/profile or distinguish work/personal instances");
+        var missing = await LauncherAsync(new ProjectorLauncherRequest("Launch",
+            MissingOrRestrictedTarget: true, RecoveryActions: ["Locate", "Install", "Profile access"],
+            OpensAnotherPackageWithSameDisplayName: true)).ConfigureAwait(false);
+        Expect(missing.MissingOrRestrictedTarget && missing.MissingOrRestrictedTargetRecoverable &&
+               missing.RecoveryActions.SequenceEqual(["Locate", "Install", "Profile access"], StringComparer.Ordinal) &&
+               !missing.OpensAnotherPackageWithSameDisplayName &&
+               !missing.InvokesActualInstalledTargetAndProfile,
+            "Missing/restricted target did not stay recoverable via Locate/install/profile actions or opened a similarly named package");
+        var noRecovery = await LauncherAsync(new ProjectorLauncherRequest("Launch",
+            MissingOrRestrictedTarget: true, RecoveryActions: [])).ConfigureAwait(false);
+        Expect(!noRecovery.MissingOrRestrictedTargetRecoverable,
+            "Missing target without supported recovery actions was treated as recoverable");
+
+        var search = await LauncherAsync(new ProjectorLauncherRequest("Search",
+            PermittedInstalledApps: ["Browser", "Haven", "Collection", "Island Notes"],
+            DrawerSearchQuery: "island", SearchAndGroupingAvailable: true,
+            SearchGoUsesSharedProvidersForAppsFilesAndActions: true,
+            ExplicitAiEntry: true, SearchResultTargetType: "app",
+            SearchResultPermissionContext: "personal profile",
+            ResultsIdentifyTargetTypeAndPermissionContextBeforeLaunch: true)).ConfigureAwait(false);
+        Expect(search.PermittedInstalledApps.SequenceEqual(
+                   ["Browser", "Haven", "Collection", "Island Notes"], StringComparer.Ordinal) &&
+               search.SearchAndGroupingAvailable &&
+               search.SearchGoUsesSharedProvidersForAppsFilesAndActions &&
+               search.ExplicitAiEntry &&
+               search.SearchResultTargetType == "app" &&
+               search.SearchResultPermissionContext == "personal profile" &&
+               search.ResultsIdentifyTargetTypeAndPermissionContextBeforeLaunch,
+            "Drawer/Search-Go did not list permitted apps, use shared providers, keep explicit AI entry or identify result target/permission context");
+        var badSearch = await LauncherAsync(new ProjectorLauncherRequest("Search",
+            SearchResultTargetType: null, SearchResultPermissionContext: null,
+            ResultsIdentifyTargetTypeAndPermissionContextBeforeLaunch: true)).ConfigureAwait(false);
+        Expect(!badSearch.ResultsIdentifyTargetTypeAndPermissionContextBeforeLaunch,
+            "Search result without target type/permission context was treated as identified before launch");
+
+        var folder = await LauncherAsync(new ProjectorLauncherRequest("Arrange",
+            LongPressOrExplicitEditEntersArrangement: true,
+            RevealsMoveFolderAndPageControls: true,
+            FolderName: "Projects", FolderMembers: ["Island Notes", "Browser"],
+            FolderShowsNameAndMembersCompactPanel: true,
+            RenameAndReorderAvailableInEditMode: true,
+            RemovesFolderMembershipOrShortcut: true,
+            UninstallsAppWhenMembershipRemoved: true)).ConfigureAwait(false);
+        Expect(folder.ArrangementModeActive && folder.RevealsMoveFolderAndPageControls &&
+               folder.FolderName == "Projects" &&
+               folder.FolderMembers.SequenceEqual(["Island Notes", "Browser"], StringComparer.Ordinal) &&
+               folder.FolderShowsNameAndMembersCompactPanel &&
+               folder.RenameAndReorderAvailableInEditMode &&
+               folder.RemovesFolderMembershipOrShortcut &&
+               folder.RemovingFolderMembershipDoesNotUninstallApp &&
+               !folder.UninstallsAppWhenMembershipRemoved,
+            "Arrangement/folder did not reveal move/folder/page controls, show compact folder panel or prevent membership removal from uninstalling the app");
+
+        var widget = await LauncherAsync(new ProjectorLauncherRequest("Widget",
+            WidgetName: "Weather", WidgetOwningApp: "Weather",
+            WidgetRequiresConfiguration: true, WidgetConfigurationCompleted: true,
+            NativePlatformWidget: true, WidgetSharedUnderstandablePlacementHandles: true,
+            NativeAnd9UiPreserveSeparateRuntimeAndPermissions: true,
+            WidgetFailedOrRevoked: true, ShowsWidgetRepairState: true,
+            DeletesSavedWidgetPositionAndConfiguration: true)).ConfigureAwait(false);
+        Expect(widget.WidgetOwningApp == "Weather" &&
+               widget.WidgetPlacementIdentifiesOwningAppAndConfiguration &&
+               widget.WidgetRequiresConfiguration && widget.WidgetConfigurationCompleted &&
+               widget.NativePlatformWidget &&
+               widget.NativeAnd9UiShareUnderstandablePlacementHandles &&
+               widget.NativeAnd9UiPreserveSeparateRuntimeAndPermissions &&
+               widget.WidgetFailedOrRevoked && widget.WidgetRepairStateShown &&
+               !widget.WidgetDeletesSavedPositionAndConfiguration,
+            "Widget placement/repair did not identify owning app/configuration, preserve native/9UI runtime separation or preserve saved position/config on failure");
+        var widgetHiddenRepair = await LauncherAsync(new ProjectorLauncherRequest("Widget",
+            WidgetFailedOrRevoked: true, ShowsWidgetRepairState: false)).ConfigureAwait(false);
+        Expect(!widgetHiddenRepair.WidgetRepairStateShown,
+            "Failed/revoked widget without repair state was treated as repaired");
+
+        return "Launcher mobile home and app navigation: Launcher is the mobile home boundary distinct from Haven New Tab, Collection and package management, owning home pages/dock/drawer/folders/shortcuts/widgets while referencing canonical installed apps/profiles and never duplicating placements on install/update. Home composition places widgets/app icons on the chosen grid with persistent dock and reachable Search/Go; clock/date/weather/calendar use actual source data and saved visibility settings; Atlas arrangement is an editable example, not a mandatory fixed list. App/activity shortcuts invoke the actual installed target and profile, distinguish work/personal instances, and missing/restricted targets stay recoverable via Locate/install/profile-access instead of opening another similarly named package. Drawer lists permitted installed apps with search/grouping; Search/Go uses shared app/file/action providers with explicit AI entry and identifies target type/permission context before launch. Arrangement mode reveals move/folder/page controls; folders show compact name/member panels with rename/reorder in edit mode; removing a membership or shortcut never uninstalls the app. Widgets identify owning app/config, share placement handles across native/9UI while preserving separate runtimes/permissions, and failed/revoked widgets show a repair state without deleting saved position/configuration. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

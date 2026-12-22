@@ -1505,6 +1505,16 @@
       "V10-REQ-01505",
       "V10-REQ-01506",
       "V10-REQ-01507"
+    ],
+    "dev.projector-launcher-navigation": [
+      "V10-REQ-01508",
+      "V10-REQ-01509",
+      "V10-REQ-01510",
+      "V10-REQ-01511",
+      "V10-REQ-01512",
+      "V10-REQ-01513",
+      "V10-REQ-01514",
+      "V10-REQ-01515"
     ]
   },
   "product_checks": [
