@@ -530,4 +530,8 @@ public interface IGamesService
         RequestContext ctx, CancellationToken ct = default);
     Task<GameAddComponentView> AddComponentAsync(GameAddComponentRequest request,
         RequestContext ctx, CancellationToken ct = default);
+    Task<GameSceneTreeView> OpenSceneTreeAsync(GameSceneTreeRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<GameFloatingPanelView> ApplyFloatingPanelAsync(GameFloatingPanelRequest request,
+        RequestContext ctx, CancellationToken ct = default);
 }

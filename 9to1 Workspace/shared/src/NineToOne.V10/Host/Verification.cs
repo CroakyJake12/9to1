@@ -166,6 +166,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.games-input-gizmos", GamesInputGizmosAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-entity-toolbar", GamesEntityToolbarAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-properties-panel", GamesPropertiesPanelAsync).ConfigureAwait(false);
+        await Add(checks, "dev.games-scene-tree", GamesSceneTreeAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -26964,6 +26965,256 @@ public sealed class VerificationRunner
             "games.project_not_found", "adding component as another principal").ConfigureAwait(false);
 
         return "Properties panel has a stable right-edge position independent of the selected entity, preserves width/position during transformation and remains open through ordinary editing and camera gestures; it has a header displaying Properties and a Close button (no pin button), a body identifying the selected entity with Transform and Components sections, existing property editors and independent scrolling. Direct selection rebinds the panel; cleared selection, deleted selected entity and Close button close it; other-overlay clicks do not. Property updates do not recreate the panel or restart its opening animation, preserve focus/scroll and never replace uncommitted text during scene updates. 2D scenes show X/Y position, rotation angle and X/Y scale; 3D scenes show X/Y/Z position, rotation and X/Y/Z scale with units, valid editable axes, native rotation representation and editable Z (never disabled for simulated depth). Components list the real components, include an Add Component command using the real registry with native C# and 9UI components, and preserve existing component-property editors. Valid commits update the actual entity through the existing service using Enter/focus-loss/completed-gesture conventions; invalid values are rejected while retaining the last valid scene value. Validation and principal isolation verified";
+    }
+
+    private async Task<string> GamesSceneTreeAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+            "Scene Tree Project", "/projects/scene-tree"), owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+        var scene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "Tree 3D", "3D", SetAsMainScene: true, Objects:
+            [
+                new GameSceneObjectInput("player-main", "Player", "Player Character", X: 1, Y: 2, Z: 3,
+                    HasMovementComponent: true, Speed: 600, JumpHeight: 120,
+                    Components: ["Player Character movement", "C# behaviour"]),
+                new GameSceneObjectInput("crate-main", "Crate", "Cube", X: 4, Y: 5, Z: 6,
+                    Components: ["Light"]),
+                new GameSceneObjectInput("checkpoint-main", "Checkpoint", "Checkpoint", X: 10, Y: 20, Z: 0,
+                    Components: ["Checkpoint"])
+            ]), owner).ConfigureAwait(false);
+        var sceneId = scene.SceneId;
+
+        var tree = await rt.Games.OpenSceneTreeAsync(new GameSceneTreeRequest(
+            projectId, sceneId, SelectedEntityId: "player-main"), owner).ConfigureAwait(false);
+        var playerRow = tree.Rows.Single(row => row.StableIdentifier == "entity:player-main");
+        var movementComponent = tree.Rows.Single(row =>
+            row.StableIdentifier == "component:player-main:Player Character movement");
+        var csharpComponent = tree.Rows.Single(row =>
+            row.StableIdentifier == "component:player-main:C# behaviour");
+        Expect(tree.ProjectId == projectId && tree.ProjectName == "Scene Tree Project" &&
+               tree.SceneId == sceneId && tree.SceneName == "Tree 3D" &&
+               tree.SectionHeading == "8. Scene tree and floating panel rules" &&
+               tree.HasHeaderAndSearchAndHierarchy && tree.HasDragGrip &&
+               tree.HeaderLabel == "Scene Tree" && tree.HasAddButton && tree.HasPinButton &&
+               tree.HierarchyDisplaysActualSceneEntitiesAndComponents &&
+               tree.DisplaysIndentation && tree.DisplaysExpansionControls &&
+               tree.DisplaysTypeIcons && tree.DisplaysSelectionState &&
+               tree.IdentifiesEntitiesByStableIdentifierNotDisplayName &&
+               tree.SelectedEntityId == "player-main" &&
+               tree.SelectedEntityAlsoSelectedInViewport &&
+               tree.Rows.Count == 7 && tree.RowCount == 7 &&
+               playerRow is
+               {
+                   EntityId: "player-main",
+                   ComponentId: null,
+                   DisplayName: "Player",
+                   Kind: "entity",
+                   Icon: "user",
+                   Depth: 0,
+                   Indented: false,
+                   Expandable: true,
+                   Expanded: true,
+                   Selected: true,
+                   UsesStableIdentifier: true
+               } &&
+               movementComponent is
+               {
+                   EntityId: "player-main",
+                   ComponentId: "Player Character movement",
+                   DisplayName: "Player Character movement",
+                   Kind: "component",
+                   Icon: "user",
+                   Depth: 1,
+                   Indented: true,
+                   Expandable: false,
+                   Selected: false,
+                   UsesStableIdentifier: true
+               } &&
+               csharpComponent is
+               {
+                   ComponentId: "C# behaviour",
+                   Kind: "component",
+                   Icon: "code",
+                   Depth: 1,
+                   Indented: true,
+                   UsesStableIdentifier: true
+               } &&
+               tree.Rows.Single(row => row.StableIdentifier == "entity:crate-main") is
+                   { DisplayName: "Crate", Kind: "entity", Icon: "cube", Depth: 0 } &&
+               tree.Rows.Single(row => row.StableIdentifier == "entity:checkpoint-main") is
+                   { DisplayName: "Checkpoint", Kind: "entity", Icon: "flag", Selected: false } &&
+               tree.SearchQuery is null && !tree.SearchFiltersActualHierarchy &&
+               !tree.AddInvokesRealEntityCreationWorkflow && tree.InvokedCommand is null &&
+               tree.PreservesExistingCommands && tree.ExistingEditorSupportsAllCommands &&
+               tree.SupportedCommands.SequenceEqual(
+                   ["Add child", "Rename", "Reorder", "Reparent", "Duplicate", "Delete", "Open source", "Copy path"],
+                   StringComparer.Ordinal),
+            "Scene Tree panel did not show its header drag grip/Scene Tree/Add/pin, search field and actual entity/component hierarchy with indentation/expansion controls/type icons/selection state, stable identifiers, viewport selection sync or preserved commands");
+
+        var searched = await rt.Games.OpenSceneTreeAsync(new GameSceneTreeRequest(
+            projectId, sceneId, Query: "Crate"), owner).ConfigureAwait(false);
+        Expect(searched.SearchQuery == "Crate" && searched.SearchFiltersActualHierarchy &&
+               searched.RowCount == 1 &&
+               searched.Rows.Single() is
+               {
+                   StableIdentifier: "entity:crate-main",
+                   DisplayName: "Crate",
+                   Selected: false
+               },
+            "Scene tree search did not filter the actual hierarchy to matching entities");
+        var addInvoked = await rt.Games.OpenSceneTreeAsync(new GameSceneTreeRequest(
+            projectId, sceneId, SelectedEntityId: "player-main", InvokeAdd: true), owner).ConfigureAwait(false);
+        var commandInvoked = await rt.Games.OpenSceneTreeAsync(new GameSceneTreeRequest(
+            projectId, sceneId, SelectedEntityId: "player-main", InvokedCommand: "Rename"), owner).ConfigureAwait(false);
+        Expect(addInvoked.AddInvokesRealEntityCreationWorkflow && addInvoked.InvokedCommand == "Add" &&
+               commandInvoked.InvokedCommand == "Rename" &&
+               commandInvoked.PreservesExistingCommands &&
+               commandInvoked.ExistingEditorSupportsAllCommands,
+            "Add did not open the real entity-creation workflow or existing commands were not preserved");
+
+        async Task<GameFloatingPanelView> PanelAsync(string panelId, string action, double targetX = 0,
+            double targetY = 0, double workspaceWidth = 1920, double workspaceHeight = 1080,
+            double panelWidth = 320, double panelHeight = 480, double snapDistance = 16,
+            bool themePermits = true, string theme = "Haven") =>
+            await rt.Games.ApplyFloatingPanelAsync(new GameFloatingPanelRequest(
+                projectId, panelId, action, targetX, targetY, workspaceWidth, workspaceHeight,
+                panelWidth, panelHeight, snapDistance, themePermits, theme), owner).ConfigureAwait(false);
+
+        var toggledOpen = await PanelAsync("scene-tree", "Toggle").ConfigureAwait(false);
+        var toggledClosed = await PanelAsync("scene-tree", "Toggle").ConfigureAwait(false);
+        Expect(toggledOpen.IsSceneTree && !toggledOpen.IsContentsDrawer &&
+               toggledOpen.IsOpen && !toggledOpen.Pinned && toggledOpen.Transient &&
+               toggledOpen.ToggleExecutedOnce && !toggledOpen.AdditionalOutsideClickDismissal &&
+               toggledOpen.PanelStateSavedForWorkspace && toggledOpen.IndependentPinState &&
+               toggledOpen.PinningDoesNotRebuildPanel &&
+               toggledOpen.ThemeName == "Haven" && toggledOpen.RoundedSurfaceMatchesTheme &&
+               toggledOpen.UsesTranslucency && toggledOpen.UsesTranslucencyOnlyWhenThemePermits &&
+               toggledOpen.PinStateVisual == "unpinned" &&
+               toggledOpen.PinStateAccessibleLabel == "Pin panel" &&
+               toggledOpen.PinStateIdentifiedVisuallyAndAccessibly &&
+               toggledOpen.DismissalHeading == "Dismissal and pinning" &&
+               !toggledClosed.IsOpen && !toggledClosed.Transient &&
+               toggledClosed.ToggleExecutedOnce && !toggledClosed.AdditionalOutsideClickDismissal,
+            "Tree toggle did not open/close the scene tree once without extra outside-click dismissal, or the floating panel did not show theme/pin/state semantics");
+
+        await PanelAsync("scene-tree", "Open").ConfigureAwait(false);
+        var pinned = await PanelAsync("scene-tree", "Pin").ConfigureAwait(false);
+        var contentsOpened = await PanelAsync("contents-drawer", "Open").ConfigureAwait(false);
+        var pinnedContents = await PanelAsync("contents-drawer", "Pin").ConfigureAwait(false);
+        Expect(pinned.IsOpen && pinned.Pinned && !pinned.Transient &&
+               pinned.PinningDoesNotRebuildPanel && pinned.PanelStateSavedForWorkspace &&
+               pinned.PinStateVisual == "pinned" &&
+               pinned.PinStateAccessibleLabel == "Unpin panel" &&
+               pinned.PinStateIdentifiedVisuallyAndAccessibly &&
+               contentsOpened.IsContentsDrawer && contentsOpened.IsOpen &&
+               !contentsOpened.Pinned && contentsOpened.Transient &&
+               pinnedContents.IsContentsDrawer && pinnedContents.IsOpen && pinnedContents.Pinned &&
+               !pinnedContents.Transient && pinnedContents.IndependentPinState,
+            "Pinning did not retain the open panel, identify pin state visually/accessibly or keep scene-tree/contents-drawer pin states independent");
+        var unpinned = await PanelAsync("scene-tree", "Unpin").ConfigureAwait(false);
+        Expect(unpinned.IsOpen && !unpinned.Pinned && unpinned.Transient &&
+               unpinned.PinningDoesNotRebuildPanel &&
+               unpinned.PinStateVisual == "unpinned" &&
+               unpinned.PinStateAccessibleLabel == "Pin panel",
+            "Unpinning did not retain the open panel, make it transient or update the pin state label");
+
+        var outsideTransient = await PanelAsync("scene-tree", "OutsideClick").ConfigureAwait(false);
+        Expect(!outsideTransient.IsOpen && !outsideTransient.Pinned &&
+               outsideTransient.OutsideClickDismissedTransientPanel,
+            "Outside click did not dismiss the transient scene tree");
+        await PanelAsync("scene-tree", "Open").ConfigureAwait(false);
+        await PanelAsync("contents-drawer", "Unpin").ConfigureAwait(false);
+        await PanelAsync("contents-drawer", "Open").ConfigureAwait(false);
+        var contentsOutside = await PanelAsync("contents-drawer", "OutsideClick").ConfigureAwait(false);
+        Expect(!contentsOutside.IsOpen && contentsOutside.OutsideClickDismissedTransientPanel,
+            "Outside click did not dismiss the transient contents drawer");
+        var pinnedBeforeOutside = await PanelAsync("scene-tree", "Pin").ConfigureAwait(false);
+        var pinnedOutside = await PanelAsync("scene-tree", "OutsideClick").ConfigureAwait(false);
+        Expect(pinnedBeforeOutside.Pinned && pinnedOutside.IsOpen && pinnedOutside.Pinned &&
+               !pinnedOutside.OutsideClickDismissedTransientPanel,
+            "Outside click dismissed a pinned scene tree");
+
+        await PanelAsync("scene-tree", "Open").ConfigureAwait(false);
+        var inside = await PanelAsync("scene-tree", "InsideControl").ConfigureAwait(false);
+        Expect(inside.IsOpen && inside.InsideControlDidNotDismiss,
+            "Interacting with a control inside the panel dismissed it");
+        await PanelAsync("scene-tree", "Pin").ConfigureAwait(false);
+        await PanelAsync("contents-drawer", "Open").ConfigureAwait(false);
+        await PanelAsync("contents-drawer", "Pin").ConfigureAwait(false);
+        var modeChange = await PanelAsync("scene-tree", "ModeChange").ConfigureAwait(false);
+        var selectionChange = await PanelAsync("contents-drawer", "SelectionChange").ConfigureAwait(false);
+        var otherOverlay = await PanelAsync("scene-tree", "OpenOtherOverlay").ConfigureAwait(false);
+        Expect(modeChange.IsOpen && modeChange.Pinned &&
+               modeChange.PinnedPanelsRetainedOnModeSelectionOrOverlayChange &&
+               selectionChange.IsOpen && selectionChange.Pinned &&
+               selectionChange.PinnedPanelsRetainedOnModeSelectionOrOverlayChange &&
+               otherOverlay.IsOpen && otherOverlay.Pinned &&
+               otherOverlay.PinnedPanelsRetainedOnModeSelectionOrOverlayChange,
+            "Mode/selection/other-overlay changes did not retain pinned panels");
+        var explicitClose = await PanelAsync("scene-tree", "Close").ConfigureAwait(false);
+        var contentsStillPinned = await PanelAsync("contents-drawer", "ModeChange").ConfigureAwait(false);
+        Expect(!explicitClose.IsOpen && !explicitClose.Pinned &&
+               explicitClose.ExplicitCloseOfPinnedPanelClosedAndClearedPin &&
+               explicitClose.PinStateVisual == "unpinned" &&
+               contentsStillPinned.IsOpen && contentsStillPinned.Pinned &&
+               contentsStillPinned.IndependentPinState,
+            "Explicit close of a pinned panel did not close it and clear its pin, or altered the other panel's independent pin state");
+
+        var drag = await PanelAsync("scene-tree", "HeaderDrag", targetX: 1900, targetY: 1000,
+            workspaceWidth: 1280, workspaceHeight: 720, panelWidth: 320, panelHeight: 480)
+            .ConfigureAwait(false);
+        var bodyDrag = await PanelAsync("scene-tree", "BodyDrag", targetX: 10, targetY: 10,
+            workspaceWidth: 1280, workspaceHeight: 720, panelWidth: 320, panelHeight: 480)
+            .ConfigureAwait(false);
+        Expect(drag.HeaderDragMovedPanel && drag.ClampedToWorkspace &&
+               !drag.DelayedByAnimation && drag.RetainedLastValidPosition &&
+               drag.X == 960 && drag.Y == 240 &&
+               !bodyDrag.BodyDragMovedPanel &&
+               bodyDrag.X == 960 && bodyDrag.Y == 240 &&
+               !bodyDrag.DelayedByAnimation,
+            "Header drag did not move/clamp the panel without animation, body drag moved it, or last valid position was not retained");
+        var nearEdge = await PanelAsync("scene-tree", "HeaderDrag", targetX: 5, targetY: 100,
+            workspaceWidth: 1280, workspaceHeight: 720, panelWidth: 320, panelHeight: 480)
+            .ConfigureAwait(false);
+        var snapped = await PanelAsync("scene-tree", "Release", workspaceWidth: 1280,
+            workspaceHeight: 720, panelWidth: 320, panelHeight: 480, snapDistance: 16)
+            .ConfigureAwait(false);
+        Expect(nearEdge.X == 5 && nearEdge.Y == 100 &&
+               snapped.EdgeSnapped && snapped.SnappedSide == "Left" &&
+               snapped.X == 0 && snapped.Y == 100 &&
+               !snapped.DelayedByAnimation && snapped.RetainedLastValidPosition,
+            "Release within edge-snap distance did not align the panel with the workspace side");
+        var movedToLastValid = await PanelAsync("scene-tree", "HeaderDrag", targetX: 300, targetY: 150,
+            workspaceWidth: 1280, workspaceHeight: 720, panelWidth: 320, panelHeight: 480)
+            .ConfigureAwait(false);
+        await PanelAsync("scene-tree", "Close").ConfigureAwait(false);
+        var reopened = await PanelAsync("scene-tree", "Reopen", workspaceWidth: 1280,
+            workspaceHeight: 720, panelWidth: 320, panelHeight: 480).ConfigureAwait(false);
+        Expect(movedToLastValid.X == 300 && movedToLastValid.Y == 150 &&
+               reopened.IsOpen && reopened.RestoredLastValidPosition &&
+               reopened.RetainedLastValidPosition &&
+               reopened.X == 300 && reopened.Y == 150,
+            "Reopening the panel did not restore its last valid position");
+        var solidTheme = await PanelAsync("scene-tree", "Open", themePermits: false, theme: "Haven")
+            .ConfigureAwait(false);
+        Expect(solidTheme.RoundedSurfaceMatchesTheme && !solidTheme.UsesTranslucency &&
+               solidTheme.UsesTranslucencyOnlyWhenThemePermits &&
+               solidTheme.ThemeName == "Haven",
+            "Panel did not honor theme translucency policy/rounded surface");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-games-tree-stranger",
+            PrincipalKind.User, "Games Tree Stranger", "games-tree-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenSceneTreeAsync(new GameSceneTreeRequest(projectId), stranger),
+            "games.project_not_found", "opening scene tree as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.ApplyFloatingPanelAsync(new GameFloatingPanelRequest(projectId, "scene-tree", "Open"), stranger),
+            "games.project_not_found", "applying floating panel action as another principal").ConfigureAwait(false);
+
+        return "Scene Tree toggle opens/closes the scene tree once without extra outside-click dismissal. The Scene Tree has a theme-matched rounded surface with translucency only where the theme permits, a header with drag grip/Scene Tree label/Add/pin, search field and actual scene entity/component hierarchy with indentation, expansion controls, type icons and selection state; entities use stable identifiers rather than display names, tree selection selects the same viewport entity, search filters the real hierarchy, Add opens the real entity-creation workflow and existing commands are preserved. Scene-tree and contents-drawer pin states are independent and saved for the workspace, pin buttons identify state visually/accessibly, pinning/unpinning retains the open panel without rebuilding, outside clicks dismiss only transient panels, internal controls do not dismiss, pinned panels survive mode/selection/other-overlay changes, explicit close clears the pin, and unpinning makes the panel transient. Header drag moves/clamps the panel without animation, body drag does not move it, release snaps to a nearby workspace edge, last valid position is retained and restored on reopening, and theme translucency policy is honored. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

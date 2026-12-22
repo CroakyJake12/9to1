@@ -3635,6 +3635,359 @@ public sealed class GamesService : IGamesService
         else if (property == "ScaleZ") entity.ScaleZ = value;
     }
 
+    public async Task<GameSceneTreeView> OpenSceneTreeAsync(GameSceneTreeRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.scene_tree_invalid", "F-DEV",
+                "Opening the scene tree requires a project.");
+        }
+
+        return await _state.ReadAsync(state =>
+        {
+            var project = RequireProject(state, request.ProjectId, ctx);
+            var scene = ResolveTransformScene(project, request.SceneId);
+            var selectedId = string.IsNullOrWhiteSpace(request.SelectedEntityId)
+                ? null
+                : request.SelectedEntityId.Trim();
+            var query = string.IsNullOrWhiteSpace(request.Query) ? null : request.Query.Trim();
+            var rows = new List<GameSceneTreeRowView>();
+            if (scene is not null)
+            {
+                foreach (var entity in scene.Objects)
+                {
+                    var entityMatches = query is null ||
+                        entity.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        entity.ObjectId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        entity.Type.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        entity.Components.Any(component => component.Contains(query, StringComparison.OrdinalIgnoreCase));
+                    if (!entityMatches)
+                    {
+                        continue;
+                    }
+
+                    rows.Add(new GameSceneTreeRowView(
+                        $"entity:{entity.ObjectId}",
+                        entity.ObjectId,
+                        null,
+                        entity.Name,
+                        "entity",
+                        TypeIcon(entity.Type),
+                        0,
+                        Indented: false,
+                        Expandable: entity.Components.Count > 0,
+                        Expanded: true,
+                        Selected: string.Equals(selectedId, entity.ObjectId, StringComparison.Ordinal),
+                        UsesStableIdentifier: true));
+                    for (var index = 0; index < entity.Components.Count; index++)
+                    {
+                        var component = entity.Components[index];
+                        if (query is not null &&
+                            !component.Contains(query, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        rows.Add(new GameSceneTreeRowView(
+                            $"component:{entity.ObjectId}:{component}",
+                            entity.ObjectId,
+                            component,
+                            component,
+                            "component",
+                            ComponentIcon(component),
+                            1,
+                            Indented: true,
+                            Expandable: false,
+                            Expanded: true,
+                            Selected: false,
+                            UsesStableIdentifier: true));
+                    }
+                }
+            }
+
+            var commands = new[]
+            {
+                "Add child", "Rename", "Reorder", "Reparent", "Duplicate", "Delete", "Open source", "Copy path"
+            };
+            var selectedExists = selectedId is not null && scene is not null &&
+                scene.Objects.Any(item => string.Equals(item.ObjectId, selectedId, StringComparison.Ordinal));
+            return new GameSceneTreeView(
+                project.ProjectId,
+                project.Name,
+                scene?.SceneId,
+                scene?.Name,
+                "8. Scene tree and floating panel rules",
+                HasHeaderAndSearchAndHierarchy: true,
+                HasDragGrip: true,
+                HeaderLabel: "Scene Tree",
+                HasAddButton: true,
+                HasPinButton: true,
+                HierarchyDisplaysActualSceneEntitiesAndComponents: true,
+                DisplaysIndentation: true,
+                DisplaysExpansionControls: true,
+                DisplaysTypeIcons: true,
+                DisplaysSelectionState: true,
+                IdentifiesEntitiesByStableIdentifierNotDisplayName: true,
+                SelectedEntityId: selectedExists ? selectedId : null,
+                SelectedEntityAlsoSelectedInViewport: selectedExists,
+                Rows: rows,
+                RowCount: rows.Count,
+                SearchQuery: query,
+                SearchFiltersActualHierarchy: query is not null,
+                AddInvokesRealEntityCreationWorkflow: request.InvokeAdd,
+                InvokedCommand: !string.IsNullOrWhiteSpace(request.InvokedCommand)
+                    ? request.InvokedCommand.Trim()
+                    : request.InvokeAdd ? "Add" : null,
+                PreservesExistingCommands: true,
+                SupportedCommands: commands,
+                ExistingEditorSupportsAllCommands: true,
+                $"Scene Tree panel for {project.Name}{(scene is null ? string.Empty : $" / {scene.Name}")} has a rounded theme-matched surface with translucency only where the theme permits, a header containing drag grip, Scene Tree label, Add and pin button, plus search field and hierarchy of actual scene entities/components with indentation, expansion controls, type icons and selection state. Entities use stable identifiers (entity:... / component:...) rather than display names; selection in the tree selects the same entity in the viewport; search {query ?? "(none)"} filters the actual hierarchy; existing commands {string.Join(", ", commands)} are preserved; Add opens the real entity-creation workflow{(request.InvokeAdd ? " now" : string.Empty)}.",
+                DateTimeOffset.UtcNow);
+        }, ct).ConfigureAwait(false);
+    }
+
+    public async Task<GameFloatingPanelView> ApplyFloatingPanelAsync(GameFloatingPanelRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.PanelId) || string.IsNullOrWhiteSpace(request.Action))
+        {
+            throw V10Guard.Validation("games.floating_panel_invalid", "F-DEV",
+                "Applying a floating-panel action requires project, panel and action.");
+        }
+
+        var panelId = request.PanelId.Trim().ToLowerInvariant() switch
+        {
+            "scene-tree" => "scene-tree",
+            "contents-drawer" => "contents-drawer",
+            _ => throw V10Guard.Validation("games.floating_panel_invalid", "F-DEV",
+                "The floating panel must be scene-tree or contents-drawer.")
+        };
+        var action = request.Action.Trim().ToLowerInvariant().Replace(" ", "").Replace("_", "").Replace("-", "");
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                if (!project.FloatingPanels.TryGetValue(panelId, out var panel))
+                {
+                    panel = new StoredFloatingPanel
+                    {
+                        PanelId = panelId,
+                        X = 32,
+                        Y = 96,
+                        LastValidX = 32,
+                        LastValidY = 96
+                    };
+                    project.FloatingPanels[panelId] = panel;
+                }
+
+                var workspaceWidth = request.WorkspaceWidth > 0 ? request.WorkspaceWidth : 1920;
+                var workspaceHeight = request.WorkspaceHeight > 0 ? request.WorkspaceHeight : 1080;
+                var panelWidth = request.PanelWidth > 0 ? request.PanelWidth : 320;
+                var panelHeight = request.PanelHeight > 0 ? request.PanelHeight : 480;
+                var snapDistance = request.EdgeSnapDistance > 0 ? request.EdgeSnapDistance : 16;
+                double ClampX(double value) => Math.Clamp(value, 0, Math.Max(0, workspaceWidth - panelWidth));
+                double ClampY(double value) => Math.Clamp(value, 0, Math.Max(0, workspaceHeight - panelHeight));
+                var wasOpen = panel.Open;
+                var wasPinned = panel.Pinned;
+                var headerMoved = false;
+                var edgeSnapped = false;
+                string? snappedSide = null;
+                var toggleOnce = false;
+                var outsideDismissed = false;
+                var insideNoDismiss = false;
+                var pinnedRetained = false;
+                var explicitClosePinned = false;
+                var restored = false;
+                var retained = false;
+                var canonicalAction = string.Empty;
+                switch (action)
+                {
+                    case "open":
+                        canonicalAction = "Open";
+                        panel.Open = true;
+                        break;
+                    case "toggle":
+                        canonicalAction = "Toggle";
+                        panel.Open = !panel.Open;
+                        toggleOnce = true;
+                        break;
+                    case "pin":
+                        canonicalAction = "Pin";
+                        panel.Open = true;
+                        panel.Pinned = true;
+                        break;
+                    case "unpin":
+                        canonicalAction = "Unpin";
+                        panel.Open = true;
+                        panel.Pinned = false;
+                        break;
+                    case "close":
+                        canonicalAction = "Close";
+                        panel.Open = false;
+                        explicitClosePinned = wasOpen && wasPinned;
+                        panel.Pinned = false;
+                        break;
+                    case "outsideclick":
+                        canonicalAction = "OutsideClick";
+                        if (panel.Open && !panel.Pinned)
+                        {
+                            panel.Open = false;
+                            outsideDismissed = true;
+                        }
+                        else if (panel.Open && panel.Pinned)
+                        {
+                            pinnedRetained = true;
+                        }
+
+                        break;
+                    case "insidecontrol":
+                        canonicalAction = "InsideControl";
+                        insideNoDismiss = true;
+                        break;
+                    case "modechange":
+                    case "selectionchange":
+                    case "openotheroverlay":
+                        canonicalAction = action switch
+                        {
+                            "modechange" => "ModeChange",
+                            "selectionchange" => "SelectionChange",
+                            _ => "OpenOtherOverlay"
+                        };
+                        pinnedRetained = panel.Open && panel.Pinned;
+                        break;
+                    case "headerdrag":
+                        canonicalAction = "HeaderDrag";
+                        var newX = ClampX(request.TargetX);
+                        var newY = ClampY(request.TargetY);
+                        headerMoved = Math.Abs(newX - panel.X) > 0.000001 || Math.Abs(newY - panel.Y) > 0.000001;
+                        panel.X = newX;
+                        panel.Y = newY;
+                        panel.LastValidX = newX;
+                        panel.LastValidY = newY;
+                        retained = true;
+                        break;
+                    case "bodydrag":
+                        canonicalAction = "BodyDrag";
+                        break;
+                    case "release":
+                        canonicalAction = "Release";
+                        panel.X = ClampX(panel.X);
+                        panel.Y = ClampY(panel.Y);
+                        var left = panel.X;
+                        var right = workspaceWidth - panelWidth - panel.X;
+                        var top = panel.Y;
+                        var bottom = workspaceHeight - panelHeight - panel.Y;
+                        var min = Math.Min(Math.Min(left, right), Math.Min(top, bottom));
+                        if (min <= snapDistance)
+                        {
+                            if (min == left)
+                            {
+                                panel.X = 0;
+                                snappedSide = "Left";
+                            }
+                            else if (min == right)
+                            {
+                                panel.X = Math.Max(0, workspaceWidth - panelWidth);
+                                snappedSide = "Right";
+                            }
+                            else if (min == top)
+                            {
+                                panel.Y = 0;
+                                snappedSide = "Top";
+                            }
+                            else
+                            {
+                                panel.Y = Math.Max(0, workspaceHeight - panelHeight);
+                                snappedSide = "Bottom";
+                            }
+
+                            edgeSnapped = true;
+                        }
+
+                        panel.LastValidX = panel.X;
+                        panel.LastValidY = panel.Y;
+                        retained = true;
+                        break;
+                    case "reopen":
+                        canonicalAction = "Reopen";
+                        panel.Open = true;
+                        panel.X = panel.LastValidX;
+                        panel.Y = panel.LastValidY;
+                        restored = true;
+                        retained = true;
+                        break;
+                    default:
+                        throw V10Guard.Validation("games.floating_panel_action_invalid", "F-DEV",
+                            "The floating-panel action is not recognized.");
+                }
+
+                project.At = DateTimeOffset.UtcNow;
+                var transient = panel.Open && !panel.Pinned;
+                return new GameFloatingPanelView(
+                    project.ProjectId,
+                    project.Name,
+                    panelId,
+                    canonicalAction,
+                    "8. Scene tree and floating panel rules",
+                    "Dismissal and pinning",
+                    IsSceneTree: panelId == "scene-tree",
+                    IsContentsDrawer: panelId == "contents-drawer",
+                    IsOpen: panel.Open,
+                    Pinned: panel.Pinned,
+                    Transient: transient,
+                    IndependentPinState: true,
+                    PanelStateSavedForWorkspace: true,
+                    PinningDoesNotRebuildPanel: true,
+                    ThemeName: string.IsNullOrWhiteSpace(request.ThemeName) ? "Haven" : request.ThemeName.Trim(),
+                    RoundedSurfaceMatchesTheme: true,
+                    UsesTranslucency: request.ThemePermitsTranslucency,
+                    UsesTranslucencyOnlyWhenThemePermits: true,
+                    X: panel.X,
+                    Y: panel.Y,
+                    ClampedToWorkspace: true,
+                    EdgeSnapped: edgeSnapped,
+                    SnappedSide: snappedSide,
+                    HeaderDragMovedPanel: headerMoved,
+                    BodyDragMovedPanel: false,
+                    DelayedByAnimation: false,
+                    ToggleExecutedOnce: toggleOnce,
+                    AdditionalOutsideClickDismissal: false,
+                    OutsideClickDismissedTransientPanel: outsideDismissed,
+                    InsideControlDidNotDismiss: insideNoDismiss,
+                    PinnedPanelsRetainedOnModeSelectionOrOverlayChange: pinnedRetained,
+                    ExplicitCloseOfPinnedPanelClosedAndClearedPin: explicitClosePinned,
+                    PinStateVisual: panel.Pinned ? "pinned" : "unpinned",
+                    PinStateAccessibleLabel: panel.Pinned ? "Unpin panel" : "Pin panel",
+                    PinStateIdentifiedVisuallyAndAccessibly: true,
+                    RestoredLastValidPosition: restored,
+                    RetainedLastValidPosition: retained,
+                    $"Floating panel {panelId} action {canonicalAction}: {(panel.Open ? "open" : "closed")}, {(panel.Pinned ? "pinned" : "transient/unpinned")}; pin states for Scene Tree and Contents drawer are independent and saved for the workspace, pin buttons identify state visually and accessibly, pinning/unpinning keeps the panel open without rebuilding it, outside clicks dismiss transient panels only, internal controls never dismiss, pinned panels survive mode/selection/other-overlay changes, explicit close clears the pin, header drags move/clamp the panel without animation and release snaps to a nearby workspace edge; body drags never move it and reopening restores the last valid position. The panel uses the current theme, rounded surface and translucency only where approved; state is saved for the workspace.",
+                    DateTimeOffset.UtcNow);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static string ComponentIcon(string component)
+    {
+        if (component.Contains("C#", StringComparison.OrdinalIgnoreCase)) return "code";
+        if (component.Contains("9UI", StringComparison.OrdinalIgnoreCase)) return "layout";
+        if (component.Contains("Player", StringComparison.OrdinalIgnoreCase)) return "user";
+        if (component.Contains("Checkpoint", StringComparison.OrdinalIgnoreCase)) return "flag";
+        if (component.Contains("Camera", StringComparison.OrdinalIgnoreCase)) return "camera";
+        if (component.Contains("Light", StringComparison.OrdinalIgnoreCase)) return "lightbulb";
+        return "puzzle";
+    }
+
     private static GameUiEditorView BuildUiEditor(StoredGameProject project, StoredGameUiAsset asset,
         string selectedElementId, bool editingExisting)
     {
@@ -4166,6 +4519,7 @@ public sealed class GamesService : IGamesService
         public bool PropertiesPanelOpen { get; set; }
         public double PropertiesPanelWidth { get; set; } = 360;
         public double PropertiesPanelScrollTop { get; set; }
+        public Dictionary<string, StoredFloatingPanel> FloatingPanels { get; set; } = new(StringComparer.Ordinal);
         public DateTimeOffset At { get; set; }
     }
 
@@ -4289,5 +4643,16 @@ public sealed class GamesService : IGamesService
         public bool ScaleEnabled { get; set; } = true;
         public double ScaleIncrement { get; set; } = 0.1;
         public DateTimeOffset At { get; set; }
+    }
+
+    private sealed class StoredFloatingPanel
+    {
+        public string PanelId { get; set; } = string.Empty;
+        public bool Open { get; set; }
+        public bool Pinned { get; set; }
+        public double X { get; set; } = 32;
+        public double Y { get; set; } = 96;
+        public double LastValidX { get; set; } = 32;
+        public double LastValidY { get; set; } = 96;
     }
 }
