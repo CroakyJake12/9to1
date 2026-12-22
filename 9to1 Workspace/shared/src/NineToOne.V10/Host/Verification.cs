@@ -206,6 +206,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.projector-disconnection-recovery", ProjectorDisconnectionRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "dev.projector-launcher-navigation", ProjectorLauncherNavigationAsync).ConfigureAwait(false);
         await Add(checks, "dev.launcher-layout-restoration", LauncherLayoutRestorationAsync).ConfigureAwait(false);
+        await Add(checks, "dev.collection-browsing-launching", CollectionBrowsingLaunchingAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -34359,6 +34360,127 @@ public sealed class VerificationRunner
             "Mobile coexistence did not preserve remote experience/agent run/app install, follow Mobile OS behaviour or retain saved layout identity");
 
         return "Launcher layout, gestures and restoration: dragging previews legal cells and occupied space; collisions resolve through explicit placement preview and remain undoable; keyboard, switch-access and visible move commands provide non-drag alternatives; failed drops return to the previous valid placement. Grid/icon/label/margin/dock/folder geometry adjust from live preview; density changes show displaced items and preserve recoverable layout or overflow without deleting widgets or squeezing touch targets. Wallpaper/icon packs/overrides/material/animations are separate preview/reset preferences; unavailable icon assets fall back to the canonical app icon; appearance never rewrites source document thumbnails or changes launch identity. Gesture assignments list gesture/action/conflict; occupied gestures require a clear replace or alternate choice; primary navigation, Search/Go and layout recovery remain accessible; unsupported platform gestures are never advertised active. Layout backup/import preserves semantic placements/pages/order/folders/widget configuration without credentials, maps known targets and retains unresolved items as labelled placeholders the user can repair without losing the rest. Launcher stays usable while Projector owns another display; returning Home never ends a remote experience, cancels an Agent run or uninstalls an app; platform behaviour follows the Mobile OS while retaining the same saved layout identity. Validation verified";
+    }
+
+    private async Task<string> CollectionBrowsingLaunchingAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CollectionBrowsingView> CollectionAsync(CollectionBrowsingRequest request) =>
+            await rt.CollectionBrowsing.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var layout = await CollectionAsync(new CollectionBrowsingRequest("Open",
+            VisibleProductName: "Collection", ShelfRouteAndDataIdentitiesCompatible: true,
+            OrganisesLaunchReferencesToAppsDocumentsWebsitesProjectsAndTargets: true,
+            SecondFilesystem: true, MobileHomeLayoutManager: true,
+            SelectedCollection: "Favourite Projects",
+            NamedCollections: ["Favourite Projects", "Work"],
+            ItemCount: 3, AddItemActionVisible: true,
+            SearchControlAboveEntries: true,
+            SortOptions: ["Manual", "Name", "Recently opened", "Target type"],
+            SelectedSort: "Manual", ViewMode: "Card")).ConfigureAwait(false);
+        Expect(layout.VisibleProductName == "Collection" &&
+               layout.ShelfRouteAndDataIdentitiesCompatible &&
+               layout.OrganisesLaunchReferencesToAppsDocumentsWebsitesProjectsAndTargets &&
+               !layout.IsSecondFilesystem && !layout.IsMobileHomeLayoutManager &&
+               layout.SidebarSections.Contains("All items", StringComparer.Ordinal) &&
+               layout.SidebarSections.Contains("Favourites", StringComparer.Ordinal) &&
+               layout.SidebarSections.Contains("Recently opened", StringComparer.Ordinal) &&
+               layout.SidebarSections.Contains("Favourite Projects", StringComparer.Ordinal) &&
+               layout.SidebarSections.Contains("Work", StringComparer.Ordinal) &&
+               layout.SidebarSections.Contains("New collection", StringComparer.Ordinal) &&
+               layout.NewCollectionActionAvailable &&
+               layout.SelectedCollection == "Favourite Projects" && layout.ItemCount == 3 &&
+               layout.HeaderShowsSelectedCollectionItemCountAndAddItem &&
+               layout.SearchAndOrderControlsAboveEntries &&
+               layout.SortOptions.SequenceEqual(
+                   ["Manual", "Name", "Recently opened", "Target type"], StringComparer.Ordinal) &&
+               layout.SelectedSort == "Manual" && layout.ViewMode == "Card",
+            "Collection identity/layout did not keep Collection distinct from filesystem/home, sidebar sections, header/add action or search/sort/view controls");
+
+        var item = await CollectionAsync(new CollectionBrowsingRequest("Open",
+            ItemId: "item-1", DisplayName: "A very long project document display name that should truncate in compact cards",
+            TargetType: "document", HasArtworkOrOwningAppIcon: true,
+            OpenActionIndependentlyFocusable: true,
+            LongLabelTruncatesWithFullNameOnFocusOrHover: true,
+            LabelChangeChangesTarget: true, ViewMode: "Card", SwitchToViewMode: "List"))
+            .ConfigureAwait(false);
+        Expect(item.HasArtworkOrOwningAppIcon && item.OpenActionIndependentlyFocusable &&
+               item.CardAndListResolveSameItemAndPreserveSelection &&
+               item.SelectedItemId == "item-1" &&
+               item.LongLabelTruncatesWithFullNameAvailableOnFocusOrHover &&
+               !item.LabelChangeChangesTarget && item.DisplayName.StartsWith("A very long", StringComparison.Ordinal),
+            "Item presentation did not show artwork/focusable Open, preserve same item/selection across Card/List or keep full-name truncation from changing target");
+
+        var launch = await CollectionAsync(new CollectionBrowsingRequest("Open",
+            CanonicalTarget: "9to1://documents/redvsblue/design",
+            TargetInspectableDetail: "document path: /Projects/RedVsBlue/Design.md",
+            TargetInspectableBeforeLaunch: true, TargetMissing: false))
+            .ConfigureAwait(false);
+        Expect(launch.DelegatesToActualOwningTarget && launch.TargetInspectableBeforeLaunch &&
+               launch.TargetInspectableDetail == "document path: /Projects/RedVsBlue/Design.md" &&
+               !launch.TargetMissing,
+            "Launch resolution did not delegate to the canonical target or keep path/package/origin inspectable before launch");
+        var missing = await CollectionAsync(new CollectionBrowsingRequest("Open",
+            TargetMissing: true, RepairActionAvailable: true,
+            SilentSubstitutesAnotherSimilarItem: true)).ConfigureAwait(false);
+        Expect(missing.TargetMissing && missing.RepairActionAvailable &&
+               missing.MissingTargetShowsRepairWithoutSilentSubstitution &&
+               !missing.SilentSubstitutesAnotherSimilarItem &&
+               !missing.DelegatesToActualOwningTarget,
+            "Missing target did not show repair or silently substituted another similarly named item");
+        var missingNoRepair = await CollectionAsync(new CollectionBrowsingRequest("Open",
+            TargetMissing: true, RepairActionAvailable: false)).ConfigureAwait(false);
+        Expect(!missingNoRepair.MissingTargetShowsRepairWithoutSilentSubstitution,
+            "Missing target without repair action was treated as repairable");
+
+        var membership = await CollectionAsync(new CollectionBrowsingRequest("Open",
+            Memberships: ["Favourite Projects", "Work"],
+            RemoveCollection: "Favourite Projects", RemovalScope: "placement",
+            RemoveFromCurrentCollection: true, Favourite: true,
+            FavouriteChangesOnlyFavouriteMembership: true,
+            PreservesOtherMembershipsAndOriginal: true,
+            DeleteOrRemoveStatesScope: true)).ConfigureAwait(false);
+        Expect(membership.Memberships.SequenceEqual(["Favourite Projects", "Work"], StringComparer.Ordinal) &&
+               membership.RemoveCollection == "Favourite Projects" &&
+               membership.RemovalScope == "placement" &&
+               membership.RemovePreservesOtherMembershipsAndOriginal &&
+               membership.FavouriteChangesOnlyFavouriteMembership &&
+               membership.DeleteOrRemoveStatesScope,
+            "Membership/favourites did not preserve other memberships/original or state whether placement, saved entry or target is removed");
+
+        var search = await CollectionAsync(new CollectionBrowsingRequest("Search",
+            SearchQuery: "island", SearchScope: "All items", ItemCount: 0,
+            NoMatchState: false, ManualOrderEditableWithDragAndVisibleMove: true,
+            MoveActions: ["Move up", "Move down", "Move to position"],
+            FilteredReorder: true, PreservesUndisplayedMemberships: true,
+            ExpectedOrderRevision: "order-7", CurrentOrderRevision: "order-8",
+            StaleChangeRejected: true, OffersAddItemOrClearQuery: true)).ConfigureAwait(false);
+        Expect(search.SearchFiltersSelectedScope && search.SearchScope == "All items" &&
+               search.ManualOrderEditableWithDragAndVisibleMove &&
+               search.MoveActions.SequenceEqual(
+                   ["Move up", "Move down", "Move to position"], StringComparer.Ordinal) &&
+               search.FilteredReorderPreservesUndisplayedMemberships &&
+               search.StaleOrderRejected &&
+               search.NoMatchState && search.EmptyOrNoMatchOffersAddItemOrClearQuery,
+            "Search/order did not filter chosen scope, keep drag/visible move, preserve undisplayed memberships, reject stale order or offer Add/clear on no-match");
+        var freshOrder = await CollectionAsync(new CollectionBrowsingRequest("Reorder",
+            ExpectedOrderRevision: "order-8", CurrentOrderRevision: "order-8",
+            StaleChangeRejected: true, FilteredReorder: true,
+            PreservesUndisplayedMemberships: false)).ConfigureAwait(false);
+        Expect(!freshOrder.StaleOrderRejected &&
+               !freshOrder.FilteredReorderPreservesUndisplayedMemberships,
+            "Fresh order was treated as stale or filtered reorder failed to preserve undisplayed memberships when unsupported");
+        var noHelp = await CollectionAsync(new CollectionBrowsingRequest("Search",
+            NoMatchState: true, OffersAddItemOrClearQuery: false)).ConfigureAwait(false);
+        Expect(noHelp.NoMatchState && !noHelp.EmptyOrNoMatchOffersAddItemOrClearQuery,
+            "No-match state without Add/clear option was treated as offering recovery");
+        var empty = await CollectionAsync(new CollectionBrowsingRequest("Open",
+            NamedCollections: [], ItemCount: 0, OffersAddItemOrClearQuery: true)).ConfigureAwait(false);
+        Expect(empty.EmptyState && empty.EmptyOrNoMatchOffersAddItemOrClearQuery,
+            "Empty collection did not offer Add item or clearing");
+
+        return "Collection browsing and launching: visible product name is Collection with Shelf route/data identities compatible; it organises launch references to apps, documents, websites, projects and supported platform targets and is not a second filesystem or mobile home layout manager. Sidebar shows All items, Favourites, Recently opened and named collections with New collection; header shows selected collection, item count and Add item; search, sort order and Card/List controls sit above entries. Items show artwork/owning-app icon, display name, target type and independently focusable Open; Card/List resolve the same item and preserve selection; long labels truncate with full name on focus/hover without changing the target. Open delegates to the actual owning app/browser/project/platform launcher using the stored canonical target; file path/package/profile/website origin remains inspectable before launch; missing targets show repair and never silently substitute similarly named items. One LaunchItem can belong to several collections without copying its target; removal from one preserves others and original content; favourite changes only favourite membership; delete/remove states whether it removes placement, saved launch entry or underlying target. Search filters the selected collection or clearly chosen All items scope; manual order is editable through drag and visible move actions; filtered reorder preserves undisplayed memberships and stale changes are rejected; empty/no-match states offer Add item or clearing the query. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

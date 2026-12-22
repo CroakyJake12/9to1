@@ -1524,6 +1524,16 @@
       "V10-REQ-01520",
       "V10-REQ-01521",
       "V10-REQ-01522"
+    ],
+    "dev.collection-browsing-launching": [
+      "V10-REQ-01523",
+      "V10-REQ-01524",
+      "V10-REQ-01525",
+      "V10-REQ-01526",
+      "V10-REQ-01527",
+      "V10-REQ-01528",
+      "V10-REQ-01529",
+      "V10-REQ-01530"
     ]
   },
   "product_checks": [
