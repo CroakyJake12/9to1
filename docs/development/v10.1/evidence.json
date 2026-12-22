@@ -1473,6 +1473,14 @@
       "V10-REQ-01481",
       "V10-REQ-01482",
       "V10-REQ-01483"
+    ],
+    "dev.projector-gallery-surface": [
+      "V10-REQ-01484",
+      "V10-REQ-01485",
+      "V10-REQ-01486",
+      "V10-REQ-01487",
+      "V10-REQ-01488",
+      "V10-REQ-01489"
     ]
   },
   "product_checks": [

@@ -197,6 +197,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.maps-places-workspace", MapsPlacesWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.maps-routes-workspace", MapsRoutesWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.maps-navigation-recovery", MapsNavigationRecoveryAsync).ConfigureAwait(false);
+        await Add(checks, "dev.projector-gallery-surface", ProjectorGallerySurfaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -33223,6 +33224,101 @@ public sealed class VerificationRunner
             "Expanded phone bottom sheet did not expose route details, reposition map controls or avoid keyboard covering field/Apply/Start");
 
         return "Maps navigation and recovery: active route distinguishes saved plan, current computed route and observed progress; Start, pause/stop where supported and return-to-overview controls remain reachable; ending navigation preserves saved route/places. Location/source loss shows last reliable time and scoped recovery without presenting stale traffic or missing accessibility as live guidance; a new location grant never silently enables unrelated background tracking. Reroute identifies changed path, preserves required stops and authored destination, never silently removes the destination for a shorter result; failed recalculation keeps the last route visibly stale and offers retry/stop. Permission denial prevents location; offline map covers only a downloaded region, never claims coverage for an undownloaded region, and offline failure shows last-known state explicitly. On phones the place/route panel is a reachable bottom sheet with clear handle and compact summary state; expanding exposes route details while map controls reposition and the keyboard avoids the selected field and Apply/Start action. Validation verified";
+    }
+
+    private async Task<string> ProjectorGallerySurfaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<ProjectorGalleryView> GalleryAsync(ProjectorGalleryRequest request) =>
+            await rt.ProjectorGallery.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var gallery = await GalleryAsync(new ProjectorGalleryRequest("Open",
+            DisplayId: "display-1", DisplayName: "Living Room TV",
+            ConnectionState: "Connected", PhoneControlsUsable: true,
+            ConnectDisplayActionAvailable: true, PhoneControlsActionAvailable: true,
+            UnavailableTiles: ["TV"],
+            UnavailableTileRequirement: "Requires TV tuner and subscription"))
+            .ConfigureAwait(false);
+        Expect(gallery.ShowsSelectedTargetAndConnectionAtTop &&
+               gallery.TargetDisplayId == "display-1" &&
+               gallery.TargetDisplayName == "Living Room TV" &&
+               gallery.ConnectionState == "Connected" &&
+               gallery.TopActionsPresent && gallery.ConnectDisplayActionAvailable &&
+               gallery.PhoneControlsActionAvailable &&
+               gallery.GridContainsAllRequiredExperiences &&
+               gallery.Tiles.Count == 11 &&
+               gallery.Tiles.Select(tile => tile.Name).SequenceEqual(
+                   ["Desktop", "Presentation", "Haven", "Browser", "Workspaces", "Videos",
+                    "Games", "Music", "TV", "Photos", "Generated Experiences"], StringComparer.Ordinal) &&
+               gallery.EachTileShowsNameArtworkIconAndRealAvailability &&
+               gallery.UnavailableTilesExplainRequirement &&
+               gallery.Tiles.First(tile => tile.Name == "TV") is { Available: false, Requirement: "Requires TV tuner and subscription" } &&
+               gallery.Tiles.First(tile => tile.Name == "Desktop").Available,
+            "Gallery did not show selected target/connection/actions at top, full experience grid, or real tile availability with unavailable requirement");
+        Expect(gallery.PhoneRemainsUsableWhileProjecting &&
+               gallery.ProjectsActualAppsWorkspacesMediaOrGeneratedInterfaces &&
+               !gallery.CreatesAnotherPackageManagerDocumentStoreOrAppRegistry,
+            "Projector did not keep the controlling phone usable, reference actual apps/workspaces/media/interfaces or avoid creating another registry/store/package manager");
+
+        var pending = await GalleryAsync(new ProjectorGalleryRequest("Activate",
+            TileName: "Desktop", ActivateTile: true, RegisteredHostKnown: true,
+            HostAcknowledgement: "Pending")).ConfigureAwait(false);
+        Expect(pending.ActivatedTile && pending.ActivatedTileName == "Desktop" &&
+               pending.ResolvedHostOrOwningApp == "registered-host:desktop" &&
+               pending.LaunchState == "Pending" &&
+               pending.LaunchRemainsPendingUntilHostAcknowledges && !pending.LaunchFailed,
+            "Experience launch did not resolve registered host/owning app or remain pending until real host acknowledgement");
+        var acknowledged = await GalleryAsync(new ProjectorGalleryRequest("Activate",
+            TileName: "Desktop", ActivateTile: true, RegisteredHostKnown: true,
+            HostAcknowledgement: "Acknowledged")).ConfigureAwait(false);
+        Expect(acknowledged.LaunchState == "Active" &&
+               !acknowledged.LaunchRemainsPendingUntilHostAcknowledges,
+            "Experience launch did not become active after real host acknowledgement");
+
+        var failedLaunch = await GalleryAsync(new ProjectorGalleryRequest("Activate",
+            TileName: "TV", UnavailableTiles: ["TV"], ActivateTile: true,
+            CategoryImpliesCodecOrSubscriptionExists: true,
+            CategoryImpliesGameRuntimeOrRemoteProviderExists: true,
+            LaunchFailed: true, PreserveGalleryAndSelectedTargetOnFailure: true))
+            .ConfigureAwait(false);
+        Expect(failedLaunch.LaunchState == "Failed" && failedLaunch.LaunchFailed &&
+               failedLaunch.CategoryImpliesCodecSubscriptionGameRuntimeOrRemoteProviderExists == false &&
+               failedLaunch.FailurePreservesGalleryAndSelectedTarget &&
+               !failedLaunch.GalleryOrSelectedTargetLostOnFailure,
+            "Failed category launch implied provider/runtime existence or did not preserve Gallery and selected target");
+
+        var ownership = await GalleryAsync(new ProjectorGalleryRequest("Open",
+            PresentationDeckSource: "Canonical Present deck",
+            MediaCategorySource: "Permitted media source",
+            MediaPlayer: "Permitted media player",
+            WorkspaceStateReference: "Workspace app/layout state",
+            GeneratedExperienceDefinition: "Validated generated definition",
+            GeneratedExperienceInstance: "Validated generated instance",
+            SwitchAway: true, PreservesOwnerDurableState: true,
+            ExposesPresenterNotesToProjector: true,
+            CopiesContentIntoProjector: true,
+            CreatesPackageManagerDocumentStoreOrAppRegistry: true))
+            .ConfigureAwait(false);
+        Expect(ownership.UsesCanonicalPresentDeck &&
+               ownership.PresentationDeckSource == "Canonical Present deck" &&
+               ownership.PresenterNotesPrivate &&
+               !ownership.PresenterNotesExposedToProjector &&
+               ownership.UsesActualPermittedMediaSourcesAndPlayers &&
+               ownership.MediaSource == "Permitted media source" &&
+               ownership.MediaPlayer == "Permitted media player" &&
+               ownership.ReferencesRealAppLayoutState &&
+               ownership.WorkspaceStateReference == "Workspace app/layout state" &&
+               ownership.ReferencesValidatedGeneratedDefinitionsAndInstances &&
+               ownership.GeneratedDefinition == "Validated generated definition" &&
+               ownership.GeneratedInstance == "Validated generated instance" &&
+               ownership.SwitchingAwayPreservesOwnerDurableState &&
+               !ownership.CopiesOwnerContentIntoProjector &&
+               !ownership.CreatesAnotherPackageManagerDocumentStoreOrAppRegistry &&
+               ownership.CitesRegisteredOwnerPerTile,
+            "Content ownership did not keep presenter notes private, use canonical Present/media/workspace/generated references, preserve durable state on switch or avoid copying content into Projector");
+
+        return "Projector gallery and experience selection: Gallery shows selected target display and connection state at the top with Connect display and Phone controls actions; experience grid contains Desktop, Presentation, Haven, Browser, Workspaces, Videos, Games, Music, TV, Photos and Generated Experiences, each showing name, artwork/icon and real availability with unavailable tiles explaining their requirement. Projector keeps the controlling phone usable, references actual apps/workspaces/media/generated interfaces and creates no package manager, document store or app registry. Activating a tile resolves its registered host or owning app on the selected display; launching remains pending until the real host acknowledges, category tiles do not imply codec/subscription/game runtime/remote provider existence, and failure preserves Gallery and the selected target for correction. Presentation uses the canonical Present deck with presenter notes kept private; media categories use actual permitted sources and players; Workspaces reference real app/layout state; Generated Experiences reference validated definitions and instances; switching away preserves each owner's declared durable state rather than copying content into Projector. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
