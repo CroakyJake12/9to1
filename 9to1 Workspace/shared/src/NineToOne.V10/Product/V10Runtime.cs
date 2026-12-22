@@ -212,6 +212,7 @@ public sealed class V10Runtime
         AutomationRuns = new AutomationRunsService();
         MapsPlaces = new MapsPlacesService();
         MapsRoutes = new MapsRoutesService();
+        MapsNavigation = new MapsNavigationService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -389,6 +390,7 @@ public sealed class V10Runtime
     public IAutomationRunsService AutomationRuns { get; }
     public IMapsPlacesService MapsPlaces { get; }
     public IMapsRoutesService MapsRoutes { get; }
+    public IMapsNavigationService MapsNavigation { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

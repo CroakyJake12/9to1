@@ -196,6 +196,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.automation-runs-workspace", AutomationRunsWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.maps-places-workspace", MapsPlacesWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.maps-routes-workspace", MapsRoutesWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.maps-navigation-recovery", MapsNavigationRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -33093,6 +33094,135 @@ public sealed class VerificationRunner
             "Sharing did not preview endpoints/stops/included private details, open same canonical route/place or leaked hidden private metadata");
 
         return "Maps route panel: Directions opens ordered origin/destination form with Walk/Cycle/Drive choices; candidates show duration, distance, relevant characteristics and selected state; selecting a candidate updates map geometry/details without live navigation. Add a stop inserts a searchable place field into the ordered route; reordering shows the new sequence and recomputes affected legs; Remove stop applies only to the route; a failed leg remains identified while valid authored stops are preserved. Route options is a compact panel with Travel mode, ordered Stops, Add a stop, supported preferences, then Cancel and Apply options; quiet-streets/avoid-steep/step-free preferences appear only with supported meaning and unknown accessibility stays unknown rather than verified. Preference results explain provider inability or unknown required attributes, keep source/computation time and never let a superseded slower result overwrite a newer choice. Start route is a distinct primary action on the reviewed route, identifies route/location needs, and missing backend/unsupported navigation keeps the route inspectable with its limitation rather than simulated live progress. Sharing previews endpoints/stops and included private saved-place details, opens the same canonical route/place for app references and never exposes hidden private metadata. Validation verified";
+    }
+
+    private async Task<string> MapsNavigationRecoveryAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<MapsNavigationView> NavAsync(MapsNavigationRequest request) =>
+            await rt.MapsNavigation.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var active = await NavAsync(new MapsNavigationRequest("Start", RouteId: "route-1",
+            SavedPlanId: "plan-1", ComputedRouteId: "route-current-1",
+            ObservedProgress: ["Approaching Cafe", "Turn completed"],
+            Start: true, PauseSupported: true, StopSupported: true,
+            EndNavigation: false)).ConfigureAwait(false);
+        Expect(active.DistinguishesSavedPlanCurrentComputedRouteAndObservedProgress &&
+               active.SavedPlanId == "plan-1" && active.CurrentComputedRouteId == "route-current-1" &&
+               active.ObservedProgress.SequenceEqual(
+                   ["Approaching Cafe", "Turn completed"], StringComparer.Ordinal) &&
+               active.NavigationState == "Active" && active.StartControlReachable &&
+               active.PauseStopControlsReachableWhereSupported &&
+               active.ReturnToOverviewReachable && active.NavigationControlsRemainReachable,
+            "Navigation state did not distinguish saved plan, current computed route and observed progress or keep Start/pause-stop/return-to-overview reachable");
+
+        var ended = await NavAsync(new MapsNavigationRequest("End", RouteId: "route-1",
+            SavedPlanId: "plan-1", EndNavigation: true,
+            DeleteSavedRouteOrPlacesOnEnd: true)).ConfigureAwait(false);
+        Expect(ended.NavigationState == "Ended" && ended.EndingNavigation &&
+               ended.EndingNavigationPreservesSavedRouteAndPlaces &&
+               !ended.SavedRouteAndPlacesDeletedOnEnd,
+            "Ending navigation did not preserve the saved route and places");
+
+        var lost = await NavAsync(new MapsNavigationRequest("Navigate", RouteId: "route-1",
+            LocationSignalLost: true, LastReliableLocationTime: "12:00:05",
+            ScopedRecoveryMessage: "Location signal lost; recover indoors before continuing",
+            StaleTraffic: true, MissingAccessibilityData: true,
+            PresentedAsLiveGuidance: true)).ConfigureAwait(false);
+        Expect(lost.LocationSignalLost && lost.LastReliableTime == "12:00:05" &&
+               lost.RecoveryMessage == "Location signal lost; recover indoors before continuing" &&
+               lost.ShowsLastReliableTimeAndScopedRecoveryMessage &&
+               !lost.StaleTrafficOrMissingAccessibilityPresentedAsLiveGuidance &&
+               !lost.LiveGuidanceAllowed,
+            "Location/source loss did not show last reliable time and scoped recovery or presented stale traffic/missing accessibility as live guidance");
+
+        var unavailable = await NavAsync(new MapsNavigationRequest("Navigate",
+            RouteSourceUnavailable: true, LastReliableLocationTime: "11:58:00",
+            ScopedRecoveryMessage: "Route source unavailable; last route kept at 11:58")).ConfigureAwait(false);
+        Expect(unavailable.RouteSourceUnavailable &&
+               unavailable.LastReliableTime == "11:58:00" &&
+               unavailable.RecoveryMessage == "Route source unavailable; last route kept at 11:58" &&
+               unavailable.ShowsLastReliableTimeAndScopedRecoveryMessage,
+            "Unavailable route source did not show last reliable time and a scoped recovery message");
+
+        var grant = await NavAsync(new MapsNavigationRequest("Navigate", NewLocationGrant: true,
+            EnablesUnrelatedBackgroundTracking: true)).ConfigureAwait(false);
+        Expect(grant.NewLocationGrant && !grant.UnrelatedBackgroundTrackingEnabled &&
+               !grant.NewLocationGrantEnablesUnrelatedBackgroundTracking,
+            "New location grant silently enabled unrelated background tracking");
+
+        var reroute = await NavAsync(new MapsNavigationRequest("Reroute", Recalculate: true,
+            ChangedPath: "geometry:detour-via-river",
+            RequiredStops: ["Home", "Cafe", "Office"], AuthoredDestination: "Office",
+            RemovesAuthoredDestinationForShorterResult: true)).ConfigureAwait(false);
+        Expect(reroute.Recalculate && reroute.ChangedPath == "geometry:detour-via-river" &&
+               reroute.IdentifiesChangedPath &&
+               reroute.PreservedStops.SequenceEqual(
+                   ["Home", "Cafe", "Office"], StringComparer.Ordinal) &&
+               reroute.AuthoredDestination == "Office" &&
+               reroute.PreservesRequiredStopsAndAuthoredDestination &&
+               !reroute.SilentlyRemovedAuthoredDestination,
+            "Reroute did not identify changed path, preserve required stops or silently removed authored destination");
+
+        var failedReroute = await NavAsync(new MapsNavigationRequest("Reroute", Recalculate: true,
+            ChangedPath: null, RecalculationFailed: true, LastAvailableRouteStale: true,
+            OfferRetry: true, OfferStop: true)).ConfigureAwait(false);
+        Expect(failedReroute.RecalculationFailed &&
+               !failedReroute.IdentifiesChangedPath &&
+               failedReroute.LastAvailableRouteKeptVisiblyStale &&
+               failedReroute.FailedRecalculationOffersRetryOrStop &&
+               failedReroute.OfferRetry && failedReroute.OfferStop,
+            "Failed recalculation did not keep last route visibly stale or offer retry/stop");
+
+        var denied = await NavAsync(new MapsNavigationRequest("Navigate",
+            PermissionDenied: true, RequestsLocationOnPermissionDenied: true)).ConfigureAwait(false);
+        Expect(denied.PermissionDenied && denied.LocationBlockedByPermissionDenial &&
+               !denied.LocationAcquiredDespitePermissionDenial,
+            "Location permission denial did not prevent location acquisition");
+
+        var offline = await NavAsync(new MapsNavigationRequest("OpenOffline",
+            OfflineMode: true, OfflineRegion: "Metro region", RegionDownloaded: false,
+            ClaimsOfflineCoverageForUndownloadedRegion: true)).ConfigureAwait(false);
+        Expect(offline.OfflineMode && offline.OfflineRegion == "Metro region" &&
+               !offline.RegionDownloaded && !offline.OfflineMapCoversRequestedRegion &&
+               !offline.OfflineCoverageClaimedForUndownloadedRegion,
+            "Offline map claimed coverage for an undownloaded region");
+
+        var offlineFailure = await NavAsync(new MapsNavigationRequest("OpenOffline",
+            OfflineMode: true, OfflineRegion: "Metro region", RegionDownloaded: true,
+            OfflineFailure: true, ShowsLastKnownStateExplicitly: true,
+            LastKnownState: "Last known streets near 1 High Street")).ConfigureAwait(false);
+        Expect(offlineFailure.OfflineFailure &&
+               offlineFailure.OfflineFailureShowsLastKnownStateExplicitly &&
+               offlineFailure.LastKnownState == "Last known streets near 1 High Street",
+            "Offline failure did not show last-known state explicitly");
+        var hiddenFailure = await NavAsync(new MapsNavigationRequest("OpenOffline",
+            OfflineMode: true, RegionDownloaded: false, OfflineFailure: true,
+            ShowsLastKnownStateExplicitly: true, HidLastKnownState: true)).ConfigureAwait(false);
+        Expect(!hiddenFailure.OfflineFailureShowsLastKnownStateExplicitly,
+            "Offline failure hid last-known state");
+
+        var compactSheet = await NavAsync(new MapsNavigationRequest("Viewport", Viewport: "Phone",
+            PanelState: "Compact", BottomSheetReachable: true, ClearHandle: true)).ConfigureAwait(false);
+        Expect(compactSheet.BottomSheetReachable && compactSheet.ClearHandle &&
+               compactSheet.CompactSummaryState &&
+               !compactSheet.ExposesRouteDetailsWhenExpanded &&
+               compactSheet.MapControlsRepositionedToAvoidCollision,
+            "Phone place/route panel was not a reachable bottom sheet with clear handle and compact summary state");
+        var expandedSheet = await NavAsync(new MapsNavigationRequest("Viewport", Viewport: "Phone",
+            PanelState: "Expanded", BottomSheetReachable: true, ClearHandle: true,
+            ExposesRouteDetailsWhenExpanded: true,
+            MapControlsRepositionedToAvoidCollision: true,
+            KeyboardCoversSelectedFieldOrApplyStart: false)).ConfigureAwait(false);
+        Expect(expandedSheet.BottomSheetReachable && expandedSheet.ClearHandle &&
+               expandedSheet.ExposesRouteDetailsWhenExpanded &&
+               expandedSheet.MapControlsRepositionedToAvoidCollision &&
+               expandedSheet.KeyboardAvoidsSelectedFieldAndApplyStart &&
+               !expandedSheet.KeyboardCoveredSelectedFieldOrApplyStart,
+            "Expanded phone bottom sheet did not expose route details, reposition map controls or avoid keyboard covering field/Apply/Start");
+
+        return "Maps navigation and recovery: active route distinguishes saved plan, current computed route and observed progress; Start, pause/stop where supported and return-to-overview controls remain reachable; ending navigation preserves saved route/places. Location/source loss shows last reliable time and scoped recovery without presenting stale traffic or missing accessibility as live guidance; a new location grant never silently enables unrelated background tracking. Reroute identifies changed path, preserves required stops and authored destination, never silently removes the destination for a shorter result; failed recalculation keeps the last route visibly stale and offers retry/stop. Permission denial prevents location; offline map covers only a downloaded region, never claims coverage for an undownloaded region, and offline failure shows last-known state explicitly. On phones the place/route panel is a reachable bottom sheet with clear handle and compact summary state; expanding exposes route details while map controls reposition and the keyboard avoids the selected field and Apply/Start action. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
