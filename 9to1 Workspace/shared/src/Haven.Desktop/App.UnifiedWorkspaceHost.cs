@@ -615,7 +615,7 @@ public sealed partial class App
                 windowControls: _startupCaption ??= new UnifiedWindowControls(this),
                 tabSearchShortcut: () => _services.GetRequiredService<KeybindingService>().GetBinding("SearchTabs"),
                 contextualAgent: _contextualAgentHost,
-                organiseConversationView: new Haven.Desktop.Views.Pages.Organise.OrganiseConversationHost(
+                organiseConversationView: new Haven.Desktop.Views.Pages.Organise.OrganiseConversationCuiView(
                     _services.GetService<V10OrganiseContextService>()));
             var theme = _homeTheme?.Context
                 ?? throw new InvalidOperationException("The original Home theme owner is unavailable.");

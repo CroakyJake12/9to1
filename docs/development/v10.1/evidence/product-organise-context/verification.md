@@ -85,3 +85,19 @@ file move was applied.
   be opened here, Automations failed its own native start, search-result
   selection needs a registered owning app target, and the rendered panel remains
   the code-built Avalonia host rather than the authored CUI file.
+
+## Authored CUI rendering check (2026-12-22)
+
+- The production host now renders the authored `OrganiseConversation.cui` through
+  `CuiRichParser` + `CuiSceneHost` (`OrganiseConversationCuiView`), replacing the
+  code-built panel on the real Unified Workspace shell path.
+- Release build: `Build succeeded, 0 Error(s)`.
+- Real Files UI on disposable profile shows the authored CUI panel:
+  `Organise embedded conversation`, canonical/synthetic safety note, and the
+  `Start embedded conversation` form with CUI-rendered fields. Evidence:
+  `organise-cui-rendered.png`.
+- Gap: reopening the CUI on the persisted conversation does not yet auto-load
+  `organise-conv-1`; clicking Start again returns canonical
+  `An Organise conversation with this identity already exists.` (conflict, no
+  change). The panel should open the persisted conversation on toggle instead of
+  showing the start form. Evidence: `organise-cui-start-conflict.png`.

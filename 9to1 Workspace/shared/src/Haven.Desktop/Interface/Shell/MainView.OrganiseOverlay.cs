@@ -9,12 +9,12 @@ namespace Haven.Desktop.Views.Shell;
 
 public sealed partial class MainView
 {
-    private OrganiseConversationHost? _organiseConversationOverlay;
+    private OrganiseConversationCuiView? _organiseConversationOverlay;
 
     private void InitialiseOrganiseConversationOverlay()
     {
         if (Content is not Grid root) return;
-        _organiseConversationOverlay = new OrganiseConversationHost(
+        _organiseConversationOverlay = new OrganiseConversationCuiView(
             App.Services?.GetService<V10OrganiseContextService>())
         {
             IsVisible = false,
