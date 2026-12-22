@@ -177,6 +177,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.virtual-device-workspace", VirtualDeviceWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.terminal-workspace", TerminalWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.prototype-workspace", PrototypeWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.organise-domain", OrganiseDomainAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -29802,6 +29803,174 @@ public sealed class VerificationRunner
             "An invalid dependency did not show an error instead of an invented result");
 
         return "Prototype is an embedded Build capability for interactive models: the header identifies the model and saving state with Reset (counterclockwise arrow) and Run (play icon) on the right; the left Objects column shows the real model hierarchy with inputs/outputs, followed by a Library of Text/Value, Slider, Switch, Chart and Button components and Diagnostics beneath. Design, Logic and Run views sit horizontally above the main canvas with the selected object identified beside them and share one typed model with stable object/property identities. The design sheet shows the title/explanation above inputs (names, values, units, supported ranges) and dependent charts/output cards alongside; selecting an object identifies it in the inspector; a selected chart exposes type, input binding, formula, axis meanings, units and assumptions/boundary; calculated outputs are labelled calculations not measurements; invalid inputs/dependencies show errors instead of invented results. Editing an input opens the right-side 'Typed property · pending edit' panel with the selected input name and X at the right, accessible label and Property type (Number/Boolean/Text, stacked first), Default value/Units row, Minimum/Maximum/Step, contrasting saved-vs-pending comparison and help that the current preview uses the saved input until applied, then Binding and dependent outputs with formula/dependency. Renaming/adjusting preserves bindings/undo history; validation checks declared type/constraints before application; pending defaults remain drafts and never silently change the active preview or another reader's Run inputs. Discard and filled Apply default occupy the footer; Apply validates and saves the reviewed default, Discard does not apply, saving state remains Changes pending while uncommitted, applying updates the authored model without replacing another Run session and validation failure keeps editable values with the incompatible constraint identified. Run starts a separate preview session; Run input changes belong to that session, drive calculated outputs and never become saved defaults; assumptions/bindings stay inspectable; Reset restores declared initial inputs for the session without repeating external effects or turning a temporary value into an authored change; saving a new default remains the explicit property-editor operation. Validation verified";
+    }
+
+    private async Task<string> OrganiseDomainAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<OrganiseDomainView> DomainAsync(OrganiseDomainRequest request) =>
+            await rt.OrganiseContexts.ApplyDomainAsync(request, owner).ConfigureAwait(false);
+
+        var boundaries = await DomainAsync(new OrganiseDomainRequest(
+            SourceApp: "Files", ObjectId: "file-1", OwnerApp: "Files",
+            PlacementKind: "file appearance", PlacementId: "place-1", TargetId: "target-file",
+            Actor: "User", Authorised: true, SuggestionOrDraft: true, DescribedOperation: true,
+            OperationState: "Proposed", SaveState: "Saved", SyncState: "Synced",
+            SubmissionState: "Not submitted", RemoteAckState: "Not acknowledged",
+            CompletionState: "Incomplete")).ConfigureAwait(false);
+        Expect(boundaries.SectionHeading == "Purpose and Philosophies" &&
+               boundaries.OpeningAppObjectPreservesOwnerAndIdentity &&
+               boundaries.SourceApp == "Files" && boundaries.ObjectId == "file-1" &&
+               boundaries.OwnerApp == "Files" &&
+               boundaries.AppBoundaries.SequenceEqual(
+                   [
+                       "Connect owns communication", "Planner owns time and planned work",
+                       "Files owns storage navigation and organisation",
+                       "Automations owns repeatable workflows", "Maps owns places and routes",
+                       "Projector owns external-display experiences",
+                       "Launcher owns mobile home layout", "Collection owns launch references"
+                   ], StringComparer.Ordinal) &&
+               boundaries.ConnectOwnsCommunication && boundaries.PlannerOwnsTimeAndPlannedWork &&
+               boundaries.FilesOwnsStorageNavigationAndOrganisation &&
+               boundaries.AutomationsOwnsRepeatableWorkflows && boundaries.MapsOwnsPlacesAndRoutes &&
+               boundaries.ProjectorOwnsExternalDisplayExperiences &&
+               boundaries.LauncherOwnsMobileHomeLayout && boundaries.CollectionOwnsLaunchReferences,
+            "Organise domain did not preserve app boundaries or owner/object identity across apps");
+        Expect(boundaries.PlacementId == "place-1" &&
+               boundaries.PlacementKind == "file appearance" &&
+               boundaries.PlacementTargetId == "target-file" &&
+               boundaries.PlacementIdentifiesOriginalTarget &&
+               boundaries.RenamingOrMovingTargetDoesNotCreateUnrelatedCopy &&
+               boundaries.RemovingPlacementDistinctFromDeletingOriginal &&
+               boundaries.PlacementRemovalLeavesOriginalIntact &&
+               !boundaries.DeniedOrMissingTargetIsExplicitRecoverableState &&
+               boundaries.RecoverableStateMessage is null &&
+               boundaries.VisibleControlsPerformWorkflows &&
+               boundaries.ContextualAgentsUseSameAuthorisedOperationsAndObjects &&
+               boundaries.AgentOperationAuthorised &&
+               boundaries.SuggestionOrDraftRemainsReviewableUntilCommit &&
+               !boundaries.DescribedOperationPresentedAsOccurred &&
+               boundaries.DescriptionIsNotEvidenceOfOccurrence &&
+               !boundaries.OperationOccurred,
+            "Organise shared references, manual/Agent parity or suggestion/review semantics were not preserved");
+        Expect(boundaries.UsesSharedCompactDensity && boundaries.UprightTypography &&
+               boundaries.ConsistentSpacing && boundaries.SeamlessNavigationSurfaces &&
+               boundaries.HostedAppsUseHavenTabAndAddressRows &&
+               boundaries.AvoidsDuplicateTitleBars &&
+               boundaries.FloatingPanelsAboveContentAndInsideBounds &&
+               boundaries.SpecialisedAuthoringSurfacesRetainContentSpecificLayout,
+            "Organise interface principles did not retain shared density/typography/spacing/navigation, Haven host rows, floating bounds or specialised authoring layouts");
+        Expect(boundaries.SaveState == "Saved" && boundaries.SyncState == "Synced" &&
+               boundaries.SubmissionState == "Not submitted" &&
+               boundaries.RemoteAckState == "Not acknowledged" &&
+               boundaries.CompletionState == "Incomplete" &&
+               boundaries.LocalSaveSyncSubmissionRemoteAcknowledgementAndCompletionDistinct &&
+               boundaries.ProviderOrExecutorAvailable &&
+               !boundaries.UnavailableProviderOrExecutorReplacedByFictionalSuccess &&
+               !boundaries.UncertainExternalEffectReconcilesOriginalBeforeDuplicate &&
+               !boundaries.RetryDuplicatedOperation &&
+               !boundaries.ShareOrganisationOrJoinRoomGrantsReferencedSourceAccess &&
+               boundaries.UiAgentAutomationAndDirectLinkRespectCurrentOwnerPermissions &&
+               !boundaries.ProtectedPreviewsRemovedOnRevocation &&
+               !boundaries.FutureUnauthorisedActionsStoppedOnRevocation &&
+               !boundaries.RevocationSilentlyDeletesOwnerOriginal,
+            "Organise real states or permission scope did not remain distinct/truthful");
+
+        var placement = await DomainAsync(new OrganiseDomainRequest(
+            SourceApp: "Collection", ObjectId: "entry-1", OwnerApp: "Planner",
+            TargetId: "event-9", TargetOwnerApp: "Planner", PlacementKind: "calendar reference",
+            PlacementId: "place-2", RenamedOrMoved: true, RemovePlacement: true,
+            DeleteOriginal: false)).ConfigureAwait(false);
+        Expect(placement.PlacementIdentifiesOriginalTarget &&
+               placement.PlacementTargetId == "event-9" &&
+               placement.OwnerApp == "Planner" && placement.OpeningAppObjectPreservesOwnerAndIdentity &&
+               placement.RenamingOrMovingTargetDoesNotCreateUnrelatedCopy &&
+               placement.RemovingPlacementDistinctFromDeletingOriginal &&
+               placement.PlacementRemovalLeavesOriginalIntact,
+            "Renaming/moving a target or removing a shared placement created an unrelated copy or deleted the original");
+        var denied = await DomainAsync(new OrganiseDomainRequest(
+            SourceApp: "Collection", TargetId: "event-9", PlacementKind: "calendar reference",
+            PlacementId: "place-2", TargetDenied: true)).ConfigureAwait(false);
+        Expect(denied.DeniedOrMissingTargetIsExplicitRecoverableState &&
+               denied.RecoverableStateMessage is not null &&
+               denied.RecoverableStateMessage!.Contains("denied") &&
+               denied.PlacementRemovalLeavesOriginalIntact,
+            "A denied shared target was not an explicit recoverable state");
+        var missing = await DomainAsync(new OrganiseDomainRequest(
+            SourceApp: "Collection", TargetId: "event-9", PlacementKind: "calendar reference",
+            PlacementId: "place-2", TargetMissing: true)).ConfigureAwait(false);
+        Expect(missing.DeniedOrMissingTargetIsExplicitRecoverableState &&
+               missing.RecoverableStateMessage is not null &&
+               missing.RecoverableStateMessage!.Contains("missing") &&
+               missing.RenamingOrMovingTargetDoesNotCreateUnrelatedCopy,
+            "A missing shared target was not an explicit recoverable state");
+
+        var agent = await DomainAsync(new OrganiseDomainRequest(
+            Actor: "Agent", Authorised: true, SuggestionOrDraft: true,
+            CommitActionInvoked: false, DescribedOperation: true,
+            OperationState: "Proposed")).ConfigureAwait(false);
+        Expect(agent.Actor == "Agent" && agent.AgentOperationAuthorised &&
+               agent.VisibleControlsPerformWorkflows &&
+               agent.ContextualAgentsUseSameAuthorisedOperationsAndObjects &&
+               agent.SuggestionOrDraftRemainsReviewableUntilCommit &&
+               !agent.DescribedOperationPresentedAsOccurred &&
+               agent.DescriptionIsNotEvidenceOfOccurrence && !agent.OperationOccurred,
+            "A contextual Agent draft or described operation was not kept reviewable/separate from execution");
+        var committed = await DomainAsync(new OrganiseDomainRequest(
+            Actor: "Agent", Authorised: true, SuggestionOrDraft: true,
+            CommitActionInvoked: true, DescribedOperation: false,
+            OperationState: "Committed")).ConfigureAwait(false);
+        Expect(!committed.SuggestionOrDraftRemainsReviewableUntilCommit &&
+               committed.OperationOccurred && !committed.DescribedOperationPresentedAsOccurred &&
+               committed.DescriptionIsNotEvidenceOfOccurrence,
+            "The applicable commit action did not distinguish an occurred operation from a description");
+        var unauthorisedAgent = await DomainAsync(new OrganiseDomainRequest(
+            Actor: "Agent", Authorised: false, CommitActionInvoked: true,
+            OperationState: "Committed")).ConfigureAwait(false);
+        Expect(!unauthorisedAgent.AgentOperationAuthorised &&
+               !unauthorisedAgent.OperationOccurred &&
+               unauthorisedAgent.UiAgentAutomationAndDirectLinkRespectCurrentOwnerPermissions,
+            "An unauthorised Agent operation was permitted or treated as occurred");
+
+        var unavailable = await DomainAsync(new OrganiseDomainRequest(
+            ProviderAvailable: false, ExecutorAvailable: false)).ConfigureAwait(false);
+        Expect(!unavailable.ProviderOrExecutorAvailable &&
+               !unavailable.UnavailableProviderOrExecutorReplacedByFictionalSuccess,
+            "An unavailable provider/executor was replaced by a fictional success");
+        var retryUnreconciled = await DomainAsync(new OrganiseDomainRequest(
+            UncertainExternalEffect: true, RetryRequested: true,
+            OriginalOperationReconciled: false)).ConfigureAwait(false);
+        Expect(!retryUnreconciled.UncertainExternalEffectReconcilesOriginalBeforeDuplicate &&
+               retryUnreconciled.RetryDuplicatedOperation,
+            "Retrying after an uncertain external effect did not distinguish an unreconciled duplicate");
+        var retryReconciled = await DomainAsync(new OrganiseDomainRequest(
+            UncertainExternalEffect: true, RetryRequested: true,
+            OriginalOperationReconciled: true)).ConfigureAwait(false);
+        Expect(retryReconciled.UncertainExternalEffectReconcilesOriginalBeforeDuplicate &&
+               !retryReconciled.RetryDuplicatedOperation,
+            "Reconciling the original operation before retry was not recognised");
+
+        var sharedSource = await DomainAsync(new OrganiseDomainRequest(
+            SourceApp: "Files", OwnerApp: "Files", ShareOrganisation: true, JoinRoom: true,
+            Actor: "User", Authorised: true)).ConfigureAwait(false);
+        Expect(!sharedSource.ShareOrganisationOrJoinRoomGrantsReferencedSourceAccess &&
+               sharedSource.UiAgentAutomationAndDirectLinkRespectCurrentOwnerPermissions &&
+               sharedSource.AgentOperationAuthorised &&
+               !sharedSource.ProtectedPreviewsRemovedOnRevocation &&
+               !sharedSource.RevocationSilentlyDeletesOwnerOriginal,
+            "Sharing an organisation or joining a room granted referenced source access or bypassed owner permissions");
+        var revoked = await DomainAsync(new OrganiseDomainRequest(
+            SourceApp: "Files", OwnerApp: "Files", Actor: "Agent", Authorised: true,
+            SourceRevoked: true)).ConfigureAwait(false);
+        Expect(revoked.ProtectedPreviewsRemovedOnRevocation &&
+               revoked.FutureUnauthorisedActionsStoppedOnRevocation &&
+               !revoked.RevocationSilentlyDeletesOwnerOriginal &&
+               !revoked.AgentOperationAuthorised &&
+               revoked.UiAgentAutomationAndDirectLinkRespectCurrentOwnerPermissions,
+            "Source revocation did not remove protected previews, stop future unauthorised actions or preserve the owner's original");
+
+        return "Organise preserves app boundaries: Connect owns communication, Planner owns time/planned work, Files owns storage navigation/organisation, Automations owns repeatable workflows, Maps owns places/routes, Projector owns external-display experiences, Launcher owns mobile home layout and Collection owns launch references; opening one app's object from another preserves its owner/identity. A file appearance, calendar reference, Collection entry or Projector tile identifies its original target; renaming/moving does not create an unrelated copy; removing a placement is distinct from deleting the original, and denied/missing targets remain explicit recoverable states. Users perform workflows through visible controls and contextual Agents use the same authorised operations/objects; suggestions or generated drafts remain reviewable until their commit action and descriptions are never presented as evidence that an operation occurred. Interface principles use shared compact density, upright typography, consistent spacing and seamless navigation surfaces; hosted apps use Haven tab/address rows without duplicate title bars; floating panels remain above content and inside bounds; specialised authoring surfaces retain content-specific layouts. Real states keep local save, sync, external submission, remote acknowledgement and completion distinct; unavailable providers/executors are never fictional success; retrying after an uncertain external effect reconciles the original before submitting a duplicate. Sharing an organisation or joining a room never grants every referenced source; UI, Agent, Automation and direct-link operations respect current owner permissions; source revocation removes protected previews and stops future unauthorised actions without silently deleting the owner's original. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

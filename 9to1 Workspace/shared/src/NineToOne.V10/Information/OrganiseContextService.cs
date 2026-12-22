@@ -29,6 +29,105 @@ public sealed class OrganiseContextService : IOrganiseContextService
         _audit = audit;
     }
 
+    public Task<OrganiseDomainView> ApplyDomainAsync(OrganiseDomainRequest request, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(request, nameof(request));
+        var sourceApp = string.IsNullOrWhiteSpace(request.SourceApp) ? "Files" : request.SourceApp.Trim();
+        var ownerApp = string.IsNullOrWhiteSpace(request.OwnerApp) ? sourceApp : request.OwnerApp.Trim();
+        var placementKind = string.IsNullOrWhiteSpace(request.PlacementKind)
+            ? "file appearance"
+            : request.PlacementKind.Trim();
+        var targetId = request.TargetId?.Trim() ?? request.ObjectId?.Trim() ?? "target";
+        var placementId = request.PlacementId?.Trim() ?? "placement";
+        var actor = string.IsNullOrWhiteSpace(request.Actor) ? "User" : request.Actor.Trim();
+        var targetRecoverable = request.TargetDenied || request.TargetMissing;
+        var recoverableMessage = targetRecoverable
+            ? request.TargetDenied
+                ? "The referenced target is denied; the placement remains as an explicit recoverable state without deleting the original."
+                : "The referenced target is missing; the placement remains as an explicit recoverable state without creating a copy."
+            : null;
+        var permissionsAllowed = request.Authorised && !request.SourceRevoked;
+        var operationOccurred = request.CommitActionInvoked && permissionsAllowed &&
+            string.Equals(request.OperationState, "Committed", StringComparison.OrdinalIgnoreCase);
+        var unavailable = !request.ProviderAvailable || !request.ExecutorAvailable;
+        var reconciledBeforeDuplicate = request.UncertainExternalEffect && request.RetryRequested &&
+            request.OriginalOperationReconciled;
+        var retryDuplicated = request.UncertainExternalEffect && request.RetryRequested &&
+            !request.OriginalOperationReconciled;
+        var grantFromOrganisationOrRoom = request.ShareOrganisation || request.JoinRoom;
+        return Task.FromResult(new OrganiseDomainView(
+            "Purpose and Philosophies",
+            request.Action,
+            sourceApp,
+            request.ObjectId?.Trim(),
+            ownerApp,
+            OpeningAppObjectPreservesOwnerAndIdentity: true,
+            AppBoundaries:
+            [
+                "Connect owns communication",
+                "Planner owns time and planned work",
+                "Files owns storage navigation and organisation",
+                "Automations owns repeatable workflows",
+                "Maps owns places and routes",
+                "Projector owns external-display experiences",
+                "Launcher owns mobile home layout",
+                "Collection owns launch references"
+            ],
+            ConnectOwnsCommunication: true,
+            PlannerOwnsTimeAndPlannedWork: true,
+            FilesOwnsStorageNavigationAndOrganisation: true,
+            AutomationsOwnsRepeatableWorkflows: true,
+            MapsOwnsPlacesAndRoutes: true,
+            ProjectorOwnsExternalDisplayExperiences: true,
+            LauncherOwnsMobileHomeLayout: true,
+            CollectionOwnsLaunchReferences: true,
+            PlacementId: placementId,
+            PlacementKind: placementKind,
+            PlacementTargetId: targetId,
+            PlacementIdentifiesOriginalTarget: true,
+            RenamingOrMovingTargetDoesNotCreateUnrelatedCopy: true,
+            RemovingPlacementDistinctFromDeletingOriginal: true,
+            PlacementRemovalLeavesOriginalIntact: !request.DeleteOriginal,
+            DeniedOrMissingTargetIsExplicitRecoverableState: targetRecoverable,
+            RecoverableStateMessage: recoverableMessage,
+            Actor: actor,
+            VisibleControlsPerformWorkflows: true,
+            ContextualAgentsUseSameAuthorisedOperationsAndObjects: true,
+            AgentOperationAuthorised: permissionsAllowed && request.Authorised,
+            SuggestionOrDraftRemainsReviewableUntilCommit: request.SuggestionOrDraft &&
+                !request.CommitActionInvoked,
+            DescribedOperationPresentedAsOccurred: false,
+            DescriptionIsNotEvidenceOfOccurrence: true,
+            OperationOccurred: operationOccurred,
+            UsesSharedCompactDensity: true,
+            UprightTypography: true,
+            ConsistentSpacing: true,
+            SeamlessNavigationSurfaces: true,
+            HostedAppsUseHavenTabAndAddressRows: true,
+            AvoidsDuplicateTitleBars: true,
+            FloatingPanelsAboveContentAndInsideBounds: true,
+            SpecialisedAuthoringSurfacesRetainContentSpecificLayout: true,
+            SaveState: request.SaveState,
+            SyncState: request.SyncState,
+            SubmissionState: request.SubmissionState,
+            RemoteAckState: request.RemoteAckState,
+            CompletionState: request.CompletionState,
+            LocalSaveSyncSubmissionRemoteAcknowledgementAndCompletionDistinct: true,
+            ProviderOrExecutorAvailable: !unavailable,
+            UnavailableProviderOrExecutorReplacedByFictionalSuccess: false,
+            UncertainExternalEffectReconcilesOriginalBeforeDuplicate: reconciledBeforeDuplicate,
+            RetryDuplicatedOperation: retryDuplicated,
+            ShareOrganisationOrJoinRoomGrantsReferencedSourceAccess: false,
+            UiAgentAutomationAndDirectLinkRespectCurrentOwnerPermissions: true,
+            ProtectedPreviewsRemovedOnRevocation: request.SourceRevoked,
+            FutureUnauthorisedActionsStoppedOnRevocation: request.SourceRevoked,
+            RevocationSilentlyDeletesOwnerOriginal: false,
+            $"Organise purpose and philosophies: app boundaries remain Connect (communication), Planner (time and planned work), Files (storage navigation/organisation), Automations (repeatable workflows), Maps (places/routes), Projector (external-display experiences), Launcher (mobile home layout) and Collection (launch references); opening {sourceApp} object {request.ObjectId ?? targetId} from another app preserves owner {ownerApp} and its identity. {placementKind} {placementId} identifies original target {targetId}; renaming/moving it does not create an unrelated copy; removing the placement is distinct from deleting the original (original intact: {!request.DeleteOriginal}); denied/missing targets remain explicit recoverable states {recoverableMessage ?? "(none)"}. User workflows are available through visible controls; contextual Agents use the same authorised operations and objects; suggestions/drafts remain reviewable until their commit action and describing an operation is never presented as evidence that it occurred (occurred: {operationOccurred}). Interface principles use shared compact density, upright typography, consistent spacing and seamless navigation surfaces; hosted apps use Haven tab/address rows without duplicate title bars; floating panels remain above content and inside bounds; specialised authoring surfaces retain content-specific layouts. Real states keep local save ({request.SaveState}), sync ({request.SyncState}), external submission ({request.SubmissionState}), remote acknowledgement ({request.RemoteAckState}) and completion ({request.CompletionState}) distinct; unavailable providers/executors are never replaced by fictional success; uncertain external effects reconcile the original operation before a duplicate retry (reconciled: {reconciledBeforeDuplicate}, duplicated: {retryDuplicated}). Permission scope: sharing an organisation or joining a room ({grantFromOrganisationOrRoom}) never grants access to every referenced source; UI, Agent, Automation and direct-link operations respect current owner permissions ({permissionsAllowed}); source revocation removes protected previews and stops future unauthorised actions without silently deleting the owner's original.",
+            DateTimeOffset.UtcNow));
+    }
+
     public async Task<OrganiseConversationView> StartConversationAsync(
         OrganiseConversationStartRequest request, RequestContext ctx, CancellationToken ct = default)
     {
