@@ -107,3 +107,49 @@ Blitz session, click, type, launch or OS action was performed.
 - `audit-actions.txt` contains only `blitz.session_opened`, `blitz.takeover`,
   `blitz.session_closed` (no `blitz.session_observed` or act audit observed).
 - R-0014 remains `ACKNOWLEDGED`, not `READY_FOR_INTEGRATION`.
+
+## Typed dispatch attempt through active session (2026-12-22)
+
+- Added explicit synthetic-fixture controls: **Create synthetic thread**,
+  **Open synthetic session**, **Observe session**, **Take over session**,
+  **Close session** and a canonical session-state line.
+- Verified the first synthetic session lifecycle in real UI: thread
+  `thread-2b6001ba787449e791a71d16f1d453c6` created through canonical
+  `ThreadService.CreateThreadAsync`; session
+  `blitz-b80f21918c20410eb0a19a7b79c98ba5` opened active with
+  `blitz.open` Guardian permission evaluated/allowed; observation frame
+  `frame-66d128b3424e4dd49ad666d7e88d0f10` (sequence 1, `screenshot`);
+  takeover set participant `participant-synthetic-takeover`; close set state
+  `closed`. Audit: `blitz.session_opened`, `blitz.takeover`,
+  `blitz.session_closed`.
+- Re-opened a second active synthetic session
+  `blitz-b70689152d594aa28841d6102e68f9c…`; donor command
+  `say Synthetic Blitz ready` translated canonically to typed `say`,
+  capability `blitz.observe`, `requiresReview=false`, `complete=true`.
+- Clicked **Dispatch typed command** with approval `approval-1` within that active
+  session. Canonical `ActionAck` returned **denied** with receipt
+  `operation-re0d3e4f9404ce8a0078684be4c49c…` and reason
+  `The exact approval is not valid (approval_not_found)`. Audit
+  `blitz.action` outcome `denied`. No OS action was performed.
+- Evidence: `blitz-session-controls.png`, `blitz-synthetic-thread.png`,
+  `blitz-session-opened.png`, `blitz-session-observed-takeover.png`,
+  `blitz-session-closed.png`, `blitz-action-approval-denied.png`,
+  `intel.threads.json`, `intel.blitz.json`, `audit-actions.txt`.
+- Release build: `Build succeeded, 0 Error(s)`.
+
+## Remaining R-0014 gaps
+
+- The typed dispatch reached canonical but was **denied for approval_not_found**;
+  a successful acknowledged `ActionAck` (`ack = acknowledged`, receipt success,
+  session sequence increment) was not obtained. The synthetic approval reference
+  was not a valid canonical approval; setting up a valid synthetic approval was
+  not completed.
+- Guardian permission was allowed at open; a **denied-permission enforcement**
+  path on open/action was not exercised.
+- `recordingEnabled=true` opt-in (policy allows) and inspect/takeover denial
+  paths were not exercised.
+- Platform-adapter qualification for Linux X11/Wayland, Windows and macOS
+  (V10-ADD-047) is not recorded.
+- `blitz.session_observed` and `blitz.action` acknowledged audit entries were
+  not produced; observed audit has `blitz.action` denied.
+- R-0014 remains `ACKNOWLEDGED`, not `READY_FOR_INTEGRATION`.

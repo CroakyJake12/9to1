@@ -1,3 +1,4 @@
+      1 "action":"blitz.action"
       1 "action":"blitz.session_closed"
       2 "action":"blitz.session_opened"
       1 "action":"blitz.takeover"
