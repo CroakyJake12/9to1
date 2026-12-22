@@ -44,3 +44,33 @@ Private Xvfb `:98`; disposable profile; source-built Release binary.
   destination/settings and incomplete/partial-render flows were not exercised in
   this run.
 - R-0017 remains `ACKNOWLEDGED`, not `READY_FOR_INTEGRATION`.
+
+## Alternative, compare and select/inspect verified (2026-12-22)
+
+- Real Automations UI, disposable profile, synthetic records only:
+  - Changed candidate identity to `cand-2` / version `v2` and clicked **Create
+    alternative**. Canonical created `cand-2` with
+    `derivedFromCandidateId = null` (alternative path) and message
+    `Alternative candidate v2 generated with preview/playback controls; existing
+    candidates remain available.` Audit `create_workspace.alternative_created`.
+    Evidence: `create-alternative-and-compare.png`.
+  - Set inspected/current candidate identity to `cand-1`, leaving second compare
+    id `cand-2`, and clicked **Compare candidates**. Audit
+    `create_workspace.candidates_compared`. Both previews and candidate versions
+    remained available.
+  - Clicked **Select / inspect candidate** for `cand-1`: canonical
+    `InspectedCandidateId = cand-1`, `CurrentCandidateId` remained `none`;
+    message `Selected v1 (cand-1) as the inspected revision only; current
+    candidate remains none.` Audit `create_workspace.candidate_selected`.
+    Evidence: `create-candidate-selected-inspected.png`.
+- Release build: `Build succeeded, 0 Error(s)`.
+
+## Remaining R-0017 gaps
+
+- **Refine candidate** click did not dispatch in this run; no refined candidate
+  was created.
+- **Apply or save candidate** with exact expected/resulting project revision and
+  review reference, flattened/native output, **Report generation failure**,
+  **Plan export** (destination/output settings separation) and **Complete export**
+  (output or incomplete/partial render) were not exercised in real UI.
+- R-0017 remains `ACKNOWLEDGED`, not `READY_FOR_INTEGRATION`.

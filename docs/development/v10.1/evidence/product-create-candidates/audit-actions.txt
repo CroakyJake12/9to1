@@ -1,2 +1,5 @@
+      1 "action":"create_workspace.alternative_created"
       1 "action":"create_workspace.brief_started"
       1 "action":"create_workspace.candidate_generated"
+      1 "action":"create_workspace.candidates_compared"
+      1 "action":"create_workspace.candidate_selected"
