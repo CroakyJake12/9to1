@@ -195,6 +195,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.automation-graph-workspace", AutomationGraphWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.automation-runs-workspace", AutomationRunsWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.maps-places-workspace", MapsPlacesWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.maps-routes-workspace", MapsRoutesWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -32981,6 +32982,117 @@ public sealed class VerificationRunner
             "Provider evidence did not reflect actual provider, label stale/illustrative maps, cite Agent lookup/routing or reject prose-only verification");
 
         return "Maps places/search: search accepts place names, addresses, categories and coordinates supported by the active source; results show name, address/location context, source and available freshness; ambiguous results remain selectable candidates; no-match, source failure and location-permission denial are separate states. Selecting a result/marker opens a place card with actual name, location and available source details, with Directions, Save, applicable Open source and Copy coordinates visible; selection does not begin navigation or request continuous background location. Save opens a compact name/note form showing selected coordinates and destination collection; the saved record retains canonical identity across display-name changes; removing a saved place removes the personal entry without deleting the provider's public place. Panning, zoom controls and keyboard equivalents retain the selected place and panel context; recenter requests/uses location permission and shows unavailable location explicitly; approximate and precise observed positions are distinguished. Routes, coordinates and labels reflect actual provider evidence; illustrative/stale maps are labelled; the contextual Agent performs supported lookup/routing and cites results; prose alone never creates a verified place, accessible route or live travel-time estimate. Validation verified";
+    }
+
+    private async Task<string> MapsRoutesWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<MapsRoutesView> RoutesAsync(MapsRoutesRequest request) =>
+            await rt.MapsRoutes.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var panel = await RoutesAsync(new MapsRoutesRequest("Open", RouteId: "route-1",
+            Origin: "Home", Destination: "Office", Stops: ["Home", "Cafe", "Office"],
+            SelectedMode: "Walk", SelectedCandidateId: "candidate-1",
+            CandidateDuration: "12 min", CandidateDistance: "900 m",
+            CandidateCharacteristics: ["Step-free", "Quieter streets"],
+            MapGeometry: "geometry:candidate-1",
+            BeginsLiveNavigationOnSelection: false)).ConfigureAwait(false);
+        Expect(panel.SectionHeading == "Maps routes and options" &&
+               panel.RouteId == "route-1" && panel.Origin == "Home" &&
+               panel.Destination == "Office" && panel.DirectionsOpensOrderedOriginDestinationForm &&
+               panel.TravelModeChoices.SequenceEqual(["Walk", "Cycle", "Drive"], StringComparer.Ordinal) &&
+               panel.SelectedMode == "Walk" &&
+               panel.TravelModesWalkCycleDriveWhereSupported &&
+               panel.SelectedCandidateId == "candidate-1" &&
+               panel.CandidateDuration == "12 min" && panel.CandidateDistance == "900 m" &&
+               panel.CandidateCharacteristics.SequenceEqual(
+                   ["Step-free", "Quieter streets"], StringComparer.Ordinal) &&
+               panel.MapGeometry == "geometry:candidate-1" &&
+               panel.CandidateRoutesShowDurationDistanceCharacteristicsAndSelectedState &&
+               panel.SelectingCandidateUpdatesMapGeometryAndDetailsWithoutLiveNavigation &&
+               !panel.BeginsLiveNavigation,
+            "Route panel did not show ordered origin/destination form, Walk/Cycle/Drive choices or candidate duration/distance/characteristics/geometry without live navigation");
+
+        var stops = await RoutesAsync(new MapsRoutesRequest("Stops",
+            Stops: ["Home", "Museum", "Park", "Office"], AddStop: "Museum",
+            ReorderStop: "Park", RemoveStop: "Park",
+            FailedLeg: "leg:Home->Museum")).ConfigureAwait(false);
+        Expect(stops.AddedStop == "Museum" &&
+               stops.AddStopInsertsSearchablePlaceFieldIntoOrderedRoute &&
+               stops.ReorderedStop == "Park" &&
+               stops.ReorderedStopSequence.SequenceEqual(
+                   ["Home", "Park", "Museum", "Office"], StringComparer.Ordinal) &&
+               stops.ReorderingShowsNewSequenceAndRecomputesAffectedLegs &&
+               stops.RemovedStop == "Park" && stops.RemoveStopAppliesToRouteOnly &&
+               stops.FailedLeg == "leg:Home->Museum" &&
+               stops.FailedLegRemainsIdentifiedWhileValidAuthoredStopsPreserved,
+            "Stops did not add searchable stop, show reordered sequence/recomputed legs, apply Remove to route only or preserve valid stops beside a failed leg");
+
+        var options = await RoutesAsync(new MapsRoutesRequest("Options",
+            Stops: ["Home", "Cafe", "Office"], ApplyOptions: true,
+            PreferredQuietStreets: "Prefer quieter streets",
+            AvoidSteepClimbs: "Avoid steep climbs", StepFreeRoute: "Step-free route",
+            AccessibilityUnknown: true)).ConfigureAwait(false);
+        Expect(options.RouteOptionsPanelOpen &&
+               options.RouteOptionsSections.SequenceEqual(
+                   ["Travel mode", "Stops", "Add a stop", "Preferences", "Cancel", "Apply options"],
+                   StringComparer.Ordinal) &&
+               options.SupportedPreferences.SequenceEqual(
+                   ["Prefer quieter streets", "Avoid steep climbs", "Step-free route"],
+                   StringComparer.Ordinal) &&
+               options.RouteOptionsHasTravelModeOrderedStopsAddStopPreferencesCancelAndApply &&
+               options.PreferencesShownOnlyWithSupportedMeaning &&
+               options.AccessibilityUnknownRemainsUnknownNotVerifiedStepFree,
+            "Route options did not show compact Travel mode/Stops/Add a stop/Preferences/Cancel/Apply or keep unknown accessibility unknown");
+
+        var preferences = await RoutesAsync(new MapsRoutesRequest("Options", ApplyOptions: true,
+            ProviderCannotSatisfyPreference: true,
+            UnsatisfiedPreference: "Prefer quieter streets",
+            RequiredAttributeUnknown: true, UnknownAttribute: "Step-free route",
+            RouteSource: "Provider Routing", ComputationTime: "12:00:05",
+            SupersededSlowerResult: true, OverwriteNewerSelectedModeOrDestination: true))
+            .ConfigureAwait(false);
+        Expect(preferences.PreferenceResultExplainedWhenProviderCannotSatisfyOrAttributeUnknown &&
+               preferences.UnsatisfiedPreference == "Prefer quieter streets" &&
+               preferences.UnknownAttribute == "Step-free route" &&
+               preferences.RouteSource == "Provider Routing" &&
+               preferences.ComputationTime == "12:00:05" &&
+               preferences.SelectedRouteKeepsSourceAndComputationTime &&
+               !preferences.SupersededSlowerResultOverwritesNewerSelection,
+            "Preference results did not explain unsatisfied/unknown preferences, keep source/time or prevent superseded slower result overwrite");
+
+        var started = await RoutesAsync(new MapsRoutesRequest("Start", StartRoute: true,
+            SelectedCandidateId: "candidate-1", RoutingBackendAvailable: true,
+            NavigationSupported: true)).ConfigureAwait(false);
+        Expect(started.StartRoute && started.StartRouteIsDistinctPrimaryAction &&
+               started.IdentifiesSelectedRouteAndLocationNeedsBeforeStarting &&
+               started.RoutingBackendAvailable && started.NavigationSupported &&
+               started.MissingBackendOrUnsupportedNavigationKeepsRouteInspectableAndStatesLimitation &&
+               !started.SimulatesMovementAsLiveProgress,
+            "Start route did not act as distinct primary review action or preserve backend/navigation availability");
+        var unavailable = await RoutesAsync(new MapsRoutesRequest("Start", StartRoute: true,
+            RoutingBackendAvailable: false, NavigationSupported: false,
+            SimulatesMovementAsLiveProgress: true)).ConfigureAwait(false);
+        Expect(!unavailable.RoutingBackendAvailable && !unavailable.NavigationSupported &&
+               unavailable.MissingBackendOrUnsupportedNavigationKeepsRouteInspectableAndStatesLimitation &&
+               !unavailable.SimulatesMovementAsLiveProgress,
+            "Missing routing backend/unsupported navigation simulated movement as live progress or removed route inspection");
+
+        var shared = await RoutesAsync(new MapsRoutesRequest("Share", ShareRoute: true,
+            Origin: "Home", Destination: "Office", Stops: ["Home", "Cafe", "Office"],
+            PrivateSavedPlaceDetails: true, ExposesPrivateMetadata: false,
+            PlannerReferenceRouteId: "route-1")).ConfigureAwait(false);
+        Expect(shared.ShareRoute &&
+               shared.SharedPreviewEndpointsAndStops.SequenceEqual(
+                   ["Home", "Office", "Home", "Cafe", "Office"], StringComparer.Ordinal) &&
+               shared.SharedPrivateSavedPlaceDetails.Count == 1 &&
+               shared.SharingPreviewsEndpointsStopsAndIncludedPrivateDetails &&
+               shared.PlannerOrOtherAppReferencesOpenSameCanonicalRouteOrPlace &&
+               !shared.SharingExposesPrivateMetadataThroughHiddenField,
+            "Sharing did not preview endpoints/stops/included private details, open same canonical route/place or leaked hidden private metadata");
+
+        return "Maps route panel: Directions opens ordered origin/destination form with Walk/Cycle/Drive choices; candidates show duration, distance, relevant characteristics and selected state; selecting a candidate updates map geometry/details without live navigation. Add a stop inserts a searchable place field into the ordered route; reordering shows the new sequence and recomputes affected legs; Remove stop applies only to the route; a failed leg remains identified while valid authored stops are preserved. Route options is a compact panel with Travel mode, ordered Stops, Add a stop, supported preferences, then Cancel and Apply options; quiet-streets/avoid-steep/step-free preferences appear only with supported meaning and unknown accessibility stays unknown rather than verified. Preference results explain provider inability or unknown required attributes, keep source/computation time and never let a superseded slower result overwrite a newer choice. Start route is a distinct primary action on the reviewed route, identifies route/location needs, and missing backend/unsupported navigation keeps the route inspectable with its limitation rather than simulated live progress. Sharing previews endpoints/stops and included private saved-place details, opens the same canonical route/place for app references and never exposes hidden private metadata. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

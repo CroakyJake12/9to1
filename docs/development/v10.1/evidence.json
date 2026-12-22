@@ -1457,6 +1457,15 @@
       "V10-REQ-01469",
       "V10-REQ-01470",
       "V10-REQ-01471"
+    ],
+    "dev.maps-routes-workspace": [
+      "V10-REQ-01472",
+      "V10-REQ-01473",
+      "V10-REQ-01474",
+      "V10-REQ-01475",
+      "V10-REQ-01476",
+      "V10-REQ-01477",
+      "V10-REQ-01478"
     ]
   },
   "product_checks": [
