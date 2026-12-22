@@ -1,0 +1,98 @@
+using NineToOne.V10.Contracts;
+
+namespace Haven.Desktop.Services;
+
+/// <summary>Product projection of the pinned Freefall donor grammar bridge and
+/// canonical Blitz computer-use sessions. Donor identity, translation, review
+/// requirements, unsupported refusal, Guardian permission, receipts and session
+/// state are owned by rt.FreefallBlitz/rt.Blitz.</summary>
+internal sealed class V10FreefallBlitzService
+{
+    private readonly V10FoundationService _foundation;
+
+    public V10FreefallBlitzService(V10FoundationService foundation)
+    {
+        _foundation = foundation ?? throw new ArgumentNullException(nameof(foundation));
+    }
+
+    public async Task<FreefallDonorIdentity> DonorAsync(CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return runtime.FreefallBlitz.Donor;
+    }
+
+    public async Task<FreefallBlitzTranslation> TranslateAsync(string commandLine, string expectedRevision,
+        CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.FreefallBlitz.TranslateAsync(commandLine, expectedRevision, runtime.OwnerContext, token)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<ActionAck> ExecuteAsync(string sessionId, string commandLine, string? approvalRef,
+        CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.FreefallBlitz.ExecuteAsync(sessionId, commandLine, approvalRef, runtime.OwnerContext, token)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<BlitzSessionHandle> OpenAsync(string threadId, string participantId, ComputerTarget target,
+        SessionPolicy policy, string effectiveModelId, IReadOnlyList<string> requestedRepresentations,
+        IReadOnlyList<string> admittedRepresentations, string? fallbackStatus, string? fallbackReason,
+        CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.Blitz.OpenAsync(threadId, participantId, target, policy, effectiveModelId,
+            requestedRepresentations, admittedRepresentations, fallbackStatus, fallbackReason, runtime.OwnerContext,
+            token).ConfigureAwait(false);
+    }
+
+    public async Task<ObservationFrame> ObserveAsync(string sessionId, ObservationRequest request,
+        CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.Blitz.ObserveAsync(sessionId, request, runtime.OwnerContext, token).ConfigureAwait(false);
+    }
+
+    public async Task<ActionAck> ActAsync(string sessionId, TypedAction action, CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.Blitz.ActAsync(sessionId, action, runtime.OwnerContext, token).ConfigureAwait(false);
+    }
+
+    public async Task<ActionAck> InterruptAsync(string sessionId, string reason, CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.Blitz.InterruptAsync(sessionId, reason, runtime.OwnerContext, token).ConfigureAwait(false);
+    }
+
+    public async Task<BlitzSessionHandle> TakeoverAsync(string sessionId, string participantId,
+        CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.Blitz.TakeoverAsync(sessionId, participantId, runtime.OwnerContext, token)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<BlitzSessionHandle> CloseSessionAsync(string sessionId, string mode,
+        CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.Blitz.CloseAsync(sessionId, mode, runtime.OwnerContext, token).ConfigureAwait(false);
+    }
+
+    public async Task<BlitzSessionHandle> SetRecordingAsync(string sessionId, bool enabled, string classification,
+        CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.Blitz.SetRecordingAsync(sessionId, enabled, classification, runtime.OwnerContext, token)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<BlitzSessionHandle> InspectSessionAsync(string sessionId, CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.Blitz.InspectAsync(sessionId, runtime.OwnerContext, token).ConfigureAwait(false);
+    }
+}
