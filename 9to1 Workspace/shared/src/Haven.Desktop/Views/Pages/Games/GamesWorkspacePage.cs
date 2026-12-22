@@ -42,6 +42,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         double? CameraSpeed = null, double? CameraFieldOfViewDegrees = null,
         string[]? ContentsPinned = null, string[]? ContentsRecent = null);
     private readonly IGodotProjectWorkspace _workspace;
+    private readonly IGameEngineCatalog _engineCatalog;
     private readonly GodotProcessRunner _runner;
     private readonly string _statePath;
     private readonly string _dataDirectory;
@@ -96,9 +97,14 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         Func<string, long>? observeListingVersion = null, Func<string, long>? signalListingChange = null,
         Func<string, GodotSourceSnapshot, Guid, CancellationToken, Task<HomeCompletedGamesHudReview>>? qualifyCompletedHud = null,
         Func<string, GodotSourceSnapshot, string, string, Action, CancellationToken, Task<GodotSourceSnapshot?>>? attachExistingHud = null,
-        Func<string>? managedProjectsParent = null)
+        Func<string>? managedProjectsParent = null,
+        IGameEngineCatalog? engineCatalog = null)
     {
         _managedProjectsParentOverride = managedProjectsParent;
+        // Engine availability is observed from the machine. An unconfigured UE6
+        // root reports unavailable; no UE6 capability is inferred from the spec.
+        _engineCatalog = engineCatalog ?? new DefaultGameEngineCatalog(
+            new Ue6EngineProbe(Environment.GetEnvironmentVariable(UnconfiguredUe6EngineProbe.SourceEnvironmentVariable)));
         _dataDirectory = paths.DataDirectory;
         _workspace = workspace ?? new LocalGodotProjectWorkspace(); _runner = runner ?? new();
         _authorize = authorize; _navigate = navigate; _prepareHelp = prepareHelp; _resolveBuildScript = resolveBuildScript;

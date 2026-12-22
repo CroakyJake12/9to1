@@ -904,6 +904,8 @@
               <Text id="games-new-project-destination" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
               <Button id="games-new-project-browse" Column="1" Content="Choose folder…" FontWeight="600" Padding="11 5" MinHeight="30" AccessibleName="Choose a different folder to create the game in" />
             </Container>
+            <Text Text="Engine" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-new-project-engine-label" />
+            <Input id="games-new-project-engine" Type="Select" AccessibleName="Game engine for the new project" HorizontalAlignment="Stretch" MinWidth="180" MinHeight="30" FontSize="12" />
             <Text Text="Main scene" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-new-project-dimension-label" />
             <Input id="games-new-project-dimension" Type="Select" AccessibleName="New game main scene dimension" HorizontalAlignment="Stretch" MinWidth="180" MinHeight="30" FontSize="12" />
             <Text id="games-new-project-notice" TextWrapping="Wrap" MinHeight="30" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" AccessibleName="New game status" />

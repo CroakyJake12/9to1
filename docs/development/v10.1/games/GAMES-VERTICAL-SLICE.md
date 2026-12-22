@@ -1,0 +1,109 @@
+# Games vertical slice — status and roadmap
+
+**Recorded:** 2026-12-22 (evening)  
+**Owner:** Principal Games & Unreal Engine Engineer (`games-unreal`)  
+**Commit under test:** `games/unreal-20261222` on the build 0-error candidate described in
+`GAMES-HANDOFF.md`; base `832e484bc760d383faaca9cdf96e4e82536f9125`. The main checkout had moved to
+`13edda9d8` when this was recorded; this branch was not rebased during the interaction test.
+
+**Headline:** the 9to1 authoring experience is usable on the **Godot 4.7 legacy compatibility**
+engine; the **Unreal Engine 6** target is source-qualified only. No UE6 editor build exists, so the
+UE6 branch of the acceptance milestone is **not met**. The product now refuses to mislabel a new game
+as UE6 or to fall through to Godot when UE6 is selected.
+
+## 1. What this pass changed in the product
+
+- Added `GameEngineFoundation.cs` (`Haven.Application.Games`): engine identity, the truthful UE6
+  qualification record, fail-closed transactional-interop classification (GAMES-UE6-05) and an engine
+  catalog whose Unreal entry is derived from a machine probe instead of a hardcoded claim.
+- Added `Ue6EngineProbe.cs` (`Haven.Infrastructure.Games`): read-only inspection of the configured
+  UE6 checkout — `Engine/Build/Build.version`, the source revision, the host editor binary, the
+  toolchain and `Build/OneTimeSetupPerformed`. It never runs the editor, a compiler or a project.
+- Changed the New game dialog (`GamesWorkspace.cui` + `GamesWorkspacePage.ProjectCreation.cs`):
+  - **Engine** is now the first selection. **Unreal Engine 6 — not available** is selected by default,
+    with the measured reason shown in the dialog, and **Create game is disabled**.
+  - The second entry is **Godot 4.7 — legacy compatibility**, labelled as the legacy route rather
+    than the new-work target. Choosing it enables the existing create path.
+  - `CreateProjectFromDialogAsync` refuses a UE6 selection before creating any folder or file, so
+    pressing Enter in the name field cannot bypass the disabled button or silently create a Godot project.
+- No change was made to `NineToOne.V10` foundations, `Verification.cs`, `V10Runtime.cs`, shared CUI,
+  the Godot engine bridge or the EPIC UE6 checkout.
+
+### What this does not do
+
+It does **not** create a UE6 project, open a UE6 editor, import an asset into UE6, attach a C# component
+to a UE6 entity, render a UE6 viewport, run Verse or Play/Stop on UE6. Those remain blocked by the
+missing UE6 editor build. The new code makes that state visible and non-substitutable; it is not a
+substitute for them.
+
+## 2. Initial acceptance milestone — step by step
+
+The numbers are the milestone in the role brief. "Legacy baseline" means the existing Godot 4.7.2 mono
+path exercised on a private Xvfb (`:96`) with a disposable HOME and data directory. "UE6" means the
+required target. A legacy pass is **not** a UE6 pass.
+
+| # | Step | Legacy baseline observed this pass | UE6 target status |
+| --- | --- | --- | --- |
+| 1 | Launch Games from Home | Start → Continue locally → Apps → Games opened Manage Game. This is the Home/Apps shell; a separate Games Home destination was not verified. | Not verified on UE6. |
+| 2 | Create a project | Earlier candidate: created **Meadow Slice** and opened Manage Game > Contents; six matching files: `scripts/Main.cs`, `Hud/main.cui`, `scenes/main.tscn`, `Meadow_Slice.csproj`, `project.9to1game`, `project.godot`, plus `addons/9to1_level_runtime`. New candidate: created **Baseline Slice** with the same files after selecting Godot 4.7. | **Blocked.** UE6 is the default engine entry; Create game is disabled and the dialog states that no UE6 editor exists at the pinned checkout. A forced `Return` in the name field did not create a folder (the project list stayed at Baseline Slice only; the refusal is guarded before source creation). |
+| 3 | Create a scene | Existing path opened `scenes/main.tscn` in the Scene editor tab (`Scene · main`), Entity (2D), Scene Tree and Inspector with the In World lighting choice. This was a scene created by project scaffolding; a second, explicit scene creation was not run this pass. | **Blocked** on no editor. Canonical `.scene` and UE6 staging are not implemented. |
+| 4 | Import an asset | Not run this pass. The existing Contents view and Import action are present. | **Blocked**; no UE6 import path. |
+| 5 | Create and manipulate an entity | Not run this pass. The scene editor shows the Main entity, Move/Rotate/Scale tools and transform fields (Position, Rotation, Scale). | **Blocked**; Scene Graph authoring in UE6 is not compiled or driven. |
+| 6 | Attach a C# component | Not run this pass. The Inspector has Attach C# script and a `scripts/Main.cs` starter on the legacy project. | **Blocked twice**: no UE6 editor, and no C# host against UE6 Scene Graph. |
+| 7 | Modify an exposed property | Not run this pass; the Inspector exposes Name, Position, Rotation, Scale and the scene property. | **Blocked**. |
+| 8 | Create a CUI button | Not run this pass; `Hud/main.cui` is a starter CUI HUD on the legacy project. | **Blocked**; the shared CUI editor exists in 9to1, but a UE6 viewport/runtime binding does not. |
+| 9 | Connect the button to runtime behaviour | Not run this pass. | **Blocked**; no UE6 runtime session. |
+| 10 | Save the project | Confirmed for the legacy project: after creating Baseline Slice, `project.9to1game` existed with schema `9to1.game-project`, version 1 and the correct name; the project folder contained the scene, C# script, CUI HUD, Godot project and managed project files. | **Not reached**; no UE6 project is created. |
+| 11 | Close and reopen | The legacy project was listed as a saved project after creation. A full close/relaunch/reopen was not performed on this candidate. | **Not reached**. |
+| 12 | Enter Play mode | Observed on the earlier candidate: pressing **Run** in the Scene tab started the staged Godot 4.7.2 mono engine as `godot --wid 2097192 … --path …/Meadow Slice res://scenes/main.tscn`; the editor showed **Playing · engine** and the status said the project executes inside Games. The scene viewport was dark, so no game content was claimed as visually verified. | **Blocked**; no UE6 editor or PIE session. |
+| 13 | Observe expected behaviour | Not verified. Play reached the Playing state; no authored gameplay was added or observed in this pass. | **Blocked**. |
+| 14 | Stop and return to the preserved editing state | Pressing **Stop engine** stopped the game process; an authoring engine process then started for the scene view, and the editor reported Scene runtime ready. Full state equality after Stop was not checked. | **Blocked**. |
+
+### 2.1 Engine selector verification (new code, real product)
+
+Environment: `NINE_TO_ONE_UE6_ROOT=/home/jacob/Documents/GitHub/9to1-games-unreal`, private Xvfb `:96`,
+fresh `HOME=/tmp/opencode/games-home4`, `HAVEN_DATA_DIR=/tmp/opencode/games-profile4`.
+
+| Check | Observed | Evidence |
+| --- | --- | --- |
+| Default engine entry | **Unreal Engine 6 — not available**; Create game disabled; notice names the pinned revision and the missing editor binary. | `evidence/ue6-default-not-available.png` |
+| Engine list | Unreal Engine 6 — not available; Godot 4.7 — legacy compatibility. | `evidence/ue6-engine-options.png` |
+| UE6 selection | Create game disabled; help says new games target UE6 and that the Godot entry is the legacy route. | `evidence/ue6-selected-create-disabled.png` |
+| Godot selection | Create game enabled; notice clears; help labels Godot as legacy compatibility. | `evidence/godot-legacy-selected.png` |
+| Create on Godot | **Baseline Slice** created; project files present on disk. | `evidence/legacy-project-contents.png` |
+| No UE6 project | After selecting UE6 and pressing Enter in the name field with **Should Not Exist** typed, the Games folder contained only `Baseline Slice`. | same candidate; folder listing in `GAMES-HANDOFF.md` |
+| Scene editor and Play (earlier candidate) | Scene tab opened; Play reached **Playing · engine**; Stop ended the game process. | `evidence/legacy-scene-editor.png`, `evidence/legacy-playing.png` |
+
+The scene editor first showed *"Game rendering requires the native X11 host on this build. The declarative
+viewport is limited to admitted scene geometry."* after the project opened, before Play was pressed. Play then
+started the engine successfully. That message was not investigated in this pass; it is recorded as an
+observation, not as a diagnosed defect.
+
+### 2.2 Why the legacy pass is not parity
+
+The legacy route does not satisfy GAMES-UE6-01 or the role's engine requirement: it is Godot, not Unreal
+Engine 6; its project entry is `project.godot` with `project.9to1game` as a 9to1 manifest sidecar rather than
+the sole canonical project; its C# gameplay is UnrealSharp/Godot, not a UE6 host; and it cannot establish
+UE6 rendering, Scene Graph runtime, Verse, editor transactions or packaging. It is retained because it is
+the only runnable engine in this environment and because existing compatible projects must remain openable.
+
+## 3. Roadmap
+
+| Step | Work | Exit criterion |
+| --- | --- | --- |
+| **P0** | Build environment: agree capacity, clear ≥300 GB, complete `Setup.sh` (219.98 GB dependency footprint), build the Linux editor with UBT under a memory guard. | `Engine/Binaries/Linux/UnrealEditor` exists at `8c550612d0b4`, reports UE 6.0.0 and starts on a disposable empty project; no 9to1 code is required for this step. |
+| **P1** | UE6 editor extension and local control channel: the `SEAM.md` seam — viewport surface, `UTypedElementSelectionSet`, `GEditor->Trans`/`FScopedTransaction`, `ULevelEditorSubsystem` play/pause/stop, `Editor.UE6` profile; authenticated local IPC; 9to1 CUI host embedding of the native surface. | A disposable map opens in the real editor hosted by a 9to1 CUI container; selection and one undo entry are observed in both; Play/Pause/Stop are driven only through the editor. |
+| **P2** | Canonical authoring: `.9to1game` and `.scene` as the sole authored form for new UE6 projects; GFA staging/reconcile/conflict handling; imported mesh/texture/audio as canonical assets; no `project.godot` for new projects. | Create a new project in the product → canonical resources exist → staging is generated → engine edits reconcile or conflict per GFA; original and unsupported content are preserved. |
+| **P3** | C# gameplay host on UE6: a 9to1-owned managed host or a supported Epic bridge; component registration, exposed property, lifecycle events and CUI button → runtime handler; TIB-01..06 classification and fail-closed behaviour. | A C# component on an entity changes an exposed property from the Inspector and a CUI button invokes a runtime handler in a real Play session; abort/retry/deferred effects match TIB; no ordinary P/Invoke is claimed transaction-aware. |
+| **P4** | Play/Stop isolation and first slice: authored HUD in Play, no transient write-back, Stop returns the same draft; save, close, relaunch, reopen; then the 14 acceptance steps run by QA on Linux x64. | Every row of §2 passes on UE6 with the real editor; ARM64 is tracked separately and not implied. |
+| **P5** | Breadth: prefabs and composition, 2D/3D parity, materials, animation, audio, physics, networking, diagnostics/profiling, packaging, Automations Graph, Freefall/Beam/Dulche/Ember integration. | Only after the first slice is verified, one capability at a time, with runnable evidence per target. |
+
+## 4. Immediate next action
+
+P0 cannot start on this shared machine without displacing other workers and exhausting disk. The next
+productive action is therefore either (a) agree a dedicated build host with ≥300 GB free, or (b) have the
+other workers finish and release capacity, then run the guarded P0 build. P1 and P3 source work cannot be
+verified before P0. Product work that does not depend on the engine can continue in parallel: canonical
+`.9to1game`/`.scene` codec, GFA staging, graph authoring and the CUI editor surfaces.
+
+The exact dependencies and the machine capacity measurements are in `UE6-ENGINE-QUALIFICATION.md`.

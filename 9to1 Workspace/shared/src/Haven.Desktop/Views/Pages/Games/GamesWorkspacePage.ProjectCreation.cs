@@ -20,6 +20,12 @@ internal sealed partial class GamesWorkspacePage
     private sealed record NewProjectDimensionChoice(string Label, string View)
     { public override string ToString() => Label; }
 
+    /// <summary>One selectable engine for a new game. <see cref="CanCreate"/> is
+    /// true only when this build can actually create and open a project on that
+    /// engine; a legacy engine is never silently substituted for UE6.</summary>
+    private sealed record NewProjectEngineChoice(string Label, GameEngineKind Kind, bool CanCreate, string Detail)
+    { public override string ToString() => Label; }
+
     private static readonly NewProjectDimensionChoice[] NewProjectDimensions =
     [
         new("2D scene", "2d"),
@@ -32,13 +38,44 @@ internal sealed partial class GamesWorkspacePage
     private string? _newProjectParent;
     private string _filesRegistrationNote = "";
     private string? _managedProjectsParentCache;
+    private NewProjectEngineChoice[] _newProjectEngines = [];
+    private bool _presentingNewProject;
     internal bool IsNewProjectOpen => _showNewProject;
+
+    private NewProjectEngineChoice[] BuildNewProjectEngines()
+    {
+        var ue6 = _engineCatalog.Get(GameEngineKind.Unreal);
+        var legacy = _engineCatalog.Get(GameEngineKind.GodotLegacy);
+        var ue6Label = ue6.CanAuthorProjects
+            ? "Unreal Engine 6"
+            : ue6.IsAvailable ? "Unreal Engine 6 — editor built, bridge pending" : "Unreal Engine 6 — not available";
+        var ue6Detail = ue6.CanAuthorProjects
+            ? ""
+            : ue6.UnavailableReason ?? "The Unreal Engine 6 editor is unavailable in this build.";
+        var legacyLabel = legacy.IsAvailable
+            ? "Godot 4.7 — legacy compatibility"
+            : "Godot 4.7 — not installed";
+        return
+        [
+            new(ue6Label, GameEngineKind.Unreal, ue6.CanAuthorProjects, ue6Detail),
+            new(legacyLabel, GameEngineKind.GodotLegacy, legacy.IsAvailable, legacy.UnavailableReason ?? "")
+        ];
+    }
 
     private void MountNewProjectControls()
     {
         Mount("new-project-name", new TextBox());
         Mount("new-project-destination", new TextBlock());
         Mount("new-project-dimension", new ComboBox { ItemsSource = NewProjectDimensions, SelectedIndex = 0 });
+        _newProjectEngines = BuildNewProjectEngines();
+        // Unreal Engine 6 is listed first because it is the new-work target; an
+        // unavailable engine is shown with its real reason, never hidden behind
+        // a silent fallback to the legacy engine.
+        Mount("new-project-engine", new ComboBox { ItemsSource = _newProjectEngines, SelectedIndex = 0 });
+        Select("new-project-engine").SelectionChanged += (_, _) =>
+        {
+            if (_showNewProject && !_disposed) PresentNewProject();
+        };
         Mount("new-project-notice", new TextBlock());
         Mount("new-project-help", new TextBlock());
         foreach (var key in new[] { "project-create", "project-create-cancel", "new-project-browse", "new-project-close" })
@@ -136,23 +173,43 @@ internal sealed partial class GamesWorkspacePage
 
     private void PresentNewProject()
     {
-        _bindings.Set("Games.NewProject", _initialized && _showNewProject);
-        var ready = _initialized && !_busy && !_loadingProject && !_retiring && !_disposed;
-        Enabled("new-project-name", ready);
-        Input("new-project-name").IsReadOnly = !ready;
-        Enabled("new-project-dimension", ready);
-        Enabled("new-project-browse", ready);
-        Enabled("project-create", ready && !HasDirtySource);
-        Enabled("project-create-cancel", ready);
-        Enabled("new-project-close", ready);
-        var parent = _newProjectParent ?? ManagedProjectsParent();
-        Label("new-project-destination", parent);
-        var typed = Input("new-project-name").Text?.Trim() ?? "";
-        Label("new-project-help", HasDirtySource
-            ? "Save the current draft before creating a new game."
-            : typed.Length == 0
-                ? "Games creates a folder with this name inside the destination, with its main scene, a starter C# script and a starter CUI HUD. Its game engine is selected automatically."
-                : "Games creates " + parent + Path.DirectorySeparatorChar + typed + " with its main scene, a starter C# script (scripts/Main.cs) and a starter CUI HUD (Hud/main.cui). Its game engine is selected automatically.");
+        if (_presentingNewProject) return;
+        _presentingNewProject = true;
+        try
+        {
+            _bindings.Set("Games.NewProject", _initialized && _showNewProject);
+            var ready = _initialized && !_busy && !_loadingProject && !_retiring && !_disposed;
+            var engine = Select("new-project-engine").SelectedItem as NewProjectEngineChoice
+                ?? _newProjectEngines.FirstOrDefault()
+                ?? new("Unreal Engine 6 — not available", GameEngineKind.Unreal, false,
+                    "The Unreal Engine 6 editor is unavailable in this build.");
+            // Only the legacy compatibility engine has a creation path in this
+            // build. A UE6 selection must never fall through to that path.
+            var canCreate = engine.CanCreate && engine.Kind == GameEngineKind.GodotLegacy;
+            Enabled("new-project-name", ready);
+            Input("new-project-name").IsReadOnly = !ready;
+            Enabled("new-project-dimension", ready);
+            Enabled("new-project-engine", ready);
+            Enabled("new-project-browse", ready);
+            Enabled("project-create", ready && !HasDirtySource && canCreate);
+            Enabled("project-create-cancel", ready);
+            Enabled("new-project-close", ready);
+            var parent = _newProjectParent ?? ManagedProjectsParent();
+            Label("new-project-destination", parent);
+            Label("new-project-notice", canCreate ? "" : engine.Detail);
+            var typed = Input("new-project-name").Text?.Trim() ?? "";
+            Label("new-project-help", HasDirtySource
+                ? "Save the current draft before creating a new game."
+                : engine.Kind == GameEngineKind.Unreal
+                    ? "New games target Unreal Engine 6. " + (canCreate
+                        ? "Creating a UE6 project is available."
+                        : "Creating and opening a project needs a qualified built UE6 editor and the 9to1 UE6 authoring bridge; they are not available in this build, so Create game is off. The Godot entry is the legacy compatibility route, not a new-work target.")
+                    : typed.Length == 0
+                        ? "Godot 4.7 is the legacy compatibility route, not the new-work target. It creates a folder inside the destination with its main scene, a starter C# script and a starter CUI HUD."
+                        : "Godot 4.7 is the legacy compatibility route. It creates " + parent + Path.DirectorySeparatorChar + typed +
+                          " with its main scene, a starter C# script (scripts/Main.cs) and a starter CUI HUD (Hud/main.cui).");
+        }
+        finally { _presentingNewProject = false; }
     }
 
     private NewProjectRequest CaptureNewProject() => new(
@@ -183,6 +240,16 @@ internal sealed partial class GamesWorkspacePage
     private async Task CreateProjectFromDialogAsync(NewProjectRequest request, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        // The dialog's disabled Create button is not the only guard: Enter in the
+        // name field reaches this method directly. Refuse before any folder or
+        // project file is created, so a UE6 selection never becomes a Godot project.
+        var engine = Select("new-project-engine").SelectedItem as NewProjectEngineChoice
+            ?? _newProjectEngines.FirstOrDefault();
+        if (engine is { Kind: GameEngineKind.Unreal })
+            throw new InvalidDataException(
+                "Creating a new game on Unreal Engine 6 is not implemented in this build. " + engine.Detail);
+        if (engine is not null && !engine.CanCreate)
+            throw new InvalidDataException(engine.Detail);
         var created = await CreateNamedProjectAsync(request.Name, request.Parent, request.View, token);
         _showNewProject = false;
         Input("new-project-name").Text = "";
