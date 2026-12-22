@@ -170,6 +170,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.games-contents-strip", GamesContentsStripAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-creation-placement", GamesCreationPlacementAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-history-camera-preview", GamesHistoryCameraPreviewAsync).ConfigureAwait(false);
+        await Add(checks, "dev.games-motion", GamesMotionAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -28130,6 +28131,143 @@ public sealed class VerificationRunner
             "games.project_not_found", "starting preview as another principal").ConfigureAwait(false);
 
         return "History controls contain Save, Undo and Redo in that order; camera controls contain the Editor camera button and preview controls contain the Preview button. Save persists the current scene through the existing persistence service, the modified state is displayed, save failure is reported while retaining modified state, Undo/Redo are disabled without available history and undo/redo the most recent command through the existing history service; Ctrl+S/Ctrl+Z/Ctrl+Shift+Z shortcuts are preserved. The editor-camera button opens a theme-matched popover with movement-speed control/numeric indication, free-camera, entity-attachment and Reset commands; perspective cameras show a field-of-view control while 2D cameras show zoom/pan and no FOV; speed changes update the editor camera, entity attachment uses the native camera-follow service on the actual entity, a missing attached entity detaches with a valid camera state, Reset restores existing conventions, gameplay cameras are never modified and editor-camera state is stored separately from gameplay-scene state. Preview starts the existing native preview runtime, enters preview with editing overlays/gizmos/selection outlines hidden and an Exit Preview control; Exit Preview or Escape stops preview, restores prior panel states and valid selection, restores overlays/gizmos/outlines, never commits transient gameplay changes and retains the editing state on failure instead of only hiding the interface. Validation and principal isolation verified";
+    }
+
+    private async Task<string> GamesMotionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+            "Motion Feedback Project", "/projects/motion-feedback"), owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+        var scene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "Motion 3D", "3D", SetAsMainScene: true, Objects:
+            [
+                new GameSceneObjectInput("floor-main", "Floor", "Cube", Components: ["Collision"])
+            ]), owner).ConfigureAwait(false);
+        var sceneId = scene.SceneId;
+
+        async Task<GameMotionView> MotionAsync(string action = "Inspect", string target = "transient-menu",
+            bool overlayClosing = false, bool pointerCapture = false, bool reducedMotion = false,
+            bool boundValueChanged = false, bool compositing = true, bool inputAvailable = true) =>
+            await rt.Games.ApplyMotionAsync(new GameMotionRequest(
+                projectId, sceneId, action, target, overlayClosing, pointerCapture, reducedMotion,
+                boundValueChanged, compositing, inputAvailable), owner).ConfigureAwait(false);
+
+        var primitive = await rt.SharedInterface.GetMotionPrimitiveAsync(new MotionPrimitiveRequest(
+            "overlay-transition", RenderingBackendSupportsCompositing: true, ReducedMotion: false),
+            owner).ConfigureAwait(false);
+        Expect(primitive.PrimitiveId == "9ui.motion.overlay-transition" && primitive.ProvidedByNineUi &&
+               primitive.Reusable && primitive.UsesExistingMotionPrimitive &&
+               !primitive.RedesignsHavenShell && primitive.SupportedInterfaces.Contains("Games") &&
+               primitive.SupportedInterfaces.Contains("Build") &&
+               primitive.SupportsNavigationTransitionsInOtherInterfaces &&
+               primitive.SupportsReverse && primitive.SupportsStopBeforeFinish &&
+               primitive.UsesCompositedOpacityAndTranslation && primitive.UsesCompositedOpacity &&
+               primitive.UsesCompositedTranslation && primitive.RenderingBackendSupportsCompositing &&
+               primitive.AvoidsAvoidableFrameDrops &&
+               primitive.AvoidsFullWorkspaceFadeForMinorControlChange &&
+               !primitive.RemovesNonessentialSpatialMotionWhenReduced &&
+               primitive.PreservesAllInteractionsWhenReduced,
+            "Shared 9UI motion primitive did not prove reusable overlay transitions, navigation use in other interfaces, reversal/stop, composited opacity/translation, frame-drop avoidance or no Haven shell redesign");
+        var reducedPrimitive = await rt.SharedInterface.GetMotionPrimitiveAsync(new MotionPrimitiveRequest(
+            "overlay-transition", RenderingBackendSupportsCompositing: false, ReducedMotion: true),
+            owner).ConfigureAwait(false);
+        Expect(reducedPrimitive.RemovesNonessentialSpatialMotionWhenReduced &&
+               reducedPrimitive.PreservesAllInteractionsWhenReduced &&
+               !reducedPrimitive.UsesCompositedOpacity &&
+               reducedPrimitive.SupportsReverse,
+            "Shared motion primitive did not honor reduced motion or backend compositing capability");
+
+        var inspect = await MotionAsync().ConfigureAwait(false);
+        Expect(inspect.SectionHeading == "11. Motion and interaction feedback" &&
+               inspect.PrimitiveId == "9ui.motion.overlay-transition" && inspect.ProvidedByNineUi &&
+               inspect.UsesSharedNineUiMotionPrimitive && inspect.ReusesExistingPrimitive &&
+               !inspect.RedesignsHavenShell &&
+               inspect.AnimatedTargets.SequenceEqual(
+                   ["transient-menu", "floating-panel", "contents-drawer", "file-tree",
+                       "entity-actions-group"], StringComparer.Ordinal) &&
+               inspect.AnimatesTransientMenuOpenClose &&
+               inspect.AnimatesFloatingPanelOpenClose &&
+               inspect.AnimatesContentsDrawerOpenClose &&
+               inspect.AnimatesFileTreeExpandCollapse &&
+               inspect.AnimatesEntityActionsGroupAppearDisappear &&
+               inspect.ProvidesHoverPressedSelectedTransitions &&
+               inspect.InteractionStates.SequenceEqual(["hover", "pressed", "selected"], StringComparer.Ordinal) &&
+               inspect.SharedMotionSupportsNavigationInOtherInterfaces &&
+               inspect.OtherInterfaces.SequenceEqual(
+                   ["Build", "Files", "Data", "Sites", "Stacks", "Code", "Notes"], StringComparer.Ordinal) &&
+               inspect.SupportsReverse && inspect.SupportsStopBeforeAnimationFinishes &&
+               !inspect.InputDelayedUntilUnrelatedAnimationFinishes &&
+               inspect.InputProcessedImmediately && !inspect.InvisibleOverlayBlocksInput &&
+               !inspect.BoundValueChangedRestartsOpeningAnimation &&
+               !inspect.UsesFullWorkspaceFadeForMinorControlChange &&
+               inspect.AvoidsAvoidableFrameDrops && inspect.CompositedOpacityUsed &&
+               inspect.CompositedTranslationUsed && inspect.RenderingBackendSupportsCompositing &&
+               !inspect.ReducedMotion && !inspect.RemovesNonessentialSpatialMotion &&
+               inspect.PreservesAllInteractions && inspect.AnimationDurationMs == 160,
+            "Games motion did not animate the transient menu/floating panel/Contents drawer/file-tree/entity actions group, provide hover/pressed/selected transitions, reuse the shared 9UI primitive or satisfy input/reversal/compositing rules");
+
+        var closing = await MotionAsync("Close", "transient-menu").ConfigureAwait(false);
+        Expect(closing.OpeningOverlayClosedReversesOrInterruptsOpening && closing.SupportsReverse &&
+               closing.SupportsStopBeforeAnimationFinishes &&
+               !closing.InputDelayedUntilUnrelatedAnimationFinishes &&
+               closing.InputProcessedImmediately && !closing.InvisibleOverlayBlocksInput,
+            "Closing an opening overlay did not reverse or interrupt the opening animation while keeping input responsive");
+        var reopening = await MotionAsync("Open", "transient-menu", overlayClosing: true)
+            .ConfigureAwait(false);
+        Expect(reopening.ClosingOverlayOpenedReversesOrInterruptsClosing &&
+               reopening.ClosingOverlayStarted && reopening.ClosingOverlayDisablesHitTesting &&
+               !reopening.ClosingOverlayRetainsHitTestingWhilePointerCaptured &&
+               !reopening.ClosingOverlayOwnsActivePointerCapture &&
+               !reopening.InvisibleOverlayBlocksInput,
+            "Opening a closing overlay did not reverse/interrupt the closing animation or a closing overlay did not disable hit testing");
+        var closingCaptured = await MotionAsync("Close", "floating-panel", overlayClosing: true,
+            pointerCapture: true).ConfigureAwait(false);
+        Expect(closingCaptured.ClosingOverlayStarted &&
+               !closingCaptured.ClosingOverlayDisablesHitTesting &&
+               closingCaptured.ClosingOverlayRetainsHitTestingWhilePointerCaptured &&
+               closingCaptured.ClosingOverlayOwnsActivePointerCapture &&
+               closingCaptured.AnimatesFloatingPanelOpenClose,
+            "A closing overlay with active pointer capture did not retain hit testing");
+
+        var boundValue = await MotionAsync("Inspect", "floating-panel", boundValueChanged: true)
+            .ConfigureAwait(false);
+        Expect(!boundValue.BoundValueChangedRestartsOpeningAnimation &&
+               boundValue.AnimatesFloatingPanelOpenClose,
+            "A bound value change restarted the opening animation");
+        var entityMove = await MotionAsync("Move", "entity-actions-group").ConfigureAwait(false);
+        Expect(entityMove.EntityMoveUpdatesActionsGroupWithoutEasing &&
+               !entityMove.PanelDragUpdatesPositionWithoutEasing &&
+               entityMove.AnimatesEntityActionsGroupAppearDisappear,
+            "Moving an entity did not update the entity actions group without easing");
+        var panelDrag = await MotionAsync("Drag", "floating-panel").ConfigureAwait(false);
+        Expect(panelDrag.PanelDragUpdatesPositionWithoutEasing &&
+               !panelDrag.EntityMoveUpdatesActionsGroupWithoutEasing,
+            "Dragging a panel did not update its position without easing");
+
+        var reduced = await MotionAsync("Open", "contents-drawer", reducedMotion: true)
+            .ConfigureAwait(false);
+        Expect(reduced.ReducedMotion && reduced.RemovesNonessentialSpatialMotion &&
+               reduced.PreservesAllInteractions && reduced.AnimationDurationMs == 0 &&
+               reduced.AnimatesContentsDrawerOpenClose && reduced.ProvidesHoverPressedSelectedTransitions,
+            "Reduced motion did not remove nonessential spatial motion while preserving all interactions");
+        var noCompositing = await MotionAsync("Open", "transient-menu", compositing: false)
+            .ConfigureAwait(false);
+        Expect(!noCompositing.RenderingBackendSupportsCompositing &&
+               !noCompositing.CompositedOpacityUsed && !noCompositing.CompositedTranslationUsed &&
+               !noCompositing.UsesFullWorkspaceFadeForMinorControlChange &&
+               noCompositing.AvoidsAvoidableFrameDrops,
+            "Motion did not respect backend compositing support or avoid full-workspace fades");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-games-motion-stranger",
+            PrincipalKind.User, "Games Motion Stranger", "games-motion-stranger-pass")
+            .ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.ApplyMotionAsync(new GameMotionRequest(projectId), stranger),
+            "games.project_not_found", "applying motion as another principal").ConfigureAwait(false);
+
+        return "Shared 9UI provides a reusable overlay-transition motion primitive for overlay transitions and navigation transitions in other 9to1 interfaces without redesigning the Haven shell; the existing primitive is reused and can reverse or stop before finishing, uses composited opacity/translation when supported, avoids avoidable frame drops and full-workspace fades for minor control changes, and reduced motion removes nonessential spatial motion while preserving all interactions. Games animates transient menu open/close, floating panel open/close, Contents drawer open/close, file-tree expand/collapse and entity actions group appearance/disappearance; hover/pressed/selected states have transitions; closing an opening overlay or opening a closing overlay reverses or interrupts the animation; input is never delayed until unrelated animation finishes; a closing overlay disables hit testing unless it owns active pointer capture; invisible overlays never block input; bound value changes do not restart opening animations; entity movement updates the entity actions group and panel dragging updates panel position without easing; and minor control changes never use a full-workspace fade. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

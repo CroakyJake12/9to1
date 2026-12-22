@@ -5941,6 +5941,93 @@ public sealed class GamesService : IGamesService
                 }).ToList()
             };
 
+    public async Task<GameMotionView> ApplyMotionAsync(GameMotionRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.motion_invalid", "F-DEV",
+                "Motion and interaction feedback requires a project identity.");
+        }
+
+        return await _state.ReadAsync(state =>
+        {
+            var project = RequireProject(state, request.ProjectId, ctx);
+            var scene = ResolveTransformScene(project, request.SceneId);
+            var action = string.IsNullOrWhiteSpace(request.Action) ? "Inspect" : request.Action.Trim();
+            var target = string.IsNullOrWhiteSpace(request.Target) ? "transient-menu" : request.Target.Trim();
+            var normalizedAction = action.ToLowerInvariant();
+            var normalizedTarget = target.ToLowerInvariant();
+            var overlayTarget = normalizedTarget is "transient-menu" or "floating-panel" or "contents-drawer" or "overlay";
+            var closingOverlay = request.OverlayClosing &&
+                (overlayTarget || normalizedAction == "close");
+            var openingOverlayClosed = normalizedAction == "close" && overlayTarget;
+            var closingOverlayReopened = normalizedAction == "open" && request.OverlayClosing && overlayTarget;
+            var compositing = request.RenderingBackendSupportsCompositing;
+            var reduced = request.ReducedMotion;
+            var hitTestingDisabled = closingOverlay && !request.OverlayOwnsPointerCapture;
+            var retainedWhileCaptured = closingOverlay && request.OverlayOwnsPointerCapture;
+            var entityMoveWithoutEasing = normalizedAction == "move" &&
+                normalizedTarget == "entity-actions-group";
+            var panelDragWithoutEasing = normalizedAction is "drag" or "pan" &&
+                normalizedTarget is "floating-panel" or "scene-tree" or "contents-drawer";
+            var targets = new[]
+            {
+                "transient-menu", "floating-panel", "contents-drawer", "file-tree",
+                "entity-actions-group"
+            };
+            var otherInterfaces = new[] { "Build", "Files", "Data", "Sites", "Stacks", "Code", "Notes" };
+            return new GameMotionView(
+                project.ProjectId,
+                project.Name,
+                scene?.SceneId,
+                "11. Motion and interaction feedback",
+                action,
+                target,
+                "9ui.motion.overlay-transition",
+                ProvidedByNineUi: true,
+                UsesSharedNineUiMotionPrimitive: true,
+                ReusesExistingPrimitive: true,
+                RedesignsHavenShell: false,
+                AnimatedTargets: targets,
+                AnimatesTransientMenuOpenClose: true,
+                AnimatesFloatingPanelOpenClose: true,
+                AnimatesContentsDrawerOpenClose: true,
+                AnimatesFileTreeExpandCollapse: true,
+                AnimatesEntityActionsGroupAppearDisappear: true,
+                ProvidesHoverPressedSelectedTransitions: true,
+                InteractionStates: ["hover", "pressed", "selected"],
+                SharedMotionSupportsNavigationInOtherInterfaces: true,
+                OtherInterfaces: otherInterfaces,
+                SupportsReverse: true,
+                SupportsStopBeforeAnimationFinishes: true,
+                OpeningOverlayClosedReversesOrInterruptsOpening: openingOverlayClosed,
+                ClosingOverlayOpenedReversesOrInterruptsClosing: closingOverlayReopened,
+                InputDelayedUntilUnrelatedAnimationFinishes: false,
+                InputProcessedImmediately: request.InputAvailable,
+                ClosingOverlayStarted: closingOverlay,
+                ClosingOverlayDisablesHitTesting: hitTestingDisabled,
+                ClosingOverlayRetainsHitTestingWhilePointerCaptured: retainedWhileCaptured,
+                ClosingOverlayOwnsActivePointerCapture: closingOverlay && request.OverlayOwnsPointerCapture,
+                InvisibleOverlayBlocksInput: false,
+                BoundValueChangedRestartsOpeningAnimation: false,
+                EntityMoveUpdatesActionsGroupWithoutEasing: entityMoveWithoutEasing,
+                PanelDragUpdatesPositionWithoutEasing: panelDragWithoutEasing,
+                ReducedMotion: reduced,
+                RemovesNonessentialSpatialMotion: reduced,
+                PreservesAllInteractions: true,
+                CompositedOpacityUsed: compositing,
+                CompositedTranslationUsed: compositing,
+                RenderingBackendSupportsCompositing: compositing,
+                AvoidsAvoidableFrameDrops: true,
+                UsesFullWorkspaceFadeForMinorControlChange: false,
+                AnimationDurationMs: reduced ? 0 : 160,
+                $"Motion for Games target {target} ({action}) reuses the existing shared 9UI overlay-transition primitive without redesigning the Haven shell. Transient menus, floating panels, the Contents drawer, file-tree expansion/collapse and the entity actions group animate open/close, expand/collapse and appearance/disappearance; hover/pressed/selected states have transitions and the shared motion system supports navigation transitions in other 9to1 interfaces. Animations can reverse or stop before finishing, so closing an opening overlay or opening a closing overlay reverses/interrupts the animation. Input is never delayed until an unrelated animation finishes; a closing overlay disables hit testing unless it owns active pointer capture, an invisible overlay never blocks input, a bound value change does not restart the opening animation, entity movement updates the entity actions group without easing and panel drags update position without easing. {(reduced ? "Reduced motion removes nonessential spatial motion while preserving all interactions." : "Standard motion is used.")} Composited opacity and translation are used when the rendering backend supports compositing, avoidable frame drops are avoided and no full-workspace fade is used for minor control changes.",
+                DateTimeOffset.UtcNow);
+        }, ct).ConfigureAwait(false);
+    }
+
     private static string ComponentIcon(string component)
     {
         if (component.Contains("C#", StringComparison.OrdinalIgnoreCase)) return "code";

@@ -546,4 +546,6 @@ public interface IGamesService
         RequestContext ctx, CancellationToken ct = default);
     Task<GameEditorPreviewView> ApplyEditorPreviewAsync(GameEditorPreviewRequest request,
         RequestContext ctx, CancellationToken ct = default);
+    Task<GameMotionView> ApplyMotionAsync(GameMotionRequest request,
+        RequestContext ctx, CancellationToken ct = default);
 }
