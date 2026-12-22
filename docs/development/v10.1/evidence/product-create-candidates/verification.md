@@ -111,3 +111,31 @@ Private Xvfb `:98`; disposable profile; source-built Release binary.
   not dispatch on repeated clicks; export remains `state = planned`,
   `incomplete = false`.
 - R-0017 remains `ACKNOWLEDGED`, not `READY_FOR_INTEGRATION`.
+
+## Complete export verified (2026-12-22)
+
+- In the real Create CUI on the disposable profile, clicked **Complete export**
+  for `export-1` (candidate `cand-1`, destination
+  `synthetic-export://dest-1`, output reference
+  `synthetic-export://dest-1/output.png`, partial render default `no`).
+- Canonical `platform.create-workspace.json` export state:
+  - `state = completed`
+  - `incomplete = false`
+  - `format = png`
+  - `outputReference = synthetic-export://dest-1/output.png`
+  - message: `Export export-1 completed in png at
+    synthetic-export://dest-1 with output settings resolution=1024x1024,
+    format=png.`
+  - audit `create_workspace.export_finished`.
+- Nothing was actually exported or written to a real file.
+- Evidence: `create-export-completed.png`, `platform.create-workspace.json`,
+  `audit-actions.txt`.
+- Release build: `Build succeeded, 0 Error(s)`.
+
+## Remaining R-0017 gaps
+
+- **Refine candidate** did not dispatch to canonical on the attempts; no refined
+  derived candidate from inspected `cand-1` exists.
+- **Incomplete/partial render** export (`incomplete = true`) was not exercised;
+  the verified export has `incomplete = false`.
+- R-0017 remains `ACKNOWLEDGED`, not `READY_FOR_INTEGRATION`.
