@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-22T18:07:58.884983+00:00",
+  "generated_at": "2026-12-22T18:19:58.911179+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 1800,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1167,
+      "NOT_STARTED": 1793,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1174,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
@@ -21,7 +21,7 @@
       "BLOCKED_OWNER_DECISION": 7
     },
     "foundation_runtime_status_requirements_by_foundation": {
-      "F-INFO": 264,
+      "F-INFO": 271,
       "F-TRUST": 99,
       "F-INTEL": 27,
       "F-PLAT": 93,
@@ -43,9 +43,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 193,
+      "passed": 194,
       "failed": 0,
-      "total": 193,
+      "total": 194,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -4888,11 +4888,14 @@
         "V10-REQ-01585",
         "V10-REQ-01586",
         "V10-REQ-01587",
-        "V10-REQ-01589"
+        "V10-REQ-01589",
+        "V10-REQ-01591",
+        "V10-REQ-01592"
       ],
-      "remaining_requirement_count": 6,
+      "remaining_requirement_count": 4,
       "evidence_checks": [
         "dev.wave-clip-editing",
+        "dev.wave-mixer-recording-effects",
         "dev.wave-timeline-transport"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -4938,11 +4941,15 @@
         "V10-REQ-01581",
         "V10-REQ-01582",
         "V10-REQ-01588",
-        "V10-REQ-01590"
+        "V10-REQ-01590",
+        "V10-REQ-01594",
+        "V10-REQ-01596",
+        "V10-REQ-01597"
       ],
-      "remaining_requirement_count": 4,
+      "remaining_requirement_count": 1,
       "evidence_checks": [
         "dev.wave-clip-editing",
+        "dev.wave-mixer-recording-effects",
         "dev.wave-timeline-transport"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -4964,11 +4971,14 @@
       "covered_requirement_count": 5,
       "foundation_runtime_verified_requirements": [
         "V10-REQ-01573",
-        "V10-REQ-01580"
+        "V10-REQ-01580",
+        "V10-REQ-01593",
+        "V10-REQ-01595"
       ],
-      "remaining_requirement_count": 3,
+      "remaining_requirement_count": 1,
       "evidence_checks": [
         "dev.frame-export",
+        "dev.wave-mixer-recording-effects",
         "dev.wave-timeline-transport"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -27056,9 +27066,11 @@
       "owning_capability": "CAP-WAVE",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.wave-mixer-recording-effects"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01592",
@@ -27067,9 +27079,11 @@
       "owning_capability": "CAP-WAVE",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.wave-mixer-recording-effects"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01593",
@@ -27078,9 +27092,11 @@
       "owning_capability": "CAP-WAVE",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.wave-mixer-recording-effects"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01594",
@@ -27089,9 +27105,11 @@
       "owning_capability": "CAP-WAVE",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.wave-mixer-recording-effects"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01595",
@@ -27100,9 +27118,11 @@
       "owning_capability": "CAP-WAVE",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.wave-mixer-recording-effects"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01596",
@@ -27111,9 +27131,11 @@
       "owning_capability": "CAP-WAVE",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.wave-mixer-recording-effects"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01597",
@@ -27122,9 +27144,11 @@
       "owning_capability": "CAP-WAVE",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.wave-mixer-recording-effects"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01598",

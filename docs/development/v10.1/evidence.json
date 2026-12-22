@@ -1610,6 +1610,15 @@
       "V10-REQ-01588",
       "V10-REQ-01589",
       "V10-REQ-01590"
+    ],
+    "dev.wave-mixer-recording-effects": [
+      "V10-REQ-01591",
+      "V10-REQ-01592",
+      "V10-REQ-01593",
+      "V10-REQ-01594",
+      "V10-REQ-01595",
+      "V10-REQ-01596",
+      "V10-REQ-01597"
     ]
   },
   "product_checks": [

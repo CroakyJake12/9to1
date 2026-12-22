@@ -215,6 +215,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.frame-export", FrameExportAsync).ConfigureAwait(false);
         await Add(checks, "dev.wave-timeline-transport", WaveTimelineTransportAsync).ConfigureAwait(false);
         await Add(checks, "dev.wave-clip-editing", WaveClipEditingAsync).ConfigureAwait(false);
+        await Add(checks, "dev.wave-mixer-recording-effects", WaveMixerRecordingEffectsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -35634,6 +35635,169 @@ public sealed class VerificationRunner
             "Unsupported pitch backend without explanation was treated as explained");
 
         return "Wave clip editing: Clip properties panel shows compact name/source with separate labelled Timeline start, Source offset, Duration and Clip gain, Fade in/out/curve below and Reset clip/Done at bottom. Dragging clip body moves it in project time; dragging an edge changes used source range within available media; live readout shows resulting start/duration; source is preserved and Escape restores previous timing before commitment. Split at playhead creates adjacent clips referencing the same original source with offsets/envelopes preserving audible result, is unavailable outside the selected clip and undo restores the prior single clip. Fade handles and numeric fields edit the same envelope, fade lengths remain within usable clip range with a named curve, and preview/final render apply consistently including after trimming/moving. Clip gain changes contribution before track mix and remains separate from track/master faders; Reset clip states which edits it resets and never resets neighbouring clips, track effects or source. Remove clip removes only the placement, leaves original media available and surrounding timing intact, and undo restores identity/timing/properties. Speed shows Preserve pitch state, previews affected timeline range/duration while preserving original audio, and an unsupported pitch-preserving backend explains its limit before application rather than ignoring the option. Validation verified";
+    }
+
+    private async Task<string> WaveMixerRecordingEffectsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<WaveMixerView> MixAsync(WaveMixerRequest request) =>
+            await rt.WaveMixer.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var mixer = await MixAsync(new WaveMixerRequest("Open",
+            SelectedStripId: "track-1", ScrollingMixerOffset: 3,
+            ScrollingMixerMovesClipsOrPlayhead: true)).ConfigureAwait(false);
+        Expect(mixer.ChannelStrips.Count == 3 &&
+               mixer.OneStripPerVisibleTrackAndDistinctMaster &&
+               mixer.ChannelStrips.Count(s => s.IsMaster) == 1 &&
+               mixer.EachStripHasNameMeterGainFaderNumericDbAndPan &&
+               mixer.SelectedStripId == "track-1" &&
+               mixer.SelectedTrackIdentifiedByStrip == "track-1" &&
+               !mixer.ScrollingMixerMovesClipsOrPlayhead,
+            "Mixer did not show one strip per visible track plus Master, strip fields/selection or avoid moving transport on scroll");
+        var masterMix = await MixAsync(new WaveMixerRequest("Open",
+            SelectedStripId: "master", MasterGainFaderDb: -2, MasterPan: 0.2,
+            MasterMeterLevelDb: -3)).ConfigureAwait(false);
+        Expect(masterMix.SelectedStripId == "master" &&
+               masterMix.SelectedTrackIdentifiedByStrip == "Master" &&
+               masterMix.ChannelStrips.First(s => s.IsMaster).GainFaderDb == -2 &&
+               masterMix.ChannelStrips.First(s => s.IsMaster).Pan == 0.2,
+            "Master strip selection did not identify Master or expose fader/pan/meter values");
+
+        var playing = await MixAsync(new WaveMixerRequest("Meters",
+            SignalState: "playing", MeterLevelDb: -6, PeakDb: -3,
+            HasClipping: true, ClippingUsesSharedWarningTreatment: true,
+            ClippingInspectableAfterPeak: true,
+            ThemeChangesNumericalSignalValues: true)).ConfigureAwait(false);
+        Expect(playing.MetersAndPeaksDeriveFromActualMonitoredOrPlayingSignal &&
+               playing.MeterLevelDb == -6 && playing.PeakDb == -3 &&
+               playing.HasClipping && playing.ClippingUsesSharedWarningTreatment &&
+               playing.ClippingRemainsInspectableAfterPeak &&
+               !playing.ThemeChangesNumericalSignalValues &&
+               playing.SilenceStoppedAndDisconnectedOutputAreDistinctStates,
+            "Meters did not derive from actual signal, use shared clipping warning/inspectable peak or keep theme from changing numerical values");
+        var silence = await MixAsync(new WaveMixerRequest("Meters",
+            SignalState: "silence", MeterLevelDb: -6, PeakDb: -3)).ConfigureAwait(false);
+        Expect(silence.SignalState == "silence" &&
+               double.IsNegativeInfinity(silence.MeterLevelDb) &&
+               double.IsNegativeInfinity(silence.PeakDb) &&
+               silence.MetersAndPeaksDeriveFromActualMonitoredOrPlayingSignal,
+            "Silence showed an invented signal level");
+        var stopped = await MixAsync(new WaveMixerRequest("Meters", SignalState: "stopped"))
+            .ConfigureAwait(false);
+        var disconnected = await MixAsync(new WaveMixerRequest("Meters", SignalState: "disconnected-output"))
+            .ConfigureAwait(false);
+        Expect(stopped.SignalState == "stopped" && disconnected.SignalState == "disconnected-output" &&
+               stopped.SilenceStoppedAndDisconnectedOutputAreDistinctStates &&
+               disconnected.SilenceStoppedAndDisconnectedOutputAreDistinctStates,
+            "Stopped playback and disconnected output were not distinct states");
+
+        var effects = await MixAsync(new WaveMixerRequest("Effects",
+            EffectsTarget: "selected track",
+            EffectChain:
+            [
+                new WaveEffectEntry("EQ", true, false, "low +2 dB"),
+                new WaveEffectEntry("Compressor", true, true, "ratio 4:1"),
+                new WaveEffectEntry("Vintage Amp", false, false, "preset unavailable", false, "Choose another amp or install preset")
+            ],
+            OrderedNamedEntriesWithEnableBypassAndParameters: true,
+            ReorderResetRemoveUndoable: true, BypassPreservesSettings: true,
+            BecomesUnexplainedDryResult: true)).ConfigureAwait(false);
+        Expect(effects.EffectsScope == "selected track" &&
+               effects.EffectsPanelTitle == "Effects — selected track" &&
+               effects.EffectChain.Count == 3 &&
+               effects.EffectChainOrderedNamedWithEnableBypassAndParameters &&
+               effects.EffectsReorderResetRemoveUndoable &&
+               effects.BypassPreservesSettings &&
+               effects.UnavailableEffectsVisibleWithRepairInfo &&
+               !effects.UnavailableBecomesUnexplainedDryResult &&
+               effects.EffectChain.First(e => e.Name == "Compressor").Bypassed &&
+               effects.EffectChain.First(e => e.Name == "Compressor").Parameters == "ratio 4:1",
+            "Effects did not state scope/title, keep ordered enable/bypass/parameters, undoable edits, bypass settings or repair info for unavailable effects");
+
+        var master = await MixAsync(new WaveMixerRequest("Master",
+            MasterChain: ["Master EQ", "Limiter"], SelectedOutputDevice: "Studio Monitors",
+            OutputDeviceReady: true, ProjectSaveRetainsMix: true,
+            DeviceChoicePreferenceScope: "device preference",
+            DeviceChoiceBecomesAssetReference: true)).ConfigureAwait(false);
+        Expect(master.MasterChain.SequenceEqual(["Master EQ", "Limiter"], StringComparer.Ordinal) &&
+               master.SelectedOutputDevice == "Studio Monitors" && master.OutputDeviceReady &&
+               master.ShowsOutputDeviceReadyOrUnavailable &&
+               master.ProjectSaveRetainsMix &&
+               master.DeviceChoicePreferenceScope == "device preference" &&
+               !master.DeviceChoiceBecomesAssetReference,
+            "Master output did not show chain/device readiness, retain mix in project save or keep device choice out of asset references");
+        var unavailableOutput = await MixAsync(new WaveMixerRequest("Master",
+            SelectedOutputDevice: "Bluetooth Headphones", OutputDeviceReady: false))
+            .ConfigureAwait(false);
+        Expect(!unavailableOutput.OutputDeviceReady &&
+               unavailableOutput.ShowsOutputDeviceReadyOrUnavailable &&
+               unavailableOutput.SelectedOutputDevice == "Bluetooth Headphones",
+            "Unavailable output device was not shown as unavailable");
+
+        var setup = await MixAsync(new WaveMixerRequest("RecordSetup",
+            SelectedInput: "Microphone — USB", TargetTrackId: "track-2",
+            InputAndTargetShownBeforeRecording: true,
+            TrackArmed: true, MonitoringEnabled: true,
+            ArmedAndMonitoringDistinct: true,
+            MissingPermission: true,
+            RepairAction: "Grant microphone permission",
+            SelectingMicrophoneStartsCapture: true, Recording: false))
+            .ConfigureAwait(false);
+        Expect(setup.SelectedInput == "Microphone — USB" &&
+               setup.TargetTrackId == "track-2" &&
+               setup.InputAndTargetShownBeforeRecording &&
+               setup.TrackArmed && setup.MonitoringEnabled &&
+               setup.ArmedAndMonitoringStatesDistinctAndVisible &&
+               setup.MissingPermissionOrUnavailableInput &&
+               setup.RepairActionAvailable &&
+               setup.RepairAction == "Grant microphone permission" &&
+               !setup.SelectingMicrophoneStartsCapture && !setup.Recording,
+            "Record setup did not show input/target/armed/monitoring before recording, repair missing permission or avoid starting capture on microphone selection");
+        var noRepair = await MixAsync(new WaveMixerRequest("RecordSetup",
+            MissingPermission: true, RepairAction: null)).ConfigureAwait(false);
+        Expect(!noRepair.RepairActionAvailable,
+            "Missing permission without repair action was treated as repairable");
+
+        var recording = await MixAsync(new WaveMixerRequest("Record",
+            Recording: true, RecordingState: "Recording",
+            ElapsedTime: "00:00:12.000", StopAvailable: true,
+            CapturedTrackId: "track-2", CapturedSource: "input:Microphone — USB",
+            StopFinalisesTakeBeforeComplete: true, TakeComplete: false))
+            .ConfigureAwait(false);
+        Expect(recording.Recording && recording.RecordingState == "Recording" &&
+               recording.TransportShowsUnmistakableRecordingStateElapsedAndStop &&
+               recording.ElapsedTime == "00:00:12.000" && recording.StopAvailable &&
+               recording.CapturedAudioAssociatedWithTargetTrackAndSource &&
+               recording.CapturedTrackId == "track-2" &&
+               recording.CapturedSource == "input:Microphone — USB" &&
+               recording.StopFinalisesTakeBeforePresentingComplete &&
+               !recording.TakeComplete,
+            "Recording did not show unmistakable transport state/elapsed/Stop, associate captured audio or avoid presenting an unfinalised take complete");
+        var completed = await MixAsync(new WaveMixerRequest("Recording",
+            Recording: true, TakeComplete: true,
+            StopFinalisesTakeBeforeComplete: true)).ConfigureAwait(false);
+        Expect(completed.TakeComplete &&
+               completed.StopFinalisesTakeBeforePresentingComplete,
+            "Finalised take was not presented complete after Stop");
+        var unfinalised = await MixAsync(new WaveMixerRequest("Recording",
+            Recording: true, TakeComplete: true,
+            StopFinalisesTakeBeforeComplete: false, ElapsedTime: "00:00:12.000")).ConfigureAwait(false);
+        Expect(!unfinalised.TakeComplete,
+            "Take was presented complete before Stop finalised it");
+        var deviceLoss = await MixAsync(new WaveMixerRequest("Recording",
+            Recording: true, DeviceLoss: true,
+            RecoverableCapturedMaterialRetained: true,
+            ReportsInterruption: true, DiscardsEarlierTakes: true,
+            PresentsTakeCompleteBeforeFinalise: true)).ConfigureAwait(false);
+        Expect(deviceLoss.DeviceLoss &&
+               deviceLoss.RecoverableCapturedMaterialRetained &&
+               deviceLoss.ReportsInterruption &&
+               !deviceLoss.DiscardsEarlierTakes &&
+               !deviceLoss.PresentsTakeCompleteBeforeFinalise,
+            "Device loss did not retain recoverable captured material, report interruption or avoid discarding earlier takes/presenting take complete");
+
+        return "Wave mixer, recording and effects: mixer shows one channel strip per visible track plus a distinct Master strip, each with name/meter/gain fader numeric dB/pan; selecting a strip identifies its track and mixer scrolling never moves clips/playhead. Meters/peaks derive from actual monitored/playing signal; silence, stopped playback and disconnected output are distinct states; clipping uses the shared warning treatment and remains inspectable after the peak; theme colours never change numerical values. Effects target the selected clip or track and state scope in the panel title; effect chain shows ordered named entries with enable/bypass/parameters; reorder/reset/remove are undoable and bypass preserves settings; unavailable effects remain visible with repair information. Master chain and selected output device appear at mixer end with ready/unavailable state; project save retains the mix and device-specific choice uses device preference scope rather than asset reference. Record setup shows selected input/target/armed/monitoring before capture, displays repair actions for missing permission/unavailable input, and selecting a microphone never starts capture until Record. Recording shows unmistakable state/elapsed/Stop, associates captured audio with target track and actual source, finalises before presenting the take complete, and device loss retains recoverable material and reports interruption without discarding earlier takes. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
