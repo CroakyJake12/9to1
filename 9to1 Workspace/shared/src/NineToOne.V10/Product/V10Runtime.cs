@@ -58,6 +58,7 @@ public sealed class V10Runtime
         DataExporter.Registry = Resources;
         Sandbox = new SandboxService(dataDirectory, Permissions, Audit);
         Operations = new OperationRuntime(dataDirectory, Permissions, Audit);
+        ActionAuthorisation = new ActionAuthorisationService(dataDirectory, Operations, Audit);
         OrganisationActions = new OrganisationActionReviewService(dataDirectory, Permissions, Operations, Audit);
         Integrations = new IntegrationPackageService(dataDirectory, Permissions, Audit);
         IntegrationControls = new IntegrationControlService(dataDirectory, Audit);
@@ -239,6 +240,7 @@ public sealed class V10Runtime
     public ISandboxService Sandbox { get; }
     public ISandboxExecutionSettingsService SandboxSettings => (ISandboxExecutionSettingsService)Sandbox;
     public IOperationRuntime Operations { get; }
+    public IActionAuthorisationService ActionAuthorisation { get; }
     public IOrganisationActionReviewService OrganisationActions { get; }
     public IIntegrationPackageService Integrations { get; }
     public IIntegrationControlService IntegrationControls { get; }
