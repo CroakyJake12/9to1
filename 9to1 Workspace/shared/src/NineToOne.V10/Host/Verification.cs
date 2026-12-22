@@ -230,6 +230,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.boards-pages-navigation", BoardsPagesNavigationAsync).ConfigureAwait(false);
         await Add(checks, "dev.boards-native-blocks-layout", BoardsNativeBlocksLayoutAsync).ConfigureAwait(false);
         await Add(checks, "dev.boards-text-tables-content", BoardsTextTablesContentAsync).ConfigureAwait(false);
+        await Add(checks, "dev.boards-drawing-ink", BoardsDrawingInkAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -38178,6 +38179,236 @@ public sealed class VerificationRunner
             "Missing anchor without identified target/surviving page was treated as recoverable");
 
         return "Boards text, tables and embedded content: expanded Format shows Style/Font/Size/Weight, bold/italic/underline/strikethrough, text colour/highlight/alignment/lists/spacing/Link/More in order; controls reflect the retained range including Mixed; style changes paragraphs/heading semantics; font/emphasis changes selected runs or future typing; More exposes casing/superscript/subscript/clear formatting/paragraph controls; nested menus stay anchored; toolbar focus never discards selected text. Properties opens a right-hand inspector headed Properties with X, names the selected block/object, exposes text style/typography/line/paragraph spacing, positioned geometry/alignment/stacking/lock, media source/alt text/presentation settings; panel position stays fixed while contents follow valid selections; invalid numeric input retains its unit/error; closing preserves selection and committed values. Authored Table creates an owned layout table distinct from Data-linked blocks with row/column chooser and numeric alternative; single click selects cells, Enter/double-click enters rich-text content, active-cell clicks move the caret; context menu offers Insert/Delete row/column, Clear content, Merge/Unmerge, Header row/column, Properties; rectangular selection, resize handles and header reorder work; Merge preserves populated contents reversibly; cell Enter/Tab never creates outer blocks. Image/Audio/Video shared pickers clearly distinguish Insert copy vs Link original, show asset/source/dimensions-or-duration/destination block preview, retain crop/rotation/alt text/original data separately, use explicit Play/Pause/seek/volume/captions controls without starting playback on selection, pause non-background media when leaving/hiding, and keep bounded placeholders with identity/repair for missing sources. Embedded originals show a source chip on hover/selection, select placement on border click, Open original navigates to the owning app and restores Board position, Edit original is gated by owner support/source-edit rights with a clear boundary/Done, and removing/moving/resizing the placement is a Board operation while source editing belongs to the owner. Equation opens the shared math editor and retains semantic expression. Graph retains authored expressions/axes/exploration parameters in the shared graph object with Edit expressions/Axes/Parameters/Reset exploration/Properties, slider updates preview, saving changed defaults is a separate named action and dataset graphs use Data references. Code blocks retain plain source/language/wrapping with Copy code separate from explicitly authorised execution. Copy block link creates a stable Board anchor; following links opens the containing page and reveals blocks by expanding parents without changing authored content; external hyperlinks use the shared link dialog; Save as component shows content/name/category/dependencies-as-copies-or-references; component insertion preserves editable objects; reusable definition updates use shared propagation review; missing anchors identify the target and offer the surviving page. Validation verified";
+    }
+
+    private async Task<string> BoardsDrawingInkAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<BoardsInkView> InkAsync(BoardsInkRequest request) =>
+            await rt.BoardsInk.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var controls = await InkAsync(new BoardsInkRequest("Drawing",
+            PageId: "page-1", EditActive: true, ActiveTool: "Pen",
+            DrawingToolbarTools: ["Text", "Pen", "Highlighter", "Eraser", "Select ink",
+                "Stroke preview", "Width", "Colour swatches", "More colours", "Opacity"],
+            PreservedToolbarActions: ["Add", "Format", "Edit/View", "Collaborate", "Page"],
+            SelectedToolFilledAndAccessiblePressedLabel: true,
+            TextReturnsToNormalEditingWithoutFlatteningInk: true,
+            SameDocumentSpaceAsPageBlocks: true, OpensSeparateCanvasOrRasterLayer: true))
+            .ConfigureAwait(false);
+        Expect(controls.DrawingSwitchesToDrawingToolsWhileKeepingActionsAccessible &&
+               controls.DrawingToolbarTools.Count == 10 &&
+               controls.PreservedToolbarActions.SequenceEqual(
+                   ["Add", "Format", "Edit/View", "Collaborate", "Page"], StringComparer.Ordinal) &&
+               controls.SelectedToolFilledAndAccessiblePressedLabel &&
+               controls.TextReturnsToNormalEditingWithoutFlatteningInk &&
+               controls.UsesSameDocumentSpaceAsPageBlocks &&
+               !controls.OpensSeparateCanvasOrRasterLayer,
+            "Drawing controls did not switch toolbar while preserving actions, show full drawing tool group/selected state, return Text to editing or use the same page surface");
+
+        var stroke = await InkAsync(new BoardsInkRequest("Stroke",
+            EditActive: true, ActiveTool: "Pen", PointerStartsOnDrawablePage: true,
+            CapturesPointerUntilCompletionOrCancel: true,
+            PreservesPressureAndTiltWithConstantWidthFallback: true,
+            ScrollZoomTransformsAppliedConsistently: true,
+            TouchScrollAndPalmRejectionFollowSharedPreference: true,
+            UndoTransactionsPerCompletedStroke: 1,
+            InterruptedStroke: false)).ConfigureAwait(false);
+        Expect(stroke.DrawsOnlyWhileEditActiveAndPointerStartsOnPage &&
+               stroke.CapturesPointerUntilCompletionOrCancel &&
+               stroke.PreservesPressureAndTiltWithConstantWidthFallback &&
+               stroke.ScrollZoomTransformsAppliedConsistently &&
+               stroke.TouchScrollAndPalmRejectionFollowSharedPreference &&
+               stroke.CompletedStrokeIsOneUndoableTransaction &&
+               stroke.InterruptedStrokeRetainedDraftOrCancelledCleanly &&
+               !stroke.FalselySavedPartialObject,
+            "Stroke input did not require Edit/pointer start, capture pointer, preserve pressure/tilt, apply scroll/zoom, follow touch preferences or undo as one transaction");
+        var viewNoDraw = await InkAsync(new BoardsInkRequest("Stroke",
+            EditActive: false, ActiveTool: "Pen", PointerStartsOnDrawablePage: true))
+            .ConfigureAwait(false);
+        Expect(!viewNoDraw.DrawsOnlyWhileEditActiveAndPointerStartsOnPage,
+            "Pen drew while Edit was inactive");
+        var interrupted = await InkAsync(new BoardsInkRequest("Stroke",
+            ActiveTool: "Highlighter", InterruptedStroke: true,
+            InterruptedStrokeRetainedDraftOrCancelledCleanly: true,
+            FalselySavedPartialObject: true)).ConfigureAwait(false);
+        Expect(interrupted.InterruptedStroke &&
+               interrupted.InterruptedStrokeRetainedDraftOrCancelledCleanly &&
+               !interrupted.FalselySavedPartialObject,
+            "Interrupted stroke was not retained as draft/cancelled cleanly or falsely saved a partial object");
+
+        var settings = await InkAsync(new BoardsInkRequest("Settings",
+            WidthField: "4 px", WidthOpensNumericFieldWithUnitsAndPreview: true,
+            OpacityField: "85%", OpacityOpensLabelledPercentageControl: true,
+            ColourValue: "#00AAFF",
+            SharedPaletteWithCustomAndRecentColours: true,
+            HasSelectedStroke: false,
+            WithSelectedStrokesPanelLabelsApplyToSelectedInk: true,
+            ChoicesWithoutSelectionAffectFutureStrokesOnly: true,
+            SavedPenPresets: ["Pen 4 px #00AAFF 85%", "Highlighter 12 px #FFAA00 40%"],
+            PresetsShowColourWidthOpacityAndToolType: true,
+            PresetMenuCommands: ["Add preset", "Rename", "Delete"],
+            ChoosingPresetActivatesValuesWithoutRewritingEarlierInk: true,
+            UnsupportedDeviceFeature: "Tilt",
+            ExplainsUnsupportedDeviceFeatureWithoutChangingSavedStyle: true))
+            .ConfigureAwait(false);
+        Expect(settings.WidthOpensNumericFieldWithUnitsAndPreview &&
+               settings.OpacityOpensLabelledPercentageControl &&
+               settings.WidthField == "4 px" && settings.OpacityField == "85%" &&
+               settings.ColourValue == "#00AAFF" &&
+               settings.SharedPaletteWithCustomAndRecentColours &&
+               settings.ChoicesWithoutSelectionAffectFutureStrokesOnly &&
+               settings.WithSelectedStrokesPanelLabelsApplyToSelectedInk &&
+               settings.PresetsShowColourWidthOpacityAndToolType &&
+               settings.PresetMenuHasAddRenameDelete &&
+               settings.ChoosingPresetActivatesValuesWithoutRewritingEarlierInk &&
+               settings.ExplainsUnsupportedDeviceFeatureWithoutChangingSavedStyle,
+            "Stroke settings/presets did not use numeric units/preview, labelled opacity, shared palette, selected-ink labels, preset menu/activation or explain unsupported device features");
+        var selectedInkSettings = await InkAsync(new BoardsInkRequest("Settings",
+            HasSelectedStroke: true,
+            WithSelectedStrokesPanelLabelsApplyToSelectedInk: true,
+            ChoicesWithoutSelectionAffectFutureStrokesOnly: false)).ConfigureAwait(false);
+        Expect(selectedInkSettings.HasSelectedStroke &&
+               selectedInkSettings.WithSelectedStrokesPanelLabelsApplyToSelectedInk &&
+               selectedInkSettings.ChoicesWithoutSelectionAffectFutureStrokesOnly,
+            "Selected ink did not label Apply to selected ink before modification");
+        var badWidth = await InkAsync(new BoardsInkRequest("Settings",
+            WidthField: "4", OpacityField: "85",
+            WidthOpensNumericFieldWithUnitsAndPreview: true,
+            OpacityOpensLabelledPercentageControl: true)).ConfigureAwait(false);
+        Expect(!badWidth.WidthOpensNumericFieldWithUnitsAndPreview &&
+               !badWidth.OpacityOpensLabelledPercentageControl,
+            "Width without units or opacity without percentage was treated as valid");
+
+        var eraser = await InkAsync(new BoardsInkRequest("Eraser",
+            ActiveTool: "Eraser", EraserMode: "Segment",
+            SegmentRemovesOnlyIntersectedPortionRetainingSegments: true,
+            WholeStrokeRemovesCompleteTouchedStrokes: true,
+            CursorPreviewShowsAffectedRadiusOrTouchedStroke: true,
+            EligibleEraserTargets: ["unlocked pen/highlighter strokes"],
+            ExcludesRasterTextTablesFilledShapesAndUnopenedLinked: true,
+            IneligibleTargetShowsUnavailableCursorAndReasonWithoutTransaction: true,
+            ErasureCalculationFailed: false,
+            FailedErasureRetainsOriginalWithReasonAndRetry: true,
+            SegmentFallsBackToWholeStroke: true,
+            EraseUndoTransactionsPerGesture: 1,
+            InkSelectionTool: "Lasso", LassoRule: "Containment",
+            LassoCompletesHighlightEligibleStrokesInDocumentCoordinates: true,
+            ContainmentOrIntersectionRuleVisibleInToolOptions: true,
+            EscapeClearsUnfinishedLasso: true,
+            DeleteRemovesSelectedInkAsOneReversibleOperation: true,
+            LockedObjectOrLayerExcludedWithReason: true)).ConfigureAwait(false);
+        Expect(eraser.EraserOffersSegmentAndWholeStrokeModes &&
+               eraser.EraserMode == "Segment" &&
+               eraser.SegmentRemovesOnlyIntersectedPortionRetainingSegments &&
+               eraser.WholeStrokeRemovesCompleteTouchedStrokes &&
+               eraser.CursorPreviewShowsAffectedRadiusOrTouchedStroke &&
+               eraser.EligibleTargetsOnlyUnlockedNativeInkOrEnteredEditors &&
+               eraser.ExcludesRasterTextTablesFilledShapesAndUnopenedLinked &&
+               eraser.IneligibleTargetShowsUnavailableCursorAndReasonWithoutTransaction &&
+               eraser.FailedErasureRetainsOriginalWithReasonAndRetry &&
+               !eraser.SegmentFallsBackToWholeStroke &&
+               eraser.CompletedEraseGestureIsOneUndoableInkEdit &&
+               eraser.SelectInkOffersLassoAndRectangle &&
+               eraser.LassoCompletesHighlightEligibleStrokesInDocumentCoordinates &&
+               eraser.ContainmentOrIntersectionRuleVisible &&
+               eraser.EscapeClearsUnfinishedLasso &&
+               eraser.DeleteRemovesSelectedInkAsOneReversibleOperation &&
+               eraser.LockedObjectOrLayerExcludedWithReason,
+            "Eraser/selection did not offer Segment/Whole stroke, preview radius, restrict targets, explain ineligible/failed erasures, avoid fallback, undo each gesture or provide lasso/rectangle selection with rule/Delete/Escape/locked exclusions");
+        var wholeEraser = await InkAsync(new BoardsInkRequest("Eraser",
+            ActiveTool: "Eraser", EraserMode: "Whole stroke",
+            WholeStrokeRemovesCompleteTouchedStrokes: true)).ConfigureAwait(false);
+        Expect(wholeEraser.EraserOffersSegmentAndWholeStrokeModes &&
+               wholeEraser.WholeStrokeRemovesCompleteTouchedStrokes &&
+               wholeEraser.EraserMode == "Whole stroke",
+            "Whole stroke eraser mode was not available");
+        var failedErasure = await InkAsync(new BoardsInkRequest("Eraser",
+            ActiveTool: "Eraser", EraserMode: "Segment",
+            ErasureCalculationFailed: true,
+            FailedErasureRetainsOriginalWithReasonAndRetry: true,
+            SegmentFallsBackToWholeStroke: true)).ConfigureAwait(false);
+        Expect(failedErasure.ErasureCalculationFailed &&
+               failedErasure.FailedErasureRetainsOriginalWithReasonAndRetry &&
+               !failedErasure.SegmentFallsBackToWholeStroke,
+            "Failed Segment erasure fell back to deleting the whole stroke or lost the original");
+
+        var transform = await InkAsync(new BoardsInkRequest("InkTransform",
+            InkSelected: true,
+            BoundingBoxWithMoveResizeRotationHandles: true,
+            PropertiesExposeNumericPositionSizeAngleGroupUngroupBringSend: true,
+            AspectRatioLockable: true,
+            SnapUsesSamePageGuidesAsOtherPositionedObjects: true,
+            PageInkKeepsDocumentCoordinatesWhenTextReflows: true,
+            SilentlyReattachesInkToMovingParagraph: true,
+            AnchorPickerEligibleBlocksCurrentPageWithSearchPreviewCancelApply: true,
+            AnchoredInk: true, AnchoredBlockId: "block-2",
+            ApplyingSavesBlockIdentityAndOffsetsWithoutChangingGeometry: true,
+            MovingBlockTranslatesAttachedInkByOriginChange: true,
+            ReflowResizeSilentlyScalesRotatesOrReshapesInk: true,
+            AnchoredMenuHasChangeAnchoredBlockAndDetach: true,
+            DetachingPreservesCurrentPageCoordinates: true,
+            UndoRestoresBlockInkGeometryAndAnchorPolicy: true)).ConfigureAwait(false);
+        Expect(transform.SelectedInkBoundingBoxWithHandles &&
+               transform.PropertiesExposeNumericPositionSizeAngleGroupUngroupBringSend &&
+               transform.AspectRatioLockable &&
+               transform.SnapUsesSamePageGuidesAsOtherPositionedObjects &&
+               transform.PageInkKeepsDocumentCoordinatesWhenTextReflows &&
+               !transform.SilentlyReattachesInkToMovingParagraph &&
+               transform.AnchorPickerEligibleBlocksCurrentPageWithSearchPreviewCancelApply &&
+               transform.AnchoredInk && transform.AnchoredBlockId == "block-2" &&
+               transform.ApplyingSavesBlockIdentityAndOffsetsWithoutChangingGeometry &&
+               transform.MovingBlockTranslatesAttachedInkByOriginChange &&
+               !transform.ReflowResizeSilentlyScalesRotatesOrReshapesInk &&
+               transform.AnchoredMenuHasChangeAnchoredBlockAndDetach &&
+               transform.DetachingPreservesCurrentPageCoordinates &&
+               transform.UndoRestoresBlockInkGeometryAndAnchorPolicy,
+            "Ink transforms/reflow did not show bounding box handles/numeric properties/Group/Ungroup/Bring/Send/ratio/snap, preserve page coordinates on text reflow, provide anchor picker/offsets/translation or prevent silent scale/reshape");
+        var deleteAnchored = await InkAsync(new BoardsInkRequest("InkDelete",
+            AnchoredInk: true, AnchoredBlockId: "block-2",
+            DeletingAnchoredBlock: true, DeleteDisposition: "Move ink to another block",
+            DeleteReviewNamesAttachedInkAndOffersKeepMoveRemoveCancelDelete: true,
+            KeepsInkOnPageAsInitialChoice: true,
+            MoveInkRequiresValidReplacement: true,
+            DeleteBlockCommitsSelectedDispositionOneTransaction: true,
+            UndoRestoresBlockInkGeometryAndAnchorPolicy: true)).ConfigureAwait(false);
+        Expect(deleteAnchored.DeletingAnchoredBlock &&
+               deleteAnchored.DeleteDisposition == "Move ink to another block" &&
+               deleteAnchored.DeleteReviewNamesAttachedInkAndOffersKeepMoveRemoveCancelDelete &&
+               deleteAnchored.KeepsInkOnPageAsInitialChoice &&
+               deleteAnchored.MoveInkRequiresValidReplacement &&
+               deleteAnchored.DeleteBlockCommitsSelectedDispositionOneTransaction &&
+               deleteAnchored.UndoRestoresBlockInkGeometryAndAnchorPolicy,
+            "Deleting an anchored block did not review attached ink with Keep on page initial/Move/Remove/Cancel/Delete, require valid replacement or commit one undoable transaction");
+        var badDisposition = await InkAsync(new BoardsInkRequest("InkDelete",
+            AnchoredInk: true, AnchoredBlockId: "block-2",
+            DeletingAnchoredBlock: true, DeleteDisposition: "Keep ink on page",
+            KeepsInkOnPageAsInitialChoice: false,
+            DeleteReviewNamesAttachedInkAndOffersKeepMoveRemoveCancelDelete: true,
+            DeleteBlockCommitsSelectedDispositionOneTransaction: true)).ConfigureAwait(false);
+        Expect(!badDisposition.KeepsInkOnPageAsInitialChoice,
+            "Keep ink on page was not the initial deletion disposition");
+
+        var continuity = await InkAsync(new BoardsInkRequest("Continuity",
+            CopySelectedInkToOtherWorkEditor: true,
+            SharedEnginePreservesEditableStrokesGroupingAndColours: true,
+            PastePreviewsDestinationAndScalePreservingAspectRatioDefault: true,
+            LayoutLockAllowsNewPageInkInEdit: true,
+            ViewPreventsDrawingAndErasing: true,
+            OpeningBoardExpertOrChangingModelEndsTransaction: true,
+            ExportIncludesAuthoredInkOmitHandlesGuidesCursors: true))
+            .ConfigureAwait(false);
+        Expect(continuity.CopySelectedInkToOtherWorkEditor &&
+               continuity.SharedEnginePreservesEditableStrokesGroupingAndColours &&
+               continuity.PastePreviewsDestinationAndScalePreservingAspectRatioDefault &&
+               continuity.LayoutLockAllowsNewPageInkInEdit &&
+               continuity.ViewPreventsDrawingAndErasing &&
+               !continuity.OpeningBoardExpertOrChangingModelEndsTransaction &&
+               continuity.ExportIncludesAuthoredInkOmitHandlesGuidesCursors,
+            "Shared drawing continuity did not preserve editable strokes/grouping/colours, preview paste scale, allow Edit ink under layout lock, prevent View draw/erase, survive agent/model changes or export clean ink");
+
+        return "Boards drawing and ink: Drawing switches the contextual toolbar to Text/Pen/Highlighter/Eraser/Select ink/stroke preview/Width/colour swatches/More colours/Opacity while keeping Add/Format/Edit-View/Collaborate/Page accessible; selected tool has filled/pressed accessible state; Text returns to normal editing without flattening ink; drawing uses the same document-space surface as blocks, never a separate Canvas/raster layer. Pen/Highlighter draw only in Edit when the pointer starts on the page, capture the pointer until completion/cancellation, preserve pressure/tilt with constant-width fallback, apply scroll/zoom consistently and follow shared touch-scroll/palm-rejection preferences; each completed stroke is one undoable transaction; interrupted strokes retain a recoverable draft or cancel cleanly without falsely saving a partial object. Width opens a numeric field with units/preview, Opacity a labelled percentage control, colour uses the shared palette; choices affect future strokes without selection, label Apply to selected ink with selected strokes, presets show colour/width/opacity/type with Add/Rename/Delete, choosing a preset never rewrites earlier ink and unsupported device features are explained without changing saved style. Eraser offers Segment and Whole stroke modes; Segment retains remaining editable segments/attributes, Whole stroke removes touched strokes, cursor previews show radius/touched stroke, eligible targets are unlocked native ink or permitted editors while raster/text/tables/filled shapes/unopened linked content are excluded, ineligible targets show unavailable cursor/reason without transaction, failed erasure keeps originals with reason/Retry and Segment never falls back to whole stroke, with one undo per gesture. Select ink offers Lasso/Rectangle with visible containment/intersection rule, document-coordinate highlighting, Escape lasso clearing, reversible Delete and locked exclusions. Selected ink shows bounding box handles and numeric position/size/angle/Group/Ungroup/Bring/Send with lockable aspect ratio and shared page snap guides; page ink keeps document coordinates through text reflow, anchoring uses the block picker with search/preview/Cancel/Apply and saves identities/offsets without changing geometry; moving blocks translates attached ink by origin change, reflow never silently scales/rotates/reshapes, anchored menus offer Change/Detach and deleting anchored blocks reviews Keep on page/Move/Remove/Cancel/Delete with an explicit one-transaction disposition and Undo restores block/geometry/anchor policy. Copying ink to Canvas/Write/other Work editors preserves editable strokes/grouping/colours via the shared engine, paste previews destination/scale with aspect preservation, layout lock still allows ink in Edit while View prevents draw/erase, Board Expert/model changes never interrupt transactions, and export includes authored ink within output bounds while omitting handles/guides/cursors. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

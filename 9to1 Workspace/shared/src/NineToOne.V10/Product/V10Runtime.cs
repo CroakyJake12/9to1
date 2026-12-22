@@ -246,6 +246,7 @@ public sealed class V10Runtime
         BoardsNavigation = new BoardsNavigationService();
         BoardsLayout = new BoardsLayoutService();
         BoardsContent = new BoardsContentService();
+        BoardsInk = new BoardsInkService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -456,6 +457,7 @@ public sealed class V10Runtime
     public IBoardsNavigationService BoardsNavigation { get; }
     public IBoardsLayoutService BoardsLayout { get; }
     public IBoardsContentService BoardsContent { get; }
+    public IBoardsInkService BoardsInk { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
