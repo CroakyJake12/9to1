@@ -228,6 +228,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.shared-authoring-behaviour", SharedAuthoringBehaviourAsync).ConfigureAwait(false);
         await Add(checks, "dev.boards-workspace-architecture", BoardsWorkspaceArchitectureAsync).ConfigureAwait(false);
         await Add(checks, "dev.boards-pages-navigation", BoardsPagesNavigationAsync).ConfigureAwait(false);
+        await Add(checks, "dev.boards-native-blocks-layout", BoardsNativeBlocksLayoutAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -37719,6 +37720,267 @@ public sealed class VerificationRunner
             "Trash item without former parent/author was treated as retaining recoverable metadata");
 
         return "Boards pages, sections and navigation: page tree uses 32-unit rows and 16-unit indentation, disclosure chevrons before container icons/labels, owning icons for pages and folder icons for sections, hover overflow/grip without label shift, rounded accent selection, separate keyboard focus outline, label clicks that open pages, chevron clicks that only expand/collapse and section clicks that select organisational destinations. Each page retains scroll/caret/selected objects/zoom/unsent agent draft; selecting another switches editor/toolbar/Properties together after retaining the draft; returning restores against surviving anchors; delayed loads never replace the current page; loading keeps row/title with bounded area; missing pages show named placeholders with Retry/Locate original/Remove reference. Search pages opens a compact field with icon/clear/scope, Ctrl/Cmd+P opens the picker while workspace is focused, printing stays in File, results show icon/title/section path/excerpt, arrows/Enter/Escape navigate, original tree selection remains until activation, and AI search is explicit beside conventional search using shared cited results. New page opens Add to your Board above the footer with close/Destination, lists Native/Write/Canvas/Chat/New section with icon/label/purpose, never shows scoped Chat, and Add existing opens the authorised original picker; opening/changing destination allocates nothing; selecting a type creates one item/reveals/focuses it. Destination opens the highlighted hierarchy; choosing a parent updates draft/label; Add existing shows name/owner/location/revision policy; unavailable editors are disabled with a reason; owner-created pages that fail tree placement offer Finish adding without creating another original. Row menus open from overflow/right-click/long-press for the exact row with Open/Rename/Change icon/New child page/New section/Move to/Duplicate/Copy page link/Move to Trash plus embedded Open in app/Inspect reference; inline rename supports Enter/Escape/F2; active page and menu target stay distinct. Moving shows lift/insertion line/highlighted container, hover expansion/edge scroll, escape/invalid-drop restore, Move to alternatives, rejects cycles/descendants/denied destinations and duplicates independently with new identities preserving external references/internal links. Collapse leaves a labelled Pages control; compact widths open a Pages drawer over a dimmed backdrop with identity/Expert/hierarchy/footer, independent scroll, visible header/close, select-to-open-close, Escape/X/backdrop dismissal without page change, focus return and caret/pending-work recovery across resizing. Move to Trash retains former parent/order/author/deletion time; Trash shows fields/preview; Restore returns to valid parent or destination picker; restored items keep identities and reveal in tree; permanent deletion names content/descendants with separate confirmation and never deletes independently owned sources. Validation verified";
+    }
+
+    private async Task<string> BoardsNativeBlocksLayoutAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<BoardsLayoutView> LayoutAsync(BoardsLayoutRequest request) =>
+            await rt.BoardsLayout.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var anatomy = await LayoutAsync(new BoardsLayoutRequest("Open",
+            PageIcon: "page", Title: "Island Plan", Description: "Optional description",
+            BodyBlocksInReadingOrderOnSeamlessSurface: true,
+            EmptyParagraphMutedHintOnlyWhileEmpty: true,
+            LeftGutterGripAndPlusOnHoverOrFocusWithoutDisplacement: true,
+            VisibleBordersAroundEveryParagraph: true,
+            SelectedBlockRestrainedOutlineWithHandlesOnlyWhenNeeded: true,
+            PageAppearancePreservesAuthoredColoursAcross9UiThemeChanges: true))
+            .ConfigureAwait(false);
+        Expect(anatomy.NativePageStartsWithChangeableIconEditableTitleOptionalDescription &&
+               anatomy.BodyBlocksInReadingOrderOnSeamlessSurface &&
+               anatomy.EmptyParagraphHintOnlyWhileEmpty &&
+               anatomy.LeftGutterGripAndPlusWithoutDisplacementOrEveryParagraphBorders &&
+               anatomy.SelectedBlockRestrainedOutlineWithHandlesOnlyWhenNeeded &&
+               anatomy.PageAppearancePreservesAuthoredTextObjectColoursAndInkAcrossThemes,
+            "Native page anatomy did not start with icon/title/description, keep blocks in reading order, show hints/gutter controls or preserve authored appearance across themes");
+
+        var catalogue = await LayoutAsync(new BoardsLayoutRequest("Catalogue",
+            CatalogueEntries: ["Text", "Heading", "Bulleted list", "Numbered list", "To-do list",
+                "Quote", "Callout", "Divider", "Toggle", "Columns", "Tabber", "Table", "Image",
+                "Audio", "Video", "File reference", "Equation", "Graph", "Code block", "Data-linked block"],
+            ToolbarAddInlinePlusAndSlashOpenSameCatalogue: true,
+            CatalogueHasSearchBlocksAtTopAndLabelledRows: true,
+            EachRowIdentifiesPurposeAndOwnedContentOrReference: true,
+            OffersIndependentDatabaseBlock: true)).ConfigureAwait(false);
+        Expect(catalogue.ToolbarAddInlinePlusAndSlashOpenSameCatalogue &&
+               catalogue.CatalogueHasSearchAtTopAndLabelledRows &&
+               catalogue.CoreCatalogueEntriesComplete &&
+               catalogue.EachRowIdentifiesPurposeAndOwnedContentOrReference &&
+               !catalogue.OffersIndependentDatabaseBlock &&
+               !catalogue.CatalogueEntries.Contains("Database", StringComparer.OrdinalIgnoreCase),
+            "Shared insertion catalogue did not expose all 20 core entries, shared triggers/search rows or omit independent Database block");
+
+        var insertion = await LayoutAsync(new BoardsLayoutRequest("Insertion",
+            OpeningCatalogueCapturesBlockCaretOrBoundaryShowsInsertionLine: true,
+            TypingFiltersCatalogue: true,
+            ArrowKeysChangeHighlightWithoutCreatingContent: true,
+            EnterOrPointerClickSelects: true,
+            SlashType: "heading", SimpleTypeInsertsImmediately: true,
+            SourceDimensionsOrRequiredValuesOpensFormFirst: true,
+            CancelCreatesNothingAndRetainsTypedText: true,
+            SlashInsertionReplacesOnlyActiveSlashTokenOrEligibleEmptyParagraph: true,
+            InvalidatedBoundaryRequiresNewSelection: true)).ConfigureAwait(false);
+        Expect(insertion.OpeningCatalogueCapturesBoundaryAndShowsInsertionLine &&
+               insertion.TypingFiltersCatalogue &&
+               insertion.ArrowKeysChangeHighlightWithoutCreating &&
+               insertion.EnterOrPointerSelects &&
+               insertion.SimpleTypeInsertsImmediately &&
+               insertion.RequiredValueTypesOpenFormFirst &&
+               insertion.CancelCreatesNothingAndRetainsTypedText &&
+               insertion.SlashInsertionReplacesOnlySlashTokenOrEligibleEmptyParagraph &&
+               insertion.InvalidatedBoundaryRequiresNewSelection,
+            "Insertion behaviour did not capture boundary/insertion line, filter/select safely, insert simple vs formed types, retain typed text on cancel or require new selection after invalidation");
+        var slashText = await LayoutAsync(new BoardsLayoutRequest("Insertion",
+            SlashType: "image", SimpleTypeInsertsImmediately: false,
+            SourceDimensionsOrRequiredValuesOpensFormFirst: true)).ConfigureAwait(false);
+        Expect(!slashText.SimpleTypeInsertsImmediately &&
+               slashText.RequiredValueTypesOpenFormFirst,
+            "Complex slash type inserted immediately instead of opening its form");
+
+        var structural = await LayoutAsync(new BoardsLayoutRequest("StructuralTyping",
+            UsesUnifiedRichTextEngineAndSharedFormatting: true,
+            StructuralTypingBehavioursCorrect: true,
+            EnterSplitsParagraphAtCaret: true,
+            ShiftEnterInsertsSoftLineBreak: true,
+            EnterAtEndOfHeadingCreatesNormalParagraph: true,
+            EnterOnEmptyListItemExitsList: true,
+            TabAndShiftTabIndentOutdentWithinValidBounds: true,
+            BackspaceAtCompatibleBoundaryMergesOncePreservingTextAndMarks: true,
+            ImeCompositionFinishesBeforeStructuralEnterOrShortcuts: true,
+            OrdinaryTextSelectionNeverMovesBlockOrDrawsInk: true)).ConfigureAwait(false);
+        Expect(structural.UsesUnifiedRichTextEngineAndSharedFormatting &&
+               structural.StructuralTypingBehavioursCorrect &&
+               structural.EnterSplitsParagraphAtCaret &&
+               structural.ShiftEnterSoftLineBreak &&
+               structural.EnterAtEndHeadingCreatesParagraph &&
+               structural.EnterOnEmptyListItemExitsList &&
+               structural.TabShiftTabIndentOutdentWithinBounds &&
+               structural.BackspaceMergeOncePreservingTextAndMarks &&
+               structural.ImeFinishesBeforeStructuralEnterOrShortcuts &&
+               structural.OrdinarySelectionNeverMovesBlockOrDrawsInk,
+            "Structural typing did not use unified rich text, split/soft-break paragraphs, exit lists, indent/outdent, merge once, finish IME or keep text selection from moving blocks/ink");
+
+        var block = await LayoutAsync(new BoardsLayoutRequest("BlockActions",
+            SelectedBlockId: "block-1",
+            GripClickSelectsBlockAndOpensActionsMenu: true,
+            RightClickBlockBorderAddressesSameObject: true,
+            BlockMenuCommands: ["Turn into", "Colour and style", "Move up", "Move down",
+                "Move to", "Duplicate", "Copy block link", "Save as component", "Delete block"],
+            UnavailableOperationsDisabledAndExplained: true,
+            TurnIntoOnlyRetainsContentOrProvidesConversionReview: true,
+            DeletingContainerIdentifiesOwnedDescendants: true,
+            RemovingLinkedAppearanceRetainsOriginal: true,
+            EscapeClosesMenuRestoresFocusToGripOrEditor: true)).ConfigureAwait(false);
+        Expect(block.GripClickSelectsAndOpensMenu &&
+               block.RightClickBorderAddressesSameObject &&
+               block.BlockMenuCompleteWithUnavailableDisabledAndExplained &&
+               block.BlockMenuCommands.Count == 9 &&
+               block.TurnIntoOnlyContentPreservingOrExplicitConversionReview &&
+               block.DeletingContainerIdentifiesOwnedDescendants &&
+               block.RemovingLinkedAppearanceRetainsOriginal &&
+               block.EscapeClosesMenuRestoresFocusToGripOrEditor,
+            "Block selection/actions did not open the full menu from grip/border, disable/explain unavailable commands, limit Turn into, identify descendants or restore focus");
+        var badBlockMenu = await LayoutAsync(new BoardsLayoutRequest("BlockActions",
+            BlockMenuCommands: ["Turn into", "Delete block"])).ConfigureAwait(false);
+        Expect(!badBlockMenu.BlockMenuCompleteWithUnavailableDisabledAndExplained,
+            "Incomplete block menu was treated as complete");
+
+        var drag = await LayoutAsync(new BoardsLayoutRequest("Dragging",
+            DraggingBlockId: "block-1", DragThresholdPixels: 6, DragDistancePixels: 20,
+            HorizontalInsertionLineForFlowAndBoundedPreviewForFreePosition: true,
+            MovingToAnotherPageUsesExplicitDestinationPicker: true,
+            DropCommitsOneMovePreservesIdentityAndRevealsLocation: true,
+            EscapeCancelsPreview: true,
+            MoveUpMoveDownPreciseAlternativesIncludingTouch: true,
+            TextDragWithinBlockRemainsTextSelection: true,
+            ChangedOrDeletedDestinationDuringCollaborationCancelsDropRetainingOriginal: true))
+            .ConfigureAwait(false);
+        Expect(drag.DragMoveStartsOnlyAfterThreshold &&
+               drag.HorizontalInsertionLineAndBoundedFreePositionPreview &&
+               drag.MovingToAnotherPageUsesExplicitDestinationPicker &&
+               drag.DropCommitsOneMovePreservesIdentityAndRevealsLocation &&
+               drag.EscapeCancelsPreview &&
+               drag.MoveUpMoveDownPreciseAlternativesIncludingTouch &&
+               drag.TextDragWithinBlockStaysTextSelection &&
+               drag.ChangedOrDeletedDestinationCancelsDropRetainingOriginal,
+            "Block dragging did not respect threshold, show insertion/bounded previews, use cross-page picker, commit identity-preserving move, cancel on Escape/collaboration change or preserve text drag");
+        var belowThreshold = await LayoutAsync(new BoardsLayoutRequest("Dragging",
+            DragThresholdPixels: 6, DragDistancePixels: 3)).ConfigureAwait(false);
+        Expect(!belowThreshold.DragMoveStartsOnlyAfterThreshold,
+            "Drag below movement threshold was treated as moving the block");
+
+        var columns = await LayoutAsync(new BoardsLayoutRequest("Columns",
+            ColumnCount: 2, ColumnDividerPercent: 50,
+            ColumnsHoldOrderedChildColumnsWithNormalBlocks: true,
+            InitialTwoColumnEqualWidthsAdjustableDivider: true,
+            DividerDragPreviewsWidthsRespectingMinimumAndReleaseCommitsOneChange: true,
+            MinimumColumnContentWidth: 120,
+            ColumnsMenu: ["Add column", "Remove column", "Equal widths", "Stack on narrow screens"],
+            RemovingNonEmptyColumnMovesChildrenOrRequiresDeletionDecision: true,
+            CompactLayoutStacksColumnsInAuthoredOrderWithoutRewritingDesktop: true))
+            .ConfigureAwait(false);
+        Expect(columns.ColumnsWithOrderedChildColumnsAndNormalBlocks &&
+               columns.ColumnCount == 2 && columns.ColumnDividerPercent == 50 &&
+               columns.InitialTwoColumnsEqualWithAdjustableDivider &&
+               columns.DividerDragPreviewsWidthsRespectingMinimumAndCommitsOneChange &&
+               columns.ColumnsMenuHasAddRemoveEqualWidthsAndStackOnNarrow &&
+               columns.ColumnsMenu.Count == 4 &&
+               columns.RemovingNonEmptyColumnMovesChildrenOrRequiresExplicitDecision &&
+               columns.CompactLayoutStacksColumnsInAuthoredOrderWithoutRewritingDesktop,
+            "Flow columns did not hold ordered child columns/normal blocks, start equal with adjustable divider/minimum width, offer container menu, handle nonempty removal or stack on compact without rewriting desktop");
+        var badColumns = await LayoutAsync(new BoardsLayoutRequest("Columns",
+            ColumnCount: 3, ColumnDividerPercent: 40,
+            ColumnsMenu: ["Add column"])).ConfigureAwait(false);
+        Expect(!badColumns.InitialTwoColumnsEqualWithAdjustableDivider &&
+               !badColumns.ColumnsMenuHasAddRemoveEqualWidthsAndStackOnNarrow,
+            "Non-two-column layout or incomplete columns menu was treated as specified");
+
+        var free = await LayoutAsync(new BoardsLayoutRequest("FreePlacement",
+            DeliberateFreePlacement: true,
+            PageSettingsHasLayoutLockAndSnapSwitch: true,
+            PositionedBlocksRetainExplicitXywhInDocumentCoordinates: true,
+            LogicalReadingOrderSeparateFromPositionedGeometry: true,
+            UnlockingShowsHandlesOnSelectionNotEveryParagraphFloating: true,
+            PlacementMenuOffersInFlowAndPositioned: true,
+            ConvertingToPositionedPreviewsLocationAndBackShowsInsertionBoundary: true,
+            SnapGuidesIdentifyEdgesCentresAndPageGrid: true,
+            PropertiesProvideNumericAlternatives: true,
+            EscapeRestoresOriginalGeometry: true)).ConfigureAwait(false);
+        Expect(free.PageSettingsHasLayoutLockAndSnapSwitch &&
+               free.PositionedBlocksRetainExplicitXywhDocumentCoordinates &&
+               free.LogicalReadingOrderSeparateFromPositionedGeometry &&
+               free.UnlockingShowsHandlesOnSelectionNotEveryParagraphFloating &&
+               free.PlacementMenuOffersInFlowAndPositioned &&
+               free.ConvertingToPositionedPreviewsAndBackShowsInsertionBoundary &&
+               free.SnapGuidesIdentifyEdgesCentresAndPageGrid &&
+               free.PropertiesProvideNumericAlternatives &&
+               free.EscapeRestoresOriginalGeometry,
+            "Deliberate free placement did not expose layout lock/snap, explicit x/y/w/h document coordinates, reading-order separation, selection-only handles, Placement conversions, snap guides, numeric alternatives or Escape restore");
+
+        var tabber = await LayoutAsync(new BoardsLayoutRequest("Tabber",
+            TabberActiveTabId: "tab-1",
+            TabberTabs: ["tab-1", "tab-2", "tab-3"],
+            TabberHasHorizontalStripAboveOneActiveContentArea: true,
+            TabClickRestoresNestedEditorCaretAndScroll: true,
+            TabMenu: ["Rename", "Move left", "Move right", "Duplicate", "Delete tab"],
+            TabDragGripShowsReorderPosition: true,
+            DeletingPopulatedTabDisclosesOwnedContentAndPermitsUndo: true,
+            HiddenTabsRetainUnsavedContentAndSuspendRenderingMediaAndSubscriptions: true,
+            KeyboardNavigationAcrossStripDoesNotInterceptActiveNestedTextArrows: true))
+            .ConfigureAwait(false);
+        Expect(tabber.TabberHasHorizontalStripAboveOneActiveContentArea &&
+               tabber.TabberTabs.Count == 3 &&
+               tabber.TabClickRestoresNestedEditorCaretAndScroll &&
+               tabber.TabMenu.SequenceEqual(
+                   ["Rename", "Move left", "Move right", "Duplicate", "Delete tab"], StringComparer.Ordinal) &&
+               tabber.TabDragGripShowsReorderPosition &&
+               tabber.DeletingPopulatedTabDisclosesOwnedContentAndPermitsUndo &&
+               tabber.HiddenTabsRetainUnsavedContentAndSuspendWork &&
+               tabber.KeyboardNavigationAcrossStripDoesNotInterceptNestedTextArrows,
+            "Tabber did not keep strip/active content, restore nested editor/caret/scroll, offer tab menu/reorder, disclose populated deletion, retain hidden content or avoid intercepting nested arrows");
+
+        var lists = await LayoutAsync(new BoardsLayoutRequest("TogglesListsTasks",
+            ToggleChevronBeforeLabelIndentsChildren: true,
+            CollapsingToggleHidesChildrenWithoutDeletingOrAlteringContent: true,
+            TodoCheckboxChangesOnlyTaskCompletionAndSpaceOnFocusedBoxToggles: true,
+            TypingSpaceInTodoTextRemainsOrdinaryTyping: true,
+            NumberedListOffersContinueNumberingAndRestartAtWithExplicitStart: true,
+            NestedListsCheckedStateAndCollapsedContentSurviveCopyReuseExportReopen: true))
+            .ConfigureAwait(false);
+        Expect(lists.ToggleChevronBeforeLabelIndentsChildren &&
+               lists.CollapsingToggleHidesChildrenWithoutDeletingOrAltering &&
+               lists.TodoCheckboxAndSpaceOnFocusedBoxChangeOnlyTaskCompletion &&
+               lists.TypingSpaceInTodoTextRemainsOrdinaryTyping &&
+               lists.NumberedListOffersContinueAndRestartAtWithExplicitStart &&
+               lists.NestedListsCheckedStateAndCollapsedContentSurviveCopyReuseExportReopen,
+            "Toggles/lists/tasks did not indent/retain collapsed children, isolate To-do checkbox toggles, keep typing Space ordinary, offer numbered list continuation/restart or preserve nested state");
+        var toggleLoss = await LayoutAsync(new BoardsLayoutRequest("TogglesListsTasks",
+            CollapsingToggleHidesChildrenWithoutDeletingOrAlteringContent: false,
+            TypingSpaceInTodoTextRemainsOrdinaryTyping: false)).ConfigureAwait(false);
+        Expect(!toggleLoss.CollapsingToggleHidesChildrenWithoutDeletingOrAltering &&
+               !toggleLoss.TypingSpaceInTodoTextRemainsOrdinaryTyping,
+            "Toggle Type Space conflicts that lost content or toggled task were treated as safe");
+
+        var settings = await LayoutAsync(new BoardsLayoutRequest("PageSettings",
+            PageSettingsPanelBelowToolbarTriggerWithBreadcrumbTypeAtTop: true,
+            GeneralSettingsFields: ["icon", "title visibility", "description visibility"],
+            LayoutSettingsFields: ["readable width", "full-width switch", "layout lock", "snapping"],
+            BackgroundSettingsFields: ["plain colour", "supported pattern", "image choice"],
+            ColourOrNumericUsesSharedProvisionalPreviewAndCommit: true,
+            BackgroundChoicesAreAuthoredPageValuesNotOverwrittenBy9UiTheme: true,
+            ResetPageAppearanceShowsWhichOverridesCleared: true,
+            ClosingPanelPreservesPageSelectionDiscardsOnlyUncommittedDrafts: true))
+            .ConfigureAwait(false);
+        Expect(settings.PageSettingsBelowToolbarTriggerWithBreadcrumbAndTypeTop &&
+               settings.SettingsSectionsCoverGeneralLayoutBackground &&
+               settings.GeneralSettingsFields.Count == 3 &&
+               settings.LayoutSettingsFields.Count == 4 &&
+               settings.BackgroundSettingsFields.Count == 3 &&
+               settings.ColourOrNumericUsesProvisionalPreviewAndCommit &&
+               settings.BackgroundChoicesAuthoredNotOverwrittenBy9UiTheme &&
+               settings.ResetPageAppearanceShowsOverridesCleared &&
+               settings.ClosingPanelPreservesSelectionDiscardsOnlyUncommittedDrafts,
+            "Page settings did not sit below toolbar with breadcrumb/type, cover General/Layout/Background, keep provisional preview/commit, protect authored background or preserve selection on close");
+        var badSettings = await LayoutAsync(new BoardsLayoutRequest("PageSettings",
+            GeneralSettingsFields: ["icon"],
+            LayoutSettingsFields: ["readable width"],
+            BackgroundSettingsFields: ["plain colour"])).ConfigureAwait(false);
+        Expect(!badSettings.SettingsSectionsCoverGeneralLayoutBackground,
+            "Incomplete page settings sections were treated as covering General/Layout/Background");
+
+        return "Boards native blocks and page layout: Native pages start with changeable icon, editable title, optional description and reading-order blocks on a seamless surface; empty paragraphs show muted hints only while empty; left gutter grip/plus appears on hover/focus without displacement or borders on every paragraph; selected block has restrained outline/handles only when needed; authored text/object colours/ink survive 9UI theme changes. Toolbar Add, inline plus and slash open the shared searchable catalogue with Search blocks at top and labelled rows; core entries include all 20 blocks from Text through Data-linked block with no independent Database block; each row states purpose and owned-content vs reference. Insertion captures block/caret/boundary with an insertion line, filters while typing, arrows highlight without creating, Enter/click selects, simple types insert immediately, required-value types open forms first, Cancel creates nothing and retains typed text, slash insertion replaces only its token/empty paragraph and invalidated boundaries require new selection. Structural typing uses the unified rich-text engine: Enter splits paragraphs, Shift+Enter adds soft break, Enter at heading end creates normal paragraph, Enter on empty item exits list, Tab/Shift+Tab indent/outdent, Backspace merges once preserving text/marks, IME finishes first and text selection never moves blocks/draws ink. Block menus open from grip/right-click with Turn into/Colour and style/Move up/Move down/Move to/Duplicate/Copy block link/Save as component/Delete block, unavailable operations disabled/explained, conversion review, owned descendants, linked appearance preservation and Escape focus restore. Dragging respects threshold, shows horizontal insertion/bounded preview, cross-page picker, one identity-preserving committed move, Escape cancel, precise Move up/down touch alternatives, text drag selection and collaboration-change cancellation. Columns hold ordered child columns with a selected equal two-column divider respecting minimum widths and committing one change; container menu adds/removes/equalizes/stacks, nonempty removal requires moving children/decision and compact stacks authored order without rewriting desktop. Free placement exposes layout lock/snap, explicit x/y/w/h document coordinates separate from reading order, handles on selection only, In flow/Positioned conversion, snap guides, numeric alternatives and Escape restore. Tabbers have horizontal strip over one content area, restore nested caret/scroll, tab menu/reorder, populated deletion disclosure/Undo, hidden-tab retention/suspension and non-intercepting keyboard navigation. Toggles indent/retain collapsed children; To-do checkbox/focused Space toggles only task completion while typing Space stays ordinary; numbered lists offer Continue/Restart with explicit start and nested state survives copy/reuse/export/reopen. Page settings open below the trigger with breadcrumb/type top, General/Layout/Background sections, provisional preview/commit, authored background protected from 9UI theme, Reset disclosures and close preserving selection/discarding only uncommitted drafts. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

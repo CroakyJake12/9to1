@@ -1743,6 +1743,20 @@
       "V10-REQ-01695",
       "V10-REQ-01696",
       "V10-REQ-01697"
+    ],
+    "dev.boards-native-blocks-layout": [
+      "V10-REQ-01698",
+      "V10-REQ-01699",
+      "V10-REQ-01700",
+      "V10-REQ-01701",
+      "V10-REQ-01702",
+      "V10-REQ-01703",
+      "V10-REQ-01704",
+      "V10-REQ-01705",
+      "V10-REQ-01706",
+      "V10-REQ-01707",
+      "V10-REQ-01708",
+      "V10-REQ-01709"
     ]
   },
   "product_checks": [
