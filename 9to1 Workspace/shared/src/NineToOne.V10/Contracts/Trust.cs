@@ -357,6 +357,7 @@ public interface IOperationRuntime
 
     Task<OperationReceipt?> GetReceiptAsync(string operationIdOrIdempotencyKey, RequestContext ctx, CancellationToken ct = default);
     Task<IReadOnlyList<OperationReceipt>> ListReceiptsAsync(RequestContext ctx, CancellationToken ct = default);
+    void ConfigureActionAuthorisation(IActionAuthorisationService service, ActionAuthorisationPolicy policy);
 }
 
 public interface ISandboxService

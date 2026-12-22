@@ -520,6 +520,7 @@ public sealed class ActionAuthorisationService : IActionAuthorisationService
                 SemanticReviewUsed: semanticUsed,
                 Restriction: restriction,
                 ApprovalId: decision == "ASK" ? decisionId : requestedApprovalId,
+                Pathway: action.Pathway,
                 ReviewerUnavailable: reviewerUnavailable,
                 RepeatedDeniedAttempt: attempts > 0 && decision == "DENY",
                 RepeatedAttemptCount: attempts + 1,

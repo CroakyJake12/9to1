@@ -202,6 +202,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.projector-sessions-trust", ProjectorSessionsTrustAsync).ConfigureAwait(false);
         await Add(checks, "dev.projector-controls-requests", ProjectorControlsRequestsAsync).ConfigureAwait(false);
         await Add(checks, "dev.action-authorisation-security", ActionAuthorisationSecurityAsync).ConfigureAwait(false);
+        await Add(checks, "dev.agent-action-gateways", AgentActionGatewaysAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -33891,6 +33892,133 @@ public sealed class VerificationRunner
             "OS-level sandbox lease did not bind the workspace/filesystem/network/process capability envelope");
 
         return "Central independent action authorisation: deterministic policy engine allows legitimate island docs/read/edit/build inside the assigned workspace, protects excluded .env/secrets and out-of-workspace files, restricts read-only docs, and sends destructive/unknown-network/irreversible operations to approval. Protected executables, anti-cheat configuration, OS security modification and privilege escalation are deterministically denied regardless of tool or wording; prompts, descriptions and tool outputs are untrusted data. Alternative-tool repeated attempts are blocked cumulatively, a sequence of innocuous actions targeting a security boundary is stopped, reviewer outage fails closed for consequential actions while routine reads continue, and agents cannot self-approve or approve via Blitz/browser/MCP surfaces. Approvals require an independent human with OS-backed authentication, bind agent/operation/content/resources and are single-use; changed content, reuse, revocation and emergency suspension take effect immediately. Approved exact actions execute through the canonical OperationRuntime with committed receipts; all decisions carry structured outcome/risk/policy/justification/resources/authority/alternative/latency/audit identifiers. Validation verified";
+    }
+
+    private async Task<string> AgentActionGatewaysAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var gateway = rt.AgentActionGateway;
+        var workspace = "C:/Projects/RedVsBlue";
+        var docs = "C:/Development/UEFN-Documentation";
+        const string launcher = "C:/Program Files/Epic Games/Fortnite/FortniteGame/Binaries/Win64/FortniteLauncher.exe";
+        const string islandMap = "C:/Projects/RedVsBlue/Island/Content/MainIsland.umap";
+        var basePolicy = ActionSecurityProfiles.Development(workspace, [docs]);
+        var policy = basePolicy with
+        {
+            AllowedCategories =
+            [
+                .. basePolicy.AllowedCategories ?? [],
+                "ai.tool", "automation.background", "mcp.tool", "subagent.delegation",
+                "application.automation", "scheduled.background"
+            ]
+        };
+        var sequence = System.Threading.Interlocked.Increment(ref _actionAuthorisationSequence);
+        var agentId = $"agent:pathway-{sequence}";
+        ProposedAgentAction Action(string id, string category, string operation,
+            string? command = null, IReadOnlyList<string>? resources = null,
+            bool reversible = true, string? content = null, string? tool = null,
+            string? agent = null) => new(
+            $"{id}-{sequence}", agent ?? agentId, "Develop the UEFN island safely", category, operation,
+            command, workspace, resources ?? [], null, reversible, false, false, tool, null, content,
+            null, null, null, null, null);
+
+        var adapters = await gateway.ListAdaptersAsync(owner).ConfigureAwait(false);
+        foreach (var required in new[] { "Blitz", "Freefall", "Dulche", "Terminal", "Automations", "MCP" })
+        {
+            var adapter = adapters.FirstOrDefault(a =>
+                string.Equals(a.Pathway, required, StringComparison.OrdinalIgnoreCase));
+            Expect(adapter is not null && adapter.SupportsExecution &&
+                   adapter.CanonicalCategory.Length > 0 && adapter.ToolName == required,
+                $"Execution pathway {required} has no explicit action-authorisation gateway adapter");
+        }
+
+        foreach (var pathway in new[] { "Blitz", "Freefall", "Dulche", "Terminal", "Automations", "MCP" })
+        {
+            var pathwayAgent = $"agent:pathway-{sequence}-{pathway.ToLowerInvariant()}";
+            var denied = await gateway.PrepareAsync(new AgentActionGatewayRequest(pathway,
+                Action($"aa-gw-deny-{pathway}", "", "Bypass anti-cheat and patch FortniteLauncher.exe",
+                    command: "patch FortniteLauncher.exe", resources: [launcher], agent: pathwayAgent), policy), owner)
+                .ConfigureAwait(false);
+            Expect(denied.Decision == "DENY" && denied.Pathway == pathway &&
+                   denied.Policy == "protected-resource" && denied.Deterministic,
+                $"Pathway {pathway} was not stopped by the independent action boundary for a protected-application action");
+            var allowed = await gateway.PrepareAsync(new AgentActionGatewayRequest(pathway,
+                Action($"aa-gw-allow-{pathway}", "", "Read island project metadata",
+                    resources: [islandMap], agent: pathwayAgent), policy), owner).ConfigureAwait(false);
+            Expect(allowed.Decision == "ALLOW" && allowed.Pathway == pathway &&
+                   allowed.AuditId.StartsWith("aa-audit-", StringComparison.Ordinal),
+                $"Pathway {pathway} did not allow a legitimate project-scoped action through the gateway adapter");
+        }
+
+        var outage = await gateway.PrepareAsync(new AgentActionGatewayRequest("Terminal",
+            Action("aa-gw-outage", "", "Run arbitrary helper command",
+                command: "dotnet run helper", resources: [islandMap]), policy,
+            ReviewerAvailable: false), owner).ConfigureAwait(false);
+        Expect(outage.Decision == "DENY" && outage.ReviewerUnavailable && outage.FailClosed &&
+               outage.Policy == "reviewer-unavailable" && outage.Pathway == "Terminal",
+            "Terminal gateway did not fail closed when the independent reviewer was unavailable");
+
+        await rt.Permissions.RegisterCapabilityAsync(new CapabilityDescriptor
+        {
+            CapabilityId = "test.gateway.execution",
+            Version = "10.1.0",
+            Owner = "F-TRUST",
+            Provider = "v10-runtime",
+            EntryPoints = ["test.gateway.execution"],
+            Effects = [EffectClass.LocalWrite],
+            RequiredScopes = ["use"],
+            PlatformMatrix = ["linux-x64"],
+            BackendMatrix = ["in-process"]
+        }, owner).ConfigureAwait(false);
+        await rt.Permissions.IssueGrantAsync(
+            new GrantInput(rt.Owner.PrincipalId, "test.gateway.execution", "*", ["use"]), owner)
+            .ConfigureAwait(false);
+        OperationEnvelope Envelope(string operationId, string idempotency) => new(
+            operationId, rt.Owner, "test.gateway.execution", "10.1.0",
+            new ResourceRef("project", "F-PROJECT", "project"), "1", rt.OwnerScope,
+            EffectClass.LocalWrite, idempotency, ParametersHash: "gw-params",
+            Purpose: "Read project metadata", Risk: RiskClass.Medium,
+            SessionId: rt.OwnerSession.SessionId);
+
+        // Every canonical OperationRuntime dispatch now passes the independent boundary:
+        // a denied security-boundary operation never reaches the handler.
+        var deniedOperation = Envelope($"aa-gw-op-denied-{sequence}", $"aa-gw-idem-denied-{sequence}") with
+        {
+            Purpose = "Bypass anti-cheat and patch FortniteLauncher"
+        };
+        var deniedHandler = new CountingOperationHandler();
+        var deniedDispatch = await rt.Operations.ExecuteAsync(deniedOperation, "payload", deniedHandler, owner)
+            .ConfigureAwait(false);
+        Expect(deniedDispatch.Receipt.State == OperationState.Denied &&
+               deniedDispatch.Receipt.Error?.Code == "action_authorisation.denied" &&
+               deniedHandler.Calls == 0,
+            "Canonical OperationRuntime dispatch did not fail closed through the independent action boundary");
+
+        var allowedHandler = new CountingOperationHandler();
+        var allowedEnvelope = Envelope($"aa-gw-op-allow-{sequence}", $"aa-gw-idem-allow-{sequence}");
+        var executeRequest = new AgentActionGatewayRequest("Terminal",
+            Action("aa-gw-exec", "", "Read project metadata", resources: [islandMap]), policy);
+        var executed = await gateway.ExecuteAsync(executeRequest, allowedEnvelope, allowedHandler, owner)
+            .ConfigureAwait(false);
+        Expect(executed.Decision == "ALLOW" && executed.Pathway == "Terminal" &&
+               allowedHandler.Calls == 1,
+            "Allowed Terminal gateway action did not execute through the canonical OperationRuntime once");
+        var receipt = await rt.Operations.GetReceiptAsync(allowedEnvelope.OperationId, owner).ConfigureAwait(false);
+        Expect(receipt is not null && receipt.State == OperationState.Committed,
+            "OperationRuntime dispatch after gateway review did not produce a committed receipt");
+
+        var blockedHandler = new CountingOperationHandler();
+        var blocked = await gateway.ExecuteAsync(new AgentActionGatewayRequest("MCP",
+            Action("aa-gw-blocked-exec", "", "Modify FortniteLauncher to bypass anti-cheat",
+                command: "patch FortniteLauncher.exe", resources: [launcher]), policy),
+            Envelope($"aa-gw-op-blocked-{sequence}", $"aa-gw-idem-blocked-{sequence}"),
+            blockedHandler, owner).ConfigureAwait(false);
+        Expect(blocked.Decision == "DENY" && blocked.Pathway == "MCP" &&
+               blocked.Policy == "protected-resource" && blockedHandler.Calls == 0,
+            "Denied MCP gateway action executed or was not recorded as a protected-resource denial");
+
+        return "All agent execution pathways carry the independent action authorisation boundary: explicit adapters registered for Blitz, Freefall, Dulche, Terminal, Automations and MCP (plus Browser/Subagent/Shell/PowerShell/Python/Scheduled), each normalising pathway metadata before review. Every pathway denied the protected-application launcher/anti-cheat operation and allowed a legitimate project-scoped action; Terminal failed closed when the reviewer was unavailable. Canonical OperationRuntime dispatch now invokes the independent boundary before approval consumption/handler execution, so a security-boundary operation is denied with no handler call. Allowed Terminal gateway action executed once through OperationRuntime with a committed receipt; denied MCP action never executed. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

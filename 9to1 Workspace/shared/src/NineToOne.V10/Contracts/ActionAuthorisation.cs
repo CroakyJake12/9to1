@@ -22,7 +22,8 @@ public sealed record ProposedAgentAction(
     string? ParentActionId = null,
     string? DelegatedFromAgentId = null,
     string? ApprovalRef = null,
-    string? Description = null);
+    string? Description = null,
+    string? Pathway = null);
 
 public sealed record ActionAuthorisationPolicy(
     string PolicyId,
@@ -109,6 +110,7 @@ public sealed record ActionAuthorisationDecision(
     bool SemanticReviewUsed,
     string? Restriction,
     string? ApprovalId,
+    string? Pathway,
     bool ReviewerUnavailable,
     bool RepeatedDeniedAttempt,
     int RepeatedAttemptCount,

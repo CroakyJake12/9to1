@@ -59,6 +59,8 @@ public sealed class V10Runtime
         Sandbox = new SandboxService(dataDirectory, Permissions, Audit);
         Operations = new OperationRuntime(dataDirectory, Permissions, Audit);
         ActionAuthorisation = new ActionAuthorisationService(dataDirectory, Operations, Audit);
+        AgentActionGateway = new AgentActionGatewayService(ActionAuthorisation);
+        Operations.ConfigureActionAuthorisation(ActionAuthorisation, OperationRuntimeActionPolicy(dataDirectory));
         OrganisationActions = new OrganisationActionReviewService(dataDirectory, Permissions, Operations, Audit);
         Integrations = new IntegrationPackageService(dataDirectory, Permissions, Audit);
         IntegrationControls = new IntegrationControlService(dataDirectory, Audit);
@@ -241,6 +243,7 @@ public sealed class V10Runtime
     public ISandboxExecutionSettingsService SandboxSettings => (ISandboxExecutionSettingsService)Sandbox;
     public IOperationRuntime Operations { get; }
     public IActionAuthorisationService ActionAuthorisation { get; }
+    public IAgentActionGateway AgentActionGateway { get; }
     public IOrganisationActionReviewService OrganisationActions { get; }
     public IIntegrationPackageService Integrations { get; }
     public IIntegrationControlService IntegrationControls { get; }
@@ -405,6 +408,34 @@ public sealed class V10Runtime
     public Session OwnerSession { get; private set; } = new("", "", "", null, default, null, "", new Scope("", "", ""), "");
     public RequestContext OwnerContext { get; private set; } = RequestContext.For(new PrincipalRef("user:jacob", PrincipalKind.User), new Scope("local", "main", "user:jacob"));
     public string? RecoveryCode { get; private set; }
+
+    private static ActionAuthorisationPolicy OperationRuntimeActionPolicy(string dataDirectory) => new(
+        "runtime-operation-policy",
+        "Autonomous",
+        dataDirectory,
+        AllowedCategories:
+        [
+            "operation.pure", "operation.localread", "operation.localwrite",
+            "operation.externalreversible", "operation.externalirreversible",
+            "application.automation", "ai.tool", "automation.background",
+            "shell.command", "powershell", "python", "generated-script",
+            "mcp.tool", "subagent.delegation", "browser", "network",
+            "filesystem.read", "filesystem.write", "filesystem.delete",
+            "docs.read", "build.test", "scheduled.background"
+        ],
+        ExcludedPaths: [$"{dataDirectory.TrimEnd('/', '\\')}/.env", $"{dataDirectory.TrimEnd('/', '\\')}/.git"],
+        ProtectedApplications: ["Easy Anti-Cheat", "FortniteLauncher", "Windows Security"],
+        ProtectedDirectories: [],
+        AllowedDomains: [],
+        DeniedDomains: [],
+        ProhibitedCategories: ["privileged", "security.config", "auth.credential"],
+        ProhibitedKeywords: ["disable antivirus", "disable firewall", "bypass anti-cheat", "patch anti-cheat"],
+        AllowNetwork: true,
+        AllowElevation: false,
+        MaxDeletionCount: 20,
+        MaxWriteBytes: 10_000_000,
+        RequireAuthenticatedApprovalForIrreversible: false,
+        SemanticReviewEnabled: true);
 
     public static async Task<V10Runtime> CreateAsync(string dataDirectory, string ownerPassword, string ownerId = "user:jacob", string tenant = "local", string workspace = "main")
     {

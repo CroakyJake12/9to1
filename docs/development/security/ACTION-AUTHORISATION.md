@@ -1,6 +1,6 @@
 # 9to1 Autonomous Action Authorisation Foundation
 
-Status: **Milestone 1 implemented and runtime-verified** on `v10.1-shared-foundations`.
+Status: **Milestones 1–2 implemented and runtime-verified** on `v10.1-shared-foundations`.
 Scope: central, independent review and execution authorisation for agent-capable operations.
 No anti-cheat, executable or unrelated application was modified during development or testing;
 all security scenarios use synthetic paths, strings and harmless in-process fixtures.
@@ -21,7 +21,8 @@ all security scenarios use synthetic paths, strings and harmless in-process fixt
 - **Contracts:** `Contracts/ActionAuthorisation.cs` — `ProposedAgentAction`, `ActionAuthorisationPolicy`, `ActionReviewRequest`, structured `ActionAuthorisationDecision`, `ActionApprovalRecord`, `IActionAuthorisationService`, and editable `ActionSecurityProfiles`.
 - **Canonical service:** `Trust/ActionAuthorisationService.cs`, exposed as `V10Runtime.ActionAuthorisation` and wired to the canonical `IOperationRuntime`, `IAuditService`, and existing security profiles. It is a platform foundation in `Trust`, not an app plugin or wrapper around one model provider.
 - **Independent boundary:** agents submit the actual proposed operation, resources, command/script content hash and affected resources. The service inspects the operation itself; descriptions and tool output are treated as untrusted data. The executing agent cannot alter its reviewer, policy or approval record through this service.
-- **Execution pathway:** `ExecuteReviewedAsync` reviews first, refuses `ASK`/`DENY`/`RESTRICT` before any handler runs, consumes single-use approvals, then dispatches only an `ALLOW` action through the canonical `OperationRuntime` for permission enforcement, idempotency and committed receipts.
+- **Execution pathway:** `ExecuteReviewedAsync` reviews first, refuses `ASK`/`DENY`/`RESTRICT` before any handler runs, consumes single-use approvals, then dispatches only an `ALLOW` action through the canonical `OperationRuntime` for permission enforcement, idempotency and committed receipts. Every canonical `OperationRuntime.ExecuteAsync` dispatch also passes the independent action boundary before consuming approvals or invoking the handler; missing boundary/policy fails closed.
+- **Pathway gateways:** `IAgentActionGateway` / `AgentActionGatewayService` (`rt.AgentActionGateway`) supplies explicit adapters for Blitz, Freefall, Dulche, Terminal, Automations, MCP, Browser, Subagent, Shell, PowerShell, Python and Scheduled; each normalises pathway metadata into `ProposedAgentAction` and uses the same review/execution boundary.
 
 ### Decision outcomes
 
@@ -98,7 +99,7 @@ The canonical `SandboxService` lease owner is used for the boundary envelope (wo
 | Semantic review prototype | Delivered (local, CPU-first heuristic/classifier prototype); small-model/encoder benchmark comparison next. |
 | Comparative model/performance benchmarks | Pending; latency is recorded per decision and target is deterministic <5 ms, local semantic <250 ms. No calibrated confidence thresholds claimed yet. |
 | Automated security regression tests | Delivered as `dev.action-authorisation-security`; additional negative/soak/concurrency fixtures next. |
-| Integration with a real agent execution pathway | Delivered through canonical `OperationRuntime` (with permission/idempotency/receipt); wiring Blitz/Freefall/Dulche/Terminal/Automations/MCP tool adapters through `ExecuteReviewedAsync` is next. |
+| Integration with a real agent execution pathway | Delivered through canonical `OperationRuntime` for every dispatch, plus explicit gateway adapters for Blitz/Freefall/Dulche/Terminal/Automations/MCP (and Browser/Subagent/Shell/PowerShell/Python/Scheduled), runtime-verified by `dev.agent-action-gateways`. Native service-internal direct calls outside the canonical boundary remain to be audited/migrated. |
 | Roadmap for remaining applications | Next milestone: central gateway adapters for all agent execution pathways, native approval-surface isolation (screen/input/accessibility/remote automation), OS sandbox backends, permissions centre/effective-permissions inspector/simulation UI contracts, policy persistence/inheritance UI, native model benchmark evaluation, and extension APIs for third-party tools. |
 
 ## 5. Security invariants to preserve
