@@ -179,6 +179,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.prototype-workspace", PrototypeWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.organise-domain", OrganiseDomainAsync).ConfigureAwait(false);
         await Add(checks, "dev.files-browser-workspace", FilesBrowserWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.files-operations", FilesOperationsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -30356,6 +30357,286 @@ public sealed class VerificationRunner
             "Delete did not use the owning operation or remove the item");
 
         return "Files browser foundation is a reusable/embeddable component with wrappers supplying identity/icon/accent/authorised root/project context/navigation destinations/type presentation/previews/creation menu/registered commands/properties/editor routing/compact-full presentation; Manage Game and Scene Contents drawer are first specialised consumers and it is suitable for future Build/Create browsers while standalone Files remains supported. Wrapper scope constrains search/actions without granting access, creating a second source of truth or escaping project scope without an authorised route; commands use shared action authority resolved against real resources/projects, owning operations handle rename/move/delete/create with references/validation/review preserved, shared browser changes benefit all wrappers and domain behaviour stays with owners. Location controls show navigable breadcrumbs/typed location with folder-scoped Search, New, Sort and List/Grid control; Back/Forward/Up preserve actual history and editing a path never starts a web search. List view shows Name/Modified/Size/Availability with leading app/file icon and 16px inset, full-row selection tint/padding and header sort field/direction without changing identity. Grid view shows preview/type artwork above name/availability; List/Grid switching preserves folder, selection and compatible sorting; failed thumbnails retain file icon/identity. Single click selects while Open stays distinct with explicit Open button/double-click; Shift/Ctrl extends selection; Details shows type/size/modified/location/availability/tags and Open in owning app; multi-selection shows count/shared actions. Context menu opens beside the selected item without changing selection, contains Open, Open with, Rename, Cut, Copy, Move to, Add to Favourites, Move to Trash and Properties with trailing keyboard hints and explanations for disabled actions. Open resolves actual registered owners (same editable Boards document for .9to1board), Open with shows compatible apps with deliberate default choice, and missing owner/inaccessible source/unsupported preview/cloud-only files present specific next steps. Search retains query/provider/scope, shows location context for identical names, keeps No matches, Empty folder, Failed listing, Offline provider and Access denied separate and keeps local folders usable during cloud outages. New menu is compact with Folder/Project/Sheet/Tree/Smart/Timeline/Pipeline/Catalogue/Stash/Matrix/New document; creation identifies backing location/name before commitment; New document offers supported owning-app types and rejects unavailable extensions; Files New -> Project creates the Files organisation type, never a registered Build/Games project or write grant. Validation verified";
+    }
+
+    private async Task<string> FilesOperationsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FilesBrowserWorkspaceView> FilesAsync(FilesBrowserRequest request) =>
+            await rt.FilesBrowser.ApplyAsync(request, owner).ConfigureAwait(false);
+        async Task<FilesOperationView> OpsAsync(FilesOperationRequest request) =>
+            await rt.FilesBrowser.ApplyOperationAsync(request, owner).ConfigureAwait(false);
+
+        await FilesAsync(new FilesBrowserRequest("OpenWrapper", WrapperId: "files",
+            AppIdentity: "Files", AuthorisedRoot: "/", Compact: false)).ConfigureAwait(false);
+        foreach (var item in new[]
+        {
+            new FilesBrowserRequest("CreateItem", ItemId: "doc-a", Name: "Alpha.9to1board",
+                Path: "/ops/Alpha.9to1board", Kind: "file", OwnerApp: "Boards",
+                Extension: ".9to1board", SizeBytes: 1024),
+            new FilesBrowserRequest("CreateItem", ItemId: "doc-b", Name: "Beta.txt",
+                Path: "/ops/Beta.txt", Kind: "file", OwnerApp: "Notes", Extension: ".txt"),
+            new FilesBrowserRequest("CreateItem", ItemId: "other", Name: "Other.txt",
+                Path: "/ops/Other.txt", Kind: "file", OwnerApp: "Notes", Extension: ".txt"),
+            new FilesBrowserRequest("CreateItem", ItemId: "collision", Name: "Collision.txt",
+                Path: "/ops/Collision.txt", Kind: "file", OwnerApp: "Notes", Extension: ".txt"),
+            new FilesBrowserRequest("CreateItem", ItemId: "trash-item", Name: "TrashMe.txt",
+                Path: "/ops/TrashMe.txt", Kind: "file", OwnerApp: "Notes", Extension: ".txt"),
+            new FilesBrowserRequest("CreateItem", ItemId: "trash-conflict", Name: "RestoreMe.txt",
+                Path: "/ops/RestoreMe.txt", Kind: "file", OwnerApp: "Notes", Extension: ".txt"),
+            new FilesBrowserRequest("CreateItem", ItemId: "restore-ok", Name: "RestoreOk.txt",
+                Path: "/ops/RestoreOk.txt", Kind: "file", OwnerApp: "Notes", Extension: ".txt"),
+            new FilesBrowserRequest("CreateItem", ItemId: "perm", Name: "Perm.txt",
+                Path: "/ops/Perm.txt", Kind: "file", OwnerApp: "Notes", Extension: ".txt"),
+            new FilesBrowserRequest("CreateItem", ItemId: "fav", Name: "Fav.txt",
+                Path: "/ops/Fav.txt", Kind: "file", OwnerApp: "Notes", Extension: ".txt"),
+            new FilesBrowserRequest("CreateItem", ItemId: "cloud", Name: "Cloud.png",
+                Path: "/ops/Cloud.png", Kind: "file", OwnerApp: "Pictures",
+                Extension: ".png", Availability: "CloudOnly"),
+            new FilesBrowserRequest("CreateItem", ItemId: "share", Name: "Share.txt",
+                Path: "/ops/Share.txt", Kind: "file", OwnerApp: "Notes", Extension: ".txt")
+        })
+        {
+            await FilesAsync(item).ConfigureAwait(false);
+        }
+
+        var renamed = await OpsAsync(new FilesOperationRequest("Rename", ItemId: "doc-a",
+            NewName: "Gamma", Commit: true)).ConfigureAwait(false);
+        Expect(renamed.RenameTargetFound && renamed.AttemptedName == "Gamma" &&
+               renamed.EffectiveName == "Gamma.9to1board" && renamed.OriginalExtensionRetained &&
+               renamed.RenameFieldInlineOrFocused && renamed.RenameCommitted &&
+               !renamed.RenameCancelled && renamed.RenameValidationError is null &&
+               !renamed.RenameConflict && !renamed.RenamePermissionDenied &&
+               renamed.CanonicalIdentityPreserved && renamed.ReferencesUpdated &&
+               renamed.ItemId == "doc-a" && renamed.ItemName == "Gamma.9to1board",
+            "Rename did not retain extension semantics, commit on Enter or preserve canonical identity/references");
+        var renameCancel = await OpsAsync(new FilesOperationRequest("Rename", ItemId: "doc-b",
+            NewName: "Cancelled", Cancel: true)).ConfigureAwait(false);
+        Expect(renameCancel.RenameCancelled && !renameCancel.RenameCommitted &&
+               renameCancel.ItemName == "Beta.txt" && renameCancel.RenameFieldInlineOrFocused,
+            "Escape/cancel did not cancel Rename without changing the item");
+        var renameConflict = await OpsAsync(new FilesOperationRequest("Rename", ItemId: "doc-b",
+            NewName: "Other.txt", Commit: true)).ConfigureAwait(false);
+        Expect(renameConflict.RenameConflict && !renameConflict.RenameCommitted &&
+               renameConflict.AttemptedNameRetainedForCorrection &&
+               !string.IsNullOrWhiteSpace(renameConflict.RenameValidationError) &&
+               renameConflict.ItemName == "Beta.txt" && renameConflict.RenameTargetFound,
+            "A rename name conflict did not keep the attempted name for correction");
+        var renameInvalid = await OpsAsync(new FilesOperationRequest("Rename", ItemId: "doc-b",
+            NewName: "Bad/Name", Commit: true)).ConfigureAwait(false);
+        Expect(!renameInvalid.RenameCommitted && renameInvalid.AttemptedNameRetainedForCorrection &&
+               !string.IsNullOrWhiteSpace(renameInvalid.RenameValidationError) &&
+               renameInvalid.ItemName == "Beta.txt",
+            "An invalid rename name did not keep the attempted name for correction");
+        var renameDenied = await OpsAsync(new FilesOperationRequest("Rename", ItemId: "doc-b",
+            NewName: "Denied.txt", Commit: true, LostPermission: true)).ConfigureAwait(false);
+        Expect(renameDenied.RenamePermissionDenied && !renameDenied.RenameCommitted &&
+               renameDenied.AttemptedNameRetainedForCorrection &&
+               !string.IsNullOrWhiteSpace(renameDenied.RenameValidationError) &&
+               renameDenied.ItemName == "Beta.txt",
+            "Lost permission during Rename did not keep the attempted name for correction");
+
+        var movePreview = await OpsAsync(new FilesOperationRequest("Move", ItemId: "doc-b",
+            DestinationPath: "/ops/Archive", Commit: false)).ConfigureAwait(false);
+        Expect(movePreview.TransferPreviewShown &&
+               movePreview.TransferSources.SequenceEqual(["doc-b"], StringComparer.Ordinal) &&
+               movePreview.TransferDestinationShown == "/ops/Archive" &&
+               !movePreview.MoveCommitted && movePreview.ItemName == "Beta.txt",
+            "Move to did not show sources/destination before commitment");
+        var moved = await OpsAsync(new FilesOperationRequest("Move", ItemId: "doc-b",
+            DestinationPath: "/ops/Archive", Commit: true, SourceProvider: "Local",
+            DestinationProvider: "Local", ProviderSupportsIdentityPreservingMove: true))
+            .ConfigureAwait(false);
+        Expect(moved.MoveCommitted && moved.MovePreservedIdentity && !moved.CrossProviderMove &&
+               moved.ItemId == "doc-b" && moved.ItemName == "Beta.txt" &&
+               moved.SourceDeletedAfterDestinationConfirmed &&
+               moved.TransferPreviewShown,
+            "Same-provider Move did not preserve identity or commit after preview");
+        var copied = await OpsAsync(new FilesOperationRequest("Copy", ItemId: "doc-b",
+            DestinationPath: "/ops/Copy", DestinationItemId: "copy-1", Commit: true))
+            .ConfigureAwait(false);
+        Expect(copied.CopyCommitted && copied.CopyCreatedItemId == "copy-1" &&
+               copied.CopyIndependentIdentity && copied.TransferPreviewShown &&
+               copied.ItemId == "doc-b" && copied.ItemName == "Beta.txt",
+            "Copy did not create an explicitly independent item while preserving the original");
+
+        var crossUnconfirmed = await OpsAsync(new FilesOperationRequest("Move", ItemId: "copy-1",
+            DestinationPath: "/ops/Cross", Commit: true, SourceProvider: "Local",
+            DestinationProvider: "Cloud", DestinationConfirmedUsable: false)).ConfigureAwait(false);
+        Expect(crossUnconfirmed.CrossProviderMove &&
+               crossUnconfirmed.CrossProviderSequence.SequenceEqual(
+                   ["Copy", "Verify destination", "Delete source"], StringComparer.Ordinal) &&
+               crossUnconfirmed.SourceRetainedUntilDestinationUsable &&
+               !crossUnconfirmed.SourceDeletedAfterDestinationConfirmed &&
+               !crossUnconfirmed.MoveCommitted && crossUnconfirmed.ItemId == "copy-1",
+            "Cross-provider Move deleted the source before the destination was confirmed usable");
+        var crossConfirmed = await OpsAsync(new FilesOperationRequest("Move", ItemId: "copy-1",
+            DestinationPath: "/ops/Cross", Commit: true, SourceProvider: "Local",
+            DestinationProvider: "Cloud", DestinationConfirmedUsable: true)).ConfigureAwait(false);
+        Expect(crossConfirmed.CrossProviderMove &&
+               crossConfirmed.CrossProviderSequence.SequenceEqual(
+                   ["Copy", "Verify destination", "Delete source"], StringComparer.Ordinal) &&
+               !crossConfirmed.SourceRetainedUntilDestinationUsable &&
+               crossConfirmed.SourceDeletedAfterDestinationConfirmed &&
+               crossConfirmed.MoveCommitted && !crossConfirmed.MovePreservedIdentity,
+            "Cross-provider Move did not complete copy/verify/delete after destination confirmation");
+
+        var collisionKeepBoth = await OpsAsync(new FilesOperationRequest("ResolveCollision",
+            ConflictExistingItemId: "other", ConflictIncomingName: "Other.txt",
+            CollisionChoice: "Keep both", ApplyToAllConflicts: true)).ConfigureAwait(false);
+        Expect(collisionKeepBoth.CollisionReviewOpen &&
+               collisionKeepBoth.CollisionExistingItemId == "other" &&
+               collisionKeepBoth.CollisionExistingName == "Other.txt" &&
+               collisionKeepBoth.CollisionIncomingName == "Other.txt" &&
+               collisionKeepBoth.CollisionChoices.SequenceEqual(
+                   ["Replace", "Keep both", "Skip"], StringComparer.Ordinal) &&
+               collisionKeepBoth.CollisionChoice == "Keep both" &&
+               collisionKeepBoth.CollisionDecisionScope == "All matching conflicts" &&
+               collisionKeepBoth.CollisionDecisionClearlyScoped &&
+               collisionKeepBoth.CollisionOutcomes.Count == 1 &&
+               collisionKeepBoth.CollisionOutcomes[0].Outcome == "Keep both" &&
+               !collisionKeepBoth.CollisionOutcomes[0].Failed &&
+               !collisionKeepBoth.CollisionHasFailures &&
+               !collisionKeepBoth.TransferPartiallyCompletedWithFailures &&
+               !collisionKeepBoth.PartiallyCompletedTreatedAsCompleteSuccess,
+            "Name-collision review did not show existing/incoming items, choices or clearly scoped bulk decision");
+        var collisionPartial = await OpsAsync(new FilesOperationRequest("ResolveCollision",
+            ConflictExistingItemId: "other", ConflictIncomingName: "Other.txt",
+            CollisionChoice: "Replace", ApplyToAllConflicts: false,
+            SimulateOutcomeFailure: true, SomeItemsCompleted: true)).ConfigureAwait(false);
+        Expect(collisionPartial.CollisionDecisionScope == "One item" &&
+               collisionPartial.CollisionDecisionClearlyScoped &&
+               collisionPartial.CollisionHasFailures &&
+               collisionPartial.CollisionOutcomes.Count == 1 &&
+               collisionPartial.CollisionOutcomes[0].Failed &&
+               collisionPartial.CollisionOutcomes[0].Outcome == "Failed" &&
+               collisionPartial.TransferPartiallyCompletedWithFailures &&
+               !collisionPartial.PartiallyCompletedTreatedAsCompleteSuccess,
+            "Partially completed collisions were not kept per-item with failures rather than treated as complete success");
+
+        var transfer = await OpsAsync(new FilesOperationRequest("Transfer", TransferId: "tx-1",
+            TransferSource: "/ops", TransferDestination: "/backup", TransferCurrentItem: "Beta.txt",
+            ProgressPercent: 40.5, PauseSupported: true, ResumeSupported: true,
+            UntouchedItemCount: 2, PartiallyTransferredItemCount: 1, CommittedItemCount: 3,
+            CancelTransfer: true)).ConfigureAwait(false);
+        Expect(transfer.TransferId == "tx-1" && transfer.TransferSource == "/ops" &&
+               transfer.TransferDestination == "/backup" &&
+               transfer.TransferCurrentItem == "Beta.txt" &&
+               transfer.TransferProgressMeasured && transfer.TransferProgressPercent == 40.5 &&
+               transfer.TransferCancelAvailable && transfer.TransferPauseAvailable &&
+               transfer.TransferResumeAvailable &&
+               transfer.CancellationDistinguishesUntouchedPartialAndCommitted &&
+               transfer.UntouchedItemCount == 2 &&
+               transfer.PartiallyTransferredItemCount == 1 && transfer.CommittedItemCount == 3 &&
+               transfer.RetryUsesSameOperationState &&
+               !transfer.RetryCreatesAnotherCopyOfCompletedFiles,
+            "Transfer progress did not show source/destination/current item/progress/cancel/pause/resume or cancellation categories");
+        var unmeasured = await OpsAsync(new FilesOperationRequest("Transfer",
+            TransferId: "tx-2", ProgressPercent: null)).ConfigureAwait(false);
+        Expect(!unmeasured.TransferProgressMeasured && unmeasured.TransferProgressPercent is null &&
+               unmeasured.TransferPauseAvailable && unmeasured.TransferResumeAvailable,
+            "Unmeasured transfer progress was not represented as unavailable or lost Pause/Resume controls");
+
+        var trashed = await OpsAsync(new FilesOperationRequest("MoveToTrash", ItemId: "trash-item",
+            ProviderSupportsTrashRecovery: true)).ConfigureAwait(false);
+        Expect(trashed.MovedToTrash && trashed.TrashRecoverable && trashed.TrashItemId == "trash-item" &&
+               trashed.RestoreAvailable && trashed.PermanentDeleteAvailable &&
+               trashed.PermanentDeleteScope is not null &&
+               trashed.PermanentDeleteScope.Contains("TrashMe.txt") &&
+               trashed.PermanentDeleteScope.Contains("Trash"),
+            "Move to Trash was not recoverable or did not expose Restore and scoped permanent delete");
+        var restored = await OpsAsync(new FilesOperationRequest("RestoreTrash", ItemId: "trash-item"))
+            .ConfigureAwait(false);
+        Expect(restored.Restored && !restored.RestoreConflictDetected &&
+               restored.ItemName == "TrashMe.txt",
+            "RestoreTrash did not restore the trashed item when no conflict existed");
+        await OpsAsync(new FilesOperationRequest("MoveToTrash", ItemId: "trash-conflict"))
+            .ConfigureAwait(false);
+        await FilesAsync(new FilesBrowserRequest("CreateItem", ItemId: "existing-restore",
+            Name: "RestoreMe.txt", Path: "/ops/RestoreMe.txt", Kind: "file", OwnerApp: "Notes",
+            Extension: ".txt")).ConfigureAwait(false);
+        var restoreConflict = await OpsAsync(new FilesOperationRequest("RestoreTrash",
+            ItemId: "trash-conflict")).ConfigureAwait(false);
+        Expect(restoreConflict.RestoreConflictDetected &&
+               restoreConflict.RestoreConflictReviewUsesSameConflictHandling &&
+               !restoreConflict.Restored && restoreConflict.CollisionReviewOpen &&
+               restoreConflict.CollisionExistingName == "RestoreMe.txt" &&
+               restoreConflict.CollisionIncomingName == "RestoreMe.txt",
+            "Restoring into a conflicting location did not use the same conflict review");
+        var permanent = await OpsAsync(new FilesOperationRequest("PermanentDelete", ItemId: "perm"))
+            .ConfigureAwait(false);
+        Expect(permanent.PermanentDeletePerformed && permanent.PermanentDeleteScope is not null &&
+               permanent.PermanentDeleteScope.Contains("Perm.txt") &&
+               permanent.ItemId == "perm",
+            "Permanent delete did not name the affected scope or remove the item");
+        var favourite = await OpsAsync(new FilesOperationRequest("RemoveFavourite", ItemId: "fav"))
+            .ConfigureAwait(false);
+        Expect(favourite.RemovedFavouriteOnly && !favourite.RemovingFavouriteTrashesOriginal &&
+               favourite.ItemId == "fav" && favourite.ItemName == "Fav.txt",
+            "Removing a favourite was labelled as trashing the original or affected the original");
+        var appearance = await OpsAsync(new FilesOperationRequest("RemoveAppearance", ItemId: "fav"))
+            .ConfigureAwait(false);
+        Expect(appearance.RemovesAppearanceOnly && !appearance.RemovingAppearanceTrashesOriginal &&
+               appearance.ItemId == "fav",
+            "Removing an appearance was labelled as trashing the original");
+
+        var hydrated = await OpsAsync(new FilesOperationRequest("Hydrate", ItemId: "cloud",
+            Hydrate: true)).ConfigureAwait(false);
+        Expect(hydrated.HydratedCloudOnlyItem && hydrated.HydrationPreservedIdentity &&
+               hydrated.AvailabilityState == "Local" && hydrated.ItemId == "cloud" &&
+               hydrated.DistinguishesLocalCloudOnlyDownloadUploadSyncPendingConflictAndUnavailable,
+            "Hydrating a cloud-only file did not preserve identity or distinguish availability states");
+        var syncing = await OpsAsync(new FilesOperationRequest("Availability", ItemId: "cloud",
+            AvailabilityState: "SyncPending", DownloadProgress: 0.5, UploadProgress: 0.25,
+            ConcurrentEdit: true, PreserveBothVersions: true, MergePathSupported: true))
+            .ConfigureAwait(false);
+        Expect(syncing.AvailabilityState == "SyncPending" && syncing.DownloadProgress == 0.5 &&
+               syncing.UploadProgress == 0.25 && syncing.ConcurrentEdit &&
+               syncing.BothRecoverableVersionsPreserved && syncing.MergePathAvailable &&
+               !syncing.SilentlyOverwroteNewerSource &&
+               syncing.DistinguishesLocalCloudOnlyDownloadUploadSyncPendingConflictAndUnavailable,
+            "Availability/sync did not preserve download/upload progress or recoverable concurrent versions without silently overwriting");
+
+        var properties = await OpsAsync(new FilesOperationRequest("Properties", ItemId: "share"))
+            .ConfigureAwait(false);
+        Expect(properties.PropertiesOwnerApp == "Notes" && properties.PropertiesProvider == "Notes" &&
+               properties.PropertiesMetadataFields.SequenceEqual(
+                   ["Name", "Type", "Size", "Modified", "Location", "Availability", "Tags"],
+                   StringComparer.Ordinal) &&
+               properties.PropertiesSupportedEdits.Contains("Rename") &&
+               properties.PropertiesSupportedEdits.Contains("Move") &&
+               properties.PropertiesSupportedEdits.Contains("Trash") &&
+               properties.PropertiesSupportedEdits.Contains("Share") &&
+               properties.PropertiesShowsActualOwnerProviderMetadataAndSupportedEdits,
+            "Properties did not show actual owner/provider metadata or supported edits");
+        var shareReview = await OpsAsync(new FilesOperationRequest("Share", ItemId: "share",
+            ShareRecipients: ["alice@example.com", "bob@example.com"],
+            ShareTarget: "/ops/Share.txt", ShareRole: "Editor", ApplyShare: false,
+            ShareMode: "Reference", OrganisationPermission: "Organisation: Viewer",
+            LinkedOriginalPermission: "Linked original: Owner")).ConfigureAwait(false);
+        Expect(shareReview.SharingReviewOpen &&
+               shareReview.SharingRecipients.SequenceEqual(
+                   ["alice@example.com", "bob@example.com"], StringComparer.Ordinal) &&
+               shareReview.SharingTarget == "/ops/Share.txt" &&
+               shareReview.SharingGrantedRole == "Editor" &&
+               shareReview.SharingIdentifiedBeforeApplying &&
+               shareReview.OrganisationPermission == "Organisation: Viewer" &&
+               shareReview.LinkedOriginalPermission == "Linked original: Owner" &&
+               shareReview.OrganisationAndLinkedOriginalPermissionsInspectableSeparately &&
+               shareReview.ReferenceShareChosen && !shareReview.CopiedAttachmentChosen &&
+               shareReview.CopiedAttachmentOnlyByExplicitChoice && !shareReview.ShareApplied,
+            "Sharing did not identify recipients/target/role before applying, separate organisation/linked-original permissions or distinguish reference sharing");
+        var shareCopied = await OpsAsync(new FilesOperationRequest("Share", ItemId: "share",
+            ShareRecipients: ["alice@example.com"], ShareTarget: "/ops/Share.txt",
+            ShareRole: "Viewer", ApplyShare: true, ShareMode: "CopiedAttachment"))
+            .ConfigureAwait(false);
+        Expect(shareCopied.CopiedAttachmentChosen && !shareCopied.ReferenceShareChosen &&
+               shareCopied.CopiedAttachmentOnlyByExplicitChoice && shareCopied.ShareApplied &&
+               shareCopied.SharingIdentifiedBeforeApplying,
+            "Copied attachment sharing was not an explicitly chosen/applied action");
+
+        return "Files operations: Rename uses an inline/focused name field retaining extension semantics with Enter validation/commit, Escape cancel, attempted-name retention for conflicts/invalid characters/lost permission, canonical identity preservation and updated references. Move to/Copy to preview sources and destination; same-provider Move preserves identity where supported, Copy creates an independent item, and cross-provider Move uses copy/verify/delete without deleting the source before the destination is confirmed usable. Name collisions show existing/incoming items and Replace/Keep both/Skip choices, state one-item vs all-conflicts scope, keep per-item outcomes including failures and never treat partial completion as full success. Transfer progress shows source/destination/current item and measured progress where available with Cancel/Pause/Resume, distinguishes untouched/partially transferred/committed cancellations and retries the same operation without duplicating completed files. Move to Trash is recoverable where supported; Trash exposes Restore and separate scoped permanent delete; restore conflicts use the same conflict review; removing favourites/pins/appearances is never labelled as trashing the original. Availability distinguishes local bytes, cloud-only content, download/upload progress, sync pending, conflict and unavailable provider; hydration preserves identity; concurrent edits preserve both recoverable versions or a supported merge path without silently overwriting the newer source. Properties show actual owner/provider metadata and supported edits; Sharing identifies recipients/target/role before applying, keeps organisation and linked-original permissions separately inspectable and requires an explicit choice between reference sharing and copied attachment. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

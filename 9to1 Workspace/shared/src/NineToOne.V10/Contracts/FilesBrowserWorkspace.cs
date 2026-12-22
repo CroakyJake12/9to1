@@ -98,6 +98,8 @@ public interface IFilesBrowserService
 {
     Task<FilesBrowserWorkspaceView> ApplyAsync(FilesBrowserRequest request, RequestContext ctx,
         CancellationToken ct = default);
+    Task<FilesOperationView> ApplyOperationAsync(FilesOperationRequest request, RequestContext ctx,
+        CancellationToken ct = default);
 }
 
 public sealed record FilesBrowserWorkspaceView(

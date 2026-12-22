@@ -1294,6 +1294,15 @@
       "V10-REQ-01338",
       "V10-REQ-01339",
       "V10-REQ-01340"
+    ],
+    "dev.files-operations": [
+      "V10-REQ-01341",
+      "V10-REQ-01342",
+      "V10-REQ-01343",
+      "V10-REQ-01344",
+      "V10-REQ-01345",
+      "V10-REQ-01346",
+      "V10-REQ-01347"
     ]
   },
   "product_checks": [

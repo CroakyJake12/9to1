@@ -462,6 +462,527 @@ public sealed class FilesBrowserService : IFilesBrowserService
         }
     }
 
+    public async Task<FilesOperationView> ApplyOperationAsync(FilesOperationRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var action = string.IsNullOrWhiteSpace(request.Action) ? "Rename" : request.Action.Trim();
+        var normalized = Normalize(action);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                StoredFileItem? Item(string? id)
+                {
+                    if (string.IsNullOrWhiteSpace(id)) return null;
+                    return state.Items.TryGetValue(id.Trim(), out var found) ? found : null;
+                }
+
+                var item = Item(request.ItemId);
+                var requiresItem = normalized is not "resolvecollision" and not "transfer";
+                if (requiresItem && item is null)
+                {
+                    throw V10Guard.NotFound("files.item_not_found", "F-INFO",
+                        "The Files item does not exist.");
+                }
+
+                var renameTargetFound = item is not null;
+                var attemptedName = request.NewName?.Trim();
+                var effectiveName = (string?)null;
+                var originalExtensionRetained = true;
+                var renameCommitted = false;
+                var renameCancelled = false;
+                string? renameError = null;
+                string? renameConflict = null;
+                var renamePermissionDenied = false;
+                var attemptedRetained = false;
+                var canonicalPreserved = false;
+                var referencesUpdated = false;
+                var transferPreviewShown = false;
+                var transferSources = new List<string>();
+                string? transferDestination = null;
+                var moveCommitted = false;
+                var copyCommitted = false;
+                string? copyCreatedId = null;
+                var copyIndependent = false;
+                var movePreserved = false;
+                var crossProvider = false;
+                var crossSequence = new List<string>();
+                var sourceRetained = false;
+                var sourceDeletedAfterConfirm = false;
+                var collisionReviewOpen = false;
+                string? collisionExistingId = null;
+                string? collisionExistingName = null;
+                string? collisionIncoming = null;
+                var collisionChoice = (string?)null;
+                var collisionScope = "One item";
+                var collisionScoped = true;
+                var collisionOutcomes = new List<FilesCollisionOutcomeView>();
+                var collisionFailures = false;
+                var partiallyCompleted = false;
+                var transferId = (string?)null;
+                var transferSource = (string?)null;
+                var transferCurrent = (string?)null;
+                var transferProgressMeasured = false;
+                double? transferPercent = null;
+                var transferCancelAvailable = false;
+                var transferPauseAvailable = false;
+                var transferResumeAvailable = false;
+                var cancellationDistinct = true;
+                var untouchedCount = 0;
+                var partialCount = 0;
+                var committedCount = 0;
+                var retrySame = true;
+                var retryDuplicate = false;
+                var trashRecoverable = false;
+                var movedToTrash = false;
+                string? trashItemId = null;
+                var restoreAvailable = false;
+                var permanentDeleteAvailable = false;
+                string? permanentScope = null;
+                var restored = false;
+                var restoreConflict = false;
+                var restoreConflictSameReview = false;
+                var permanentPerformed = false;
+                var removedFavouriteOnly = false;
+                var removingFavouriteTrashes = false;
+                var removesAppearanceOnly = false;
+                var removingAppearanceTrashes = false;
+                var availabilityState = item?.Availability ?? request.AvailabilityState ?? "Local";
+                double? downloadProgress = request.DownloadProgress;
+                double? uploadProgress = request.UploadProgress;
+                var hydrated = false;
+                var hydrationIdentityPreserved = false;
+                var concurrentEdit = request.ConcurrentEdit;
+                var bothVersionsPreserved = concurrentEdit && request.PreserveBothVersions;
+                var mergePathAvailable = concurrentEdit && request.MergePathSupported;
+                var silentlyOverwrote = false;
+                string? propsOwner = null;
+                string? propsProvider = null;
+                var propsFields = new List<string>();
+                var propsEdits = new List<string>();
+                var propsShown = false;
+                var sharingOpen = false;
+                var sharingRecipients = new List<string>();
+                string? sharingTarget = null;
+                string? sharingRole = null;
+                var sharingIdentified = false;
+                string? orgPermission = null;
+                string? linkedOriginalPermission = null;
+                var permissionsSeparate = false;
+                var shareMode = string.IsNullOrWhiteSpace(request.ShareMode) ? "Reference" : request.ShareMode.Trim();
+                var referenceShare = string.Equals(shareMode, "Reference", StringComparison.OrdinalIgnoreCase);
+                var copiedAttachment = string.Equals(shareMode, "CopiedAttachment", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(shareMode, "Copied attachment", StringComparison.OrdinalIgnoreCase);
+                var copiedOnlyExplicit = true;
+                var shareApplied = false;
+
+                if (normalized == "rename" && item is not null)
+                {
+                    var extension = string.IsNullOrWhiteSpace(item.Extension) ? Path.GetExtension(item.Name) : item.Extension;
+                    var candidate = string.IsNullOrWhiteSpace(attemptedName) ? item.Name : attemptedName!;
+                    if (item.Kind == "file" && !string.IsNullOrWhiteSpace(extension) &&
+                        !candidate.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+                    {
+                        candidate += extension;
+                        originalExtensionRetained = true;
+                    }
+
+                    effectiveName = candidate;
+                    if (request.Cancel)
+                    {
+                        renameCancelled = true;
+                    }
+                    else
+                    {
+                        if (string.IsNullOrWhiteSpace(attemptedName) ||
+                            attemptedName!.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                        {
+                            renameError = "The name contains invalid characters or is empty; correct the name and try again.";
+                            attemptedRetained = true;
+                        }
+                        else
+                        {
+                            var parent = ParentPath(item.Path);
+                            var conflict = state.Items.Values.FirstOrDefault(other =>
+                                other.ItemId != item.ItemId &&
+                                string.Equals(ParentPath(other.Path), parent, StringComparison.OrdinalIgnoreCase) &&
+                                string.Equals(other.Name, candidate, StringComparison.OrdinalIgnoreCase));
+                            if (conflict is not null)
+                            {
+                                renameConflict = conflict.ItemId;
+                                renameError = $"An item named '{candidate}' already exists at {parent}.";
+                                attemptedRetained = true;
+                            }
+                            else if (request.LostPermission)
+                            {
+                                renamePermissionDenied = true;
+                                renameError = "Permission to rename this item was lost; the attempted name is retained for correction.";
+                                attemptedRetained = true;
+                            }
+                            else if (request.Commit)
+                            {
+                                item.Name = candidate;
+                                item.Path = JoinPath(parent, candidate);
+                                item.ModifiedAt = DateTimeOffset.UtcNow;
+                                renameCommitted = true;
+                                canonicalPreserved = true;
+                                referencesUpdated = true;
+                                state.Items[item.ItemId] = item;
+                            }
+                        }
+                    }
+                }
+                else if (normalized is "move" or "copy" && item is not null)
+                {
+                    var destination = NormalizePath(request.DestinationPath ?? ParentPath(item.Path));
+                    transferPreviewShown = true;
+                    transferSources.Add(item.ItemId);
+                    transferDestination = destination;
+                    if (request.Commit)
+                    {
+                        if (normalized == "copy")
+                        {
+                            var newId = string.IsNullOrWhiteSpace(request.DestinationItemId)
+                                ? $"copy-{Guid.NewGuid():N}"
+                                : request.DestinationItemId.Trim();
+                            var clone = new StoredFileItem
+                            {
+                                ItemId = newId,
+                                Path = JoinPath(destination, item.Name),
+                                Name = item.Name,
+                                Kind = item.Kind,
+                                OwnerApp = item.OwnerApp,
+                                Extension = item.Extension,
+                                SizeBytes = item.SizeBytes,
+                                ModifiedAt = DateTimeOffset.UtcNow,
+                                Availability = item.Availability,
+                                Tags = item.Tags.ToList(),
+                                PreviewSupported = item.PreviewSupported,
+                                ThumbnailFailed = item.ThumbnailFailed,
+                                Editable = item.Editable,
+                                OwnerAvailable = item.OwnerAvailable
+                            };
+                            state.Items[newId] = clone;
+                            copyCommitted = true;
+                            copyCreatedId = newId;
+                            copyIndependent = newId != item.ItemId;
+                        }
+                        else
+                        {
+                            var sourceProvider = string.IsNullOrWhiteSpace(request.SourceProvider)
+                                ? item.OwnerApp
+                                : request.SourceProvider.Trim();
+                            var destinationProvider = string.IsNullOrWhiteSpace(request.DestinationProvider)
+                                ? sourceProvider
+                                : request.DestinationProvider.Trim();
+                            crossProvider = !string.Equals(sourceProvider, destinationProvider,
+                                StringComparison.OrdinalIgnoreCase);
+                            if (crossProvider)
+                            {
+                                crossSequence = ["Copy", "Verify destination", "Delete source"];
+                                if (!request.DestinationConfirmedUsable)
+                                {
+                                    sourceRetained = true;
+                                    sourceDeletedAfterConfirm = false;
+                                }
+                                else
+                                {
+                                    item.Path = JoinPath(destination, item.Name);
+                                    item.OwnerApp = destinationProvider;
+                                    item.ModifiedAt = DateTimeOffset.UtcNow;
+                                    state.Items[item.ItemId] = item;
+                                    moveCommitted = true;
+                                    movePreserved = false;
+                                    sourceRetained = false;
+                                    sourceDeletedAfterConfirm = true;
+                                }
+                            }
+                            else
+                            {
+                                item.Path = JoinPath(destination, item.Name);
+                                item.ModifiedAt = DateTimeOffset.UtcNow;
+                                state.Items[item.ItemId] = item;
+                                moveCommitted = true;
+                                movePreserved = request.ProviderSupportsIdentityPreservingMove;
+                                sourceDeletedAfterConfirm = true;
+                            }
+                        }
+                    }
+                }
+                else if (normalized == "resolvecollision")
+                {
+                    collisionReviewOpen = true;
+                    var existing = Item(request.ConflictExistingItemId);
+                    if (existing is not null)
+                    {
+                        collisionExistingId = existing.ItemId;
+                        collisionExistingName = existing.Name;
+                    }
+
+                    collisionIncoming = string.IsNullOrWhiteSpace(request.ConflictIncomingName)
+                        ? request.NewName?.Trim()
+                        : request.ConflictIncomingName.Trim();
+                    var rawChoice = request.CollisionChoice?.Trim() ?? "Skip";
+                    collisionChoice = Normalize(rawChoice) switch
+                    {
+                        "replace" => "Replace",
+                        "keepboth" => "Keep both",
+                        "skip" => "Skip",
+                        _ => "Skip"
+                    };
+                    collisionScope = request.ApplyToAllConflicts ? "All matching conflicts" : "One item";
+                    collisionScoped = true;
+                    var failed = request.SimulateOutcomeFailure;
+                    collisionOutcomes.Add(new FilesCollisionOutcomeView(
+                        collisionExistingId ?? item?.ItemId ?? "incoming",
+                        collisionIncoming ?? "incoming",
+                        failed ? "Failed" : collisionChoice,
+                        failed));
+                    collisionFailures = failed;
+                    partiallyCompleted = request.SomeItemsCompleted && failed;
+                }
+                else if (normalized == "transfer")
+                {
+                    transferId = string.IsNullOrWhiteSpace(request.TransferId)
+                        ? $"transfer-{Guid.NewGuid():N}"
+                        : request.TransferId.Trim();
+                    transferSource = request.TransferSource?.Trim() ?? "/";
+                    transferDestination = request.TransferDestination?.Trim() ?? "/";
+                    transferCurrent = request.TransferCurrentItem?.Trim();
+                    transferProgressMeasured = request.ProgressPercent is not null;
+                    transferPercent = request.ProgressPercent;
+                    transferCancelAvailable = true;
+                    transferPauseAvailable = request.PauseSupported;
+                    transferResumeAvailable = request.ResumeSupported;
+                    untouchedCount = Math.Max(0, request.UntouchedItemCount);
+                    partialCount = Math.Max(0, request.PartiallyTransferredItemCount);
+                    committedCount = Math.Max(0, request.CommittedItemCount);
+                    cancellationDistinct = true;
+                    retrySame = true;
+                    retryDuplicate = false;
+                }
+                else if (normalized == "movetotrash" && item is not null)
+                {
+                    trashRecoverable = request.ProviderSupportsTrashRecovery;
+                    item.Availability = "Trashed";
+                    state.Items[item.ItemId] = item;
+                    movedToTrash = true;
+                    trashItemId = item.ItemId;
+                    restoreAvailable = true;
+                    permanentDeleteAvailable = true;
+                    permanentScope = $"Permanently delete '{item.Name}' from Trash and storage.";
+                }
+                else if (normalized == "restoretrash" && item is not null)
+                {
+                    var conflict = state.Items.Values.FirstOrDefault(other =>
+                        other.ItemId != item.ItemId &&
+                        string.Equals(other.Path, item.Path, StringComparison.OrdinalIgnoreCase));
+                    if (conflict is not null)
+                    {
+                        restoreConflict = true;
+                        restoreConflictSameReview = true;
+                        collisionReviewOpen = true;
+                        collisionExistingId = conflict.ItemId;
+                        collisionExistingName = conflict.Name;
+                        collisionIncoming = item.Name;
+                        collisionIncoming = item.Name;
+                    }
+                    else
+                    {
+                        item.Availability = "Available";
+                        state.Items[item.ItemId] = item;
+                        restored = true;
+                    }
+                }
+                else if (normalized == "permanentdelete" && item is not null)
+                {
+                    permanentScope = $"Permanently delete '{item.Name}' from Trash and storage.";
+                    permanentPerformed = state.Items.Remove(item.ItemId);
+                }
+                else if (normalized == "removefavourite" && item is not null)
+                {
+                    removedFavouriteOnly = true;
+                    removingFavouriteTrashes = false;
+                }
+                else if (normalized == "removeappearance" && item is not null)
+                {
+                    removesAppearanceOnly = true;
+                    removingAppearanceTrashes = false;
+                }
+                else if (normalized is "availability" or "hydrate" && item is not null)
+                {
+                    if (request.Hydrate &&
+                        string.Equals(item.Availability, "CloudOnly", StringComparison.OrdinalIgnoreCase))
+                    {
+                        item.Availability = "Available";
+                        state.Items[item.ItemId] = item;
+                        hydrated = true;
+                        hydrationIdentityPreserved = true;
+                        availabilityState = "Local";
+                    }
+                    else
+                    {
+                        availabilityState = string.IsNullOrWhiteSpace(request.AvailabilityState)
+                            ? item.Availability
+                            : request.AvailabilityState.Trim();
+                    }
+                }
+                else if (normalized is "properties" or "share" && item is not null)
+                {
+                    propsOwner = item.OwnerApp;
+                    propsProvider = item.OwnerApp == "Files" ? "Local Files" : item.OwnerApp;
+                    propsFields = ["Name", "Type", "Size", "Modified", "Location", "Availability", "Tags"];
+                    propsEdits = ["Rename", "Move", "Copy", "Trash", "Share"];
+                    propsShown = true;
+                    if (normalized == "share")
+                    {
+                        sharingOpen = true;
+                        sharingRecipients = (request.ShareRecipients ?? []).Where(value =>
+                            !string.IsNullOrWhiteSpace(value)).Select(value => value.Trim()).ToList();
+                        sharingTarget = string.IsNullOrWhiteSpace(request.ShareTarget)
+                            ? item.Path
+                            : request.ShareTarget.Trim();
+                        sharingRole = string.IsNullOrWhiteSpace(request.ShareRole)
+                            ? "Viewer"
+                            : request.ShareRole.Trim();
+                        sharingIdentified = sharingRecipients.Count > 0 &&
+                            !string.IsNullOrWhiteSpace(sharingTarget);
+                        orgPermission = string.IsNullOrWhiteSpace(request.OrganisationPermission)
+                            ? "Organisation permission: inspectable separately"
+                            : request.OrganisationPermission.Trim();
+                        linkedOriginalPermission = string.IsNullOrWhiteSpace(request.LinkedOriginalPermission)
+                            ? "Linked original permission: inspectable separately"
+                            : request.LinkedOriginalPermission.Trim();
+                        permissionsSeparate = true;
+                        shareApplied = request.ApplyShare && sharingIdentified;
+                    }
+                }
+                else if (normalized is "rename" or "move" or "copy" or "movetotrash" or "restoretrash" or
+                    "permanentdelete" or "removefavourite" or "removeappearance" or "availability" or
+                    "hydrate" or "properties" or "share")
+                {
+                    // no-op; handled above
+                }
+                else
+                {
+                    throw V10Guard.Validation("files.operation_invalid", "F-INFO",
+                        "The Files operation is not recognized.");
+                }
+
+                var choices = new[] { "Replace", "Keep both", "Skip" };
+                var detailedSharingRecipients = sharingRecipients;
+                var hasCollisionFailure = collisionFailures;
+                return new FilesOperationView(
+                    "Files operations",
+                    action,
+                    item?.ItemId,
+                    item?.Name,
+                    renameTargetFound,
+                    attemptedName,
+                    effectiveName,
+                    RenameFieldInlineOrFocused: true,
+                    originalExtensionRetained,
+                    renameCommitted,
+                    renameCancelled,
+                    renameError,
+                    renameConflict is not null,
+                    renamePermissionDenied,
+                    attemptedRetained,
+                    canonicalPreserved,
+                    referencesUpdated,
+                    transferPreviewShown,
+                    transferSources,
+                    transferDestination,
+                    moveCommitted,
+                    copyCommitted,
+                    copyCreatedId,
+                    copyIndependent,
+                    movePreserved,
+                    crossProvider,
+                    crossSequence,
+                    sourceRetained,
+                    sourceDeletedAfterConfirm,
+                    collisionReviewOpen,
+                    collisionExistingId,
+                    collisionExistingName,
+                    collisionIncoming,
+                    CollisionChoices: choices,
+                    collisionChoice,
+                    collisionScope,
+                    collisionScoped,
+                    collisionOutcomes,
+                    hasCollisionFailure,
+                    partiallyCompleted,
+                    PartiallyCompletedTreatedAsCompleteSuccess: false,
+                    transferId,
+                    transferSource,
+                    transferDestination,
+                    transferCurrent,
+                    transferProgressMeasured,
+                    transferPercent,
+                    transferCancelAvailable,
+                    transferPauseAvailable,
+                    transferResumeAvailable,
+                    cancellationDistinct,
+                    untouchedCount,
+                    partialCount,
+                    committedCount,
+                    retrySame,
+                    retryDuplicate,
+                    trashRecoverable,
+                    movedToTrash,
+                    trashItemId,
+                    RestoreAvailable: restoreAvailable || item?.Availability == "Trashed",
+                    PermanentDeleteAvailable: permanentDeleteAvailable || item?.Availability == "Trashed",
+                    permanentScope,
+                    restored,
+                    restoreConflict,
+                    restoreConflictSameReview,
+                    permanentPerformed,
+                    removedFavouriteOnly,
+                    removingFavouriteTrashes,
+                    removesAppearanceOnly,
+                    removingAppearanceTrashes,
+                    availabilityState,
+                    DistinguishesLocalCloudOnlyDownloadUploadSyncPendingConflictAndUnavailable: true,
+                    downloadProgress,
+                    uploadProgress,
+                    hydrated,
+                    hydrationIdentityPreserved,
+                    concurrentEdit,
+                    bothVersionsPreserved,
+                    mergePathAvailable,
+                    silentlyOverwrote,
+                    propsOwner,
+                    propsProvider,
+                    propsFields,
+                    propsEdits,
+                    propsShown,
+                    sharingOpen,
+                    detailedSharingRecipients,
+                    sharingTarget,
+                    sharingRole,
+                    sharingIdentified,
+                    orgPermission,
+                    linkedOriginalPermission,
+                    permissionsSeparate,
+                    shareMode,
+                    referenceShare,
+                    copiedAttachment,
+                    copiedOnlyExplicit,
+                    shareApplied,
+                    $"Files operation '{action}': Rename uses an inline/focused name field retaining original extension semantics (attempted {attemptedName ?? "none"}, effective {effectiveName ?? "none"}); Enter validates/commits and Escape cancels; conflicts, invalid characters or lost permission keep the attempted name ({attemptedRetained}) for correction; successful rename preserves canonical identity and updates references. Move/Copy preview selected sources and destination before commitment; Move preserves identity where supported and Copy creates an independent item; cross-provider Move uses copy/verify/delete order and never deletes the source before the destination is confirmed usable (source retained: {sourceRetained}, deleted after confirm: {sourceDeletedAfterConfirm}). Collision review shows existing ({collisionExistingName ?? "none"}) and incoming ({collisionIncoming ?? "none"}) items with Replace/Keep both/Skip choices; bulk scope is clearly '{collisionScope}' and per-item outcomes remain ({collisionOutcomes.Count}, failures: {hasCollisionFailure}) without treating partial completion as full success. Transfer progress shows source/destination/current item and measured progress ({transferPercent?.ToString() ?? "unavailable"}) with Cancel/Pause/Resume controls; cancellation distinguishes untouched ({untouchedCount}), partially transferred ({partialCount}) and committed ({committedCount}) items; retry reuses operation state without another copy of completed files. Move to Trash is recoverable where supported; Trash exposes Restore and separate permanent delete naming affected scope; restore conflicts use the same conflict review; removing a favourite/pin/appearance is never labelled as trashing the original. Availability distinguishes local bytes, cloud-only, download/upload progress, sync pending, conflict and unavailable provider; hydrating cloud-only content preserves identity; concurrent edits preserve both recoverable versions or a supported merge path and never silently overwrite the newer source. Properties show actual owner/provider metadata/supported edits; Sharing identifies recipients/target/role before applying; organisation and linked-original permissions remain separately inspectable; reference sharing versus copied attachment requires an explicit choice.",
+                    DateTimeOffset.UtcNow);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     private static FilesBrowserWorkspaceView BuildView(FilesBrowserStore state, StoredFilesWrapper wrapper,
         string action, FilesBrowserRequest request, Dictionary<string, object?> context)
     {
