@@ -1326,6 +1326,15 @@
       "V10-REQ-01364",
       "V10-REQ-01365",
       "V10-REQ-01366"
+    ],
+    "dev.files-sheet-workspace": [
+      "V10-REQ-01367",
+      "V10-REQ-01368",
+      "V10-REQ-01369",
+      "V10-REQ-01370",
+      "V10-REQ-01371",
+      "V10-REQ-01372",
+      "V10-REQ-01373"
     ]
   },
   "product_checks": [

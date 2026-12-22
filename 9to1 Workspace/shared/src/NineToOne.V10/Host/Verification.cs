@@ -182,6 +182,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.files-operations", FilesOperationsAsync).ConfigureAwait(false);
         await Add(checks, "dev.files-organisation-model", FilesOrganisationModelAsync).ConfigureAwait(false);
         await Add(checks, "dev.files-organisation-types", FilesOrganisationTypesAsync).ConfigureAwait(false);
+        await Add(checks, "dev.files-sheet-workspace", FilesSheetWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -31029,6 +31030,141 @@ public sealed class VerificationRunner
             "Large organisations did not retain scrolling/search/filtering, reachability without zoom-only, hidden membership or explicit clear-to-whole filter");
 
         return "Folder retains provider containment/filesystem operations with real children; sorting/presentation does not move files and folder colour/display preference preserves source identity. Project groups appearances into named sections with Unsectioned area; section headings carry collapse/rename/sort; removing a section offers reassignment, Unsectioned or removal of appearances preserving originals; sections are never hidden subfolders. Tree shows groups/connections in a visual hierarchy with an ordinary Contents alternative; visible handles/commands add/move/connect groups; invalid cycles are rejected before saving; Tree authoring requires editor rights while ordinary source access remains separate. Smart shows saved source locations and All/Any rules above results with Add rule/manual pins, explains matches, labels pinned non-matches, explains dynamic returns while rules match and treats offline/unknown metadata as partial/unknown rather than false definitive exclusion. Timeline arranges appearances by Created/Modified/Deadline/Assigned with undated items in a reachable tray, Assigned dragging editing local placement dates, source-derived date changes requiring explicit owning-metadata operations and visible timezone/all-day semantics. Pipeline shows stages as counted columns with Add stage and draggable appearances, keyboard Move to stage mirroring transitions, required gates before blocked moves and pending approvals not looking complete; new personal pipelines invent no mandatory gates. Pipeline stage/order/checklist/transition history belong to that Pipeline; source-property mapping names the field and required permission; without mapping a card move changes no file global status or other-app task. Catalogue presents typed local fields in configurable list/grid, Add field names type/source mapping, local rating/note edits do not affect another catalogue and type conversion previews incompatible values with a recovery path. Stash keeps an ordered sequence of separate sources with reader/item navigator, reordering preserves open Entry identity, reading position/Reviewed status are personal, Remove leaves sources untouched and Open original exposes owner/location. Compare opens independent A/B sources without advancing main reading position, panes show source identity/view controls and narrow A/B switching retains positions/selections. Matrix shows stable row/column axes with appearances in cells; renaming/reordering preserves memberships; axis deletion reviews reassignment/Unassigned/removal; row/column views disclose repeated references and count actual displayed items without claiming unique originals without deduplication. Large organisations retain readable scrolling/search/filtering, zoom-to-fit is not the only route, filtering preserves hidden membership and clearing returns to the whole organisation. Validation verified";
+    }
+
+    private async Task<string> FilesSheetWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FilesSheetView> SheetAsync(FilesSheetRequest request) =>
+            await rt.FilesSheets.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var sheet = await SheetAsync(new FilesSheetRequest("Open", SheetId: "sheet-main",
+            Title: "Planning Sheet", SelectedAppearanceId: "appearance-1")).ConfigureAwait(false);
+        Expect(sheet.SectionHeading == "Sheet" && sheet.SheetId == "sheet-main" &&
+               sheet.SheetTitle == "Planning Sheet" &&
+               sheet.OrganisationTitleAboveSheetAndContentsTabs &&
+               sheet.Tabs.SequenceEqual(["Sheet", "Contents"], StringComparer.Ordinal) &&
+               sheet.ActiveTab == "Sheet" && sheet.EditVisible && sheet.AddFilesVisible &&
+               sheet.CanvasContainsFileAppearancesNotesDrawingsShapesAndConnectors &&
+               sheet.SelectionInspectorVisible && sheet.ReadableZoomControls &&
+               sheet.OutlineListsMeaningfulSelectedOrAuthoredEntriesWithoutReplacingSpatialView &&
+               sheet.OutlineEntries.Contains("appearance:appearance-1") &&
+               sheet.OutlineEntries.Contains("note:Sheet note") &&
+               sheet.SelectedAppearanceId == "appearance-1" &&
+               sheet.OpeningPolicy == "Pop-up" && sheet.NewSheetDefaultsToPopup &&
+               sheet.InspectorShowsCurrentPolicy &&
+               sheet.InspectorAllowsOwningAppAlternative &&
+               sheet.SourceName == "Alpha.9to1board" &&
+               sheet.OriginalLocation == "/workspace/Alpha.9to1board" &&
+               sheet.ReferenceOrLiveStatus == "Reference" &&
+               sheet.CurrentSourcePermission == "Allowed" &&
+               sheet.AppearanceWidth == 240 && sheet.AppearanceHeight == 160 &&
+               sheet.AppearanceLayer == 1 &&
+               sheet.ConnectorEndpointsSaved &&
+               sheet.InspectorIncludesOpenOpenInOwningAppShowOriginalLocationAndRemoveAppearance &&
+               sheet.RemoveActionDistinctFromSourceDelete &&
+               sheet.CoordinatesSizeLayerOrderConnectorEndpointsAndPolicySavedAsSheetContent &&
+               sheet.SwitchingToContentsAvailableForRecovery,
+            "Sheet did not show the saved title above Sheet/Contents tabs, Edit/Add files, canvas contents, inspector/zoom, outline and default appearance/opening facts");
+
+        var selected = await SheetAsync(new FilesSheetRequest("SelectAppearance",
+            SheetId: "sheet-main", Title: "Planning Sheet", SelectedAppearanceId: "appearance-1"))
+            .ConfigureAwait(false);
+        Expect(selected.ClickingAppearanceSelectsAndRevealsHandlesOrInspector &&
+               selected.ExplicitOpenDistinctFromSelection &&
+               !selected.ExplicitOpenOpenedOwningApp &&
+               selected.SelectedAppearanceId == "appearance-1",
+            "Clicking an appearance did not select/reveal handles while keeping explicit Open distinct");
+        var opened = await SheetAsync(new FilesSheetRequest("OpenAppearance",
+            SheetId: "sheet-main", Title: "Planning Sheet", SelectedAppearanceId: "appearance-1",
+            OpenAppearanceId: "appearance-1")).ConfigureAwait(false);
+        Expect(opened.ExplicitOpenOpenedOwningApp && opened.ExplicitOpenDistinctFromSelection &&
+               opened.SelectedAppearanceId == "appearance-1",
+            "Explicit Open did not open the owning app distinctly from selection");
+
+        var dragged = await SheetAsync(new FilesSheetRequest("MoveAppearance",
+            SheetId: "sheet-main", Title: "Planning Sheet", SelectedAppearanceId: "appearance-1",
+            MoveAppearanceId: "appearance-1", NewX: 120, NewY: 80, Width: 300, Height: 200,
+            Layer: 3)).ConfigureAwait(false);
+        Expect(dragged.DraggingChangesCoordinates && dragged.AppearanceX == 120 &&
+               dragged.AppearanceY == 80 && dragged.AppearanceWidth == 300 &&
+               dragged.AppearanceHeight == 200 && dragged.AppearanceLayer == 3,
+            "Dragging an appearance did not change its Sheet coordinates/size/layer");
+        var keyboardMoved = await SheetAsync(new FilesSheetRequest("KeyboardMoveAppearance",
+            SheetId: "sheet-main", SelectedAppearanceId: "appearance-1", KeyboardMove: true,
+            NewX: 130, NewY: 90)).ConfigureAwait(false);
+        Expect(keyboardMoved.KeyboardMovementChangesCoordinates &&
+               keyboardMoved.AppearanceX == 130 && keyboardMoved.AppearanceY == 90,
+            "Keyboard movement did not change appearance coordinates");
+        var undone = await SheetAsync(new FilesSheetRequest("UndoMove", SheetId: "sheet-main",
+            SelectedAppearanceId: "appearance-1", UndoSheetMove: true,
+            SourceDocumentEditedElsewhere: true)).ConfigureAwait(false);
+        Expect(undone.UndoAppliesToSheetGeometry && undone.AppearanceX == 0 &&
+               undone.AppearanceY == 0 && undone.UndoDidNotUndoUnrelatedSourceDocumentEdit,
+            "Undo did not apply to Sheet geometry or wrongly undid an unrelated source-document edit");
+
+        var oneOff = await SheetAsync(new FilesSheetRequest("Open", SheetId: "sheet-main",
+            SelectedAppearanceId: "appearance-1", OpeningPolicy: "Pop-up",
+            OneOffOpenMode: "Write")).ConfigureAwait(false);
+        Expect(oneOff.OpeningPolicy == "Pop-up" && oneOff.NewSheetDefaultsToPopup &&
+               oneOff.InspectorShowsCurrentPolicy &&
+               oneOff.InspectorAllowsOwningAppAlternative &&
+               oneOff.OneOffOpenMode == "Write" &&
+               oneOff.OneOffOpenDidNotChangeSheetDefault,
+            "One-off Open in Write changed the Sheet default or the inspector did not show/allow policy changes");
+        var popup = await SheetAsync(new FilesSheetRequest("Open", SheetId: "sheet-main",
+            SelectedAppearanceId: "appearance-1", OpeningPolicy: "Pop-up", PopupEditor: true))
+            .ConfigureAwait(false);
+        Expect(popup.PopupEditorStatesWhenEditsChangeOriginal,
+            "Pop-up editor did not state that edits change the original file");
+        var owning = await SheetAsync(new FilesSheetRequest("Open", SheetId: "sheet-main",
+            SelectedAppearanceId: "appearance-1", OpeningPolicy: "Owning app")).ConfigureAwait(false);
+        Expect(owning.OpeningPolicy == "Owning app" && owning.InspectorShowsCurrentPolicy,
+            "Inspector did not show the Owning app opening policy alternative");
+
+        var appearance = await SheetAsync(new FilesSheetRequest("Open", SheetId: "sheet-main",
+            Title: "Planning Sheet", SelectedAppearanceId: "appearance-1",
+            SourceName: "LiveBoard.9to1board", OriginalPath: "/org/LiveBoard.9to1board",
+            SourceStatus: "Live", SourcePermission: "Allowed", Width: 280, Height: 180, Layer: 2,
+            RenameOrMoveOriginal: true)).ConfigureAwait(false);
+        Expect(appearance.SourceName == "LiveBoard.9to1board" &&
+               appearance.OriginalLocation == "/org/LiveBoard.9to1board" &&
+               appearance.ReferenceOrLiveStatus == "Live" &&
+               appearance.CurrentSourcePermission == "Allowed" &&
+               appearance.AppearanceWidth == 280 && appearance.AppearanceHeight == 180 &&
+               appearance.AppearanceLayer == 2 &&
+               appearance.InspectorIncludesOpenOpenInOwningAppShowOriginalLocationAndRemoveAppearance &&
+               appearance.RemoveActionDistinctFromSourceDelete &&
+               appearance.CoordinatesSizeLayerOrderConnectorEndpointsAndPolicySavedAsSheetContent &&
+               appearance.RenamingOrMovingOriginalUpdatesReferenceByIdentity,
+            "Appearance inspector did not show source name/location/reference-live status/permission/position/size/layer and Open/Open in owning app/Show original/Remove appearance; original reference identity was not updated");
+
+        var denied = await SheetAsync(new FilesSheetRequest("Open", SheetId: "sheet-main",
+            SelectedAppearanceId: "appearance-1", SourceDenied: true,
+            SwitchToContents: true)).ConfigureAwait(false);
+        Expect(denied.CurrentSourcePermission == "Denied" &&
+               denied.DeniedSourceDoesNotRevealProtectedPreview &&
+               denied.SourceDisplayState == "Denied" &&
+               denied.SwitchingToContentsAvailableForRecovery && denied.ActiveTab == "Contents",
+            "A denied source revealed a protected preview or did not keep Contents recovery available");
+        var missing = await SheetAsync(new FilesSheetRequest("Open", SheetId: "sheet-main",
+            SelectedAppearanceId: "appearance-1", SourceMissing: true)).ConfigureAwait(false);
+        Expect(missing.SourceDisplayState == "Missing" &&
+               missing.MissingSourceShowsLabelledPlaceholderWithLocateOrRemoveAppearance &&
+               missing.SwitchingToContentsAvailableForRecovery &&
+               missing.InspectorIncludesOpenOpenInOwningAppShowOriginalLocationAndRemoveAppearance,
+            "A missing source did not retain a labelled placeholder with Locate/remove-appearance actions and Contents recovery");
+        var failedPreview = await SheetAsync(new FilesSheetRequest("Open", SheetId: "sheet-main",
+            SelectedAppearanceId: "appearance-1", PreviewFailed: true,
+            SwitchToContents: true)).ConfigureAwait(false);
+        Expect(failedPreview.SourceDisplayState == "Preview failed" &&
+               failedPreview.FailedPreviewPreservesSheetNotesAndGeometry &&
+               failedPreview.SwitchingToContentsAvailableForRecovery &&
+               failedPreview.ActiveTab == "Contents",
+            "A failed preview did not preserve Sheet notes/geometry or keep Contents recovery available");
+
+        return "Sheet shows the saved organisation title above Sheet and Contents tabs; Edit and Add files remain visible; the canvas contains file appearances, notes, drawings, shapes and connectors with a selection inspector and readable zoom controls; the outline lists meaningful selected/authored entries without replacing the spatial view. In Edit, clicking an appearance selects it and reveals handles/inspector while explicit Open opens the file separately; dragging or keyboard movement changes coordinates and undo applies to Sheet geometry without undoing an unrelated source-document edit. New Sheets default File opening to Pop-up; the inspector shows the current policy and allows Owning app; a one-off Open in Write/another owner never silently changes the Sheet default; a pop-up editor states when edits change the original. The appearance inspector shows source name, original location, reference/live status, current source permission, opening policy, position, size and layer, with Open, Open in owning app, Show original location and Remove appearance visually distinct from source delete. Coordinates, size, layer order, connector endpoints and shared opening policy save as Sheet content; renaming/moving an original updates the reference by identity. A denied source never reveals a protected preview through the Sheet; a missing source retains a labelled placeholder with Locate or remove-appearance actions; a failed preview preserves Sheet notes/geometry and Contents remains available for recovery. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

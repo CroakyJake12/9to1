@@ -198,6 +198,7 @@ public sealed class V10Runtime
         FilesBrowser = new FilesBrowserService(dataDirectory);
         FilesOrganisations = new FilesOrganisationService(dataDirectory);
         FilesOrganisationTypes = new FilesOrganisationTypesService();
+        FilesSheets = new FilesSheetService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -361,6 +362,7 @@ public sealed class V10Runtime
     public IFilesBrowserService FilesBrowser { get; }
     public IFilesOrganisationService FilesOrganisations { get; }
     public IFilesOrganisationTypesService FilesOrganisationTypes { get; }
+    public IFilesSheetService FilesSheets { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
