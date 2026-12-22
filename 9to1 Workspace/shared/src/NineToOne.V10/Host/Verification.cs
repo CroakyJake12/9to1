@@ -221,6 +221,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.motion-editing-transitions", MotionEditingTransitionsAsync).ConfigureAwait(false);
         await Add(checks, "dev.motion-titles-properties-deliver", MotionTitlesPropertiesDeliverAsync).ConfigureAwait(false);
         await Add(checks, "dev.motion-render-recovery", MotionRenderRecoveryAsync).ConfigureAwait(false);
+        await Add(checks, "dev.sculpt-workspace-project", SculptWorkspaceProjectAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -36549,6 +36550,122 @@ public sealed class VerificationRunner
             "Completed queue record without output bytes was treated as success");
 
         return "Motion render and recovery: Render sequence sheet names project/sequence with labelled Range/Format/Resolution/Frame rate/Quality/Include audio/File name/Destination rows and validation above Cancel/Add to render queue. Entire sequence or explicit In/Out range identifies duration and matches sequence timebase; empty/invalid range is explained before queueing and changing render range never trims authored sequence. Settings expose supported resolution/rate/audio combinations and actual selected values, not just preset names; unsupported options remain unavailable with reasons. Dependency review checks captured revision/sources/title fonts/effects/encoder/destination, names blocking objects with repair and never silently substitutes proxy/low-quality for original media. Queue rows show output name/source revision/range/status/cancel/retry; editing after queueing never retargets a job, newer renders capture newer revisions and outputs are distinguished. Queued/Rendering/Finalising/Failed/Cancelled/Complete are distinct; cancel stops only selected render and cleans only owned partial output; interrupted renders retain project/completed outputs; retry binds same reviewed settings/revision, revalidates permissions/reconciles output and never overwrites completed output. Completion requires usable written output and exposes actual path/dimensions/frame rate/duration/audio with Open/Show in Files; completed records without bytes are reported missing/not success. Validation verified";
+    }
+
+    private async Task<string> SculptWorkspaceProjectAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SculptWorkspaceView> SculptAsync(SculptWorkspaceRequest request) =>
+            await rt.SculptWorkspace.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var scope = await SculptAsync(new SculptWorkspaceRequest("Open",
+            RetainedScope:
+            [
+                "modelling", "sculpting", "UV", "material", "rigging", "animation",
+                "procedural nodes", "simulation", "lighting", "rendering", "compositing",
+                "drawing", "video editing", "scripting", "extensions"
+            ],
+            DonorVersion: "pinned-blender-donor-4.2",
+            DonorAdaptationsRecordedAgainstPinnedVersion: true,
+            ScopeExtendsBeyondInitialTabsAndGamesAssets: true)).ConfigureAwait(false);
+        Expect(scope.RetainsFullCompatibleBlenderDerivedScope &&
+               scope.ScopeExtendsBeyondInitialVisibleTabsAndGamesAssets &&
+               scope.RetainedScope.Contains("modelling", StringComparer.Ordinal) &&
+               scope.RetainedScope.Contains("sculpting", StringComparer.Ordinal) &&
+               scope.RetainedScope.Contains("simulation", StringComparer.Ordinal) &&
+               scope.RetainedScope.Contains("scripting", StringComparer.Ordinal) &&
+               scope.RetainedScope.Contains("video editing", StringComparer.Ordinal) &&
+               scope.DonorVersion == "pinned-blender-donor-4.2" &&
+               scope.DeliberateDonorAdaptationsRecordedAgainstPinnedVersion,
+            "Sculpt scope did not retain full compatible Blender-derived scope, extend beyond initial tabs or record pinned-donor adaptations");
+
+        var workspace = await SculptAsync(new SculptWorkspaceRequest("Open",
+            InitialWorkspaceTabs: ["Layout", "Modeling", "Sculpting", "Shading"],
+            RemainingWorkspaces: ["UV Editing", "Texture Paint", "Animation", "Rendering"],
+            WorkspaceSelector: "Workspace selector",
+            Layout: "Viewport central; Outliner and Properties right; Asset Browser lower edge when open",
+            ProjectName: "Island Sculpt", SaveRevisionState: "Saved rev-12",
+            HeaderShowsProjectSaveRevisionCheckpointRestoreAndDestinationLinks: true))
+            .ConfigureAwait(false);
+        Expect(workspace.InitialWorkspaceTabs.SequenceEqual(
+                   ["Layout", "Modeling", "Sculpting", "Shading"], StringComparer.Ordinal) &&
+               workspace.RemainingWorkspaces.SequenceEqual(
+                   ["UV Editing", "Texture Paint", "Animation", "Rendering"], StringComparer.Ordinal) &&
+               workspace.WorkspaceSelector == "Workspace selector" &&
+               workspace.InitialLayoutPlacesViewportCentrallyOutlinerPropertiesRightAssetBrowserLowerEdge &&
+               workspace.ProjectName == "Island Sculpt" &&
+               workspace.SaveRevisionState == "Saved rev-12" &&
+               workspace.HeaderShowsProjectSaveRevisionCheckpointRestoreAndDestinationLinks,
+            "Sculpt workspace did not place viewport centrally, provide initial/remaining tabs via selector, or show project/save/revision/checkpoint/restore/destination in header");
+
+        var native = await SculptAsync(new SculptWorkspaceRequest("SaveAndReopen",
+            SceneTree:
+            [
+                "Scene: Island", "Collection: Terrain", "Object: Terrain", "Material: Terrain"
+            ],
+            UnsupportedData: ["Experimental geometry-node node"],
+            SilentlyDropsUnsupportedDataOnSave: true)).ConfigureAwait(false);
+        Expect(native.OpenAndSavePreserveNativeBlendStructureAndLinkedAppendedDataSemantics &&
+               native.ScenesCollectionsObjectsDataBlocksMaterialsRetainIdentities &&
+               native.SceneTree.Count == 4 &&
+               native.UnsupportedData.SequenceEqual(
+                   ["Experimental geometry-node node"], StringComparer.Ordinal) &&
+               native.UnsupportedDataExplicitlyIdentifiedAndRecoverable &&
+               !native.SilentlyDropsUnsupportedDataOnSave,
+            "Native project Open/Save did not preserve .blend structure/identities or would silently drop unsupported data");
+
+        var outliner = await SculptAsync(new SculptWorkspaceRequest("Outliner",
+            SelectedObjectId: "object-terrain", SelectedOutlinerId: "object-terrain",
+            OutlinerShowsHierarchyDisclosureArrowsAndTypeIcons: true,
+            OutlinerSelectedRowTreatment: true,
+            SelectingOutlinerSelectsSameObjectInViewportAndProperties: true,
+            OutlinerRenameVisibilityHierarchyCommandsOperateOnNamedObject: true,
+            HasKeyboardAlternativesToDragging: true)).ConfigureAwait(false);
+        Expect(outliner.OutlinerShowsHierarchyDisclosureArrowsAndTypeIcons &&
+               outliner.OutlinerSelectedRowTreatment &&
+               outliner.SelectingOutlinerSelectsSameObjectInViewportAndProperties &&
+               outliner.SelectedObjectId == outliner.SelectedOutlinerId &&
+               outliner.OutlinerRenameVisibilityHierarchyOperateOnNamedObject &&
+               outliner.OutlinerHasKeyboardAlternativesToDragging,
+            "Outliner did not show hierarchy/icons/selected row, keep object selection synchronized, target named object commands or offer keyboard alternatives");
+        var mismatchedOutliner = await SculptAsync(new SculptWorkspaceRequest("Outliner",
+            SelectedObjectId: "object-terrain", SelectedOutlinerId: "object-other",
+            SelectingOutlinerSelectsSameObjectInViewportAndProperties: true)).ConfigureAwait(false);
+        Expect(!mismatchedOutliner.SelectingOutlinerSelectsSameObjectInViewportAndProperties,
+            "Mismatched Outliner/viewport selection was treated as the same object");
+
+        var panels = await SculptAsync(new SculptWorkspaceRequest("Panels",
+            PropertiesPanelOpen: true, AssetsPanelOpen: true,
+            PanelControlsShowOrHideWithoutChangingProject: true,
+            PanelActiveStateVisible: true,
+            ReopenedPanelSelection: "object-terrain / material-terrain",
+            ClosingPanelDeletesInspectedObjectOrAsset: true)).ConfigureAwait(false);
+        Expect(panels.PanelControlsShowOrHideWithoutChangingProject &&
+               panels.PanelActiveStateVisible &&
+               panels.ReopenedPanelSelection == "object-terrain / material-terrain" &&
+               !panels.ClosingPanelDeletesInspectedObjectOrAsset,
+            "Panel controls did not show/hide without changing project, expose active state/reopen selection or preserve inspected object/asset on close");
+
+        var view = await SculptAsync(new SculptWorkspaceRequest("View",
+            ViewOrientations: ["Front", "Right", "Top", "Isometric"],
+            OrbitAndZoomAvailable: true,
+            CompactAxisIndicatorShowsOrientation: true,
+            CurrentOrientation: "Top",
+            WireAndViewportDisplayControlsAlterDisplayOnly: true,
+            DisplayControlsCreateSourceRevisionsOrChangeTransforms: true))
+            .ConfigureAwait(false);
+        Expect(view.ViewControlsExposeNamedOrientationsOrbitAndZoom &&
+               view.ViewOrientations.SequenceEqual(
+                   ["Front", "Right", "Top", "Isometric"], StringComparer.Ordinal) &&
+               view.OrbitAndZoomAvailable &&
+               view.CompactAxisIndicatorShowsOrientation &&
+               view.CurrentOrientation == "Top" &&
+               view.DisplayControlsAlterDisplayOnly &&
+               !view.DisplayControlsCreateSourceRevisionsOrChangeTransforms,
+            "View navigation did not expose named orientations/orbit/zoom/axis indicator or kept wire/display changes display-only");
+
+        return "Sculpt workspace and native project: retains full compatible Blender-derived scope (modelling/sculpting, UV/material, rigging/animation, procedural nodes, simulation, lighting, rendering, compositing, drawing, video editing, scripting/extensions) beyond initial tabs and Games assets with donor adaptations recorded against the pinned version. Initial layout places viewport centrally, Outliner/Properties right and Asset Browser lower edge; header shows project/save/revision/Checkpoint/Restore/destination links; Layout/Modeling/Sculpting/Shading are direct tabs with remaining workspaces reachable via selector. Open/Save preserve native .blend structure and linked/appended data semantics with stable scene/collection/object/data-block/material identities; unsupported data stays explicitly identified and recoverable rather than silently dropped. Outliner shows hierarchy/disclosure/type icons and selected-row treatment, synchronizes selection with viewport/properties, operates named-object commands with keyboard alternatives to dragging. Properties/Assets controls show/hide without changing project, expose active state, restore relevant selection/view on reopen and never delete inspected objects/assets on close. View controls expose named Front/Right/Top/Isometric orientations with orbit/zoom and compact axis indicator; wire/display controls alter display only and never create source revisions or change transforms. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

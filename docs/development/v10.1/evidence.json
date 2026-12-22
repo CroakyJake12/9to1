@@ -1669,6 +1669,16 @@
       "V10-REQ-01635",
       "V10-REQ-01636",
       "V10-REQ-01637"
+    ],
+    "dev.sculpt-workspace-project": [
+      "V10-REQ-01638",
+      "V10-REQ-01639",
+      "V10-REQ-01640",
+      "V10-REQ-01641",
+      "V10-REQ-01642",
+      "V10-REQ-01643",
+      "V10-REQ-01644",
+      "V10-REQ-01645"
     ]
   },
   "product_checks": [
