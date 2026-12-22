@@ -1,0 +1,58 @@
+<Cui id="work.document-context" version="1">
+  <Actions>
+    <Action name="work.toggle" command="work.toggle" />
+    <Action name="work.close" command="work.close" />
+    <Action name="work.start" command="work.start" />
+    <Action name="work.open" command="work.open" />
+    <Action name="work.propose-edit" command="work.propose-edit" />
+    <Action name="work.inspect" command="work.inspect" />
+    <Action name="work.continue-spaces" command="work.continue-spaces" />
+  </Actions>
+  <Theme Name="user_preference">
+    <Page id="work-document-page">
+      <Container id="work-panel" Type="Vertical Stack" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="6" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Work.PanelOpen}" AccessibleName="Work document content context">
+        <Text id="work-title" Text="{Binding Work.Title}" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
+        <Text id="work-status" Text="{Binding Work.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        <Container id="work-start-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
+          <Text id="work-start-title" Text="Start Work document context beside active item (synthetic only)" FontSize="13" FontWeight="650" />
+          <Container id="work-start-fields" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto Auto" CellGap="6">
+            <Input id="work-context-id" Row="0" Column="0" Type="Text" Value="{Binding Work.ContextId, mode=TwoWay}" placeholdertext="Context identity" accessible-name="Work context identity" MinHeight="28" />
+            <Input id="work-app" Row="0" Column="1" Type="Text" Value="{Binding Work.App, mode=TwoWay}" placeholdertext="App: write, present, boards, canvas, flow, decks, forms" accessible-name="Work app" MinHeight="28" />
+            <Input id="work-document-id" Row="1" Column="0" Type="Text" Value="{Binding Work.DocumentId, mode=TwoWay}" placeholdertext="Document identity" accessible-name="Document identity" MinHeight="28" />
+            <Input id="work-document-title" Row="1" Column="1" Type="Text" Value="{Binding Work.DocumentTitle, mode=TwoWay}" placeholdertext="Document title" accessible-name="Document title" MinHeight="28" />
+          </Container>
+          <Input id="work-document-revision" Type="Text" Value="{Binding Work.DocumentRevision, mode=TwoWay}" placeholdertext="Document revision" accessible-name="Document revision" MinHeight="28" />
+          <Input id="work-document-format" Type="Text" Value="{Binding Work.DocumentFormat, mode=TwoWay}" placeholdertext="Document format" accessible-name="Document format" MinHeight="28" />
+          <Input id="work-document-content" Type="Text" Value="{Binding Work.DocumentContent, mode=TwoWay}" placeholdertext="Document content" accessible-name="Document content" MinHeight="28" />
+          <Button id="work-start" action="work.start" content="Start document context" HorizontalAlignment="Left" Interactive="{Binding Work.CanStart}" MinHeight="32" CornerRadius="10" />
+        </Container>
+        <Container id="work-selection-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
+          <Text id="work-selection-title" Text="Selected content pills: text, slide, objects, range or cards" FontSize="13" FontWeight="650" />
+          <Container id="work-selection-fields" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto Auto" CellGap="6">
+            <Input id="work-selection-kind" Row="0" Column="0" Type="Text" Value="{Binding Work.SelectionKind, mode=TwoWay}" placeholdertext="Kind: text, slide, objects, range, cards" accessible-name="Selection kind" MinHeight="28" />
+            <Input id="work-selection-id" Row="0" Column="1" Type="Text" Value="{Binding Work.SelectionId, mode=TwoWay}" placeholdertext="Selection identity" accessible-name="Selection identity" MinHeight="28" />
+            <Input id="work-selection-label" Row="1" Column="0" Type="Text" Value="{Binding Work.SelectionLabel, mode=TwoWay}" placeholdertext="Selection label" accessible-name="Selection label" MinHeight="28" />
+            <Input id="work-selection-revision" Row="1" Column="1" Type="Text" Value="{Binding Work.SelectionRevision, mode=TwoWay}" placeholdertext="Selection revision" accessible-name="Selection revision" MinHeight="28" />
+          </Container>
+          <Input id="work-selection-excerpt" Type="Text" Value="{Binding Work.SelectionExcerpt, mode=TwoWay}" placeholdertext="Selected text/range excerpt" accessible-name="Selection excerpt" MinHeight="28" />
+          <Button id="work-open" action="work.open" content="Open context" HorizontalAlignment="Left" Interactive="{Binding Work.CanOpen}" MinHeight="32" CornerRadius="10" />
+          <Text id="work-context-message" Text="{Binding Work.ContextMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+        <Container id="work-edit-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
+          <Text id="work-edit-title" Text="Proposed edit in editor/difference view (non-destructive)" FontSize="13" FontWeight="650" />
+          <Container id="work-edit-fields" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto Auto" CellGap="6">
+            <Input id="work-edit-id" Row="0" Column="0" Type="Text" Value="{Binding Work.EditId, mode=TwoWay}" placeholdertext="Edit identity" accessible-name="Edit identity" MinHeight="28" />
+            <Input id="work-edit-description" Row="0" Column="1" Type="Text" Value="{Binding Work.EditDescription, mode=TwoWay}" placeholdertext="Edit description" accessible-name="Edit description" MinHeight="28" />
+            <Input id="work-edit-original" Row="1" Column="0" Type="Text" Value="{Binding Work.OriginalText, mode=TwoWay}" placeholdertext="Original selected text" accessible-name="Original text" MinHeight="28" />
+            <Input id="work-edit-proposed" Row="1" Column="1" Type="Text" Value="{Binding Work.ProposedText, mode=TwoWay}" placeholdertext="Proposed replacement text" accessible-name="Proposed text" MinHeight="28" />
+          </Container>
+          <Button id="work-propose-edit" action="work.propose-edit" content="Propose edit" HorizontalAlignment="Left" Interactive="{Binding Work.CanEdit}" MinHeight="32" CornerRadius="10" />
+          <Text id="work-edit-message" Text="{Binding Work.EditMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Button id="work-inspect" action="work.inspect" content="Inspect original location" HorizontalAlignment="Left" Interactive="{Binding Work.CanInspect}" MinHeight="32" CornerRadius="10" />
+          <Button id="work-continue-spaces" action="work.continue-spaces" content="Continue in Spaces" HorizontalAlignment="Left" Interactive="{Binding Work.CanInspect}" MinHeight="32" CornerRadius="10" />
+          <Text id="work-inspection-message" Text="{Binding Work.InspectionMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>

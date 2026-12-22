@@ -622,7 +622,9 @@ public sealed partial class App
                 blitzView: new Haven.Desktop.Views.Pages.Blitz.BlitzWorkspaceCuiView(
                     _services.GetService<V10FreefallBlitzService>()),
                 createView: new Haven.Desktop.Views.Pages.Create.CreateWorkspaceCuiView(
-                    _services.GetService<V10CreateCandidateService>()));
+                    _services.GetService<V10CreateCandidateService>()),
+                workView: new Haven.Desktop.Views.Pages.Work.WorkDocumentContextCuiView(
+                    _services.GetService<V10WorkDocumentContextService>()));
             var theme = _homeTheme?.Context
                 ?? throw new InvalidOperationException("The original Home theme owner is unavailable.");
             var scene = BrowseNativeSurface.CreateScene(_workspace, this, appearance: null, theme)

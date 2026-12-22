@@ -52,6 +52,7 @@ public static class BrowseNativeSurface
         registry.RegisterObjectRenderer("task.effects", _ => workspace.TaskEffectsView);
         registry.RegisterObjectRenderer("blitz.workspace", _ => workspace.BlitzView);
         registry.RegisterObjectRenderer("create.workspace", _ => workspace.CreateView);
+        registry.RegisterObjectRenderer("work.document", _ => workspace.WorkView);
         registry.BindAuthoredControl("HavenHostMark", _ => new Image { Source = HostMark.Value });
         foreach (var (id, action) in new[]
         {
