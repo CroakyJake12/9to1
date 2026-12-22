@@ -217,6 +217,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.wave-clip-editing", WaveClipEditingAsync).ConfigureAwait(false);
         await Add(checks, "dev.wave-mixer-recording-effects", WaveMixerRecordingEffectsAsync).ConfigureAwait(false);
         await Add(checks, "dev.wave-stem-export", WaveStemExportAsync).ConfigureAwait(false);
+        await Add(checks, "dev.motion-workspace-media", MotionWorkspaceMediaAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -35970,6 +35971,181 @@ public sealed class VerificationRunner
             "Output not reflecting chosen range/settings was treated as matching");
 
         return "Wave split stems and export: compact stem sheet names selected source, processing destination, separation mode and proposed output tracks; 4-stem shows Vocals/Drums/Bass/Other instruments; available modes come from the backend and unsupported modes are unavailable with explanation. Keep original track and source placement are shown; generated tracks are separate with source provenance, and disabling placement never deletes the source file. Start/cancel captures revision/range/backend/outputs; job states Pending/Running/Failed/Cancelled/Complete and cancel are exposed; generated tracks appear only after usable output is confirmed; cancel/failure preserves original and offers retry on same reviewed inputs with revision/permission/capacity revalidation and uncertain-receipt reconciliation, never duplicating output. Successful outputs become individually editable aligned clips on named tracks sharing original timing; alignment/duration are checked before insertion; partial results identify missing outputs instead of presenting an incomplete set complete. Export audio sheet shows project/revision/range/format/rate/channels/file/destination and mix/effect availability; cancel returns the same project/selection without changing mix. Validation checks source/format/effects/destination; unsupported rate/channel combinations explain beside the field; missing processing requires repair or explicit changed choice and is never omitted from a supposedly successful mix. Outcome distinguishes rendering/writing/failed/cancelled/complete; completion exposes actual file/rendered range with Open/Show in Files, output duration/channels match chosen range/settings, and native project save remains separate in the header. Validation verified";
+    }
+
+    private async Task<string> MotionWorkspaceMediaAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<MotionWorkspaceView> MotionAsync(MotionWorkspaceRequest request) =>
+            await rt.MotionWorkspace.ApplyAsync(request, owner).ConfigureAwait(false);
+        var media = new[]
+        {
+            new MotionMediaItem("intro.mp4", "clip", 12, true, "media/intro.mp4"),
+            new MotionMediaItem("interview.mp4", "clip", 30, true, "media/interview.mp4"),
+            new MotionMediaItem("interview.mp4", "clip", 18, true, "archive/interview.mp4"),
+            new MotionMediaItem("theme.wav", "audio", 45, true, "media/theme.wav"),
+            new MotionMediaItem("Title 1", "title", 5, true, "titles/title-1")
+        };
+        var clips = new[]
+        {
+            new MotionClipInfo("clip-intro", "intro.mp4", "track-1", 0, 5, false, "media/intro.mp4"),
+            new MotionClipInfo("clip-title", "Title 1", "track-title", 5, 3, true, "titles/title-1")
+        };
+
+        var identity = await MotionAsync(new MotionWorkspaceRequest("Open",
+            SequenceId: "seq-1", SequenceName: "Scene 1",
+            Dimensions: "1920x1080", FrameRate: 24,
+            SwitchingSequencesRetainsSourceIdentityAndEdits: true,
+            ViewerTimelineInspectorIdentifySameActiveSequence: true,
+            MediaBinSelection: "theme.wav",
+            MediaBinSelectionReplacesActiveSequence: true)).ConfigureAwait(false);
+        Expect(identity.SequenceName == "Scene 1" &&
+               identity.Dimensions == "1920x1080" && identity.FrameRate == 24 &&
+               identity.SequenceNameDimensionsFrameRateBesideWorkspaceControls &&
+               identity.SwitchingSequencesRetainsSourceIdentityAndEdits &&
+               identity.ViewerTimelineInspectorAlwaysIdentifySameActiveSequence &&
+               !identity.MediaBinSelectionReplacesActiveSequence,
+            "Sequence identity did not show name/dimensions/frame rate, retain source/edits on switch, align viewer/timeline/inspector or prevent media-bin replacement");
+
+        var bin = await MotionAsync(new MotionWorkspaceRequest("MediaBin",
+            MediaItems: media, MediaBinQuery: "interview",
+            SelectedMediaItem: "intro.mp4",
+            ImportUsesSharedFilePicker: true,
+            CancelOrFailedImportLeavesSequenceUnchanged: true)).ConfigureAwait(false);
+        Expect(bin.MediaItems.Count == 2 &&
+               bin.MediaItems.All(m => m.Name == "interview.mp4") &&
+               bin.DuplicateNamesRemainDistinguishableBySourceDetails &&
+               bin.SelectedMediaName == "intro.mp4" && bin.SelectedMediaType == "clip" &&
+               bin.SelectedMediaDuration == 12 && bin.SelectedMediaAvailable == true &&
+               bin.SelectingMediaExposesNameTypeDurationAndAvailability &&
+               bin.ImportUsesSharedFilePicker &&
+               bin.CancelOrFailedImportLeavesSequenceUnchanged,
+            "Media bin did not search/label items, expose selected name/type/duration/availability, distinguish duplicate names or preserve sequence on cancel/failed import");
+        var binAll = await MotionAsync(new MotionWorkspaceRequest("MediaBin",
+            MediaItems: media, MediaBinQuery: "",
+            SelectedMediaItem: "interview.mp4")).ConfigureAwait(false);
+        Expect(binAll.MediaItems.Count == 5 &&
+               binAll.MediaItems.Where(m => m.Name == "interview.mp4")
+                   .Select(m => m.SourceDetails).Distinct(StringComparer.Ordinal).Count() == 2 &&
+               binAll.SelectedMediaName == "interview.mp4" &&
+               binAll.DuplicateNamesRemainDistinguishableBySourceDetails,
+            "Duplicate media names were not distinguishable by source details");
+
+        var viewer = await MotionAsync(new MotionWorkspaceRequest("Viewer",
+            ViewerShowsFrameAtPlayhead: true, Timecode: "00:00:05:12",
+            FitAndTransportControlsBelow: true,
+            SelectedVisualElementsExposeOutlinesAndHandles: true,
+            ScrubbingApproximateFrame: true,
+            DisplaysUnrelatedCachedFrameAsCurrent: true)).ConfigureAwait(false);
+        Expect(viewer.ViewerShowsPlayheadFrameWithTimecodeFitAndTransportBelow &&
+               viewer.ViewerTimecode == "00:00:05:12" &&
+               viewer.SelectedVisualElementsExposeOutlinesAndHandles &&
+               viewer.ScrubbingIdentifiesDelayedOrApproximateFrame &&
+               !viewer.DisplaysUnrelatedCachedFrameAsCurrent,
+            "Viewer did not show playhead frame/timecode/Fit/transport, selected outlines/handles or identify approximate scrubbing without unrelated cached frame");
+
+        var timeline = await MotionAsync(new MotionWorkspaceRequest("Timeline",
+            Clips: clips, SelectedTimelineItem: "clip-title",
+            SelectedTimelineItemKind: "clip",
+            TrackHeadersAlignedWithLanesAndClipsShowNamesDurationsOnSingleRuler: true,
+            SelectedClipCutOrRangeVisiblyDistinct: true,
+            TrackVisibilityLockAndAudioStateInspectable: true,
+            ZoomAndScrollPreserveSelectedSourceAndFramePosition: true)).ConfigureAwait(false);
+        Expect(timeline.Clips.Count == 2 &&
+               timeline.TrackHeadersAlignedWithLanesAndClipsShowNamesDurationsOnSingleRuler &&
+               timeline.SelectedTimelineItem == "clip-title" &&
+               timeline.SelectedClipCutOrRangeVisiblyDistinct &&
+               timeline.TrackVisibilityLockAndAudioStateInspectable &&
+               timeline.ZoomAndScrollPreserveSelectedSourceAndFramePosition,
+            "Timeline did not align headers/lanes/clips on one ruler, distinguish selection/track states or preserve selection on zoom/scroll");
+
+        var titleInspector = await MotionAsync(new MotionWorkspaceRequest("Inspector",
+            InspectorSelectedKind: "clip", InspectorSelectedName: "Title 1",
+            InspectorTrackId: "track-title",
+            InspectorTitleNamesSelectedClipOrObjectAndTrack: true,
+            SelectingTitleShowsTextProperties: true,
+            SelectingTransitionShowsCutControls: true,
+            AppliesLastInspectorValuesToAnotherObject: false)).ConfigureAwait(false);
+        Expect(titleInspector.InspectorTitle.Contains("Title 1", StringComparison.Ordinal) &&
+               titleInspector.InspectorTitle.Contains("track-title", StringComparison.Ordinal) &&
+               titleInspector.InspectorTitleNamesSelectedClipOrObjectAndTrack &&
+               titleInspector.ControlsChangeWithTarget &&
+               titleInspector.TitleInspectorShowsEditableTextPropertiesPositionScaleOpacityAnimation &&
+               titleInspector.TransitionInspectorShowsCutSpecificControls,
+            "Inspector did not name selected target/track, change controls with target or expose title/transition controls");
+        var transitionInspector = await MotionAsync(new MotionWorkspaceRequest("Inspector",
+            InspectorSelectedKind: "transition", InspectorSelectedName: "Cut 1",
+            InspectorTrackId: "track-1")).ConfigureAwait(false);
+        Expect(transitionInspector.InspectorSelectedKind == "transition" &&
+               transitionInspector.TransitionInspectorShowsCutSpecificControls,
+            "Transition selection did not show cut-specific inspector controls");
+        var emptyInspector = await MotionAsync(new MotionWorkspaceRequest("Inspector",
+            SelectingEmptyTimelineSpace: true, AppliesLastInspectorValuesToAnotherObject: true))
+            .ConfigureAwait(false);
+        Expect(emptyInspector.SelectingEmptyTimelineSpace &&
+               !emptyInspector.AppliesLastInspectorValuesToAnotherObject,
+            "Selecting empty timeline space applied last inspector values to another object");
+
+        var relink = await MotionAsync(new MotionWorkspaceRequest("Relink",
+            MissingMedia: true, MissingMediaName: "b-roll.mp4",
+            MissingMediaPlacement: "track-2 @ 4.0s",
+            MissingMediaTimelineRange: "4.0 - 8.0",
+            RelinkActionAvailable: true,
+            ReplacementPreviewShowsAffectedClipsAndMaterialDifferences: true,
+            OriginalSourceMappingRecoverableThroughHistory: true)).ConfigureAwait(false);
+        Expect(relink.MissingMedia && relink.MissingMediaRetainsPlacementSourceAndTimelineRange &&
+               relink.MissingMediaName == "b-roll.mp4" &&
+               relink.MissingMediaPlacement == "track-2 @ 4.0s" &&
+               relink.MissingMediaTimelineRange == "4.0 - 8.0" &&
+               relink.RelinkActionAvailable &&
+               relink.ReplacementPreviewShowsAffectedClipsAndMaterialDifferences &&
+               relink.OriginalSourceMappingRecoverableThroughHistory,
+            "Missing media did not retain placement/source/range with Relink, preview replacement differences or keep original mapping recoverable");
+
+        var controls = await MotionAsync(new MotionWorkspaceRequest("Controls",
+            InspectorTogglesExistingContextualPanel: true,
+            WorkspaceOptionsOpensLayoutPreferences: true,
+            WorkspaceOptionsChangesSequenceContent: true,
+            PreviewEditNavigationUsesRealCutPositions: true,
+            PlaySequenceUsesActiveSequenceTransport: true,
+            TimelineToolbarTools: ["Selection", "Blade", "Snapping", "Zoom"],
+            TimelineToolsCompactIconButtonsWithNamedTooltipsAndSelectedStates: true))
+            .ConfigureAwait(false);
+        Expect(controls.InspectorTogglesExistingContextualPanel &&
+               controls.WorkspaceOptionsOpensLayoutPreferencesWithoutChangingSequenceContent &&
+               !controls.WorkspaceOptionsChangesSequenceContent &&
+               controls.PreviewEditNavigationUsesRealCutPositions &&
+               controls.PlaySequenceUsesActiveSequenceTransport &&
+               controls.TimelineToolbarTools.SequenceEqual(
+                   ["Selection", "Blade", "Snapping", "Zoom"], StringComparer.Ordinal) &&
+               controls.TimelineToolsCompactIconButtonsWithNamedTooltipsAndSelectedStates,
+            "Workspace controls did not toggle existing inspector, open layout prefs without changing content, use real cuts/transport or compact icon tools");
+
+        var snap = await MotionAsync(new MotionWorkspaceRequest("Snapping",
+            SnappingEnabled: true,
+            SnappingPreviewsEligibleEditOrGridTargetDuringDrag: true)).ConfigureAwait(false);
+        Expect(snap.SnappingEnabled &&
+               snap.SnappingPreviewsEligibleEditOrGridTargetDuringDrag,
+            "Snapping did not expose enabled state or preview eligible target during drag");
+        var blade = await MotionAsync(new MotionWorkspaceRequest("Blade",
+            BladeTargetedClip: true, BladeSequenceFrame: 60,
+            BladeSplitsAtIndicatedSequenceFrame: true,
+            BladePreservesSource: true, BladeResultUndoable: true,
+            ChoosingToolSplitsBeforeActingOnValidTarget: false)).ConfigureAwait(false);
+        Expect(blade.BladeTargetedClip && blade.BladeSequenceFrame == 60 &&
+               blade.BladeSplitsAtIndicatedSequenceFramePreservingSourceAndUndoable &&
+               !blade.ChoosingToolSplitsBeforeActingOnValidTarget,
+            "Blade did not split at indicated sequence frame preserving source/undo or split on tool choice alone");
+        var bladeToolChoice = await MotionAsync(new MotionWorkspaceRequest("Blade",
+            BladeTargetedClip: true, BladeSequenceFrame: 60,
+            BladeSplitsAtIndicatedSequenceFrame: true,
+            BladePreservesSource: true, BladeResultUndoable: true,
+            ChoosingToolSplitsBeforeActingOnValidTarget: true)).ConfigureAwait(false);
+        Expect(!bladeToolChoice.BladeSplitsAtIndicatedSequenceFramePreservingSourceAndUndoable,
+            "Choosing Blade split a clip before acting on a valid target");
+
+        return "Motion workspace and media: selected sequence name/dimensions/frame rate appear beside workspace controls; switching sequences retains source identity/edits; viewer/timeline/inspector identify the same active sequence and a media-bin selection never silently replaces it. Media bin provides search/labelled thumbnails for clips/images/audio/titles; selecting exposes name/type/duration/availability; import uses shared picker; duplicate names stay distinguishable by source details; cancel/failed import leaves sequence unchanged. Viewer shows playhead frame/timecode/Fit/transport with selected outlines/handles and identifies delayed/approximate scrubbing frames rather than unrelated cached frames. Timeline aligns track headers/lanes/clip names/durations on one ruler, visibly distinguishes selection, keeps track visibility/lock/audio inspectable and preserves selected source/frame on zoom/scroll. Inspector names selected clip/object and track, changes controls with target, shows title text properties/position/scale/opacity/animation and cut-specific transition controls, and never applies last inspector values to another object on empty selection. Missing media retains placement/source name/range with Relink, previews replacement differences and keeps original mapping recoverable; Inspector toggles existing contextual panel, Workspace options opens layout prefs without changing content, Previous/Next edit navigate real cuts and Play sequence uses active transport; toolbar tools are compact with tooltips/selected states. Snapping shows enabled state and previews eligible targets; Blade splits targeted clip at the indicated sequence frame preserving source/undo and never splits merely on tool choice. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

@@ -233,6 +233,7 @@ public sealed class V10Runtime
         WaveClipEditing = new WaveClipEditingService();
         WaveMixer = new WaveMixerService();
         WaveStemExport = new WaveStemExportService();
+        MotionWorkspace = new MotionWorkspaceService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -430,6 +431,7 @@ public sealed class V10Runtime
     public IWaveClipEditingService WaveClipEditing { get; }
     public IWaveMixerService WaveMixer { get; }
     public IWaveStemExportService WaveStemExport { get; }
+    public IMotionWorkspaceService MotionWorkspace { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

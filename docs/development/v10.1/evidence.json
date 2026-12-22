@@ -1629,6 +1629,18 @@
       "V10-REQ-01603",
       "V10-REQ-01604",
       "V10-REQ-01605"
+    ],
+    "dev.motion-workspace-media": [
+      "V10-REQ-01606",
+      "V10-REQ-01607",
+      "V10-REQ-01608",
+      "V10-REQ-01609",
+      "V10-REQ-01610",
+      "V10-REQ-01611",
+      "V10-REQ-01612",
+      "V10-REQ-01613",
+      "V10-REQ-01614",
+      "V10-REQ-01615"
     ]
   },
   "product_checks": [
