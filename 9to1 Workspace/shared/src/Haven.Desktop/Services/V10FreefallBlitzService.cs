@@ -15,6 +15,14 @@ internal sealed class V10FreefallBlitzService
         _foundation = foundation ?? throw new ArgumentNullException(nameof(foundation));
     }
 
+    public async Task SetDenyLayerAsync(bool deny, CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        await runtime.Permissions.SetPolicyLayersAsync(deny
+            ? [new PolicyLayer("synthetic-deny", [], Deny: true)]
+            : [], runtime.OwnerContext, token).ConfigureAwait(false);
+    }
+
     public async Task<(string ApprovalId, string ParametersHash, string State)> CreateSyntheticApprovalAsync(
         string command, string revision, CancellationToken token = default)
     {

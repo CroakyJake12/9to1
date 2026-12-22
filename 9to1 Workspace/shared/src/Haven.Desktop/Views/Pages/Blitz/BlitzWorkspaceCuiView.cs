@@ -20,7 +20,7 @@ internal sealed class BlitzWorkspaceCuiView : ContentControl, ICuiWritableBindin
     private readonly V10FreefallBlitzService? _service;
     private readonly CuiSceneHost _host;
     private bool _disposed, _panelOpen = true;
-    private string _command = "say Synthetic Blitz ready", _revision = "rev-1", _sessionId = "blitz-session-1", _approvalRef = "approval-1", _threadId = "thread-synthetic-1", _targetId = "target-synthetic-1", _sessionMessage = "No Blitz session opened yet.", _threadTitle = "Synthetic Blitz fixture thread", _sessionStateMessage = "No observation, action receipt or takeover yet.", _approvalMessage = "No synthetic approval created yet.";
+    private string _command = "say Synthetic Blitz ready", _revision = "rev-1", _sessionId = "blitz-session-1", _approvalRef = "approval-1", _threadId = "thread-synthetic-1", _targetId = "target-synthetic-1", _sessionMessage = "No Blitz session opened yet.", _threadTitle = "Synthetic Blitz fixture thread", _sessionStateMessage = "No observation, action receipt or takeover yet.", _approvalMessage = "No synthetic approval created yet.", _policyMessage = "Synthetic permission layer: none (Guardian grant wildcard still applies).";
     private string _donorInfo = "Loading pinned donor identity...", _translation = "No donor command translated yet.", _ack = "No typed command dispatched; no receipt yet.", _status = "Synthetic-only Blitz computer-use bridge. No click, type, launch or OS action is sent by this panel.";
 
     public BlitzWorkspaceCuiView(V10FreefallBlitzService? service)
@@ -71,6 +71,9 @@ internal sealed class BlitzWorkspaceCuiView : ContentControl, ICuiWritableBindin
     public string ThreadTitle { get => _threadTitle; set { _threadTitle = value; Notify(); } }
     public string SessionStateMessage { get => _sessionStateMessage; private set { _sessionStateMessage = value; Notify(); } }
     public string ApprovalMessage { get => _approvalMessage; private set { _approvalMessage = value; Notify(); } }
+    public string PolicyMessage { get => _policyMessage; private set { _policyMessage = value; Notify(); } }
+    public bool CanRecord => _service is not null && SessionId.Trim().Length > 0 && SessionMessage.StartsWith("active", StringComparison.Ordinal);
+    public bool CanSetPolicy => _service is not null;
     public bool CanCreateApproval => _service is not null && Command.Trim().Length > 0 && ExpectedRevision.Trim().Length > 0;
     public bool CanCreateThread => _service is not null && _threadTitle.Trim().Length > 0;
     public bool CanObserve => _service is not null && SessionId.Trim().Length > 0 && SessionMessage.StartsWith("active", StringComparison.Ordinal);
@@ -119,6 +122,9 @@ internal sealed class BlitzWorkspaceCuiView : ContentControl, ICuiWritableBindin
             "Blitz.CanOpenSession" => CanOpenSession,
             "Blitz.ApprovalMessage" => ApprovalMessage,
             "Blitz.CanCreateApproval" => CanCreateApproval,
+            "Blitz.PolicyMessage" => PolicyMessage,
+            "Blitz.CanRecord" => CanRecord,
+            "Blitz.CanSetPolicy" => CanSetPolicy,
             "Blitz.ThreadTitle" => ThreadTitle,
             "Blitz.SessionStateMessage" => SessionStateMessage,
             "Blitz.CanCreateThread" => CanCreateThread,
@@ -136,6 +142,8 @@ internal sealed class BlitzWorkspaceCuiView : ContentControl, ICuiWritableBindin
         "blitz.execute" => CanExecute,
         "blitz.open-session" => CanOpenSession,
         "blitz.create-approval" => CanCreateApproval,
+        "blitz.set-recording" => CanRecord,
+        "blitz.set-policy" => CanSetPolicy,
         "blitz.create-thread" => CanCreateThread,
         "blitz.observe" => CanObserve,
         "blitz.takeover" or "blitz.close-session" => CanTakeover,
@@ -202,6 +210,19 @@ internal sealed class BlitzWorkspaceCuiView : ContentControl, ICuiWritableBindin
                 ApprovalRef = approvalId;
                 ApprovalMessage = $"{approvalId} · state {state} · exact parameters hash {hash[..16]}… for target-synthetic-1@{ExpectedRevision.Trim()}";
                 Status = "Created and decided a synthetic canonical approval for target-synthetic-1; no real target or OS action was approved.";
+            }
+            else if (command == "blitz.set-recording")
+            {
+                var recording = await _service.SetRecordingAsync(SessionId.Trim(), true, "synthetic-session", token);
+                PolicyMessage = $"Recording: enabled {recording.RecordingEnabled} · classification {recording.RecordingClassification} · state {recording.State} · revision {recording.Revision}";
+                Status = "Opted the synthetic Blitz session into recording; no OS capture was started by this product panel.";
+            }
+            else if (command == "blitz.set-policy")
+            {
+                var deny = parameter is true;
+                await _service.SetDenyLayerAsync(deny, token);
+                PolicyMessage = deny ? "Canonical Guardian deny policy layer set for synthetic verification." : "Canonical Guardian deny policy layer cleared; wildcard grant applies again.";
+                Status = deny ? "Set deny layer: next Blitz open/action should be denied by Guardian without OS action." : "Cleared the synthetic deny policy layer.";
             }
             else if (command == "blitz.execute")
             {
