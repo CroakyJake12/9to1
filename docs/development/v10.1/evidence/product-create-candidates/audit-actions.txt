@@ -2,6 +2,7 @@
       1 "action":"create_workspace.brief_started"
       1 "action":"create_workspace.candidate_committed"
       1 "action":"create_workspace.candidate_generated"
+      1 "action":"create_workspace.candidate_refined"
       1 "action":"create_workspace.candidates_compared"
       2 "action":"create_workspace.candidate_selected"
       1 "action":"create_workspace.export_finished"

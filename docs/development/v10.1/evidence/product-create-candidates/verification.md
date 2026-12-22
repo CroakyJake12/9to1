@@ -139,3 +139,28 @@ Private Xvfb `:98`; disposable profile; source-built Release binary.
 - **Incomplete/partial render** export (`incomplete = true`) was not exercised;
   the verified export has `incomplete = false`.
 - R-0017 remains `ACKNOWLEDGED`, not `READY_FOR_INTEGRATION`.
+
+## Refine candidate verified (2026-12-22)
+
+- Real Automations Create CUI on the disposable profile:
+  - Inspected base candidate was `cand-1` (from the earlier Select/inspect).
+  - Clicked **Refine candidate** with candidate `cand-3`, version `v1-refined`,
+    instruction `Use a brighter synthetic background`, preview `image` /
+    `synthetic://preview/1`, playback `play; pause`, render state `complete`,
+    format `png`, editable native `yes`.
+  - Canonical `platform.create-workspace.json` created `cand-3`, version
+    `v1-refined`, `derivedFromCandidateId = cand-1`,
+    `refineInstruction = Use a brighter synthetic background`; message
+    `Refined selected version v1 into v1-refined; existing candidates remain
+    available.` Existing candidates were retained.
+  - Audit `create_workspace.candidate_refined`.
+  - Evidence: `create-candidate-refined.png`, `platform.create-workspace.json`.
+- Release build: `Build succeeded, 0 Error(s)`.
+
+## Remaining R-0017 gap
+
+- Incomplete/partial-render export (`incomplete = true`) was not exercised:
+  attempts to change the export identity to a fresh export and set partial
+  `yes` did not dispatch in this run. The canonical export remains a completed
+  export with `incomplete = false`.
+- R-0017 remains `ACKNOWLEDGED`, not `READY_FOR_INTEGRATION`.
