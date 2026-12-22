@@ -9,6 +9,7 @@
     <Action name="blitz.observe" command="blitz.observe" />
     <Action name="blitz.takeover" command="blitz.takeover" />
     <Action name="blitz.close-session" command="blitz.close-session" />
+    <Action name="blitz.create-approval" command="blitz.create-approval" />
   </Actions>
   <Theme Name="user_preference">
     <Page id="blitz-page">
@@ -43,6 +44,8 @@
           <Text id="blitz-execute-title" Text="Typed dispatch and canonical receipt" FontSize="13" FontWeight="650" />
           <Input id="blitz-session" Type="Text" Value="{Binding Blitz.SessionId, mode=TwoWay}" placeholdertext="Existing Blitz session identity" accessible-name="Blitz session identity" MinHeight="30" />
           <Input id="blitz-approval" Type="Text" Value="{Binding Blitz.ApprovalRef, mode=TwoWay}" placeholdertext="Review approval reference" accessible-name="Review approval reference" MinHeight="30" />
+          <Button id="blitz-create-approval" action="blitz.create-approval" content="Create synthetic approval" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanCreateApproval}" MinHeight="32" CornerRadius="10" />
+          <Text id="blitz-approval-message" Text="{Binding Blitz.ApprovalMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Button id="blitz-execute" action="blitz.execute" content="Dispatch typed command" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanExecute}" MinHeight="32" CornerRadius="10" />
           <Text id="blitz-ack" Text="{Binding Blitz.AckMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>

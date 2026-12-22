@@ -1,4 +1,6 @@
-      1 "action":"blitz.action"
+      1 "action":"approval.decided"
+      1 "action":"approval.requested"
+      2 "action":"blitz.action"
       1 "action":"blitz.session_closed"
-      2 "action":"blitz.session_opened"
+      3 "action":"blitz.session_opened"
       1 "action":"blitz.takeover"

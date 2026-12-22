@@ -15,6 +15,23 @@ internal sealed class V10FreefallBlitzService
         _foundation = foundation ?? throw new ArgumentNullException(nameof(foundation));
     }
 
+    public async Task<(string ApprovalId, string ParametersHash, string State)> CreateSyntheticApprovalAsync(
+        string command, string revision, CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        var translation = await runtime.FreefallBlitz.TranslateAsync(command, revision, runtime.OwnerContext, token)
+            .ConfigureAwait(false);
+        var target = new ResourceRef("target-synthetic-1", "F-INTEL", "blitz.target", revision);
+        var request = await runtime.Permissions.RequestApprovalAsync(new ApprovalInput(
+            runtime.OwnerContext.Principal, "blitz.action", V10Contract.Version, [target], [revision],
+            runtime.OwnerContext.Scope, "Synthetic Blitz " + translation.Kind + " for " + command,
+            translation.RequiresReview ? ApprovalRisk.High : ApprovalRisk.Medium, translation.PayloadDigest,
+            DateTimeOffset.UtcNow.AddMinutes(5), SingleUse: true), runtime.OwnerContext, token).ConfigureAwait(false);
+        var decided = await runtime.Permissions.DecideApprovalAsync(request.ApprovalId, true, null,
+            runtime.OwnerContext, token).ConfigureAwait(false);
+        return (decided.ApprovalId, translation.PayloadDigest, decided.State.ToString());
+    }
+
     public async Task<(string ThreadId, string Title)> CreateSyntheticThreadAsync(string title,
         CancellationToken token = default)
     {

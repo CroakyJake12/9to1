@@ -153,3 +153,45 @@ Blitz session, click, type, launch or OS action was performed.
 - `blitz.session_observed` and `blitz.action` acknowledged audit entries were
   not produced; observed audit has `blitz.action` denied.
 - R-0014 remains `ACKNOWLEDGED`, not `READY_FOR_INTEGRATION`.
+
+## Typed dispatch acknowledged with synthetic canonical approval (2026-12-22)
+
+- Added synthetic-fixture **Create synthetic approval** to the Blitz CUI/host.
+  It translates `say Synthetic Blitz ready`, requests a canonical Guardian
+  approval for `blitz.action` / `F-INTEL` / `blitz.target` target
+  `target-synthetic-1@rev-1`, scope local/main/local-owner, risk Medium,
+  exact parameters hash matching the translation, and decides it as
+  `Approved` (medium risk may be decided by the local-owner caller).
+- Verified in the real CUI on the disposable profile:
+  - Created synthetic fixture thread `thread-49d4873ca9c04feb1ab7a47bc663de…`
+    and opened active Blitz session `blitz-89e5038b099748f787ef7fdcab416c32`.
+  - **Create synthetic approval** produced canonical approval
+    `approval-389be11132e047fcaa831797229f7314`:
+    caller `user:local-owner`, action `blitz.action@10.1.0`, target
+    `target-synthetic-1@rev-1`, exact parameters hash `8ffe25db…4b8c58`,
+    `state = Approved`, `singleUse = true`.
+  - Donor command `say Synthetic Blitz ready` translated to typed `say`
+    (`blitz.observe`, `requiresReview=false`, complete).
+  - **Dispatch typed command** with that approval produced canonical
+    `ActionAck`:
+    - action `freefall-8ffe25db4df01b7d`
+    - `ack = acknowledged`
+    - `sequence = 1` (session observation sequence incremented 0 → 1)
+    - `receipt = operation-ed7fc226f5564caeacbc7e625e998a9d6`
+    - `reason = none`
+  - Audit has `blitz.action` acknowledged; no OS action was sent by the panel.
+- Evidence: `blitz-synthetic-approval.png`,
+  `blitz-typed-dispatch-acknowledged.png`, `intel.blitz.json`,
+  `guardian.authority.json`, `intel.threads.json`, `audit-actions.txt`.
+- Release build: `Build succeeded, 0 Error(s)`.
+
+## Remaining R-0014 gaps
+
+- Guardian **denied-permission** path (deny-by-default enforcement) and
+  `ActionAck = denied` for review/permission paths were not exercised; the
+  prior `approval_not_found` denial remains recorded.
+- Recording opt-in (`recordingEnabled=true`) and recording-policy denial were
+  not exercised.
+- Platform-adapter qualification for Linux X11/Wayland, Windows and macOS
+  (V10-ADD-047) is not recorded.
+- R-0014 remains `ACKNOWLEDGED`; not `READY_FOR_INTEGRATION`.
