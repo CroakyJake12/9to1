@@ -195,3 +195,14 @@ Blitz session, click, type, launch or OS action was performed.
 - Platform-adapter qualification for Linux X11/Wayland, Windows and macOS
   (V10-ADD-047) is not recorded.
 - R-0014 remains `ACKNOWLEDGED`; not `READY_FOR_INTEGRATION`.
+
+## Recording/deny control reopen attempt (2026-12-22)
+
+- Reopened the built candidate on the disposable profile. The Automations shell
+  rendered, but the real **Blitz** top-bar control did not open its panel on
+  repeated pointer clicks or keyboard activation; the **Task effects** and model
+  picker panels opened normally, and the Blitz button showed its tooltip. Because
+  the Blitz panel could not be reopened, **Start session recording**,
+  recording-policy denial and the **Guardian deny policy layer** transport were
+  not exercised; no new screenshots/canonical state were captured for them.
+- No OS action was performed. R-0014 remains `ACKNOWLEDGED`.
