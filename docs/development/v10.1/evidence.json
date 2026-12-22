@@ -1389,6 +1389,15 @@
       "V10-REQ-01415",
       "V10-REQ-01416",
       "V10-REQ-01417"
+    ],
+    "dev.connect-sending-workspace": [
+      "V10-REQ-01418",
+      "V10-REQ-01419",
+      "V10-REQ-01420",
+      "V10-REQ-01421",
+      "V10-REQ-01422",
+      "V10-REQ-01423",
+      "V10-REQ-01424"
     ]
   },
   "product_checks": [

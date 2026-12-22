@@ -188,6 +188,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.planner-recurrence-workspace", PlannerRecurrenceWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.connect-identities", ConnectIdentitiesAsync).ConfigureAwait(false);
         await Add(checks, "dev.connect-mail-workspace", ConnectMailWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.connect-sending-workspace", ConnectSendingWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -31986,6 +31987,169 @@ public sealed class VerificationRunner
             "Failed sync was treated as no matches in mail search");
 
         return "Connect Mail workspace uses folder/account column left, message list middle and reading/compose pane right; header identifies the current mailbox and New message; mailbox-scoped search sits above the list and selection remains visible while reading. Inbox, Drafts, Sent, Archive and Trash show real provider/local states and unread counts; rows show sender/time/subject/preview/attachment indicator; unread emphasis and selection tint are distinct; a subject match alone never combines messages from different accounts. Reading shows subject, sender address, recipients, timestamp, body and complete-headers disclosure; HTML renders safely, remote resources respect the setting and a blocked image identifies a load choice without hiding the message. Reply, Reply all, Forward, Archive, mark read/unread, Move and Trash are available where supported with secondary operations in a compact ellipsis; hover/keyboard focus reveal row actions without shifting text; bulk selection shows its count and applies only supported actions. Search shows account/folder scope, narrows by sender/recipient/date/attachment presence, discloses missing bodies/offline limitations, separates no matches from failed sync, opens the exact account-owned message and retains search for return. New message opens a retained draft with explicit From, To, Cc/Bcc disclosure, Subject and rich body; recipient pills have remove actions; unknown/incomplete addresses remain editable and prevent invalid submission. Reply/Reply all retain source account/relationship/recipients, allow deliberate From/recipient changes showing actual addresses, keep quoted source editable where supported and never alter the received original. Rich composition offers inline formatting, plain-text conversion when required, sending-identity signatures and explicit conversion/attachment of unsupported embedded objects rather than silent stripping. Attachments use the canonical picker with filename/size/readiness pills, preview/remove/download, distinct Preparing/Ready/Failed/Unavailable states and explicit hosted-link sharing rather than invisible replacement. Drafts save locally with visible status and sync where supported, restore unsent work on close/reopen, retain both recoverable concurrent provider revisions or a reviewable merge, and keep the editor open with text available on autosave failure. Validation verified";
+    }
+
+    private async Task<string> ConnectSendingWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<ConnectSendingView> SendingAsync(ConnectSendingRequest request) =>
+            await rt.ConnectSending.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var draft = await SendingAsync(new ConnectSendingRequest("Open", MessageId: "msg-1",
+            FromIdentity: "alice@example.com",
+            Recipients: ["bob@example.com", "carol@example.com"],
+            Attachments: ["file.pdf"], AttachmentReadiness: "Ready", ReadyDraft: true,
+            AgentGeneratedDraft: true, TextGenerationFinished: true,
+            Subject: "Quarterly report")).ConfigureAwait(false);
+        Expect(draft.SectionHeading == "Connect sending and scheduled mail" &&
+               draft.MessageId == "msg-1" && draft.Subject == "Quarterly report" &&
+               draft.SendPrimaryAtBottomOfReadyDraft &&
+               draft.ScheduleAdjacentOrInAttachedMenu &&
+               draft.SubmissionShowsSelectedFromIdentityExactRecipientsAndAttachmentReadiness &&
+               draft.FromIdentity == "alice@example.com" &&
+               draft.ExactRecipients.SequenceEqual(
+                   ["bob@example.com", "carol@example.com"], StringComparer.Ordinal) &&
+               draft.AttachmentReadiness == "Ready" &&
+               draft.AgentGeneratedDraftUsesSameSubmissionBoundary &&
+               !draft.AgentDraftAutoSentOnGenerationFinish &&
+               draft.SendState == "Draft" &&
+               draft.SendStates.SequenceEqual(
+                   ["Draft", "Queued", "Sending", "Sent", "Failed", "Cancelled"], StringComparer.Ordinal) &&
+               draft.SentRequiresActualProviderAcceptance &&
+               !draft.ProviderAccepted && !draft.SentConfirmed &&
+               !draft.AutoResubmitUnderNewIdentity,
+            "Send action did not show primary Send at the ready draft bottom, adjacent Schedule, From/recipients/attachment readiness or Agent draft boundary");
+
+        var queued = await SendingAsync(new ConnectSendingRequest("Send", SendState: "Queued"))
+            .ConfigureAwait(false);
+        Expect(queued.SendState == "Queued" && !queued.SentConfirmed &&
+               !queued.ProviderAccepted,
+            "Queued state was not distinguishable or was treated as sent");
+        var sending = await SendingAsync(new ConnectSendingRequest("Send", SendState: "Sending"))
+            .ConfigureAwait(false);
+        Expect(sending.SendState == "Sending" && !sending.SentConfirmed,
+            "Sending state was not distinguishable or was treated as sent");
+        var failed = await SendingAsync(new ConnectSendingRequest("Send", SendState: "Failed",
+            ProviderAccepted: false, Error: "Provider rejected the message"))
+            .ConfigureAwait(false);
+        Expect(failed.SendState == "Failed" && !failed.SentConfirmed &&
+               failed.MessageRetainedWithError && failed.Error == "Provider rejected the message" &&
+               !failed.AutoResubmitUnderNewIdentity,
+            "Failed send did not retain the message/error or prevent auto-resubmission");
+        var sent = await SendingAsync(new ConnectSendingRequest("Send", SendState: "Sent",
+            ProviderAccepted: true)).ConfigureAwait(false);
+        Expect(sent.SendState == "Sent" && sent.ProviderAccepted && sent.SentConfirmed &&
+               sent.SentRequiresActualProviderAcceptance,
+            "Sent state did not require actual provider acceptance");
+        var ambiguous = await SendingAsync(new ConnectSendingRequest("Send",
+            AmbiguousTimeout: true, ProviderAccepted: false)).ConfigureAwait(false);
+        Expect(ambiguous.AmbiguousTimeout &&
+               ambiguous.AmbiguousTimeoutUnconfirmedUntilReconciliation &&
+               ambiguous.SendState == "Unconfirmed" && !ambiguous.SentConfirmed &&
+               ambiguous.MessageRetainedWithError && !ambiguous.AutoResubmitUnderNewIdentity,
+            "An ambiguous timeout was treated as confirmed sent, deleted or auto-resubmitted");
+        var reconciled = await SendingAsync(new ConnectSendingRequest("Send",
+            AmbiguousTimeout: true, Reconcile: true, ProviderAccepted: true))
+            .ConfigureAwait(false);
+        Expect(reconciled.Reconciled && reconciled.SentConfirmed &&
+               !reconciled.AmbiguousTimeoutUnconfirmedUntilReconciliation,
+            "Reconciling an ambiguous timeout did not confirm actual provider acceptance");
+
+        var undoHold = await SendingAsync(new ConnectSendingRequest("Open",
+            UndoSendOffer: "PreSubmissionHold", UndoLimit: "5 seconds",
+            CountdownRemainingSeconds: 4, UndoBoundaryPassed: false))
+            .ConfigureAwait(false);
+        Expect(undoHold.UndoSendOffer == "PreSubmissionHold" &&
+               undoHold.UndoSendOfferedOnlyDuringRealBoundary &&
+               undoHold.UndoLimit == "5 seconds" &&
+               undoHold.CountdownReflectsRealBoundary &&
+               undoHold.CountdownRemainingSeconds == 4 &&
+               !undoHold.UndoBoundaryPassed && !undoHold.UndoPromisedAfterIrreversible,
+            "Undo Send was not offered only during the real hold with a real countdown");
+        var undoRecall = await SendingAsync(new ConnectSendingRequest("Open",
+            UndoSendOffer: "ProviderRecall", UndoLimit: "30 seconds",
+            CountdownRemainingSeconds: 12, UndoBoundaryPassed: false))
+            .ConfigureAwait(false);
+        Expect(undoRecall.UndoSendOfferedOnlyDuringRealBoundary &&
+               undoRecall.UndoLimit == "30 seconds" &&
+               undoRecall.CountdownRemainingSeconds == 12,
+            "Provider recall Undo Send interval/limit/countdown was not represented");
+        var irreversible = await SendingAsync(new ConnectSendingRequest("Open",
+            UndoSendOffer: "None", UndoBoundaryPassed: true,
+            MessageVisibleInRecipientView: true)).ConfigureAwait(false);
+        Expect(!irreversible.UndoSendOfferedOnlyDuringRealBoundary &&
+               irreversible.UndoBoundaryPassed &&
+               !irreversible.UndoPromisedAfterIrreversible,
+            "Undo Send continued to promise cancellation after the irreversible boundary");
+
+        var schedule = await SendingAsync(new ConnectSendingRequest("Schedule", Schedule: true,
+            Subject: "Later report", FromIdentity: "alice@example.com",
+            Recipients: ["bob@example.com"], AttachmentReadiness: "Ready",
+            ScheduleDate: "2026-12-24", ScheduleTime: "09:00", ScheduleTimezone: "UTC",
+            ScheduleExecutor: "9to1Cloud", DeviceMustBeOnline: false,
+            BackToDraftAvailable: true)).ConfigureAwait(false);
+        Expect(schedule.ScheduleFormOpen &&
+               schedule.ScheduleReviewCompactShowsSubjectToFromDateTimeTimezoneAttachmentReadiness &&
+               schedule.ScheduleSubject == "Later report" &&
+               schedule.ScheduleTo.SequenceEqual(["bob@example.com"], StringComparer.Ordinal) &&
+               schedule.ScheduleFrom == "alice@example.com" &&
+               schedule.ScheduleDate == "2026-12-24" && schedule.ScheduleTime == "09:00" &&
+               schedule.ScheduleTimezone == "UTC" &&
+               schedule.ScheduleAttachmentReadiness == "Ready" &&
+               schedule.PrimaryScheduleSendBelowBackToDraft &&
+               schedule.BackToDraftAvailable &&
+               schedule.ScheduleExecutor == "9to1Cloud" &&
+               schedule.ScheduleExecutorNamed && schedule.DeviceOnlineRequirementDisclosed &&
+               !schedule.DeviceMustBeOnline,
+            "Schedule form did not show compact review, primary Schedule send below Back to draft, executor or online requirement");
+        var deviceSchedule = await SendingAsync(new ConnectSendingRequest("Schedule",
+            Schedule: true, ScheduleExecutor: "ThisDevice")).ConfigureAwait(false);
+        Expect(deviceSchedule.ScheduleExecutor == "ThisDevice" &&
+               deviceSchedule.DeviceMustBeOnline &&
+               deviceSchedule.DeviceOnlineRequirementDisclosed &&
+               deviceSchedule.ScheduleExecutorNamed,
+            "Device-executed schedule did not disclose the online requirement");
+
+        var scheduledChanges = await SendingAsync(new ConnectSendingRequest("ScheduledChanges",
+            ScheduledMessageReachable: true, NextSendTime: "2026-12-24 09:00 UTC",
+            ScheduleExecutor: "Provider", EditPendingOperation: true,
+            CancelBeforeSubmission: true, RaceWithSubmission: true,
+            RaceResult: "Message already accepted; cancel did not recall it",
+            ProviderAcceptedForCancel: true, CancelTimerDescribedAsRecall: false))
+            .ConfigureAwait(false);
+        Expect(scheduledChanges.ScheduledMessagesReachableWithNextSendTimeAndExecutor &&
+               scheduledChanges.NextSendTime == "2026-12-24 09:00 UTC" &&
+               scheduledChanges.ScheduleExecutor == "Provider" &&
+               scheduledChanges.EditOrCancelBeforeSubmissionUpdatesSamePendingOperation &&
+               scheduledChanges.RaceWithSubmissionReportsRealResult &&
+               scheduledChanges.RaceResult == "Message already accepted; cancel did not recall it" &&
+               scheduledChanges.CancelTimerNotDescribedAsRecallOfProviderAcceptedMessage,
+            "Scheduled changes did not keep reachability/next time/executor, update the same pending operation or report the real race/cancel result");
+
+        var retry = await SendingAsync(new ConnectSendingRequest("Retry", Retry: true,
+            PreviousOperationChecked: true, PreviouslyAccepted: true,
+            ChangedRecipientOrBody: false, ContentRevision: "r1",
+            Attachments: ["file.pdf"], FromIdentity: "alice@example.com",
+            RestoringConnectOrReconnecting: true,
+            QueuedMessageSubmittedTwice: false)).ConfigureAwait(false);
+        Expect(retry.RetryPreservesReviewedContentAttachmentsAndSendingIdentity &&
+               retry.RetryChecksPreviousOutcomeFirst &&
+               retry.PreviousOperationChecked && retry.PreviouslyAccepted &&
+               !retry.ChangedRecipientOrBodyCreatesExplicitNewSendRevision &&
+               retry.ContentRevision == "r1" &&
+               retry.RestoreOrReconnectDoesNotSubmitQueuedMessageTwice &&
+               !retry.QueuedMessageSubmittedTwice,
+            "Retry did not preserve reviewed content/identity, check the previous outcome first or avoid duplicate queued submission on reconnect");
+        var retryChanged = await SendingAsync(new ConnectSendingRequest("Retry", Retry: true,
+            PreviousOperationChecked: true, PreviouslyAccepted: true,
+            ChangedRecipientOrBody: true, ContentRevision: "r1")).ConfigureAwait(false);
+        Expect(retryChanged.ChangedRecipientOrBodyCreatesExplicitNewSendRevision &&
+               retryChanged.ContentRevision == "r2" &&
+               retryChanged.RetryChecksPreviousOutcomeFirst,
+            "Changed recipient/body on retry did not create an explicit new send revision");
+
+        return "Connect sending and scheduled mail: Send is the primary action at the bottom of a ready draft with Schedule adjacent or in its attached menu; before submission the selected From identity, exact recipients and attachment readiness are visible; an Agent-generated draft uses the same submission boundary and never sends just because text generation finishes. Send states transition Draft/Queued/Sending/Sent/Failed/Cancelled; Sent requires actual provider acceptance; an ambiguous timeout remains unconfirmed until reconciliation; the message and error are retained rather than deleted or auto-resubmitted under a new identity. Undo Send is offered only during the actual pre-submission hold or supported provider recall interval with stated limits and real countdown; after the irreversible boundary the interface does not promise cancellation merely because the message has not appeared in the recipient view. Schedule opens a compact review showing subject, To/From identities, date, time, timezone and attachment readiness, with primary Schedule send below Back to draft, naming provider/9to1 cloud/this device as executor and disclosing online requirements. Scheduled messages remain reachable with next send time/executor; editing/cancelling before submission updates the same pending operation; a submission race reports its real result and timer cancellation is not described as recalling a provider-accepted message. Retry preserves reviewed content/attachments/sending identity and checks whether the previous operation was accepted first; changed recipients/body create an explicit new send revision; restoring Connect or reconnecting an account never submits a queued message twice. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
