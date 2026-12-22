@@ -60,6 +60,7 @@ public sealed partial class App : Avalonia.Application
         collection.AddSingleton<Haven.Desktop.Services.V10DevelopmentReviewService>();
         collection.AddSingleton<Haven.Desktop.Services.V10DevelopmentDesignInputsService>();
         collection.AddSingleton<Haven.Desktop.Services.V10OrganiseContextService>();
+        collection.AddSingleton<Haven.Desktop.Services.V10TaskEffectActivityService>();
         collection.AddSingleton<HavenOS.Files.NativeHost.IFilesCanonicalOperationRecorder>(provider =>
             provider.GetRequiredService<Haven.Desktop.Services.V10FoundationService>());
         collection.AddHavenPlannerInfrastructure();
