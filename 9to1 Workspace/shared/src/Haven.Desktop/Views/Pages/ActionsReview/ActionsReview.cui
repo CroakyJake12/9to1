@@ -84,8 +84,8 @@
           <Container id="actions-act-actions2" Type="Horizontal Stack" CellGap="6">
             <Button id="actions-approve-exact" action="actions.approve-exact" content="Approve exact request" Interactive="{Binding Actions.CanApproveExact}" MinHeight="32" CornerRadius="10" />
             <Button id="actions-execute-action" action="actions.execute-action" content="Execute action" Interactive="{Binding Actions.CanExecuteAction}" MinHeight="32" CornerRadius="10" />
-            <Button id="actions-prepare-files" action="actions.prepare-files" content="Prepare file move" Interactive="{Binding Actions.CanPrepareFiles}" MinHeight="32" CornerRadius="10" />
           </Container>
+          <Button id="actions-prepare-files" action="actions.prepare-files" content="Prepare file move fixture (synthetic)" HorizontalAlignment="Left" Interactive="{Binding Actions.CanPrepareFiles}" MinHeight="32" CornerRadius="10" />
           <Text id="actions-action-message" Text="{Binding Actions.ActionMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
       </Container>
