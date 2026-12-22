@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-22T10:45:45.893373+00:00",
+  "generated_at": "2026-12-22T10:58:10.940236+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 1895,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1072,
+      "NOT_STARTED": 1888,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1079,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
@@ -24,7 +24,7 @@
       "F-INFO": 210,
       "F-TRUST": 98,
       "F-INTEL": 27,
-      "F-PLAT": 53,
+      "F-PLAT": 60,
       "F-DEV": 651,
       "GOVERNANCE": 33
     },
@@ -43,9 +43,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 178,
+      "passed": 179,
       "failed": 0,
-      "total": 178,
+      "total": 179,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -5655,10 +5655,12 @@
       "status": "IN_PROGRESS",
       "covered_requirement_count": 3,
       "foundation_runtime_verified_requirements": [
-        "V10-REQ-01484"
+        "V10-REQ-01484",
+        "V10-REQ-01496"
       ],
-      "remaining_requirement_count": 2,
+      "remaining_requirement_count": 1,
       "evidence_checks": [
+        "dev.projector-controls-requests",
         "dev.projector-gallery-surface"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -5728,10 +5730,15 @@
         "V10-REQ-01487",
         "V10-REQ-01488",
         "V10-REQ-01493",
-        "V10-REQ-01495"
+        "V10-REQ-01495",
+        "V10-REQ-01497",
+        "V10-REQ-01498",
+        "V10-REQ-01499",
+        "V10-REQ-01502"
       ],
-      "remaining_requirement_count": 9,
+      "remaining_requirement_count": 5,
       "evidence_checks": [
+        "dev.projector-controls-requests",
         "dev.projector-gallery-surface",
         "dev.projector-sessions-trust"
       ],
@@ -5756,11 +5763,14 @@
         "V10-REQ-01483",
         "V10-REQ-01486",
         "V10-REQ-01489",
-        "V10-REQ-01492"
+        "V10-REQ-01492",
+        "V10-REQ-01500",
+        "V10-REQ-01501"
       ],
-      "remaining_requirement_count": 4,
+      "remaining_requirement_count": 2,
       "evidence_checks": [
         "dev.maps-navigation-recovery",
+        "dev.projector-controls-requests",
         "dev.projector-gallery-surface",
         "dev.projector-sessions-trust"
       ],
@@ -25651,9 +25661,11 @@
       "owning_capability": "CAP-PROJECTOR",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.projector-controls-requests"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01497",
@@ -25662,9 +25674,11 @@
       "owning_capability": "CAP-PROJECTOR",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.projector-controls-requests"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01498",
@@ -25673,9 +25687,11 @@
       "owning_capability": "CAP-PROJECTOR",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.projector-controls-requests"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01499",
@@ -25684,9 +25700,11 @@
       "owning_capability": "CAP-PROJECTOR",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.projector-controls-requests"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01500",
@@ -25695,9 +25713,11 @@
       "owning_capability": "CAP-PROJECTOR",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.projector-controls-requests"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01501",
@@ -25706,9 +25726,11 @@
       "owning_capability": "CAP-PROJECTOR",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.projector-controls-requests"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01502",
@@ -25717,9 +25739,11 @@
       "owning_capability": "CAP-PROJECTOR",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.projector-controls-requests"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01503",

@@ -199,6 +199,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.maps-navigation-recovery", MapsNavigationRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "dev.projector-gallery-surface", ProjectorGallerySurfaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.projector-sessions-trust", ProjectorSessionsTrustAsync).ConfigureAwait(false);
+        await Add(checks, "dev.projector-controls-requests", ProjectorControlsRequestsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -33449,6 +33450,146 @@ public sealed class VerificationRunner
             "Missing dependency did not fail revalidation or block restricted rendering/input");
 
         return "Projector displays, trust and sessions: Connect display lists actual discovered targets with name, connection type and known capabilities; the selected target is visible in Gallery and session controls and unknown capabilities are shown as unknown without enabling unsupported launch, control or transfer actions. A labelled control offers Public, Shared, Private and Trusted display policies from the trusted controlling surface; public/shared targets never receive private notifications, conversation previews or presenter notes and friendly names never prove identity or trust. Connecting, Gallery, Launching, Active, Suspended, Disconnected, Restoring, Stopping and Failed have distinct labels and actions; selecting a new experience identifies whether the previous remains suspended or closed; failed transitions retain a working Gallery/recovery path. Installed apps are offered only when platform app/activity and profile eligibility allow, rejection names its reason, failed external launch never redirects to the private phone and Windows/Linux app labels never imply phone execution. Launch/reconnect/restore revalidate identity, trust, permissions and dependencies; revocation stops future restricted rendering/input; cached gallery entries remain only for explanation and never authorize a new launch. Validation verified";
+    }
+
+    private async Task<string> ProjectorControlsRequestsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<ProjectorControlsView> ControlsAsync(ProjectorControlsRequest request) =>
+            await rt.ProjectorControls.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var layout = await ControlsAsync(new ProjectorControlsRequest("Open",
+            SessionId: "session-1", DisplayId: "display-1", DisplayName: "Living Room TV",
+            ExperienceName: "Desktop", CurrentDisplayAndExperienceShown: true,
+            GalleryReachable: true, EndSessionReachable: true, ConnectionState: "Connected"))
+            .ConfigureAwait(false);
+        Expect(layout.CurrentDisplayAndExperienceShownAboveControls &&
+               layout.DisplayId == "display-1" && layout.DisplayName == "Living Room TV" &&
+               layout.ExperienceName == "Desktop" &&
+               layout.AvailableControls.SequenceEqual(
+                   ["Pointer", "Touchpad", "Keyboard", "Media", "Presentation"], StringComparer.Ordinal) &&
+               layout.OffersPointerTouchpadKeyboardAndRelevantExperienceControls &&
+               layout.GalleryReachable && layout.EndSessionReachable &&
+               !layout.InputDisabledWhenDisconnected,
+            "Controller layout did not identify display/experience above controls, offer relevant controls or keep Gallery/End session reachable");
+        var disconnected = await ControlsAsync(new ProjectorControlsRequest("Open",
+            ConnectionState: "Disconnected",
+            ReconnectGuidance: "Reconnect the display from Connect display"))
+            .ConfigureAwait(false);
+        Expect(disconnected.InputDisabledWhenDisconnected &&
+               disconnected.ReconnectGuidance == "Reconnect the display from Connect display" &&
+               disconnected.DisconnectedDisablesInputAndExplainsReconnect,
+            "Disconnected controller did not disable input or explain how to reconnect");
+        var noGuidance = await ControlsAsync(new ProjectorControlsRequest("Open",
+            ConnectionState: "Disconnected", ReconnectGuidance: null)).ConfigureAwait(false);
+        Expect(!noGuidance.DisconnectedDisablesInputAndExplainsReconnect,
+            "Disconnected controller without reconnect guidance was treated as recoverable without explanation");
+
+        var input = await ControlsAsync(new ProjectorControlsRequest("Input",
+            SessionId: "session-1", DisplayId: "display-1",
+            ActionTargetSessionId: "session-1", ActionTargetDisplayId: "display-1",
+            ForegroundAppChangeRedirectsQueuedInput: true,
+            PointerCaptureExplicit: true, KeyboardFocusExplicit: true,
+            OldInputsReplayAfterReconnect: true)).ConfigureAwait(false);
+        Expect(input.EachActionAddressesActiveSessionAndTarget &&
+               !input.ForegroundAppChangeRedirectsQueuedInput &&
+               input.PointerCaptureAndKeyboardFocusExplicit &&
+               !input.OldInputsReplayAfterReconnectOrNewDisplay,
+            "Input targeting did not bind active session/target, expose pointer/keyboard focus or prevent foreground-app redirect and input replay");
+        var wrongTarget = await ControlsAsync(new ProjectorControlsRequest("Input",
+            SessionId: "session-1", DisplayId: "display-1",
+            ActionTargetSessionId: "session-2", ActionTargetDisplayId: "display-2"))
+            .ConfigureAwait(false);
+        Expect(!wrongTarget.EachActionAddressesActiveSessionAndTarget,
+            "Input action targeting a different session/display was treated as addressing the active target");
+
+        var sharing = await ControlsAsync(new ProjectorControlsRequest("Sharing",
+            ClipboardSharingEnabled: false, AudioRoute: "Phone speaker",
+            PrivateNotificationDisclosure: false,
+            ClipboardDisabledReason: "Clipboard sharing is off",
+            NotificationDisabledReason: "Notifications stay private on phone",
+            ChoosingTrustedDisplayEnablesClipboardOrRecording: true,
+            ConnectionState: "Connected")).ConfigureAwait(false);
+        Expect(!sharing.ClipboardSharing && sharing.AudioRoute == "Phone speaker" &&
+               !sharing.PrivateNotificationDisclosure &&
+               sharing.SeparateLabelledSharingControlsWithStates &&
+               !sharing.TrustedDisplayAutomaticallyEnablesClipboardOrRecording &&
+               sharing.ClipboardDisabledReason == "Clipboard sharing is off" &&
+               sharing.NotificationDisabledReason == "Notifications stay private on phone" &&
+               sharing.DisabledCapabilitiesGivePlatformOrPermissionReason,
+            "Separate sharing controls did not expose labelled states, avoid auto-enabling clipboard/recording on trusted display or give disabled reasons");
+
+        var ask = await ControlsAsync(new ProjectorControlsRequest("Ask",
+            SessionId: "session-1", DisplayId: "display-1",
+            AskProjectorFieldPersistent: true, AskProjectorRequest: "Show my photos",
+            ChosenExperience: "Photos", ChosenAction: "Select existing experience",
+            Dependencies: ["Photo access"], DraftChangesTargetOrGrants: true))
+            .ConfigureAwait(false);
+        Expect(ask.AskProjectorFieldPersistent && ask.AskProjectorBindsExactControllerAndSession &&
+               ask.ResultTargetDisplay == "display-1" &&
+               ask.ResultExperience == "Photos" &&
+               ask.ResultAction == "Select existing experience" &&
+               ask.ResultDependencies.SequenceEqual(["Photo access"], StringComparer.Ordinal) &&
+               ask.ResultIdentifiesTargetExperienceActionAndDependencies &&
+               !ask.DraftChangesTargetOrGrantsCaptureClipboardSharingOrLaunch,
+            "Ask Projector did not bind exact controller/session, identify target/experience/action/dependencies or let a draft change target/grants");
+        var ambiguous = await ControlsAsync(new ProjectorControlsRequest("Ask",
+            AmbiguousRequest: true, AskProjectorRequest: "Play that thing",
+            CandidateExperiences: ["Photos", "Videos"])).ConfigureAwait(false);
+        Expect(ambiguous.AmbiguousRequest &&
+               ambiguous.CandidateExperiences.SequenceEqual(["Photos", "Videos"], StringComparer.Ordinal) &&
+               ambiguous.AmbiguousRequestsPresentRealCandidates &&
+               !ambiguous.ExecutesGuessedFallback,
+            "Ambiguous Ask Projector request did not present real candidates or guessed a fallback");
+
+        var generated = await ControlsAsync(new ProjectorControlsRequest("Generate",
+            CreateGeneratedExperience: true, UsesSharedGenUiAuthoringAndValidation: true,
+            GenerationValid: true, ModelOutputAsUnrestrictedExecutableCode: true,
+            SavedOrPinned: true, GeneratedInstanceId: "gen-instance-1",
+            GeneratedState: "current", GeneratedRevision: "gen-rev-1"))
+            .ConfigureAwait(false);
+        Expect(generated.CreateGeneratedExperience && generated.UsesSharedGenUiAuthoringAndValidation &&
+               generated.GenerationValid && generated.MountsGeneratedResult &&
+               !generated.ModelOutputAcceptedAsUnrestrictedExecutableCode &&
+               generated.SavedOrPinned && generated.SavedOrPinnedRetainsInstanceStateAndRevision &&
+               generated.GeneratedInstanceId == "gen-instance-1" &&
+               generated.GeneratedState == "current" && generated.GeneratedRevision == "gen-rev-1",
+            "Generated experience did not use shared GenUI contract/validation, mount valid result, reject unrestricted code or retain instance/state/revision");
+        var malformed = await ControlsAsync(new ProjectorControlsRequest("Generate",
+            CreateGeneratedExperience: true, MalformedDefinition: true,
+            ModelOutputAsUnrestrictedExecutableCode: true)).ConfigureAwait(false);
+        Expect(!malformed.GenerationValid && !malformed.MountsGeneratedResult &&
+               malformed.MalformedDefinitionOrFailedGenerationPreservesPreviousUsableExperienceAndRequest &&
+               !malformed.ModelOutputAcceptedAsUnrestrictedExecutableCode,
+            "Malformed generated definition mounted a result or failed to preserve previous usable experience/request");
+
+        var remote = await ControlsAsync(new ProjectorControlsRequest("Remote",
+            RemoteExperience: true, MeshDeviceId: "mesh-device-1", MeshDeviceTrusted: true,
+            RemoteTargetReachable: true, RemoteReachableTarget: "Living Room TV",
+            SeparateLaunchViewingAndInputCapabilities: true, RemoteAcknowledged: false))
+            .ConfigureAwait(false);
+        Expect(remote.RemoteExperience && remote.NamesTrustedMeshDeviceAndReachableTarget &&
+               remote.MeshDeviceId == "mesh-device-1" &&
+               remote.RemoteReachableTarget == "Living Room TV" &&
+               remote.SeparateLaunchViewingAndInputCapabilities &&
+               remote.RemoteRequestPendingUntilAcknowledged &&
+               !remote.RemoteAcknowledged,
+            "Remote experience did not name trusted Mesh device/target, separate capabilities or remain pending until acknowledged");
+        var remoteAck = await ControlsAsync(new ProjectorControlsRequest("Remote",
+            RemoteExperience: true, RemoteAcknowledged: true)).ConfigureAwait(false);
+        Expect(!remoteAck.RemoteRequestPendingUntilAcknowledged,
+            "Acknowledged remote request remained pending");
+        var timeout = await ControlsAsync(new ProjectorControlsRequest("Remote",
+            RemoteExperience: true, TimeoutOrConnectionLoss: true,
+            ReconcileBeforeRetry: true, RetryDuplicatesExternalAction: true))
+            .ConfigureAwait(false);
+        Expect(timeout.TimeoutOrConnectionLoss &&
+               timeout.TimeoutOrConnectionLossReconciledBeforeRetry &&
+               !timeout.RetryDuplicatesExternalAction,
+            "Remote timeout/connection loss was not reconciled before retry or duplicated the external action");
+
+        return "Projector phone controls and requests: controls identify the current display and experience above the control surface; pointer/touchpad, keyboard and relevant media/presentation controls follow the experience; Gallery and End session remain reachable; disconnected state disables input and explains reconnection. Each control action addresses the active session/target; changing the phone foreground app never redirects queued input; pointer capture/release and keyboard focus are explicit; old inputs never replay after reconnection or into a new display. Clipboard sharing, audio route and private-notification disclosure are separate labelled controls with states; choosing a trusted display never auto-enables clipboard transfer or recording; disabled capabilities give their actual platform/permission reason. Persistent Ask Projector binds the contextual composer to the exact controller/session and result identifies target, experience/action and dependencies; ambiguous requests show real candidates without guessed fallback; drafts never change target or grant capture/clipboard/sharing/launch. Generated experiences use shared GenUI authoring/validation, keep instance/state/revision, preserve previous usable experience/request on malformed or failed generation and never accept model output as unrestricted code. Remote experiences name trusted Mesh device and reachable target with separate launch/viewing/input capabilities; requests remain pending until acknowledged and timeout/connection loss is reconciled before retry without duplicating external action. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

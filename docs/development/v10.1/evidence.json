@@ -1489,6 +1489,15 @@
       "V10-REQ-01493",
       "V10-REQ-01494",
       "V10-REQ-01495"
+    ],
+    "dev.projector-controls-requests": [
+      "V10-REQ-01496",
+      "V10-REQ-01497",
+      "V10-REQ-01498",
+      "V10-REQ-01499",
+      "V10-REQ-01500",
+      "V10-REQ-01501",
+      "V10-REQ-01502"
     ]
   },
   "product_checks": [
