@@ -164,3 +164,28 @@ Private Xvfb `:98`; disposable profile; source-built Release binary.
   `yes` did not dispatch in this run. The canonical export remains a completed
   export with `incomplete = false`.
 - R-0017 remains `ACKNOWLEDGED`, not `READY_FOR_INTEGRATION`.
+
+## Incomplete/partial-render export verified — R-0017 flows complete (2026-12-22)
+
+- In the open Create CUI on the disposable profile, set export identity to
+  `export-2`, destination back to `synthetic-export://dest-1`, settings
+  `resolution=1024x1024; format=png`, and **Partial render = yes**.
+- Clicked **Plan export**: canonical export `export-2` planned for candidate
+  `cand-1`; existing completed `export-1` retained.
+- Clicked **Complete export**: canonical `export-2` state is **`incomplete`**
+  with `incomplete = true`, format `png`, output reference
+  `synthetic-export://dest-1/output.png`; message
+  `Export export-2 is incomplete (partial render) in png at
+  synthetic-export://dest-1; the partial render remains labelled incomplete.`
+  Audit `create_workspace.export_finished`.
+- Nothing was written to a real file or destination; all records are synthetic.
+- Evidence: `create-export-partial-plan.png`,
+  `create-export-partial-incomplete.png`, `platform.create-workspace.json`,
+  `audit-actions.txt`.
+- Release build: `Build succeeded, 0 Error(s)`.
+
+R-0017 all product flows exercised in real UI: brief/open workspace,
+generate candidate, alternative, compare, select/inspect, refine, save/apply
+with exact project revision and flattened output, retained generation failure,
+export planning with separate destination/settings, completed export, and
+incomplete/partial-render export. Ready for main integration.

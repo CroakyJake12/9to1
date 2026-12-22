@@ -5,6 +5,6 @@
       1 "action":"create_workspace.candidate_refined"
       1 "action":"create_workspace.candidates_compared"
       2 "action":"create_workspace.candidate_selected"
-      1 "action":"create_workspace.export_finished"
-      1 "action":"create_workspace.export_planned"
+      2 "action":"create_workspace.export_finished"
+      2 "action":"create_workspace.export_planned"
       1 "action":"create_workspace.generation_failed"
