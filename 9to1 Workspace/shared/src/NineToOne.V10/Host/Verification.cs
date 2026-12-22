@@ -165,6 +165,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.games-transform-tools", GamesTransformToolsAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-input-gizmos", GamesInputGizmosAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-entity-toolbar", GamesEntityToolbarAsync).ConfigureAwait(false);
+        await Add(checks, "dev.games-properties-panel", GamesPropertiesPanelAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -26734,6 +26735,235 @@ public sealed class VerificationRunner
             "games.project_not_found", "invoking entity action as another principal").ConfigureAwait(false);
 
         return "Entity toolbar calculates projected bounds for the selected visible entity and shows when preview is inactive, bounds intersect the viewport and a valid workspace position avoids overlays/entity/gizmo handles; it hides on cleared selection, deleted entity, no viewport intersection, active preview or no valid position. Initial placement is below when valid, then evaluates above, right and left, retains a valid current side, searches nearby edges when no side works, displays when a valid position returns, updates with camera/entity movement without animation, and never shows snapping/axis controls. Ordinary entities show Properties, Copy, Delete and vertical-ellipsis Overflow in order with Duplicate/context commands in the overflow menu; component/interface selections show relevant commands. Properties opens the panel, Copy/Duplicate use existing services and preserve hierarchy/component data, Duplicate/Delete record undoable scene mutations, Delete respects safeguards and hides the toolbar, and deleted/blocked cases behave correctly. Validation and principal isolation verified";
+    }
+
+    private async Task<string> GamesPropertiesPanelAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+            "Properties Panel Project", "/projects/properties-panel"), owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+        var scene3d = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "Properties 3D", "3D", SetAsMainScene: true, Objects:
+            [
+                new GameSceneObjectInput("player-main", "Player", "Player Character", X: 1, Y: 2, Z: 3,
+                    HasMovementComponent: true, Speed: 600, JumpHeight: 120,
+                    Rotation: 0, ScaleX: 1, ScaleY: 1, ScaleZ: 1,
+                    Components: ["Player Character movement"]),
+                new GameSceneObjectInput("crate-main", "Crate", "Cube", X: 4, Y: 5, Z: 6,
+                    Rotation: 15, ScaleX: 1.5, ScaleY: 2, ScaleZ: 2.5)
+            ]), owner).ConfigureAwait(false);
+        var scene2d = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "Properties 2D", "2D", SetAsMainScene: false, Objects:
+            [
+                new GameSceneObjectInput("sprite-main", "Sprite", "Sprite", X: 5, Y: 6, Z: 0,
+                    Rotation: 30, ScaleX: 1.5, ScaleY: 2, Components: ["Sprite renderer"])
+            ]), owner).ConfigureAwait(false);
+        var scene3dId = scene3d.SceneId;
+        var scene2dId = scene2d.SceneId;
+
+        async Task<GamePropertiesPanelView> PanelAsync(string? sceneId = null, string? selectedId = "player-main",
+            bool openPanel = false, bool closeClicked = false, bool cleared = false, bool deleted = false,
+            bool otherOverlay = false, bool cameraGesture = false, bool transforming = false,
+            bool valueChanged = false, bool editingText = false, bool sceneUpdatePending = false) =>
+            await rt.Games.OpenPropertiesPanelAsync(new GamePropertiesPanelRequest(
+                projectId, sceneId ?? scene3dId, selectedId, openPanel, closeClicked, cleared, deleted,
+                otherOverlay, cameraGesture, transforming, valueChanged, editingText,
+                editingText ? "uncommitted draft" : null, sceneUpdatePending), owner).ConfigureAwait(false);
+
+        var initial = await PanelAsync(openPanel: true).ConfigureAwait(false);
+        Expect(initial.ProjectId == projectId && initial.ProjectName == "Properties Panel Project" &&
+               initial.SceneId == scene3dId && initial.SceneName == "Properties 3D" &&
+               initial.SceneDimension == "3D" && initial.SectionHeading == "7. Properties panel" &&
+               initial.IsOpen && initial.StableRightEdgePosition &&
+               initial.PositionIndependentOfSelectedEntity &&
+               initial.OpenStatePreservedDuringOrdinaryEditingAndCameraGestures &&
+               initial.HasHeader && initial.HasBody && initial.HeaderTitle == "Properties" &&
+               initial.CloseButtonLabel == "Close" && initial.CloseButtonPresent &&
+               initial.NoPinButton && initial.HeaderDisplaysPropertiesAndCloseButton &&
+               initial.SelectedEntityId == "player-main" && initial.SelectedEntityName == "Player" &&
+               initial.BodyIdentifiesSelectedEntity && initial.RebindsOnDirectSelection &&
+               !initial.ClearedSelectionClosesPanel && !initial.DeletedSelectedEntityClosesPanel &&
+               !initial.CloseButtonClosesPanel &&
+               initial.BodyHasTransformAndComponentsSections &&
+               initial.TransformSectionTitle == "Transform" && initial.ComponentsSectionTitle == "Components" &&
+               initial.BodyContainsExistingPropertyEditors && initial.BodyScrollsIndependentlyOfViewport &&
+               initial.WidthAndPositionPreservedDuringTransformation &&
+               initial.NotRecreatedOnPropertyValueChange &&
+               initial.OpeningAnimationNotRestartedOnValueChange &&
+               initial.FocusAndScrollPreservedDuringValueUpdate &&
+               !initial.EditingTextFieldPreservesUncommittedText &&
+               !initial.UncommittedTextReplacedBySceneUpdate &&
+               initial.TransformFields.Count == 7 &&
+               initial.DisplayedTransformPropertyNames.SequenceEqual(
+                   ["X position", "Y position", "Z position", "Rotation", "X scale", "Y scale", "Z scale"], StringComparer.Ordinal) &&
+               initial.TransformFields.Select(field => field.Value).SequenceEqual([1d, 2d, 3d, 0d, 1d, 1d, 1d]) &&
+               initial.TransformFields.All(field => !string.IsNullOrWhiteSpace(field.Unit) &&
+                   field.Editable && field.Enabled) &&
+               initial.TransformFields.Single(field => field.PropertyId == "rotation") is
+                   { Label: "Rotation", Unit: "degrees", Axis: null } &&
+               initial.TransformFieldsMatchSceneDimension &&
+               initial.UsesNativeRotationOrConvertsToNative &&
+               initial.RotationRepresentation == "Native rotation representation" &&
+               initial.DisplaysUnitsForPropertiesWithUnits && initial.ExposesValidEditableAxes &&
+               initial.ValidEditableAxes.SequenceEqual(["X", "Y", "Z"], StringComparer.Ordinal) &&
+               !initial.ZPropertyDisabledIn3D && !initial.DisablesZBecauseReferenceSimulatesDepth &&
+               initial.Components.Count == 1 &&
+               initial.Components.Single() is
+                   { Name: "Player Character movement", HasExistingPropertyEditors: true } &&
+               initial.ComponentsSectionContainsRealComponents && initial.HasAddComponentCommand &&
+               initial.AddComponentLabel == "Add Component" && initial.UsesRealComponentRegistry &&
+               initial.IncludesNativeCSharpAndNineUiComponents &&
+               initial.ComponentWorkflowOptions.Contains("C# behaviour", StringComparer.Ordinal) &&
+               initial.ComponentWorkflowOptions.Contains("9UI widget", StringComparer.Ordinal) &&
+               initial.PreservesExistingComponentPropertyEditors,
+            "Properties panel initial 3D state did not show a stable right-edge panel with header/Properties/Close/no pin, body/entity/Transform+Components sections, independent scrolling, 3D transform fields with units/rotation/axes/Z enabled, native rotation representation, real components, Add Component registry or existing property editors");
+
+        var cameraGesture = await PanelAsync(cameraGesture: true).ConfigureAwait(false);
+        var editing = await PanelAsync(valueChanged: true, transforming: true, otherOverlay: true)
+            .ConfigureAwait(false);
+        var textEditing = await PanelAsync(editingText: true, sceneUpdatePending: true).ConfigureAwait(false);
+        Expect(cameraGesture.IsOpen && cameraGesture.CameraGestureDidNotClosePanel &&
+               cameraGesture.OpenStatePreservedDuringOrdinaryEditingAndCameraGestures &&
+               editing.IsOpen && editing.OtherOverlayClickDidNotClosePanel &&
+               editing.WidthAndPositionPreservedDuringTransformation &&
+               editing.NotRecreatedOnPropertyValueChange &&
+               editing.OpeningAnimationNotRestartedOnValueChange &&
+               editing.FocusAndScrollPreservedDuringValueUpdate &&
+               textEditing.IsOpen && textEditing.EditingTextFieldPreservesUncommittedText &&
+               !textEditing.UncommittedTextReplacedBySceneUpdate,
+            "Properties panel closed during camera gestures/other-overlay clicks/transforming/value updates, recreated/restarted on value change, lost focus/scroll or replaced uncommitted text");
+
+        var rebound = await PanelAsync(selectedId: "crate-main").ConfigureAwait(false);
+        Expect(rebound.IsOpen && rebound.SelectedEntityId == "crate-main" &&
+               rebound.SelectedEntityName == "Crate" && rebound.RebindsOnDirectSelection &&
+               rebound.BodyIdentifiesSelectedEntity &&
+               rebound.TransformFields.Single(field => field.PropertyId == "x").Value == 4 &&
+               rebound.Components.Count == 0 &&
+               rebound.ComponentsSectionContainsRealComponents,
+            "Directly selecting another entity did not rebind the open panel to the new entity and its values/components");
+        var cleared = await PanelAsync(selectedId: null, cleared: true).ConfigureAwait(false);
+        Expect(!cleared.IsOpen && cleared.ClearedSelectionClosesPanel,
+            "Clearing selection did not close the properties panel");
+        var reopenedForDelete = await PanelAsync(openPanel: true).ConfigureAwait(false);
+        var deleted = await PanelAsync(deleted: true).ConfigureAwait(false);
+        Expect(reopenedForDelete.IsOpen && !deleted.IsOpen && deleted.DeletedSelectedEntityClosesPanel,
+            "Deleting the selected entity did not close the properties panel");
+        var reopenedForClose = await PanelAsync(openPanel: true).ConfigureAwait(false);
+        var closeClicked = await PanelAsync(closeClicked: true).ConfigureAwait(false);
+        Expect(reopenedForClose.IsOpen && !closeClicked.IsOpen && closeClicked.CloseButtonClosesPanel,
+            "Clicking the Close button did not close the properties panel");
+        var reopenedForOverlay = await PanelAsync(openPanel: true).ConfigureAwait(false);
+        var otherOverlay = await PanelAsync(otherOverlay: true).ConfigureAwait(false);
+        Expect(reopenedForOverlay.IsOpen && otherOverlay.IsOpen &&
+               otherOverlay.OtherOverlayClickDidNotClosePanel,
+            "Clicking another overlay closed the properties panel");
+
+        var panel2d = await PanelAsync(sceneId: scene2dId, selectedId: "sprite-main", openPanel: true)
+            .ConfigureAwait(false);
+        Expect(panel2d.IsOpen && panel2d.SceneDimension == "2D" &&
+               panel2d.TransformFields.Count == 5 &&
+               panel2d.DisplayedTransformPropertyNames.SequenceEqual(
+                   ["X position", "Y position", "Rotation angle", "X scale", "Y scale"], StringComparer.Ordinal) &&
+               panel2d.TransformFields.Select(field => field.Value).SequenceEqual([5d, 6d, 30d, 1.5d, 2d]) &&
+               panel2d.TransformFields.All(field => !string.IsNullOrWhiteSpace(field.Unit)) &&
+               panel2d.ValidEditableAxes.SequenceEqual(["X", "Y"], StringComparer.Ordinal) &&
+               panel2d.TransformFieldsMatchSceneDimension &&
+               panel2d.Components.Single().Name == "Sprite renderer",
+            "2D properties panel did not show X/Y position, rotation angle, X/Y scale with units/valid axes, omit Z or show real components");
+
+        var committedX = await rt.Games.CommitPropertyAsync(new GamePropertyCommitRequest(
+            projectId, scene3dId, "player-main", "X position", 15, "Enter"), owner).ConfigureAwait(false);
+        Expect(committedX.Property == "X" && committedX.Value == 15d &&
+               committedX.PreviousValue == 1d && committedX.StoredValue == 15d &&
+               committedX.UpdatesActualEntityThroughExistingPropertyEditingService &&
+               !committedX.RejectsInvalidValue && !committedX.RetainsLastValidSceneValue &&
+               committedX.CommitConvention == "Enter" && committedX.UsesExistingCommitConventions &&
+               committedX.PreservesPanelFocusAndScroll && committedX.DoesNotRecreatePanel &&
+               committedX.DoesNotRestartOpeningAnimation,
+            "Committing a valid X property did not update the actual entity through the existing service with preservation guarantees");
+        var committedY = await rt.Games.CommitPropertyAsync(new GamePropertyCommitRequest(
+            projectId, scene3dId, "player-main", "Y position", 25, "Focus loss"), owner).ConfigureAwait(false);
+        var committedScale = await rt.Games.CommitPropertyAsync(new GamePropertyCommitRequest(
+            projectId, scene3dId, "player-main", "X scale", 2, "Completed gesture"), owner).ConfigureAwait(false);
+        Expect(committedY.Property == "Y" && committedY.StoredValue == 25d &&
+               committedY.CommitConvention == "FocusLoss" &&
+               committedScale.Property == "ScaleX" && committedScale.StoredValue == 2d &&
+               committedScale.CommitConvention == "CompletedGesture",
+            "Enter/focus-loss/completed-gesture conventions did not commit the valid properties");
+        var afterCommits = await PanelAsync(openPanel: true).ConfigureAwait(false);
+        Expect(afterCommits.TransformFields.Single(field => field.PropertyId == "x").Value == 15 &&
+               afterCommits.TransformFields.Single(field => field.PropertyId == "y").Value == 25 &&
+               afterCommits.TransformFields.Single(field => field.PropertyId == "scaleX").Value == 2,
+            "Committed property values were not stored on the actual entity");
+        var rejectedValue = await rt.Games.CommitPropertyAsync(new GamePropertyCommitRequest(
+            projectId, scene3dId, "player-main", "Rotation", double.NaN), owner).ConfigureAwait(false);
+        var rejectedScale = await rt.Games.CommitPropertyAsync(new GamePropertyCommitRequest(
+            projectId, scene3dId, "player-main", "Y scale", 0), owner).ConfigureAwait(false);
+        Expect(rejectedValue.Property == "Rotation" && rejectedValue.RejectsInvalidValue &&
+               rejectedValue.RetainsLastValidSceneValue &&
+               !rejectedValue.UpdatesActualEntityThroughExistingPropertyEditingService &&
+               rejectedValue.StoredValue == 0d &&
+               rejectedScale.Property == "ScaleY" && rejectedScale.RejectsInvalidValue &&
+               rejectedScale.RetainsLastValidSceneValue && rejectedScale.StoredValue == 1d,
+            "Invalid property values were not rejected while retaining the last valid scene value");
+        var afterRejected = await PanelAsync(openPanel: true).ConfigureAwait(false);
+        Expect(afterRejected.TransformFields.Single(field => field.PropertyId == "rotation").Value == 0 &&
+               afterRejected.TransformFields.Single(field => field.PropertyId == "scaleY").Value == 1,
+            "Rejected property values changed the actual entity");
+
+        var addedCSharp = await rt.Games.AddComponentAsync(new GameAddComponentRequest(
+            projectId, scene3dId, "player-main", "C# behaviour"), owner).ConfigureAwait(false);
+        var addedNineUi = await rt.Games.AddComponentAsync(new GameAddComponentRequest(
+            projectId, scene3dId, "player-main", "9UI widget"), owner).ConfigureAwait(false);
+        Expect(addedCSharp.UsesRealComponentRegistry &&
+               addedCSharp.IncludesNativeCSharpAndNineUiComponents &&
+               addedCSharp.PreservesExistingComponentPropertyEditors &&
+               addedCSharp.AddedToRealComponents && addedCSharp.Component == "C# behaviour" &&
+               addedCSharp.Components.SequenceEqual(["Player Character movement", "C# behaviour"], StringComparer.Ordinal) &&
+               addedNineUi.AddedToRealComponents && addedNineUi.Component == "9UI widget" &&
+               addedNineUi.Components.SequenceEqual(
+                   ["Player Character movement", "C# behaviour", "9UI widget"], StringComparer.Ordinal),
+            "Add Component did not use the real registry, include native C#/9UI components or preserve existing component property editors");
+        await ExpectV10Async(
+            () => rt.Games.AddComponentAsync(new GameAddComponentRequest(
+                projectId, scene3dId, "player-main", "Unknown component"), owner),
+            "games.component_not_registered", "adding an unregistered component").ConfigureAwait(false);
+        var afterAddComponent = await PanelAsync(openPanel: true).ConfigureAwait(false);
+        Expect(afterAddComponent.IsOpen && afterAddComponent.Components.Count == 3 &&
+               afterAddComponent.Components.Any(component => component.Name == "C# behaviour") &&
+               afterAddComponent.Components.Any(component => component.Name == "9UI widget") &&
+               afterAddComponent.ComponentsSectionContainsRealComponents &&
+               afterAddComponent.HasAddComponentCommand &&
+               afterAddComponent.UsesRealComponentRegistry &&
+               afterAddComponent.IncludesNativeCSharpAndNineUiComponents &&
+               afterAddComponent.PreservesExistingComponentPropertyEditors,
+            "Properties panel Components section did not show the real components after Add Component or preserve registry/workflow options");
+        await ExpectV10Async(
+            () => rt.Games.CommitPropertyAsync(new GamePropertyCommitRequest(
+                projectId, scene3dId, "player-main", "Unknown property", 1), owner),
+            "games.property_invalid", "committing an unknown property").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.CommitPropertyAsync(new GamePropertyCommitRequest(
+                projectId, scene3dId, "player-main", "X", 1, "Blur"), owner),
+            "games.property_commit_convention_invalid", "committing with an unknown convention").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-games-properties-stranger",
+            PrincipalKind.User, "Games Properties Stranger", "games-properties-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenPropertiesPanelAsync(new GamePropertiesPanelRequest(projectId), stranger),
+            "games.project_not_found", "opening properties panel as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.CommitPropertyAsync(new GamePropertyCommitRequest(
+                projectId, scene3dId, "player-main", "X", 1), stranger),
+            "games.project_not_found", "committing property as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.AddComponentAsync(new GameAddComponentRequest(
+                projectId, scene3dId, "player-main", "Light"), stranger),
+            "games.project_not_found", "adding component as another principal").ConfigureAwait(false);
+
+        return "Properties panel has a stable right-edge position independent of the selected entity, preserves width/position during transformation and remains open through ordinary editing and camera gestures; it has a header displaying Properties and a Close button (no pin button), a body identifying the selected entity with Transform and Components sections, existing property editors and independent scrolling. Direct selection rebinds the panel; cleared selection, deleted selected entity and Close button close it; other-overlay clicks do not. Property updates do not recreate the panel or restart its opening animation, preserve focus/scroll and never replace uncommitted text during scene updates. 2D scenes show X/Y position, rotation angle and X/Y scale; 3D scenes show X/Y/Z position, rotation and X/Y/Z scale with units, valid editable axes, native rotation representation and editable Z (never disabled for simulated depth). Components list the real components, include an Add Component command using the real registry with native C# and 9UI components, and preserve existing component-property editors. Valid commits update the actual entity through the existing service using Enter/focus-loss/completed-gesture conventions; invalid values are rejected while retaining the last valid scene value. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

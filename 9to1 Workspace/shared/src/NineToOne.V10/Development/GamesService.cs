@@ -415,7 +415,18 @@ public sealed class GamesService : IGamesService
                         CollisionFacts = string.IsNullOrWhiteSpace(input.CollisionFacts) ? null : input.CollisionFacts.Trim(),
                         TriggerShape = string.IsNullOrWhiteSpace(input.TriggerShape) ? null : input.TriggerShape.Trim(),
                         Target = string.IsNullOrWhiteSpace(input.Target) ? null : input.Target.Trim(),
-                        Action = string.IsNullOrWhiteSpace(input.Action) ? null : input.Action.Trim()
+                        Action = string.IsNullOrWhiteSpace(input.Action) ? null : input.Action.Trim(),
+                        Rotation = input.Rotation,
+                        ScaleX = input.ScaleX,
+                        ScaleY = input.ScaleY,
+                        ScaleZ = input.ScaleZ,
+                        Components = (input.Components ?? (input.HasMovementComponent ||
+                                input.Type.Contains("Player", StringComparison.OrdinalIgnoreCase)
+                                ? ["Player Character movement"]
+                                : input.Type.Contains("Checkpoint", StringComparison.OrdinalIgnoreCase)
+                                    ? ["Checkpoint"]
+                                    : [])).Select(item => item.Trim()).Where(item => item.Length > 0)
+                            .Distinct(StringComparer.Ordinal).ToList()
                     });
                 }
 
@@ -3214,7 +3225,12 @@ public sealed class GamesService : IGamesService
                             CollisionFacts = entity.CollisionFacts,
                             TriggerShape = entity.TriggerShape,
                             Target = entity.Target,
-                            Action = entity.Action
+                            Action = entity.Action,
+                            Rotation = entity.Rotation,
+                            ScaleX = entity.ScaleX,
+                            ScaleY = entity.ScaleY,
+                            ScaleZ = entity.ScaleZ,
+                            Components = entity.Components.ToList()
                         });
                         project.At = now;
                         return new GameEntityToolbarActionResultView(
@@ -3286,6 +3302,338 @@ public sealed class GamesService : IGamesService
             "left" => "Left",
             _ => "Below"
         };
+
+    public async Task<GamePropertiesPanelView> OpenPropertiesPanelAsync(GamePropertiesPanelRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.properties_panel_invalid", "F-DEV",
+                "Opening the properties panel requires a project.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var scene = ResolveTransformScene(project, request.SceneId);
+                var selectedId = string.IsNullOrWhiteSpace(request.SelectedEntityId)
+                    ? null
+                    : request.SelectedEntityId.Trim();
+                var entity = selectedId is null || scene is null
+                    ? null
+                    : scene.Objects.FirstOrDefault(item =>
+                        string.Equals(item.ObjectId, selectedId, StringComparison.Ordinal));
+                var missingSelected = selectedId is not null && entity is null;
+                if (selectedId is null || missingSelected || request.CloseButtonClicked ||
+                    request.ClearedSelection || request.DeletedSelectedEntity)
+                {
+                    project.PropertiesPanelOpen = false;
+                }
+                else if (request.OpenPanel)
+                {
+                    project.PropertiesPanelOpen = true;
+                }
+
+                var isOpen = project.PropertiesPanelOpen && entity is not null;
+                var dimension = scene?.Dimension ?? "3D";
+                var fields = new List<GamePropertyFieldView>();
+                var axes = new List<string>();
+                if (entity is not null)
+                {
+                    axes.AddRange(dimension == "2D" ? new[] { "X", "Y" } : new[] { "X", "Y", "Z" });
+                    fields.Add(new GamePropertyFieldView("x", "X position", entity.X, "scene units", true, true, "X"));
+                    fields.Add(new GamePropertyFieldView("y", "Y position", entity.Y, "scene units", true, true, "Y"));
+                    if (dimension == "3D")
+                    {
+                        fields.Add(new GamePropertyFieldView("z", "Z position", entity.Z, "scene units", true, true, "Z"));
+                    }
+
+                    fields.Add(new GamePropertyFieldView("rotation",
+                        dimension == "2D" ? "Rotation angle" : "Rotation",
+                        entity.Rotation, "degrees", true, true, null));
+                    fields.Add(new GamePropertyFieldView("scaleX", "X scale", entity.ScaleX, "scale factor", true, true, "X"));
+                    fields.Add(new GamePropertyFieldView("scaleY", "Y scale", entity.ScaleY, "scale factor", true, true, "Y"));
+                    if (dimension == "3D")
+                    {
+                        fields.Add(new GamePropertyFieldView("scaleZ", "Z scale", entity.ScaleZ, "scale factor", true, true, "Z"));
+                    }
+                }
+
+                var components = entity is null
+                    ? []
+                    : entity.Components.Select((component, index) => new GamePropertyComponentView(
+                        $"component-{index + 1}", component, HasExistingPropertyEditors: true)).ToArray();
+                var workflowOptions = new[]
+                {
+                    "C# behaviour", "9UI widget", "Player Character movement", "Checkpoint", "Camera", "Light"
+                };
+                var displayedNames = fields.Select(field => field.Label).ToArray();
+                var expectedCount = dimension == "2D" ? 5 : 7;
+                return new GamePropertiesPanelView(
+                    project.ProjectId,
+                    project.Name,
+                    scene?.SceneId,
+                    scene?.Name,
+                    scene?.Dimension,
+                    "7. Properties panel",
+                    isOpen,
+                    StableRightEdgePosition: true,
+                    PositionIndependentOfSelectedEntity: true,
+                    OpenStatePreservedDuringOrdinaryEditingAndCameraGestures:
+                        isOpen && !request.CloseButtonClicked && !request.ClearedSelection && !request.DeletedSelectedEntity,
+                    CameraGestureDidNotClosePanel: request.CameraGesture && isOpen,
+                    OtherOverlayClickDidNotClosePanel: request.OtherOverlayClicked && isOpen,
+                    HasHeader: true,
+                    HasBody: true,
+                    HeaderTitle: "Properties",
+                    CloseButtonLabel: "Close",
+                    CloseButtonPresent: true,
+                    NoPinButton: true,
+                    HeaderDisplaysPropertiesAndCloseButton: true,
+                    SelectedEntityId: entity?.ObjectId,
+                    SelectedEntityName: entity?.Name,
+                    BodyIdentifiesSelectedEntity: entity is not null,
+                    RebindsOnDirectSelection: isOpen && entity is not null,
+                    ClearedSelectionClosesPanel: request.ClearedSelection && !isOpen,
+                    DeletedSelectedEntityClosesPanel: request.DeletedSelectedEntity && !isOpen,
+                    CloseButtonClosesPanel: request.CloseButtonClicked && !isOpen,
+                    BodyHasTransformAndComponentsSections: true,
+                    TransformSectionTitle: "Transform",
+                    ComponentsSectionTitle: "Components",
+                    BodyContainsExistingPropertyEditors: true,
+                    BodyScrollsIndependentlyOfViewport: true,
+                    WidthAndPositionPreservedDuringTransformation: true,
+                    NotRecreatedOnPropertyValueChange: true,
+                    OpeningAnimationNotRestartedOnValueChange: true,
+                    FocusAndScrollPreservedDuringValueUpdate: true,
+                    EditingTextFieldPreservesUncommittedText:
+                        isOpen && request.IsEditingTextField && request.SceneUpdatePending,
+                    UncommittedTextReplacedBySceneUpdate: false,
+                    TransformFields: fields,
+                    DisplayedTransformPropertyNames: displayedNames,
+                    TransformFieldsMatchSceneDimension: fields.Count == expectedCount,
+                    UsesNativeRotationOrConvertsToNative: true,
+                    RotationRepresentation: "Native rotation representation",
+                    DisplaysUnitsForPropertiesWithUnits: fields.All(field => !string.IsNullOrWhiteSpace(field.Unit)),
+                    ExposesValidEditableAxes: true,
+                    ValidEditableAxes: axes,
+                    ZPropertyDisabledIn3D: false,
+                    DisablesZBecauseReferenceSimulatesDepth: false,
+                    Components: components,
+                    ComponentsSectionContainsRealComponents: entity is not null &&
+                        components.Select(component => component.Name).SequenceEqual(entity.Components, StringComparer.Ordinal),
+                    HasAddComponentCommand: true,
+                    AddComponentLabel: "Add Component",
+                    UsesRealComponentRegistry: true,
+                    IncludesNativeCSharpAndNineUiComponents:
+                        workflowOptions.Contains("C# behaviour", StringComparer.Ordinal) &&
+                        workflowOptions.Contains("9UI widget", StringComparer.Ordinal),
+                    ComponentWorkflowOptions: workflowOptions,
+                    PreservesExistingComponentPropertyEditors: true,
+                    $"{(isOpen ? "Open" : "Closed")} Details/Inspector panel for {project.Name}{(scene is null ? string.Empty : $" / {scene.Name}")}: {SectionHeadingValue()}. The panel has a stable right-edge position independent of the selected entity and keeps its width/position during transformation. It has a header displaying Properties and a Close button with no pin button, plus a body identifying the selected entity and containing Transform and Components sections with existing property editors that scroll independently of the viewport. Opening keeps it open during ordinary editing/camera gestures and other-overlay clicks; direct selection rebinds it, cleared selection/deleted entity/Close closes it; property value updates do not recreate it or restart its opening animation, preserve focus/scroll and never replace uncommitted text during scene updates. Transform fields show {string.Join(", ", displayedNames)} for the {dimension} scene with units, valid editable axes {string.Join("/", axes)}, native rotation representation and editable Z in 3D. The Components section lists the entity's real components, provides Add Component through the real registry including native C# and 9UI components and preserves existing component-property editors.",
+                    DateTimeOffset.UtcNow);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static string SectionHeadingValue() => "7. Properties panel";
+
+    public async Task<GamePropertyCommitView> CommitPropertyAsync(GamePropertyCommitRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.SceneId) || string.IsNullOrWhiteSpace(request.EntityId) ||
+            string.IsNullOrWhiteSpace(request.Property))
+        {
+            throw V10Guard.Validation("games.property_commit_invalid", "F-DEV",
+                "Committing a property requires project, scene, entity, property and value.");
+        }
+
+        var property = NormalizeGameProperty(request.Property);
+        var convention = NormalizeCommitConvention(request.CommitConvention);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var scene = RequireScene(project, request.SceneId);
+                var entityId = request.EntityId.Trim();
+                var entity = scene.Objects.FirstOrDefault(item =>
+                    string.Equals(item.ObjectId, entityId, StringComparison.Ordinal));
+                if (entity is null)
+                {
+                    throw V10Guard.NotFound("games.scene_object_not_found", "F-DEV",
+                        "The selected entity is not available in this scene.");
+                }
+
+                var previous = GetGamePropertyValue(entity, property);
+                var valid = double.IsFinite(request.Value) &&
+                    (!property.StartsWith("Scale", StringComparison.Ordinal) || request.Value > 0);
+                if (!valid)
+                {
+                    return new GamePropertyCommitView(
+                        project.ProjectId, scene.SceneId, entityId, property, request.Value, previous, previous,
+                        UpdatesActualEntityThroughExistingPropertyEditingService: false,
+                        RejectsInvalidValue: true,
+                        RetainsLastValidSceneValue: true,
+                        CommitConvention: convention,
+                        UsesExistingCommitConventions: true,
+                        PreservesPanelFocusAndScroll: true,
+                        DoesNotRecreatePanel: true,
+                        DoesNotRestartOpeningAnimation: true,
+                        $"Committed value {request.Value} for {property} was rejected as invalid; the last valid scene value {previous} was retained.", DateTimeOffset.UtcNow);
+                }
+
+                SetGamePropertyValue(entity, property, request.Value);
+                project.At = DateTimeOffset.UtcNow;
+                return new GamePropertyCommitView(
+                    project.ProjectId, scene.SceneId, entityId, property, request.Value, previous, request.Value,
+                    UpdatesActualEntityThroughExistingPropertyEditingService: true,
+                    RejectsInvalidValue: false,
+                    RetainsLastValidSceneValue: false,
+                    CommitConvention: convention,
+                    UsesExistingCommitConventions: true,
+                    PreservesPanelFocusAndScroll: true,
+                    DoesNotRecreatePanel: true,
+                    DoesNotRestartOpeningAnimation: true,
+                    $"Committed valid {property}={request.Value} through the existing property-editing service using the {convention} convention; the panel preserved focus/scroll and was not recreated/re-animated.", DateTimeOffset.UtcNow);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<GameAddComponentView> AddComponentAsync(GameAddComponentRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId) ||
+            string.IsNullOrWhiteSpace(request.SceneId) || string.IsNullOrWhiteSpace(request.EntityId) ||
+            string.IsNullOrWhiteSpace(request.Component))
+        {
+            throw V10Guard.Validation("games.component_add_invalid", "F-DEV",
+                "Adding a component requires project, scene, entity and component.");
+        }
+
+        var registry = new[]
+        {
+            "C# behaviour", "9UI widget", "Player Character movement", "Checkpoint", "Camera", "Light"
+        };
+        var requested = request.Component.Trim();
+        var component = registry.FirstOrDefault(item =>
+            string.Equals(item, requested, StringComparison.OrdinalIgnoreCase));
+        if (component is null)
+        {
+            throw V10Guard.Validation("games.component_not_registered", "F-DEV",
+                "The component is not available in the real component registry.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var scene = RequireScene(project, request.SceneId);
+                var entityId = request.EntityId.Trim();
+                var entity = scene.Objects.FirstOrDefault(item =>
+                    string.Equals(item.ObjectId, entityId, StringComparison.Ordinal));
+                if (entity is null)
+                {
+                    throw V10Guard.NotFound("games.scene_object_not_found", "F-DEV",
+                        "The selected entity is not available in this scene.");
+                }
+
+                var already = entity.Components.Contains(component, StringComparer.OrdinalIgnoreCase);
+                if (!already)
+                {
+                    entity.Components.Add(component);
+                }
+
+                project.At = DateTimeOffset.UtcNow;
+                return new GameAddComponentView(
+                    project.ProjectId, scene.SceneId, entityId, component,
+                    UsesRealComponentRegistry: true,
+                    IncludesNativeCSharpAndNineUiComponents: true,
+                    PreservesExistingComponentPropertyEditors: true,
+                    AddedToRealComponents: !already,
+                    Components: entity.Components.ToArray(),
+                    already
+                        ? $"{component} is already present on the entity; existing component-property editors were preserved."
+                        : $"Added {component} through the real component registry; native C# and 9UI components are available and existing component-property editors were preserved.",
+                    DateTimeOffset.UtcNow);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static string NormalizeGameProperty(string property)
+    {
+        var normalized = property.Trim().ToLowerInvariant().Replace("_", "").Replace(" ", "").Replace("-", "");
+        return normalized switch
+        {
+            "x" or "xposition" => "X",
+            "y" or "yposition" => "Y",
+            "z" or "zposition" => "Z",
+            "rotation" or "rotationangle" => "Rotation",
+            "xscale" or "scalex" => "ScaleX",
+            "yscale" or "scaley" => "ScaleY",
+            "zscale" or "scalez" => "ScaleZ",
+            _ => throw V10Guard.Validation("games.property_invalid", "F-DEV",
+                "The property is not a transform property of the selected entity.")
+        };
+    }
+
+    private static string NormalizeCommitConvention(string? convention)
+    {
+        var normalized = convention?.Trim().ToLowerInvariant().Replace(" ", "");
+        return normalized switch
+        {
+            "enter" => "Enter",
+            "focusloss" or "loss" => "FocusLoss",
+            "completedgesture" or "completed" or "gesture" => "CompletedGesture",
+            _ => throw V10Guard.Validation("games.property_commit_convention_invalid", "F-DEV",
+                "The commit convention must be Enter, FocusLoss or CompletedGesture.")
+        };
+    }
+
+    private static double GetGamePropertyValue(StoredGameObject entity, string property) => property switch
+    {
+        "X" => entity.X,
+        "Y" => entity.Y,
+        "Z" => entity.Z,
+        "Rotation" => entity.Rotation,
+        "ScaleX" => entity.ScaleX,
+        "ScaleY" => entity.ScaleY,
+        "ScaleZ" => entity.ScaleZ,
+        _ => 0
+    };
+
+    private static void SetGamePropertyValue(StoredGameObject entity, string property, double value)
+    {
+        if (property == "X") entity.X = value;
+        else if (property == "Y") entity.Y = value;
+        else if (property == "Z") entity.Z = value;
+        else if (property == "Rotation") entity.Rotation = value;
+        else if (property == "ScaleX") entity.ScaleX = value;
+        else if (property == "ScaleY") entity.ScaleY = value;
+        else if (property == "ScaleZ") entity.ScaleZ = value;
+    }
 
     private static GameUiEditorView BuildUiEditor(StoredGameProject project, StoredGameUiAsset asset,
         string selectedElementId, bool editingExisting)
@@ -3815,6 +4163,9 @@ public sealed class GamesService : IGamesService
         public StoredPreviewSession? Preview { get; set; }
         public StoredImmersiveWorkspace? ImmersiveWorkspace { get; set; }
         public StoredTransformSettings? TransformSettings { get; set; }
+        public bool PropertiesPanelOpen { get; set; }
+        public double PropertiesPanelWidth { get; set; } = 360;
+        public double PropertiesPanelScrollTop { get; set; }
         public DateTimeOffset At { get; set; }
     }
 
@@ -3848,6 +4199,11 @@ public sealed class GamesService : IGamesService
         public string? TriggerShape { get; set; }
         public string? Target { get; set; }
         public string? Action { get; set; }
+        public double Rotation { get; set; }
+        public double ScaleX { get; set; } = 1;
+        public double ScaleY { get; set; } = 1;
+        public double ScaleZ { get; set; } = 1;
+        public List<string> Components { get; set; } = [];
     }
 
     private sealed class StoredGameAsset

@@ -217,7 +217,12 @@ public sealed record GameSceneObjectInput(
     string? CollisionFacts = null,
     string? TriggerShape = null,
     string? Target = null,
-    string? Action = null);
+    string? Action = null,
+    double Rotation = 0,
+    double ScaleX = 1,
+    double ScaleY = 1,
+    double ScaleZ = 1,
+    IReadOnlyList<string>? Components = null);
 
 public sealed record GameSceneCreateRequest(
     string ProjectId,
@@ -518,5 +523,11 @@ public interface IGamesService
     Task<GameEntityToolbarView> OpenEntityToolbarAsync(GameEntityToolbarRequest request, RequestContext ctx,
         CancellationToken ct = default);
     Task<GameEntityToolbarActionResultView> InvokeEntityToolbarActionAsync(GameEntityToolbarActionRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<GamePropertiesPanelView> OpenPropertiesPanelAsync(GamePropertiesPanelRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<GamePropertyCommitView> CommitPropertyAsync(GamePropertyCommitRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<GameAddComponentView> AddComponentAsync(GameAddComponentRequest request,
         RequestContext ctx, CancellationToken ct = default);
 }
