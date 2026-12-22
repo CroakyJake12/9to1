@@ -190,6 +190,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.connect-mail-workspace", ConnectMailWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.connect-sending-workspace", ConnectSendingWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.connect-messages-workspace", ConnectMessagesWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.connect-calls-workspace", ConnectCallsWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -32275,6 +32276,154 @@ public sealed class VerificationRunner
             "Room details did not expose participants/invite/remove/notifications/expiry/verified info, Mute/Block scope or history-effect wording without promising deletion");
 
         return "Connect messages and rooms: sidebar lists rooms/direct conversations; header shows selected room name/membership summary; message area sits below with composer at bottom; Pinned messages opens a floating panel without turning the right side into a permanent sidebar. Each message shows sender, timestamp, body, attachments, reactions, thread reply count and actual delivery/read indicators; ellipsis appears on hover/keyboard focus and is reachable by touch via deliberate selection/long press. Message options contain permitted Copy, Reply in thread, React, Pin, Edit, Delete and Report; Edit/Delete respect transport/room policy; edited state is identifiable; rejected edits retain proposed text without overwriting the remote revision. Composer identifies room/recipient, retains unsent draft, states Enter-to-send/newline by input preference, keeps visible Send, attachment source pills/readiness and editable AI suggestions until authorised send. Thread reply count opens the thread with parent and retained draft; mentions select actual participants/groups and preview the notification target; moving main/thread never sends pending draft or broadens recipient scope. Delivery/reconnection uses actual transport acknowledgements, reconciles lost-ack retries, restores draft/known ordered messages without duplicating local pending messages or claiming unavailable messages read. Protection badge names actual transport and verified-device state; verification/changed-key warnings open details; SMS/less-protected fallbacks never inherit native encrypted badges; linked files recheck their own access. Room details expose participants, invite/remove, notification settings, expiry and verified-device info; Mute changes attention and Block affects contact interaction; membership/expiry changes state history effects where establishable without promising deletion. Validation verified";
+    }
+
+    private async Task<string> ConnectCallsWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<ConnectCallsView> CallsAsync(ConnectCallsRequest request) =>
+            await rt.ConnectCalls.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var call = await CallsAsync(new ConnectCallsRequest("Open", CallId: "call-1",
+            RecentCalls: ["Bob · yesterday", "Carol · 08:00"], Recipients: "Bob",
+            CallState: "Active", Roster: ["Alice", "Bob", "Carol"],
+            ViewMode: "Grid", ContactCard: "Bob", RoomMembership: "Design room",
+            LiveMediaPresence: true)).ConfigureAwait(false);
+        Expect(call.SectionHeading == "Connect calls and session controls" &&
+               call.CallId == "call-1" &&
+               call.RecentCalls.SequenceEqual(
+                   ["Bob · yesterday", "Carol · 08:00"], StringComparer.Ordinal) &&
+               call.Recipients == "Bob" &&
+               call.ExplicitStartOrJoinActionAssociatedWithRealRecipients &&
+               call.CallStates.SequenceEqual(
+                   ["Outgoing", "Ringing", "Joining", "Active", "Reconnecting", "Ended", "Missed"],
+                   StringComparer.Ordinal) &&
+               call.CallStatesDistinguishable && call.CallState == "Active" &&
+               !call.MediaConnectionFailed && !call.RetryAvailable &&
+               !call.ActiveTimerDisplayedAsProofOfConnection &&
+               call.ControlRow.SequenceEqual(
+                   ["Microphone", "Camera", "Device selection", "Screen/window share", "End"],
+                   StringComparer.Ordinal) &&
+               call.CompactReachableControlRow && !call.MicMuted && !call.CameraOff &&
+               call.MuteAndCameraOffHavePersistentStateIndicators &&
+               call.SavedMediaOffChoice == "Camera off" &&
+               call.JoiningRespectsSavedMediaOffChoice &&
+               !call.DeviceSwitchFailed && call.DeviceSwitchShowsActualSelectedInputOrFailedSwitch &&
+               !call.ScreenSharingActive && call.ScreenShareIdentifiesSelectedSource &&
+               call.PersistentStopControlAvailable,
+            "Call entry/states or control row did not show recent calls, Start/Join, distinguishable states, compact controls or persistent indicators");
+        Expect(call.Roster.SequenceEqual(["Alice", "Bob", "Carol"], StringComparer.Ordinal) &&
+               call.RosterIdentifiable && call.ViewMode == "Grid" &&
+               call.SupportedViews.SequenceEqual(["Speaker", "Grid"], StringComparer.Ordinal) &&
+               call.SpeakerAndGridViewSupported && call.HandRaiseAvailable &&
+               call.ParticipantActionsAvailable &&
+               call.DisplayedParticipantsComeFromLiveSession &&
+               call.ContactCard == "Bob" && call.RoomMembership == "Design room" &&
+               call.LiveMediaPresence &&
+               call.ContactCardRoomMembershipAndLiveMediaPresenceRemainDistinct,
+            "Participant view did not show identifiable live roster/Speaker-Grid views, actions or distinct contact/room/media presence");
+        Expect(!call.Recording && !call.Transcription && !call.AiParticipation &&
+               call.RecordingTranscriptionAndAiParticipationAreSeparateDisclosedActions &&
+               call.RecordingRequiresParticipantAgreement && call.ParticipantAgreementObtained &&
+               !call.LaterParticipantCannotBeExcludedCausesRecordingPause &&
+               !call.RecordingPaused &&
+               call.RecordingStart == "09:00" && call.RecordingEnd == "09:30" &&
+               call.SourceSession == "call-1" &&
+               call.AccessScope == "Conversation members" &&
+               !call.InterruptedOrPartialCaptureLabelled &&
+               call.EndingCallReleasesMediaSession && call.RetainedArtifactsNotDeleted &&
+               call.ContextualAgentOnlyAccessesAuthorisedConversationPortion &&
+               call.AgentAuthorisedPortion == "transcript:00:00-00:20",
+            "Call result/recording defaults did not keep separate disclosed actions, access/session boundaries or artifact retention");
+
+        var missed = await CallsAsync(new ConnectCallsRequest("Open", CallState: "Missed"))
+            .ConfigureAwait(false);
+        Expect(missed.CallState == "Missed" && missed.CallStatesDistinguishable &&
+               missed.CallStates.Contains("Missed"),
+            "Missed call state was not distinguishable");
+        var failed = await CallsAsync(new ConnectCallsRequest("Retry", CallState: "Reconnecting",
+            MediaConnectionFailed: true, RetryAvailable: true, ActiveTimerSeconds: 120))
+            .ConfigureAwait(false);
+        Expect(failed.CallState == "Reconnecting" && failed.MediaConnectionFailed &&
+               failed.CallContextPreservedOnFailure && failed.RetryAvailable &&
+               !failed.ActiveTimerDisplayedAsProofOfConnection &&
+               failed.ActiveTimerSeconds == 120,
+            "Failed media connection did not preserve context/retry or displayed the timer as connection proof");
+
+        var controls = await CallsAsync(new ConnectCallsRequest("Controls", MicMuted: true,
+            CameraOff: true, SavedMediaOffChoice: false, SelectedDevice: "USB mic",
+            DeviceSwitchFailed: true, DeviceSwitchError: "USB mic unavailable",
+            ScreenSharing: true, ScreenShareSource: "Window: Browser"))
+            .ConfigureAwait(false);
+        Expect(controls.ControlRow.SequenceEqual(
+                   ["Microphone", "Camera", "Device selection", "Screen/window share", "End"],
+                   StringComparer.Ordinal) &&
+               controls.CompactReachableControlRow && controls.MicMuted && controls.CameraOff &&
+               controls.MuteAndCameraOffHavePersistentStateIndicators &&
+               controls.SavedMediaOffChoice == "Media on" &&
+               controls.JoiningRespectsSavedMediaOffChoice &&
+               controls.SelectedDevice == "USB mic" && controls.DeviceSwitchFailed &&
+               controls.DeviceSwitchError == "USB mic unavailable" &&
+               controls.DeviceSwitchShowsActualSelectedInputOrFailedSwitch &&
+               controls.ScreenSharingActive && controls.ScreenShareSource == "Window: Browser" &&
+               controls.ScreenShareIdentifiesSelectedSource &&
+               controls.PersistentStopControlAvailable,
+            "Call controls did not show mute/camera persistent state, saved media-off joining, actual device/failure, screen source or persistent stop");
+
+        var participants = await CallsAsync(new ConnectCallsRequest("Participants",
+            Roster: ["Alice", "Bob"], ViewMode: "Speaker",
+            ContactCard: "Bob", RoomMembership: "Design room", LiveMediaPresence: true))
+            .ConfigureAwait(false);
+        Expect(participants.Roster.SequenceEqual(["Alice", "Bob"], StringComparer.Ordinal) &&
+               participants.ViewMode == "Speaker" &&
+               participants.SupportedViews.SequenceEqual(["Speaker", "Grid"], StringComparer.Ordinal) &&
+               participants.SpeakerAndGridViewSupported && participants.HandRaiseAvailable &&
+               participants.ParticipantActionsAvailable &&
+               participants.DisplayedParticipantsComeFromLiveSession &&
+               participants.ContactCardRoomMembershipAndLiveMediaPresenceRemainDistinct &&
+               participants.LiveMediaPresence,
+            "Participant view did not show roster/Speaker-or-Grid/hand-raise/actions or distinct contact/room/media presence");
+
+        var recording = await CallsAsync(new ConnectCallsRequest("Recording", Recording: true,
+            Transcription: true, AiParticipation: true, ParticipantAgreementRequired: true,
+            ParticipantAgreementObtained: true, NewParticipantCannotBeExcluded: false))
+            .ConfigureAwait(false);
+        Expect(recording.Recording && recording.Transcription && recording.AiParticipation &&
+               recording.RecordingTranscriptionAndAiParticipationAreSeparateDisclosedActions &&
+               recording.RecordingRequiresParticipantAgreement &&
+               recording.ParticipantAgreementObtained && !recording.RecordingPaused &&
+               !recording.LaterParticipantCannotBeExcludedCausesRecordingPause,
+            "Sharing/recording did not keep recording/transcription/AI as separate disclosed actions with agreement");
+        var noAgreement = await CallsAsync(new ConnectCallsRequest("Recording", Recording: true,
+            ParticipantAgreementObtained: false)).ConfigureAwait(false);
+        Expect(!noAgreement.Recording && noAgreement.RecordingPaused &&
+               !noAgreement.ParticipantAgreementObtained &&
+               noAgreement.RecordingRequiresParticipantAgreement,
+            "Recording started without required participant agreement");
+        var laterParticipant = await CallsAsync(new ConnectCallsRequest("Recording", Recording: true,
+            ParticipantAgreementObtained: true, NewParticipantCannotBeExcluded: true))
+            .ConfigureAwait(false);
+        Expect(!laterParticipant.Recording && laterParticipant.RecordingPaused &&
+               laterParticipant.LaterParticipantCannotBeExcludedCausesRecordingPause,
+            "A later participant who could not be excluded did not pause recording");
+
+        var results = await CallsAsync(new ConnectCallsRequest("Ended", CallId: "call-1",
+            CallState: "Ended", EndingCall: true, RecordingStart: "09:00",
+            RecordingEnd: "09:30", AccessScope: "Conversation members",
+            PartialCapture: true, InterruptedCapture: false,
+            AgentAuthorisedPortion: "transcript:00:00-00:20")).ConfigureAwait(false);
+        Expect(results.RecordingStart == "09:00" && results.RecordingEnd == "09:30" &&
+               results.SourceSession == "call-1" &&
+               results.AccessScope == "Conversation members" &&
+               results.InterruptedOrPartialCaptureLabelled &&
+               results.EndingCallReleasesMediaSession &&
+               results.RetainedArtifactsNotDeleted &&
+               results.ContextualAgentOnlyAccessesAuthorisedConversationPortion &&
+               results.AgentAuthorisedPortion == "transcript:00:00-00:20",
+            "Call results did not show actual boundaries/source/access scope, label partial capture, retain artifacts or restrict Agent access");
+
+        return "Connect calls show recent calls and an explicit Start/Join action associated with real recipients; Outgoing/Ringing/Joining/Active/Reconnecting/Ended/Missed states are distinguishable. A failed media connection preserves call context and offers retry without displaying the active timer as proof participants are connected. During a call, Microphone, Camera, Device selection, Screen/window share and End stay in a compact reachable row; mute/camera-off have persistent state indicators; joining respects the saved media-off choice; switching devices shows actual selected input/output or a failed-switch state. The participant view has an identifiable roster with Speaker/Grid views, hand-raise and participant actions where available; displayed participants come from the live session, while contact card, room membership and live media presence remain distinct. Screen/window sharing identifies its selected source and provides a persistent stop control; recording, transcription and AI participation are separate disclosed actions; recording requires participant agreement, and a later participant who cannot be excluded pauses recording rather than silently capturing them. Saved recordings/transcripts show actual start/end boundaries, source session and access scope; interrupted/partial capture is labelled; ending the call releases the media session without deleting separately retained artifacts; a contextual Agent accesses only the portions authorised for that conversation. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

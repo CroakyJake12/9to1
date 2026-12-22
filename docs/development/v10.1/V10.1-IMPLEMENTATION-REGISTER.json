@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-22T08:33:09.384150+00:00",
+  "generated_at": "2026-12-22T08:48:17.962325+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 1957,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1010,
+      "NOT_STARTED": 1951,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1016,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
@@ -21,8 +21,8 @@
       "BLOCKED_OWNER_DECISION": 7
     },
     "foundation_runtime_status_requirements_by_foundation": {
-      "F-INFO": 162,
-      "F-TRUST": 97,
+      "F-INFO": 167,
+      "F-TRUST": 98,
       "F-INTEL": 27,
       "F-PLAT": 40,
       "F-DEV": 651,
@@ -43,9 +43,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 169,
+      "passed": 170,
       "failed": 0,
-      "total": 169,
+      "total": 170,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -1255,10 +1255,12 @@
         "V10-REQ-00650",
         "V10-REQ-00651",
         "V10-REQ-00654",
+        "V10-REQ-01439",
         "V10-REQ-02677"
       ],
-      "remaining_requirement_count": 37,
+      "remaining_requirement_count": 36,
       "evidence_checks": [
+        "dev.connect-calls-workspace",
         "info.canonical-artifact-links",
         "info.clipboard-payload",
         "info.collaboration-roles",
@@ -5225,10 +5227,12 @@
         "V10-REQ-01403",
         "V10-REQ-01407",
         "V10-REQ-01418",
-        "V10-REQ-01425"
+        "V10-REQ-01425",
+        "V10-REQ-01434"
       ],
-      "remaining_requirement_count": 1,
+      "remaining_requirement_count": 0,
       "evidence_checks": [
+        "dev.connect-calls-workspace",
         "dev.connect-identities",
         "dev.connect-mail-workspace",
         "dev.connect-messages-workspace",
@@ -5260,10 +5264,12 @@
         "V10-REQ-01422",
         "V10-REQ-01423",
         "V10-REQ-01426",
-        "V10-REQ-01430"
+        "V10-REQ-01430",
+        "V10-REQ-01437"
       ],
-      "remaining_requirement_count": 1,
+      "remaining_requirement_count": 0,
       "evidence_checks": [
+        "dev.connect-calls-workspace",
         "dev.connect-identities",
         "dev.connect-mail-workspace",
         "dev.connect-messages-workspace",
@@ -5318,10 +5324,12 @@
         "V10-REQ-01428",
         "V10-REQ-01431",
         "V10-REQ-01432",
-        "V10-REQ-01433"
+        "V10-REQ-01433",
+        "V10-REQ-01435"
       ],
-      "remaining_requirement_count": 1,
+      "remaining_requirement_count": 0,
       "evidence_checks": [
+        "dev.connect-calls-workspace",
         "dev.connect-identities",
         "dev.connect-mail-workspace",
         "dev.connect-messages-workspace",
@@ -5350,10 +5358,13 @@
         "V10-REQ-01415",
         "V10-REQ-01417",
         "V10-REQ-01419",
-        "V10-REQ-01429"
+        "V10-REQ-01429",
+        "V10-REQ-01436",
+        "V10-REQ-01438"
       ],
-      "remaining_requirement_count": 2,
+      "remaining_requirement_count": 0,
       "evidence_checks": [
+        "dev.connect-calls-workspace",
         "dev.connect-identities",
         "dev.connect-mail-workspace",
         "dev.connect-messages-workspace",
@@ -24728,9 +24739,11 @@
       "owning_capability": "CAP-CONNECT",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.connect-calls-workspace"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01435",
@@ -24739,9 +24752,11 @@
       "owning_capability": "CAP-CONNECT",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.connect-calls-workspace"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01436",
@@ -24750,9 +24765,11 @@
       "owning_capability": "CAP-CONNECT",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.connect-calls-workspace"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01437",
@@ -24761,9 +24778,11 @@
       "owning_capability": "CAP-CONNECT",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.connect-calls-workspace"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01438",
@@ -24772,9 +24791,11 @@
       "owning_capability": "CAP-CONNECT",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.connect-calls-workspace"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01439",
@@ -24783,9 +24804,11 @@
       "owning_capability": "CAP-GUARDIAN",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.connect-calls-workspace"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01440",

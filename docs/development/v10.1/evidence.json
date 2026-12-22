@@ -1409,6 +1409,14 @@
       "V10-REQ-01431",
       "V10-REQ-01432",
       "V10-REQ-01433"
+    ],
+    "dev.connect-calls-workspace": [
+      "V10-REQ-01434",
+      "V10-REQ-01435",
+      "V10-REQ-01436",
+      "V10-REQ-01437",
+      "V10-REQ-01438",
+      "V10-REQ-01439"
     ]
   },
   "product_checks": [
