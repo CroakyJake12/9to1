@@ -34,9 +34,20 @@ public sealed partial class MainView
         };
         toggle.Click += (_, _) =>
             _organiseConversationOverlay.IsVisible = !_organiseConversationOverlay.IsVisible;
+        var effectsToggle = new Button
+        {
+            Content = "Task effects",
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(220, 12, 0, 0),
+            MinHeight = 34
+        };
+        effectsToggle.Click += (_, _) =>
+            _taskEffectsOverlay!.IsVisible = !_taskEffectsOverlay.IsVisible;
         var overlay = new Grid();
         Grid.SetRowSpan(overlay, 2);
         overlay.Children.Add(toggle);
+        overlay.Children.Add(effectsToggle);
         overlay.Children.Add(_organiseConversationOverlay);
         root.Children.Add(overlay);
     }
