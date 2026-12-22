@@ -87,7 +87,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         IBrowserOriginalDownloadFilesService? originalDownloadFilesService, IHavenHostContext? sharedContext,
         Func<AppContentAddress, string?>? tabIconSource, IBrowseNativeWindowControls? windowControls = null,
         Func<string>? tabSearchShortcut = null, IBrowseContextualAgentHost? contextualAgent = null,
-        Control? organiseConversationView = null, Control? taskEffectsView = null)
+        Control? organiseConversationView = null, Control? taskEffectsView = null, Control? blitzView = null)
     {
         _tabIconSource = tabIconSource;
         _windowControls = windowControls;
@@ -97,6 +97,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         _contextualAgent = contextualAgent;
         _organiseConversationView = organiseConversationView;
         _taskEffectsView = taskEffectsView;
+        _blitzView = blitzView;
         _chrome = originalChrome ?? throw new ArgumentNullException(nameof(originalChrome));
         _originalActionAvailability = originalActionAvailability ?? throw new ArgumentNullException(nameof(originalActionAvailability));
         _snapshot = _chrome.State; _observedPageTab = _snapshot.SelectedTabId; _address = _snapshot.SelectedTab.Address.ToString(); _status = _snapshot.Status;
@@ -114,6 +115,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     private readonly Control? _taskEffectsView;
     private bool _taskEffectsOpen;
     public Control TaskEffectsView => _taskEffectsView ?? new Border();
+    private readonly Control? _blitzView;
+    private bool _blitzOpen;
+    public Control BlitzView => _blitzView ?? new Border();
     public Control OrganiseConversationView => _organiseConversationView ?? new Border();
 
     private void OnContextualAgentChanged()
@@ -269,6 +273,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "Haven.OrganiseConversationOpen" => _organiseConversationOpen,
             "Haven.TaskEffectsAvailable" => _taskEffectsView is not null,
             "Haven.TaskEffectsOpen" => _taskEffectsOpen,
+            "Haven.BlitzAvailable" => _blitzView is not null,
+            "Haven.BlitzOpen" => _blitzOpen,
             "Haven.ProfileAvailable" => _hostContext?.ProfileSupported == true,
             "Haven.ModelName" => model?.Name ?? string.Empty,
             "Haven.ModelDisplayName" => string.IsNullOrWhiteSpace(model?.Name) ? "Choose model" : model.Name,
@@ -402,6 +408,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (command == "9to1.Browse.CloseContextAgent") return _contextualAgent?.IsOpen == true;
         if (command == "9to1.Browse.ToggleOrganiseConversation") return _organiseConversationView is not null;
         if (command == "9to1.Browse.ToggleTaskEffects") return _taskEffectsView is not null;
+        if (command == "9to1.Browse.ToggleBlitz") return _blitzView is not null;
         var shared = HavenSharedActionAvailable(command);
         if (shared.HasValue) return shared;
         var tab = _snapshot.SelectedTab; var interactive = tab.EngineState == BrowseEngineState.Ready && _chrome.ObserveOriginalEngine(tab.Id) is not null;
@@ -510,6 +517,12 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (command == "9to1.Browse.ToggleTaskEffects")
         {
             _taskEffectsOpen = !_taskEffectsOpen;
+            Changed();
+            return ValueTask.CompletedTask;
+        }
+        if (command == "9to1.Browse.ToggleBlitz")
+        {
+            _blitzOpen = !_blitzOpen;
             Changed();
             return ValueTask.CompletedTask;
         }

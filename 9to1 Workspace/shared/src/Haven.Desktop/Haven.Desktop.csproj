@@ -128,6 +128,7 @@
     <EmbeddedResource Include="Views/Pages/Home/HomeSettings.cui" LogicalName="Haven.Desktop.Home.Settings.cui" />
     <EmbeddedResource Include="Views/Pages/Organise/OrganiseConversation.cui" LogicalName="Haven.Desktop.Organise.Conversation.cui" />
     <EmbeddedResource Include="Views/Pages/TaskEffects/TaskEffectActivity.cui" LogicalName="Haven.Desktop.TaskEffects.Activity.cui" />
+    <EmbeddedResource Include="Views/Pages/Blitz/BlitzWorkspace.cui" LogicalName="Haven.Desktop.Blitz.Workspace.cui" />
     <EmbeddedResource Include="Views/Pages/Home/HomeSettingsKeyboard.cui" LogicalName="Haven.Desktop.Home.SettingsKeyboard.cui" />
     <EmbeddedResource Include="Views/Pages/Home/PreferenceRecovery.cui" LogicalName="Haven.Desktop.PreferenceRecovery.cui" />
     <EmbeddedResource Include="Views/Pages/Home/UnifiedHomeApps.cui" LogicalName="Haven.Desktop.Home.UnifiedApps.cui" />

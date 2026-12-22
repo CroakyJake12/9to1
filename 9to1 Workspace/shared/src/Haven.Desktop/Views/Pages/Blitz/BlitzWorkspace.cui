@@ -1,0 +1,34 @@
+<Cui id="blitz.computer-use" version="1">
+  <Actions>
+    <Action name="blitz.toggle" command="blitz.toggle" />
+    <Action name="blitz.close" command="blitz.close" />
+    <Action name="blitz.translate" command="blitz.translate" />
+    <Action name="blitz.execute" command="blitz.execute" />
+  </Actions>
+  <Theme Name="user_preference">
+    <Page id="blitz-page">
+      <Container id="blitz-panel" Type="Vertical Stack" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="6" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Blitz.PanelOpen}" AccessibleName="Blitz computer-use">
+        <Text id="blitz-title" Text="{Binding Blitz.Title}" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
+        <Text id="blitz-status" Text="{Binding Blitz.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        <Container id="blitz-donor" Type="Vertical Stack" CellGap="3" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
+          <Text id="blitz-donor-title" Text="Pinned Freefall donor (MIT, a6bd2ef7)" FontSize="13" FontWeight="650" />
+          <Text id="blitz-donor-info" Text="{Binding Blitz.DonorInfo}" FontSize="10" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+        <Container id="blitz-command-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
+          <Text id="blitz-command-title" Text="Blitz command bridge (synthetic only)" FontSize="13" FontWeight="650" />
+          <Input id="blitz-command" Type="Text" Value="{Binding Blitz.Command, mode=TwoWay}" placeholdertext="Freefall command, e.g. say synthetic ready" accessible-name="Freefall command" MinHeight="30" />
+          <Input id="blitz-revision" Type="Text" Value="{Binding Blitz.ExpectedRevision, mode=TwoWay}" placeholdertext="Expected revision" accessible-name="Expected revision" MinHeight="30" />
+          <Button id="blitz-translate" action="blitz.translate" content="Translate donor command" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanTranslate}" MinHeight="32" CornerRadius="10" />
+          <Text id="blitz-translation" Text="{Binding Blitz.TranslationMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+        <Container id="blitz-execute-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
+          <Text id="blitz-execute-title" Text="Typed dispatch and canonical receipt" FontSize="13" FontWeight="650" />
+          <Input id="blitz-session" Type="Text" Value="{Binding Blitz.SessionId, mode=TwoWay}" placeholdertext="Existing Blitz session identity" accessible-name="Blitz session identity" MinHeight="30" />
+          <Input id="blitz-approval" Type="Text" Value="{Binding Blitz.ApprovalRef, mode=TwoWay}" placeholdertext="Review approval reference" accessible-name="Review approval reference" MinHeight="30" />
+          <Button id="blitz-execute" action="blitz.execute" content="Dispatch typed command" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanExecute}" MinHeight="32" CornerRadius="10" />
+          <Text id="blitz-ack" Text="{Binding Blitz.AckMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>
