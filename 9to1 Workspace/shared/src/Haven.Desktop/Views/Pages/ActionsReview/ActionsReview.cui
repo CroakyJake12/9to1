@@ -13,6 +13,7 @@
     <Action name="actions.approve-exact" command="actions.approve-exact" />
     <Action name="actions.execute-action" command="actions.execute-action" />
     <Action name="actions.prepare-files" command="actions.prepare-files" />
+    <Action name="actions.grant-scopes" command="actions.grant-scopes" />
   </Actions>
   <Theme Name="user_preference">
     <Page id="actions-review-page">
@@ -86,6 +87,7 @@
             <Button id="actions-execute-action" action="actions.execute-action" content="Execute action" Interactive="{Binding Actions.CanExecuteAction}" MinHeight="32" CornerRadius="10" />
           </Container>
           <Button id="actions-prepare-files" action="actions.prepare-files" content="Prepare file move fixture (synthetic)" HorizontalAlignment="Left" Interactive="{Binding Actions.CanPrepareFiles}" MinHeight="32" CornerRadius="10" />
+          <Button id="actions-grant-scopes" action="actions.grant-scopes" content="Grant synthetic ACT-01 scopes" HorizontalAlignment="Left" Interactive="{Binding Actions.CanPrepareFiles}" MinHeight="32" CornerRadius="10" />
           <Text id="actions-action-message" Text="{Binding Actions.ActionMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
       </Container>

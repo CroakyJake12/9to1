@@ -115,6 +115,14 @@ internal sealed class V10OrganisationActionService
             .ConfigureAwait(false);
     }
 
+    public async Task GrantSyntheticActionScopesAsync(CancellationToken token = default)
+    {
+        var runtime = await RuntimeAsync(token).ConfigureAwait(false);
+        await runtime.Permissions.IssueGrantAsync(new GrantInput(
+            runtime.Owner.PrincipalId, "organisation.*", "*", ["use", "edit", "send"]),
+            runtime.OwnerContext, token).ConfigureAwait(false);
+    }
+
     public async Task<(string Target, string ProposedEffect, string Revision)> PrepareFileMoveAsync(
         CancellationToken token = default)
     {

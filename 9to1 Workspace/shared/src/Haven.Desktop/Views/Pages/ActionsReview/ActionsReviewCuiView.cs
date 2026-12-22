@@ -191,7 +191,7 @@ internal sealed class ActionsReviewCuiView : ContentControl, ICuiWritableBinding
         "actions.review-action" => CanReviewAction,
         "actions.approve-exact" => CanApproveExact,
         "actions.execute-action" => CanExecuteAction,
-        "actions.prepare-files" => CanPrepareFiles,
+        "actions.prepare-files" or "actions.grant-scopes" => CanPrepareFiles,
         _ => false
     };
 
@@ -297,6 +297,11 @@ internal sealed class ActionsReviewCuiView : ContentControl, ICuiWritableBinding
                 ExpectedRevision = fixture.Revision;
                 SharedPolicySpec = "";
                 Status = "Prepared a synthetic canonical source file and destination folder through the real Files owning service for the approved file move.";
+            }
+            else if (command == "actions.grant-scopes")
+            {
+                await _service.GrantSyntheticActionScopesAsync(token);
+                Status = "Granted synthetic profile owner the ACT-01 edit and send scopes needed to verify exact approval review.";
             }
         }
         catch (Exception exception) { Status = command + " could not complete: " + exception.Message; }
