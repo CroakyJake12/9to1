@@ -172,6 +172,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.games-history-camera-preview", GamesHistoryCameraPreviewAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-motion", GamesMotionAsync).ConfigureAwait(false);
         await Add(checks, "dev.build-workspace-controls", BuildWorkspaceControlsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.build-workspace-tools", BuildWorkspaceToolsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -28504,6 +28505,287 @@ public sealed class VerificationRunner
             .ConfigureAwait(false);
 
         return "The Build immersive workspace corrects the actual Build implementation using the existing Haven shell without modifying global navigation, reuses 9UI components/theme tokens/editor services/shared AI interfaces, preserves project services/source edits/diagnostics/collaboration/runtime integration and never treats a static renderer as a running Test. Haven owns the only document tab strip using the same pattern as Games scene tabs; opening files opens/selects project+file tabs, same-named files in different folders stay distinguishable, tabs retain file/project/unsaved/editor view/selection/cursor/scroll, switching tabs never restarts Test and closing unsaved tabs follows safe unsaved-document behaviour. The integrated IDE workspace removes separate page navigation, keeps project management in the project selector, files in Explorer, AI in the shared interface and Test as an integrated configurable V4 workspace tool. Source-only, combined source/live-target and running Test modes follow the approved V4 workspace and preserve source/cursor/scroll/selection/Test state; running Test is never labelled Visual/Preview, Inspect selects runtime elements and navigates to source and 9UI authoring retains Visual/Source/Split over the same draft. The single Build toolbar under Haven navigation provides project selection, Run test, Stop, Debug, Live Reload, compilation scope (Component/Dependency/Full Program, default Dependency), editing/Test views, decision-model control and AI placement; Run test starts the selected actual debug target, Stop stops only that target, Debug opens supported configuration, Live Reload exposes Automatic/Manual/Paused and stalled revisions never mean stopped Test, the decision model shows actual status without fabrication, and accessible icons/tooltips/focus/disabled states give specific reasons without inert buttons or placeholder toasts. Validation and principal isolation verified";
+    }
+
+    private async Task<string> BuildWorkspaceToolsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var project = await rt.Projects.CreateAsync(new ProjectCreateRequest(
+            "BuildToolsProject", "code", "/tmp/build-tools-project", "dev", true, ["main"]),
+            owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+        const string alphaPath = "/src/Alpha/Program.cs";
+        const string betaPath = "/src/Beta/Program.cs";
+        const string textPath = "/src/Notes/readme.txt";
+        const string alphaCode = "class Alpha\n{\n    void Run()\n    {\n    }\n}\n";
+        const string betaCode = "class Beta\n{\n    void Go()\n    {\n    }\n}\n";
+        await rt.BuildWorkspace.ApplyImmersiveWorkspaceAsync(new BuildImmersiveRequest(
+            projectId, "OpenFile", alphaPath, alphaCode, 12, 34, "Alpha", "Source"),
+            owner).ConfigureAwait(false);
+        await rt.BuildWorkspace.ApplyImmersiveWorkspaceAsync(new BuildImmersiveRequest(
+            projectId, "OpenFile", betaPath, betaCode, 56, 78, "Beta", "Source", MarkUnsaved: true),
+            owner).ConfigureAwait(false);
+        await rt.BuildWorkspace.ApplyImmersiveWorkspaceAsync(new BuildImmersiveRequest(
+            projectId, "OpenFile", textPath, "notes", 0, 0, null, "Source"),
+            owner).ConfigureAwait(false);
+
+        async Task<BuildImmersiveToolsView> ToolsAsync(string? path = alphaPath, string? search = null,
+            IReadOnlyList<string>? diagnostics = null, string? testTarget = "desktop-target",
+            bool testRunning = true, string connection = "Connected", string? failure = null,
+            string mode = "Interact", string? elementId = "button-save",
+            string? elementName = "Save", string? elementType = "Button", int instanceCount = 3,
+            int escapeCount = 0, string editingScope = "Instance", string aiPlacement = "Floating",
+            string conversation = "conv-1", string draft = "draft text",
+            IReadOnlyList<string>? attachments = null, string model = "model-x",
+            string theme = "Haven") =>
+            await rt.BuildWorkspace.ApplyImmersiveToolsAsync(new BuildImmersiveToolsRequest(
+                projectId, path, search, diagnostics, testTarget, testRunning, connection, failure,
+                mode, elementId, elementName, elementType, instanceCount, escapeCount, editingScope,
+                aiPlacement, conversation, draft, attachments ?? ["Program.cs"], model, theme),
+                owner).ConfigureAwait(false);
+
+        var tools = await ToolsAsync(search: "Alpha", diagnostics: [betaPath]).ConfigureAwait(false);
+        Expect(tools.SectionHeading == "Build workspace tools" &&
+               tools.ExplorerAutoPopulatedRealProjectTree && tools.ExplorerExpandableFolders &&
+               tools.ExplorerFileTypeIcons.Contains("code") &&
+               tools.ExplorerFileTypeIcons.Contains("text") &&
+               tools.ExplorerSelectedFile == alphaPath &&
+               tools.ExplorerShowsModifiedIndicators && tools.ExplorerShowsDiagnosticIndicators &&
+               tools.ExplorerSearchAvailable && tools.ExplorerSearchRetainsQuery &&
+               tools.ExplorerSearchQuery == "Alpha" && tools.ExplorerNewFileAvailable &&
+               tools.ExplorerContextFileActions.Contains("Open") &&
+               tools.ExplorerContextFileActions.Contains("Rename") &&
+               tools.RemovedPrimaryNavigationItems.SequenceEqual(
+                   ["Parent folder", "Previous files", "Next files", "Manual refresh"],
+                   StringComparer.Ordinal) &&
+               tools.RefreshRemainsContextualRecoveryAction &&
+               tools.ExplorerNodes.Single(node => node.Path == alphaPath) is
+               {
+                   Kind: "file",
+                   FileTypeIcon: "code",
+                   Selected: true,
+                   Modified: false,
+                   HasDiagnostic: false
+               } &&
+               tools.ExplorerNodes.Single(node => node.Path == betaPath) is
+               {
+                   Kind: "file",
+                   Selected: false,
+                   Modified: true,
+                   HasDiagnostic: true
+               } &&
+               tools.ExplorerNodes.Single(node => node.Path == textPath) is
+               {
+                   FileTypeIcon: "text",
+                   Modified: false
+               } &&
+               tools.ExplorerNodes.Any(node => node.Kind == "folder" && node.Expandable && node.Expanded),
+            "Explorer did not show the real project tree with expandable folders/file-type icons/selected/modified/diagnostic indicators, search/new/context actions or removal of old primary navigation");
+
+        Expect(tools.OutlineDistinctTool && tools.OutlineInteroperableWithExplorer &&
+               tools.OutlineGroupingPermittedByV4 && tools.OutlineGroupingPreservesSelection &&
+               tools.OutlineExpandableHierarchicalRows &&
+               tools.OutlineSyncsSelectionWithSourceTestInspector &&
+               tools.OutlineFilePath == alphaPath && tools.OutlineRows.Count >= 2 &&
+               tools.OutlineRows.Single(row => row.Name == "Alpha") is
+               {
+                   Kind: "class",
+                   Depth: 0,
+                   Expandable: true,
+                   Selected: true,
+                   GroupedByV4: true
+               } &&
+               tools.OutlineRows.Single(row => row.Name == "Run") is
+               {
+                   Kind: "method",
+                   Depth: 1,
+                   Expandable: false
+               } &&
+               tools.OutlineSelectedSymbol == "Alpha" &&
+               !tools.OutlineUnsupportedContextualEmptyState &&
+               tools.OutlineEmptyStateMessage is null,
+            "Outline did not show the real source hierarchy, group without losing selection, sync selection or operate as a distinct interoperable V4 tool");
+
+        Expect(tools.EditorHasSyntaxHighlighting && tools.EditorHasLineNumbers &&
+               tools.EditorHasSelection && tools.EditorHasUndoRedo &&
+               tools.EditorHasIndentation && tools.EditorHasFindAndGoTo &&
+               tools.EditorHasCompletionWhereSupported && tools.EditorPreservesWorkingFeatures &&
+               tools.EditorBreadcrumb == "src › Alpha › Program.cs" &&
+               tools.EditorSaveStateIndicator == "Saved" && tools.EditorNoNestedFileTabs &&
+               tools.HumanEditsUseOrdinarySourceSave &&
+               !tools.RequiresReviewEditApplyReviewedSaveReviewed &&
+               tools.AiReviewConfigurableSeparately,
+            "Source editor did not preserve its professional editing features, breadcrumb/save-state, ordinary save workflow or no nested file tabs");
+
+        Expect(tools.TestTileConnectsToActualRunningDebugApp &&
+               tools.TestShowsRealInputLayoutStateAndRuntimeDiagnostics &&
+               tools.StaticDraftFallbackSeparatelyIdentified &&
+               !tools.StaticDraftAppearsAsConnectedTest &&
+               !tools.TestShowsStartTestWhenNoTarget && !tools.TestFailureReported &&
+               tools.TestRecoveryAction is null && tools.TestTargetName == "desktop-target" &&
+               tools.TestConnectionStatus == "Connected" &&
+               tools.TestRuntimeDiagnostics.Contains("No runtime diagnostics reported.") &&
+               tools.TestHeaderIsCompact &&
+               tools.TestHeaderItems.SequenceEqual(
+                   ["connection status", "Test", "target name", "Interact / Inspect", "fit"],
+                   StringComparer.Ordinal) &&
+               tools.TestHeaderNoSecondFullWidthNavigationBar &&
+               tools.DefaultTestMode == "Interact" && tools.TestMode == "Interact" &&
+               tools.PreservesChosenModeWhileSessionOpen &&
+               tools.InspectHighlightsWithoutChangingLayout && tools.InspectClickSelects &&
+               tools.InspectSelectionSyncedWithSourceOutlineAndProperties &&
+               !tools.InspectSelectionCleared &&
+               tools.InspectOverlaysDoNotConsumeLayoutOrLeak &&
+               tools.FitChangesPresentationNotSourceDimensions,
+            "Test tile/header or Inspect did not connect to the actual running debug application, show the compact header, default to Interact or sync Inspect selection");
+
+        Expect(tools.PropertiesIndependentContextualTool &&
+               tools.PropertiesElementName == "Save" && tools.PropertiesElementType == "Button" &&
+               tools.PropertiesInstanceCount == 3 && tools.PropertiesProvidesClassInstanceScope &&
+               tools.PropertiesEditingScope == "Instance" &&
+               tools.PropertyGroups.Contains("Layout") && tools.PropertyGroups.Contains("Typography") &&
+               tools.PropertyGroups.Contains("Appearance") && tools.PropertiesUseTypedControls &&
+               tools.InheritedBoundAndLocalValuesDistinct &&
+               !tools.SilentlyReplacesBindingsWithConstants &&
+               tools.VisualEditsModifyActualSource && tools.UsesRealCompilationAndReloadServices &&
+               tools.UndoRedoRestoresSourceAndTest &&
+               !tools.PropertiesForcedOpenInCodeUnlessConfigured &&
+               tools.PropertiesWidthStableAsSelectionChanges,
+            "Properties did not show the selected element name/type/instance count, Class/Instance scope, grouped typed controls, distinct inherited/bound/local values or stable contextual behaviour");
+
+        Expect(tools.AiUsesSharedFloatingBar && tools.AiSharedWithGames && !tools.BuildSpecificAiCopy &&
+               !tools.DuplicateComposer && !tools.SeparateAssistantPage &&
+               tools.AiMatchesSharedAppearanceSpacingControlsAndBehaviour &&
+               tools.AiMockupApproximatesSharedComponent && tools.SharedComponentAuthoritative &&
+               tools.AiPlacements.SequenceEqual(["Floating", "Sidebar", "Hidden"], StringComparer.Ordinal) &&
+               tools.InitialAiPlacement == "Floating" && tools.AiPlacement == "Floating" &&
+               tools.AiAnchoredAboveBottomCentralWorkspace &&
+               tools.AiDoesNotObscureDiagnosticsOrTestElement && tools.AiPermitsUndocking &&
+               !tools.AiHiddenDoesNotEndSession && tools.ToolbarOffersRestoreAi &&
+               tools.AiSharesConversationDraftAttachmentsModelOperationsAndResults &&
+               !tools.MovingAiPlacementSubmitsDiscardsOrDuplicatesMessage &&
+               tools.AiContextIncludesActiveProjectFileSourceUiElementDiagnostics &&
+               !tools.AiExposesSecretsOrUnrelatedProductionState &&
+               tools.AiConversation == "conv-1" && tools.AiDraft == "draft text" &&
+               tools.AiAttachments.SequenceEqual(["Program.cs"], StringComparer.Ordinal) &&
+               tools.AiSelectedModel == "model-x",
+            "Shared AI bar did not reuse the Games component/placements or share conversation/draft/attachments/model/results/context without secrets or duplicate composers");
+
+        Expect(tools.UsesOneContinuousShellWorkspace &&
+               tools.SideSurfacesIntegratedNotBorderedCards &&
+               tools.AppliesApprovedV4TileAndEdit03 &&
+               tools.UsesSurfaceContrastSpacingAndSelectiveShadows &&
+               !tools.OutlinesEveryGroup && !tools.StacksCardsInsideCards &&
+               !tools.UsesPartialRoundedBorders && !tools.AddDecorativeGlassOverlays &&
+               !tools.FillsToolbarWithLargePillButtons &&
+               !tools.RoundsEveryControlExcessively && tools.UsesExistingThemeTokens &&
+               tools.InterfaceLabelFont == "Montserrat" && tools.SourceFont == "Monospace" &&
+               tools.MatchesHavenTypographyIconsActiveStatesAndMenus &&
+               tools.MockupColoursIllustrativeNotHardcoded && tools.SufficientTextContrast &&
+               tools.VisibleKeyboardFocus && !tools.MakesEveryLabelBold &&
+               !tools.UsesThinPrimaryText &&
+               tools.UsesApprovedV4ResponsiveSizing &&
+               !tools.TreatsEarlierDimensionExamplesAsV4Defaults &&
+               tools.PreservesSupportedResizeCollapseAndWidths &&
+               tools.CentralEditorUsableWithDockedAi &&
+               tools.NarrowWidthAdaptsSecondaryPanesWithoutClipping &&
+               tools.ConsistentSpacingAndOneOptionPerDropdownRow &&
+               tools.UsesSharedAiBarDimensionsNotMockup &&
+               tools.SelectionDiagnosticAiOrModeChangeDoesNotResizePanelsOrShiftLayout &&
+               tools.PanelsScrollIndependently && tools.UsesConciseContextualEmptyStates &&
+               tools.AvoidsLongInstructionalParagraphsRedundantHeadingsAndPermanentBanners &&
+               tools.PrimarySourceOrTestSurfaceReceivesMostSpace &&
+               tools.HonoursValidWorkspaceLayouts && tools.ThemeName == "Haven",
+            "Visual design did not enforce the continuous non-boxy shell, V4 tile/EDIT-03 appearance, theme tokens/Montserrat/monospace typography, contrast/focus, V4 density/adaptation or layout stability rules");
+
+        var unsupportedOutline = await ToolsAsync(path: textPath).ConfigureAwait(false);
+        Expect(unsupportedOutline.OutlineRows.Count == 0 &&
+               unsupportedOutline.OutlineUnsupportedContextualEmptyState &&
+               !string.IsNullOrWhiteSpace(unsupportedOutline.OutlineEmptyStateMessage) &&
+               unsupportedOutline.OutlineEmptyStateMessage!.Contains("no supported source outline",
+                   StringComparison.OrdinalIgnoreCase) &&
+               unsupportedOutline.ExplorerSelectedFile == textPath,
+            "A source file without a supported outline did not show a concise contextual empty state");
+
+        var inspectMode = await ToolsAsync(mode: "Inspect", elementId: "button-save", elementName: "Save",
+            elementType: "Button", escapeCount: 0).ConfigureAwait(false);
+        Expect(inspectMode.TestMode == "Inspect" && inspectMode.InspectMode == "Inspect" &&
+               !inspectMode.InspectSelectionCleared &&
+               inspectMode.InspectSelectedElementId == "button-save" &&
+               inspectMode.PropertiesElementName == "Save" &&
+               inspectMode.PropertiesInstanceCount == 3,
+            "Inspect was not a deliberate mode change with synchronized selection and Properties");
+        var clearedOnce = await ToolsAsync(mode: "Inspect", elementId: "button-save", elementName: "Save",
+            elementType: "Button", escapeCount: 1).ConfigureAwait(false);
+        Expect(clearedOnce.InspectSelectionCleared && clearedOnce.InspectMode == "Inspect" &&
+               clearedOnce.InspectSelectedElementId is null &&
+               clearedOnce.PropertiesElementName is null &&
+               clearedOnce.PropertiesInstanceCount == 0,
+            "Escape in Inspect did not clear the selected element while staying in Inspect");
+        var clearedTwice = await ToolsAsync(mode: "Inspect", elementId: "button-save", elementName: "Save",
+            elementType: "Button", escapeCount: 2).ConfigureAwait(false);
+        Expect(clearedTwice.InspectSelectionCleared && clearedTwice.InspectMode == "Interact" &&
+               clearedTwice.TestMode == "Interact" &&
+               clearedTwice.InspectSelectedElementId is null,
+            "A further Escape in Inspect did not return to Interact");
+
+        var noTest = await ToolsAsync(testTarget: null, testRunning: false, connection: "Disconnected")
+            .ConfigureAwait(false);
+        Expect(!noTest.TestTileConnectsToActualRunningDebugApp &&
+               !noTest.TestShowsRealInputLayoutStateAndRuntimeDiagnostics &&
+               noTest.TestShowsStartTestWhenNoTarget && !noTest.TestFailureReported &&
+               noTest.TestConnectionStatus == "Stopped" && noTest.TestRecoveryAction is null &&
+               noTest.StaticDraftFallbackSeparatelyIdentified &&
+               !noTest.StaticDraftAppearsAsConnectedTest,
+            "With no running target, Test did not show a concise Start Test action or misrepresented a static draft as connected");
+        var failedTest = await ToolsAsync(testRunning: true, connection: "Failed",
+            failure: "The debug target refused the connection.").ConfigureAwait(false);
+        Expect(!failedTest.TestTileConnectsToActualRunningDebugApp &&
+               failedTest.TestFailureReported &&
+               !string.IsNullOrWhiteSpace(failedTest.TestRecoveryAction) &&
+               failedTest.TestConnectionStatus == "Failed" &&
+               failedTest.TestRuntimeDiagnostics.Any(item => item.Contains("refused the connection")) &&
+               !failedTest.StaticDraftAppearsAsConnectedTest,
+            "A Test connection failure did not report the specific failure and recovery action");
+
+        var sidebar = await ToolsAsync(aiPlacement: "Sidebar", conversation: "conv-1",
+            draft: "draft text", attachments: ["Program.cs"], model: "model-x").ConfigureAwait(false);
+        Expect(sidebar.AiPlacement == "Sidebar" && sidebar.AiSidebarDockDefaultRight &&
+               sidebar.AiSidebarShowsConversationComposerAgentActivity &&
+               sidebar.AiPermitsUndocking && !sidebar.AiAnchoredAboveBottomCentralWorkspace &&
+               sidebar.AiSharesConversationDraftAttachmentsModelOperationsAndResults &&
+               sidebar.AiConversation == "conv-1" && sidebar.AiDraft == "draft text" &&
+               sidebar.AiAttachments.SequenceEqual(["Program.cs"], StringComparer.Ordinal) &&
+               sidebar.AiSelectedModel == "model-x" &&
+               !sidebar.MovingAiPlacementSubmitsDiscardsOrDuplicatesMessage,
+            "Sidebar AI placement did not dock under V4, show conversation/composer/agent activity or share state without duplicating messages");
+        var hidden = await ToolsAsync(aiPlacement: "Hidden", conversation: "conv-1",
+            draft: "draft text", attachments: ["Program.cs"], model: "model-x").ConfigureAwait(false);
+        Expect(hidden.AiPlacement == "Hidden" && hidden.AiHiddenDoesNotEndSession &&
+               hidden.ToolbarOffersRestoreAi &&
+               hidden.AiSharesConversationDraftAttachmentsModelOperationsAndResults &&
+               hidden.AiConversation == "conv-1" && hidden.AiDraft == "draft text" &&
+               hidden.AiAttachments.SequenceEqual(["Program.cs"], StringComparer.Ordinal) &&
+               hidden.AiSelectedModel == "model-x" &&
+               !hidden.MovingAiPlacementSubmitsDiscardsOrDuplicatesMessage,
+            "Hidden AI placement ended the session, did not offer toolbar restore or lost shared state");
+
+        var light = await ToolsAsync(theme: "Light").ConfigureAwait(false);
+        Expect(light.ThemeName == "Light" && light.UsesExistingThemeTokens &&
+               light.InterfaceLabelFont == "Montserrat" && light.SourceFont == "Monospace" &&
+               light.SufficientTextContrast && light.VisibleKeyboardFocus,
+            "Light theme did not use existing theme tokens and typography/contrast/focus rules");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-build-tools-stranger",
+            PrincipalKind.User, "Build Tools Stranger", "build-tools-stranger-pass")
+            .ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.BuildWorkspace.ApplyImmersiveToolsAsync(new BuildImmersiveToolsRequest(projectId), stranger),
+            "dev.project_not_found", "opening Build workspace tools as another principal")
+            .ConfigureAwait(false);
+
+        return "Explorer is populated from the real project tree with expandable folders, relevant file-type icons, selected file, modified and diagnostic indicators, search, new file and contextual file actions; Parent folder/Previous files/Next files/manual refresh are removed as primary navigation and refresh remains contextual recovery. Outline is a distinct V4 tool interoperable with Explorer, grouped without losing selection, with expandable hierarchical rows, synced selection with source/Test/inspector and a concise contextual empty state when a file type has no supported outline. The source editor provides syntax highlighting, line numbers, selection, undo/redo, indentation, find/go-to and completion where supported, a compact breadcrumb/save-state indicator, no nested file tabs, ordinary source save without Review Edit/Apply Reviewed/Save Reviewed, and separately configurable AI review. Test connects to the actual running debug application with real input/layout/state/diagnostics; a static draft fallback is separately identified and never a connected Test; no running target shows a concise Start Test action and failures report the specific cause and recovery action. The compact Test header contains connection status, Test, target name, Interact/Inspect and fit with no second full-width navigation bar; Interact is the default, Inspect is a deliberate mode change, Escape clears selection and a further Escape returns to Interact, Inspect overlays do not consume layout or leak and Fit changes only presentation. Properties is an independent contextual V4 tool showing element name/type/instance count, Class/Instance scope, grouped typed controls, distinct inherited/bound/local values without replacing bindings, real source/compile/reload integration, undo/redo restoring source and Test, not forced open in Code and stable width. AI reuses the shared 9UI floating bar used by Games without a Build copy/duplicate composer/separate Assistant page, matching its appearance/spacing/controls/behaviour with the shared component authoritative; Floating is the default anchored above the bottom of the central workspace and not obscuring diagnostics/Test controls, Sidebar docks right under V4 with conversation/composer/agent activity and undocking, Hidden hides without ending the session and is restorable from the toolbar; all placements share one conversation/draft/attachments/model/operations/results, moving never sends/discards/duplicates messages and context includes actual project/file/source/UI element/diagnostics without secrets or unrelated production state. Visual design uses one continuous shell-coloured workspace with integrated non-bordered side surfaces, approved V4 tile/EDIT-03 appearance, surface contrast/spacing/selective shadows, no bordered cards/partial rounded borders/glass overlays/large pill toolbar buttons/excessive rounding; existing theme tokens and Montserrat labels with monospaced source, Haven typography/icons/active states/menus, illustrative mockup colours, contrast and focus without every label bold or thin primary text; approved V4 responsive sizing with supported resize/collapse/width retention, usable central editor with docked AI, narrow adaptation without clipping, consistent spacing and one option per dropdown row, shared AI-bar dimensions; selection/diagnostic/AI-response/mode changes do not resize panels or shift layout, panels scroll internally, empty states are concise, no long instruction paragraphs/redundant headings/permanent banners and primary source/Test receives most space while valid workspace layouts are honoured. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

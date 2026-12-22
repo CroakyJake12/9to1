@@ -223,4 +223,6 @@ public interface IBuildWorkspaceService
         RequestContext ctx, CancellationToken ct = default);
     Task<BuildImmersiveView> ApplyImmersiveWorkspaceAsync(BuildImmersiveRequest request,
         RequestContext ctx, CancellationToken ct = default);
+    Task<BuildImmersiveToolsView> ApplyImmersiveToolsAsync(BuildImmersiveToolsRequest request,
+        RequestContext ctx, CancellationToken ct = default);
 }

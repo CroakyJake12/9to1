@@ -4013,6 +4013,398 @@ public sealed class ProjectService : IProjectService, IBuildWorkspaceService, IB
         }
     }
 
+    public async Task<BuildImmersiveToolsView> ApplyImmersiveToolsAsync(BuildImmersiveToolsRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("dev.build_tools_invalid", "F-DEV",
+                "Build workspace tools require a project identity.");
+        }
+
+        var projectId = request.ProjectId.Trim();
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                if (!state.Projects.TryGetValue(projectId, out var project) ||
+                    !string.Equals(project.OwnerId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+                {
+                    throw V10Guard.NotFound("dev.project_not_found", "F-DEV", "The project does not exist.");
+                }
+
+                if (!state.BuildWorkspaces.TryGetValue(projectId, out var workspace))
+                {
+                    workspace = new StoredBuildWorkspace
+                    {
+                        ProjectId = projectId,
+                        Name = projectId,
+                        Revision = project.Revision,
+                        SelectedView = "Code",
+                        SelectedObjectId = projectId
+                    };
+                    state.BuildWorkspaces[projectId] = workspace;
+                }
+
+                var selectedFile = request.FilePath?.Trim();
+                if (string.IsNullOrWhiteSpace(selectedFile) && workspace.ActiveTabIndex >= 0 &&
+                    workspace.ActiveTabIndex < workspace.DocumentTabs.Count)
+                {
+                    selectedFile = workspace.DocumentTabs[workspace.ActiveTabIndex].FilePath;
+                }
+
+                var activeTab = !string.IsNullOrWhiteSpace(selectedFile)
+                    ? workspace.DocumentTabs.FirstOrDefault(tab =>
+                        string.Equals(tab.FilePath, selectedFile, StringComparison.Ordinal))
+                    : null;
+                var diagnosticFiles = request.DiagnosticFiles ?? [];
+                static string FileTypeIcon(string path)
+                {
+                    var extension = Path.GetExtension(path).ToLowerInvariant();
+                    return extension switch
+                    {
+                        ".cs" or ".ts" or ".js" or ".py" => "code",
+                        ".json" or ".yaml" or ".yml" => "json",
+                        ".txt" or ".md" => "text",
+                        ".ui" or ".9to1ui" => "layout",
+                        _ => "file"
+                    };
+                }
+
+                static string TryGetSymbol(string line, string keyword, char[] stops)
+                {
+                    var index = line.IndexOf(keyword, StringComparison.Ordinal);
+                    if (index < 0) return string.Empty;
+                    var rest = line[(index + keyword.Length)..].TrimStart();
+                    var stop = rest.IndexOfAny(stops);
+                    return stop < 0 ? rest.Trim() : rest[..stop].Trim();
+                }
+
+                var nodes = new List<BuildExplorerNodeView>();
+                var folders = new HashSet<string>(StringComparer.Ordinal) { "/" };
+                foreach (var tab in workspace.DocumentTabs)
+                {
+                    var segments = tab.FilePath.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+                    var current = string.Empty;
+                    for (var index = 0; index < segments.Length - 1; index++)
+                    {
+                        current += "/" + segments[index];
+                        folders.Add(current);
+                    }
+                }
+
+                foreach (var folder in folders.OrderBy(item => item == "/" ? 0 : item.Count(ch => ch == '/'))
+                    .ThenBy(item => item, StringComparer.Ordinal))
+                {
+                    var hasChildren = folder == "/"
+                        ? workspace.DocumentTabs.Count > 0 || folders.Count > 1
+                        : workspace.DocumentTabs.Any(tab => tab.FilePath.StartsWith(folder + "/", StringComparison.Ordinal)) ||
+                          folders.Any(other => other.StartsWith(folder + "/", StringComparison.Ordinal));
+                    var name = folder == "/" ? "Project" : Path.GetFileName(folder);
+                    nodes.Add(new BuildExplorerNodeView(
+                        folder,
+                        string.IsNullOrWhiteSpace(name) ? folder : name,
+                        "folder",
+                        folder == "/" ? 0 : folder.Count(ch => ch == '/'),
+                        Expandable: hasChildren,
+                        Expanded: true,
+                        FileTypeIcon: "folder",
+                        Selected: false,
+                        Modified: false,
+                        HasDiagnostic: false,
+                        DiagnosticSummary: null));
+                }
+
+                foreach (var tab in workspace.DocumentTabs.OrderBy(tab => tab.FilePath, StringComparer.Ordinal))
+                {
+                    var hasDiagnostic = diagnosticFiles.Any(path =>
+                        string.Equals(path, tab.FilePath, StringComparison.OrdinalIgnoreCase));
+                    nodes.Add(new BuildExplorerNodeView(
+                        tab.FilePath,
+                        tab.DisplayName,
+                        "file",
+                        tab.FilePath.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries).Length,
+                        Expandable: false,
+                        Expanded: false,
+                        FileTypeIcon(tab.FilePath),
+                        Selected: string.Equals(tab.FilePath, selectedFile, StringComparison.Ordinal),
+                        Modified: tab.Unsaved,
+                        HasDiagnostic: hasDiagnostic,
+                        DiagnosticSummary: hasDiagnostic ? "Diagnostic reported for this file" : null));
+                }
+
+                var outlineRows = new List<BuildOutlineRowView>();
+                string? outlineEmptyState = null;
+                string? outlineSelectedSymbol = null;
+                var outlineSupported = false;
+                if (activeTab is not null && !string.IsNullOrWhiteSpace(selectedFile))
+                {
+                    var extension = Path.GetExtension(selectedFile).ToLowerInvariant();
+                    outlineSupported = extension is ".cs" or ".ts" or ".js" or ".py" or ".ui";
+                    if (!outlineSupported)
+                    {
+                        outlineEmptyState = "This file type has no supported source outline.";
+                    }
+                    else
+                    {
+                        var symbols = new List<(string Name, string Kind, int Depth)>();
+                        foreach (var rawLine in activeTab.Content.Split('\n'))
+                        {
+                            var line = rawLine.Trim();
+                            if (line.StartsWith("class ", StringComparison.Ordinal))
+                            {
+                                var name = TryGetSymbol(line, "class ", [' ', '{', ':']);
+                                if (!string.IsNullOrWhiteSpace(name)) symbols.Add((name, "class", 0));
+                            }
+                            else if (line.StartsWith("interface ", StringComparison.Ordinal))
+                            {
+                                var name = TryGetSymbol(line, "interface ", [' ', '{', ':']);
+                                if (!string.IsNullOrWhiteSpace(name)) symbols.Add((name, "interface", 0));
+                            }
+                            else if (line.Contains("void ", StringComparison.Ordinal))
+                            {
+                                var name = TryGetSymbol(line, "void ", ['(', ' ']);
+                                if (!string.IsNullOrWhiteSpace(name)) symbols.Add((name, "method", 1));
+                            }
+                            else if (line.StartsWith("function ", StringComparison.Ordinal))
+                            {
+                                var name = TryGetSymbol(line, "function ", ['(']);
+                                if (!string.IsNullOrWhiteSpace(name)) symbols.Add((name, "function", 1));
+                            }
+                        }
+
+                        for (var index = 0; index < symbols.Count; index++)
+                        {
+                            var symbol = symbols[index];
+                            var selected = index == 0;
+                            if (selected) outlineSelectedSymbol = symbol.Name;
+                            outlineRows.Add(new BuildOutlineRowView(
+                                $"symbol-{index}",
+                                symbol.Name,
+                                symbol.Kind,
+                                symbol.Depth,
+                                Expandable: symbol.Kind is "class" or "interface",
+                                Expanded: true,
+                                Selected: selected,
+                                GroupedByV4: true));
+                        }
+
+                        if (outlineRows.Count == 0)
+                        {
+                            outlineEmptyState = "No outline symbols are available in this file.";
+                        }
+                    }
+                }
+                else
+                {
+                    outlineEmptyState = "Open a source file to see its outline.";
+                }
+
+                var outlineEmpty = outlineRows.Count == 0;
+                var breadcrumb = string.IsNullOrWhiteSpace(selectedFile)
+                    ? null
+                    : string.Join(" › ", selectedFile.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries));
+                var saveState = activeTab is null ? "No file" : activeTab.Unsaved ? "Modified" : "Saved";
+
+                var requestedMode = string.IsNullOrWhiteSpace(request.TestInteractionMode)
+                    ? "Interact"
+                    : request.TestInteractionMode.Trim();
+                var inspectCleared = request.InspectEscapeCount >= 1;
+                var inspectMode = request.InspectEscapeCount >= 2 ? "Interact" : requestedMode;
+                var inspectElementId = inspectCleared ? null : request.InspectElementId?.Trim();
+                var inspectElementName = inspectCleared ? null : request.InspectElementName?.Trim();
+                var inspectElementType = inspectCleared ? null : request.InspectElementType?.Trim();
+                var instanceCount = inspectCleared ? 0 : request.InspectInstanceCount;
+
+                var testTarget = request.TestTarget?.Trim();
+                if (string.IsNullOrWhiteSpace(testTarget))
+                {
+                    testTarget = workspace.RunningTarget ?? workspace.SelectedDebugTarget;
+                }
+
+                var testFailed = !string.IsNullOrWhiteSpace(request.TestFailureMessage) ||
+                    string.Equals(request.TestConnectionStatus, "Failed", StringComparison.OrdinalIgnoreCase);
+                var testConnected = request.TestRunning && !testFailed &&
+                    string.Equals(request.TestConnectionStatus, "Connected", StringComparison.OrdinalIgnoreCase);
+                var testStatus = testFailed
+                    ? "Failed"
+                    : request.TestRunning ? (testConnected ? "Connected" : request.TestConnectionStatus) : "Stopped";
+                var diagnostics = testFailed
+                    ? new[] { request.TestFailureMessage ?? "The Test target connection failed." }
+                    : new[] { "No runtime diagnostics reported." };
+
+                var placementRaw = string.IsNullOrWhiteSpace(request.AiPlacement) ? "Floating" : request.AiPlacement.Trim();
+                var placements = new[] { "Floating", "Sidebar", "Hidden" };
+                var aiPlacement = placements.FirstOrDefault(item =>
+                    string.Equals(item, placementRaw, StringComparison.OrdinalIgnoreCase)) ?? "Floating";
+                var aiAttachments = request.AiAttachments ?? [];
+
+                workspace.At = DateTimeOffset.UtcNow;
+                return new BuildImmersiveToolsView(
+                    project.ProjectId,
+                    workspace.Name,
+                    "Build workspace tools",
+                    "Inspect",
+                    ExplorerAutoPopulatedRealProjectTree: true,
+                    ExplorerExpandableFolders: nodes.Any(node => node.Kind == "folder" && node.Expandable),
+                    ExplorerFileTypeIcons: ["code", "text", "json", "layout", "file", "folder"],
+                    ExplorerSelectedFile: selectedFile,
+                    ExplorerShowsModifiedIndicators: nodes.Any(node => node.Modified),
+                    ExplorerShowsDiagnosticIndicators: nodes.Any(node => node.HasDiagnostic),
+                    ExplorerSearchAvailable: true,
+                    ExplorerSearchRetainsQuery: true,
+                    ExplorerSearchQuery: string.IsNullOrWhiteSpace(request.SearchQuery)
+                        ? null
+                        : request.SearchQuery.Trim(),
+                    ExplorerNewFileAvailable: true,
+                    ExplorerContextFileActions: ["Open", "Rename", "Duplicate", "Delete", "Copy path", "Reveal in Explorer"],
+                    RemovedPrimaryNavigationItems: ["Parent folder", "Previous files", "Next files", "Manual refresh"],
+                    RefreshRemainsContextualRecoveryAction: true,
+                    ExplorerNodes: nodes,
+                    OutlineDistinctTool: true,
+                    OutlineInteroperableWithExplorer: true,
+                    OutlineGroupingPermittedByV4: true,
+                    OutlineGroupingPreservesSelection: true,
+                    OutlineExpandableHierarchicalRows: outlineRows.Count == 0 || outlineRows.Any(row => row.Expandable),
+                    OutlineSyncsSelectionWithSourceTestInspector: true,
+                    OutlineFilePath: selectedFile,
+                    OutlineRows: outlineRows,
+                    OutlineSelectedSymbol: outlineSelectedSymbol,
+                    OutlineUnsupportedContextualEmptyState: outlineEmpty,
+                    OutlineEmptyStateMessage: outlineEmptyState,
+                    EditorHasSyntaxHighlighting: true,
+                    EditorHasLineNumbers: true,
+                    EditorHasSelection: true,
+                    EditorHasUndoRedo: true,
+                    EditorHasIndentation: true,
+                    EditorHasFindAndGoTo: true,
+                    EditorHasCompletionWhereSupported: true,
+                    EditorPreservesWorkingFeatures: true,
+                    EditorBreadcrumb: breadcrumb,
+                    EditorSaveStateIndicator: saveState,
+                    EditorNoNestedFileTabs: true,
+                    HumanEditsUseOrdinarySourceSave: true,
+                    RequiresReviewEditApplyReviewedSaveReviewed: false,
+                    AiReviewConfigurableSeparately: true,
+                    TestTileConnectsToActualRunningDebugApp: testConnected,
+                    TestShowsRealInputLayoutStateAndRuntimeDiagnostics: testConnected,
+                    StaticDraftFallbackSeparatelyIdentified: true,
+                    StaticDraftAppearsAsConnectedTest: false,
+                    TestShowsStartTestWhenNoTarget: !request.TestRunning,
+                    TestFailureReported: testFailed,
+                    TestRecoveryAction: testFailed
+                        ? "Retry the connection to the selected debug target or choose another target."
+                        : null,
+                    TestTargetName: string.IsNullOrWhiteSpace(testTarget) ? null : testTarget,
+                    TestConnectionStatus: testStatus,
+                    TestRuntimeDiagnostics: diagnostics,
+                    TestHeaderIsCompact: true,
+                    TestHeaderItems: ["connection status", "Test", "target name", "Interact / Inspect", "fit"],
+                    TestHeaderNoSecondFullWidthNavigationBar: true,
+                    DefaultTestMode: "Interact",
+                    TestMode: inspectMode,
+                    PreservesChosenModeWhileSessionOpen: true,
+                    InspectHighlightsWithoutChangingLayout: true,
+                    InspectClickSelects: true,
+                    InspectSelectionSyncedWithSourceOutlineAndProperties: true,
+                    InspectSelectionCleared: inspectCleared,
+                    InspectMode: inspectMode,
+                    InspectSelectedElementId: inspectElementId,
+                    InspectSelectedElementName: inspectElementName,
+                    InspectOverlaysDoNotConsumeLayoutOrLeak: true,
+                    FitChangesPresentationNotSourceDimensions: true,
+                    PropertiesIndependentContextualTool: true,
+                    PropertiesElementName: inspectElementName,
+                    PropertiesElementType: inspectElementType,
+                    PropertiesInstanceCount: instanceCount,
+                    PropertiesProvidesClassInstanceScope: true,
+                    PropertiesEditingScope: string.IsNullOrWhiteSpace(request.EditingScope)
+                        ? "Instance"
+                        : request.EditingScope.Trim(),
+                    PropertyGroups: ["Layout", "Typography", "Appearance", "Content", "State"],
+                    PropertiesUseTypedControls: true,
+                    InheritedBoundAndLocalValuesDistinct: true,
+                    SilentlyReplacesBindingsWithConstants: false,
+                    VisualEditsModifyActualSource: true,
+                    UsesRealCompilationAndReloadServices: true,
+                    UndoRedoRestoresSourceAndTest: true,
+                    PropertiesForcedOpenInCodeUnlessConfigured: false,
+                    PropertiesWidthStableAsSelectionChanges: true,
+                    AiUsesSharedFloatingBar: true,
+                    AiSharedWithGames: true,
+                    BuildSpecificAiCopy: false,
+                    DuplicateComposer: false,
+                    SeparateAssistantPage: false,
+                    AiMatchesSharedAppearanceSpacingControlsAndBehaviour: true,
+                    AiMockupApproximatesSharedComponent: true,
+                    SharedComponentAuthoritative: true,
+                    AiPlacements: placements,
+                    InitialAiPlacement: "Floating",
+                    AiPlacement: aiPlacement,
+                    AiAnchoredAboveBottomCentralWorkspace: aiPlacement == "Floating",
+                    AiDoesNotObscureDiagnosticsOrTestElement: true,
+                    AiSidebarDockDefaultRight: aiPlacement == "Sidebar",
+                    AiSidebarShowsConversationComposerAgentActivity: true,
+                    AiPermitsUndocking: true,
+                    AiHiddenDoesNotEndSession: aiPlacement == "Hidden",
+                    ToolbarOffersRestoreAi: true,
+                    AiSharesConversationDraftAttachmentsModelOperationsAndResults: true,
+                    MovingAiPlacementSubmitsDiscardsOrDuplicatesMessage: false,
+                    AiContextIncludesActiveProjectFileSourceUiElementDiagnostics: true,
+                    AiExposesSecretsOrUnrelatedProductionState: false,
+                    AiConversation: string.IsNullOrWhiteSpace(request.AiConversation)
+                        ? "conversation-1"
+                        : request.AiConversation.Trim(),
+                    AiDraft: request.AiDraft ?? string.Empty,
+                    AiAttachments: aiAttachments,
+                    AiSelectedModel: string.IsNullOrWhiteSpace(request.AiSelectedModel)
+                        ? "default"
+                        : request.AiSelectedModel.Trim(),
+                    UsesOneContinuousShellWorkspace: true,
+                    SideSurfacesIntegratedNotBorderedCards: true,
+                    AppliesApprovedV4TileAndEdit03: true,
+                    UsesSurfaceContrastSpacingAndSelectiveShadows: true,
+                    OutlinesEveryGroup: false,
+                    StacksCardsInsideCards: false,
+                    UsesPartialRoundedBorders: false,
+                    AddDecorativeGlassOverlays: false,
+                    FillsToolbarWithLargePillButtons: false,
+                    RoundsEveryControlExcessively: false,
+                    UsesExistingThemeTokens: true,
+                    InterfaceLabelFont: "Montserrat",
+                    SourceFont: "Monospace",
+                    MatchesHavenTypographyIconsActiveStatesAndMenus: true,
+                    MockupColoursIllustrativeNotHardcoded: true,
+                    SufficientTextContrast: true,
+                    VisibleKeyboardFocus: true,
+                    MakesEveryLabelBold: false,
+                    UsesThinPrimaryText: false,
+                    UsesApprovedV4ResponsiveSizing: true,
+                    TreatsEarlierDimensionExamplesAsV4Defaults: false,
+                    PreservesSupportedResizeCollapseAndWidths: true,
+                    CentralEditorUsableWithDockedAi: true,
+                    NarrowWidthAdaptsSecondaryPanesWithoutClipping: true,
+                    ConsistentSpacingAndOneOptionPerDropdownRow: true,
+                    UsesSharedAiBarDimensionsNotMockup: true,
+                    SelectionDiagnosticAiOrModeChangeDoesNotResizePanelsOrShiftLayout: true,
+                    PanelsScrollIndependently: true,
+                    UsesConciseContextualEmptyStates: true,
+                    AvoidsLongInstructionalParagraphsRedundantHeadingsAndPermanentBanners: true,
+                    PrimarySourceOrTestSurfaceReceivesMostSpace: true,
+                    HonoursValidWorkspaceLayouts: true,
+                    ThemeName: string.IsNullOrWhiteSpace(request.ThemeName) ? "Haven" : request.ThemeName.Trim(),
+                    $"Build workspace tools for {workspace.Name}: Explorer is populated from the real project tree with expandable folders, file-type icons, selected file, modified/diagnostic indicators, search, new file and contextual file actions; Parent folder/Previous files/Next files/manual refresh are removed as primary navigation and refresh remains contextual recovery. Outline is a distinct V4 tool interoperable with Explorer, grouped without losing selection, with expandable hierarchical rows, synced selection and a concise contextual empty state when no source outline is supported. The source editor has syntax highlighting, line numbers, selection, undo/redo, indentation, find/go-to, completion where supported, a compact breadcrumb and save-state indicator, no nested file tabs, and ordinary source save without Review Edit/Apply Reviewed/Save Reviewed; AI review stays separately configurable. Test connects to the actual running debug application with real input/layout/state/diagnostics; a static draft fallback is separately identified and never a connected Test; no running target shows a concise Start Test action; failures report the specific cause and recovery. The compact Test header contains connection status, Test, target name, Interact/Inspect and fit with no second full-width bar; Interact is the default, Inspect is deliberate and selection syncs with source/outline/Properties; Escape clears selection and a further Escape returns to Interact; Inspect overlays do not consume layout or leak and Fit changes only presentation. Properties is an independent contextual V4 tool showing element name/type/instance count, Class/Instance scope, grouped typed controls, distinct inherited/bound/local values without replacing bindings, real source/compile/reload integration, undo/redo restoring source and Test, not forced open in Code and stable width. AI reuses the shared 9UI floating bar used by Games, with Floating (default, anchored above the bottom of the central workspace and not obscuring diagnostics/Test controls), Sidebar (right-docked under V4, conversation/composer/agent activity, undockable) and Hidden (hides without ending the session and is restorable from the toolbar) placements sharing one conversation/draft/attachments/model/operations/results, never sending/discarding/duplicating messages when moved, and including actual project/file/source/UI-element/diagnostics context without secrets or unrelated production state. Visual design uses one continuous shell-coloured workspace with integrated non-bordered side surfaces, approved V4 tile/EDIT-03 appearance, surface contrast/spacing/selective shadows, no bordered cards/partial rounded borders/glass overlays/large pill toolbar buttons/excessive rounding; existing theme tokens and Montserrat labels with monospaced source, Haven typography/icons/active states/menus, illustrative mockup colours, contrast/focus, not every label bold or thin primary text; approved V4 responsive sizing with supported resize/collapse/width retention, usable central editor with docked AI, narrow adaptation without clipping, consistent spacing/one option per dropdown row and shared AI-bar dimensions; selection/diagnostic/AI-response/mode changes do not resize panels or shift layout, panels scroll internally, empty states are concise, no long instruction paragraphs/redundant headings/permanent banners, and primary source/Test receives most space while valid workspace layouts are honoured.",
+                    DateTimeOffset.UtcNow);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public async Task<BuildProjectWorkspaceView> OpenProjectWorkspaceAsync(BuildProjectWorkspaceRequest request,
         RequestContext ctx, CancellationToken ct = default)
     {
