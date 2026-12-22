@@ -214,6 +214,7 @@ public sealed class V10Runtime
         MapsRoutes = new MapsRoutesService();
         MapsNavigation = new MapsNavigationService();
         ProjectorGallery = new ProjectorGalleryService();
+        ProjectorSessions = new ProjectorSessionsService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -393,6 +394,7 @@ public sealed class V10Runtime
     public IMapsRoutesService MapsRoutes { get; }
     public IMapsNavigationService MapsNavigation { get; }
     public IProjectorGalleryService ProjectorGallery { get; }
+    public IProjectorSessionsService ProjectorSessions { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

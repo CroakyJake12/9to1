@@ -1481,6 +1481,14 @@
       "V10-REQ-01487",
       "V10-REQ-01488",
       "V10-REQ-01489"
+    ],
+    "dev.projector-sessions-trust": [
+      "V10-REQ-01490",
+      "V10-REQ-01491",
+      "V10-REQ-01492",
+      "V10-REQ-01493",
+      "V10-REQ-01494",
+      "V10-REQ-01495"
     ]
   },
   "product_checks": [

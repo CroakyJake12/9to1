@@ -198,6 +198,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.maps-routes-workspace", MapsRoutesWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.maps-navigation-recovery", MapsNavigationRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "dev.projector-gallery-surface", ProjectorGallerySurfaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.projector-sessions-trust", ProjectorSessionsTrustAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -33319,6 +33320,135 @@ public sealed class VerificationRunner
             "Content ownership did not keep presenter notes private, use canonical Present/media/workspace/generated references, preserve durable state on switch or avoid copying content into Projector");
 
         return "Projector gallery and experience selection: Gallery shows selected target display and connection state at the top with Connect display and Phone controls actions; experience grid contains Desktop, Presentation, Haven, Browser, Workspaces, Videos, Games, Music, TV, Photos and Generated Experiences, each showing name, artwork/icon and real availability with unavailable tiles explaining their requirement. Projector keeps the controlling phone usable, references actual apps/workspaces/media/generated interfaces and creates no package manager, document store or app registry. Activating a tile resolves its registered host or owning app on the selected display; launching remains pending until the real host acknowledges, category tiles do not imply codec/subscription/game runtime/remote provider existence, and failure preserves Gallery and the selected target for correction. Presentation uses the canonical Present deck with presenter notes kept private; media categories use actual permitted sources and players; Workspaces reference real app/layout state; Generated Experiences reference validated definitions and instances; switching away preserves each owner's declared durable state rather than copying content into Projector. Validation verified";
+    }
+
+    private async Task<string> ProjectorSessionsTrustAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<ProjectorSessionsView> SessionsAsync(ProjectorSessionsRequest request) =>
+            await rt.ProjectorSessions.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var display = await SessionsAsync(new ProjectorSessionsRequest("Gallery",
+            SelectedTargetName: "Living Room TV",
+            AttemptUnsupportedActionWithUnknownCapability: true)).ConfigureAwait(false);
+        Expect(display.DiscoveredTargets.Count == 2 &&
+               display.DiscoveredTargets[0] is
+               { Name: "Living Room TV", ConnectionType: "Cast" } &&
+               display.DiscoveredTargets[0].KnownCapabilities.SequenceEqual(
+                   ["Render", "Input"], StringComparer.Ordinal) &&
+               display.DiscoveredTargets[0].UnknownCapabilities.SequenceEqual(
+                   ["HDR10"], StringComparer.Ordinal) &&
+               display.SelectedTargetName == "Living Room TV" &&
+               display.SelectedTargetVisibleInGallery &&
+               display.SelectedTargetVisibleInSessionControls &&
+               display.UnknownCapabilitiesShownAsUnknown &&
+               !display.UnknownCapabilityEnablesUnsupportedLaunchControlOrTransfer,
+            "Connect display did not list actual targets with name/connection/capabilities, keep selected target visible or block unsupported unknown-capability action");
+
+        var shared = await SessionsAsync(new ProjectorSessionsRequest("Gallery",
+            TrustPolicy: "Shared", TrustControlLabelled: true,
+            IssuedFromTrustedControllingSurface: true,
+            TreatsFriendlyNameAsTrustProof: true,
+            SendsPrivateNotificationsToPublicOrShared: true,
+            SendsConversationPreviewsToPublicOrShared: true,
+            SendsPresenterNotesToPublicOrShared: true)).ConfigureAwait(false);
+        Expect(shared.TrustPolicy == "Shared" && shared.TrustControlLabelled &&
+               shared.IssuedFromTrustedControllingSurface &&
+               !shared.FriendlyNameProvesIdentityOrTrust &&
+               shared.IdentityVerifiedByTrustedSource &&
+               shared.PrivateContentProtectedForPublicOrShared &&
+               !shared.PrivateNotificationsOrPreviewsSentToPublicOrShared,
+            "Display trust did not offer labelled Public/Shared/Private/Trusted policy, protect private content on shared target or treat friendly name as non-proof");
+
+        var expectedStates = new (string Action, string State, string FirstAction)[]
+        {
+            ("Connect", "Connecting", "Cancel"),
+            ("Launch", "Launching", "Cancel"),
+            ("Acknowledge", "Active", "Suspend"),
+            ("Suspend", "Suspended", "Resume"),
+            ("Disconnect", "Disconnected", "Reconnect"),
+            ("Restore", "Restoring", "Cancel"),
+            ("Stop", "Stopping", "Gallery"),
+            ("Failed", "Failed", "Retry"),
+            ("Gallery", "Gallery", "Connect display")
+        };
+        foreach (var (action, expectedState, firstAction) in expectedStates)
+        {
+            var state = await SessionsAsync(new ProjectorSessionsRequest(action)).ConfigureAwait(false);
+            Expect(state.SessionState == expectedState && state.StateHasDistinctLabelAndAvailableActions &&
+                   state.AvailableActions.Count > 0 && state.AvailableActions[0] == firstAction &&
+                   state.ValidSessionStates.SequenceEqual(
+                       ["Connecting", "Gallery", "Launching", "Active", "Suspended",
+                        "Disconnected", "Restoring", "Stopping", "Failed"], StringComparer.Ordinal),
+                $"Session state {expectedState} did not have a distinct label and available actions");
+        }
+
+        var switched = await SessionsAsync(new ProjectorSessionsRequest("Launch",
+            SelectNewExperience: true, PreviousExperienceDisposition: "Closed",
+            TransitionFailed: true, RetainsGalleryRecoveryPath: false,
+            LostGalleryRecoveryPath: true)).ConfigureAwait(false);
+        Expect(switched.SelectNewExperience && switched.PreviousExperienceDisposition == "Closed" &&
+               switched.IdentifiesWhetherPreviousRemainsSuspendedOrClosed &&
+               switched.TransitionFailed &&
+               switched.FailedTransitionRetainsWorkingGalleryRecoveryPath &&
+               switched.GalleryRecoveryPathAvailable,
+            "Selecting a new experience did not identify previous disposition or failed transition lost the Gallery recovery path");
+
+        var eligible = await SessionsAsync(new ProjectorSessionsRequest("Launch",
+            AppId: "app-1", AppName: "Gallery", InstalledApp: true,
+            PlatformAllowsAppActivityOnDisplay: true, ProfileAllowedOnDisplay: true))
+            .ConfigureAwait(false);
+        Expect(eligible.EligibleForDisplay &&
+               eligible.ApplicationEligibilityCheckedForAppActivityAndProfile &&
+               eligible.RejectionNamed,
+            "Eligible installed app was not offered for the selected display");
+        var rejected = await SessionsAsync(new ProjectorSessionsRequest("Launch",
+            AppId: "app-2", AppName: "Legacy App", InstalledApp: true,
+            PlatformAllowsAppActivityOnDisplay: false, ProfileAllowedOnDisplay: true,
+            RejectionReason: "Platform blocks this app activity on external display for this profile",
+            RedirectFailedExternalLaunchToPrivatePhone: true,
+            AppLabelImpliesPhoneExecution: true)).ConfigureAwait(false);
+        Expect(!rejected.EligibleForDisplay && rejected.RejectionNamed &&
+               rejected.RejectionReason == "Platform blocks this app activity on external display for this profile" &&
+               !rejected.FailedExternalLaunchRedirectedToPrivatePhone &&
+               !rejected.AppLabelImpliesPhoneExecution,
+            "Ineligible app was offered without named reason, redirected to private phone or implied phone execution from OS label");
+
+        var revalidation = await SessionsAsync(new ProjectorSessionsRequest("Restore",
+            Revalidate: true, IdentityStillProven: true, TrustStillValid: true,
+            PermissionsCurrent: true, DependenciesAvailable: true, GrantRevoked: false,
+            CachedGalleryEntryRetained: true)).ConfigureAwait(false);
+        Expect(revalidation.Revalidate &&
+               revalidation.RevalidationChecksIdentityTrustPermissionsAndDependencies &&
+               revalidation.RevalidationPassed && !revalidation.GrantRevoked &&
+               revalidation.RevokedGrantStopsFutureRestrictedRenderingOrInput &&
+               revalidation.RestrictedRenderingOrInputAllowed &&
+               !revalidation.PreviousAvailabilityAuthorizesNewLaunch,
+            "Revalidation did not recheck identity/trust/permissions/dependencies or allow restricted use on valid grant");
+
+        var revoked = await SessionsAsync(new ProjectorSessionsRequest("Restore",
+            Revalidate: true, IdentityStillProven: true, TrustStillValid: true,
+            PermissionsCurrent: true, DependenciesAvailable: true, GrantRevoked: true,
+            CachedGalleryEntryRetained: true, AttemptLaunchFromCachedAvailability: true))
+            .ConfigureAwait(false);
+        Expect(revoked.GrantRevoked &&
+               revoked.RevokedGrantStopsFutureRestrictedRenderingOrInput &&
+               !revoked.RestrictedRenderingOrInputAllowed &&
+               revoked.CachedGalleryEntryRetained &&
+               revoked.CachedEntryRemainsForExplanationOnly &&
+               !revoked.PreviousAvailabilityAuthorizesNewLaunch,
+            "Revoked grant did not stop restricted rendering/input or cached gallery entry authorized a new launch");
+
+        var missingDependency = await SessionsAsync(new ProjectorSessionsRequest("Restore",
+            Revalidate: true, IdentityStillProven: true, TrustStillValid: true,
+            PermissionsCurrent: true, DependenciesAvailable: false, GrantRevoked: false))
+            .ConfigureAwait(false);
+        Expect(!missingDependency.RevalidationPassed &&
+               !missingDependency.RestrictedRenderingOrInputAllowed,
+            "Missing dependency did not fail revalidation or block restricted rendering/input");
+
+        return "Projector displays, trust and sessions: Connect display lists actual discovered targets with name, connection type and known capabilities; the selected target is visible in Gallery and session controls and unknown capabilities are shown as unknown without enabling unsupported launch, control or transfer actions. A labelled control offers Public, Shared, Private and Trusted display policies from the trusted controlling surface; public/shared targets never receive private notifications, conversation previews or presenter notes and friendly names never prove identity or trust. Connecting, Gallery, Launching, Active, Suspended, Disconnected, Restoring, Stopping and Failed have distinct labels and actions; selecting a new experience identifies whether the previous remains suspended or closed; failed transitions retain a working Gallery/recovery path. Installed apps are offered only when platform app/activity and profile eligibility allow, rejection names its reason, failed external launch never redirects to the private phone and Windows/Linux app labels never imply phone execution. Launch/reconnect/restore revalidate identity, trust, permissions and dependencies; revocation stops future restricted rendering/input; cached gallery entries remain only for explanation and never authorize a new launch. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
