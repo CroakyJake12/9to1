@@ -173,6 +173,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.games-motion", GamesMotionAsync).ConfigureAwait(false);
         await Add(checks, "dev.build-workspace-controls", BuildWorkspaceControlsAsync).ConfigureAwait(false);
         await Add(checks, "dev.build-workspace-tools", BuildWorkspaceToolsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.build-diagnostics-supervision", BuildDiagnosticsSupervisionAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -28786,6 +28787,143 @@ public sealed class VerificationRunner
             .ConfigureAwait(false);
 
         return "Explorer is populated from the real project tree with expandable folders, relevant file-type icons, selected file, modified and diagnostic indicators, search, new file and contextual file actions; Parent folder/Previous files/Next files/manual refresh are removed as primary navigation and refresh remains contextual recovery. Outline is a distinct V4 tool interoperable with Explorer, grouped without losing selection, with expandable hierarchical rows, synced selection with source/Test/inspector and a concise contextual empty state when a file type has no supported outline. The source editor provides syntax highlighting, line numbers, selection, undo/redo, indentation, find/go-to and completion where supported, a compact breadcrumb/save-state indicator, no nested file tabs, ordinary source save without Review Edit/Apply Reviewed/Save Reviewed, and separately configurable AI review. Test connects to the actual running debug application with real input/layout/state/diagnostics; a static draft fallback is separately identified and never a connected Test; no running target shows a concise Start Test action and failures report the specific cause and recovery action. The compact Test header contains connection status, Test, target name, Interact/Inspect and fit with no second full-width navigation bar; Interact is the default, Inspect is a deliberate mode change, Escape clears selection and a further Escape returns to Interact, Inspect overlays do not consume layout or leak and Fit changes only presentation. Properties is an independent contextual V4 tool showing element name/type/instance count, Class/Instance scope, grouped typed controls, distinct inherited/bound/local values without replacing bindings, real source/compile/reload integration, undo/redo restoring source and Test, not forced open in Code and stable width. AI reuses the shared 9UI floating bar used by Games without a Build copy/duplicate composer/separate Assistant page, matching its appearance/spacing/controls/behaviour with the shared component authoritative; Floating is the default anchored above the bottom of the central workspace and not obscuring diagnostics/Test controls, Sidebar docks right under V4 with conversation/composer/agent activity and undocking, Hidden hides without ending the session and is restorable from the toolbar; all placements share one conversation/draft/attachments/model/operations/results, moving never sends/discards/duplicates messages and context includes actual project/file/source/UI element/diagnostics without secrets or unrelated production state. Visual design uses one continuous shell-coloured workspace with integrated non-bordered side surfaces, approved V4 tile/EDIT-03 appearance, surface contrast/spacing/selective shadows, no bordered cards/partial rounded borders/glass overlays/large pill toolbar buttons/excessive rounding; existing theme tokens and Montserrat labels with monospaced source, Haven typography/icons/active states/menus, illustrative mockup colours, contrast and focus without every label bold or thin primary text; approved V4 responsive sizing with supported resize/collapse/width retention, usable central editor with docked AI, narrow adaptation without clipping, consistent spacing and one option per dropdown row, shared AI-bar dimensions; selection/diagnostic/AI-response/mode changes do not resize panels or shift layout, panels scroll internally, empty states are concise, no long instruction paragraphs/redundant headings/permanent banners and primary source/Test receives most space while valid workspace layouts are honoured. Validation and principal isolation verified";
+    }
+
+    private async Task<string> BuildDiagnosticsSupervisionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var project = await rt.Projects.CreateAsync(new ProjectCreateRequest(
+            "BuildDiagnosticsProject", "code", "/tmp/build-diagnostics-project", "dev", true, ["main"]),
+            owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+
+        async Task<BuildDiagnosticsStatusView> DiagAsync(string level = "Error",
+            string message = "Type mismatch", string? file = "/src/Alpha/Program.cs",
+            string? testElement = "button-save", int errors = 2, int warnings = 3, int suggestions = 4,
+            string compiler = "Available", string live = "Active", string test = "Connected",
+            string scope = "Dependency", string? metadata = "main@abc123", string? failureComponent = null,
+            string? failureReason = null, bool staticMockup = false, bool disconnected = false,
+            bool workerActive = true, bool workerStalled = false, bool toolAccessible = true) =>
+            await rt.BuildWorkspace.ApplyDiagnosticsStatusAsync(new BuildDiagnosticsStatusRequest(
+                projectId, level, message, file, testElement, errors, warnings, suggestions,
+                compiler, live, test, scope, metadata, failureComponent, failureReason, staticMockup,
+                disconnected, workerActive, workerStalled, toolAccessible), owner).ConfigureAwait(false);
+
+        var initial = await DiagAsync().ConfigureAwait(false);
+        Expect(initial.SectionHeading == "Diagnostics and status" && initial.Action == "Open" &&
+               initial.DiagnosticsToolCollapsible && initial.DiagnosticsInConfigurableWorkspace &&
+               initial.ContainsProblems && initial.ContainsOutput && initial.ContainsTerminal &&
+               initial.ContainsDebugConsole && initial.PreservesOtherTestingTaskFunctions &&
+               initial.DiagnosticLevel == "Error" && initial.DiagnosticMessage == "Type mismatch" &&
+               initial.DiagnosticNavigatesToSource &&
+               initial.DiagnosticSourceFile == "/src/Alpha/Program.cs" &&
+               initial.DiagnosticNavigatesToTestElement &&
+               initial.DiagnosticTestElementId == "button-save" &&
+               initial.DisplaysRealCountsAndStatuses && initial.ErrorCount == 2 &&
+               initial.WarningCount == 3 && initial.SuggestionCount == 4 &&
+               initial.DistinguishesErrorsDeterministicWarningsAndHeuristicSuggestions &&
+               initial.DoesNotAutoExpandEntirePanelForSuggestion &&
+               initial.StatusBarDisplaysCompilerAvailability &&
+               initial.CompilerAvailability == "Available" &&
+               initial.StatusBarDisplaysLiveReloadState && initial.LiveReloadState == "Active" &&
+               initial.StatusBarDisplaysTestConnection && initial.TestConnectionStatus == "Connected" &&
+               initial.StatusBarDisplaysCompilationScope && initial.CompilationScope == "Dependency" &&
+               initial.StatusBarDisplaysSourceMetadata && initial.SourceMetadata == "main@abc123" &&
+               !initial.FailureReportsComponentAndReason &&
+               initial.IndependentComponentsRemainEligibleForReload &&
+               !initial.StaticMockupReportsTestConnected &&
+               !initial.StaticMockupReportsLiveReloadActive &&
+               initial.AssignedOwnerCoordinatesBuildNineUiCompilerRuntimeTestLiveReload &&
+               initial.VerifiesActualRenderedInterfaceAndCorrectsDeviations &&
+               !initial.CreatesDuplicateImplementationsOrSessions &&
+               initial.PreservesExistingChanges && initial.CoordinatesFileOwnership &&
+               initial.InspectsActualBuildAndSharedAiBeforeEditing &&
+               initial.ImplementsSingleTabWorkspaceRestructuringFirst &&
+               initial.IntegratesExistingEditorAndTestServices && initial.ReusesSharedAiBar &&
+               initial.ConnectsInspectorDiagnosticsAndStatus &&
+               initial.PerformsVisualCorrectionOnRealDebugApp &&
+               initial.UsesReferenceForComparisonNotSubstitute &&
+               initial.MonitorsWorkersActively &&
+               initial.VerifiesMeaningfulActivityNotOnlyProcessExistence &&
+               initial.MeaningfulWorkerActivityVerified &&
+               initial.InvestigatesStallsAndResolvesBlockers &&
+               initial.ReassignsIndependentTasks &&
+               !initial.LeavesInactiveWorkerUninvestigated &&
+               !initial.InterruptsVerifiedProductiveWork &&
+               initial.ReportsInaccessibleToolOrWorkerLimitationAndContinues &&
+               !initial.ToolAccessibilityLimitationReported &&
+               initial.ContinuesAccessibleWorkWhenToolInaccessible &&
+               !initial.InventsInterventionOrCompletionEvidence,
+            "Diagnostics/status did not show the collapsible Problems/Output/Terminal/Debug Console tool, real counts, source/Test navigation, status bar values, reload eligibility or truthful static/disconnected states; supervision rules were not preserved");
+
+        var suggestion = await DiagAsync(level: "HeuristicSuggestion", message: "Consider renaming",
+            errors: 0, warnings: 0, suggestions: 2).ConfigureAwait(false);
+        Expect(suggestion.DiagnosticLevel == "HeuristicSuggestion" &&
+               suggestion.ErrorCount == 0 && suggestion.WarningCount == 0 &&
+               suggestion.SuggestionCount == 2 &&
+               suggestion.DisplaysRealCountsAndStatuses &&
+               suggestion.DistinguishesErrorsDeterministicWarningsAndHeuristicSuggestions &&
+               suggestion.DoesNotAutoExpandEntirePanelForSuggestion,
+            "A heuristic/model suggestion was not distinguished from errors/deterministic warnings or auto-expanded the entire panel");
+
+        var failure = await DiagAsync(compiler: "Unavailable", live: "Stalled", test: "Failed",
+            scope: "Full Program", metadata: "main@def456", failureComponent: "Live Reload",
+            failureReason: "Revision hash mismatch").ConfigureAwait(false);
+        Expect(failure.CompilerAvailability == "Unavailable" && failure.LiveReloadState == "Stalled" &&
+               failure.TestConnectionStatus == "Failed" && failure.CompilationScope == "Full Program" &&
+               failure.SourceMetadata == "main@def456" &&
+               failure.FailureReportsComponentAndReason &&
+               failure.FailureComponent == "Live Reload" &&
+               failure.FailureReason == "Revision hash mismatch" &&
+               failure.IndependentComponentsRemainEligibleForReload &&
+               failure.StatusBarDisplaysCompilerAvailability &&
+               failure.StatusBarDisplaysLiveReloadState &&
+               failure.StatusBarDisplaysTestConnection &&
+               failure.StatusBarDisplaysCompilationScope &&
+               failure.StatusBarDisplaysSourceMetadata,
+            "Status bar did not display actual compiler/Live Reload/Test/scope/metadata values or report the failure component and reason while keeping independent components reload-eligible");
+
+        var mockup = await DiagAsync(staticMockup: true, test: "Connected", live: "Active")
+            .ConfigureAwait(false);
+        Expect(!mockup.StaticMockupReportsTestConnected &&
+               !mockup.StaticMockupReportsLiveReloadActive &&
+               mockup.TestConnectionStatus == "Disconnected" &&
+               mockup.LiveReloadState == "Inactive",
+            "A static mockup reported Test connected or Live Reload active");
+        var disconnected = await DiagAsync(disconnected: true, test: "Connected", live: "Active")
+            .ConfigureAwait(false);
+        Expect(!disconnected.StaticMockupReportsTestConnected &&
+               !disconnected.StaticMockupReportsLiveReloadActive &&
+               disconnected.TestConnectionStatus == "Disconnected" &&
+               disconnected.LiveReloadState == "Inactive",
+            "A disconnected service reported Test connected or Live Reload active");
+
+        var stalled = await DiagAsync(workerActive: true, workerStalled: true).ConfigureAwait(false);
+        Expect(stalled.MonitorsWorkersActively &&
+               stalled.VerifiesMeaningfulActivityNotOnlyProcessExistence &&
+               !stalled.MeaningfulWorkerActivityVerified &&
+               stalled.InvestigatesStallsAndResolvesBlockers &&
+               stalled.ReassignsIndependentTasks &&
+               !stalled.LeavesInactiveWorkerUninvestigated &&
+               !stalled.InterruptsVerifiedProductiveWork,
+            "A stalled worker was not distinguished from meaningful activity or left uninvestigated");
+        var inaccessible = await DiagAsync(toolAccessible: false).ConfigureAwait(false);
+        Expect(inaccessible.ToolAccessibilityLimitationReported &&
+               inaccessible.ReportsInaccessibleToolOrWorkerLimitationAndContinues &&
+               inaccessible.ContinuesAccessibleWorkWhenToolInaccessible &&
+               !inaccessible.InventsInterventionOrCompletionEvidence,
+            "An inaccessible tool was not reported as an exact limitation or invented intervention/completion evidence");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-build-diagnostics-stranger",
+            PrincipalKind.User, "Build Diagnostics Stranger", "build-diagnostics-stranger-pass")
+            .ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.BuildWorkspace.ApplyDiagnosticsStatusAsync(
+                new BuildDiagnosticsStatusRequest(projectId), stranger),
+            "dev.project_not_found", "opening diagnostics as another principal").ConfigureAwait(false);
+
+        return "Build diagnostics keep Problems, Output, Terminal and Debug Console in a collapsible diagnostic tool inside the configurable workspace while preserving other testing/task functions contextually. Diagnostics display real counts/statuses, distinguish errors/deterministic warnings/heuristic-model suggestions, navigate to actual source and the Test element where possible and never auto-expand the entire panel for a suggestion. The status bar shows actual 9# availability, Live Reload state, Test connection, compilation scope and relevant source metadata; failures report the affected component and reason while independent components remain reload-eligible; static mockups and disconnected services never report Test connected or Live Reload active. Execution/supervision: the assigned integration/acceptance owner coordinates Build/9UI, the 9# compiler/runtime, Test and Live Reload without duplicate implementations/sessions, preserves existing changes and coordinates file ownership, inspects actual Build and the shared AI component before editing, implements the single-tab/workspace restructuring first, integrates existing editor/Test services, reuses the shared AI bar, connects inspector/diagnostics/status, performs visual correction on the real debug app and uses the reference for comparison only. Workers are actively monitored for meaningful activity rather than process existence, stalls/blockers are investigated and independent tasks reassigned, verified productive work is never interrupted, inaccessible tools/workers are reported as exact limitations while accessible work continues, and intervention/completion evidence is never invented. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

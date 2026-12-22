@@ -225,4 +225,6 @@ public interface IBuildWorkspaceService
         RequestContext ctx, CancellationToken ct = default);
     Task<BuildImmersiveToolsView> ApplyImmersiveToolsAsync(BuildImmersiveToolsRequest request,
         RequestContext ctx, CancellationToken ct = default);
+    Task<BuildDiagnosticsStatusView> ApplyDiagnosticsStatusAsync(BuildDiagnosticsStatusRequest request,
+        RequestContext ctx, CancellationToken ct = default);
 }

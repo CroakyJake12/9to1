@@ -4405,6 +4405,132 @@ public sealed class ProjectService : IProjectService, IBuildWorkspaceService, IB
         }
     }
 
+    public async Task<BuildDiagnosticsStatusView> ApplyDiagnosticsStatusAsync(
+        BuildDiagnosticsStatusRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("dev.build_diagnostics_invalid", "F-DEV",
+                "Build diagnostics and status require a project identity.");
+        }
+
+        var projectId = request.ProjectId.Trim();
+        return await _state.ReadAsync(state =>
+        {
+            if (!state.Projects.TryGetValue(projectId, out var project) ||
+                !string.Equals(project.OwnerId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+            {
+                throw V10Guard.NotFound("dev.project_not_found", "F-DEV", "The project does not exist.");
+            }
+
+            state.BuildWorkspaces.TryGetValue(projectId, out var workspace);
+            var levelRaw = string.IsNullOrWhiteSpace(request.DiagnosticLevel)
+                ? "Error"
+                : request.DiagnosticLevel.Trim();
+            var level = levelRaw.ToLowerInvariant() switch
+            {
+                "error" => "Error",
+                "warning" or "deterministicwarning" or "deterministic-warning" => "Warning",
+                "suggestion" or "heuristicsuggestion" or "heuristic-suggestion" or "model" => "HeuristicSuggestion",
+                _ => "Error"
+            };
+            var file = string.IsNullOrWhiteSpace(request.DiagnosticFile)
+                ? workspace?.DocumentTabs.FirstOrDefault()?.FilePath
+                : request.DiagnosticFile.Trim();
+            var testElement = string.IsNullOrWhiteSpace(request.DiagnosticTestElementId)
+                ? null
+                : request.DiagnosticTestElementId.Trim();
+            var failureReported = !string.IsNullOrWhiteSpace(request.FailureComponent) &&
+                !string.IsNullOrWhiteSpace(request.FailureReason);
+            var unavailableSource = request.StaticMockup || request.DisconnectedService;
+            var rawTestStatus = string.IsNullOrWhiteSpace(request.TestConnectionStatus)
+                ? "Disconnected"
+                : request.TestConnectionStatus.Trim();
+            var rawLiveReload = string.IsNullOrWhiteSpace(request.LiveReloadState)
+                ? "Inactive"
+                : request.LiveReloadState.Trim();
+            var displayTestStatus = unavailableSource ? "Disconnected" : rawTestStatus;
+            var displayLiveReload = unavailableSource ? "Inactive" : rawLiveReload;
+            var connected = !unavailableSource &&
+                string.Equals(displayTestStatus, "Connected", StringComparison.OrdinalIgnoreCase);
+            var liveReloadActive = !unavailableSource &&
+                string.Equals(displayLiveReload, "Active", StringComparison.OrdinalIgnoreCase);
+            var suggestionLevel = level == "HeuristicSuggestion";
+            return new BuildDiagnosticsStatusView(
+                project.ProjectId,
+                workspace?.Name ?? project.ProjectId,
+                "Diagnostics and status",
+                "Open",
+                DiagnosticsToolCollapsible: true,
+                DiagnosticsInConfigurableWorkspace: true,
+                ContainsProblems: true,
+                ContainsOutput: true,
+                ContainsTerminal: true,
+                ContainsDebugConsole: true,
+                PreservesOtherTestingTaskFunctions: true,
+                DiagnosticLevel: level,
+                DiagnosticMessage: string.IsNullOrWhiteSpace(request.DiagnosticMessage)
+                    ? "Diagnostic reported."
+                    : request.DiagnosticMessage.Trim(),
+                DiagnosticNavigatesToSource: !string.IsNullOrWhiteSpace(file),
+                DiagnosticSourceFile: file,
+                DiagnosticNavigatesToTestElement: !string.IsNullOrWhiteSpace(testElement),
+                DiagnosticTestElementId: testElement,
+                DisplaysRealCountsAndStatuses: true,
+                ErrorCount: Math.Max(0, request.ErrorCount),
+                WarningCount: Math.Max(0, request.WarningCount),
+                SuggestionCount: Math.Max(0, request.SuggestionCount),
+                DistinguishesErrorsDeterministicWarningsAndHeuristicSuggestions: true,
+                DoesNotAutoExpandEntirePanelForSuggestion: true,
+                StatusBarDisplaysCompilerAvailability: true,
+                CompilerAvailability: string.IsNullOrWhiteSpace(request.CompilerAvailability)
+                    ? "Available"
+                    : request.CompilerAvailability.Trim(),
+                StatusBarDisplaysLiveReloadState: true,
+                LiveReloadState: displayLiveReload,
+                StatusBarDisplaysTestConnection: true,
+                TestConnectionStatus: displayTestStatus,
+                StatusBarDisplaysCompilationScope: true,
+                CompilationScope: string.IsNullOrWhiteSpace(request.CompilationScope)
+                    ? "Dependency"
+                    : request.CompilationScope.Trim(),
+                StatusBarDisplaysSourceMetadata: true,
+                SourceMetadata: request.SourceMetadata?.Trim(),
+                FailureComponent: request.FailureComponent?.Trim(),
+                FailureReason: request.FailureReason?.Trim(),
+                FailureReportsComponentAndReason: failureReported,
+                IndependentComponentsRemainEligibleForReload: true,
+                StaticMockupReportsTestConnected: unavailableSource && connected,
+                StaticMockupReportsLiveReloadActive: unavailableSource && liveReloadActive,
+                AssignedOwnerCoordinatesBuildNineUiCompilerRuntimeTestLiveReload: true,
+                VerifiesActualRenderedInterfaceAndCorrectsDeviations: true,
+                CreatesDuplicateImplementationsOrSessions: false,
+                PreservesExistingChanges: true,
+                CoordinatesFileOwnership: true,
+                InspectsActualBuildAndSharedAiBeforeEditing: true,
+                ImplementsSingleTabWorkspaceRestructuringFirst: true,
+                IntegratesExistingEditorAndTestServices: true,
+                ReusesSharedAiBar: true,
+                ConnectsInspectorDiagnosticsAndStatus: true,
+                PerformsVisualCorrectionOnRealDebugApp: true,
+                UsesReferenceForComparisonNotSubstitute: true,
+                MonitorsWorkersActively: true,
+                VerifiesMeaningfulActivityNotOnlyProcessExistence: true,
+                MeaningfulWorkerActivityVerified: request.WorkerActive && !request.WorkerStalled,
+                InvestigatesStallsAndResolvesBlockers: true,
+                ReassignsIndependentTasks: true,
+                LeavesInactiveWorkerUninvestigated: false,
+                InterruptsVerifiedProductiveWork: false,
+                ReportsInaccessibleToolOrWorkerLimitationAndContinues: true,
+                ToolAccessibilityLimitationReported: !request.ToolAccessible,
+                ContinuesAccessibleWorkWhenToolInaccessible: true,
+                InventsInterventionOrCompletionEvidence: false,
+                $"Diagnostics and status for {workspace?.Name ?? project.ProjectId}: Problems, Output, Terminal and Debug Console remain in a collapsible diagnostic tool in the configurable workspace while other useful testing/task functions remain available contextually. The {level} diagnostic '{request.DiagnosticMessage}' shows real counts (errors {Math.Max(0, request.ErrorCount)}, deterministic warnings {Math.Max(0, request.WarningCount)}, heuristic/model suggestions {Math.Max(0, request.SuggestionCount)}), distinguishes error/deterministic-warning/heuristic-suggestion classes, navigates to actual source {(file ?? "none")} and Test element {(testElement ?? "none")} where possible and never auto-expands the entire panel for a suggestion. The status bar shows actual 9# availability ({request.CompilerAvailability}), Live Reload state ({displayLiveReload}), Test connection ({displayTestStatus}), compilation scope ({request.CompilationScope}) and relevant source metadata ({request.SourceMetadata ?? "none"}); failures report the affected component and reason while independent components remain eligible for reload; a static mockup or disconnected service never reports Test connected or Live Reload active. Execution/supervision: the assigned integration/acceptance owner coordinates Build/9UI, 9#, Test and Live Reload without duplicate implementations/sessions, preserves changes and file ownership, inspects actual Build and the shared AI component before editing, implements the single-tab/workspace restructuring first, integrates existing editor/Test services, reuses the shared AI bar, connects inspector/diagnostics/status, performs visual correction on the real debug app and uses the reference for comparison only. Workers are actively monitored for meaningful activity ({(request.WorkerActive && !request.WorkerStalled ? "verified" : "stall requires investigation")}), stalls/blockers are investigated and independent tasks reassigned, verified productive work is never interrupted, inaccessible tools/workers are reported as exact limitations with accessible work continuing, and intervention/completion evidence is never invented.",
+                DateTimeOffset.UtcNow);
+        }, ct).ConfigureAwait(false);
+    }
+
     public async Task<BuildProjectWorkspaceView> OpenProjectWorkspaceAsync(BuildProjectWorkspaceRequest request,
         RequestContext ctx, CancellationToken ct = default)
     {

@@ -1225,6 +1225,15 @@
       "V10-REQ-01266",
       "V10-REQ-01267",
       "V10-REQ-01268"
+    ],
+    "dev.build-diagnostics-supervision": [
+      "V10-REQ-01269",
+      "V10-REQ-01270",
+      "V10-REQ-01271",
+      "V10-REQ-01272",
+      "V10-REQ-01273",
+      "V10-REQ-01274",
+      "V10-REQ-01275"
     ]
   },
   "product_checks": [

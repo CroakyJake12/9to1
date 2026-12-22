@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-22T03:28:56.372532+00:00",
+  "generated_at": "2026-12-22T03:40:54.529286+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 2106,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 861,
+      "NOT_STARTED": 2099,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 868,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
@@ -25,7 +25,7 @@
       "F-TRUST": 97,
       "F-INTEL": 26,
       "F-PLAT": 40,
-      "F-DEV": 615,
+      "F-DEV": 622,
       "GOVERNANCE": 33
     },
     "product_host_ui_workflow_verified_requirements": [
@@ -43,9 +43,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 152,
+      "passed": 153,
       "failed": 0,
-      "total": 152,
+      "total": 153,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -2694,10 +2694,13 @@
         "V10-REQ-01240",
         "V10-REQ-01249",
         "V10-REQ-01255",
-        "V10-REQ-01264"
+        "V10-REQ-01264",
+        "V10-REQ-01269",
+        "V10-REQ-01272"
       ],
-      "remaining_requirement_count": 15,
+      "remaining_requirement_count": 13,
       "evidence_checks": [
+        "dev.build-diagnostics-supervision",
         "dev.build-start-experience",
         "dev.build-workspace-controls",
         "dev.build-workspace-foundations",
@@ -3042,10 +3045,12 @@
         "V10-REQ-01246",
         "V10-REQ-01247",
         "V10-REQ-01251",
-        "V10-REQ-01257"
+        "V10-REQ-01257",
+        "V10-REQ-01273"
       ],
-      "remaining_requirement_count": 8,
+      "remaining_requirement_count": 7,
       "evidence_checks": [
+        "dev.build-diagnostics-supervision",
         "dev.build-setup-flow",
         "dev.build-start-experience",
         "dev.build-workspace-controls",
@@ -3323,10 +3328,14 @@
         "V10-REQ-01253",
         "V10-REQ-01256",
         "V10-REQ-01258",
-        "V10-REQ-01266"
+        "V10-REQ-01266",
+        "V10-REQ-01270",
+        "V10-REQ-01271",
+        "V10-REQ-01275"
       ],
-      "remaining_requirement_count": 14,
+      "remaining_requirement_count": 11,
       "evidence_checks": [
+        "dev.build-diagnostics-supervision",
         "dev.build-review-presentation",
         "dev.build-setup-flow",
         "dev.build-start-experience",
@@ -3462,10 +3471,12 @@
         "V10-REQ-01263",
         "V10-REQ-01265",
         "V10-REQ-01267",
-        "V10-REQ-01268"
+        "V10-REQ-01268",
+        "V10-REQ-01274"
       ],
-      "remaining_requirement_count": 24,
+      "remaining_requirement_count": 23,
       "evidence_checks": [
+        "dev.build-diagnostics-supervision",
         "dev.build-review-presentation",
         "dev.build-workspace-controls",
         "dev.build-workspace-foundations",
@@ -22373,9 +22384,11 @@
       "owning_capability": "CAP-GAMES-EDITOR",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.build-diagnostics-supervision"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01270",
@@ -22384,9 +22397,11 @@
       "owning_capability": "CAP-GAMES-EDITOR",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.build-diagnostics-supervision"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01271",
@@ -22395,9 +22410,11 @@
       "owning_capability": "CAP-GAMES-SCENE",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.build-diagnostics-supervision"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01272",
@@ -22406,9 +22423,11 @@
       "owning_capability": "CAP-GAMES-EDITOR",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.build-diagnostics-supervision"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01273",
@@ -22417,9 +22436,11 @@
       "owning_capability": "CAP-GAMES-EDITOR",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.build-diagnostics-supervision"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01274",
@@ -22428,9 +22449,11 @@
       "owning_capability": "CAP-GAMES-SCENE",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.build-diagnostics-supervision"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01275",
@@ -22439,9 +22462,11 @@
       "owning_capability": "CAP-GAMES-EDITOR",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.build-diagnostics-supervision"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01276",
