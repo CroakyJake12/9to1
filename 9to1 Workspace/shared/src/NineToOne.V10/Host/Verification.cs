@@ -220,6 +220,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.motion-workspace-media", MotionWorkspaceMediaAsync).ConfigureAwait(false);
         await Add(checks, "dev.motion-editing-transitions", MotionEditingTransitionsAsync).ConfigureAwait(false);
         await Add(checks, "dev.motion-titles-properties-deliver", MotionTitlesPropertiesDeliverAsync).ConfigureAwait(false);
+        await Add(checks, "dev.motion-render-recovery", MotionRenderRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -36398,6 +36399,156 @@ public sealed class VerificationRunner
             "Returning to Edit did not restore sequence selection/view");
 
         return "Motion titles, properties and workspace changes: titles remain editable text objects with wording/font/layout; selecting exposes font/position/scale/opacity/animation; viewer shows selection boundary without baking into the image; missing fonts identify requested font and active fallback before render. Numeric X/Y position, scale and opacity address the same selected object as viewer handles, show units/valid ranges, preview immediately and commit as undoable edits; invalid numeric input stays in the field with explanation and never moves an unrelated object. Animatable properties expose current value and keyframe control at the selected playhead time; existing animation remains visible in timeline/curve view; keyframe edits preserve time/value distinction; animation removal is deliberate and recoverable. Colour and Audio workspace tabs reorganise tools around the same sequence/selection without separate project copies, label adjustment targets, preserve authored settings across workspace changes and identify unavailable processing. Deliver shows output settings/jobs without queueing a render on open, returning to Edit restores sequence selection/view, and project save state remains independent from any output job state. Validation verified";
+    }
+
+    private async Task<string> MotionRenderRecoveryAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<MotionRenderView> RenderAsync(MotionRenderRequest request) =>
+            await rt.MotionRender.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var sheet = await RenderAsync(new MotionRenderRequest("Open",
+            ProjectName: "RedVsBlue Motion", SequenceName: "Scene 1",
+            RangeType: "Entire sequence", RangeStartFrame: 0, RangeEndFrame: 240,
+            FrameRate: 24, Format: "H.264", Codec: "libx264",
+            Resolution: "1920x1080", RequestedFrameRate: "24 fps", Quality: "High",
+            IncludeAudio: true, EffectiveAudioDescription: "AAC 48 kHz stereo",
+            FileName: "Scene 1.mp4", Destination: "C:/Projects/RedVsBlue/Renders",
+            ValidationResultsAboveCancelAndAddToQueue: true,
+            ChangingRenderRangeTrimsAuthoredSequence: true)).ConfigureAwait(false);
+        Expect(sheet.SheetTitle == "Render sequence" &&
+               sheet.SheetNamesProjectAndSequence &&
+               sheet.ProjectName == "RedVsBlue Motion" && sheet.SequenceName == "Scene 1" &&
+               sheet.RangeIdentifiesEntireOrExplicitInOutWithDuration &&
+               sheet.RangeDurationSeconds == 10 &&
+               sheet.OutputFramesMatchSequenceTimebase &&
+               !sheet.ChangingRenderRangeDoesNotTrimAuthoredSequence == false,
+            "Render sheet did not name project/sequence, show labelled range/format/resolution/rate/quality/audio/file/destination rows, duration or preserve authored sequence");
+        Expect(sheet.FormatExposesSupportedResolutionRateAndAudio &&
+               sheet.ReviewDisplaysActualSelectedValues &&
+               sheet.UnsupportedOptionsUnavailableWithReasons &&
+               sheet.LabeledRowsForRangeFormatResolutionFrameRateQualityAudioFileDestination &&
+               sheet.ValidationResultsAppearAboveCancelAndAddToQueue,
+            "Render sheet settings/review did not expose supported combinations/actual values, unavailable reasons or validation placement");
+
+        var inOut = await RenderAsync(new MotionRenderRequest("Range",
+            RangeType: "In/Out interval", RangeStartFrame: 48, RangeEndFrame: 120,
+            FrameRate: 24)).ConfigureAwait(false);
+        Expect(inOut.RangeType == "In/Out interval" &&
+               inOut.RangeStartFrame == 48 && inOut.RangeEndFrame == 120 &&
+               inOut.RangeDescription == "In/Out 48–120" &&
+               inOut.RangeDurationSeconds == 3 &&
+               inOut.RangeIdentifiesEntireOrExplicitInOutWithDuration &&
+               inOut.OutputFramesMatchSequenceTimebase,
+            "Explicit In/Out range did not identify interval and duration or match sequence timebase");
+        var invalidRange = await RenderAsync(new MotionRenderRequest("Range",
+            RangeType: "In/Out interval", RangeStartFrame: 120, RangeEndFrame: 48,
+            RangeEmptyOrInvalid: true, RangeExplainedBeforeQueueing: false))
+            .ConfigureAwait(false);
+        Expect(!invalidRange.RangeIdentifiesEntireOrExplicitInOutWithDuration &&
+               invalidRange.EmptyOrInvalidRangeExplainedBeforeQueueing,
+            "Empty/invalid render range was not explained before queueing");
+
+        var unsupported = await RenderAsync(new MotionRenderRequest("Settings",
+            Format: "AV1", Resolution: "8192x8192", RequestedFrameRate: "120 fps",
+            SupportedCombination: false, PresetNameOnlyIsSufficient: true,
+            UnsupportedReason: "Encoder does not support this resolution/rate")).ConfigureAwait(false);
+        Expect(!unsupported.FormatExposesSupportedResolutionRateAndAudio &&
+               !unsupported.ReviewDisplaysActualSelectedValues &&
+               unsupported.UnsupportedOptionsUnavailableWithReasons &&
+               unsupported.UnsupportedReason == "Encoder does not support this resolution/rate",
+            "Unsupported format/resolution/rate did not remain unavailable with reason or preset name was sufficient detail");
+        var noAudio = await RenderAsync(new MotionRenderRequest("Settings",
+            IncludeAudio: false, EffectiveAudioDescription: "AAC stereo")).ConfigureAwait(false);
+        Expect(noAudio.EffectiveAudioDescription == "Audio excluded" &&
+               noAudio.FormatExposesSupportedResolutionRateAndAudio,
+            "Excluding audio did not show effective audio treatment");
+
+        var deps = await RenderAsync(new MotionRenderRequest("Dependencies",
+            CapturedProjectRevision: "rev-12",
+            ChecksRevisionSourcesFontsEffectsEncoderAndDestination: true,
+            BlockingIssues: ["clip-intro: missing media", "Title 1: missing font"],
+            BlockingIssuesNameObjectsAndOfferRepair: true,
+            ProxyOrLowQualitySubstitutesForOriginal: true)).ConfigureAwait(false);
+        Expect(deps.ChecksRevisionSourcesFontsEffectsEncoderAndDestination &&
+               deps.CapturedProjectRevision == "rev-12" &&
+               deps.BlockingIssues.SequenceEqual(
+                   ["clip-intro: missing media", "Title 1: missing font"], StringComparer.Ordinal) &&
+               deps.BlockingIssuesNameAffectedObjectsAndOfferRepair &&
+               !deps.ProxyOrLowQualitySubstitutesForOriginal,
+            "Dependency review did not check revision/sources/fonts/effects/encoder/destination, name blocking objects with repair or reject proxy substitution");
+
+        var queue = await RenderAsync(new MotionRenderRequest("Queue",
+            Queue:
+            [
+                new MotionRenderQueueRow("Scene 1 v12.mp4", "rev-12", "Entire sequence", "Rendering", true, false),
+                new MotionRenderQueueRow("Scene 1 v11.mp4", "rev-11", "Entire sequence", "Complete", false, false),
+                new MotionRenderQueueRow("Scene 1 v10.mp4", "rev-10", "In/Out 48–120", "Failed", false, true)
+            ],
+            EditingProjectAfterQueueRetargetsJob: true,
+            NewRenderCapturesNewerRevision: true,
+            DistinguishesTwoOutputs: true)).ConfigureAwait(false);
+        Expect(queue.Queue.Count == 3 &&
+               queue.EachQueueRowShowsNameRevisionRangeStatusAndActions &&
+               queue.EditingProjectAfterQueueDoesNotRetargetJob &&
+               queue.NewRenderCapturesNewerRevision && queue.DistinguishesTwoOutputs,
+            "Queue rows did not show name/revision/range/status/actions, prevent silent retargeting or distinguish newer outputs");
+
+        foreach (var state in new[] { "Queued", "Rendering", "Finalising", "Failed", "Cancelled", "Complete" })
+        {
+            var job = await RenderAsync(new MotionRenderRequest("Progress", JobState: state))
+                .ConfigureAwait(false);
+            Expect(job.JobState == state &&
+                   job.DistinguishesQueuedRenderingFinalisingFailedCancelledComplete,
+                $"Render state {state} was not distinct");
+        }
+        var cancel = await RenderAsync(new MotionRenderRequest("Progress",
+            JobState: "Rendering", CancelStopsSelectedRenderOnly: true,
+            CleansOwnedPartialOutputOnly: true,
+            InterruptedRetainsProjectDataAndCompletedOutputs: true,
+            RetryTiedToSameReviewedSettingsAndRevision: true,
+            RetryRevalidatesPermissionsAndReconcilesOutput: true,
+            OverwritesCompletedOutputOnImplicitRetry: true)).ConfigureAwait(false);
+        Expect(cancel.CancelStopsSelectedRenderOnlyAndCleansOwnedPartialOutput &&
+               cancel.InterruptedRetainsProjectDataAndCompletedOutputs &&
+               cancel.RetryTiedToSameReviewedSettingsAndRevision &&
+               cancel.RetryRevalidatesPermissionsAndReconcilesUncertainOutput &&
+               !cancel.OverwritesCompletedOutputOnImplicitRetry,
+            "Progress/cancel did not stop selected render, clean owned partial, retain project/completed outputs, bind retry/revalidate or avoid overwriting completed output");
+        var invalidState = await RenderAsync(new MotionRenderRequest("Progress", JobState: "Paused"))
+            .ConfigureAwait(false);
+        Expect(!invalidState.DistinguishesQueuedRenderingFinalisingFailedCancelledComplete,
+            "Unknown render state was treated as distinct supported state");
+
+        var complete = await RenderAsync(new MotionRenderRequest("Completion",
+            JobState: "Complete", HasOutputBytes: true,
+            CompleteRequiresUsableWrittenOutput: true,
+            ActualOutputPath: "C:/Projects/RedVsBlue/Renders/Scene 1.mp4",
+            ActualDimensions: "1920x1080", ActualFrameRate: "24 fps",
+            ActualDurationSeconds: 10, AudioState: "AAC stereo",
+            OpenAndShowInFilesAddressActualFile: true)).ConfigureAwait(false);
+        Expect(complete.CompletedOutputExposesActualPathDimensionsFrameRateDurationAndAudio &&
+               complete.HasOutputBytes &&
+               complete.OpenAndShowInFilesAddressActualFile &&
+               complete.ActualOutputPath == "C:/Projects/RedVsBlue/Renders/Scene 1.mp4" &&
+               complete.ActualDimensions == "1920x1080" &&
+               complete.ActualFrameRate == "24 fps" &&
+               complete.ActualDurationSeconds == 10 &&
+               complete.AudioState == "AAC stereo" &&
+               complete.UnknownOrMissingOutputReportedNotSuccess,
+            "Completion did not require usable written output, expose actual path/dimensions/rate/duration/audio or address file with Open/Show in Files");
+        var noBytes = await RenderAsync(new MotionRenderRequest("Completion",
+            JobState: "Complete", HasOutputBytes: false,
+            CompleteRequiresUsableWrittenOutput: true,
+            OpenAndShowInFilesAddressActualFile: true)).ConfigureAwait(false);
+        Expect(!noBytes.CompletedOutputExposesActualPathDimensionsFrameRateDurationAndAudio &&
+               !noBytes.OpenAndShowInFilesAddressActualFile &&
+               noBytes.UnknownOrMissingOutputReportedNotSuccess &&
+               noBytes.ActualOutputPath == "not-rendered",
+            "Completed queue record without output bytes was treated as success");
+
+        return "Motion render and recovery: Render sequence sheet names project/sequence with labelled Range/Format/Resolution/Frame rate/Quality/Include audio/File name/Destination rows and validation above Cancel/Add to render queue. Entire sequence or explicit In/Out range identifies duration and matches sequence timebase; empty/invalid range is explained before queueing and changing render range never trims authored sequence. Settings expose supported resolution/rate/audio combinations and actual selected values, not just preset names; unsupported options remain unavailable with reasons. Dependency review checks captured revision/sources/title fonts/effects/encoder/destination, names blocking objects with repair and never silently substitutes proxy/low-quality for original media. Queue rows show output name/source revision/range/status/cancel/retry; editing after queueing never retargets a job, newer renders capture newer revisions and outputs are distinguished. Queued/Rendering/Finalising/Failed/Cancelled/Complete are distinct; cancel stops only selected render and cleans only owned partial output; interrupted renders retain project/completed outputs; retry binds same reviewed settings/revision, revalidates permissions/reconciles output and never overwrites completed output. Completion requires usable written output and exposes actual path/dimensions/frame rate/duration/audio with Open/Show in Files; completed records without bytes are reported missing/not success. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

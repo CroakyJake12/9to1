@@ -1659,6 +1659,16 @@
       "V10-REQ-01627",
       "V10-REQ-01628",
       "V10-REQ-01629"
+    ],
+    "dev.motion-render-recovery": [
+      "V10-REQ-01630",
+      "V10-REQ-01631",
+      "V10-REQ-01632",
+      "V10-REQ-01633",
+      "V10-REQ-01634",
+      "V10-REQ-01635",
+      "V10-REQ-01636",
+      "V10-REQ-01637"
     ]
   },
   "product_checks": [

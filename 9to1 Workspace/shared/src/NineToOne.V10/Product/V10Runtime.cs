@@ -236,6 +236,7 @@ public sealed class V10Runtime
         MotionWorkspace = new MotionWorkspaceService();
         MotionEditing = new MotionEditingService();
         MotionProperties = new MotionPropertiesService();
+        MotionRender = new MotionRenderService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -436,6 +437,7 @@ public sealed class V10Runtime
     public IMotionWorkspaceService MotionWorkspace { get; }
     public IMotionEditingService MotionEditing { get; }
     public IMotionPropertiesService MotionProperties { get; }
+    public IMotionRenderService MotionRender { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
