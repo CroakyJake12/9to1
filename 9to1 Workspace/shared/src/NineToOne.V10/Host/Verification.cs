@@ -175,6 +175,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.build-workspace-tools", BuildWorkspaceToolsAsync).ConfigureAwait(false);
         await Add(checks, "dev.build-diagnostics-supervision", BuildDiagnosticsSupervisionAsync).ConfigureAwait(false);
         await Add(checks, "dev.virtual-device-workspace", VirtualDeviceWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.terminal-workspace", TerminalWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -29250,6 +29251,232 @@ public sealed class VerificationRunner
             "Returning to the original machine lost its recorded snapshots or identity");
 
         return "Virtual Device opens with machine name, actual runtime state and provider in the header, Snapshot (camera icon), Pause (two bars) and Power in the right-hand action group; Your machines rows show a machine icon, name and written state with the selected row highlighted; Workspace lists Viewer, Snapshots with count, Storage, Network, Shared folders and Configuration, and selecting a row changes the inspected machine/workspace view without creating a replacement machine. The Latest snapshot block beneath the navigation shows recorded snapshot name/time/description with Manage; Snapshot requests a named snapshot of the selected machine, Manage opens its snapshot history, snapshot/runtime changes retain machine identity and displayed counts describe recorded snapshots rather than an incomplete proposal. Viewer control ownership: the top status bar shows control state/input-owner explanation on the left and View-only plus full-screen on the right; Control sends input to the focused viewer, View-only releases input while retaining the display, input is never delivered merely because a view-only viewer is focused, keyboard capture is escapable, the release-input hint stays beside the close/runtime explanation and the display is bounded from 9to1 controls. The information row below the guest display shows clipboard sharing, shared folders, resolution and fit mode distinct from control permission; the inspector shows status/CPU/vCPU/memory/disk, Network/Display/Clipboard facts and provider/session identity reflecting that machine and connection; a disconnected viewer never implies the guest stopped. At narrow widths machine navigation and status/configuration remain reachable through labelled panel controls, the guest viewport scrolls independently with readable display/fit state, input control/release stays outside the guest image and panel/layout changes preserve the selected machine and permissions without fabricating provider support. Pause and Power address the selected machine; Pause, save state, stop and shutdown remain distinct with actual acknowledged states; unsupported provider operations remain unavailable with written limitations; clipboard, shared folders and device sharing have independently visible permissions and changing one grants no other; snapshot/configuration operations are only shown successful when acknowledged. Close viewer is labelled in the machine inspector and repeated beneath the guest display as leaving the machine running; closing detaches only this viewing surface and stopping requires its separate lifecycle action; reconnecting where supported returns to the same machine and session and re-identifies connection and input-control state instead of assuming the previous control grant. Validation verified";
+    }
+
+    private async Task<string> TerminalWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<TerminalWorkspaceView> TerminalAsync(TerminalRequest request) =>
+            await rt.Terminal.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        await TerminalAsync(new TerminalRequest("CreatePane", PaneId: "pane-main",
+            SessionName: "dev-shell", Shell: "bash", WorkingDirectory: "/workspace/app",
+            Provider: "Haven Terminal", ProcessId: "pid-101", StateIndicator: "Running"))
+            .ConfigureAwait(false);
+        var createdSecond = await TerminalAsync(new TerminalRequest("CreatePane", PaneId: "pane-test",
+            SessionName: "test-shell", Shell: "zsh", WorkingDirectory: "/workspace/tests",
+            Provider: "Remote SSH", ProcessId: "pid-202", StateIndicator: "Running"))
+            .ConfigureAwait(false);
+        Expect(createdSecond.Panes.Count == 2 && createdSecond.ActivePaneId == "pane-test",
+            "Could not create the second independent Terminal pane");
+
+        var opened = await TerminalAsync(new TerminalRequest("SelectPane", PaneId: "pane-main"))
+            .ConfigureAwait(false);
+        var mainPane = opened.Panes.Single(pane => pane.PaneId == "pane-main");
+        var testPane = opened.Panes.Single(pane => pane.PaneId == "pane-test");
+        Expect(opened.SectionHeading == "Terminal" && opened.ActivePaneId == "pane-main" &&
+               opened.ActiveSessionName == "dev-shell" &&
+               opened.ActivePaneTargetLabel.Contains("dev-shell") &&
+               opened.ActivePaneTargetLabel.Contains("bash") &&
+               opened.ActivePaneTargetLabel.Contains("/workspace/app") &&
+               opened.Panes.Count == 2 && opened.EachPaneHasOwnHeader &&
+               opened.EachPaneProcessIndependent && mainPane.StateIndicator == "Running" &&
+               mainPane.SessionName == "dev-shell" && mainPane.Shell == "bash" &&
+               mainPane.WorkingDirectory == "/workspace/app" &&
+               mainPane.Provider == "Haven Terminal" && mainPane.ProcessId == "pid-101" &&
+               mainPane.StopHint == "Ctrl+C to stop" && mainPane.RunningProcessInfoStaysWithPane &&
+               mainPane.TranscriptMonospace &&
+               mainPane.TranscriptDistinguishesPromptsCommandsAndOutput &&
+               mainPane.Transcript.Any(entry => entry.Kind == "prompt" && entry.Monospace &&
+                   entry.DistinguishesPromptCommandOutput) &&
+               testPane.ProcessId == "pid-202" && testPane.StateIndicator == "Running" &&
+               opened.LowerStatusRowIdentifiesActiveInputTarget &&
+               opened.LowerStatusRowExplainsSelectionCopiesText &&
+               opened.SwitchingPanesDidNotRetargetPendingInputOrReviewedCommand &&
+               opened.Mode == "Command" && opened.CommandModeSelected && !opened.AiModeSelected &&
+               opened.ModeSwitchItems.SequenceEqual(["Command", "AI"], StringComparer.Ordinal) &&
+               opened.ModeSwitchAtLeft && opened.ShellLabelAfterModeSwitch &&
+               opened.SelectedEnvironmentShell == "bash" && opened.WideInputArea &&
+               opened.ExecuteArrowAtRight && opened.CurrentModeAndTargetReadableWhileTyping &&
+               !opened.CommandExecuted && opened.OrdinaryCommandsNotSentToModel &&
+               !opened.AiInstructionAcceptedToAgent && !opened.AiProducedReviewableCommand &&
+               string.IsNullOrEmpty(opened.PendingInput) &&
+               opened.SelectingOrCopyingTerminalTextIsSeparateFromSubmitting &&
+               !opened.Narrow && opened.NarrowSplitPanesStackVertically &&
+               opened.EachTranscriptRetainsOwnScrollingAndSessionHeader &&
+               opened.CommandBarGroupsModeAndTargetOnFirstRow &&
+               opened.InputAndExecuteOnSecondRow && opened.SessionProfileNavigationViaLabelledPanel &&
+               opened.InputSeparateFromFloatingAppNavigation &&
+               opened.PreservesSelectedTargetWhenPanelOpensOrCloses &&
+               !opened.ReviewOpen && !opened.ReviewFabricatedExitCodeOrResult &&
+               !opened.RemoteConnectionLost && !opened.ResumedWorkClaimed,
+            "Terminal panes did not show own headers/process/transcript details, independent processes, active input status row, Command/AI mode bar or narrow layout rules");
+
+        var mainTranscriptBefore = mainPane.Transcript.Count;
+        var selected = await TerminalAsync(new TerminalRequest("SelectText",
+            SelectedText: "output line 1")).ConfigureAwait(false);
+        Expect(selected.SelectionText == "output line 1" &&
+               selected.SelectingOrCopyingTerminalTextIsSeparateFromSubmitting &&
+               !selected.CommandExecuted && string.IsNullOrEmpty(selected.PendingInput) &&
+               selected.Panes.Single(pane => pane.PaneId == "pane-main").Transcript.Count ==
+                   mainTranscriptBefore &&
+               selected.SelectedEnvironmentShell == "bash" &&
+               selected.CurrentModeAndTargetReadableWhileTyping,
+            "Selecting terminal text was not separate from submitting or changed the transcript");
+
+        var command = await TerminalAsync(new TerminalRequest("SubmitCommand",
+            Input: "dotnet build", Mode: "Command")).ConfigureAwait(false);
+        var commandPane = command.Panes.Single(pane => pane.PaneId == "pane-main");
+        var commandOther = command.Panes.Single(pane => pane.PaneId == "pane-test");
+        Expect(command.CommandExecuted && command.OrdinaryCommandsNotSentToModel &&
+               command.CommandAcceptedExecutesInVisibleSelectedShell &&
+               command.ExecutedInShell == "bash" && command.ExecutedInPaneId == "pane-main" &&
+               command.Mode == "Command" && command.CommandModeSelected &&
+               string.IsNullOrEmpty(command.PendingInput) &&
+               commandPane.Transcript.Any(entry => entry.Kind == "command" &&
+                   entry.Text == "dotnet build" && entry.Monospace) &&
+               commandPane.Transcript.Any(entry => entry.Kind == "output" &&
+                   entry.Text.Contains("dotnet build")) &&
+               commandOther.ProcessId == "pid-202" &&
+               commandOther.StateIndicator == "Running" &&
+               commandOther.Transcript.All(entry => !entry.Text.Contains("dotnet build")),
+            "Command-mode input did not execute in the visible selected shell, stay out of the model or leave the other pane independent");
+
+        var ai = await TerminalAsync(new TerminalRequest("SubmitAi", Input: "run the tests",
+            ProposedCommand: "dotnet test", ProposalTitle: "Run tests", ProposalId: "prop-1"))
+            .ConfigureAwait(false);
+        Expect(ai.AiInstructionAcceptedToAgent && ai.AiProducedReviewableCommand &&
+               !ai.CommandExecuted && ai.Mode == "AI" && ai.AiModeSelected &&
+               !ai.CommandModeSelected && ai.SelectedEnvironmentShell == "bash" &&
+               ai.ReviewOpen && ai.ReviewRightSideWhilePanesRemainVisible &&
+               ai.ReviewTitle == "Run tests" && ai.ReviewCaption == "AI-proposed command" &&
+               ai.ReviewHasCloseButton && ai.ReviewBadge == "Not executed" &&
+               ai.ReviewCommand == "dotnet test" &&
+               ai.ReviewTargetComputer == "Haven Terminal" && ai.ReviewTargetShell == "bash" &&
+               ai.ReviewTargetWorkingDirectory == "/workspace/app" &&
+               ai.ReviewTargetPrivileges == "Standard user" &&
+               ai.ReviewListsTargetFactsExplicitly && ai.ReviewOldTranscriptRemainsPriorOutput &&
+               !ai.ReviewFabricatedExitCodeOrResult &&
+               ai.ReviewWhatWillHappenHeading == "What will happen" &&
+               ai.ReviewEffectRows.Count == 3 &&
+               ai.ReviewEffectRows.All(row => !string.IsNullOrWhiteSpace(row.Heading) &&
+                   !string.IsNullOrWhiteSpace(row.Explanation)) &&
+               ai.ReviewEffectRowsUseShortHeadingsAndSmallerExplanations &&
+               ai.ReviewSeparateNoticeNamesReceivingSession &&
+               ai.ReviewReceivingSessionName == "dev-shell" &&
+               ai.ReviewReceivingPaneId == "pane-main" &&
+               ai.ReviewNoticeDistinguishesOtherPanes &&
+               ai.ReviewProfileCheckboxLabel == "Review AI commands before execution" &&
+               ai.ReviewProfileNote == "Applies to the current Terminal profile." &&
+               ai.ReviewProfilePreferenceCannotWaiveMandatoryReview &&
+               ai.ReviewProfilePreferenceCannotWaiveSandboxOrGrantLimits &&
+               ai.ReviewRetainsExactCommandAndTargetAcrossPaneInspection &&
+               ai.ReviewCopyToCommandLabel == "Copy to Command" &&
+               ai.ReviewRunOnceLabel == "Run once" &&
+               ai.ReviewCopyBesideFilledRunOnce &&
+               !ai.ReviewProposalExecuted && !ai.ReviewProposalClosed &&
+               ai.Panes.Single(pane => pane.PaneId == "pane-main").Transcript.All(entry =>
+                   entry.Text != "dotnet test"),
+            "AI mode did not produce a separately reviewable command with the required review panel, target facts, effects, notice, profile checkbox and footer semantics");
+
+        var switched = await TerminalAsync(new TerminalRequest("SelectPane", PaneId: "pane-test"))
+            .ConfigureAwait(false);
+        Expect(switched.ActivePaneId == "pane-test" && switched.ReviewOpen &&
+               switched.ReviewReceivingPaneId == "pane-main" &&
+               switched.ReviewReceivingSessionName == "dev-shell" &&
+               switched.ReviewCommand == "dotnet test" &&
+               switched.ReviewTargetShell == "bash" &&
+               switched.SwitchingPanesDidNotRetargetPendingInputOrReviewedCommand &&
+               switched.Panes.Single(pane => pane.PaneId == "pane-main").PendingInput == string.Empty &&
+               switched.Panes.Single(pane => pane.PaneId == "pane-test").PendingInput == string.Empty,
+            "Switching panes retargeted the pending input or the reviewed command");
+
+        var copied = await TerminalAsync(new TerminalRequest("CopyToCommand", ProposalId: "prop-1"))
+            .ConfigureAwait(false);
+        Expect(copied.CopyToCommandTransferredToInputWithoutExecuting &&
+               !copied.CommandExecuted && copied.Mode == "Command" && copied.CommandModeSelected &&
+               copied.ReviewOpen && copied.ReviewCommand == "dotnet test" &&
+               copied.Panes.Single(pane => pane.PaneId == "pane-main").PendingInput == "dotnet test" &&
+               copied.Panes.Single(pane => pane.PaneId == "pane-test").PendingInput == string.Empty &&
+               !copied.ReviewProposalExecuted &&
+               copied.Panes.Single(pane => pane.PaneId == "pane-main").Transcript.All(entry =>
+                   entry.Text != "dotnet test"),
+            "Copy to Command did not transfer the proposal into command input for editing without executing it");
+
+        var ran = await TerminalAsync(new TerminalRequest("RunOnce", ProposalId: "prop-1"))
+            .ConfigureAwait(false);
+        var ranTarget = ran.Panes.Single(pane => pane.PaneId == "pane-main");
+        var ranOther = ran.Panes.Single(pane => pane.PaneId == "pane-test");
+        Expect(ran.RunOnceSubmittedReviewedCommandToIdentifiedSession &&
+               ran.CommandExecuted && ran.ExecutedInPaneId == "pane-main" &&
+               ran.ExecutedInShell == "bash" && ran.ActivePaneId == "pane-test" &&
+               !ran.ReviewOpen && ran.ReviewProposalExecuted && ran.ReviewBadge == "Executed" &&
+               ran.RunOnceClosedReviewLeavesOtherPaneProcessUnaffected &&
+               ran.ActualTranscriptAndProcessStateReflectExecution &&
+               ranTarget.Transcript.Any(entry => entry.Kind == "command" &&
+                   entry.Text == "dotnet test") &&
+               ranTarget.Transcript.Any(entry => entry.Kind == "output" &&
+                   entry.Text.Contains("dotnet test")) &&
+               ranTarget.PendingInput == string.Empty && ranTarget.StateIndicator == "Running" &&
+               ranOther.Transcript.All(entry => entry.Text != "dotnet test") &&
+               ranOther.StateIndicator == "Running" && ranOther.ProcessId == "pid-202",
+            "Run once did not deliberately submit the reviewed command to the identified session, reflect actual execution or leave the other pane's process unaffected");
+
+        await TerminalAsync(new TerminalRequest("SubmitAi", Input: "clean output",
+            ProposedCommand: "dotnet clean", ProposalTitle: "Clean output", ProposalId: "prop-2"))
+            .ConfigureAwait(false);
+        var closed = await TerminalAsync(new TerminalRequest("CloseReview", ProposalId: "prop-2"))
+            .ConfigureAwait(false);
+        Expect(!closed.ReviewOpen && closed.ReviewProposalClosed &&
+               !closed.ReviewProposalExecuted && closed.ReviewBadge == "Not executed" &&
+               closed.CloseReviewLeftProposalUnexecutedAndOtherPaneUnaffected &&
+               closed.Panes.All(pane => pane.Transcript.All(entry =>
+                   entry.Text != "dotnet clean")) &&
+               closed.Panes.All(pane => pane.StateIndicator == "Running"),
+            "Closing review did not leave the proposal unexecuted, keep other panes' processes running or avoid adding fabricated transcript output");
+
+        var narrow = await TerminalAsync(new TerminalRequest("Open", PaneId: "pane-main",
+            Narrow: true)).ConfigureAwait(false);
+        Expect(narrow.Narrow && narrow.NarrowSplitPanesStackVertically &&
+               narrow.EachTranscriptRetainsOwnScrollingAndSessionHeader &&
+               narrow.CommandBarGroupsModeAndTargetOnFirstRow &&
+               narrow.InputAndExecuteOnSecondRow &&
+               narrow.SessionProfileNavigationViaLabelledPanel &&
+               narrow.InputSeparateFromFloatingAppNavigation &&
+               narrow.PreservesSelectedTargetWhenPanelOpensOrCloses &&
+               narrow.ActivePaneId == "pane-main" &&
+               narrow.ActiveSessionName == "dev-shell",
+            "Narrow Terminal layout did not stack panes, keep transcript scrolling/headers, group the command bar or preserve the selected target");
+
+        var lostRemote = await TerminalAsync(new TerminalRequest("Open", PaneId: "pane-main",
+            RemoteConnectionLost: true)).ConfigureAwait(false);
+        var lostPane = lostRemote.Panes.Single(pane => pane.PaneId == "pane-main");
+        Expect(lostRemote.RemoteConnectionLost && lostRemote.RetentionExplanationPresent &&
+               lostRemote.ReconnectExplanationPresent && !lostRemote.ResumedWorkClaimed &&
+               lostPane.RemoteConnectionLost && lostPane.TranscriptRetainedOnRemoteLoss &&
+               !lostPane.ResumedWorkClaimed && !lostPane.ReconnectVerified &&
+               lostPane.RemoteReconnectPlan == "Reconnect requires a new session; this provider cannot reattach." &&
+               lostPane.Transcript.Any(entry => entry.Text.Contains("dotnet build")),
+            "Lost remote connection did not retain the transcript or explain reconnect without claiming resumed work");
+
+        var lostRemoteSsh = await TerminalAsync(new TerminalRequest("Open", PaneId: "pane-test",
+            RemoteConnectionLost: true)).ConfigureAwait(false);
+        var lostSshPane = lostRemoteSsh.Panes.Single(pane => pane.PaneId == "pane-test");
+        Expect(lostRemoteSsh.RemoteConnectionLost &&
+               lostSshPane.RemoteConnectionLost && lostSshPane.TranscriptRetainedOnRemoteLoss &&
+               !lostSshPane.ResumedWorkClaimed && !lostSshPane.ReconnectVerified &&
+               lostSshPane.RemoteReconnectPlan == "Reconnect will attach to the existing session." &&
+               lostRemoteSsh.ReconnectExplanationPresent,
+            "Remote SSH connection loss did not explain that reconnect will attach to the existing session without claiming resumed work");
+        var reconnectAttempt = await TerminalAsync(new TerminalRequest("Reconnect", PaneId: "pane-test"))
+            .ConfigureAwait(false);
+        Expect(!reconnectAttempt.ResumedWorkClaimed &&
+               reconnectAttempt.Panes.Single(pane => pane.PaneId == "pane-test").ReconnectVerified == false &&
+               reconnectAttempt.ReconnectExplanationPresent,
+            "Reconnect claimed resumed work before the existing session was verified");
+
+        return "Terminal panes each have their own header with state indicator, shell/session name, working directory and provider; transcripts are monospace and distinguish prompts, command text and output; running-process information including process id/stop hint stays with its pane; the lower status row identifies the active input target and explains that selection copies text; switching panes does not retarget pending input or the reviewed command and each pane's process remains independent. The bottom command bar puts the visible Command/AI mode switch at the left, followed by the selected environment/shell label and wide input area with execute arrow at the right; Command mode executes accepted input in the visibly selected shell and does not send ordinary commands to a model; AI mode accepts an instruction to the Agent and produces a separately reviewable command; current mode and target remain readable while typing and selecting/copying text is separate from submitting. Narrow layouts stack panes vertically with independent transcript scrolling/headers, group mode/target on the command bar's first row and input/execute on the second, reach session/profile navigation through the labelled workspace panel, keep input separate from floating app navigation and retain the selected target across panel open/close. An AI-proposed command opens a right-side review panel while panes remain visible: short title, 'AI-proposed command' caption, X close and Not executed badge above purpose/exact monospace command; Computer/Shell/Working directory/Privileges are explicit target facts, old transcript remains prior output and no exit code/result is fabricated. What will happen follows with short-heading rows/smaller explanations; a separate notice names the receiving session and distinguishes other panes; the labelled Review AI commands before execution checkbox notes it applies to the current Terminal profile and cannot waive mandatory review, sandbox or grant limits; the review retains exact command/target across pane inspection. Copy to Command sits beside the filled Run once action; Copy transfers the proposal to command input for editing without executing it, Run once deliberately submits to the identified session, closing leaves it unexecuted and does not stop other panes, and transcript/process state reflect actual execution. A lost remote connection retains the transcript and explains whether reconnect attaches to the existing session or requires a new one without claiming resumed work until verified. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
