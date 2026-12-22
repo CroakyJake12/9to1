@@ -283,3 +283,39 @@ Blitz session, click, type, launch or OS action was performed.
   `The session policy does not admit opt-in recording.` denial was not captured.
 - No OS capture or action was performed. The previously verified deny layer
   (`synthetic-deny`) remains canonical; `policyRevision = 80`.
+
+## Recording-policy denial verified (2026-12-22)
+
+- Added **Open no-recording session** to the authored Blitz CUI/host, using
+  `SessionPolicy("policy-no-recording", ["observe","act"], AllowRecording=false)`.
+  Release build: `Build succeeded, 0 Error(s)`.
+- After clearing the disposable fixture's earlier `synthetic-deny` layer for this
+  isolated check (fixture hygiene; prior deny evidence remains recorded), real UI
+  created synthetic fixture thread `thread-49d4873ca9c04fe1ab7a47bc663deaf2`.
+- Opened session `blitz-117561a6efaf4bf9bcfa2938749d26cc` from the authored
+  **Open no-recording session** control:
+  - canonical `policy.allowRecording = false`
+  - `handle.recordingEnabled = false`
+  - session state `active`, sequence `0`, fallback `native`
+  - CUI session line: `active · effective model synthetic-model · 1
+    representation(s) · sequence 0 · recording: False · policy: no recording ·
+    fallback: native`.
+  Evidence: `blitz-no-recording-session-open.png`.
+- Clicked **Start session recording** on that session. Canonical Blitz
+  `SetRecordingAsync` rejected it; CUI showed
+  `blitz.set-recording could not complete: The session policy does not admit
+  opt-in recording.` Recording remained `false`; no capture, action or OS
+  interaction occurred.
+  Evidence: `blitz-recording-policy-denied.png`.
+- Prior verified R-0014 flows are unchanged: donor translation/review-required/
+  unsupported refusal, synthetic thread + active session, observation/takeover/
+  close, synthetic approval + acknowledged dispatch/receipt/sequence `0 → 1`, and
+  `synthetic-deny` Guardian policy layer + denied dispatch with no OS action.
+
+## Remaining R-0014 gap
+
+- Platform-adapter qualification for Linux X11/Wayland, Windows and macOS
+  (V10-ADD-047) is not recorded. This verification ran on Linux Xvfb/X11 only;
+  Wayland, Windows and macOS qualification requires those platform hosts and is
+  outside the disposable Linux profile.
+- R-0014 therefore remains `ACKNOWLEDGED`, not `READY_FOR_INTEGRATION`.
