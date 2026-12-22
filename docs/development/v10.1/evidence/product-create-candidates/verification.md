@@ -74,3 +74,40 @@ Private Xvfb `:98`; disposable profile; source-built Release binary.
   **Plan export** (destination/output settings separation) and **Complete export**
   (output or incomplete/partial render) were not exercised in real UI.
 - R-0017 remains `ACKNOWLEDGED`, not `READY_FOR_INTEGRATION`.
+
+## Save/apply, retained failure and export planning verified (2026-12-22)
+
+- Real Automations UI, disposable profile, synthetic records only:
+  - **Apply or save candidate** with mode `save`, expected project revision
+    `rev-1`, resulting project revision `rev-2`, flattened `yes` (review default
+    `no`), format `png`: canonical set `CurrentCandidateId = cand-1`,
+    `ProjectRevision = rev-2`, `RetainedEditableNative = false`,
+    `CommittedOutputFormat = png`; message
+    `Save made v1 (cand-1) current through project revision rev-2 and review
+    not-required; flattened/rendered output format png identified.` Audit
+    `create_workspace.candidate_committed`.
+    Evidence: `create-save-apply.png`.
+  - **Report generation failure**: canonical retained failure
+    `failureId = gen-req-1`, operation `generation`, requested version
+    `v-failed`, reason `Synthetic generation failure retained for inspection`;
+    message says the last valid candidate and revision request remain accessible.
+    Audit `create_workspace.generation_failed`.
+    Evidence: `create-generation-failed.png`.
+  - **Plan export** with `export-1`, candidate `cand-1`, destination
+    `synthetic-export://dest-1`, settings
+    `resolution=1024x1024; format=png`, format `png`: canonical export state
+    `planned`, `incomplete = false`, destination and output settings stored
+    separately from format; message
+    `Export export-1 planned for v1 with destination
+    synthetic-export://dest-1, output settings and format png chosen
+    separately.` Audit `create_workspace.export_planned`.
+    Evidence: `create-export-planned.png`, `platform.create-workspace.json`.
+
+## Remaining R-0017 gaps
+
+- **Refine candidate** did not dispatch to canonical in this run; no refined
+  derived candidate was created.
+- **Complete export** with output-reference / incomplete-partial-render state did
+  not dispatch on repeated clicks; export remains `state = planned`,
+  `incomplete = false`.
+- R-0017 remains `ACKNOWLEDGED`, not `READY_FOR_INTEGRATION`.
