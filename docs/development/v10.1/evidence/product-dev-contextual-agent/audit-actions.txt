@@ -1,0 +1,15 @@
+90 2026-12-21T16:32:53.2247852+00:00 development_context.started outcome=code actor=user:local-owner
+1217 2026-12-22T17:01:37.5884271+00:00 development_context.started outcome=sites actor=user:local-owner
+1218 2026-12-22T17:12:45.347109+00:00 development_context.started outcome=stacks actor=user:local-owner
+1219 2026-12-22T17:14:51.0588146+00:00 development_context.started outcome=build-start actor=user:local-owner
+1220 2026-12-22T17:29:25.1158105+00:00 development_context.agent_permission_selected outcome=allow-actions actor=user:local-owner
+1221 2026-12-22T17:33:19.4752843+00:00 development_context.agent_context_added outcome=page:page-1@rev-1,component:comp-1@rev-1,range:range-1@rev-1,scene-object:obj-1@rev-1,machine:machine-1@rev-1,model:model-1@rev-1 actor=user:local-owner
+1222 2026-12-22T17:37:22.3370925+00:00 development_context.opened_in_spaces outcome=conversation-3fcdee8c72eb44a39ae6e3552a94ae23-devctx-3fcdee8c72eb44a39ae6e3552a94ae23 actor=user:local-owner
+1223 2026-12-22T17:41:52.8870791+00:00 development_agent_write.data_checked outcome=awaiting-approval actor=user:local-owner
+1224 2026-12-22T17:43:54.2854421+00:00 development_agent_write.data_checked outcome=approval-mismatch actor=user:local-owner
+1225 2026-12-22T17:45:22.1973625+00:00 development_agent_write.data_checked outcome=approved actor=user:local-owner
+1226 2026-12-22T17:52:40.1024782+00:00 development_agent_write.stack_checked outcome=allowed actor=user:local-owner
+1227 2026-12-22T18:01:33.6743731+00:00 development_agent_write.stack_checked outcome=allowed actor=user:local-owner
+1228 2026-12-22T18:03:08.8904113+00:00 development_agent_write.data_checked outcome=approval-mismatch actor=user:local-owner
+1229 2026-12-22T18:04:59.8326812+00:00 development_agent_write.stack_checked outcome=denied-outside-root actor=user:local-owner
+1230 2026-12-22T18:06:15.6724824+00:00 development_agent_write.stack_checked outcome=denied-frozen-boundary actor=user:local-owner
