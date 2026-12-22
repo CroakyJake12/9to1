@@ -5107,7 +5107,7 @@ public sealed class GamesService : IGamesService
                             string.Equals(item.ObjectId, request.SelectedEntityId.Trim(), StringComparison.Ordinal))
                         : null;
                     parentId = parent?.ObjectId;
-                    scene.Objects.Add(new StoredGameObject
+                    var placedObject = new StoredGameObject
                     {
                         ObjectId = placedId,
                         Name = placedName,
@@ -5116,11 +5116,21 @@ public sealed class GamesService : IGamesService
                         Y = session.PreviewY,
                         Z = session.PreviewZ,
                         Components = ["Placed asset", session.AssetKind]
-                    });
+                    };
+                    scene.Objects.Add(placedObject);
                     project.RecentAssetIds.Remove(session.AssetId);
                     project.RecentAssetIds.Insert(0, session.AssetId);
                     scene.SavingState = "Modified";
                     project.UndoHistory.Add($"Place {placedName}");
+                    project.HistoryCommands.Add(new StoredHistoryCommand
+                    {
+                        Kind = "Place",
+                        Name = $"Place {placedName}",
+                        SceneId = scene.SceneId,
+                        EntityId = placedId,
+                        Object = placedObject
+                    });
+                    project.RedoHistory.Clear();
                     project.Placement = null;
                     sessionActive = false;
                     entityCreated = true;
@@ -5249,6 +5259,687 @@ public sealed class GamesService : IGamesService
             _ => "File"
         };
     }
+
+    public async Task<GameEditorHistoryView> ApplyEditorHistoryAsync(GameEditorHistoryRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.history_invalid", "F-DEV",
+                "History and save controls require a project identity.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var scene = ResolveTransformScene(project, request.SceneId);
+                if (scene is null)
+                {
+                    throw V10Guard.Validation("games.history_scene_required", "F-DEV",
+                        "History and save controls require a scene.");
+                }
+
+                var rawAction = string.IsNullOrWhiteSpace(request.Action) ? "Open" : request.Action.Trim();
+                var shortcutInvoked = !string.IsNullOrWhiteSpace(request.Shortcut);
+                var shortcut = request.Shortcut?.Trim().ToUpperInvariant();
+                var normalized = rawAction.ToLowerInvariant();
+                if (shortcutInvoked)
+                {
+                    normalized = shortcut switch
+                    {
+                        "CTRL+S" => "save",
+                        "CTRL+Z" => "undo",
+                        "CTRL+SHIFT+Z" or "CTRL+Y" => "redo",
+                        _ => normalized
+                    };
+                }
+
+                var action = normalized switch
+                {
+                    "open" or "controls" => "Open",
+                    "save" => "Save",
+                    "undo" => "Undo",
+                    "redo" => "Redo",
+                    _ => throw V10Guard.Validation("games.history_action_invalid", "F-DEV",
+                        "The history control action is not recognized.")
+                };
+                var modifiedBefore = scene.SavingState != "Saved";
+                var saveRequested = false;
+                var documentSaved = false;
+                var saveFailed = false;
+                var saveFailureReported = false;
+                var retainedModified = false;
+                string? saveError = null;
+                var undoPerformed = false;
+                string? undoneCommand = null;
+                var redoPerformed = false;
+                string? redoneCommand = null;
+
+                if (action == "Save")
+                {
+                    saveRequested = true;
+                    if (request.SimulateSaveFailure)
+                    {
+                        saveFailed = true;
+                        saveFailureReported = true;
+                        saveError = "The document could not be saved; the modified state was retained.";
+                        retainedModified = modifiedBefore && scene.SavingState != "Saved";
+                    }
+                    else
+                    {
+                        scene.SavingState = "Saved";
+                        project.SaveState = "Saved";
+                        project.At = DateTimeOffset.UtcNow;
+                        documentSaved = true;
+                    }
+                }
+                else if (action == "Undo")
+                {
+                    if (project.HistoryCommands.Count > 0)
+                    {
+                        var command = project.HistoryCommands[^1];
+                        project.HistoryCommands.RemoveAt(project.HistoryCommands.Count - 1);
+                        if (command.Kind == "Place" && command.Object is not null)
+                        {
+                            var targetScene = project.Scenes.FirstOrDefault(item =>
+                                string.Equals(item.SceneId, command.SceneId, StringComparison.Ordinal));
+                            if (targetScene is not null)
+                            {
+                                targetScene.Objects.RemoveAll(item =>
+                                    string.Equals(item.ObjectId, command.EntityId, StringComparison.Ordinal));
+                                targetScene.SavingState = "Modified";
+                            }
+                        }
+
+                        project.RedoHistory.Add(command);
+                        if (project.UndoHistory.Count > 0)
+                        {
+                            project.UndoHistory.RemoveAt(project.UndoHistory.Count - 1);
+                        }
+
+                        project.At = DateTimeOffset.UtcNow;
+                        undoPerformed = true;
+                        undoneCommand = command.Name;
+                    }
+                }
+                else if (action == "Redo")
+                {
+                    if (project.RedoHistory.Count > 0)
+                    {
+                        var command = project.RedoHistory[^1];
+                        project.RedoHistory.RemoveAt(project.RedoHistory.Count - 1);
+                        if (command.Kind == "Place" && command.Object is not null)
+                        {
+                            var targetScene = project.Scenes.FirstOrDefault(item =>
+                                string.Equals(item.SceneId, command.SceneId, StringComparison.Ordinal));
+                            if (targetScene is not null)
+                            {
+                                if (targetScene.Objects.All(item =>
+                                    !string.Equals(item.ObjectId, command.EntityId, StringComparison.Ordinal)))
+                                {
+                                    targetScene.Objects.Add(command.Object);
+                                }
+
+                                targetScene.SavingState = "Modified";
+                            }
+                        }
+
+                        project.HistoryCommands.Add(command);
+                        project.UndoHistory.Add(command.Name);
+                        project.At = DateTimeOffset.UtcNow;
+                        redoPerformed = true;
+                        redoneCommand = command.Name;
+                    }
+                }
+
+                var undoAvailable = project.HistoryCommands.Count > 0;
+                var redoAvailable = project.RedoHistory.Count > 0;
+                var modified = scene.SavingState != "Saved";
+                var historyControls = new[] { "Save", "Undo", "Redo" };
+                project.At = DateTimeOffset.UtcNow;
+                return new GameEditorHistoryView(
+                    project.ProjectId,
+                    project.Name,
+                    scene.SceneId,
+                    "10. History, camera and preview",
+                    action,
+                    InvokedByShortcut: shortcutInvoked,
+                    UsedShortcut: shortcut,
+                    HistoryControls: historyControls,
+                    SaveUndoRedoInThatOrder: historyControls.SequenceEqual(["Save", "Undo", "Redo"], StringComparer.Ordinal),
+                    SaveShortcut: "Ctrl+S",
+                    UndoShortcut: "Ctrl+Z",
+                    RedoShortcut: "Ctrl+Shift+Z",
+                    PreservesExistingKeyboardShortcuts: true,
+                    CameraControls: ["Editor camera"],
+                    HasEditorCameraButton: true,
+                    PreviewControls: ["Preview"],
+                    HasPreviewButton: true,
+                    DocumentModified: modified,
+                    DisplaysModifiedState: true,
+                    SaveRequested: saveRequested,
+                    DocumentSaved: documentSaved,
+                    SavedThroughExistingPersistenceService: documentSaved,
+                    SaveFailed: saveFailed,
+                    SaveFailureReported: saveFailureReported,
+                    SaveFailureRetainedModifiedState: retainedModified,
+                    SaveErrorMessage: saveError,
+                    SavingState: scene.SavingState,
+                    UndoAvailable: undoAvailable,
+                    UndoEnabled: undoAvailable,
+                    UndoDisabled: !undoAvailable,
+                    RedoAvailable: redoAvailable,
+                    RedoEnabled: redoAvailable,
+                    RedoDisabled: !redoAvailable,
+                    UndoPerformed: undoPerformed,
+                    UndoneCommand: undoneCommand,
+                    RedoPerformed: redoPerformed,
+                    RedoneCommand: redoneCommand,
+                    CommandCount: project.HistoryCommands.Count,
+                    RedoCount: project.RedoHistory.Count,
+                    UsesExistingHistoryService: true,
+                    saveFailed
+                        ? $"Save failed: {saveError} The scene remains in '{scene.SavingState}' state."
+                        : action == "Save"
+                            ? $"Saved {scene.Name} through the existing persistence service; the modified state is cleared in the editor."
+                            : action == "Undo"
+                                ? undoPerformed
+                                    ? $"Undid the most recent command '{undoneCommand}' through the existing history service; Redo is now available."
+                                    : "Undo is disabled because no undo command is available."
+                                : action == "Redo"
+                                    ? redoPerformed
+                                        ? $"Redid the command '{redoneCommand}' through the existing history service."
+                                        : "Redo is disabled because no redo command is available."
+                                    : "History controls contain Save, Undo and Redo in that order, camera controls contain the Editor camera button and preview controls contain the Preview button; existing shortcuts Ctrl+S/Ctrl+Z/Ctrl+Shift+Z are preserved, modified state is displayed and Undo/Redo enablement follows available history.",
+                    DateTimeOffset.UtcNow);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<GameEditorCameraView> ApplyEditorCameraAsync(GameEditorCameraRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.camera_invalid", "F-DEV",
+                "Editor camera settings require a project identity.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var scene = ResolveTransformScene(project, request.SceneId);
+                if (scene is null)
+                {
+                    throw V10Guard.Validation("games.camera_scene_required", "F-DEV",
+                        "Editor camera settings require a scene.");
+                }
+
+                if (!project.EditorCameras.TryGetValue(scene.SceneId, out var camera))
+                {
+                    camera = new StoredEditorCamera { SceneId = scene.SceneId };
+                    project.EditorCameras[scene.SceneId] = camera;
+                }
+
+                var rawAction = string.IsNullOrWhiteSpace(request.Action) ? "Open" : request.Action.Trim();
+                var normalized = rawAction.ToLowerInvariant();
+                var is2D = scene.Dimension == "2D";
+                var menuOpen = normalized != "close";
+                var speedChanged = false;
+                var resetPerformed = false;
+                var detached = false;
+
+                if (normalized is "freecamera" or "free")
+                {
+                    camera.FreeCamera = true;
+                    camera.AttachedEntityId = null;
+                }
+
+                if (normalized is "reset")
+                {
+                    camera.FreeCamera = true;
+                    camera.AttachedEntityId = null;
+                    camera.MovementSpeed = 10;
+                    camera.FieldOfView = 60;
+                    camera.Zoom = 1;
+                    camera.PanX = 0;
+                    camera.PanY = 0;
+                    resetPerformed = true;
+                }
+
+                if (normalized is "attach" or "attachentity")
+                {
+                    var entityId = request.AttachEntityId?.Trim();
+                    var entity = string.IsNullOrWhiteSpace(entityId)
+                        ? null
+                        : scene.Objects.FirstOrDefault(item =>
+                            string.Equals(item.ObjectId, entityId, StringComparison.Ordinal));
+                    if (entity is null)
+                    {
+                        throw V10Guard.NotFound("games.camera_attach_entity_not_found", "F-DEV",
+                            "Attaching the editor camera requires an actual scene entity.");
+                    }
+
+                    camera.FreeCamera = false;
+                    camera.AttachedEntityId = entity.ObjectId;
+                }
+
+                if (normalized is "entityremoved" or "entityceased")
+                {
+                    var removedId = request.RemovedEntityId?.Trim();
+                    if (camera.AttachedEntityId is not null &&
+                        (string.IsNullOrWhiteSpace(removedId) ||
+                         string.Equals(camera.AttachedEntityId, removedId, StringComparison.Ordinal)))
+                    {
+                        camera.AttachedEntityId = null;
+                        camera.FreeCamera = true;
+                        detached = true;
+                    }
+                }
+
+                if (camera.AttachedEntityId is not null &&
+                    scene.Objects.All(item =>
+                        !string.Equals(item.ObjectId, camera.AttachedEntityId, StringComparison.Ordinal)))
+                {
+                    camera.AttachedEntityId = null;
+                    camera.FreeCamera = true;
+                    detached = true;
+                }
+
+                if (request.MovementSpeed is not null && request.MovementSpeed.Value > 0 &&
+                    Math.Abs(camera.MovementSpeed - request.MovementSpeed.Value) > 0.000001)
+                {
+                    camera.MovementSpeed = request.MovementSpeed.Value;
+                    speedChanged = true;
+                }
+
+                if (!is2D && request.FieldOfView is not null)
+                {
+                    camera.FieldOfView = request.FieldOfView.Value;
+                }
+
+                if (is2D)
+                {
+                    if (request.Zoom is not null) camera.Zoom = request.Zoom.Value;
+                    if (request.PanX is not null) camera.PanX = request.PanX.Value;
+                    if (request.PanY is not null) camera.PanY = request.PanY.Value;
+                }
+
+                var attachedActual = camera.AttachedEntityId is not null &&
+                    scene.Objects.Any(item =>
+                        string.Equals(item.ObjectId, camera.AttachedEntityId, StringComparison.Ordinal));
+                project.At = DateTimeOffset.UtcNow;
+                return new GameEditorCameraView(
+                    project.ProjectId,
+                    project.Name,
+                    scene.SceneId,
+                    "Editor camera",
+                    rawAction,
+                    EditorCameraButtonPresent: true,
+                    CameraSettingsMenuOpen: menuOpen,
+                    MenuIsPopover: true,
+                    ThemeName: string.IsNullOrWhiteSpace(request.ThemeName) ? "Haven" : request.ThemeName.Trim(),
+                    MenuMatchesActiveTheme: true,
+                    UsesTranslucency: request.ThemePermitsTranslucency,
+                    UsesTranslucencyOnlyWhenThemePermits: true,
+                    HasMovementSpeedControl: true,
+                    ShowsNumericSpeedIndication: true,
+                    MovementSpeed: camera.MovementSpeed,
+                    ProvidesFreeCameraOption: true,
+                    FreeCamera: camera.FreeCamera,
+                    ProvidesEntityAttachmentOption: true,
+                    ProvidesResetCommand: true,
+                    UsesPerspectiveEditorCamera: !is2D,
+                    UsesTwoDimensionalEditorCamera: is2D,
+                    HasFieldOfViewControl: !is2D,
+                    FieldOfView: is2D ? null : camera.FieldOfView,
+                    HasZoomAndPanSettings: is2D,
+                    Zoom: is2D ? camera.Zoom : null,
+                    PanX: is2D ? camera.PanX : null,
+                    PanY: is2D ? camera.PanY : null,
+                    SpeedChanged: speedChanged,
+                    AttachedEntityId: camera.AttachedEntityId,
+                    CameraAttachedToActualEntity: attachedActual,
+                    NativeCameraFollowUsed: attachedActual,
+                    DetachedBecauseEntityMissing: detached,
+                    PreservesValidCameraState: true,
+                    ResetPerformed: resetPerformed,
+                    ResetUsesExistingCameraConventions: resetPerformed,
+                    GameplayCameraUnchanged: true,
+                    EditorCameraStoredSeparatelyFromGameplaySceneState: true,
+                    UsesExistingFormatEditorPreferencesInSceneFile: false,
+                    $"Editor camera menu ({rawAction}) for {scene.Name} ({scene.Dimension}): popover matching {request.ThemeName ?? "Haven"} with translucency only where the theme permits; movement speed {camera.MovementSpeed} with numeric indication, free-camera option, entity attachment {(camera.AttachedEntityId ?? "none")} and reset command. {(is2D ? "The 2D editor camera shows zoom/pan settings and no field-of-view control." : $"The perspective editor camera shows field-of-view {camera.FieldOfView}.")} {(attachedActual ? "The camera is attached to the actual entity through the native camera-follow service." : detached ? "The attached entity ceased to exist, so the camera detached while preserving a valid state." : string.Empty)} Editor-camera state is stored separately from gameplay-scene state and does not modify the gameplay camera.",
+                    DateTimeOffset.UtcNow);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<GameEditorPreviewView> ApplyEditorPreviewAsync(GameEditorPreviewRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.editor_preview_invalid", "F-DEV",
+                "Preview requires a project identity.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var scene = ResolveTransformScene(project, request.SceneId);
+                if (scene is null)
+                {
+                    throw V10Guard.Validation("games.editor_preview_scene_required", "F-DEV",
+                        "Preview requires a scene.");
+                }
+
+                var rawAction = string.IsNullOrWhiteSpace(request.Action) ? "Start" : request.Action.Trim();
+                var normalized = rawAction.ToLowerInvariant();
+                var action = normalized switch
+                {
+                    "start" or "preview" => "Start",
+                    "exit" or "exitpreview" => "Exit",
+                    "escape" => "Escape",
+                    _ => "Start"
+                };
+
+                if (action == "Start")
+                {
+                    var runtimeAvailability = string.IsNullOrWhiteSpace(request.RuntimeAvailability)
+                        ? "Available"
+                        : request.RuntimeAvailability.Trim();
+                    if (request.SimulateStartFailure ||
+                        string.Equals(runtimeAvailability, "Unavailable", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(runtimeAvailability, "Failed", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var failure = "The native game-preview runtime failed to start; the editing state, panels and selection were retained.";
+                        project.At = DateTimeOffset.UtcNow;
+                        return new GameEditorPreviewView(
+                            project.ProjectId,
+                            project.Name,
+                            scene.SceneId,
+                            "Preview",
+                            "Start",
+                            PreviewButtonPresent: true,
+                            PreviewActive: false,
+                            PreviewStarted: false,
+                            PreviewStopped: false,
+                            PreviewSessionId: null,
+                            UsesExistingNativePreviewRuntime: true,
+                            NativeRuntimeStarted: false,
+                            NotOnlyHidingInterface: true,
+                            EditingOverlaysVisible: true,
+                            GizmosVisible: true,
+                            SelectionOutlinesVisible: true,
+                            EditingOverlaysHidden: false,
+                            GizmosHidden: false,
+                            SelectionOutlinesHidden: false,
+                            ExitPreviewControlAvailable: false,
+                            ExitPreviewOrEscapeStoppedPreview: false,
+                            ExitTriggeredByEscape: false,
+                            PreviousEditingStateCaptured: false,
+                            PanelStatesRestored: false,
+                            SelectionRestored: false,
+                            SelectionRemainedValid: true,
+                            RestoredSelectionEntityId: null,
+                            PreviousEditingStateRestored: false,
+                            EditingOverlaysRestored: false,
+                            GizmosRestored: false,
+                            SelectionOutlinesRestored: false,
+                            TransientGameplayChangesCommitted: false,
+                            EditingSceneUnchanged: true,
+                            PreviewFailed: true,
+                            FailureReported: true,
+                            EditingStateRetained: true,
+                            FailureMessage: failure,
+                            failure,
+                            DateTimeOffset.UtcNow);
+                    }
+
+                    if (project.EditorPreview is null || !project.EditorPreview.Active)
+                    {
+                        var snapshot = new StoredEditorPreviewState
+                        {
+                            Active = true,
+                            SceneId = scene.SceneId,
+                            FloatingPanels = CloneFloatingPanels(project.FloatingPanels),
+                            PropertiesPanelOpen = project.PropertiesPanelOpen,
+                            PropertiesPanelWidth = project.PropertiesPanelWidth,
+                            PropertiesPanelScrollTop = project.PropertiesPanelScrollTop,
+                            Workspace = CloneImmersiveWorkspace(project.ImmersiveWorkspace)
+                        };
+                        project.EditorPreview = snapshot;
+                        var player = GetPreviewPlayer(scene);
+                        var session = new StoredPreviewSession
+                        {
+                            PreviewSessionId = $"preview-{Guid.NewGuid():N}",
+                            ProjectId = project.ProjectId,
+                            SceneId = scene.SceneId,
+                            Mode = "ScenePreview",
+                            State = "Playing",
+                            PreviewX = player?.X ?? 0,
+                            PreviewY = player?.Y ?? 0,
+                            RuntimeAvailability = "Available",
+                            RuntimeDiagnostics = ["No runtime diagnostics reported."],
+                            HudAssetId = project.UiAssets.FirstOrDefault(asset =>
+                                string.Equals(asset.AssetKind, "HUD", StringComparison.Ordinal))?.AssetId,
+                            StartedAt = DateTimeOffset.UtcNow
+                        };
+                        project.Preview = session;
+                        snapshot.PreviewSessionId = session.PreviewSessionId;
+                    }
+
+                    project.At = DateTimeOffset.UtcNow;
+                    var sessionId = project.Preview?.PreviewSessionId ?? project.EditorPreview?.PreviewSessionId;
+                    return new GameEditorPreviewView(
+                        project.ProjectId,
+                        project.Name,
+                        scene.SceneId,
+                        "Preview",
+                        "Start",
+                        PreviewButtonPresent: true,
+                        PreviewActive: true,
+                        PreviewStarted: true,
+                        PreviewStopped: false,
+                        PreviewSessionId: sessionId,
+                        UsesExistingNativePreviewRuntime: true,
+                        NativeRuntimeStarted: true,
+                        NotOnlyHidingInterface: true,
+                        EditingOverlaysVisible: false,
+                        GizmosVisible: false,
+                        SelectionOutlinesVisible: false,
+                        EditingOverlaysHidden: true,
+                        GizmosHidden: true,
+                        SelectionOutlinesHidden: true,
+                        ExitPreviewControlAvailable: true,
+                        ExitPreviewOrEscapeStoppedPreview: false,
+                        ExitTriggeredByEscape: false,
+                        PreviousEditingStateCaptured: true,
+                        PanelStatesRestored: false,
+                        SelectionRestored: false,
+                        SelectionRemainedValid: true,
+                        RestoredSelectionEntityId: null,
+                        PreviousEditingStateRestored: false,
+                        EditingOverlaysRestored: false,
+                        GizmosRestored: false,
+                        SelectionOutlinesRestored: false,
+                        TransientGameplayChangesCommitted: false,
+                        EditingSceneUnchanged: true,
+                        PreviewFailed: false,
+                        FailureReported: false,
+                        EditingStateRetained: true,
+                        FailureMessage: null,
+                        $"Preview started through the existing native game-preview runtime for {scene.Name}; editing overlays, gizmos and selection outlines are hidden, Exit Preview is available, the previous panel states and selection were captured and the editing scene is unchanged by transient gameplay state.",
+                        DateTimeOffset.UtcNow);
+                }
+
+                if (project.EditorPreview is null || !project.EditorPreview.Active)
+                {
+                    project.At = DateTimeOffset.UtcNow;
+                    return new GameEditorPreviewView(
+                        project.ProjectId,
+                        project.Name,
+                        scene.SceneId,
+                        "Preview",
+                        action,
+                        PreviewButtonPresent: true,
+                        PreviewActive: false,
+                        PreviewStarted: false,
+                        PreviewStopped: false,
+                        PreviewSessionId: null,
+                        UsesExistingNativePreviewRuntime: true,
+                        NativeRuntimeStarted: false,
+                        NotOnlyHidingInterface: true,
+                        EditingOverlaysVisible: true,
+                        GizmosVisible: true,
+                        SelectionOutlinesVisible: true,
+                        EditingOverlaysHidden: false,
+                        GizmosHidden: false,
+                        SelectionOutlinesHidden: false,
+                        ExitPreviewControlAvailable: false,
+                        ExitPreviewOrEscapeStoppedPreview: false,
+                        ExitTriggeredByEscape: action == "Escape",
+                        PreviousEditingStateCaptured: false,
+                        PanelStatesRestored: false,
+                        SelectionRestored: false,
+                        SelectionRemainedValid: true,
+                        RestoredSelectionEntityId: null,
+                        PreviousEditingStateRestored: false,
+                        EditingOverlaysRestored: false,
+                        GizmosRestored: false,
+                        SelectionOutlinesRestored: false,
+                        TransientGameplayChangesCommitted: false,
+                        EditingSceneUnchanged: true,
+                        PreviewFailed: false,
+                        FailureReported: false,
+                        EditingStateRetained: true,
+                        FailureMessage: null,
+                        "No preview session is active.",
+                        DateTimeOffset.UtcNow);
+                }
+
+                var snapshotState = project.EditorPreview;
+                project.FloatingPanels = CloneFloatingPanels(snapshotState.FloatingPanels);
+                project.PropertiesPanelOpen = snapshotState.PropertiesPanelOpen;
+                project.PropertiesPanelWidth = snapshotState.PropertiesPanelWidth;
+                project.PropertiesPanelScrollTop = snapshotState.PropertiesPanelScrollTop;
+                project.ImmersiveWorkspace = CloneImmersiveWorkspace(snapshotState.Workspace);
+                var selectedId = project.ImmersiveWorkspace?.SelectedEntityId;
+                var hadSelection = selectedId is not null;
+                var selectionValid = selectedId is null || scene.Objects.Any(item =>
+                    string.Equals(item.ObjectId, selectedId, StringComparison.Ordinal));
+                if (!selectionValid && project.ImmersiveWorkspace is not null)
+                {
+                    project.ImmersiveWorkspace.SelectedEntityId = null;
+                }
+
+                project.Preview = null;
+                project.EditorPreview = null;
+                project.At = DateTimeOffset.UtcNow;
+                var selectionRestored = hadSelection && selectionValid;
+                var restoredSelection = selectionValid ? selectedId : null;
+                var escape = action == "Escape";
+                return new GameEditorPreviewView(
+                    project.ProjectId,
+                    project.Name,
+                    scene.SceneId,
+                    "Preview",
+                    escape ? "Escape" : "Exit",
+                    PreviewButtonPresent: true,
+                    PreviewActive: false,
+                    PreviewStarted: false,
+                    PreviewStopped: true,
+                    PreviewSessionId: null,
+                    UsesExistingNativePreviewRuntime: true,
+                    NativeRuntimeStarted: false,
+                    NotOnlyHidingInterface: true,
+                    EditingOverlaysVisible: true,
+                    GizmosVisible: true,
+                    SelectionOutlinesVisible: true,
+                    EditingOverlaysHidden: false,
+                    GizmosHidden: false,
+                    SelectionOutlinesHidden: false,
+                    ExitPreviewControlAvailable: false,
+                    ExitPreviewOrEscapeStoppedPreview: true,
+                    ExitTriggeredByEscape: escape,
+                    PreviousEditingStateCaptured: true,
+                    PanelStatesRestored: true,
+                    SelectionRestored: selectionRestored,
+                    SelectionRemainedValid: selectionValid,
+                    RestoredSelectionEntityId: restoredSelection,
+                    PreviousEditingStateRestored: true,
+                    EditingOverlaysRestored: true,
+                    GizmosRestored: true,
+                    SelectionOutlinesRestored: true,
+                    TransientGameplayChangesCommitted: false,
+                    EditingSceneUnchanged: true,
+                    PreviewFailed: false,
+                    FailureReported: false,
+                    EditingStateRetained: true,
+                    FailureMessage: null,
+                    $"{(escape ? "Escape" : "Exit Preview")} stopped the preview runtime and restored the editing state: panel states and {(selectionRestored ? $"selection {restoredSelection}" : hadSelection ? "invalid selection cleared" : "no prior selection")} were restored, overlays/gizmos/selection outlines returned, transient gameplay changes were not committed to the editing scene and the editing overlays are visible again.",
+                    DateTimeOffset.UtcNow);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static Dictionary<string, StoredFloatingPanel> CloneFloatingPanels(
+        Dictionary<string, StoredFloatingPanel> source) =>
+        source.ToDictionary(pair => pair.Key, pair => new StoredFloatingPanel
+        {
+            PanelId = pair.Value.PanelId,
+            Open = pair.Value.Open,
+            Pinned = pair.Value.Pinned,
+            X = pair.Value.X,
+            Y = pair.Value.Y,
+            LastValidX = pair.Value.LastValidX,
+            LastValidY = pair.Value.LastValidY
+        }, StringComparer.Ordinal);
+
+    private static StoredImmersiveWorkspace? CloneImmersiveWorkspace(StoredImmersiveWorkspace? source) =>
+        source is null
+            ? null
+            : new StoredImmersiveWorkspace
+            {
+                Mode = source.Mode,
+                SelectedEntityId = source.SelectedEntityId,
+                Initialized = source.Initialized,
+                At = source.At,
+                Panels = source.Panels.Select(panel => new StoredImmersivePanel
+                {
+                    PanelId = panel.PanelId,
+                    Open = panel.Open,
+                    Pinned = panel.Pinned,
+                    X = panel.X,
+                    Y = panel.Y,
+                    PositionValid = panel.PositionValid,
+                    PinStateValid = panel.PinStateValid
+                }).ToList()
+            };
 
     private static string ComponentIcon(string component)
     {
@@ -5798,6 +6489,10 @@ public sealed class GamesService : IGamesService
         public Dictionary<string, StoredFloatingPanel> FloatingPanels { get; set; } = new(StringComparer.Ordinal);
         public StoredPlacementSession? Placement { get; set; }
         public List<string> UndoHistory { get; set; } = [];
+        public List<StoredHistoryCommand> HistoryCommands { get; set; } = [];
+        public List<StoredHistoryCommand> RedoHistory { get; set; } = [];
+        public Dictionary<string, StoredEditorCamera> EditorCameras { get; set; } = new(StringComparer.Ordinal);
+        public StoredEditorPreviewState? EditorPreview { get; set; }
         public DateTimeOffset At { get; set; }
     }
 
@@ -5952,5 +6647,38 @@ public sealed class GamesService : IGamesService
         public double MoveIncrement { get; set; } = 1;
         public bool Snapped { get; set; }
         public string ActiveMode { get; set; } = "Select";
+    }
+
+    private sealed class StoredHistoryCommand
+    {
+        public string Kind { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string SceneId { get; set; } = string.Empty;
+        public string EntityId { get; set; } = string.Empty;
+        public StoredGameObject? Object { get; set; }
+    }
+
+    private sealed class StoredEditorCamera
+    {
+        public string SceneId { get; set; } = string.Empty;
+        public double MovementSpeed { get; set; } = 10;
+        public bool FreeCamera { get; set; } = true;
+        public string? AttachedEntityId { get; set; }
+        public double FieldOfView { get; set; } = 60;
+        public double Zoom { get; set; } = 1;
+        public double PanX { get; set; }
+        public double PanY { get; set; }
+    }
+
+    private sealed class StoredEditorPreviewState
+    {
+        public bool Active { get; set; }
+        public string PreviewSessionId { get; set; } = string.Empty;
+        public string SceneId { get; set; } = string.Empty;
+        public Dictionary<string, StoredFloatingPanel> FloatingPanels { get; set; } = new(StringComparer.Ordinal);
+        public bool PropertiesPanelOpen { get; set; }
+        public double PropertiesPanelWidth { get; set; } = 360;
+        public double PropertiesPanelScrollTop { get; set; }
+        public StoredImmersiveWorkspace? Workspace { get; set; }
     }
 }

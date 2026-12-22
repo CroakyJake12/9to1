@@ -169,6 +169,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.games-scene-tree", GamesSceneTreeAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-contents-strip", GamesContentsStripAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-creation-placement", GamesCreationPlacementAsync).ConfigureAwait(false);
+        await Add(checks, "dev.games-history-camera-preview", GamesHistoryCameraPreviewAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -27831,6 +27832,304 @@ public sealed class VerificationRunner
             "games.project_not_found", "starting placement as another principal").ConfigureAwait(false);
 
         return "Creation and import: the Add menu provides the existing creation commands (entity/prefab, scene, C# script, material, interface and existing content types) and the existing import command; commands requiring a file location or name use the existing file or creation dialog, apply the existing project naming rules and project format, take a scene's dimension from the scene-creation workflow, and on confirmation create/import real files, assets, index and thumbnails. Failures report an error with no file, asset or fictitious asset. Drag-to-place: dragging from the asset browser or shortcut slot creates a session with the actual asset identifier; a transient Contents drawer retracts without cancelling placement while a pinned drawer stays open. The editor camera and native scene-placement service calculate the preview: 2D uses the editing plane, 3D uses a valid hit surface or the existing construction plane; enabled Move snapping quantises by the Move increment regardless of active mode and disabled Move configuration does not quantise; leaving the viewport hides the preview. Releasing at a valid location instantiates with the native scene service using the same location and parent-selection rules, selects the new entity, updates Scene Graph/Outliner, inspector binding, asset recency and modified state, and records exactly one undoable command. Releasing outside a valid location or pressing Escape cancels the session, removing the preview and releasing capture without creating an entity or history entry. Non-placeable assets are never instantiated and expose the existing Attach command. Validation and principal isolation verified";
+    }
+
+    private async Task<string> GamesHistoryCameraPreviewAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+            "History Camera Preview Project", "/projects/history-camera-preview"), owner)
+            .ConfigureAwait(false);
+        var projectId = project.ProjectId;
+        var scene3D = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "History 3D", "3D", SetAsMainScene: true, Objects:
+            [
+                new GameSceneObjectInput("floor-main", "Floor", "Cube", Components: ["Collision"])
+            ]), owner).ConfigureAwait(false);
+        var scene3DId = scene3D.SceneId;
+        var scene2D = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "Camera 2D", "2D", SetAsMainScene: false), owner).ConfigureAwait(false);
+        var scene2DId = scene2D.SceneId;
+
+        async Task<GameEditorHistoryView> HistoryAsync(GameEditorHistoryRequest request) =>
+            await rt.Games.ApplyEditorHistoryAsync(request, owner).ConfigureAwait(false);
+        async Task<GameEditorCameraView> CameraAsync(GameEditorCameraRequest request) =>
+            await rt.Games.ApplyEditorCameraAsync(request, owner).ConfigureAwait(false);
+        async Task<GameEditorPreviewView> PreviewAsync(GameEditorPreviewRequest request) =>
+            await rt.Games.ApplyEditorPreviewAsync(request, owner).ConfigureAwait(false);
+
+        var initial = await HistoryAsync(new GameEditorHistoryRequest(projectId, scene3DId))
+            .ConfigureAwait(false);
+        Expect(initial.SectionHeading == "10. History, camera and preview" &&
+               initial.HistoryControls.SequenceEqual(["Save", "Undo", "Redo"], StringComparer.Ordinal) &&
+               initial.SaveUndoRedoInThatOrder && initial.HasEditorCameraButton &&
+               initial.CameraControls.SequenceEqual(["Editor camera"], StringComparer.Ordinal) &&
+               initial.HasPreviewButton &&
+               initial.PreviewControls.SequenceEqual(["Preview"], StringComparer.Ordinal) &&
+               initial.SaveShortcut == "Ctrl+S" && initial.UndoShortcut == "Ctrl+Z" &&
+               initial.RedoShortcut == "Ctrl+Shift+Z" &&
+               initial.PreservesExistingKeyboardShortcuts && initial.DisplaysModifiedState &&
+               !initial.DocumentModified && !initial.UndoAvailable && !initial.UndoEnabled &&
+               initial.UndoDisabled && !initial.RedoAvailable && !initial.RedoEnabled &&
+               initial.RedoDisabled && initial.CommandCount == 0 && initial.RedoCount == 0 &&
+               initial.UsesExistingHistoryService,
+            "History toolbar did not show Save/Undo/Redo in order, editor-camera and preview controls, preserved shortcuts, modified state or disabled Undo/Redo with no history");
+
+        var cameraOpen = await CameraAsync(new GameEditorCameraRequest(projectId, scene3DId, "Open"))
+            .ConfigureAwait(false);
+        Expect(cameraOpen.SectionHeading == "Editor camera" && cameraOpen.EditorCameraButtonPresent &&
+               cameraOpen.CameraSettingsMenuOpen && cameraOpen.MenuIsPopover &&
+               cameraOpen.ThemeName == "Haven" && cameraOpen.MenuMatchesActiveTheme &&
+               cameraOpen.UsesTranslucency && cameraOpen.UsesTranslucencyOnlyWhenThemePermits &&
+               cameraOpen.HasMovementSpeedControl && cameraOpen.ShowsNumericSpeedIndication &&
+               cameraOpen.MovementSpeed == 10 && cameraOpen.ProvidesFreeCameraOption &&
+               cameraOpen.FreeCamera && cameraOpen.ProvidesEntityAttachmentOption &&
+               cameraOpen.ProvidesResetCommand && cameraOpen.UsesPerspectiveEditorCamera &&
+               !cameraOpen.UsesTwoDimensionalEditorCamera && cameraOpen.HasFieldOfViewControl &&
+               cameraOpen.FieldOfView == 60 && !cameraOpen.HasZoomAndPanSettings &&
+               cameraOpen.Zoom is null && cameraOpen.PanX is null && cameraOpen.PanY is null &&
+               cameraOpen.GameplayCameraUnchanged &&
+               cameraOpen.EditorCameraStoredSeparatelyFromGameplaySceneState &&
+               !cameraOpen.UsesExistingFormatEditorPreferencesInSceneFile,
+            "Editor-camera button did not open a theme-matched settings popover with speed/numeric indication, free-camera, entity attachment, reset, and perspective FOV controls, or it modified gameplay camera state");
+
+        var cameraChanged = await CameraAsync(new GameEditorCameraRequest(projectId, scene3DId, "SetSpeed",
+            MovementSpeed: 25, FieldOfView: 75)).ConfigureAwait(false);
+        Expect(cameraChanged.CameraSettingsMenuOpen && cameraChanged.SpeedChanged &&
+               cameraChanged.MovementSpeed == 25 && cameraChanged.HasMovementSpeedControl &&
+               cameraChanged.ShowsNumericSpeedIndication && cameraChanged.HasFieldOfViewControl &&
+               cameraChanged.FieldOfView == 75 && cameraChanged.GameplayCameraUnchanged,
+            "Changing the editor-camera movement speed or field of view did not update the editor camera state");
+
+        var attached = await CameraAsync(new GameEditorCameraRequest(projectId, scene3DId, "Attach",
+            AttachEntityId: "floor-main")).ConfigureAwait(false);
+        Expect(attached.AttachedEntityId == "floor-main" &&
+               attached.CameraAttachedToActualEntity && attached.NativeCameraFollowUsed &&
+               !attached.FreeCamera && !attached.DetachedBecauseEntityMissing &&
+               attached.PreservesValidCameraState && attached.GameplayCameraUnchanged,
+            "Choosing an entity did not attach the editor camera to the actual entity through the native camera-follow service");
+
+        var detached = await CameraAsync(new GameEditorCameraRequest(projectId, scene3DId, "EntityRemoved",
+            RemovedEntityId: "floor-main")).ConfigureAwait(false);
+        Expect(detached.AttachedEntityId is null && !detached.CameraAttachedToActualEntity &&
+               !detached.NativeCameraFollowUsed && detached.DetachedBecauseEntityMissing &&
+               detached.PreservesValidCameraState && detached.FreeCamera &&
+               detached.GameplayCameraUnchanged,
+            "A missing attached entity did not detach the editor camera while preserving a valid camera state");
+
+        var beforeReset = await CameraAsync(new GameEditorCameraRequest(projectId, scene3DId, "Attach",
+            AttachEntityId: "floor-main", MovementSpeed: 40)).ConfigureAwait(false);
+        Expect(beforeReset.AttachedEntityId == "floor-main" && beforeReset.MovementSpeed == 40 &&
+               beforeReset.SpeedChanged,
+            "Could not stage attached/speed camera state before Reset");
+        var reset = await CameraAsync(new GameEditorCameraRequest(projectId, scene3DId, "Reset"))
+            .ConfigureAwait(false);
+        Expect(reset.ResetPerformed && reset.ResetUsesExistingCameraConventions &&
+               reset.MovementSpeed == 10 && reset.AttachedEntityId is null && reset.FreeCamera &&
+               reset.FieldOfView == 60 && reset.CameraSettingsMenuOpen &&
+               reset.GameplayCameraUnchanged,
+            "Reset did not restore the editor camera to the existing camera conventions");
+
+        var camera2D = await CameraAsync(new GameEditorCameraRequest(projectId, scene2DId, "Open",
+            Zoom: 1.5, PanX: 20, PanY: -10, FieldOfView: 45, ThemePermitsTranslucency: false))
+            .ConfigureAwait(false);
+        Expect(camera2D.UsesTwoDimensionalEditorCamera && !camera2D.UsesPerspectiveEditorCamera &&
+               !camera2D.HasFieldOfViewControl && camera2D.FieldOfView is null &&
+               camera2D.HasZoomAndPanSettings && camera2D.Zoom == 1.5 && camera2D.PanX == 20 &&
+               camera2D.PanY == -10 && camera2D.CameraSettingsMenuOpen &&
+               camera2D.MenuMatchesActiveTheme && !camera2D.UsesTranslucency &&
+               camera2D.UsesTranslucencyOnlyWhenThemePermits && camera2D.GameplayCameraUnchanged,
+            "The 2D editor-camera menu did not show zoom/pan settings without a field-of-view control or did not honor theme translucency policy");
+
+        var drawerOpened = await rt.Games.ApplyContentsStripAsync(new GameContentsStripRequest(
+            projectId, SceneId: scene3DId, InvokeFolderButton: true), owner).ConfigureAwait(false);
+        Expect(drawerOpened.DrawerOpen && drawerOpened.DrawerTransient,
+            "Could not open the Contents drawer to stage pre-preview panel state");
+        var workspaceSaved = await rt.Games.SaveImmersiveWorkspaceAsync(new GameImmersiveWorkspaceSaveRequest(
+            projectId, Mode: "Move", SelectedEntityId: "floor-main", Panels:
+            [
+                new GameImmersivePanelStateInput("scene-tree", 12, 34, Pinned: true, Open: true),
+                new GameImmersivePanelStateInput("properties-panel", 0, 0, Pinned: false, Open: false),
+                new GameImmersivePanelStateInput("contents-drawer", 200, 150, Pinned: false, Open: true)
+            ], WorkspaceWidth: 1920, WorkspaceHeight: 1080), owner).ConfigureAwait(false);
+        Expect(workspaceSaved.SelectedEntityId == "floor-main",
+            "Could not stage the selected entity before preview");
+
+        var failedPreview = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Start",
+            SimulateStartFailure: true)).ConfigureAwait(false);
+        Expect(failedPreview.PreviewFailed && failedPreview.FailureReported &&
+               !failedPreview.PreviewActive && !failedPreview.PreviewStarted &&
+               failedPreview.EditingStateRetained && failedPreview.EditingSceneUnchanged &&
+               failedPreview.EditingOverlaysVisible && failedPreview.GizmosVisible &&
+               failedPreview.SelectionOutlinesVisible && !failedPreview.EditingOverlaysHidden &&
+               failedPreview.NotOnlyHidingInterface &&
+               failedPreview.UsesExistingNativePreviewRuntime &&
+               !failedPreview.NativeRuntimeStarted &&
+               !string.IsNullOrWhiteSpace(failedPreview.FailureMessage),
+            "A preview start failure did not report the failure or retain the editing state/overlays");
+        var afterFailedWorkspace = await rt.Games.OpenImmersiveWorkspaceAsync(
+            new GameImmersiveWorkspaceRequest(projectId, scene3DId), owner).ConfigureAwait(false);
+        Expect(afterFailedWorkspace.SelectedEntityId == "floor-main" &&
+               afterFailedWorkspace.Panels.Single(panel => panel.PanelId == "scene-tree") is
+               {
+                   Open: true,
+                   Pinned: true,
+                   X: 12,
+                   Y: 34
+               },
+            "A failed preview changed the prior panel states or selection");
+
+        var rowsBeforePreview = (await rt.Games.OpenSceneTreeAsync(
+            new GameSceneTreeRequest(projectId, scene3DId), owner).ConfigureAwait(false)).RowCount;
+        var previewStarted = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Start"))
+            .ConfigureAwait(false);
+        Expect(previewStarted.PreviewActive && previewStarted.PreviewStarted &&
+               previewStarted.PreviewSessionId is not null && previewStarted.PreviewButtonPresent &&
+               previewStarted.UsesExistingNativePreviewRuntime && previewStarted.NativeRuntimeStarted &&
+               previewStarted.NotOnlyHidingInterface && !previewStarted.EditingOverlaysVisible &&
+               !previewStarted.GizmosVisible && !previewStarted.SelectionOutlinesVisible &&
+               previewStarted.EditingOverlaysHidden && previewStarted.GizmosHidden &&
+               previewStarted.SelectionOutlinesHidden && previewStarted.ExitPreviewControlAvailable &&
+               !previewStarted.ExitPreviewOrEscapeStoppedPreview &&
+               previewStarted.PreviousEditingStateCaptured &&
+               !previewStarted.TransientGameplayChangesCommitted &&
+               previewStarted.EditingSceneUnchanged && !previewStarted.PreviewFailed,
+            "Preview did not start the existing native runtime, hide editing overlays/gizmos/selection outlines, offer Exit Preview, capture previous editing state or keep transient changes separate");
+
+        var previewExited = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Exit"))
+            .ConfigureAwait(false);
+        Expect(!previewExited.PreviewActive && previewExited.PreviewStopped &&
+               !previewExited.PreviewStarted && !previewExited.ExitPreviewControlAvailable &&
+               previewExited.ExitPreviewOrEscapeStoppedPreview &&
+               !previewExited.ExitTriggeredByEscape && previewExited.PreviousEditingStateCaptured &&
+               previewExited.PanelStatesRestored && previewExited.SelectionRestored &&
+               previewExited.SelectionRemainedValid &&
+               previewExited.RestoredSelectionEntityId == "floor-main" &&
+               previewExited.PreviousEditingStateRestored &&
+               previewExited.EditingOverlaysVisible && previewExited.GizmosVisible &&
+               previewExited.SelectionOutlinesVisible && !previewExited.EditingOverlaysHidden &&
+               !previewExited.GizmosHidden && !previewExited.SelectionOutlinesHidden &&
+               previewExited.EditingOverlaysRestored && previewExited.GizmosRestored &&
+               previewExited.SelectionOutlinesRestored &&
+               !previewExited.TransientGameplayChangesCommitted &&
+               previewExited.EditingSceneUnchanged && !previewExited.PreviewFailed,
+            "Exit Preview did not stop the preview runtime, restore panel states and valid selection, restore overlays/gizmos/outlines, or keep transient gameplay changes out of the editing scene");
+        var restoredWorkspace = await rt.Games.OpenImmersiveWorkspaceAsync(
+            new GameImmersiveWorkspaceRequest(projectId, scene3DId), owner).ConfigureAwait(false);
+        Expect(restoredWorkspace.SelectedEntityId == "floor-main" &&
+               restoredWorkspace.Panels.Single(panel => panel.PanelId == "scene-tree") is
+               {
+                   Open: true,
+                   Pinned: true,
+                   X: 12,
+                   Y: 34
+               },
+            "Exit Preview did not restore the workspace panel states and valid selection");
+        var restoredDrawer = await rt.Games.ApplyContentsStripAsync(new GameContentsStripRequest(
+            projectId, SceneId: scene3DId), owner).ConfigureAwait(false);
+        Expect(restoredDrawer.DrawerOpen && restoredDrawer.DrawerTransient,
+            "Exit Preview did not restore the pre-preview Contents drawer state");
+        var rowsAfterPreview = (await rt.Games.OpenSceneTreeAsync(
+            new GameSceneTreeRequest(projectId, scene3DId), owner).ConfigureAwait(false)).RowCount;
+        Expect(rowsAfterPreview == rowsBeforePreview,
+            "Preview committed transient gameplay changes that altered the editing scene");
+
+        var previewStartedAgain = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Start"))
+            .ConfigureAwait(false);
+        Expect(previewStartedAgain.PreviewActive && previewStartedAgain.ExitPreviewControlAvailable,
+            "Could not start preview again for the Escape check");
+        var escapedPreview = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Escape"))
+            .ConfigureAwait(false);
+        Expect(escapedPreview.PreviewStopped && escapedPreview.ExitTriggeredByEscape &&
+               escapedPreview.ExitPreviewOrEscapeStoppedPreview &&
+               escapedPreview.PanelStatesRestored && escapedPreview.SelectionRestored &&
+               escapedPreview.RestoredSelectionEntityId == "floor-main" &&
+               escapedPreview.EditingOverlaysRestored && escapedPreview.GizmosRestored &&
+               escapedPreview.SelectionOutlinesRestored && !escapedPreview.PreviewActive,
+            "Escape during preview did not stop preview and restore the previous editing state");
+
+        var asset = await rt.Games.OpenAssetAsync(new GameAssetOpenRequest(
+            projectId, "Model", "Rock", AssetExtension: ".obj"), owner).ConfigureAwait(false);
+        await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, asset.AssetId, Action: "Start", Source: "asset-browser"), owner)
+            .ConfigureAwait(false);
+        await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, Action: "Move", PointerX: 10, PointerY: 0, HitSurfaceZ: 0,
+            MoveConfigurationEnabled: true, MoveIncrement: 1), owner).ConfigureAwait(false);
+        var placed = await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, Action: "Release", PointerInViewport: true,
+            PointerOverValidLocation: true, SelectedEntityId: "floor-main"), owner).ConfigureAwait(false);
+        Expect(placed.EntityCreated && placed.NewEntityId is not null && placed.SceneMarkedModified,
+            "Could not create a placement command to exercise Save/Undo/Redo");
+
+        var modified = await HistoryAsync(new GameEditorHistoryRequest(projectId, scene3DId))
+            .ConfigureAwait(false);
+        Expect(modified.DocumentModified && modified.DisplaysModifiedState &&
+               modified.SavingState == "Modified" && modified.UndoAvailable &&
+               modified.UndoEnabled && !modified.UndoDisabled && !modified.RedoAvailable &&
+               !modified.RedoEnabled && modified.RedoDisabled && modified.CommandCount == 1 &&
+               modified.RedoCount == 0 && modified.UsesExistingHistoryService,
+            "Modified state or Undo/Redo enablement did not follow the available history");
+
+        var saveFailed = await HistoryAsync(new GameEditorHistoryRequest(projectId, scene3DId, "Save",
+            SimulateSaveFailure: true)).ConfigureAwait(false);
+        Expect(saveFailed.SaveRequested && saveFailed.SaveFailed &&
+               saveFailed.SaveFailureReported && saveFailed.SaveFailureRetainedModifiedState &&
+               !saveFailed.DocumentSaved && !saveFailed.SavedThroughExistingPersistenceService &&
+               saveFailed.DocumentModified && saveFailed.SavingState == "Modified" &&
+               !string.IsNullOrWhiteSpace(saveFailed.SaveErrorMessage) && saveFailed.UndoAvailable,
+            "Save failure did not report the failure and retain the modified state");
+
+        var saved = await HistoryAsync(new GameEditorHistoryRequest(projectId, scene3DId, "Save"))
+            .ConfigureAwait(false);
+        Expect(saved.SaveRequested && saved.DocumentSaved &&
+               saved.SavedThroughExistingPersistenceService && !saved.SaveFailed &&
+               !saved.DocumentModified && saved.SavingState == "Saved" &&
+               saved.DisplaysModifiedState && saved.UndoAvailable && saved.UndoEnabled,
+            "Save did not persist the scene through the existing service and clear the displayed modified state");
+
+        var undone = await HistoryAsync(new GameEditorHistoryRequest(projectId, scene3DId, "Open",
+            Shortcut: "Ctrl+Z")).ConfigureAwait(false);
+        Expect(undone.InvokedByShortcut && undone.UsedShortcut == "CTRL+Z" &&
+               undone.UndoPerformed && undone.UndoneCommand == "Place Rock" &&
+               undone.CommandCount == 0 && undone.RedoCount == 1 && undone.UndoDisabled &&
+               !undone.UndoEnabled && undone.RedoAvailable && undone.RedoEnabled &&
+               !undone.RedoDisabled && undone.DocumentModified &&
+               undone.SavingState == "Modified",
+            "Enabled Undo via the preserved shortcut did not undo the most recent command through history or disable Undo when empty");
+        var treeAfterUndo = await rt.Games.OpenSceneTreeAsync(
+            new GameSceneTreeRequest(projectId, scene3DId), owner).ConfigureAwait(false);
+        Expect(treeAfterUndo.Rows.All(row => row.EntityId != placed.NewEntityId),
+            "Undo did not remove the placed entity from the actual editing scene");
+
+        var redone = await HistoryAsync(new GameEditorHistoryRequest(projectId, scene3DId, "Redo"))
+            .ConfigureAwait(false);
+        Expect(redone.RedoPerformed && redone.RedoneCommand == "Place Rock" &&
+               redone.CommandCount == 1 && redone.RedoCount == 0 && redone.UndoAvailable &&
+               redone.UndoEnabled && redone.RedoDisabled && !redone.RedoAvailable &&
+               redone.DocumentModified && redone.SavingState == "Modified",
+            "Redo did not redo the command through history or disable Redo when no redo is available");
+        var treeAfterRedo = await rt.Games.OpenSceneTreeAsync(
+            new GameSceneTreeRequest(projectId, scene3DId), owner).ConfigureAwait(false);
+        Expect(treeAfterRedo.Rows.Any(row => row.EntityId == placed.NewEntityId &&
+               row.DisplayName == "Rock"),
+            "Redo did not restore the placed entity to the actual editing scene");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-games-history-stranger",
+            PrincipalKind.User, "Games History Stranger", "games-history-stranger-pass")
+            .ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.ApplyEditorHistoryAsync(new GameEditorHistoryRequest(projectId), stranger),
+            "games.project_not_found", "opening history controls as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.ApplyEditorCameraAsync(new GameEditorCameraRequest(projectId), stranger),
+            "games.project_not_found", "opening editor camera settings as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.ApplyEditorPreviewAsync(new GameEditorPreviewRequest(projectId), stranger),
+            "games.project_not_found", "starting preview as another principal").ConfigureAwait(false);
+
+        return "History controls contain Save, Undo and Redo in that order; camera controls contain the Editor camera button and preview controls contain the Preview button. Save persists the current scene through the existing persistence service, the modified state is displayed, save failure is reported while retaining modified state, Undo/Redo are disabled without available history and undo/redo the most recent command through the existing history service; Ctrl+S/Ctrl+Z/Ctrl+Shift+Z shortcuts are preserved. The editor-camera button opens a theme-matched popover with movement-speed control/numeric indication, free-camera, entity-attachment and Reset commands; perspective cameras show a field-of-view control while 2D cameras show zoom/pan and no FOV; speed changes update the editor camera, entity attachment uses the native camera-follow service on the actual entity, a missing attached entity detaches with a valid camera state, Reset restores existing conventions, gameplay cameras are never modified and editor-camera state is stored separately from gameplay-scene state. Preview starts the existing native preview runtime, enters preview with editing overlays/gizmos/selection outlines hidden and an Exit Preview control; Exit Preview or Escape stops preview, restores prior panel states and valid selection, restores overlays/gizmos/outlines, never commits transient gameplay changes and retains the editing state on failure instead of only hiding the interface. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

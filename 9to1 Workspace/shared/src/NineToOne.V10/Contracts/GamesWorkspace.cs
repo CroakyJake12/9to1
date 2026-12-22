@@ -540,4 +540,10 @@ public interface IGamesService
         RequestContext ctx, CancellationToken ct = default);
     Task<GamePlacementView> ApplyPlacementAsync(GamePlacementRequest request,
         RequestContext ctx, CancellationToken ct = default);
+    Task<GameEditorHistoryView> ApplyEditorHistoryAsync(GameEditorHistoryRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<GameEditorCameraView> ApplyEditorCameraAsync(GameEditorCameraRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<GameEditorPreviewView> ApplyEditorPreviewAsync(GameEditorPreviewRequest request,
+        RequestContext ctx, CancellationToken ct = default);
 }
