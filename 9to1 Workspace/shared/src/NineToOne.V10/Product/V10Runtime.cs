@@ -205,6 +205,7 @@ public sealed class V10Runtime
         ConnectIdentities = new ConnectIdentityService();
         ConnectMail = new ConnectMailService();
         ConnectSending = new ConnectSendingService();
+        ConnectMessages = new ConnectMessagesService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -375,6 +376,7 @@ public sealed class V10Runtime
     public IConnectIdentityService ConnectIdentities { get; }
     public IConnectMailService ConnectMail { get; }
     public IConnectSendingService ConnectSending { get; }
+    public IConnectMessagesService ConnectMessages { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

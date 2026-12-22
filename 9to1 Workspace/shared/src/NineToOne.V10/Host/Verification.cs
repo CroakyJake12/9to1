@@ -189,6 +189,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.connect-identities", ConnectIdentitiesAsync).ConfigureAwait(false);
         await Add(checks, "dev.connect-mail-workspace", ConnectMailWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.connect-sending-workspace", ConnectSendingWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.connect-messages-workspace", ConnectMessagesWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -32150,6 +32151,130 @@ public sealed class VerificationRunner
             "Changed recipient/body on retry did not create an explicit new send revision");
 
         return "Connect sending and scheduled mail: Send is the primary action at the bottom of a ready draft with Schedule adjacent or in its attached menu; before submission the selected From identity, exact recipients and attachment readiness are visible; an Agent-generated draft uses the same submission boundary and never sends just because text generation finishes. Send states transition Draft/Queued/Sending/Sent/Failed/Cancelled; Sent requires actual provider acceptance; an ambiguous timeout remains unconfirmed until reconciliation; the message and error are retained rather than deleted or auto-resubmitted under a new identity. Undo Send is offered only during the actual pre-submission hold or supported provider recall interval with stated limits and real countdown; after the irreversible boundary the interface does not promise cancellation merely because the message has not appeared in the recipient view. Schedule opens a compact review showing subject, To/From identities, date, time, timezone and attachment readiness, with primary Schedule send below Back to draft, naming provider/9to1 cloud/this device as executor and disclosing online requirements. Scheduled messages remain reachable with next send time/executor; editing/cancelling before submission updates the same pending operation; a submission race reports its real result and timer cancellation is not described as recalling a provider-accepted message. Retry preserves reviewed content/attachments/sending identity and checks whether the previous operation was accepted first; changed recipients/body create an explicit new send revision; restoring Connect or reconnecting an account never submits a queued message twice. Validation verified";
+    }
+
+    private async Task<string> ConnectMessagesWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<ConnectMessagesView> MessagesAsync(ConnectMessagesRequest request) =>
+            await rt.ConnectMessages.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var workspace = await MessagesAsync(new ConnectMessagesRequest("Open",
+            RoomId: "room-1", RoomName: "Design room",
+            Rooms: ["Design room", "General"], DirectConversations: ["Bob"],
+            MembershipSummary: "3 members", PinnedControl: true, MessageId: "message-1",
+            SenderIdentity: "Alice", Timestamp: "09:00", Body: "Hello",
+            Attachments: ["spec.pdf"], Reactions: ["👍"], ThreadReplyCount: 2,
+            DeliveryReadState: "Delivered",
+            InputPreference: "Enter sends, Shift+Enter newline", UnsentDraft: true,
+            AiSuggestion: true, UserAuthorisedSendAction: false)).ConfigureAwait(false);
+        Expect(workspace.SectionHeading == "Connect messages and rooms" &&
+               workspace.RoomId == "room-1" && workspace.RoomName == "Design room" &&
+               workspace.Rooms.SequenceEqual(["Design room", "General"], StringComparer.Ordinal) &&
+               workspace.DirectConversations.SequenceEqual(["Bob"], StringComparer.Ordinal) &&
+               workspace.MembershipSummary == "3 members" &&
+               workspace.SidebarShowsRoomsAndDirectConversations &&
+               workspace.HeaderShowsSelectedRoomNameAndMembershipSummary &&
+               workspace.MessageAreaBelowHeader && workspace.ComposerAtBottom &&
+               workspace.PinnedMessagesControlOpensFloatingPanelWithoutPermanentRightSidebar &&
+               workspace.PinnedPanelOpen &&
+               workspace.MessageId == "message-1" && workspace.SenderIdentity == "Alice" &&
+               workspace.Timestamp == "09:00" && workspace.Body == "Hello" &&
+               workspace.Attachments.SequenceEqual(["spec.pdf"], StringComparer.Ordinal) &&
+               workspace.Reactions.SequenceEqual(["👍"], StringComparer.Ordinal) &&
+               workspace.ThreadReplyCount == 2 && workspace.DeliveryReadState == "Delivered" &&
+               workspace.MessageShowsSenderTimestampBodyAttachmentsReactionsThreadCountAndDeliveryReadIndicators &&
+               workspace.CompactEllipsisMenuOnHoverOrKeyboardFocus &&
+               workspace.TouchReachableThroughDeliberateSelectionOrLongPress &&
+               workspace.MessageOptions.SequenceEqual(
+                   ["Copy", "Reply in thread", "React", "Pin", "Edit", "Delete", "Report"],
+                   StringComparer.Ordinal) &&
+               workspace.MessageOptionsPermittedForMessage &&
+               workspace.EditAndDeleteRespectTransportAndRoomPolicy,
+            "Message workspace did not show rooms/directs sidebar, header/membership, message area/composer, floating pinned panel or message anatomy/options");
+
+        var rejectedEdit = await MessagesAsync(new ConnectMessagesRequest("EditMessage",
+            MessageId: "message-1", Edited: true, EditRejected: true,
+            ProposedEditText: "User proposed edit", RemoteRevision: "r3")).ConfigureAwait(false);
+        Expect(rejectedEdit.EditedStateIdentifiable &&
+               rejectedEdit.RejectedEditRetainsProposedTextWithoutOverwritingRemoteRevision &&
+               rejectedEdit.ProposedEditText == "User proposed edit" &&
+               rejectedEdit.RemoteRevision == "r3",
+            "Edited/rejected message edit did not stay identifiable or retain proposed text without overwriting the remote revision");
+        Expect(workspace.ComposerIdentifiesRoomOrRecipient && workspace.ComposerRetainsUnsentDraft &&
+               workspace.InputPreference == "Enter sends, Shift+Enter newline" &&
+               workspace.EnterToSendAndNewlineStatedThroughPreference &&
+               workspace.VisibleSendButton && workspace.AttachmentsUseSourcePillsAndReadinessStates &&
+               workspace.AiSuggestionRemainsEditableUntilAuthorisedSend &&
+               !workspace.AiSuggestionAutoSent,
+            "Composer did not identify target/retain draft/state Enter behavior/show Send/attachments or keep AI suggestion editable");
+
+        var thread = await MessagesAsync(new ConnectMessagesRequest("Thread",
+            ThreadReplyCount: 2, Mentions: true,
+            MentionTargets: ["Bob", "Design group"],
+            MentionNotificationPreview: "Notify Bob and Design group",
+            MoveBetweenMainAndThread: true, PendingDraftSent: false,
+            RecipientScopeBroadened: false, UnsentDraft: true)).ConfigureAwait(false);
+        Expect(thread.ReplyCountOpensThreadWithParentMessageAndRetainedReplyDraft &&
+               thread.MentionsSelectActualRoomParticipantsOrSupportedGroups &&
+               thread.MentionTargets.SequenceEqual(
+                   ["Bob", "Design group"], StringComparer.Ordinal) &&
+               thread.MentionsPreviewNotificationTarget &&
+               thread.MentionNotificationPreview == "Notify Bob and Design group" &&
+               thread.MovingBetweenMainAndThreadDoesNotSendPendingDraftOrBroadenRecipientScope &&
+               !thread.PendingDraftSentByNavigation && !thread.RecipientScopeBroadenedByNavigation,
+            "Thread/mentions did not open the matching thread, select real participants/groups, preview notification target or preserve pending draft/recipient scope");
+
+        var reconnect = await MessagesAsync(new ConnectMessagesRequest("Reconnect",
+            TransportState: "Delivered", AckEvidence: true, RetryLostAck: true,
+            ReconcileOriginal: true, Reconnecting: true,
+            DuplicatedPendingMessage: true, ClaimedUnavailableRead: true)).ConfigureAwait(false);
+        Expect(reconnect.DeliveryStates.SequenceEqual(
+                   ["Pending", "Sending", "Sent", "Delivered", "Read", "Failed"], StringComparer.Ordinal) &&
+               reconnect.DeliveryStatesUseActualTransportAcknowledgements &&
+               reconnect.RetryingLostAcknowledgementReconcilesOriginalOperation &&
+               reconnect.ReconnectingRestoresDraftAndKnownOrderedMessages &&
+               !reconnect.DuplicatedLocalPendingMessageOnReconnect &&
+               !reconnect.ClaimedUnavailableMessagesWereRead,
+            "Delivery/reconnection did not use actual acknowledgements, reconcile retry, restore draft/known messages or avoid duplicate/claimed-read states");
+
+        var encrypted = await MessagesAsync(new ConnectMessagesRequest("Open",
+            RoomTransport: "NativeE2EE", DeviceVerified: true,
+            DeviceVerificationDetails: true, ChangedKeyWarning: true,
+            SmsFallback: false, LinkedFileAccessRecheck: true,
+            ReliesOnRoomMembershipOnly: false)).ConfigureAwait(false);
+        Expect(encrypted.RoomTransport == "NativeE2EE" && encrypted.DeviceVerified &&
+               encrypted.ProtectionBadgeNamesActualTransportAndVerifiedDeviceState &&
+               encrypted.DeviceVerificationAndChangedKeyWarningsOpenDetails &&
+               !encrypted.SmsOrLessProtectedFallbackInheritsEncryptedRoomBadge &&
+               encrypted.OpeningLinkedFileRechecksOwnAccess &&
+               !encrypted.ReliesOnRoomMembershipOnly,
+            "Room protection badge/device verification/changed-key details or linked-file access recheck were not preserved");
+        var sms = await MessagesAsync(new ConnectMessagesRequest("Open",
+            RoomTransport: "SMS", DeviceVerified: false, SmsFallback: true)).ConfigureAwait(false);
+        Expect(!sms.SmsOrLessProtectedFallbackInheritsEncryptedRoomBadge &&
+               sms.ProtectionBadgeNamesActualTransportAndVerifiedDeviceState,
+            "SMS fallback inherited a native encrypted-room badge");
+
+        var controls = await MessagesAsync(new ConnectMessagesRequest("RoomControls",
+            Participants: ["Alice", "Bob"], CanInvite: true, CanRemove: false,
+            NotificationSetting: "Mentions only", Expiry: "2027-01-01",
+            Mute: true, Block: true, MembershipOrExpiryChange: true,
+            ProtocolCanEstablishEffectOnHistory: true, PromisesHistoryDeletion: true))
+            .ConfigureAwait(false);
+        Expect(controls.Participants.SequenceEqual(["Alice", "Bob"], StringComparer.Ordinal) &&
+               controls.RoomDetailsExposeParticipantsInviteRemoveNotificationSettingsExpiryAndVerifiedDeviceInfo &&
+               controls.CanInvite && !controls.CanRemove &&
+               controls.NotificationSetting == "Mentions only" &&
+               controls.Expiry == "2027-01-01" &&
+               controls.MuteChangesAttentionOnly &&
+               controls.BlockAffectsRelevantContactInteraction &&
+               controls.MembershipOrExpiryChangeStatesEffectOnExistingHistory &&
+               !controls.PromisesHistoryDeletion,
+            "Room details did not expose participants/invite/remove/notifications/expiry/verified info, Mute/Block scope or history-effect wording without promising deletion");
+
+        return "Connect messages and rooms: sidebar lists rooms/direct conversations; header shows selected room name/membership summary; message area sits below with composer at bottom; Pinned messages opens a floating panel without turning the right side into a permanent sidebar. Each message shows sender, timestamp, body, attachments, reactions, thread reply count and actual delivery/read indicators; ellipsis appears on hover/keyboard focus and is reachable by touch via deliberate selection/long press. Message options contain permitted Copy, Reply in thread, React, Pin, Edit, Delete and Report; Edit/Delete respect transport/room policy; edited state is identifiable; rejected edits retain proposed text without overwriting the remote revision. Composer identifies room/recipient, retains unsent draft, states Enter-to-send/newline by input preference, keeps visible Send, attachment source pills/readiness and editable AI suggestions until authorised send. Thread reply count opens the thread with parent and retained draft; mentions select actual participants/groups and preview the notification target; moving main/thread never sends pending draft or broadens recipient scope. Delivery/reconnection uses actual transport acknowledgements, reconciles lost-ack retries, restores draft/known ordered messages without duplicating local pending messages or claiming unavailable messages read. Protection badge names actual transport and verified-device state; verification/changed-key warnings open details; SMS/less-protected fallbacks never inherit native encrypted badges; linked files recheck their own access. Room details expose participants, invite/remove, notification settings, expiry and verified-device info; Mute changes attention and Block affects contact interaction; membership/expiry changes state history effects where establishable without promising deletion. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

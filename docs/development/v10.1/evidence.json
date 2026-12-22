@@ -1398,6 +1398,17 @@
       "V10-REQ-01422",
       "V10-REQ-01423",
       "V10-REQ-01424"
+    ],
+    "dev.connect-messages-workspace": [
+      "V10-REQ-01425",
+      "V10-REQ-01426",
+      "V10-REQ-01427",
+      "V10-REQ-01428",
+      "V10-REQ-01429",
+      "V10-REQ-01430",
+      "V10-REQ-01431",
+      "V10-REQ-01432",
+      "V10-REQ-01433"
     ]
   },
   "product_checks": [
