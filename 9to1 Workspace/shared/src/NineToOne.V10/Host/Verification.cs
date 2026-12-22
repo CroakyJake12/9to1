@@ -176,6 +176,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.build-diagnostics-supervision", BuildDiagnosticsSupervisionAsync).ConfigureAwait(false);
         await Add(checks, "dev.virtual-device-workspace", VirtualDeviceWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.terminal-workspace", TerminalWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.prototype-workspace", PrototypeWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -29477,6 +29478,330 @@ public sealed class VerificationRunner
             "Reconnect claimed resumed work before the existing session was verified");
 
         return "Terminal panes each have their own header with state indicator, shell/session name, working directory and provider; transcripts are monospace and distinguish prompts, command text and output; running-process information including process id/stop hint stays with its pane; the lower status row identifies the active input target and explains that selection copies text; switching panes does not retarget pending input or the reviewed command and each pane's process remains independent. The bottom command bar puts the visible Command/AI mode switch at the left, followed by the selected environment/shell label and wide input area with execute arrow at the right; Command mode executes accepted input in the visibly selected shell and does not send ordinary commands to a model; AI mode accepts an instruction to the Agent and produces a separately reviewable command; current mode and target remain readable while typing and selecting/copying text is separate from submitting. Narrow layouts stack panes vertically with independent transcript scrolling/headers, group mode/target on the command bar's first row and input/execute on the second, reach session/profile navigation through the labelled workspace panel, keep input separate from floating app navigation and retain the selected target across panel open/close. An AI-proposed command opens a right-side review panel while panes remain visible: short title, 'AI-proposed command' caption, X close and Not executed badge above purpose/exact monospace command; Computer/Shell/Working directory/Privileges are explicit target facts, old transcript remains prior output and no exit code/result is fabricated. What will happen follows with short-heading rows/smaller explanations; a separate notice names the receiving session and distinguishes other panes; the labelled Review AI commands before execution checkbox notes it applies to the current Terminal profile and cannot waive mandatory review, sandbox or grant limits; the review retains exact command/target across pane inspection. Copy to Command sits beside the filled Run once action; Copy transfers the proposal to command input for editing without executing it, Run once deliberately submits to the identified session, closing leaves it unexecuted and does not stop other panes, and transcript/process state reflect actual execution. A lost remote connection retains the transcript and explains whether reconnect attaches to the existing session or requires a new one without claiming resumed work until verified. Validation verified";
+    }
+
+    private async Task<string> PrototypeWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PrototypeWorkspaceView> PrototypeAsync(PrototypeRequest request) =>
+            await rt.Prototype.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var inputs = new[]
+        {
+            new PrototypeInputDefinition("input-rate", "rate", "Rate", "Number", 10, null, "L/min",
+                0, 100, 1, "model.rate"),
+            new PrototypeInputDefinition("input-enabled", "enabled", "Enabled", "Boolean", null,
+                "false", "bool", null, null, null, "model.enabled")
+        };
+        var outputs = new[]
+        {
+            new PrototypeOutputDefinition("output-flow", "Flow", "chart", "Line", "model.rate",
+                "flow = rate * 2", "Rate", "Flow", "L/min", "Depends on model.rate",
+                "Assumes steady state and constant pressure."),
+            new PrototypeOutputDefinition("output-summary", "Summary", "output", "None",
+                "model.rate", "summary = rate", "Rate", "Summary", "L/min",
+                "Depends on model.rate", "Calculated summary.")
+        };
+        var created = await PrototypeAsync(new PrototypeRequest("CreateModel",
+            ModelId: "model-pump", Name: "Pump Model",
+            Explanation: "Interactive pump flow model.", Inputs: inputs, Outputs: outputs))
+            .ConfigureAwait(false);
+        var rate = created.Inputs.Single(input => input.InputId == "input-rate");
+        var enabled = created.Inputs.Single(input => input.InputId == "input-enabled");
+        var flow = created.Outputs.Single(output => output.OutputId == "output-flow");
+        var summary = created.Outputs.Single(output => output.OutputId == "output-summary");
+        Expect(created.SectionHeading == "Prototype" && created.ModelId == "model-pump" &&
+               created.ModelName == "Pump Model" &&
+               created.ModelExplanation == "Interactive pump flow model." &&
+               created.SavingState == "Saved" && created.EmbeddedBuildCapability &&
+               created.HeaderIdentifiesModelAndSavingState &&
+               created.ResetIcon == "counterclockwise-arrow" && created.RunIcon == "play" &&
+               created.ResetUsesCounterclockwiseArrow && created.RunUsesPlayIcon &&
+               created.ResetAndRunOnRight && created.ObjectsHeading == "Objects" &&
+               created.Hierarchy.Any(node => node.ObjectId == "model-pump" &&
+                   node.Kind == "model" && node.Selected && node.StableIdentity) &&
+               created.Hierarchy.Any(node => node.ObjectId == "input-rate" &&
+                   node.Kind == "input" && node.StableIdentity) &&
+               created.Hierarchy.Any(node => node.ObjectId == "output-flow" &&
+                   node.Kind == "chart" && node.StableIdentity) &&
+               created.LibraryHeading == "Library" &&
+               created.LibraryComponents.SequenceEqual(
+                   ["Text/Value", "Slider", "Switch", "Chart", "Button"], StringComparer.Ordinal) &&
+               created.LibraryFollowsObjects && created.DiagnosticsHeading == "Diagnostics" &&
+               created.DiagnosticsBeneathLeftColumn && created.Diagnostics.Count == 0 &&
+               created.ViewRowItems.SequenceEqual(["Design", "Logic", "Run"], StringComparer.Ordinal) &&
+               created.ViewRowAboveMainCanvas && created.ActiveView == "Design" &&
+               created.SelectedObjectId == "model-pump" &&
+               created.SelectedObjectIdentifiedBesideViewRow &&
+               created.ViewsShareOneTypedModel && created.StableObjectAndPropertyIdentities &&
+               created.CenterSheetModelTitle == "Pump Model" &&
+               created.CenterSheetExplanation == "Interactive pump flow model." &&
+               created.ModelTitleAndExplanationAboveInteractiveContent &&
+               created.InputsShowNamesValuesUnitsAndSupportedRange &&
+               created.DependentChartsAndOutputCardsSitAlongside &&
+               created.SelectingObjectIdentifiesInRightInspector &&
+               created.CalculatedOutputsLabelledCalculationsNotMeasurements &&
+               created.InvalidInputOrDependencyShowsErrorNotInventedResult,
+            "Prototype did not show the embedded model workspace header/Reset/Run icons, Objects/Library/Diagnostics column, Design/Logic/Run view row, shared typed model identities or design-sheet layout");
+
+        Expect(rate is
+               {
+                   Name: "rate",
+                   Label: "Rate",
+                   PropertyType: "Number",
+                   SavedDefaultValue: 10,
+                   CurrentValue: 10,
+                   CurrentFromRunSession: false,
+                   Units: "L/min",
+                   SupportedRange: "0..100",
+                   Minimum: 0,
+                   Maximum: 100,
+                   Step: 1,
+                   Binding: "model.rate"
+               } &&
+               enabled is
+               {
+                   PropertyType: "Boolean",
+                   SavedDefaultText: "false",
+                   Units: "bool",
+                   SupportedRange: "true/false",
+                   Binding: "model.enabled"
+               } &&
+               flow is
+               {
+                   Name: "Flow",
+                   Kind: "chart",
+                   IsChart: true,
+                   IsCard: false,
+                   Value: 10,
+                   CalculationLabel: "Calculation",
+                   MeasurementLabel: "Measurement",
+                   Formula: "flow = rate * 2",
+                   InputBinding: "model.rate",
+                   ChartType: "Line",
+                   XAxisMeaning: "Rate",
+                   YAxisMeaning: "Flow",
+                   Units: "L/min",
+                   Dependency: "Depends on model.rate",
+                   AssumptionOrBoundary: "Assumes steady state and constant pressure.",
+                   IsCalculationNotMeasurement: true
+               } &&
+               summary is
+               {
+                   Kind: "output",
+                   IsChart: false,
+                   IsCard: true,
+                   Value: 10,
+                   CalculationLabel: "Calculation",
+                   IsCalculationNotMeasurement: true
+               },
+            "Prototype inputs did not show names/current values/units/ranges or outputs did not show calculated chart/card data and bindings");
+
+        var selectedChart = await PrototypeAsync(new PrototypeRequest("SelectObject",
+            ModelId: "model-pump", ObjectId: "output-flow")).ConfigureAwait(false);
+        Expect(selectedChart.SelectedObjectId == "output-flow" &&
+               selectedChart.Hierarchy.Single(node => node.ObjectId == "output-flow").Selected &&
+               selectedChart.InspectorObjectId == "output-flow" &&
+               selectedChart.InspectorObjectName == "Flow" &&
+               selectedChart.InspectorObjectKind == "chart" &&
+               selectedChart.InspectorChartType == "Line" &&
+               selectedChart.InspectorInputBinding == "model.rate" &&
+               selectedChart.InspectorFormula == "flow = rate * 2" &&
+               selectedChart.InspectorXAxisMeaning == "Rate" &&
+               selectedChart.InspectorYAxisMeaning == "Flow" &&
+               selectedChart.InspectorUnits == "L/min" &&
+               selectedChart.InspectorAssumptionOrBoundary ==
+                   "Assumes steady state and constant pressure." &&
+               selectedChart.SelectedChartExposesTypeBindingFormulaAxisMeaningsUnitsAndAssumptions &&
+               selectedChart.SelectingObjectIdentifiesInRightInspector,
+            "Selecting a chart did not identify it in the inspector or expose type/binding/formula/axes/units/assumptions");
+
+        var logicView = await PrototypeAsync(new PrototypeRequest("SetView",
+            ModelId: "model-pump", View: "Logic")).ConfigureAwait(false);
+        Expect(logicView.ActiveView == "Logic" && logicView.ViewRowItems.SequenceEqual(
+                   ["Design", "Logic", "Run"], StringComparer.Ordinal) &&
+               logicView.SelectedObjectId == "output-flow" &&
+               logicView.StableObjectAndPropertyIdentities && logicView.ViewsShareOneTypedModel &&
+               logicView.InspectorFormula == "flow = rate * 2",
+            "Switching Design/Logic/Run views changed object identity, selection or the shared typed model");
+
+        var pending = await PrototypeAsync(new PrototypeRequest("EditInput",
+            ModelId: "model-pump", InputId: "input-rate", PendingLabel: "Flow rate",
+            PendingDefaultValue: 150)).ConfigureAwait(false);
+        Expect(pending.SavingState == "Changes pending" && pending.ChangesPendingWhileUncommitted &&
+               pending.PropertyEditorOpen && pending.PropertyEditorRightSide &&
+               pending.PropertyEditorHeading == "Typed property · pending edit" &&
+               pending.PropertyEditorInputName == "Flow rate" && pending.PropertyEditorHasCloseX &&
+               pending.PropertyEditorCloseXAtRight && pending.AccessibleLabelFieldPresent &&
+               pending.PropertyTypeFieldPresent &&
+               pending.PropertyTypeOptions.SequenceEqual(["Number", "Boolean", "Text"], StringComparer.Ordinal) &&
+               pending.PropertyTypeStackedFirst && pending.DefaultValueAndUnitsShareRow &&
+               pending.MinimumMaximumStepPresent && pending.ComparisonBlockPresent &&
+               pending.SavedDefaultDisplay == "10 L/min" &&
+               pending.PendingDefaultDisplay == "150 L/min" &&
+               pending.ComparisonHelpText.Contains(
+                   "current preview still uses its saved input until the change is applied",
+                   StringComparison.OrdinalIgnoreCase) &&
+               pending.BindingFieldPresent && pending.BindingStableReference == "model.rate" &&
+               pending.DependentOutputs.Count == 2 &&
+               pending.DependentOutputs.Any(item => item.OutputId == "output-flow" &&
+                   item.FormulaOrDependency.Contains("flow = rate * 2") &&
+                   item.FormulaOrDependency.Contains("Depends on model.rate")) &&
+               pending.DependentOutputsAfterPropertyFields &&
+               pending.RenamingOrAdjustingPreservesBindingsAndUndoHistory &&
+               pending.ValidationChecksDeclaredTypeAndConstraintsBeforeApplication &&
+               pending.PendingDefaultIsDraft &&
+               pending.PendingDefaultDoesNotChangeActivePreviewOrOtherReaderRun &&
+               pending.FooterHasDiscardAndFilledApplyDefault &&
+               pending.DiscardLabel == "Discard" && pending.ApplyDefaultLabel == "Apply default" &&
+               pending.ApplyDefaultFilled &&
+               pending.Inputs.Single(input => input.InputId == "input-rate").SavedDefaultValue == 10 &&
+               pending.Outputs.Single(output => output.OutputId == "output-flow").Value == 10,
+            "Editing an input did not open the typed property pending-edit panel with fields/comparison/help/bindings or silently changed active values");
+
+        var invalidApply = await PrototypeAsync(new PrototypeRequest("ApplyDefault",
+            ModelId: "model-pump")).ConfigureAwait(false);
+        Expect(!invalidApply.DefaultApplied && invalidApply.ValidationFailureLeavesEditableValuesAvailable &&
+               !string.IsNullOrWhiteSpace(invalidApply.ValidationErrorMessage) &&
+               invalidApply.ValidationErrorMessage!.Contains("above the supported maximum") &&
+               invalidApply.SavingState == "Changes pending" && invalidApply.PropertyEditorOpen &&
+               invalidApply.PendingDefaultDisplay == "150 L/min" &&
+               invalidApply.Inputs.Single(input => input.InputId == "input-rate").SavedDefaultValue == 10 &&
+               invalidApply.UndoHistoryCount == 0 &&
+               invalidApply.Diagnostics.Any(item => item.Severity == "Error" &&
+                   item.Message.Contains("above the supported maximum")),
+            "Invalid pending default did not identify the incompatible constraint, keep editable values available or leave saved defaults unchanged");
+
+        var validEdit = await PrototypeAsync(new PrototypeRequest("EditInput",
+            ModelId: "model-pump", InputId: "input-rate", PendingLabel: "Flow rate",
+            PendingDefaultValue: 15)).ConfigureAwait(false);
+        Expect(validEdit.PendingDefaultDisplay == "15 L/min" &&
+               validEdit.SavedDefaultDisplay == "10 L/min" &&
+               validEdit.PropertyEditorOpen,
+            "Could not replace the invalid pending default with a valid edited value");
+        var applied = await PrototypeAsync(new PrototypeRequest("ApplyDefault",
+            ModelId: "model-pump")).ConfigureAwait(false);
+        var appliedRate = applied.Inputs.Single(input => input.InputId == "input-rate");
+        Expect(applied.DefaultApplied && applied.SavingState == "Saved" &&
+               !applied.PropertyEditorOpen &&
+               applied.ApplyUpdatedAuthoredModelWithoutReplacingOtherRunSession &&
+               applied.UndoHistoryCount == 1 &&
+               appliedRate.Label == "Flow rate" && appliedRate.SavedDefaultValue == 15 &&
+               appliedRate.Binding == "model.rate" &&
+               applied.Outputs.Single(output => output.OutputId == "output-flow").Value == 15 &&
+               applied.Outputs.Single(output => output.OutputId == "output-flow").CalculationLabel ==
+                   "Calculation" &&
+               applied.RenamingOrAdjustingPreservesBindingsAndUndoHistory,
+            "Apply default did not validate/save the reviewed default, preserve bindings/undo history or update calculated outputs");
+
+        var discardPending = await PrototypeAsync(new PrototypeRequest("EditInput",
+            ModelId: "model-pump", InputId: "input-rate", PendingDefaultValue: 25))
+            .ConfigureAwait(false);
+        Expect(discardPending.ChangesPendingWhileUncommitted &&
+               discardPending.SavingState == "Changes pending" &&
+               discardPending.PendingDefaultDisplay == "25 L/min" &&
+               discardPending.SavedDefaultDisplay == "15 L/min",
+            "A new pending default did not show Changes pending while uncommitted");
+        var discarded = await PrototypeAsync(new PrototypeRequest("DiscardDefault",
+            ModelId: "model-pump")).ConfigureAwait(false);
+        Expect(discarded.DefaultDiscarded && discarded.DiscardReturnedWithoutApplyingDraft &&
+               discarded.SavingState == "Saved" && !discarded.PropertyEditorOpen &&
+               discarded.Inputs.Single(input => input.InputId == "input-rate").SavedDefaultValue == 15 &&
+               discarded.UndoHistoryCount == 1,
+            "Discard did not return to the model without applying the draft");
+
+        var run = await PrototypeAsync(new PrototypeRequest("Run", ModelId: "model-pump"))
+            .ConfigureAwait(false);
+        Expect(run.RunActive && run.RunSessionId is not null &&
+               run.RunIsSeparatePreviewSession && run.ActiveView == "Run" &&
+               run.RunInputsBelongToSessionAndDriveOutputs &&
+               run.RunInputsDoNotBecomeSavedDefaults &&
+               run.ModelAssumptionsAndOutputBindingsInspectable &&
+               run.Inputs.Single(input => input.InputId == "input-rate") is
+               {
+                   SavedDefaultValue: 15,
+                   CurrentValue: 15,
+                   CurrentFromRunSession: true
+               } &&
+               run.Outputs.Single(output => output.OutputId == "output-flow").Value == 15 &&
+               run.Outputs.Single(output => output.OutputId == "output-flow").Formula == "flow = rate * 2",
+            "Run did not start a separate preview session with inspectable assumptions/bindings and session input values");
+
+        var runChanged = await PrototypeAsync(new PrototypeRequest("SetRunInput",
+            ModelId: "model-pump", RunInputId: "input-rate", RunValue: 25)).ConfigureAwait(false);
+        Expect(runChanged.RunActive && runChanged.RunInputsBelongToSessionAndDriveOutputs &&
+               runChanged.Inputs.Single(input => input.InputId == "input-rate") is
+               {
+                   SavedDefaultValue: 15,
+                   CurrentValue: 25,
+                   CurrentFromRunSession: true
+               } &&
+               runChanged.Outputs.Single(output => output.OutputId == "output-flow").Value == 25 &&
+               runChanged.RunInputsDoNotBecomeSavedDefaults &&
+               runChanged.Inputs.Single(input => input.InputId == "input-rate").SavedDefaultValue == 15,
+            "Changing an input in Run did not stay in the preview session, drive outputs and leave saved defaults unchanged");
+
+        var pendingDuringRun = await PrototypeAsync(new PrototypeRequest("EditInput",
+            ModelId: "model-pump", InputId: "input-rate", PendingDefaultValue: 30))
+            .ConfigureAwait(false);
+        Expect(pendingDuringRun.RunActive &&
+               pendingDuringRun.Inputs.Single(input => input.InputId == "input-rate").CurrentValue == 25 &&
+               pendingDuringRun.Inputs.Single(input => input.InputId == "input-rate").SavedDefaultValue == 15 &&
+               pendingDuringRun.Outputs.Single(output => output.OutputId == "output-flow").Value == 25 &&
+               pendingDuringRun.PendingDefaultDoesNotChangeActivePreviewOrOtherReaderRun,
+            "A pending property edit changed the active Run preview or saved defaults before application");
+        await PrototypeAsync(new PrototypeRequest("DiscardDefault", ModelId: "model-pump"))
+            .ConfigureAwait(false);
+
+        var reset = await PrototypeAsync(new PrototypeRequest("ResetRun", ModelId: "model-pump"))
+            .ConfigureAwait(false);
+        Expect(reset.ResetRestoredDeclaredInitialInputsForSession &&
+               reset.ResetDidNotRepeatExternalEffects &&
+               reset.ResetDidNotTurnTemporaryValueIntoAuthoredChange &&
+               reset.Inputs.Single(input => input.InputId == "input-rate") is
+               {
+                   SavedDefaultValue: 15,
+                   CurrentValue: 15,
+                   CurrentFromRunSession: true
+               } &&
+               reset.Outputs.Single(output => output.OutputId == "output-flow").Value == 15 &&
+               reset.UndoHistoryCount == 1 && reset.RunActive,
+            "Reset did not restore declared initial inputs for the Run session or changed authored defaults/history");
+
+        var invalidRun = await PrototypeAsync(new PrototypeRequest("SetRunInput",
+            ModelId: "model-pump", RunInputId: "input-rate", RunValue: 999)).ConfigureAwait(false);
+        var invalidOutput = invalidRun.Outputs.Single(output => output.OutputId == "output-flow");
+        Expect(invalidOutput.Error is not null && invalidOutput.Value is null &&
+               invalidOutput.ValueText == "Error" && invalidOutput.CalculationLabel == "Error" &&
+               !invalidOutput.IsCalculationNotMeasurement &&
+               invalidRun.Diagnostics.Any(item => item.Severity == "Error" &&
+                   item.Message.Contains("above the supported maximum")) &&
+               invalidRun.InvalidInputOrDependencyShowsErrorNotInventedResult,
+            "An invalid Run input did not show an error instead of an invented calculated result");
+        var resetAgain = await PrototypeAsync(new PrototypeRequest("ResetRun", ModelId: "model-pump"))
+            .ConfigureAwait(false);
+        Expect(resetAgain.Outputs.Single(output => output.OutputId == "output-flow") is
+               {
+                   Value: 15,
+                   Error: null,
+                   CalculationLabel: "Calculation",
+                   IsCalculationNotMeasurement: true
+               } &&
+               resetAgain.Diagnostics.Count == 0,
+            "Reset did not clear the invalid Run input error and restore the calculated result");
+
+        var invalidDependency = await PrototypeAsync(new PrototypeRequest("Open",
+            ModelId: "model-pump", InvalidDependency: true)).ConfigureAwait(false);
+        var dependencyOutput = invalidDependency.Outputs.Single(output => output.OutputId == "output-flow");
+        Expect(dependencyOutput.Error is not null && dependencyOutput.Value is null &&
+               dependencyOutput.ValueText == "Error" && dependencyOutput.Error!.Contains("model.rate") &&
+               invalidDependency.Diagnostics.Any(item => item.Severity == "Error" &&
+                   item.Message.Contains("model.rate")) &&
+               invalidDependency.InvalidInputOrDependencyShowsErrorNotInventedResult,
+            "An invalid dependency did not show an error instead of an invented result");
+
+        return "Prototype is an embedded Build capability for interactive models: the header identifies the model and saving state with Reset (counterclockwise arrow) and Run (play icon) on the right; the left Objects column shows the real model hierarchy with inputs/outputs, followed by a Library of Text/Value, Slider, Switch, Chart and Button components and Diagnostics beneath. Design, Logic and Run views sit horizontally above the main canvas with the selected object identified beside them and share one typed model with stable object/property identities. The design sheet shows the title/explanation above inputs (names, values, units, supported ranges) and dependent charts/output cards alongside; selecting an object identifies it in the inspector; a selected chart exposes type, input binding, formula, axis meanings, units and assumptions/boundary; calculated outputs are labelled calculations not measurements; invalid inputs/dependencies show errors instead of invented results. Editing an input opens the right-side 'Typed property · pending edit' panel with the selected input name and X at the right, accessible label and Property type (Number/Boolean/Text, stacked first), Default value/Units row, Minimum/Maximum/Step, contrasting saved-vs-pending comparison and help that the current preview uses the saved input until applied, then Binding and dependent outputs with formula/dependency. Renaming/adjusting preserves bindings/undo history; validation checks declared type/constraints before application; pending defaults remain drafts and never silently change the active preview or another reader's Run inputs. Discard and filled Apply default occupy the footer; Apply validates and saves the reviewed default, Discard does not apply, saving state remains Changes pending while uncommitted, applying updates the authored model without replacing another Run session and validation failure keeps editable values with the incompatible constraint identified. Run starts a separate preview session; Run input changes belong to that session, drive calculated outputs and never become saved defaults; assumptions/bindings stay inspectable; Reset restores declared initial inputs for the session without repeating external effects or turning a temporary value into an authored change; saving a new default remains the explicit property-editor operation. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

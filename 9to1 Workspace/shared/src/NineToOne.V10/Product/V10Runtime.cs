@@ -194,6 +194,7 @@ public sealed class V10Runtime
         Diagnostics = new DiagnosticsService(dataDirectory);
         VirtualDevices = new VirtualDeviceService(dataDirectory);
         Terminal = new TerminalService(dataDirectory);
+        Prototype = new PrototypeService(dataDirectory);
     }
 
     public string DataDirectory => _dataDirectory;
@@ -353,6 +354,7 @@ public sealed class V10Runtime
     public IDiagnosticsService Diagnostics { get; }
     public IVirtualDeviceService VirtualDevices { get; }
     public ITerminalService Terminal { get; }
+    public IPrototypeService Prototype { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
