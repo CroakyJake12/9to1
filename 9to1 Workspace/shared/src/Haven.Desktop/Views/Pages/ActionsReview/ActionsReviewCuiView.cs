@@ -284,7 +284,8 @@ internal sealed class ActionsReviewCuiView : ContentControl, ICuiWritableBinding
             else if (command == "actions.prepare-files")
             {
                 var fixture = await _service.PrepareFileMoveAsync(token);
-                ActionId = "act-file-1";
+                var fixtureId = fixture.Target.Split('@')[0];
+                ActionId = "act-file-" + fixtureId[(fixtureId.LastIndexOf('-') + 1)..];
                 ActionKind = "file-move";
                 OwningService = "files-service";
                 AgentAuthority = "edit";

@@ -198,8 +198,19 @@ internal sealed class V10OrganisationActionService
             if (marker < 0) throw new InvalidOperationException("The proposed effect must name the destination folder.");
             var destination = effect[(marker + 3)..].Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
             var owner = operation.Target.Owner;
+            ResourceRecord? found = null;
+            foreach (var type in new[] { "folder", "document", "file", "note" })
+            {
+                var check = await _runtime.Resources.ResolveAsync(new ResourceRef(fileId, owner, type), ctx, ct).ConfigureAwait(false);
+                if (check.Availability == ResourceAvailability.Available && check.Resource is not null)
+                {
+                    found = check.Resource;
+                    break;
+                }
+            }
+            if (found is null) throw new InvalidOperationException("The file to move is not available in the Files owning service.");
             var moved = await _runtime.Files.MoveAsync(
-                new ResourceRef(fileId, owner, operation.Target.Type),
+                found.Ref,
                 new ResourceRef(destination, owner, "folder"),
                 string.IsNullOrWhiteSpace(operation.ExpectedRevision) ? revision : operation.ExpectedRevision!,
                 ctx, ct).ConfigureAwait(false);
