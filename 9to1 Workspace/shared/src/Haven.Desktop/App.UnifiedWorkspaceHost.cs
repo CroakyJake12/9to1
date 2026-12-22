@@ -632,7 +632,9 @@ public sealed partial class App
                 manageView: new Haven.Desktop.Views.Pages.TaskInventory.TaskInventoryCuiView(
                     _services.GetService<V10TaskInventoryService>()),
                 devAgentView: new Haven.Desktop.Views.Pages.DevelopmentAgent.DevelopmentAgentCuiView(
-                    _services.GetService<V10DevelopmentAgentService>()));
+                    _services.GetService<V10DevelopmentAgentService>()),
+                actionsView: new Haven.Desktop.Views.Pages.ActionsReview.ActionsReviewCuiView(
+                    _services.GetService<V10OrganisationActionService>()));
             var theme = _homeTheme?.Context
                 ?? throw new InvalidOperationException("The original Home theme owner is unavailable.");
             var scene = BrowseNativeSurface.CreateScene(_workspace, this, appearance: null, theme)

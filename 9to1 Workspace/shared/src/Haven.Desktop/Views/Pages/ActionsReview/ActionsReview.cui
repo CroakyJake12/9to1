@@ -1,0 +1,94 @@
+<Cui id="organise.composer-actions" version="1">
+  <Actions>
+    <Action name="actions.toggle" command="actions.toggle" />
+    <Action name="actions.close" command="actions.close" />
+    <Action name="actions.start-organise" command="actions.start-organise" />
+    <Action name="actions.bind" command="actions.bind" />
+    <Action name="actions.open-composer" command="actions.open-composer" />
+    <Action name="actions.save-draft" command="actions.save-draft" />
+    <Action name="actions.expand" command="actions.expand" />
+    <Action name="actions.draft-action" command="actions.draft-action" />
+    <Action name="actions.open-action" command="actions.open-action" />
+    <Action name="actions.review-action" command="actions.review-action" />
+    <Action name="actions.approve-exact" command="actions.approve-exact" />
+    <Action name="actions.execute-action" command="actions.execute-action" />
+    <Action name="actions.prepare-files" command="actions.prepare-files" />
+  </Actions>
+  <Theme Name="user_preference">
+    <Page id="actions-review-page">
+      <Container id="actions-panel" Type="Vertical Stack" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="6" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Actions.PanelOpen}" AccessibleName="Organise composer binding and ACT-01 action review">
+        <Text id="actions-title" Text="{Binding Actions.Title}" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
+        <Text id="actions-status" Text="{Binding Actions.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        <Container id="actions-organise-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
+          <Text id="actions-organise-heading" Text="Organise composer context (Files, Planner, Connect, Maps, Collection; synthetic only)" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+          <Container id="actions-org-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="actions-org-conversation" Column="0" Type="Text" Value="{Binding Actions.ConversationId, mode=TwoWay}" placeholdertext="Organise conversation identity" accessible-name="Organise conversation identity" MinHeight="28" />
+            <Input id="actions-org-app" Column="1" Type="Text" Value="{Binding Actions.OrganiseApp, mode=TwoWay}" placeholdertext="App: files, planner, connect, maps, collection" accessible-name="Organise app" MinHeight="28" />
+          </Container>
+          <Container id="actions-org-row2" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="actions-org-account-id" Column="0" Type="Text" Value="{Binding Actions.AccountId, mode=TwoWay}" placeholdertext="Account identity" accessible-name="Organise account identity" MinHeight="28" />
+            <Input id="actions-org-account-label" Column="1" Type="Text" Value="{Binding Actions.AccountLabel, mode=TwoWay}" placeholdertext="Account label" accessible-name="Organise account label" MinHeight="28" />
+          </Container>
+          <Input id="actions-org-items" Type="Text" Value="{Binding Actions.ItemsSpec, mode=TwoWay}" placeholdertext="Items: itemId|kind|title|revision|sourceApp;..." accessible-name="Organise context items" MinHeight="28" />
+          <Button id="actions-start-organise" action="actions.start-organise" content="Start Organise context" HorizontalAlignment="Left" Interactive="{Binding Actions.CanStartOrganise}" MinHeight="32" CornerRadius="10" />
+          <Container id="actions-bind-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="actions-scope-kind" Column="0" Type="Text" Value="{Binding Actions.ScopeKind, mode=TwoWay}" placeholdertext="Scope: folder, schedule, message, route, collection" accessible-name="Composer scope kind" MinHeight="28" />
+            <Input id="actions-scope-id" Column="1" Type="Text" Value="{Binding Actions.ScopeId, mode=TwoWay}" placeholdertext="Scope identity" accessible-name="Composer scope identity" MinHeight="28" />
+          </Container>
+          <Container id="actions-bind-row2" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="actions-scope-label" Column="0" Type="Text" Value="{Binding Actions.ScopeLabel, mode=TwoWay}" placeholdertext="Scope label" accessible-name="Composer scope label" MinHeight="28" />
+            <Input id="actions-access-level" Column="1" Type="Text" Value="{Binding Actions.AccessLevel, mode=TwoWay}" placeholdertext="Access: private, shared, organisation, public" accessible-name="Composer access level" MinHeight="28" />
+          </Container>
+          <Container id="actions-bind-row3" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="actions-purpose" Column="0" Type="Text" Value="{Binding Actions.Purpose, mode=TwoWay}" placeholdertext="Purpose" accessible-name="Composer purpose" MinHeight="28" />
+            <Input id="actions-voice" Column="1" Type="Text" Value="{Binding Actions.VoiceSupported, mode=TwoWay}" placeholdertext="Voice supported: true, false" accessible-name="Voice supported" MinHeight="28" />
+          </Container>
+          <Input id="actions-unsent-draft" Type="Text" Value="{Binding Actions.UnsentDraft, mode=TwoWay}" placeholdertext="Unsent draft" accessible-name="Unsent draft" MinHeight="28" />
+          <Container id="actions-composer-actions" Type="Horizontal Stack" CellGap="6">
+            <Button id="actions-bind" action="actions.bind" content="Bind composer" Interactive="{Binding Actions.CanBind}" MinHeight="32" CornerRadius="10" />
+            <Button id="actions-open-composer" action="actions.open-composer" content="Open composer" Interactive="{Binding Actions.CanOpenComposer}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Container id="actions-composer-actions2" Type="Horizontal Stack" CellGap="6">
+            <Button id="actions-save-draft" action="actions.save-draft" content="Save draft" Interactive="{Binding Actions.CanSaveDraft}" MinHeight="32" CornerRadius="10" />
+            <Button id="actions-expand" action="actions.expand" content="Expand composer" Interactive="{Binding Actions.CanExpand}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Text id="actions-composer-message" Text="{Binding Actions.ComposerMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+        <Container id="actions-act-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
+          <Text id="actions-act-heading" Text="ACT-01 organisation action review and dispatch (synthetic only)" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+          <Container id="actions-act-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="actions-action-id" Column="0" Type="Text" Value="{Binding Actions.ActionId, mode=TwoWay}" placeholdertext="Action identity" accessible-name="Action identity" MinHeight="28" />
+            <Input id="actions-kind" Column="1" Type="Text" Value="{Binding Actions.ActionKind, mode=TwoWay}" placeholdertext="Kind: file-move, event-change, message-submission, automation-activation, device-action" accessible-name="Action kind" MinHeight="28" />
+          </Container>
+          <Container id="actions-act-row2" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="actions-owning-service" Column="0" Type="Text" Value="{Binding Actions.OwningService, mode=TwoWay}" placeholdertext="Owning service" accessible-name="Owning service" MinHeight="28" />
+            <Input id="actions-authority" Column="1" Type="Text" Value="{Binding Actions.AgentAuthority, mode=TwoWay}" placeholdertext="Agent authority: read-only, edit, send" accessible-name="Agent authority" MinHeight="28" />
+          </Container>
+          <Container id="actions-act-row3" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="actions-act-task" Column="0" Type="Text" Value="{Binding Actions.ActTaskId, mode=TwoWay}" placeholdertext="Task identity" accessible-name="Action task identity" MinHeight="28" />
+            <Input id="actions-act-conversation" Column="1" Type="Text" Value="{Binding Actions.ActConversationId, mode=TwoWay}" placeholdertext="Conversation identity" accessible-name="Action conversation identity" MinHeight="28" />
+          </Container>
+          <Input id="actions-act-target" Type="Text" Value="{Binding Actions.ActTarget, mode=TwoWay}" placeholdertext="Action target" accessible-name="Action target" MinHeight="28" />
+          <Input id="actions-act-effect" Type="Text" Value="{Binding Actions.ActProposedEffect, mode=TwoWay}" placeholdertext="Proposed effect" accessible-name="Proposed effect" MinHeight="28" />
+          <Input id="actions-act-draft" Type="Text" Value="{Binding Actions.ActDraftContent, mode=TwoWay}" placeholdertext="Draft content" accessible-name="Action draft content" MinHeight="28" />
+          <Container id="actions-act-row4" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="actions-act-params" Column="0" Type="Text" Value="{Binding Actions.ExactParametersHash, mode=TwoWay}" placeholdertext="Exact parameters hash" accessible-name="Exact parameters hash" MinHeight="28" />
+            <Input id="actions-act-revision" Column="1" Type="Text" Value="{Binding Actions.ExpectedRevision, mode=TwoWay}" placeholdertext="Expected revision" accessible-name="Expected revision" MinHeight="28" />
+          </Container>
+          <Input id="actions-shared-policy" Type="Text" Value="{Binding Actions.SharedPolicySpec, mode=TwoWay}" placeholdertext="Shared policy (optional): policyRef|permissionRef|controlRef|kind|target|effect|revision|params|true|true" accessible-name="Shared action policy" MinHeight="28" />
+          <Container id="actions-act-actions1" Type="Horizontal Stack" CellGap="6">
+            <Button id="actions-draft-action" action="actions.draft-action" content="Draft action" Interactive="{Binding Actions.CanDraftAction}" MinHeight="32" CornerRadius="10" />
+            <Button id="actions-open-action" action="actions.open-action" content="Open action" Interactive="{Binding Actions.CanOpenAction}" MinHeight="32" CornerRadius="10" />
+            <Button id="actions-review-action" action="actions.review-action" content="Review action" Interactive="{Binding Actions.CanReviewAction}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Container id="actions-act-actions2" Type="Horizontal Stack" CellGap="6">
+            <Button id="actions-approve-exact" action="actions.approve-exact" content="Approve exact request" Interactive="{Binding Actions.CanApproveExact}" MinHeight="32" CornerRadius="10" />
+            <Button id="actions-execute-action" action="actions.execute-action" content="Execute action" Interactive="{Binding Actions.CanExecuteAction}" MinHeight="32" CornerRadius="10" />
+            <Button id="actions-prepare-files" action="actions.prepare-files" content="Prepare file move" Interactive="{Binding Actions.CanPrepareFiles}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Text id="actions-action-message" Text="{Binding Actions.ActionMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>
