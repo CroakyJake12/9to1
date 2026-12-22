@@ -1438,6 +1438,16 @@
       "V10-REQ-01454",
       "V10-REQ-01455",
       "V10-REQ-01456"
+    ],
+    "dev.automation-runs-workspace": [
+      "V10-REQ-01457",
+      "V10-REQ-01458",
+      "V10-REQ-01459",
+      "V10-REQ-01460",
+      "V10-REQ-01461",
+      "V10-REQ-01462",
+      "V10-REQ-01463",
+      "V10-REQ-01464"
     ]
   },
   "product_checks": [

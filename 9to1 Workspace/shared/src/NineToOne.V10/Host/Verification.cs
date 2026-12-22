@@ -193,6 +193,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.connect-calls-workspace", ConnectCallsWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.automation-library-workspace", AutomationLibraryWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.automation-graph-workspace", AutomationGraphWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.automation-runs-workspace", AutomationRunsWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -32709,6 +32710,150 @@ public sealed class VerificationRunner
             "Mobile device binding did not keep its binding independent or show waiting/explicit executor state");
 
         return "Automations graph places readable node cards on a pan-and-zoom canvas with name, short purpose, input/output ports and status; the selected node inspector occupies the side area; zoom remains readable with visible percentage and reset/fit actions without shrinking all labels as the only route. Add node and canvas context search show registered node types from the actual capability catalogue; choosing one places it at the requested point and focuses required fields; unsupported imported nodes remain named placeholders with saved data rather than dropped. Dragging from a port shows its type and highlights compatible targets; releasing on an incompatible target explains the mismatch without creating an invalid hidden edge; selected connections expose Delete via context menu/keyboard and deletion preserves both nodes. Clicking selects, header drag moves, blank-canvas drag pans, and editing a text field never pans/moves the node; multi-selection, keyboard movement and context commands address selected graph objects consistently with undo for draft edits. When/If/Then shows trigger, conditions and actions as readable editable sections while preserving graph identity; unrepresentable graphs identify the limit and keep nodes intact rather than flattening. Schedule trigger shows Start time, Timezone, day/repeat controls, missed-run policy and next occurrences; day chips expose selected state by more than colour alone; Save trigger updates the draft while stating the active revision's existing schedule until activation. Device bindings expose Desktop/Mobile selectors, Enabled on this device, trigger, execution location, conditions and missed-trigger policy; changing one binding leaves the other device unchanged; This device and an authorised remote executor are explicit choices with offline/restricted/waiting states shown truthfully. Validation verified";
+    }
+
+    private async Task<string> AutomationRunsWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<AutomationRunsView> RunsAsync(AutomationRunsRequest request) =>
+            await rt.AutomationRuns.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var testDraft = await RunsAsync(new AutomationRunsRequest("TestDraft",
+            AutomationId: "auto-1", RunId: "run-1",
+            SampleInputs: ["sample-1", "sample-2"], DraftRevision: "draft-2",
+            Simulated: true, LiveTest: false, SamplePlannerData: true,
+            RealExternalAction: false, PermissionConfirmed: false,
+            DryRunEscalated: true)).ConfigureAwait(false);
+        Expect(testDraft.SectionHeading == "Automations tests, runs and recovery" &&
+               testDraft.AutomationId == "auto-1" && testDraft.RunId == "run-1" &&
+               testDraft.SampleInputs.SequenceEqual(["sample-1", "sample-2"], StringComparer.Ordinal) &&
+               testDraft.DraftRevision == "draft-2" &&
+               testDraft.TestDraftShowsSelectedSampleInputsDraftRevisionAndSimulatedOrRealActions &&
+               testDraft.Simulated && !testDraft.LiveTest &&
+               testDraft.SamplePlannerDataLabelled &&
+               testDraft.RealExternalActionPassesSamePermissionAndConfirmationBoundary &&
+               !testDraft.PermissionConfirmed &&
+               testDraft.TestResultLabel == "Dry run" &&
+               testDraft.DryRunDistinctFromLiveTest &&
+               !testDraft.DryRunEscalatedToRealEffects &&
+               testDraft.LiveExternalActionNeedsOwnAuthorisationAndConfirmedResult &&
+               testDraft.SimulatedOutputIsNotLiveReceipt,
+            "Test draft did not show sample inputs/revision/simulation or keep Dry run distinct, un-escalated and non-live");
+        var liveTest = await RunsAsync(new AutomationRunsRequest("TestDraft",
+            Simulated: false, LiveTest: true, RealExternalAction: true,
+            PermissionConfirmed: true)).ConfigureAwait(false);
+        Expect(liveTest.TestResultLabel == "Live test" && liveTest.LiveTest &&
+               liveTest.PermissionConfirmed &&
+               liveTest.LiveExternalActionNeedsOwnAuthorisationAndConfirmedResult,
+            "Live test was not distinct from Dry run or did not carry permission confirmation");
+
+        var history = await RunsAsync(new AutomationRunsRequest("Run", RunId: "run-2",
+            Start: "2026-12-22 09:00", TriggeringEvent: "event-1",
+            PinnedRevision: "active-1", Executor: "Local", CurrentOutcome: "Running",
+            NodeAttempts: ["trigger: succeeded", "action-email: running"],
+            InputsPermitted: ["event-1"], Outputs: ["draft-email"],
+            Errors: ["email retry pending"], WaitingConditions: ["approval"],
+            SensitiveValues: true, Viewer: "Owner")).ConfigureAwait(false);
+        Expect(history.Start == "2026-12-22 09:00" && history.TriggeringEvent == "event-1" &&
+               history.PinnedRevision == "active-1" && history.Executor == "Local" &&
+               history.CurrentOutcome == "Running" &&
+               history.RunHistoryShowsStartTriggerEventPinnedRevisionExecutorAndOutcome &&
+               history.NodeAttempts.SequenceEqual(
+                   ["trigger: succeeded", "action-email: running"], StringComparer.Ordinal) &&
+               history.InputsPermittedForInspection.SequenceEqual(["event-1"], StringComparer.Ordinal) &&
+               history.Outputs.SequenceEqual(["draft-email"], StringComparer.Ordinal) &&
+               history.Errors.SequenceEqual(["email retry pending"], StringComparer.Ordinal) &&
+               history.WaitingConditions.SequenceEqual(["approval"], StringComparer.Ordinal) &&
+               history.SensitiveValuesRedactedAccordingToSourceAndViewer &&
+               !history.SensitiveValuesCopiedIntoUnrestrictedLogs,
+            "Run history did not show run metadata, per-node attempts/inputs/outputs/errors/waits or redact sensitive values by viewer");
+
+        var revision = await RunsAsync(new AutomationRunsRequest("Revision",
+            RepeatedTriggeringEvent: true, AdmittedRunIdentityReconciled: true,
+            ActivateNewDraft: true)).ConfigureAwait(false);
+        Expect(revision.RunningContinuesOnRevisionItStartedWith &&
+               revision.RepeatedTriggeringEventReconciledAgainstAdmittedRunIdentity &&
+               revision.AdmittedRunIdentityReconciled &&
+               revision.ActivatingNewDraftAppliesToNewStartsOnly &&
+               revision.RunningNodeInstructionsNotRewrittenMidway,
+            "Revision/event identity did not keep a running automation on its starting revision, reconcile repeated events or limit new drafts to new starts");
+
+        var waiting = await RunsAsync(new AutomationRunsRequest("Wait",
+            CurrentOutcome: "Waiting", ResumeWait: true,
+            WaitReason: "Waiting for approval", ResumeCondition: "Approval granted",
+            ExpectedTime: "2026-12-22 10:00", ReopenedOrRestarted: true))
+            .ConfigureAwait(false);
+        Expect(waiting.WaitingRun && waiting.WaitReason == "Waiting for approval" &&
+               waiting.ResumeCondition == "Approval granted" &&
+               waiting.ExpectedTime == "2026-12-22 10:00" &&
+               waiting.WaitingRunShowsWhyResumeConditionAndExpectedTime &&
+               waiting.PersistsContinuationAndReleasesUnnecessaryResources &&
+               waiting.ReopeningOrRestartRestoresWaitingState &&
+               !waiting.ReplaysAlreadyCommittedNodes,
+            "Durable wait did not show reason/resume condition/expected time, persist continuation/release resources or restore without replaying committed nodes");
+
+        var device = await RunsAsync(new AutomationRunsRequest("Executor",
+            DeviceBound: true, DeviceUnavailable: true, SelectedNewExecutor: "Mobile",
+            MobileBackgroundLimitation: true)).ConfigureAwait(false);
+        Expect(device.DeviceBound && device.DeviceWaitingForDevice &&
+               device.DeviceSpecificRestriction == "Waiting for device" &&
+               device.ExecutionLocation == "Compatible authorised device" &&
+               device.MobileBackgroundLimitationsAndMissedTriggerBehaviourVisible &&
+               !device.PresentedAsUnconditionalTimingGuarantee,
+            "Executor truth did not identify device-bound waiting/restriction or mobile background/missed-trigger limitations");
+        var cloud = await RunsAsync(new AutomationRunsRequest("Executor",
+            SelectedNewExecutor: "Cloud")).ConfigureAwait(false);
+        Expect(cloud.ExecutionLocation == "Declared cloud service" &&
+               !cloud.DeviceWaitingForDevice &&
+               !cloud.PresentedAsUnconditionalTimingGuarantee,
+            "Declared cloud executor was not identified truthfully");
+
+        var retry = await RunsAsync(new AutomationRunsRequest("Retry", Retry: true,
+            FailedNode: "node-email", NewAttempt: "attempt-2",
+            UncertainConsequentialEffect: true, ReconciledBeforeRepeat: true,
+            PartialSuccess: true, Cancel: true,
+            StopBoundary: "Before next external action",
+            AlreadyCommittedWork: ["trigger: recorded", "draft-email: updated"]))
+            .ConfigureAwait(false);
+        Expect(retry.RetryIdentifiesFailedNodeAndNewAttemptWhileRetainingSuccessfulOutputs &&
+               retry.FailedNode == "node-email" && retry.NewAttempt == "attempt-2" &&
+               retry.UncertainConsequentialEffectRequiresReconciliationBeforeRepetition &&
+               retry.ReconciledBeforeRepeat &&
+               retry.CancelReportsSupportedStopBoundaryAndAlreadyCommittedWork &&
+               retry.StopBoundary == "Before next external action" &&
+               retry.AlreadyCommittedWork.SequenceEqual(
+                   ["trigger: recorded", "draft-email: updated"], StringComparer.Ordinal) &&
+               retry.PartialSuccess &&
+               retry.PartialSuccessVisibleInRunHistoryNotGenericFailureOrFalseRollback,
+            "Retry/cancel did not identify failed node/attempt, require reconciliation, report stop boundary/committed work or preserve partial success");
+        var unreconciled = await RunsAsync(new AutomationRunsRequest("Retry", Retry: true,
+            UncertainConsequentialEffect: true, ReconciledBeforeRepeat: false))
+            .ConfigureAwait(false);
+        Expect(!unreconciled.ReconciledBeforeRepeat &&
+               unreconciled.UncertainConsequentialEffectRequiresReconciliationBeforeRepetition,
+            "An uncertain consequential effect did not require reconciliation before repetition");
+
+        var shared = await RunsAsync(new AutomationRunsRequest("Share", SharingImport: true,
+            Graph: ["Schedule", "Email"], RequiredVersions: ["1.0"],
+            DeclaredDependencies: ["email.send"], EmbedsCredentialsOrGrants: true,
+            UnsupportedDeviceNodesRecoverable: true, SelectedNewExecutor: "Cloud",
+            ExecutorCapabilities: ["email.send", "calendar.read"],
+            SubstitutesSimilarAction: true)).ConfigureAwait(false);
+        Expect(shared.SharingImportIncludesGraphRequiredVersionsAndDeclaredDependencies &&
+               shared.Graph.SequenceEqual(["Schedule", "Email"], StringComparer.Ordinal) &&
+               shared.RequiredVersions.SequenceEqual(["1.0"], StringComparer.Ordinal) &&
+               shared.DeclaredDependencies.SequenceEqual(["email.send"], StringComparer.Ordinal) &&
+               !shared.SharingEmbedsCredentialsOrOriginalGrants &&
+               shared.UnsupportedDeviceNodesRemainRecoverable &&
+               shared.SelectingNewExecutorChecksRealCapabilities &&
+               shared.SelectedNewExecutor == "Cloud" &&
+               shared.ExecutorCapabilities.SequenceEqual(
+                   ["email.send", "calendar.read"], StringComparer.Ordinal) &&
+               !shared.SubstitutesDifferentActionWithSimilarName,
+            "Sharing/portability did not include graph/versions/dependencies without credentials/grants, keep device nodes recoverable or check executor capabilities without substituting actions");
+
+        return "Automations Test draft shows selected sample inputs, draft revision and whether actions are simulated or real; sample Planner data is labelled; real external actions pass the same permission/confirmation boundary as a normal run; simulated results are labelled Dry run, distinct from Live test, never escalated to real effects and never a live receipt. Run history shows start, triggering event, pinned revision, executor and outcome; selecting a run reveals per-node attempts, permitted inputs, outputs, errors and waiting conditions; sensitive values are redacted by source/viewer rather than copied to unrestricted logs. Running automations stay on their starting revision; repeated triggering events reconcile against the admitted run identity; new drafts apply to new starts only and never rewrite running-node instructions midway. Waiting runs show why they wait, resume condition and expected time, persist continuation and release resources; reopening/restarting restores waiting without replaying committed nodes. Executor truth identifies local/cloud/device execution, device-bound Waiting for device or a specific restriction, and mobile background/missed-trigger limits rather than an unconditional timing guarantee. Retry identifies the failed node and new attempt while retaining successful outputs; uncertain consequential effects require reconciliation before repetition; Cancel reports the supported stop boundary and already committed work; partial success stays visible rather than a generic failure or false rollback. Sharing/importing includes graph, required versions and declared dependencies without credentials or original grants; unsupported device nodes remain recoverable; selecting a new executor checks real capabilities and never substitutes a similarly named action. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
