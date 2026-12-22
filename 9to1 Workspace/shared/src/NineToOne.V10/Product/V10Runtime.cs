@@ -201,6 +201,7 @@ public sealed class V10Runtime
         FilesSheets = new FilesSheetService();
         PlannerCalendar = new PlannerCalendarService();
         PlannerTasks = new PlannerTasksService();
+        PlannerRecurrence = new PlannerRecurrenceService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -367,6 +368,7 @@ public sealed class V10Runtime
     public IFilesSheetService FilesSheets { get; }
     public IPlannerCalendarService PlannerCalendar { get; }
     public IPlannerTasksService PlannerTasks { get; }
+    public IPlannerRecurrenceService PlannerRecurrence { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

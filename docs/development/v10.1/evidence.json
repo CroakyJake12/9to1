@@ -1360,6 +1360,15 @@
       "V10-REQ-01392",
       "V10-REQ-01393",
       "V10-REQ-01394"
+    ],
+    "dev.planner-recurrence-workspace": [
+      "V10-REQ-01395",
+      "V10-REQ-01396",
+      "V10-REQ-01397",
+      "V10-REQ-01398",
+      "V10-REQ-01399",
+      "V10-REQ-01400",
+      "V10-REQ-01401"
     ]
   },
   "product_checks": [

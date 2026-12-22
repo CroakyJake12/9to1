@@ -185,6 +185,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.files-sheet-workspace", FilesSheetWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.planner-calendar-workspace", PlannerCalendarWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.planner-tasks-workspace", PlannerTasksWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.planner-recurrence-workspace", PlannerRecurrenceWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -31576,6 +31577,137 @@ public sealed class VerificationRunner
             "Contextual planning did not identify visible context/access, show before/after times and affected records or avoid silent notifications/Automation creation");
 
         return "Planner tasks: Add task opens a draft with title/notes/due date/estimated duration/priority/list-category; completion uses an explicit checkbox or Complete action separate from opening/editing, keeps completed task identity/history and provides deliberate mark-incomplete. Week view's Unscheduled tasks panel shows count/titles/due dates; a task may have a due date without a time interval; dragging onto the grid schedules the same task rather than creating an unrelated event with copied text. Schedule previews interval/calendar context; Unschedule removes time allocation while retaining due date/content/completion; Delete task is separate; a linked Agent task remains a reference to the Agent work item without sharing Planner completion control implicitly. Task list/status grouping project the same Planner records; sort/filter expose active criteria and clear them; Empty, No-match, Overdue and Completed are distinct and due state is calculated from actual date/timezone. Schedules show named ordered timetables with current/next/previous items, start/end and referenced events/tasks; editing preserves references and displaying a planned item never marks work complete. Elapsed/remaining derive from the current clock and selected item; item elapsed fraction is distinguished from share of whole day; gaps show the next item; overlapping/invalid intervals require correction rather than presenting two items as sole current. Burrows organise planning references into named groups that open/reorder/remove; removing membership or hiding/removing a Burrow never deletes referenced work or cancels reminders. Contextual planning identifies visible calendars/tasks/selected items and access level, shows proposed moves/additions/deletions with before/after times and affected records before application, and scheduling suggestions never silently notify attendees or create Automations. Validation verified";
+    }
+
+    private async Task<string> PlannerRecurrenceWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PlannerRecurrenceView> RecurrenceAsync(PlannerRecurrenceRequest request) =>
+            await rt.PlannerRecurrence.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var recurrence = await RecurrenceAsync(new PlannerRecurrenceRequest("Open",
+            Frequency: "Weekly", SelectedDays: ["Mon", "Wed"],
+            EndCondition: "Until 2027-01-31",
+            UpcomingOccurrences: ["2026-12-23", "2026-12-30"],
+            EditOccurrence: true, EditDeleteScope: "This and following")).ConfigureAwait(false);
+        Expect(recurrence.SectionHeading == "Planner recurrence, reminders and integrations" &&
+               recurrence.RecurrenceEditorOpen && recurrence.Frequency == "Weekly" &&
+               recurrence.SelectedDays.SequenceEqual(["Mon", "Wed"], StringComparer.Ordinal) &&
+               recurrence.EndCondition == "Until 2027-01-31" &&
+               recurrence.UpcomingOccurrences.SequenceEqual(
+                   ["2026-12-23", "2026-12-30"], StringComparer.Ordinal) &&
+               recurrence.RecurrenceEditorShowsFrequencySelectedDaysEndConditionAndUpcomingOccurrences &&
+               recurrence.EditDeleteScope == "This and following" &&
+               recurrence.EditDeleteScopeOptions.SequenceEqual(
+                   ["This occurrence", "This and following", "Entire series"], StringComparer.Ordinal) &&
+               recurrence.EditDeleteAsksScope &&
+               recurrence.OccurrenceChangesKeepExceptionAssociatedWithOriginalSeries &&
+               recurrence.NoUntraceableDuplicateEvent,
+            "Recurrence editor did not show frequency/days/end condition/upcoming occurrences or occurrence edit/delete scope/exception association");
+
+        var timezone = await RecurrenceAsync(new PlannerRecurrenceRequest("Open",
+            EventTimezone: "Europe/London", ViewerTimezone: "UTC",
+            AmbiguousLocalTime: true, AmbiguousInterpretation: "Earlier occurrence (GMT)",
+            NonexistentLocalTime: true, NonexistentInterpretation: "Shift forward by one hour",
+            CrossesDst: true, DstAffectedOccurrences: ["2027-03-28 01:30", "2027-10-31 01:30"],
+            AllDay: true)).ConfigureAwait(false);
+        Expect(timezone.EventTimezone == "Europe/London" && timezone.ViewerTimezone == "UTC" &&
+               timezone.EventTimezoneVisibleWhenDifferentFromViewer &&
+               timezone.AmbiguousOrNonexistentLocalTimeHasExplicitInterpretationBeforeSave &&
+               timezone.AmbiguousInterpretation == "Earlier occurrence (GMT)" &&
+               timezone.NonexistentInterpretation == "Shift forward by one hour" &&
+               timezone.DstPreviewShownForAffectedOccurrences &&
+               timezone.DstAffectedOccurrences.SequenceEqual(
+                   ["2027-03-28 01:30", "2027-10-31 01:30"], StringComparer.Ordinal) &&
+               timezone.AllDayRemainsDateWhenViewerTimezoneChanges,
+            "Timezone transitions did not show event timezone, explicit ambiguous/nonexistent interpretations, DST preview or all-day date stability");
+        var missingInterpretation = await RecurrenceAsync(new PlannerRecurrenceRequest("Open",
+            AmbiguousLocalTime: true, AmbiguousInterpretation: null)).ConfigureAwait(false);
+        Expect(!missingInterpretation.AmbiguousOrNonexistentLocalTimeHasExplicitInterpretationBeforeSave,
+            "An ambiguous local time without explicit interpretation was allowed to save");
+
+        var snoozed = await RecurrenceAsync(new PlannerRecurrenceRequest("Open",
+            ReminderDeliveryTime: "15 minutes before", ReminderDestination: "Haven notifications",
+            ReminderState: "Scheduled", Snooze: true, SnoozedUntil: "2026-12-22 09:15",
+            EventStart: "09:00", TaskDueDate: "2026-12-24")).ConfigureAwait(false);
+        Expect(snoozed.ReminderDeliveryTime == "15 minutes before" &&
+               snoozed.ReminderDestination == "Haven notifications" &&
+               snoozed.ReminderState == "Snoozed" && snoozed.SnoozedUntil == "2026-12-22 09:15" &&
+               snoozed.ReminderStates.SequenceEqual(
+                   ["Scheduled", "Fired", "Snoozed", "Dismissed"], StringComparer.Ordinal) &&
+               snoozed.ScheduledFiredSnoozedDismissedRemindersAreDifferentStates &&
+               snoozed.SnoozeChangesDeliveryTimeWithoutChangingEventStartOrTaskDueDate &&
+               snoozed.EventStart == "09:00" && snoozed.TaskDueDate == "2026-12-24",
+            "Reminder snooze did not change delivery time only or keep reminder states distinct");
+        var dismissed = await RecurrenceAsync(new PlannerRecurrenceRequest("Open",
+            Dismiss: true, TaskCompleted: false)).ConfigureAwait(false);
+        Expect(dismissed.ReminderState == "Dismissed" && dismissed.DismissDoesNotCompleteTask &&
+               !dismissed.TaskCompleted,
+            "Dismissing a reminder completed the task or did not mark the dismissed state");
+        var fired = await RecurrenceAsync(new PlannerRecurrenceRequest("Open",
+            ReminderState: "Fired")).ConfigureAwait(false);
+        Expect(fired.ReminderState == "Fired" &&
+               fired.ScheduledFiredSnoozedDismissedRemindersAreDifferentStates,
+            "Fired reminder state was not distinct");
+
+        var provider = await RecurrenceAsync(new PlannerRecurrenceRequest("Open",
+            ProviderBacked: true, SupportedProviderOperations: ["Attendees", "Meeting", "Notifications"],
+            SaveOnly: true, SendInvitations: false, SendCancellations: false))
+            .ConfigureAwait(false);
+        Expect(provider.ProviderBacked &&
+               provider.SupportedProviderOperations.SequenceEqual(
+                   ["Attendees", "Meeting", "Notifications"], StringComparer.Ordinal) &&
+               provider.SaveOnlyDistinctFromSendingInvitationsOrCancellations &&
+               !provider.SendInvitationsRequested && !provider.SendCancellationsRequested &&
+               !provider.InvitationConfirmed,
+            "Provider-backed event did not identify supported operations or distinguish save-only from invitation/cancellation effects");
+        var sendInvitations = await RecurrenceAsync(new PlannerRecurrenceRequest("Open",
+            SaveOnly: true, SendInvitations: true, SendCancellations: false)).ConfigureAwait(false);
+        Expect(sendInvitations.SendInvitationsRequested &&
+               !sendInvitations.SendCancellationsRequested &&
+               sendInvitations.SaveOnlyDistinctFromSendingInvitationsOrCancellations,
+            "Sending invitations was not distinguished from send cancellations/save-only");
+        var offline = await RecurrenceAsync(new PlannerRecurrenceRequest("Open",
+            OfflineEdit: true, ProviderRejected: true, InvitationConfirmed: true))
+            .ConfigureAwait(false);
+        Expect(offline.OfflineEditsRemainPendingAndRecoverable &&
+               !offline.InvitationConfirmed &&
+               offline.ProviderRejectionNotShownAsConfirmedInvitation,
+            "Offline edits were not pending/recoverable or a provider rejection looked like a confirmed invitation");
+
+        var referenced = await RecurrenceAsync(new PlannerRecurrenceRequest("Open",
+            LinkedFiles: ["/workspace/Plan.9to1board"], LinkedMapsDestination: "Office",
+            LinkedConnectMessage: "message-1", LinkedAgentTask: "agent-task-1",
+            SuggestedDateFromMessage: "2026-12-24", SuggestionSource: "message-1",
+            OpenLinkedPlace: true, OverdueTask: true,
+            AutomationConfiguredToSendMessage: false)).ConfigureAwait(false);
+        Expect(referenced.LinkedFiles.SequenceEqual(["/workspace/Plan.9to1board"], StringComparer.Ordinal) &&
+               referenced.LinkedMapsDestination == "Office" &&
+               referenced.LinkedConnectMessage == "message-1" &&
+               referenced.LinkedAgentTask == "agent-task-1" &&
+               referenced.LinkedReferencesRetainSourceIdentityAndPermissions &&
+               referenced.SuggestedDateFromMessage == "2026-12-24" &&
+               referenced.SuggestionSource == "message-1" &&
+               referenced.SuggestedDateEditableAndShowsSource &&
+               referenced.OpenLinkedPlaceUsesMaps &&
+               referenced.OverdueTaskDoesNotAutoSendMessageWithoutConfiguredAutomation,
+            "Referenced work did not retain source identity/permissions, keep the suggested date editable/sourced, open places in Maps or avoid automatic messages");
+
+        var conflict = await RecurrenceAsync(new PlannerRecurrenceRequest("Open",
+            ConcurrentChange: true, LocalRevision: "2", ProviderRevision: "3",
+            AffectedRecord: "Event A", Retry: true, AlreadyAccepted: true,
+            RefreshFailed: true, UnavailableSource: "Provider calendar")).ConfigureAwait(false);
+        Expect(conflict.ConflictPresented && conflict.LocalRevision == "2" &&
+               conflict.ProviderRevision == "3" && conflict.AffectedRecord == "Event A" &&
+               conflict.ConflictNamesAffectedEventOrTask &&
+               conflict.RetryDoesNotDuplicateAlreadyAcceptedChange &&
+               conflict.RefreshFailurePreservesLocallySavedWorkAndNamesUnavailableSource &&
+               conflict.UnavailableSource == "Provider calendar" &&
+               conflict.RecurrenceAndReminderRecoveryDoNotFireEveryMissedEventIndiscriminately,
+            "Conflict/recovery did not show local/provider revisions with affected record, avoid duplicate retry, preserve local work or avoid indiscriminate missed-event firing");
+
+        return "Planner recurrence: Repeat opens the recurrence editor showing frequency, selected days, end condition and upcoming occurrences; editing/deleting a generated occurrence asks This occurrence/This and following/Entire series where supported and exceptions stay associated with the original series rather than untraceable duplicate events. Event timezone remains visible when it differs from the viewer's; ambiguous/nonexistent local times receive explicit interpretation before save; DST-crossing changes preview affected occurrences; all-day dates remain dates when the viewer timezone changes. Reminder controls show delivery time relative to event/task and the shared notification destination; Scheduled/Fired/Snoozed/Dismissed are distinct states; Snooze changes delivery time without changing event start/task due date; dismissing does not complete the task. A provider-backed event identifies supported attendee/meeting/notification operations; save-only changes and sending invitations or cancellations are distinguishable before commitment; offline edits remain pending/recoverable; provider rejection is never a confirmed invitation. Links to Files, a Maps destination, a Connect message or canonical Agent task retain source identity/permissions; a date suggested from a message remains editable and shows its source; opening a linked place uses Maps; an overdue task never auto-sends a message without an explicitly configured Automation. Concurrent changes present local and provider revisions with the affected event/task named; retry never duplicates an already accepted change; failed refresh preserves locally saved work and names the unavailable source; recurrence/reminder recovery does not fire every missed event indiscriminately. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
