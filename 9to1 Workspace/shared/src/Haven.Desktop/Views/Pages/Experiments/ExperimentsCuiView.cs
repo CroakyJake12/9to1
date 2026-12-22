@@ -24,8 +24,8 @@ internal sealed class ExperimentsCuiView : ContentControl, ICuiWritableBindingCo
     private bool _disposed, _panelOpen = true;
     private string _trialId = "trial-1", _surface = "ai-studio", _question = "Which synthetic prompt setting is faster?";
     private string _selectedInputs = "synthetic-input-1,synthetic-input-2", _effectiveModel = "synthetic/model-a", _baseline = "synthetic-baseline-1";
-    private string _settings = "temperature=0.2; max_tokens=256", _measurements = "latency=120ms|measured|synthetic://evidence/run-1; quality=0.82|estimated|synthetic://evidence/quality-1";
-    private string _outcomeTrialId = "trial-1", _outcomeState = "completed", _outcomeMeasurements = "latency=95ms|measured|synthetic://evidence/run-1; quality=0.86|estimated|synthetic://evidence/quality-2", _outcomeEvidence = "", _outcomeLimitations = "", _outcomeFailureReason = "";
+    private string _settings = "temperature=0.2; max_tokens=256", _measurements = "latency|120ms|measured|synthetic://evidence/run-1; quality|0.82|estimated|synthetic://evidence/quality-1";
+    private string _outcomeTrialId = "trial-1", _outcomeState = "completed", _outcomeMeasurements = "latency|95ms|measured|synthetic://evidence/run-1; quality|0.86|estimated|synthetic://evidence/quality-2", _outcomeEvidence = "", _outcomeLimitations = "", _outcomeFailureReason = "";
     private string _leftTrialId = "trial-1", _rightTrialId = "trial-2";
     private string _baseModel = "synthetic/base-model", _baseHash = "sha256:synthetic-base", _method = "lora", _runtime = "synthetic-runtime";
     private string _licenceEvidence = "synthetic://licences/base-1", _datasetProvenance = "synthetic://datasets/dataset-1", _trainableModules = "down,up", _frozenModules = "router,shared-experts";
