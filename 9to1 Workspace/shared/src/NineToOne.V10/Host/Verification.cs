@@ -236,6 +236,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.boards-saving-output-recovery", BoardsSavingOutputRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "dev.write-workspace", WriteWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.write-sections-layout", WriteSectionsLayoutAsync).ConfigureAwait(false);
+        await Add(checks, "dev.write-formatting-content", WriteFormattingContentAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -39388,6 +39389,332 @@ public sealed class VerificationRunner
             "Reading order/accessibility did not form logical structure, update outline, anchor positioned objects, follow order in Tab/screen-reader navigation, keep visual layout from reordering content or run document check with linked issues");
 
         return "Write sections, views and page layout: the Sections pane puts its title left and New section plus right, shows authored sections/derived headings with disclosure chevrons and level icons, clicking sections reveals content while derived headings reveal their paragraph, expansion does not change selection, and the footer holds the view selector, quick Continuous/Pages/Book buttons and actual document/section word counts. New section opens a small anchored Name/Destination form; Create inserts one section and focuses its outline name; Enter commits valid names and Escape/Cancel retain the unchanged document; the section menu offers Rename/Add before/Add after/Add subsection/Move to/Duplicate/Copy link/Delete; renaming authored sections changes structural labels while derived headings edit actual heading text under the editing mode. Section grips drag-reorder with before/after/inside targets, hover expansion and edge scrolling; Move to provides the same destinations; invalid cycles/stale destinations leave the hierarchy intact; moves preserve text/objects/comments/citations/pending suggestions by identity and recompute numbering; populated deletion names content and moves it to document recovery; duplication creates new owned anchors preserving external references; outline expansion and pane width remain personal settings. Views and the Sections footer share the same menu (Continuous/Pages/Book plus Read aloud), mark the current view and Read aloud opens speech transport without changing the view; selecting a view preserves document/section/caret/comments/review state and reveals the nearest surviving anchor without creating exports/documents. Continuous stays unpaginated without paper cards/shadows/gaps while preserving page/section breaks/margins/headers/footers/footnotes/pagination; explicit breaks show quiet labelled markers when formatting marks are on, selecting a marker exposes type/properties, Delete removes only that authored break in an allowed editing mode, and header/footer content stays accessible through Insert/Document layout. Pages shows authored paper dimensions/margins; Book places facing pages in spreads retaining logical order/first-page convention; writing in Continuous later prints using the same retained page setup. Status shows Page n of m in Pages/Book or the current section in Continuous; clicking opens Go to page with numeric field/valid bounds; zoom minus/percentage/slider/plus sit at the status right with exact value/Fit width/Fit page/Actual size; zoom/pinch only change the viewport; pagination-in-progress keeps the last usable layout and shows Updating layout beside the count; opening panes never alters authored page dimensions. Document layout opens a right Layout pane with Whole document/Selected section scope, named/custom page sizes/units, orientation, margins, columns/gaps, preview above Apply, Undoable scope commit, invalid dimensions editable with explanations and Cancel preserving the last layout. Insert > Break offers Page/Section (next-page/continuous) and Column breaks where applicable at an explicit insertion point; Keep with next/Keep lines together/Widow-orphan controls apply independently without moving paragraphs between sections, persist in Continuous and surface unsatisfiable layout issues. Header/Footer insertion enters a labelled region with Done, exposes First page different/Odd-even different/Link to previous section, Page number format/starting-number form with visible section scope, exits back to body focus and uses the rich-text engine retaining fields as fields; hiding decoration in Continuous never deletes or flattens them. Heading styles/lists/tables/figures/alt text/section order form logical reading structure; outline updates with semantics; positioned objects retain reading-order anchors in Properties; Tab/screen-reader navigation follows logical order with explicit entry/exit; visual layout/facing pages never reorder assistive content; document check identifies missing alt text, ambiguous link text and heading-order issues with links to editable locations. Validation verified";
+    }
+
+    private async Task<string> WriteFormattingContentAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<WriteContentView> ContentAsync(WriteContentRequest request) =>
+            await rt.WriteContent.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var toolbar = await ContentAsync(new WriteContentRequest("Open",
+            DocumentId: "write-doc-1",
+            ToolbarLeftItems: ["Insert", "Pen", "Style", "Font", "Size", "Weight", "Bold",
+                "Italic", "Underline", "Text colour", "Highlight", "Alignment", "Lists",
+                "Spacing", "Link", "More"],
+            ToolbarRightItems: ["Views"], RangeState: "Mixed",
+            SharedFormattingShowsSelectedMixedAndUnavailableFromActualRange: true,
+            NamedStyleUpdatesParagraphSemanticsAndOutlineEntry: true,
+            LocalOverridesDistinguishableFromStyleDefinition: true,
+            ToolbarFocusPreservesEditorRange: true,
+            EscapeFromNestedPickerRestoresRangeWithoutApplyingPreview: true,
+            TextRemainsEditableWhenCopiedToOtherWorkApps: true,
+            NamedStyles: ["Title", "Subtitle", "Heading 1", "Heading 2", "Body", "Quote"],
+            StyleOffersTitleSubtitleHeadingsBodyQuoteWithLivePreviews: true,
+            ModifyStyleShowsDocumentWideScope: true,
+            UpdateStyleFromSelectionIdentifiesAdoptedProperties: true,
+            FontAndSizeSupportSearchOrNumericWithMixedVisibleUntilReplaced: true,
+            MissingFontsShowRequestedAndEffectiveFallbackSeparately: true,
+            BoldAndNumericWeightReferToOneUnderlyingValue: true,
+            Changing9UiAppearanceRewritesAuthoredTypography: true))
+            .ConfigureAwait(false);
+        Expect(toolbar.ToolbarOrderCorrectWithViewsAtRight &&
+               toolbar.ToolbarLeftItems.Count == 16 &&
+               toolbar.RangeState == "Mixed" &&
+               toolbar.SharedFormattingShowsSelectedMixedAndUnavailableFromActualRange &&
+               toolbar.NamedStyleUpdatesParagraphSemanticsAndOutlineEntry &&
+               toolbar.LocalOverridesDistinguishableFromStyleDefinition &&
+               toolbar.ToolbarFocusPreservesEditorRange &&
+               toolbar.EscapeFromNestedPickerRestoresRangeWithoutApplyingPreview &&
+               toolbar.TextRemainsEditableWhenCopiedToOtherWorkApps &&
+               toolbar.StyleOffersNamedStylesWithLivePreviews &&
+               toolbar.NamedStyles.Count == 6 &&
+               toolbar.ModifyStyleShowsDocumentWideScope &&
+               toolbar.UpdateStyleFromSelectionIdentifiesAdoptedProperties &&
+               toolbar.FontAndSizeSupportSearchOrNumericWithMixedVisibleUntilReplaced &&
+               toolbar.MissingFontsShowRequestedAndEffectiveFallbackSeparately &&
+               toolbar.BoldAndNumericWeightReferToOneUnderlyingValue &&
+               !toolbar.Changing9UiAppearanceRewritesAuthoredTypography,
+            "Write text toolbar/styles did not show Insert/Pen-first order/Views right, shared range/Mixed formatting, style semantics/outline/live previews, toolbar range preservation, editable copy or protect typography from 9UI theme");
+        var badToolbar = await ContentAsync(new WriteContentRequest("Toolbar",
+            ToolbarLeftItems: ["Pen", "Insert"], ToolbarRightItems: ["Views"]))
+            .ConfigureAwait(false);
+        Expect(!badToolbar.ToolbarOrderCorrectWithViewsAtRight,
+            "Wrong Write toolbar order was treated as specified");
+
+        var properties = await ContentAsync(new WriteContentRequest("Properties",
+            SelectedType: "Paragraph",
+            ParagraphFields: ["alignment", "indentation", "line spacing", "spacing before",
+                "spacing after", "pagination constraints"],
+            ParagraphFieldsIncludeAlignmentIndentLineSpacingSpacingAndPaginationUnits: true,
+            ListFields: ["bullet or numbering style", "start value", "continue or restart",
+                "indentation"],
+            ListFieldsExposeStyleStartContinueRestartAndIndent: true,
+            InvalidValueRemainsInFieldWithLocalError: true,
+            EnterCommitsValidChangeEscapeRestoresPreviousValue: true,
+            SelectionChangeWhileInvalidDoesNotApplyToNewParagraph: true,
+            ClosingPropertiesRetainsCommittedChangesAndRange: true))
+            .ConfigureAwait(false);
+        Expect(properties.PropertiesPaneWithTitleXAndSelectedType &&
+               properties.SelectedType == "Paragraph" &&
+               properties.ParagraphFieldsIncludeRequiredWithUnits &&
+               properties.ParagraphFields.Count == 6 &&
+               properties.ListFieldsExposeRequiredControls &&
+               properties.ListFields.Count == 4 &&
+               properties.InvalidValueRemainsInFieldWithLocalError &&
+               properties.EnterCommitsEscapeRestoresPreviousValue &&
+               properties.SelectionChangeWhileInvalidDoesNotApplyToNewParagraph &&
+               properties.ClosingPropertiesRetainsCommittedChangesAndRange,
+            "Paragraph/list properties did not expose required fields/units, local invalid error, Enter/Escape behavior, safe selection change or retain committed changes/range on close");
+        var badInvalid = await ContentAsync(new WriteContentRequest("Properties",
+            InvalidValueRemainsInFieldWithLocalError: false,
+            EnterCommitsValidChangeEscapeRestoresPreviousValue: false,
+            SelectionChangeWhileInvalidDoesNotApplyToNewParagraph: false))
+            .ConfigureAwait(false);
+        Expect(!badInvalid.InvalidValueRemainsInFieldWithLocalError &&
+               !badInvalid.EnterCommitsEscapeRestoresPreviousValue &&
+               !badInvalid.SelectionChangeWhileInvalidDoesNotApplyToNewParagraph,
+            "Property invalid/Enter-Escape/selection change failures were treated as safe");
+
+        var catalogue = await ContentAsync(new WriteContentRequest("InsertCatalogue",
+            InsertCatalogueGroups: ["Text and structure", "Tables", "Media", "Drawing",
+                "Mathematics", "References", "Linked content"],
+            InsertCatalogueEntries: ["Table", "Image", "Audio", "Video", "Shape", "Text box",
+                "Equation", "Graph", "Hyperlink", "Bookmark", "Citation", "Footnote",
+                "Endnote", "Contents", "Header", "Footer", "Break"],
+            InsertCatalogueAnchoredBelowButtonWithGroups: true,
+            InsertEntryInsertsSimpleObjectOrOpensParameterForm: true,
+            LinkOrSourcePickerShowsCopyReferenceBeforeCommit: true,
+            ClosingCatalogueOrCancellingFormLeavesNoEmptyObject: true))
+            .ConfigureAwait(false);
+        Expect(catalogue.InsertCatalogueAnchoredWithRequiredGroups &&
+               catalogue.InsertCatalogueGroups.Count == 7 &&
+               catalogue.InsertCatalogueCoversRequiredEntries &&
+               catalogue.InsertCatalogueEntries.Count == 17 &&
+               catalogue.InsertEntryInsertsSimpleObjectOrOpensParameterForm &&
+               catalogue.LinkOrSourcePickerShowsCopyReferenceBeforeCommit &&
+               catalogue.ClosingCatalogueOrCancellingFormLeavesNoEmptyObject,
+            "Insert catalogue did not anchor with seven groups, cover required entries, insert simple/parameter-form objects, show copy/reference semantics or avoid empty objects on cancel");
+        var badEntries = await ContentAsync(new WriteContentRequest("InsertCatalogue",
+            InsertCatalogueEntries: ["Table", "Image"])).ConfigureAwait(false);
+        Expect(!badEntries.InsertCatalogueCoversRequiredEntries,
+            "Incomplete Insert catalogue entries were treated as complete");
+
+        var table = await ContentAsync(new WriteContentRequest("TablesFigures",
+            TableRows: 3, TableColumns: 4,
+            TableGridChooserAndNumericFields: true,
+            TableCellsContainSharedEditableRichContent: true,
+            SingleClickSelectsCellEnterDoubleClickEntersContent: true,
+            ActiveTableClickMovesCaretToCell: true,
+            TableSelectRevealsOperationsBorderFillHeaderRepeatSizing: true,
+            FigureRetainsImageAltCaptionNumberingDistinct: true,
+            CaptionFormShowsLabelTextNumberingBelowFigure: true,
+            CrossReferencesTargetCaptionStableIdentity: true,
+            MovingTableOrFigurePreservesCaptionAndReferences: true,
+            BrokenReferenceVisibleAndRepairable: true)).ConfigureAwait(false);
+        Expect(table.TableGridChooserAndNumericFields &&
+               table.TableRows == 3 && table.TableColumns == 4 &&
+               table.TableCellsContainSharedEditableRichContent &&
+               table.SingleClickSelectsCellEnterDoubleClickEntersContent &&
+               table.ActiveTableClickMovesCaretToCell &&
+               table.TableSelectRevealsOperationsBorderFillHeaderRepeatSizing &&
+               table.FigureRetainsImageAltCaptionNumberingDistinct &&
+               table.CaptionFormShowsLabelTextNumberingBelowFigure &&
+               table.CrossReferencesTargetCaptionStableIdentity &&
+               table.MovingTableOrFigurePreservesCaptionAndReferences &&
+               table.BrokenReferenceVisibleAndRepairable,
+            "Tables/figures did not provide grid/numeric sizing, rich cells, cell selection/entry, table operations, distinct figure data, caption form, stable cross-references, move preservation or repairable broken references");
+        var badTable = await ContentAsync(new WriteContentRequest("TablesFigures",
+            TableRows: 0, TableColumns: 0,
+            BrokenReferenceVisibleAndRepairable: false)).ConfigureAwait(false);
+        Expect(!badTable.TableGridChooserAndNumericFields &&
+               !badTable.BrokenReferenceVisibleAndRepairable,
+            "Invalid table or hidden broken reference was treated as safe");
+
+        var objects = await ContentAsync(new WriteContentRequest("ObjectsWrapping",
+            ObjectBorderClickSelectsPlacementDoubleClickEntersNativeEditor: true,
+            SelectedObjectsShowResizeAndRotationHandles: true,
+            WrapChoices: ["In line", "Square", "Tight", "Behind text", "In front of text"],
+            WrapCinChoiceShowsEffectsPreview: true,
+            TightUsesTransformedOuterGeometryContourIncludingStroke: true,
+            ImagesUseAuthoredCropBoundaryByDefault: true,
+            WrapContourIdentifiesGeometryOrCropBoundary: true,
+            UseAlphaContourSeparateExplicitImageChoiceWhenSupported: true,
+            UnsupportedObjectRetainsDisabledTightWithExplanation: true,
+            ImportedUnsupportedContour: null,
+            ImportedUnsupportedContourRetainsSavedDataAndShowsUnsupported: true,
+            OffersOpenOriginalOrChooseSupportedContour: true,
+            SilentlySubstitutesSquareOrCropContour: true,
+            AnchorMarkerTarget: "paragraph-1",
+            AnchorMarkerIdentifiesAttachedParagraphOrSection: true,
+            PropertiesExposesExactSizeOffsetsAndLock: true,
+            LayoutLockPreventsGeometryChangesRetainsTextEdits: true,
+            KeyboardArrowNudgingAppliesOnlyToObjectSelection: true))
+            .ConfigureAwait(false);
+        Expect(objects.ObjectBorderClickSelectsPlacementDoubleClickEntersNativeEditor &&
+               objects.SelectedObjectsShowResizeAndRotationHandles &&
+               objects.WrapChoiceShowsEffectsPreview && objects.WrapChoices.Count == 5 &&
+               objects.TightUsesTransformedOuterGeometryContourIncludingStroke &&
+               objects.ImagesUseAuthoredCropBoundaryByDefault &&
+               objects.WrapContourIdentifiesGeometryOrCropBoundary &&
+               objects.UseAlphaContourSeparateExplicitImageChoiceWhenSupported &&
+               objects.UnsupportedObjectRetainsDisabledTightWithExplanation &&
+               objects.ImportedUnsupportedContourRetainsSavedDataAndShowsUnsupported &&
+               objects.OffersOpenOriginalOrChooseSupportedContour &&
+               !objects.SilentlySubstitutesSquareOrCropContour &&
+               objects.AnchorMarkerIdentifiesAttachedParagraphOrSection &&
+               objects.AnchorMarkerTarget == "paragraph-1" &&
+               objects.PropertiesExposesExactSizeOffsetsAndLock &&
+               objects.LayoutLockPreventsGeometryChangesRetainsTextEdits &&
+               objects.KeyboardArrowNudgingAppliesOnlyToObjectSelection,
+            "Objects/wrapping did not select/enter objects, show resize/rotation handles, offer wrap choices/previews, Tight geometry/crop/alpha boundaries, unsupported Tight handling, anchor marker/properties/lock or object-only arrow nudging");
+        var importedContour = await ContentAsync(new WriteContentRequest("ObjectsWrapping",
+            ImportedUnsupportedContour: "legacy-contour:custom",
+            ImportedUnsupportedContourRetainsSavedDataAndShowsUnsupported: true,
+            OffersOpenOriginalOrChooseSupportedContour: true)).ConfigureAwait(false);
+        Expect(importedContour.ImportedUnsupportedContour == "legacy-contour:custom" &&
+               importedContour.ImportedUnsupportedContourRetainsSavedDataAndShowsUnsupported &&
+               importedContour.OffersOpenOriginalOrChooseSupportedContour &&
+               !importedContour.SilentlySubstitutesSquareOrCropContour,
+            "Imported unsupported contour did not retain data/show Unsupported or offer Open original/Choose contour");
+        var badAnchor = await ContentAsync(new WriteContentRequest("ObjectsWrapping",
+            AnchorMarkerTarget: null, AnchorMarkerIdentifiesAttachedParagraphOrSection: true))
+            .ConfigureAwait(false);
+        Expect(!badAnchor.AnchorMarkerIdentifiesAttachedParagraphOrSection,
+            "Missing anchor marker target was treated as attached");
+
+        var equation = await ContentAsync(new WriteContentRequest("EquationGraphDrawing",
+            EquationExpression: "E=mc^2", GraphExpressions: "y = sin(x)",
+            UsesSameSemanticEditorsAndRenderingForEquationAndGraph: true,
+            LinkedDatasetsAndChartsRetainDataOwnership: true,
+            PenActivatesExplicitAuthoredDrawingWithControls: true,
+            EraserExposesSegmentAndWholeStrokeSharedRules: true,
+            InkRetainsOwnEditableStrokeObjectsAndDocumentAnchor: true,
+            InkFlattensWrittenPage: true,
+            SelectedDrawingEditableWithSharedShapeAndPathTools: true,
+            MovingViewsPreservesChosenAnchoringPolicyAndExportOmitsAdornments: true))
+            .ConfigureAwait(false);
+        Expect(equation.UsesSameSemanticEditorsAndRenderingForEquationAndGraph &&
+               equation.EquationExpression == "E=mc^2" &&
+               equation.GraphExpressions == "y = sin(x)" &&
+               equation.LinkedDatasetsAndChartsRetainDataOwnership &&
+               equation.PenActivatesExplicitAuthoredDrawingWithControls &&
+               equation.EraserExposesSegmentAndWholeStrokeSharedRules &&
+               equation.InkRetainsOwnEditableStrokeObjectsAndDocumentAnchor &&
+               !equation.InkFlattensWrittenPage &&
+               equation.SelectedDrawingEditableWithSharedShapeAndPathTools &&
+               equation.MovingViewsPreservesChosenAnchoringPolicyAndExportOmitsAdornments,
+            "Equation/graph/drawing did not share semantic editors/rendering/Data ownership, keep explicit Pen/eraser/editable ink objects, allow drawing editing or preserve anchoring/export omission across views");
+
+        var notes = await ContentAsync(new WriteContentRequest("NotesCitationsContents",
+            FootnoteReference: "1", NoteContent: "See appendix",
+            FootnoteCreatesSemanticReferenceAtCaretAndMovesFocusToNote: true,
+            EndnoteUsesSelectedSectionOrDocumentEnd: true,
+            NoteEditorShowsGeneratedMarkerAndReturnToReference: true,
+            NotesSupportRichTextAndRemainEditableInContinuousViaExpansionOrReferences: true,
+            RenumberingPreservesNoteIdentity: true,
+            DeletingMarkerDisclosesAttachedNoteInUndoableChange: true,
+            ImportedNotesReduceToUnrelatedParagraphs: true,
+            CitationSources: ["Source: Island Report — APA"],
+            CitationStyle: "APA",
+            CitationOpensSourcePickerWithAddSourceSearchAndStyle: true,
+            AddingSourceShowsBibliographicFieldsBeforeSaveAndInsert: true,
+            InsertedCitationRetainsSourceIdentityAndExposesEditOpenRemove: true,
+            BibliographyRendersSameCitedSourceCollection: true,
+            ContentsShowsHeadingLevelAndPresentationPreviewThenEditableGeneratedObject: true,
+            UpdatingContentsRefreshesHeadingsAndPagesWithoutOverwritingText: true,
+            UnsupportedImportedCitationFieldsInspectableWithCompatibility: true))
+            .ConfigureAwait(false);
+        Expect(notes.FootnoteCreatesSemanticReferenceAtCaretAndMovesFocusToNote &&
+               notes.EndnoteUsesSelectedSectionOrDocumentEnd &&
+               notes.NoteEditorShowsGeneratedMarkerAndReturnToReference &&
+               notes.NotesSupportRichTextAndRemainEditableInContinuousViaExpansionOrReferences &&
+               notes.RenumberingPreservesNoteIdentity &&
+               notes.DeletingMarkerDisclosesAttachedNoteInUndoableChange &&
+               !notes.ImportedNotesReduceToUnrelatedParagraphs &&
+               notes.CitationOpensSourcePickerWithAddSourceSearchAndStyle &&
+               notes.AddingSourceShowsBibliographicFieldsBeforeSaveAndInsert &&
+               notes.InsertedCitationRetainsSourceIdentityAndExposesEditOpenRemove &&
+               notes.BibliographyRendersSameCitedSourceCollection &&
+               notes.ContentsShowsHeadingLevelAndPresentationPreviewThenEditableGeneratedObject &&
+               notes.UpdatingContentsRefreshesHeadingsAndPagesWithoutOverwritingText &&
+               notes.UnsupportedImportedCitationFieldsInspectableWithCompatibility,
+            "Footnotes/citations/contents did not create semantic notes with marker/return, support continuous editing/renumbering/undoable marker deletion, preserve imported notes, provide source picker/bibliography/citation identity or editable generated contents with safe update");
+        var lostNote = await ContentAsync(new WriteContentRequest("NotesCitationsContents",
+            DeletingMarkerDisclosesAttachedNoteInUndoableChange: false,
+            UpdatingContentsRefreshesHeadingsAndPagesWithoutOverwritingText: false))
+            .ConfigureAwait(false);
+        Expect(!lostNote.DeletingMarkerDisclosesAttachedNoteInUndoableChange &&
+               !lostNote.UpdatingContentsRefreshesHeadingsAndPagesWithoutOverwritingText,
+            "Marker deletion/contents update that lost disclosure or overwrote text was treated as safe");
+
+        var links = await ContentAsync(new WriteContentRequest("LinksBookmarksReferences",
+            LinkOpensTextAndDestinationFieldsForRetainedRange: true,
+            DestinationAcceptsExternalAddressHeadingBookmarkSectionOrCompatibleOriginal: true,
+            InsertBookmarkSavesNamedAnchorWithoutVisibleFiller: true,
+            FollowingInternalReferenceRevealsTargetRetainsReturnPosition: true,
+            EditingLinkSeparateMenuAction: true,
+            CopySectionLinkPreservesDocumentAndSectionIdentity: true,
+            ReferenceLabelsAndPageNumbersUpdateWhenTargetChanges: true,
+            UnresolvedOrDeniedTargetClearlyIdentifiedNotRedirected: true))
+            .ConfigureAwait(false);
+        Expect(links.LinkOpensTextAndDestinationFieldsForRetainedRange &&
+               links.DestinationAcceptsExternalAddressHeadingBookmarkSectionOrCompatibleOriginal &&
+               links.InsertBookmarkSavesNamedAnchorWithoutVisibleFiller &&
+               links.FollowingInternalReferenceRevealsTargetRetainsReturnPosition &&
+               links.EditingLinkSeparateMenuAction &&
+               links.CopySectionLinkPreservesDocumentAndSectionIdentity &&
+               links.ReferenceLabelsAndPageNumbersUpdateWhenTargetChanges &&
+               links.UnresolvedOrDeniedTargetClearlyIdentifiedNotRedirected,
+            "Links/bookmarks/references did not expose text/destination fields, accept destinations, save invisible anchors, reveal targets with return position, separate edit action, preserve section links, update labels/page numbers or identify unresolved targets");
+        var unresolvedLink = await ContentAsync(new WriteContentRequest("LinksBookmarksReferences",
+            UnresolvedOrDeniedTargetClearlyIdentifiedNotRedirected: false,
+            ReferenceLabelsAndPageNumbersUpdateWhenTargetChanges: false)).ConfigureAwait(false);
+        Expect(!unresolvedLink.UnresolvedOrDeniedTargetClearlyIdentifiedNotRedirected &&
+               !unresolvedLink.ReferenceLabelsAndPageNumbersUpdateWhenTargetChanges,
+            "Unresolved link redirection/stale labels were treated as safe");
+
+        var spelling = await ContentAsync(new WriteContentRequest("SpellingLanguageSearch",
+            SpellingWord: "recieve", SpellingSuggestions: ["receive", "relieve"],
+            SpellingUsesRestrainedUnderline: true,
+            SpellingMenuShowsReplacementsIgnoreAddToDictionary: true,
+            ReplacementChangesOnlyIdentifiedWord: true,
+            DocumentLanguage: "en-GB",
+            LanguageAvailableForDocumentAndRangeWithSpellingHyphenationEffect: true,
+            FindQuery: "island",
+            FindSearchesCurrentDocumentWithNextPreviousAndCount: true,
+            ReplaceWith: "Island",
+            ReplaceShowsFindReplaceWithMatchCaseWholeWordAndScope: true,
+            AiSearchSeparateModeReturnsSourceLinkedFindingsWithoutRewriting: true))
+            .ConfigureAwait(false);
+        Expect(spelling.SpellingWord == "recieve" &&
+               spelling.SpellingSuggestions.SequenceEqual(["receive", "relieve"], StringComparer.Ordinal) &&
+               spelling.SpellingUsesRestrainedUnderline &&
+               spelling.SpellingMenuShowsReplacementsIgnoreAddToDictionary &&
+               spelling.ReplacementChangesOnlyIdentifiedWord &&
+               spelling.DocumentLanguage == "en-GB" &&
+               spelling.LanguageAvailableForDocumentAndRangeWithEffectStated &&
+               spelling.FindSearchesDocumentWithNextPreviousAndCount &&
+               spelling.FindQuery == "island" &&
+               spelling.ReplaceWith == "Island" &&
+               spelling.ReplaceShowsRequiredControlsAndVisibleScope &&
+               spelling.AiSearchSeparateModeReturnsSourceLinkedFindingsWithoutRewriting,
+            "Spelling/language/search did not show restrained underline/replacements/Ignore/Add dictionary, targeted replacement, document/range language, Find results/count, Replace controls/scope or separate AI search");
+        var noSpelling = await ContentAsync(new WriteContentRequest("SpellingLanguageSearch",
+            SpellingWord: "recieve", SpellingSuggestions: [],
+            SpellingMenuShowsReplacementsIgnoreAddToDictionary: true,
+            FindQuery: "", FindSearchesCurrentDocumentWithNextPreviousAndCount: true,
+            ReplaceShowsFindReplaceWithMatchCaseWholeWordAndScope: false,
+            AiSearchSeparateModeReturnsSourceLinkedFindingsWithoutRewriting: false))
+            .ConfigureAwait(false);
+        Expect(!noSpelling.SpellingMenuShowsReplacementsIgnoreAddToDictionary &&
+               !noSpelling.FindSearchesDocumentWithNextPreviousAndCount &&
+               !noSpelling.ReplaceShowsRequiredControlsAndVisibleScope &&
+               !noSpelling.AiSearchSeparateModeReturnsSourceLinkedFindingsWithoutRewriting,
+            "Missing spelling suggestions/Find query/Replace controls/AI search mode were treated as complete");
+
+        return "Write writing, formatting and inserted objects: toolbar places Insert/Pen first, then Style/Font/Size/Weight/emphasis/colour/highlight/alignment/lists/spacing/Link/More with Views at the right; shared formatting shows selected/Mixed/unavailable values from the actual range; named styles update paragraph semantics/outline entries and local overrides stay distinguishable; toolbar focus preserves the range and Escape from nested pickers restores it without preview; copied text stays editable. Styles offer Title/Subtitle/Headings/Body/Quote with live previews, Modify shows document-wide scope, Update from selection names adopted properties, Font/Size fields support search or numeric values with Mixed until replaced, missing fonts show requested/effective fallbacks, bold and numeric weight are one value, and 9UI appearance never rewrites authored typography. Properties opens a right pane with type title/X and paragraph alignment/indentation/line spacing/spacing/pagination-constraint fields plus list style/start/continue-restart/indent; invalid values stay in their field with local errors, Enter commits, Escape restores, selection changes never apply invalid fields elsewhere and closing keeps committed changes/range. Insert opens the anchored searchable catalogue grouped Text and structure/Tables/Media/Drawing/Mathematics/References/Linked content with required entries; simple entries insert directly or open parameter forms, link/source pickers show copy/reference semantics and closing/cancelling leaves no empty objects. Tables use grid/numeric sizing with rich editable cells, click selects and Enter/double-click enters content, active-table clicks move the caret, selected tables expose row/column/border/fill/header/size operations; figures retain image/alt/caption/numbering separately, caption forms sit below the figure, cross-references target stable caption identities, moving preserves caption/references and broken references remain visible/repairable. Objects select on border click and enter native editors on double-click/Enter, show resize/rotation handles, offer In line/Square/Tight/Behind text/In front of text with previews, Tight uses transformed outer geometry/stroke, images default to crop boundary, Contour properties identify Geometry/Crop boundary, Use alpha contour is a separate explicit supported image choice, unsupported kinds keep disabled Tight with explanations, imported unsupported contours retain data/status with Open original or Choose contour without silent substitution, anchor markers name attached paragraphs/sections, Properties expose exact size/offsets/lock, layout lock blocks geometry changes while keeping text edits and arrow nudging applies only to object selection. Equations/graphs use the shared semantic editors/rendering with Data ownership retained for linked datasets/charts; Pen activates explicit authored drawing with shared controls, Eraser offers Segment/Whole stroke, ink retains editable stroke objects/document anchors without flattening the page, selected drawings use shared shape/path tools and moving views preserves anchoring while export omits adornments. Footnotes create semantic references at the caret and focus note content; Endnotes use section/document end; note editors show generated markers and Return to reference; notes accept rich text and stay editable in Continuous via expansion or References; renumbering preserves identities and deleting markers discloses attached notes in undoable changes. Citation opens a source picker with Add source/search/style, adding shows bibliographic fields before Save/Insert, inserted citations retain source identity with Edit/Open/Remove, bibliography renders the same cited collection, Contents previews heading levels/presentation then inserts an editable generated object and Update refreshes headings/pages without overwriting text; unsupported imported citation fields stay inspectable with compatibility. Link opens Text/Destination fields for the retained range accepting external addresses/headings/bookmarks/sections/compatible originals; bookmarks save named anchors without filler, following internal references reveals targets with a return position, link editing is a separate menu action, Copy section link preserves document/section identity, labels/page numbers update with targets and unresolved/denied targets are clearly identified. Spelling uses a restrained underline and context menu with replacement suggestions/Ignore/Add to dictionary changing only the identified word; document/range language states spelling/hyphenation effects; Find searches the current document with next/previous/count, Replace shows Find/Replace with/Match case/Whole word/visible scope and AI search stays a separate mode returning source-linked findings without rewriting. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
