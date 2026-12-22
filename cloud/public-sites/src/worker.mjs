@@ -8,7 +8,7 @@ import {authRoute} from './auth.mjs';
 import {json} from './security.mjs';
 import {styles,script} from './site-assets.mjs';
 import {NINE_LOGO_URL,CAKEMODS_LOGO_URL,brandAssetResponse} from './brand-assets.mjs';
-export const VERSION='2026-11-17.1-preview-design';
+export const VERSION='2026-12-22.1-safety-blog';
 function site(request,env){
  const url=new URL(request.url),host=url.hostname;
  if(['cakemods.com','www.cakemods.com'].includes(host))return {brand:'cake',origin:'https://cakemods.com'};
@@ -33,7 +33,7 @@ export async function fetchRequest(request,env){
   if(path==='/assets/site.js')return secure(new Response(request.method==='HEAD'?null:script,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'public,max-age=300'}}));
   if(path==='/favicon.svg')return secure(new Response(null,{status:302,headers:{location:brand==='cake'?CAKEMODS_LOGO_URL:NINE_LOGO_URL,'cache-control':'public,max-age=300'}}));
   if(path==='/robots.txt')return secure(new Response(preview?'User-agent: *\nDisallow: /':'User-agent: *\nAllow: /\nDisallow: /account\nDisallow: /auth/\nDisallow: /api/\nSitemap: '+origin+'/sitemap.xml',{headers:{'content-type':'text/plain'}}));
-  if(path==='/sitemap.xml'){const paths=brand==='cake'?['/','/products/','/communities/','/privacy/','/terms/','/cookies/']:['/','/apps/','/ai/','/about/','/privacy/','/terms/','/cookies/'];return secure(new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${paths.map(p=>`<url><loc>${origin}${p}</loc></url>`).join('')}</urlset>`,{headers:{'content-type':'application/xml'}}));}
+  if(path==='/sitemap.xml'){const paths=brand==='cake'?['/','/products/','/communities/','/privacy/','/terms/','/cookies/']:['/','/apps/','/ai/','/about/','/blog/','/blog/agentic-misalignment-uefn/','/privacy/','/terms/','/cookies/'];return secure(new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${paths.map(p=>`<url><loc>${origin}${p}</loc></url>`).join('')}</urlset>`,{headers:{'content-type':'application/xml'}}));}
   const redirects={'/member-login/':'/auth/sign-in','/member-register/':'/auth/sign-up','/member-dashboard/':'/account','/9to1-studio/':'https://9to1.uk/','/9to1-ai/':'https://9to1.uk/ai/','/ai/':brand==='cake'?'https://9to1.uk/ai/':null,'/roadmap/':'https://trello.com/b/GB0oqo1e/cake-roadmap'};
   if(redirects[path])return secure(new Response(null,{status:302,headers:{location:redirects[path]}}));
   if(!path.endsWith('/')&&path!=='/account')return secure(new Response(null,{status:308,headers:{location:origin+path+'/'}}));
