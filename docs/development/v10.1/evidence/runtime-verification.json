@@ -1,929 +1,935 @@
 {
   "runtimeVersion": "10.1.0",
-  "startedAt": "2026-12-22T03:39:37.3444183+00:00",
-  "finishedAt": "2026-12-22T03:40:01.1343929+00:00",
-  "dataDirectory": "/tmp/v10-verify-e71e6d71ad7c4b3383dcf2a4e3d8c5ac",
+  "startedAt": "2026-12-22T04:04:48.8138168+00:00",
+  "finishedAt": "2026-12-22T04:05:12.0635329+00:00",
+  "dataDirectory": "/tmp/v10-verify-67a4d4e2a40b4e8abd9fc8a4405d43ef",
   "checks": [
     {
       "name": "governance.ownership-catalogue-and-aliases",
       "passed": true,
       "detail": "0 ownership issues; 10 legacy aliases; duplicate-owner refused",
-      "elapsedMs": 51.9584
+      "elapsedMs": 45.029
     },
     {
       "name": "trust.deny-by-default",
       "passed": true,
       "detail": "unpermitted principal denied (no grant), unregistered capability denied, revoked session invalid",
-      "elapsedMs": 73.7127
+      "elapsedMs": 73.0612
     },
     {
       "name": "trust.exact-approval-and-idempotency",
       "passed": true,
       "detail": "self-approval denied; changed parameters/revision rejected; exact operation committed once; idempotent replay held; approval single-use; missing approval denied",
-      "elapsedMs": 153.7649
+      "elapsedMs": 173.4554
     },
     {
       "name": "trust.exact-approval-preservation",
       "passed": true,
       "detail": "approval identifies caller/action/targets/revisions/scope/consequence/parameters; dismiss/cancel preserves the prior grant and source/target state; changed caller/action/target/revision/scope/parameters are refused without reusing the approval; exact conditions still validate and are not consumed by validation",
-      "elapsedMs": 188.4633
+      "elapsedMs": 200.9047
     },
     {
       "name": "trust.revocation-secrets-sandbox",
       "passed": true,
       "detail": "grant revocation fenced; secret brokered without value leakage; deletion limitations disclosed; sandbox violation terminated; widening required a new Guardian decision",
-      "elapsedMs": 217.0318
+      "elapsedMs": 200.125
     },
     {
       "name": "trust.account-recovery",
       "passed": true,
       "detail": "real recovery-contact challenge; wrong contact/code refused; old sessions revoked; old password refused; new password accepted",
-      "elapsedMs": 181.798
+      "elapsedMs": 175.6548
     },
     {
       "name": "info.resources-files-conflict-retention",
       "passed": true,
       "detail": "identity retained across move; stale commit conflicted; restore created a new revision; denied resolve leaked nothing; file move/copy/trash/restore/delete; legal hold blocked then released",
-      "elapsedMs": 303.7674
+      "elapsedMs": 274.6136
     },
     {
       "name": "info.resource-open-contract",
       "passed": true,
       "detail": "open request identifies resource/provider reference, owner, revision policy and view/edit mode; original, follow-reference and independent copy are distinct; stale pinned open reports current revision and preserves source; missing owner preserves target with install/connect/repair offers; denied open is neutral with no title leak",
-      "elapsedMs": 209.1561
+      "elapsedMs": 221.7968
     },
     {
       "name": "info.export-contract",
       "passed": true,
       "detail": "export plan identifies source revisions, format, range, options and destination; output has its own saved state and exists only when written; failed export retains source intent/options; retry without refresh refuses changed source and explicit refresh exports the current revision; download only for existing output; denied failure stays neutral",
-      "elapsedMs": 143.9263
+      "elapsedMs": 150.9829
     },
     {
       "name": "info.draft-save-contract",
       "passed": true,
       "detail": "edit creates recoverable pending draft before canonical change; owner save commits revision 2 as saved locally with separate sync pending; reopen surfaces recoverable draft without overwrite; stale save reports base/local/incoming conflict and never overwrites newer revision; denied save is read-only retaining draft and offering a permitted save-copy destination; save copy creates independent resource with provenance; discarded draft is not recoverable",
-      "elapsedMs": 164.5217
+      "elapsedMs": 173.0684
     },
     {
       "name": "info.saving-synced-status",
       "passed": true,
       "detail": "draft status distinguishes pending changes, saved locally with sync pending, and synced only after a confirmed sync operation; a local save never claims synced/upload; unsaved later changes return to pending and cannot be marked synced; synced status persists across reopen",
-      "elapsedMs": 67.8703
+      "elapsedMs": 64.0421
     },
     {
       "name": "info.host-composition",
       "passed": true,
       "detail": "hosted views omit duplicate browser tabs/address bar/profile controls/model selector; standalone views provide standalone controls; opening another view, detaching, reattaching and opening by run reconnect the same document, run and service state without copying or resubmitting; a different run is rejected; denied resource view is refused",
-      "elapsedMs": 107.6287
+      "elapsedMs": 115.935
     },
     {
       "name": "info.sync-operations",
       "passed": true,
       "detail": "sync retains operation identity, source/base revisions, content hash and separate queued/transferred/confirmed states; duplicate operation/confirm/reconnect never duplicates content; stale update records base/local/incoming conflict evidence and never displaces newer local revision; reconnect reconciles confirmed work before retry list; denied queue is refused",
-      "elapsedMs": 145.0224
+      "elapsedMs": 146.2269
     },
     {
       "name": "info.device-scope",
       "passed": true,
       "detail": "pairing retains authenticated device identity, trust record and declared capabilities with no automatic exposure; explicit personal and organisation scopes stay separate; files grant does not expose memory/models/desktop or unlisted capability; revocation blocks all future authorisation; foreign pairing/inspection refused",
-      "elapsedMs": 95.4269
+      "elapsedMs": 94.2962
     },
     {
       "name": "info.app-registration",
       "passed": true,
       "detail": "app registration retains stable identity, version, resource types, create/open routes, actions and required capabilities; resource resolution returns routes/actions/capabilities before opening and reports not_registered/unsupported_type neutrally; registration does not start a runtime, open a window or grant access/capabilities; invalid routes/actions are refused",
-      "elapsedMs": 72.9308
+      "elapsedMs": 91.5148
     },
     {
       "name": "info.ai-proposal-review",
       "passed": true,
       "detail": "AI proposal identifies target, expected revision, affected changes and originating run; Data mutation before review is refused even with Take actions preference; review shows before/proposed content and changes; apply commits the reviewed proposal once; reject preserves the source; stale apply/propose refuses without overwriting newer revision; unpermitted proposal is refused",
-      "elapsedMs": 141.4874
+      "elapsedMs": 133.3273
     },
     {
       "name": "info.external-effects",
       "passed": true,
       "detail": "external effects retain action identity and confirmed receipt across send/purchase/publish/execute/grant/delete; uncertain acknowledgement is explicit with reconciliation path; retry/reopen/branch/edit/reconstructed UI never repeats a confirmed effect; reconcile as confirmed uses owner receipt and as not-applied returns to pending; unpermitted begin is denied",
-      "elapsedMs": 120.7569
+      "elapsedMs": 132.342
     },
     {
       "name": "info.concurrent-edits",
       "passed": true,
       "detail": "stale expected revision produces inspectable conflict with current/incoming content and never overwrites independent work; preserve-both keeps both versions with conflict provenance; merge retains source/merged revisions and recovery record; recovery restores pre-merge content as a new revision; stale merge refuses and preserves newer revision; unpermitted inspect/edit denied",
-      "elapsedMs": 165.2688
+      "elapsedMs": 178.4105
     },
     {
       "name": "info.revocation-narrowing",
       "passed": true,
       "detail": "grant narrowing revokes the original and issues narrowed scopes so subsequent protected writes are denied while read remains; in-flight/offline cleanup stays separate and pending until peer confirmation; peers that don\u0027t erase are not claimed erased; local-only revocation never claims remote copies erased; widening is refused and unpermitted narrow/confirm are denied",
-      "elapsedMs": 188.1823
+      "elapsedMs": 190.3353
     },
     {
       "name": "info.collaboration-roles",
       "passed": true,
       "detail": "View/Edit/Suggest roles govern presence/selection/comments/suggestions/apply independently of global AI permissions; presence, selection and comments identify participant and scope; Suggest cannot apply and View cannot suggest; applying rechecks revision (conflict) and permission (denied) before commit; leaving preserves local drafts, unrelated Guardian access and shared work while removing the collaboration role",
-      "elapsedMs": 329.5221
+      "elapsedMs": 357.4118
     },
     {
       "name": "info.canonical-artifact-links",
       "passed": true,
       "detail": "canonical artifact retains identity/owning app/type/revision across mutable title/path/thumbnail/project membership; link from another app shows source, availability, current revision/renamed title; permitted open/change/export succeed; after target permission revocation link/open/export re-resolve permission and return neutral results without leaking title/content or changing the artifact",
-      "elapsedMs": 134.984
+      "elapsedMs": 136.315
     },
     {
       "name": "info.typed-operations",
       "passed": true,
       "detail": "typed mutation identifies action/version, caller, acting account, target refs, expected revisions, arguments digest, permission requirement and operation identity; completed result records transport ack, acceptance, confirmed effect and resulting resource/revision; replay is idempotent; operation identity reuse with different arguments conflicts; stale revision/permission/caller rejections have no effect; long work returns accepted with an observable incomplete durable job and no premature effect",
-      "elapsedMs": 174.9822
+      "elapsedMs": 173.2707
     },
     {
       "name": "info.storage-execution-boundary",
       "passed": true,
       "detail": "storage and execution locations stay separate; changing either names destination, affected records and permission requirements and leaves the other untouched; authorised remote model processing of locally stored conversation keeps it stored locally with distinct execution label; explicit storage change updates storage only; denied changes do not alter locations",
-      "elapsedMs": 123.2069
+      "elapsedMs": 138.5516
     },
     {
       "name": "info.live-links-snapshots",
       "passed": true,
       "detail": "live link retains source identity, update rule and live policy and shows target changes; snapshot stays bound to revision 2 while live follows revision 3; missing target access denies live and cached snapshot previews without leaking title/content; copy states source-link retention or independent object with provenance; invalid update rules or missing captured revision are refused",
-      "elapsedMs": 167.1318
+      "elapsedMs": 158.7322
     },
     {
       "name": "trust.separate-permission-controls",
       "passed": true,
       "detail": "Document View/Edit/Suggest, AI Read-only/Take actions, conversation preference, sandbox level and service-account scope stay distinct; popup state reports effective permission and direct sandbox choices; denied policy remains visible and persisted even when preferred local AI/conversation/sandbox settings are more permissive; owner allow reports the same distinct controls",
-      "elapsedMs": 89.5846
+      "elapsedMs": 80.6332
     },
     {
       "name": "trust.effective-permission-composition",
       "passed": true,
       "detail": "Guardian decision plus all nine authoritative layers compose effective permission; every layer can allow or narrow required scopes; model instructions, attachments, Skills, Controls and tool results remain advisory and never widen a denied layer or base denial; missing, duplicate or unknown layers are refused",
-      "elapsedMs": 150.3168
+      "elapsedMs": 165.6432
     },
     {
       "name": "trust.capture-permissions",
       "passed": true,
       "detail": "microphone, camera, screen and retention are chosen/permissioned separately; indicator reflects only actual active sources; denials are not active; Stop detaches at source; closing Voice Overlay keeps deliberate Voice session and persistent visible indicator; stopping another surface leaves active stream disclosed by indicator; End detaches all and stops Voice/feed; invalid choices and foreign sessions are refused",
-      "elapsedMs": 131.6094
+      "elapsedMs": 145.1088
     },
     {
       "name": "trust.browser-native-scope",
       "passed": true,
       "detail": "site permissions bind to actual origin and profile regardless of title/address/chrome/inspector display; lookalike origin/other profile/non-http URL denied; native capabilities bind to authenticated caller and resource-scoped Guardian grant, never converted from browser site grants; caller mismatch denied",
-      "elapsedMs": 182.2722
+      "elapsedMs": 172.3713
     },
     {
       "name": "info.search-filtering-and-anchors",
       "passed": true,
       "detail": "search filtered before names/counts/snippets; exact anchor resolved; denied anchor neutral; reindex read-only",
-      "elapsedMs": 115.4341
+      "elapsedMs": 106.8835
     },
     {
       "name": "info.transactions-sync-undo-transfer",
       "passed": true,
       "detail": "partial transaction preserved confirmed participant; sync conflict and remote reconciliation; undo/redo preserved external effects with stale conflict; import created resource; export wrote bundle without mutating source",
-      "elapsedMs": 190.3969
+      "elapsedMs": 199.7352
     },
     {
       "name": "info.transfer-payload-copy-move-cancel",
       "passed": true,
       "detail": "typed payload hashed; permission-checked copy committed with provenance and unchanged source; move removed source only after target acceptance; unknown format preserved as unsupported; cancel changed nothing; unpermitted principal denied",
-      "elapsedMs": 183.9302
+      "elapsedMs": 196.4062
     },
     {
       "name": "info.offline-partial-failure",
       "passed": true,
       "detail": "offline draft preserved without claiming remote success; reconnect surfaced conflict before push; clean reconnect reconciled to revision 2; offline revocation closed cached access; partial per-owner outcomes and recovery options; confirmed effects not repeated; unpermitted draft denied",
-      "elapsedMs": 159.0976
+      "elapsedMs": 172.3037
     },
     {
       "name": "info.references-backlinks-replay",
       "passed": true,
       "detail": "one source-of-truth owner per type; stable identity across rename/move; stale pinned revision surfaced; backlink count/filter permission-first; placement removal preserved original; missing target explicit and recoverable; capture preview exact sources/media; opt-in media; automatic commit/restore capture; pause stopped subscriptions; source attach/detach boundaries; external effect recorded not repeated; secret redaction; read-only checkpoint reconstruction; interrupted incomplete gap; permission-change capture limit; replay deletion preserved source artifacts",
-      "elapsedMs": 518.2589
+      "elapsedMs": 501.2906
     },
     {
       "name": "info.replay-review-agent-continuation",
       "passed": true,
       "detail": "included-material review lists events/media/checkpoints; exclusion changes shared scope only; snapshot/live-reference share states permissions and redaction; contextual Agent uses captured revision and cites included events without current-source substitution; continuation previews dependencies then creates an independent copy without overwriting original; capture Error state retains events",
-      "elapsedMs": 148.0466
+      "elapsedMs": 136.2919
     },
     {
       "name": "info.ai-search-evidence",
       "passed": true,
       "detail": "search scope and mode; read-only direct results; source-backed Ask citations; denied title/snippet filtering; mode switch preserved without submit; running/cancel preserved results; no-source answer valid; Updated since search and opening current revision; revoked source excluded and marked denied",
-      "elapsedMs": 607.3641
+      "elapsedMs": 615.2149
     },
     {
       "name": "platform.windows-workspaces-jobs",
       "passed": true,
       "detail": "workspace save/restore and stale conflict; window close did not disturb durable job/checkpoint; cancel/stop/delete states distinct",
-      "elapsedMs": 109.7402
+      "elapsedMs": 97.7087
     },
     {
       "name": "platform.leases-updates-devices-distributed",
       "passed": true,
       "detail": "leases bounded with owner accounting; update staged/applied/rolled back with signature gate; discovery did not bind; revoked device refused; unknown distributed outcome reconciled once",
-      "elapsedMs": 117.0907
+      "elapsedMs": 108.7444
     },
     {
       "name": "platform.subcomputer-admission-suspend-recovery",
       "passed": true,
       "detail": "Sub-Computer admitted through shared Compute with idempotent request; foreground fence held; suspend released capacity and preserved effects; resume re-admitted without replay; heartbeat capped; disable suspended, revoke released, recovery preserved inspectable records",
-      "elapsedMs": 92.0559
+      "elapsedMs": 74.157
     },
     {
       "name": "interface.themes-and-commands",
       "passed": true,
       "detail": "theme propagation/window override/inherited reset; one command handler; permission-aware availability; unpermitted invocation refused; shortcut conflicts visible and rebind persisted",
-      "elapsedMs": 109.0562
+      "elapsedMs": 93.8143
     },
     {
       "name": "interface.notifications-a11y-editor-ui",
       "passed": true,
       "detail": "notification dedupe/stale/review/redaction; accessibility tree/focus/announcement/reduced motion; one editor draft with shared undo/redo and unsupported-source preservation; 9UI mount/unmount semantics",
-      "elapsedMs": 97.007
+      "elapsedMs": 79.869
     },
     {
       "name": "interface.shared-cui-workspaces",
       "passed": true,
       "detail": "timeline/spreadsheet/conversation/document keep distinct layouts/content zones/content tokens; all use the same shared 9UI navigation/controls/menus/permission-reviews/saving-states/recovery; shared appearance change updates surrounding chrome tokens while preserving authored content tokens/zones/layouts; invalid kinds, missing shared behaviours and duplicate registration refused",
-      "elapsedMs": 35.9756
+      "elapsedMs": 29.616
     },
     {
       "name": "intel.thread-goal-checkpoint",
       "passed": true,
       "detail": "ThreadID stable across reopen/mode/model changes; delegated child scoped; goals require evidence; failed compression retained prior snapshot; checkpoint invalidated stale approval and reconciled confirmed effect without replaying it",
-      "elapsedMs": 209.7902
+      "elapsedMs": 172.3117
     },
     {
       "name": "intel.user-direction",
       "passed": true,
       "detail": "user can inspect objective and clear instructions; pause/resume/redirect/stop interventions attach instructions; significant effects wait for review before the permission boundary and approve resumes / deny pauses; Control changes keep instructions attached and create no account grant or permission widening; invalid actions/controls and foreign access are refused",
-      "elapsedMs": 135.6389
+      "elapsedMs": 130.1273
     },
     {
       "name": "intel.shared-agent-identities",
       "passed": true,
       "detail": "assistant retains persistent identity/configuration/conversations/sources/grants across Home/Spaces/Editor/AI Studio with no clone; configure and attach conversation keep the same identity/grants and persist across entry points; specialist retains reusable definition/scoped sources/grants across entry points; delegated agent joins its parent task as a participant and uses its scoped grant across entry points without cloning; invalid entry point/sources/foreign configuration refused",
-      "elapsedMs": 245.8259
+      "elapsedMs": 242.5068
     },
     {
       "name": "intel.task-continuation",
       "passed": true,
       "detail": "resumed/compacted task retains objective, accepted decisions, outstanding questions, source references, approvals, confirmed effects and action log; missing context is retrieved only within the task permission scope; action log reconciliation skips the confirmed operation (no retry/effect repeat) before listing unknown work for retry; foreign inspect/resume refused",
-      "elapsedMs": 185.8606
+      "elapsedMs": 170.5574
     },
     {
       "name": "intel.work-state",
       "passed": true,
       "detail": "queued/starting/running/waiting-user-decision/waiting-approval/paused/completed/failed/stopped are distinguishable with activity or wait and the relevant intervention; invalid transitions and interventions refused; closing the panel leaves the background run running and reopening restores its task context; foreign inspect/close/intervene refused",
-      "elapsedMs": 158.6302
+      "elapsedMs": 168.8552
     },
     {
       "name": "trust.remote-operations",
       "passed": true,
       "detail": "remote admission identifies selected device, device execution location, capability and current explicit scope grant; trusted device-list status without a grant is insufficient; view-only/input-control/clipboard/file-transfer are separate; connection loss yields uncertain outcome until owning-service reconciliation; reconnect/execute never replays a completed action; foreign inspect/execute/reconnect/connection-loss/admission refused",
-      "elapsedMs": 135.9916
+      "elapsedMs": 134.0305
     },
     {
       "name": "intel.live-time",
       "passed": true,
       "detail": "registered read-only tools.get_current_time dispatch returns fresh local ISO date/time/offset/weekday/IANA timezone/UTC instant/Unix timestamp/provenance; repeated calls update; authenticated session/device or configured user timezone applies with DST transitions and explicit UTC fallback when unavailable; local/remote/embedded-app routes share the scoped turn contract, resumed objectives get fresh snapshots separated from historical messages; permissions and principal/session isolation preserved; monotonic elapsed timing and explicit wall-clock deadlines remain distinct",
-      "elapsedMs": 2395.8512
+      "elapsedMs": 2380.4801
     },
     {
       "name": "plat.service-health-telemetry",
       "passed": true,
       "detail": "shared services report actual starting/ready/degraded/restarting/stopped states and unreported services are not assumed ready; resource monitor distinguishes measured availability/use/live throughput/last-request; missing telemetry is unavailable with per-metric last known freshness or none; sample values are refused and never presented as measurements; foreign health/telemetry access denied",
-      "elapsedMs": 152.5271
+      "elapsedMs": 125.59
     },
     {
       "name": "intel.training-boundary",
       "passed": true,
       "detail": "memory edits, preference feedback, reflection and trained parameters remain separate outcomes; changed weights require a promoted Agent/Train run with passed held-out evaluation, serving qualification and recorded checkpoint artifact; framework settings, saved feedback items, memory edits, reflections and UI actions cannot claim a weight change; outcomes are persisted and principal-isolated",
-      "elapsedMs": 114.4664
+      "elapsedMs": 107.4988
     },
     {
       "name": "trust.failure-contract",
       "passed": true,
       "detail": "invalid input, unsupported capability, missing dependency, required/denied permission, revision conflict, unavailable resource, quota, cancellation and unknown outcome are distinguishable with failed stage, retained work and next action; user-facing operation errors route through shared notification presentation; field validation and durable state stay at the affected resource without duplicate disruptive messages; expandable safe diagnostics exclude secrets and internal identifiers; surfaces are persisted and principal-isolated",
-      "elapsedMs": 135.0431
+      "elapsedMs": 102.7111
     },
     {
       "name": "info.reference-placements",
       "passed": true,
       "detail": "missing source, deleted section, denied access, offline cached content and failed refresh carry distinct labels; cached content shows its revision and last successful update only under retention and current access; retry re-resolves the same target; locate source requires explicit choice and preview; revocation removes content from rendered references, search and agent context while the placement keeps permitted metadata and remains inspectable",
-      "elapsedMs": 238.1369
+      "elapsedMs": 213.1215
     },
     {
       "name": "info.reference-inspector",
       "passed": true,
       "detail": "Source details opens in the right inspector with placement header, Original/Section/Revision policy/Access/Update state labelled fields and separate Open original/Reveal in Files/Change section/Make independent copy/Remove appearance rows; Change section previews eligible regions of the same or deliberately reselected original and applies only through Apply reference; removing an appearance is an undoable host edit that neither deletes the source nor revokes another appearance\u0027s access",
-      "elapsedMs": 242.8482
+      "elapsedMs": 218.5471
     },
     {
       "name": "info.proportionate-linking",
       "passed": true,
       "detail": "Data chart, Flow write section and Boards embedded canvas host declarations offer meaningful live links; incompatible/unknown destinations offer independent copy or explicit export with no inert live-link control; a live reference does not grant source access or issue a source grant; removing an appearance preserves the original resource and its content/revision",
-      "elapsedMs": 90.2306
+      "elapsedMs": 80.8548
     },
     {
       "name": "info.placement-ownership",
       "passed": true,
       "detail": "owned objects remain part of their host document while reference placements point at separately owned content; Source details exposes app, original name, selected section and Live/Pinned policy; duplicate placement creates another appearance of the same original; make independent copy creates a distinct editable original after destination choice while preserving source content and permissions; host width/margin changes neither alter original content nor source permissions",
-      "elapsedMs": 131.4689
+      "elapsedMs": 126.3731
     },
     {
       "name": "trust.optional-media",
       "passed": true,
       "detail": "microphone, camera and screen are separate opt-in capabilities with visible status; semantic capture can state No microphone or camera and remains complete/valid when optional media is denied, unavailable or fails; semantic capture never implies or allows recording a call or private screen",
-      "elapsedMs": 94.3225
+      "elapsedMs": 89.6524
     },
     {
       "name": "info.interruption-recovery",
       "passed": true,
       "detail": "reopening an interrupted artifact shows a recovery banner with the recovered draft, last saved revision and interruption time; open shows the recoverable version; compare opens a difference view; discard requires scope confirmation and removes only that recovery record; recovery creates no new document until Save as copy; unknown earlier commits block retry until reconciled and confirmed work is not retried; unsynchronised media/source edits retain their own status",
-      "elapsedMs": 134.463
+      "elapsedMs": 133.7492
     },
     {
       "name": "info.partial-results-recovery",
       "passed": true,
       "detail": "each partial result lists owner, saved revision and actual state; completed edits stay available when another item fails; retry runs only failed/uncommitted work after unknown receipts are reconciled (confirmed commits are not retried); source changes after proposal drafting produce conflict/revised proposal without silent overwrite; generated content retains native objects/assets/source refs and exports stay labelled; stopped task preserves draft, history, outputs and confirmed effects",
-      "elapsedMs": 156.4393
+      "elapsedMs": 132.3928
     },
     {
       "name": "info.clipboard-payload",
       "passed": true,
       "detail": "Copy stores structured content, styles, assets, reference metadata and plain-text/image fallbacks; native Work-editor paste uses the editable representation and text-field paste uses plain text; embedded scripts are stripped and never executed, unauthorised sources are never fetched and no source grants are issued; retained assets remain pasteable after the source view closes while unretained payloads become unavailable",
-      "elapsedMs": 158.3602
+      "elapsedMs": 143.7431
     },
     {
       "name": "trust.agent-context-scope",
       "passed": true,
       "detail": "document pill names the artifact with captured revision, selection and available access; selection pill identifies text range, page, slide, objects, cards or fields; removing the selection pill broadens only to the permitted document without granting source access; page changes retain conversation/draft and show earlier selection vs explicitly refreshed target; linked sources remain separate in the agent source list",
-      "elapsedMs": 184.0896
+      "elapsedMs": 187.2288
     },
     {
       "name": "info.typed-operations-cross-interface",
       "passed": true,
       "detail": "UI controls, agents and Automations call the same canonical typed editing operation for an owner and receive content-level outcomes; stale validation has the same conflict/no-effect outcome across all interfaces; outcomes map to saved/pending/conflicted/unavailable states; alternative interfaces cannot bypass source permission, host-mode restrictions, required Data review or the publication contract",
-      "elapsedMs": 146.7626
+      "elapsedMs": 149.111
     },
     {
       "name": "trust.edit-transaction-boundaries",
       "passed": true,
       "detail": "completed typing-group/drag/paste/style-application/multi-object/placement-change/embedded-edit operations record attributable document operations; preview frames create no undo entries; embedded-original edits use the original\u0027s history while placement changes use the host\u0027s; undo/redo route by active context, redo is invalidated by newer work, tooltips name operation and affected owner when different, commands/bindings are consistent and configurable, and irreversible effects/completed sends/revoked permissions are preserved and never claimed undoable",
-      "elapsedMs": 107.9876
+      "elapsedMs": 113.1089
     },
     {
       "name": "trust.document-modes-locks",
       "passed": true,
       "detail": "Edit/Suggest/View describe interaction; spatial lock blocks scene movement/resizing with a readable explanation while text editing remains separate; agent permission and source permissions are visible independent controls; View disables authoring commands with explanation; selecting Edit or raising agent permission grants no missing account access; agent proposals may be prepared while viewing but apply only under current authoring/access/lock/agent conditions; invalid modes/levels/operations/scopes and foreign access are refused",
-      "elapsedMs": 212.8423
+      "elapsedMs": 206.7607
     },
     {
       "name": "trust.questions-approvals",
       "passed": true,
       "detail": "pending questions appear as labelled conversation cards and task Questions rows with question/pending badge/choices/answer field/affected work; submitted answers show Received then Applied beside the saved answer; changed/withdrawn questions retain entered answers and explain why review is needed; action approval is a separate exact target/effect review whose closed view leaves the decision pending and counts as neither answer nor permission; foreign/duplicate/unknown cases are refused",
-      "elapsedMs": 152.2001
+      "elapsedMs": 127.4251
     },
     {
       "name": "info.sharing-references",
       "passed": true,
       "detail": "share review lists host audience and separately lists restricted linked originals; it offers each owner\u0027s access flow, allowed snapshot inclusion and restricted link where appropriate; host sharing never silently widens source access or issues grants; export preview reports included, omitted and permitted-placeholder references; snapshot inclusion is explicit publication that follows source export restrictions",
-      "elapsedMs": 198.11
+      "elapsedMs": 197.2961
     },
     {
       "name": "trust.anchored-comments",
       "passed": true,
       "detail": "Add comment opens from the selection context menu and Document tools in the right panel with the selected content quoted above the input; Post saves comment/anchor/mentions and Cancel leaves the document unchanged; Reply/Resolve/Reopen are explicit thread actions; a removed anchor shows Original location unavailable with only the permitted captured excerpt; deleting a comment requires the comment\u0027s own permission and leaves selected content and the document intact; mentions resolve the explicitly selected person rather than an arbitrary matching name",
-      "elapsedMs": 211.5995
+      "elapsedMs": 199.3484
     },
     {
       "name": "info.uncertain-effects-retries",
       "passed": true,
       "detail": "uncertain effects show a Reconcile before retry callout beneath evidence actions with highlighted edge and no new attempt; the drawer exposes Event/Submitted receipt/Expected target/Current effect rows above Check result and Close without retry; unknown observations stay unresolved; verified existing effects confirm without duplicate submission; verified absence makes failed work eligible for a new attributable attempt after scope/revision/completed-effect checks while preserving all earlier attempts; changed revision/scope produces a fresh review without inheriting obsolete approval",
-      "elapsedMs": 124.3476
+      "elapsedMs": 110.5183
     },
     {
       "name": "info.plan-continue-work",
       "passed": true,
       "detail": "Plan rows show order/title/state badge/dependencies; waiting reasons stay labelled on affected rows while independent authorised steps keep their own action; question answers update future work without replaying completed steps; all-waiting tasks show the actual header reason; Goal blocked-end requires the separate review-agent decision; history and validation/access boundaries are preserved",
-      "elapsedMs": 131.9503
+      "elapsedMs": 136.0902
     },
     {
       "name": "trust.inspect-control-work",
       "passed": true,
       "detail": "blocked/failed/recovering tasks open with reason, last reliable checkpoint and unfinished work visible; Goal tasks stopped for genuine blockers include a separate pending agent review that can confirm/decline; Pause/Stop/Resume act on the selected task and identify affected child work and recurring checks; connection/model route/permission changes identify affected work, update effective configuration and remove revoked access from already-open workers",
-      "elapsedMs": 114.9199
+      "elapsedMs": 120.9208
     },
     {
       "name": "trust.assumption-review-actions",
       "passed": true,
       "detail": "Confirm displayed revision/Correct/Dismiss review/History \u0026 provenance form the card action row; Confirm is disabled once confirmed and bound to the exact displayed proposition/scope/revision; Dismiss review changes only review state; Correct opens an inset editor limited to authorised scopes, and Save retains the old proposition, records a new revision and marks affected future work for review; failed/stale/unauthorised saves keep editor text and scope intact with visible explanation; Cancel leaves the saved proposition unchanged; no action grants source access or external-effect permission",
-      "elapsedMs": 126.117
+      "elapsedMs": 126.9248
     },
     {
       "name": "trust.correction-received-apply",
       "passed": true,
       "detail": "A saved correction adds a Correction Received callout inside the card between evidence and editing actions with an explanation that interpretation is recorded but pending work has not adopted it; Review affected work opens the right-side Apply correction drawer with correction identity/revision/state/scope first, paired Earlier interpretation/Current correction cards, exact dependent steps/states and proposed pending-draft explanation; bottom actions Apply to pending draft and Leave received; applying within the authorised pending draft creates a new draft revision, updates dependent future plan references and records an attributable action; the card then shows Correction Applied and stops offering pending application; completed outputs and earlier receipts remain inspectable, unrelated work is not cancelled, and affected compaction candidates stay held for repair/audit",
-      "elapsedMs": 98.9496
+      "elapsedMs": 85.2485
     },
     {
       "name": "trust.assumption-cards-provenance",
       "passed": true,
       "detail": "Assumptions render as stacked rounded cards with the proposition as heading, stable identity and source revision underneath, separate Support/Review/priority badges, label/value rows for Scope/revision, Recorded by actor/time and Project/conversation, and two lower columns: Consequence and Reversibility left, Evidence \u0026 affected work right; evidence places explanation above open-book Source \u0026 context and branch-marked Dependent work actions; missing or revoked sources change the action to Evidence unavailable with an explanatory drawer that never reconstructs source text; available evidence opens Source \u0026 context at exact source/context revisions; Dependent work opens its own drawer with task/plan identity, step/state/output/evidence cards and Open plan/Inspect retained output below; history-marked History \u0026 provenance opens the current proposition and earlier revision blocks with original support, scope and review status; none grants source access or external-effect permission",
-      "elapsedMs": 108.7478
+      "elapsedMs": 87.7909
     },
     {
       "name": "info.assumptions-bank-filters",
       "passed": true,
       "detail": "Assumptions Bank uses the task-record workspace with the narrow Space rail at the far left and the adjacent shared Space navigation sidebar showing the Agent name with an outlined monitor/clicking pointer, selected task title and smaller TaskID, Goal \u0026 Plan, Action Log, Assumptions (selected), Outputs and Compaction; the main area places the current task scope above the Assumptions Bank heading with a book-marked Knowledge workspace action at the upper right; the first filter row has Search (placeholder Search assumptions or evidence), Scope, Support (All/Tentative/Confirmed/Corrected/Stale/Retracted) and Review (All/Unreviewed/Reviewed/Dismissed); the initially expanded More filters disclosure holds Review priority, Project / conversation, Affected work and Time followed by X-marked Clear filters; a matching-record count sits above the card collection; filtering changes only inspected records with counts/snippets restricted to the principal\u0027s authorised scope and never edits assumptions; no matches shows No assumptions match with adjust/clear guidance; narrow layouts keep the same labelled controls in a single column",
-      "elapsedMs": 101.6904
+      "elapsedMs": 90.5544
     },
     {
       "name": "info.action-log-discovery-filters",
       "passed": true,
       "detail": "Action Log opens in the selected task-record workspace and from conversation activity with heading and task scope above Search (placeholder Action, actor, target or receipt), Task, Run and Attempt filters; initially expanded Event filters \u0026 grouping holds Actor / worker, Tool / app, Outcome and Time selectors, Group related events checkbox and X-marked Clear filters; the narrower event list sits left of the selected event detail pane with bold action, smaller actor/time/attempt line, right-hand state badge and tinted selected row; grouped operations show group name, event count and right/down chevron with indented visible children when expanded; Previous/Next chevrons flank page count at the bottom; a shield-question pending approval strip with Open pending approval at its right stays above the list even when filters exclude that event and opens the held record without executing it; empty results state No matching events; inspection and filtering are read-only, principal-scoped and never execute an operation",
-      "elapsedMs": 119.1976
+      "elapsedMs": 123.1849
     },
     {
       "name": "trust.action-log-details-evidence",
       "passed": true,
       "detail": "The selected log event appears in a wider rounded Event details card beside the event list with action heading, smaller public-evidence explanation and state badge alongside timestamp and event identity; event detail text precedes three compact non-colour-only evidence markers for Submitted intent, Admission recorded/Not admitted and Effect confirmed/Effect unknown/No confirmed effect using checkmarks/accent for recorded stages and outlined-circle/muted icons for pending stages; aligned property rows identify Task/run, Actor/tool, Target/range, Input, Output, Expected revision, Resulting revision, Request/plan step and Receipt; Planned, admitted, running, held, completed, failed, cancelled and uncertain effects remain distinct; evidence-inspection actions follow the property list and approval or reconciliation callouts appear beneath those actions without executing; with no selected record Event details asks the user to select an event from the filtered list; the pane exposes only public execution evidence separately from private model reasoning",
-      "elapsedMs": 92.2968
+      "elapsedMs": 87.4527
     },
     {
       "name": "trust.action-receipt-diff-source",
       "passed": true,
       "detail": "Below event property rows the action row starts with file-marked Inspect receipt, comparison-arrows Inspect revision diff and open-book Source \u0026 verification; Open saved output appears only when a saved artifact revision is attached, and list-checks Open plan remains beside the evidence actions; Inspect receipt opens an Operation receipt drawer with an attributable scrollable monospace operation record; Inspect revision diff opens Revision comparison with expected then resulting revision identifiers followed by paired Expected source revision and Resulting saved revision panels only when a confirmed artifact exists, otherwise a No confirmed artifact diff callout explains no saved comparison is available; Source \u0026 verification opens Request, Plan step, Input reference, Target / range and Verification rows with canonical plan/output navigation below; all drawers share a title bar and X-marked Close at the upper right and closing leaves the selected event intact; opening evidence never re-executes the action and historical evidence cannot become a successful effect merely because the current plan describes one; foreign or unknown events return neutral event-not-found",
-      "elapsedMs": 82.5816
+      "elapsedMs": 76.2595
     },
     {
       "name": "trust.exact-pending-approvals",
       "passed": true,
       "detail": "A held operation adds a Review this exact operation callout beneath the detail pane\u0027s evidence actions with a brief held-state explanation and filled shield-check Review pending approval button; the pending-approval strip above the event list is a second route to the same record even when filters hide it; Review opens a right-side Review pending operation drawer with X Close in the header and distinct rows for Exact event, Action, Target / audience, Input revision, Scope and Current state plus an explanation that a changed target or revision needs a new review; filled check-marked Approve this operation and secondary X-marked Decline appear together and are enabled only while held; approval records admission without marking the effect Completed; decline records cancellation before execution; historical approvals remain inspectable evidence and cannot be reused for another target or revision; foreign or unknown events return neutral event-not-found",
-      "elapsedMs": 94.9021
+      "elapsedMs": 98.5389
     },
     {
       "name": "trust.context-compaction-controls-retained",
       "passed": true,
       "detail": "Context compaction retains the Settings layout with current conversation and policy revision beneath the title; Strategy stacks Cumulative (Default), Summary and Disabled large radio rows with radio left and bold name/explanation right, selected draft accent outline/tint and filled check-marked Save for next response disabled without a pending change; saving changes future policy while the current cycle retains its captured strategy; Active context \u0026 candidate sits beside Records retained in every strategy with Current cycle strategy/Active context revision/Candidate revision/Candidate state/Source cut/Audit receipt rows and a stale/missing-audit explanation; retained goals/versioned plans/Action Log receipts/assumptions-corrections/saved outputs-sources/checkpoints/pending approvals have check icons plus Open retained work and Review assumptions; the shield-check note explains compaction changes model-facing context without removing independent records or permissions; a correction invalidates affected future context and an absent audit never appears as a completed boundary switch",
-      "elapsedMs": 96.9846
+      "elapsedMs": 98.6956
     },
     {
       "name": "platform.contextual-agent-lifecycle",
       "passed": true,
       "detail": "Contextual agents use one runtime identity and lifecycle receipt per agent; registration rejects private runtimes and starts installed with declared capabilities not yet granted; activation uses Guardian-granted capabilities (denied without the grant, allowed after grant), creates one running runtime and resource lease; stop releases the lease and marks stopped; failed starts name the component and remedy, leave no ready registration and preserve the previous version/workspace; host close stops running agents, releases resources and preserves durable work references without cancelling durable jobs; foreign/unknown agents return neutral not-found",
-      "elapsedMs": 149.0633
+      "elapsedMs": 146.7875
     },
     {
       "name": "trust.haven-browser-context",
       "passed": true,
       "detail": "Haven\u0027s contextual agent entry opens the single shared composer with explicit rounded tab/Group/workspace/artifact context pills placing item-type icons before titles and separating Remove from Details; the composer retains plus/Aa/emoji/permission-level/action-stack arrangement and contextual option filtering; explicit AddTargetAsync appends validated target pills with the same identity/captured-source/access semantics while retaining existing pills, draft and operation choices, and UpdateDraftInstructionAsync keeps the typed shared-composer draft as the preserved instruction; pills identify actual items, opening details shows captured source and available permission scope, and reading the page/controlling the current tab/operating selected tabs remain separate choices; navigation invalidation marks the target stale and requests a fresh target while preserving the instruction; unauthorised/revoked source access is denied neutrally without leaking source content and foreign contexts return not-found",
-      "elapsedMs": 205.0024
+      "elapsedMs": 216.6422
     },
     {
       "name": "platform.haven-active-work-continuation",
       "passed": true,
       "detail": "Haven active-work items show task icon/title, a labelled state badge and smaller latest-activity line; opening presents the same task title and selected state in its restored workspace with pending decisions and a recognisable return destination independent of transient status; returning to another app or closing the view leaves the recorded execution policy in effect; unavailable selected machine/model/provider shows interruption and preserves saved progress/workspace/decisions instead of implying work continued, with restoration on recovery and neutral not-found for foreign/unknown work",
-      "elapsedMs": 113.188
+      "elapsedMs": 94.1994
     },
     {
       "name": "platform.build-section-ownership",
       "passed": true,
       "detail": "Section ownership governance verifies every product, experience, capability and authority named by a section resolves to an existing registered owner; capability owners come from the canonical ownership registry, product/experience/authority owners from the registered owner map; duplicate/conflicting/missing owners and capability identifiers used as owners are refused; competing capabilities/authorities are checked and unregistered competing capability or authority makes the section invalid; valid/invalid audits persist and are inspectable",
-      "elapsedMs": 105.6798
+      "elapsedMs": 108.3452
     },
     {
       "name": "info.development-context-conversation",
       "passed": true,
       "detail": "Code, Sites, Stacks and the Build start surface open an agent conversation beside the active project; context pills identify the selected files, specification and current project revision with stable identities; the task header shows the requested change and completion conditions; the agent uses the project\u0027s existing instructions and configuration; proposed instruction/configuration changes stay proposed and appear in the same review queue as their affected work; an existing product Dev project can bind idempotently to the canonical project identity with workspace/project revisions and root/destination without duplicate records or access grant, while stale/foreign references are neutrally refused; foreign/unknown development contexts return neutral not-found",
-      "elapsedMs": 160.1783
+      "elapsedMs": 170.5595
     },
     {
       "name": "info.development-review-verification",
       "passed": true,
       "detail": "Development workspace lists changed files and opens the selected difference beside the conversation; Open file navigates to the affected location; run/test controls expose actual output in the project terminal/preview; proposed edits, saved changes, commits and deployed versions have separate states; conflicting contributions open conflict review before replacement and explicit resolution updates content; result summary links relevant checks or identifies checks that could not run; persisted state and neutral foreign/unknown boundaries",
-      "elapsedMs": 148.9282
+      "elapsedMs": 140.6996
     },
     {
       "name": "platform.development-design-inputs",
       "passed": true,
       "detail": "Visual Planning keeps the selected interface proposal available from the task design view using the shared Agent surfaces, with selectable rounded proposal cards/layout thumbnails, accent-selected composition, editable decisions/revisions saved with the task and Open generative UI study before implementation; In-Depth Plan keeps the complete specification beside the implementation plan; Ping Pong retains the user\u0027s supplied design/scaffold as an identified source with user provenance and shows the two-arrow icon, full-width multiline contribution field and Hand over to agent button, saving author/time and moving the phase to agent development while later handovers append to the vertical exchange history without overwriting earlier design input; an implementation change departing from an accepted design identifies the affected requirement and unresolved decision and blocks dependent work until the decision is resolved; design inputs persist and neutral foreign/unknown boundaries refuse access",
-      "elapsedMs": 175.9102
+      "elapsedMs": 185.8465
     },
     {
       "name": "trust.development-agent-placement",
       "passed": true,
       "detail": "Applicable Code/Sites/Stacks/Build start editors use the single shared contextual Agent entry at the default approved bottom position (not a separate mandatory bar), with sparkles icon left, prompt middle, shared permission-level toggle/action controls and conversation settings in Conversation Options; conversation opens beside active work with actual project, selected source files and page/component/range/scene-object/machine/model context; requested change and completion conditions remain on the same task; Open in Spaces expands the existing conversation without creating an unrelated task or losing the source link; validation and neutral foreign boundaries verified",
-      "elapsedMs": 88.2699
+      "elapsedMs": 97.6032
     },
     {
       "name": "trust.development-agent-review-boundaries",
       "passed": true,
       "detail": "Change review and verification retains Data exact-action approval (matching action, target, payload and revision) and Stacks root/Freeze boundaries even when the Agent has general write authority; unavailable/mismatched approvals and outside-root or frozen Stacks writes are refused; validation and neutral foreign boundaries verified",
-      "elapsedMs": 74.8466
+      "elapsedMs": 82.4258
     },
     {
       "name": "platform.organise-section-ownership",
       "passed": true,
       "detail": "Organise section ownership governance verifies every product, experience, capability and authority named by the section resolves to an existing registered owner; capability owners resolve from the canonical ownership registry and product/experience/authority owners from the registered owner map; competing capabilities are checked and unregistered competing capability/authority makes the section invalid; valid/invalid audits persist and are inspectable; unauthorised audit is refused",
-      "elapsedMs": 84.7976
+      "elapsedMs": 86.8709
     },
     {
       "name": "platform.create-section-ownership",
       "passed": true,
       "detail": "Create section ownership governance verifies every product, experience, capability and authority named by the section resolves to an existing registered owner; capability owners resolve from the canonical ownership registry and product/experience/authority owners from the registered owner map; competing capabilities are checked and unregistered competing capability/authority makes the section invalid; valid/invalid audits persist and are inspectable; unauthorised audit is refused",
-      "elapsedMs": 84.531
+      "elapsedMs": 78.9514
     },
     {
       "name": "platform.work-section-ownership",
       "passed": true,
       "detail": "Work section ownership governance verifies every product, experience, capability and authority named by the section resolves to an existing registered owner; capability owners resolve from the canonical ownership registry and product/experience/authority owners from the registered owner map; competing capabilities are checked and unregistered competing capability/authority makes the section invalid; valid/invalid audits persist and are inspectable; unauthorised audit is refused",
-      "elapsedMs": 71.5799
+      "elapsedMs": 73.839
     },
     {
       "name": "intel.create-brief-candidates",
       "passed": true,
       "detail": "Frame/Wave/Motion/Sculpt open agent conversation beside selected asset/timeline; brief retains source assets/output type/constraints; candidates expose previews/playback/version labels and Compare/Select/Refine; selection changes only inspected revision; refine targets selected version and alternatives keep existing candidates; generation failure keeps last valid candidate/revision request accessible; validation and neutral foreign boundaries verified",
-      "elapsedMs": 133.9939
+      "elapsedMs": 139.4914
     },
     {
       "name": "intel.experiment-trial-results",
       "passed": true,
       "detail": "AI Studio and experimental surfaces open labelled trial records with question, selected inputs, effective model/settings, baseline and measurements; a second trial is distinct while retaining the first; comparison shows configuration and result differences with estimated measurements labelled; failed runs retain available evidence or disclose none; candidate selection shows version and destination beside retained evidence/limitations; applying shows destination acknowledgement or failure; model-training uses Train evaluation/qualification/promotion/rollback and an experiment result cannot replace the serving model; validation and foreign boundaries verified",
-      "elapsedMs": 154.7938
+      "elapsedMs": 151.5494
     },
     {
       "name": "info.task-inventory",
       "passed": true,
       "detail": "Management task inventory rows show title, objective summary, responsible agent, current state, execution location and latest activity; search and state filters narrow the list read-only without changing tasks; opening a row shows the same Spaces workbench with Goal, Plan, questions, history, checkpoints and outputs; scheduled work shows its next check; validation and neutral foreign boundaries verified",
-      "elapsedMs": 113.7447
+      "elapsedMs": 111.8199
     },
     {
       "name": "platform.create-save-export-revisions",
       "passed": true,
       "detail": "Selecting candidate changes only inspected revision; Save/Apply makes candidate current through exact owning-project revision and review; native save retains editable result and flattened/rendered output identifies format; export separates destination/output settings/format; generation/export failures keep last valid candidate and revision request accessible; partial render remains labelled incomplete; validation and neutral foreign boundaries verified",
-      "elapsedMs": 101.1207
+      "elapsedMs": 79.1301
     },
     {
       "name": "platform.work-document-content",
       "passed": true,
       "detail": "Write/Present/Boards/Canvas/Flow/Decks/Forms open agent beside active item with document and selected text/slide/objects/range/cards context pills; proposed edit appears in editor/difference view preserving surrounding content and formatting without mutating document; inspect at original location and continue same conversation in Spaces; validation and neutral foreign boundaries verified",
-      "elapsedMs": 99.081
+      "elapsedMs": 141.1597
     },
     {
       "name": "platform.editable-outputs-review",
       "passed": true,
       "detail": "Requested editable result opens in its native app with sections, objects and relationships intact; output card distinguishes saved native item from preview, exported file and shared version; source-backed claims link to source, calculations link to evidence and layout checks show outstanding limitation; multi-item task lists related changes separately, preserves completed results when another item fails, blocks overwriting completed changes and supports correction; validation and foreign boundaries verified",
-      "elapsedMs": 142.7314
+      "elapsedMs": 209.9579
     },
     {
       "name": "info.organise-conversation-items",
       "passed": true,
       "detail": "Files, Connect, Planner and Automations attach selected account/items to embedded conversations and persist them; proposed move/rename shows original and destination without applying; calendar change shows date/time/timezone; message action opens an editable draft with recipients and updates without sending; selecting a search result opens the actual item and retains its source identity in the task; unavailable results are neutral without title/snippet leakage; invalid/duplicate inputs and foreign conversations are refused",
-      "elapsedMs": 204.2988
+      "elapsedMs": 184.2405
     },
     {
       "name": "info.organise-composer-binding",
       "passed": true,
       "detail": "Organisation composer places a compact contextual entry at the bottom of Files, Planner, Connect, Maps and Collection, naming current folder/schedule/message/route/collection, purpose, access level and supported Voice; expansion preserves scoped references and unsent draft on the same contextual conversation/task and never launches another task merely to expand; validation and neutral foreign boundaries verified",
-      "elapsedMs": 112.3692
+      "elapsedMs": 94.6115
     },
     {
       "name": "info.integration-package-registry",
       "passed": true,
       "detail": "Shared integration package registry/discovery presents Actions, Skills and External App Connectors with category/search/type/state filters, shared provenance and truthful guided setup states; package cards and manifests show identity, type, version, installed/enabled/authentication/authorisation/assignment/lifecycle/update state, quarantined badges and persistent Inspect package plus separate install/auth/scope/assignment/update/rollback controls; attach Actions/Skills rows and management sidebar rows sit in the required order, search has no separate field and selection replaces only the query while retaining the draft/references; install does not enable/connect/assign/authorise; updates stage while installed stays active and rollback restores version/scopes; quarantine disables execution/removes authorisation until a validated replacement is enabled again; skill instructions stay instruction-only; validation and neutral foreign boundaries verified",
-      "elapsedMs": 270.2738
+      "elapsedMs": 215.083
     },
     {
       "name": "info.integration-controls",
       "passed": true,
       "detail": "Controls are organised under Planning, Execution, Collaboration and Review and exposed through Attach and Advanced -\u003E Controls with the dedicated task view, Back to task, categorised list/right detail, row icon/name/outcome/description/enabled indicator, separate selection highlight and enable/disable controls; selecting a row or pill never changes enablement. Presets are explicit, detect missing prerequisites and incompatible combinations with resolutions without silently removing chosen Controls or granting permission, and preserve task-specific overrides. Timer/deadline, Repeat target/interval and Swarm mentor or at least two Team members gate readiness; settings have explicit Save actions and truthful missing messages, never new access or publishing authority. Swarm detail uses the outline network icon (one upper square connected to two lower squares), stacks the Mentor text field above the Parallelism selector and Save Swarm settings, then an information strip about one or more workers and resource limits followed by Delegated work and limits with the same icon, all visible while selected. Swarm settings name the mentor, require parallelism that fits actual GPU capacity and measured inference throughput rather than a fixed worker count, never claim concurrent execution when runs are queued, and record that the mentor decomposes the objective, allocates specialists by actual GPU capacity, shares admitted project context, isolates conflicting work in branches/worktrees, detects conflicts, verifies results and integrates only reviewed changes while worker failure preserves recoverable progress and the root objective; useful verified throughput, not worker count, measures parallelism. Attach Controls sits below Skills and above Actions with three slider tracks/chevron, expanded add-plus rows, newly-entered-query search, checkmarks for enabled/staged Controls, query-only inline pill replacement/retention, repeated-selection no-switch/no-duplicate, pill details/actions and draft X removal. Mobile/persistence preserve Navigation drawer, two-column grid, bottom navigation, focus/touch dimensions, each task\u0027s own selections/settings and no silent preset on new tasks; validation and neutral foreign boundaries verified",
-      "elapsedMs": 204.6944
+      "elapsedMs": 189.9617
     },
     {
       "name": "info.delegated-work",
       "passed": true,
       "detail": "Delegated work shows each child\u0027s identity, objective, explicit model/route, attempt, state, output/error and Inspect-first card actions plus child detail with causal parent, starting context, requested scope within parent authorisation, depth, continuation type and recorded events. Running/queued counts, spent tokens, reservations and aggregate limits form a row above the two-column work area; the wider left column has Child runs then New child run and the narrower right column Join and execution policy then Recovery checkpoints, with All workers/left arrow at upper-right. New child run stacks name/objective, pairs Explicit model with Provider route, then Parent run, Starting context (None/Parent snapshot/Selected content), Requested scope and Token reservation above Create child run; policies support Collect/Join all/Join any/Require all/Best effort/Fail fast, Join any continue/stop declaration, parent-pause policy, max active children/depth and aggregate budget with Save policies below and Apply join policy/Pause children sharing the next row, paired fields stacking on mobile; limits never replace actual resource availability. Stop subtree stops chosen child/descendants while retaining sibling results, root Stop propagates to unfinished descendants and retains completed results without automatic continuation; Retry child creates a linked new attempt retaining prior evidence and the exact explicit model/route. Checkpoints list saved entries above Save checkpoint with outlined flag icon; Restore returns unfinished work as paused reconstructed work under current permission, not an exact continuation, without replaying completed effects or substituting explicit models, and explicit Retry/Restore is never automatic after root Stop. Validation and neutral foreign boundaries verified",
-      "elapsedMs": 167.8477
+      "elapsedMs": 207.8076
     },
     {
       "name": "info.development-team",
       "passed": true,
       "detail": "Team Control detail uses the two-person outline icon, full-width multiline Team members field below description and enablement with Save team underneath, a rounded member-count badge next to a Participants button with the same two-person icon, all visible while selected; fewer than two members cannot be saved as a ready Team, while saved members retain responsibilities, contributions and permitted coordination roles. Participants is separate from Team Control and delegated child runs with its sidebar entry between Controls and Delegated work; the wider left column holds conversation and participant cards above Add participant and the narrower right column holds Conversation type, Delegated workers and Promotion history, with Back to task at upper-right. Participant cards show name left/state badge right, role/model/configuration and shared scope below, visible Pause/Resume and Remove from future turns actions; pausing/removing affects future turns and retains earlier authorship. Normal/Temporary Add participant prepares a promotion review in Conversation type; Temporary must first be saved locally with Save locally first/outlined floppy-disk icon; Promote to Multi-Agent is an emphasised two-person-icon button preserving the existing conversation, historical authorship and permission boundaries while exposing only selected shared context and never private agent memory. Validation and neutral foreign boundaries verified",
-      "elapsedMs": 131.3126
+      "elapsedMs": 138.2176
     },
     {
       "name": "info.development-autonomous",
       "passed": true,
       "detail": "Autonomous Control detail uses a large four-point sparkle with a smaller cross and dot; independent execution reduces unnecessary questions, follows clear instructions already given, asks when a question or approval is necessary while continuing other independent authorised work, and waits only on dependent work. The effective decision rule appears in a tinted circled-info strip below enablement; when No Assumptions is not selected, the routine-assumption warning appears as a separate paragraph beneath that strip, and Question batch/Assumptions remain visible below in a two-button row. Question batch is the left button with an outlined speech bubble and Assumptions immediately to its right with an outlined light bulb. Questions opens with the current rule in a tinted information strip, followed by the Pending and answered card and Add to question batch; each question shows decision text, Waiting work line and Pending/Answered badge above the answer field and Save answer button, with Back to task at upper-right. Saved answers remain associated with the task so settled instructions/authorisations are not repeatedly requested; Autonomous alone does not adopt the Autonomous \u002B No Assumptions combined rule. Ordinary owner-authorised task lifecycle supports scoped checkpoints and stopping while retaining questions/answers/checkpoints; no offensive workflow capability is exposed. Validation and neutral foreign ownership boundaries verified",
-      "elapsedMs": 120.1677
+      "elapsedMs": 122.3688
     },
     {
       "name": "info.development-no-assumptions",
       "passed": true,
       "detail": "No Assumptions Control detail uses a single rounded speech-bubble outline; without Autonomous the effective clarification rule sits in a tinted circled-info strip below Enable/Disable Control, followed by Question batch left with outlined speech bubble and Assumptions right with outlined light bulb. Question batch shows each uncertain decision, dependent work and Pending/Received/Applied status above the multiline Your answer field and Save answer button, with Back to task at upper-right; fields, badges and applicable buttons remain visible without hover. Saving an answer records Received and shows retained text beneath Saved answer; Received stays distinct from Applied because starting/resuming work alone does not apply an answer. A received answer exposes Affected work (Task decision plus eligible unfinished steps only), Resulting instruction or decision and Apply answer; applying to a future step records the instruction, retains the previous plan revision and increments the step revision, while Task decision creates a linked task decision before changing status to Applied. Completed evidence, deferred work and stale answer revisions are rejected; Applied entries replace the application form with the chosen affected work and resulting instruction while preserving the original answer. Ordinary owner-authorised task lifecycle retains scoped checkpoints and stopping with questions/answers/plan revisions retained; no offensive workflow capability is exposed. Validation and neutral foreign ownership boundaries verified",
-      "elapsedMs": 145.8801
+      "elapsedMs": 162.2493
     },
     {
       "name": "info.development-self-reflection",
       "passed": true,
       "detail": "Self-Reflection detail begins with Agent identity and Save destination dropdowns, followed by a status row naming the selected memory destination or explaining unavailability, then stacked labelled multiline Mistake, Correction and Lesson for future work fields and a submit button matching the destination (Save lesson to agent memory or Save task-only lesson). Saving requires mistake and reusable lesson; Agent memory retains the lesson with time, agent identity and originating task in permitted persistent memory for later applicable work, while This task only does not claim future retention. Each saved card shows mistake heading, correction beneath, lesson in heavier text, then scope, time and originating task; available Agent memory and This task\u0027s records are separate below the form, and task-only records are never retroactively presented as Agent memory. Temporary conversations, unavailable memory and read-only memory cannot produce a successful persistent save; the draft remains and a task-only record is labelled accordingly. Later work with the same agent identity receives available lessons with source task provenance, and retained lessons are retrieved only through authorised GMP/Guardian admission with the same identity alone not widening access; Self-Reflection memory remains separate from Dreaming and model-parameter training. Notebook icon uses left-edge binding marks and right-edge tabs. Validation and neutral foreign ownership boundaries verified",
-      "elapsedMs": 119.0532
+      "elapsedMs": 108.8569
     },
     {
       "name": "info.development-combined-controls",
       "passed": true,
       "detail": "Confirmed combination behaviour: only Autonomous \u002B No Assumptions applies the combined rule (independently follow clear prior instructions, clarify unresolved user-facing or significant decisions, batch related questions, retain settled answers, continue routine authorised work within the existing specification, only dependent work waits). Its Combined behaviour panel is a separate rounded bordered card directly below the selected Control\u0027s settings, showing the combined rule followed by the accent-tinted Autonomous \u002B No Assumptions badge, visible without another menu; each Control row keeps a separate enabled indicator and selecting either row changes the inspected detail without switching the other off. Goal\u0027s independent incomplete-stop review remains applicable with other Controls; Timed Objective requires its explicit deadline action. Plan \u002B In-Depth Plan supply the full-specification planning phase before implementation; Team \u002B Swarm keep coordination roles visible and apply Swarm\u0027s mentor/subagent requirements to delegated work. Additional applicable explanations appear below the general clarification rule as tinted strips with circled info icons left and text right, only for enabled combinations and without hover. None of these combinations grants additional authority. Validation verified",
-      "elapsedMs": 7.8763
+      "elapsedMs": 8.0133
     },
     {
       "name": "trust.permissions-trust",
       "passed": true,
       "detail": "Permissions \u0026 trust shows Access permissions, Review history and tabs for Granted access, Blocked callers and Approval defaults. The grant table places caller icon/name/kind first, permitted targets/actions next and trust duration or approval condition last; selecting a row opens detail without renewing or expanding access. Grant detail begins with exact caller identity/scope and Created/Expires/Last used when known, lists granted resources/actions with important exclusions, and places Narrow access, Revoke and Block caller together at the bottom with separate meanings; destructive emphasis is reserved for actions that remove access. Narrow access opens the current grant as an editable resource/action selection and previews the restriction before Save, rejecting expansion. Revoke names the grant and caller, blocks new applicable actions once owning authority applies revocation and revalidates pending operations, leaves unacknowledged offline targets visibly pending, and retains historical completed effects without pretending to undo them. Block caller prevents fresh requests according to the selected scope separately from revoking the existing grant. Trust duration is displayed separately from target access; expiring or continuing trust may reduce repeated prompts only within the authorised boundary; expired grants show Expired with the relevant date and cannot appear active from a cached row; renewal requires current review of caller, resources, actions and duration. Approval defaults expose Ask for approval, Approve for me and Run automatically with a check mark on the chosen level, concise explanation and scope, without widening file/app/internet/device/sandbox authority or overriding conversation narrowing and protected-action review. Review history lists request/caller/target/decision/decision-maker/outcome with time and scope filters; opening an entry shows the concrete recorded request and receipt, never turns a consumed or changed-target approval into a reusable grant, and dismissing a notification neither approves nor rejects the request. Validation verified",
-      "elapsedMs": 214.4676
+      "elapsedMs": 205.6575
     },
     {
       "name": "trust.privacy-personal-data",
       "passed": true,
       "detail": "Privacy and data groups AI processing, Optional diagnostics, Memory and learning and Your information with short explanations beside controls and quiet Account/This device badges; flow explanation references selected context and chosen processor only on the current authorised route without implying all personal information is sent. Cloud processing offers Ask before cloud/Local only with visible selected state, constrains future affected requests without altering existing record storage; processor inspection shows purpose/categories/location/known retention and keeps missing information unknown without guarantees. Product analytics is an explicit switch for declared minimised measurements with message/document content excluded and no retrospective upload; Crash reports offer Ask each time/Never send and prepared reports are inspectable with content/exclusions before sending. Manage memory opens scoped inspection/correction/deletion through canonical GMP/Guardian with actual inspected scope and personal vs organisation-owned distinction; Background Learning remains separate from Memory frequency and memory display preferences do not enable training or widen access. Prepare export selects records/authorised attachments/destination/format with inclusion preview identifying unavailable sources/redactions/dependent attachments before Create export; preparation and completion are separate, export opens only after file exists, and partial packages name missing selected items. Review deletion shows exact records/replicas/retention/pending cleanup; confirmation names chosen scope without affecting unrelated accounts/organisations, offline replicas remain Pending removal until acknowledged, and failed deletion preserves attributable outcome and retry path without claiming every copy removed. Validation verified",
-      "elapsedMs": 93.7827
+      "elapsedMs": 83.2501
     },
     {
       "name": "trust.sandbox-execution-settings",
       "passed": true,
       "detail": "Sandbox identifies supported testing and execution boundaries with direct links to Agent test permissions, command review, Virtual Device and the shared permission registry; each row describes what its destination controls, opening is a view of the same runtime/machine settings without creating a sandbox or activating a test, machine settings apply only to the exact selected machine, and neither human-facing nor model-side availability grants a Blitz capture/input lease or accepts command execution. The composer permissions pop-up keeps the Sandbox row expanding controls in the same compact pop-up instead of sending to Settings; Manage may expose fuller explanations/defaults without removing the immediate route, and a permission selector never alters a running job silently. Boundary changes report target runtime, requested boundary and future-work or supported-restart effect; unsupported boundaries are disabled with their reason; less restrictive selection requires owning authority and applicable review; the sandbox label is never evidence that the operating system applied isolation. Validation verified",
-      "elapsedMs": 13.9956
+      "elapsedMs": 15.0039
     },
     {
       "name": "trust.organisation-admin-frame-people",
       "passed": true,
       "detail": "Organisation Admin shows the selected organisation name and Organisation workspace header with Audit log and filled Invite people at the right; left navigation begins with organisation avatar/name/effective role/organisation-switcher chevron; central work area holds the selected management page; right inspector becomes a labelled drawer on narrow screens. Navigation contains Overview, People, Roles \u0026 permissions, Policies, Models, apps \u0026 features, Actions \u0026 connectors, Usage \u0026 credits, Billing, Team Space \u0026 Drive, Connect, Devices \u0026 Mesh, Team Agents and Audit \u0026 activity with consistent people/shield/policy/packages/puzzle/chart/card/folder/messages/monitor/agent/history forms; selecting an entry retains organisation identity and never opens another organisation\u0027s similarly named resource. People shows title/explanation and occupied/available seats, Members/Invitations/Suspended selectors left of Search people, rows with avatar/name/address/role/written state badge/always-available ellipsis, actual displayed count/page controls and filter preservation. Search filters authorised members; selecting opens membership state, roles, assignments and available actions; checkboxes support bulk selection without replacing details, selected count/Clear selection remain visible and filters never silently include unselected people. Invite people reviews exact recipients/role/target organisation/capacity impact, identifies duplicate/already-active/invalid recipients and required seats before Send; sending does not create active membership and Invited/Accepted/Expired/Revoked/Failed outcomes remain distinct per recipient. Ellipsis menus expose only allowed actions, consequential reviews name person/organisation/affected access, last-active-owner removal is blocked with explanation, and removal never deletes personal account or unrelated memberships. Seat capacity is checked against authoritative organisation state on acceptance; stale counts cannot admit excess membership, conflicts preserve draft selection/updated capacity and report per-recipient success/failure rather than a blanket success. Validation and neutral foreign ownership boundaries verified",
-      "elapsedMs": 199.0165
+      "elapsedMs": 171.3505
     },
     {
       "name": "trust.organisation-roles-policies",
       "passed": true,
       "detail": "Roles \u0026 permissions lists roles and effective member counts with a detail editor showing capabilities, target scopes and delegation limits; selecting a capability displays its meaning and dependencies; Save stages a role change against displayed revision and previews affected memberships without publishing, and the current actor cannot grant capabilities or delegation beyond their own permitted boundary. Effective permission combines role, mandatory policy, object access, trust and device restrictions for the selected person/target; broad role grants cannot override a required denial, locked values name their supplying policy, editable defaults stay distinct and product entitlement is shown separately from administrative privilege. Policies lists policy name, revision, Draft/Validated/Published state and target scope; opening shows editable values in the main pane and a preview inspector naming selected people, devices, AI definitions and conflicts; saving a draft neither publishes nor replaces the last enforced revision, and validation reports actionable errors next to their controls. Validation and neutral foreign ownership boundaries verified",
-      "elapsedMs": 111.1401
+      "elapsedMs": 108.8256
     },
     {
       "name": "trust.organisation-policy-delivery",
       "passed": true,
       "detail": "Policy preview places title/revision/state at the top, followed by Applies to, effective model/app choices, required Actions, connector readiness, package dependencies, approval constraints and device-enforcement summary; check/lock/integration icons supplement text, Review affected people opens exact targets/exceptions and illustrative names/counts/versions do not become fixed requirements. Publish policy reviews the exact validated revision and target set before confirmation; publication creates a distinct organisation policy state and each target reports delivered/enforced acknowledgements; offline targets remain Pending with last acknowledged revision and are never called compliant merely from server publication. Rollback selects a prior revision, previews changed effective values and passes through the same validation/publication flow; editing a published policy creates a new draft; rejected targets retain attributable error detail and retry/repair route, and retrying delivery cannot replay unrelated administrative effects. Models, apps \u0026 features and Actions \u0026 connectors expose allowed choices and required package configuration within the organisation; required packages show origin/version/integrity/dependencies/requested scopes, a required label cannot bypass package validation or target permission, model selection refers to existing runtime/future catalogue authority without adding model requirements, and connector configuration/registered Action availability/package integrity/exact effect permission remain independently reviewable MIP/Guardian states. Validation and neutral foreign ownership boundaries verified",
-      "elapsedMs": 115.7563
+      "elapsedMs": 107.276
     },
     {
       "name": "trust.organisation-resources-billing",
       "passed": true,
       "detail": "Usage \u0026 credits displays Allocated, Available, Reserved, Consumed, Rolled-over and Expired as distinct labelled values with observation time; filters identify resource type, period and eligible member/team; selecting a value opens attributable ledger entries; seat count or role label does not create resources and missing commercial data does not become a guessed allowance. Allocation editor shows source pool, recipient scope, current ceiling, proposed amount, unspent/reserved state and resulting available balance; Apply revalidates unspent/reservation state, preserves existing admitted work allocation, reports partial/rejected reasons without double-counting credits. Rollover shows source lot, eligible amount, policy and expiry where contract permits; calculated amount is inspectable separately from completed credit operation; no hard-coded carryover duration or silent conversion of expired credits. Organisation billing identifies billed organisation, payer scope, subscription/allocations, invoices and payment state; changes require current itemised quote with currency/recurrence/effective date/charge consequences; estimated usage, quoted charge, settled and failed payments remain separate; organisation subscription changes never modify personal billing. Validation and neutral foreign ownership boundaries verified",
-      "elapsedMs": 170.9043
+      "elapsedMs": 156.3362
     },
     {
       "name": "trust.organisation-shared-services",
       "passed": true,
       "detail": "Team Space \u0026 Drive and Connect manage access/configuration through canonical owning services, showing selected shared resource, responsible people and effective scope with Open in owning app beside supported configuration actions; administrative access does not automatically expose private conversations, personal files or personal memory. Devices \u0026 Mesh lists enrolled devices and policy acknowledgement independently of reachability; Team Agents show each shared Assistant/Specialist, responsible owner, configured scope and operational state, preview affected schedules/resources/pending work on responsibility change, and viewing never grants private sources or restarts the task. Suspension/removal review covers organisation-funded admission, shared assets, schedules and team-AI responsibilities; supported transfers resolve to eligible owners before commit; new applicable access is blocked when the operation applies, offline cleanup remains pending, and completed work/personal data retain original identities and histories. Validation and neutral foreign ownership boundaries verified",
-      "elapsedMs": 106.1254
+      "elapsedMs": 99.7083
     },
     {
       "name": "trust.organisation-jobs-audit-lifecycle",
       "passed": true,
       "detail": "Bulk-job review shows selected targets, requested change, applicable policy revision and per-target eligibility before confirmation; running jobs report Accepted/Applying/Completed/Failed/Skipped items with counts and detail; Cancel explains which unstarted items can stop and never claims to reverse committed effects. Audit \u0026 activity lists time, actor/delegated actor, target, action and outcome with filters and accessible Details; detail preserves revision and redacted before/after, and audit visibility never grants underlying messages or document bodies; export uses selected filters and reviews included fields. Organisation export identifies included configuration/membership/policy categories and permission scope before a bounded job and reports completion with omitted/withheld records; import validates version, dependencies and target organisation, previews changes, cannot bypass actor delegation or overwrite personal settings. Ownership transfer names the authenticated recipient and stays Pending until that recipient accepts under organisation rules; Archive/Recovery/Delete are separate previewed operations; deleting an organisation never deletes members\u0027 personal accounts, recovery never recreates revoked external access without revalidation, and transfer/recovery previews disclose no protected object content or restore revoked permissions. Validation and neutral foreign ownership boundaries verified",
-      "elapsedMs": 147.8866
+      "elapsedMs": 137.4346
     },
     {
       "name": "platform.accessible-management",
       "passed": true,
       "detail": "Management menus open beside their trigger inside content bounds; review dialogs centre title, target and consequences above explicit Cancel/commit actions; Escape closes only the topmost reversible surface; focus returns to opener or stable list position when the record is gone; permission/billing decisions are never hidden behind another pop-up. Async controls prevent duplicate submission of the same in-flight operation while retaining safe navigation/cancellation; status names the affected account/device/organisation; after timeout/ack loss Retry reconciles the original request first; closing the page never labels completion and reopening retrieves actual state. Empty views distinguish no records, no matching results, insufficient access and failed source; loading is restrained without fabricated rows/values; access denial retains selected scope and offers actual route, never switching accounts or exposing another organisation. Resize/rotation/mobile recreation retains selected page/scope/record/recoverable draft; tables adapt before controls become inaccessible; screen-reader labels include action, target and state; icon/colour/hover/pointer precision are never the only means. Validation and neutral foreign ownership boundaries verified",
-      "elapsedMs": 83.0913
+      "elapsedMs": 81.5934
     },
     {
       "name": "dev.build-workspace-foundations",
       "passed": true,
       "detail": "Build start brings recent work, opening existing work and preparing a new project together; project workspaces cover Source code, Sites, Data, Development history, Games and Execution environments while Code, Sites, Data, Stacks, Games, Virtual Device and Terminal remain separately addressable apps; opening a project selects its owning workspace and never starts a build, publishes a site, runs a terminal command or starts a VM. Code, Sites and Stacks address the same project/source files/revision; visual page/component outline/source and Games scene/entities/components/HUD/Development remain one project; changing view preserves project/object identity; cross-app documents/artwork keep their owning apps and saving/revision states. Setup draft, unsaved source edit, source error (with retained draft/last-valid preview), saved revision, proposed/Stacks resolution and executed result remain distinct states; site preview does not publish, command review does not execute, and accepting a Stacks resolution without merging does not merge it. Validation verified",
-      "elapsedMs": 25.7732
+      "elapsedMs": 31.1165
     },
     {
       "name": "dev.build-review-presentation",
       "passed": true,
       "detail": "Reviews keep targets visible: source changes show project/file revision; Data mutations show connection and affected records; Stacks conflicts show domain and base/local/incoming revisions; proposed terminal commands show session, working directory and privilege context. Rejection retains original work. Agent actions follow the shared Agent specification and owning app\u0027s additional review requirements. General write settings never remove Data\u0027s separate approval for each AI mutation or bypass protected Stacks boundaries. Authored content/interface chrome uses shared 9to1 typography/theme/selected accent with strong headings/active selections and quieter grouping; source/diagnostics/terminal output use monospace; authored site/game/chart content retains own colours/type/geometry and theme change does not restyle it. Workspaces keep desktop/mobile layouts over same project/records: desktop navigation beside primary editor and properties/previews right, approved configurable/immersive layouts retained, narrow panels reachable via labelled navigation/disclosures, explicit primary actions retained, source/tables/canvases scroll in own viewport, no different project/separate mobile page/machine/session implied, usable touch targets and keyboard interaction. Validation verified",
-      "elapsedMs": 16.2723
+      "elapsedMs": 9.3265
     },
     {
       "name": "dev.build-start-experience",
       "passed": true,
       "detail": "Build start main page shows development-workspace caption above large Build heading/introduction; Open project (open-folder) and filled New project (plus) occupy heading right action group; New project, Open your work and 9to1 Extension broad cards run left-to-right with large leading icons, bold labels, explanations and right arrows, hover background/accent edge changes and no-hover visibility; Extension opens same New project form with extension starting point preselected. Your projects has heading/supporting text left and Search projects right; rows show app/template icon, bold name/description, location, saving/setup badge, project type, compact Pin/Unpin and open-arrow controls with action\u002Bproject hover labels; name/Open selects owning workspace and setup draft opens saved setup detail; Sites never opens unrelated Code project. Recent/Pinned/Setup drafts filters sit above rows with filled selected state; search filters name/type/location/description live while list/filter stay; pin toggles only that project and returns focus; no-match search shows search icon/explanation/Clear search, empty Pinned/Setup drafts explain population, and Clear search/Escape clear query without removing projects/drafts. Open existing work uses same left nav with Back to projects at right, wide open-folder panel/explanation/Browse in Files to enter Files, Available projects search with same rows/open controls, retained destinations and no copy/rewrite requirement. Validation and principal isolation verified",
-      "elapsedMs": 89.218
+      "elapsedMs": 81.0934
     },
     {
       "name": "dev.build-setup-flow",
       "passed": true,
       "detail": "Compact Build start keeps navigation in a labelled panel with Home/Build projects returns, wrapped actions, vertical cards, search below the heading, compact rows with name/status/pin/open reachable and state/type beneath the name without location, and one scrolling setup column. New project places Project details with labelled required Project name/Destination folder fields left and summary/environment right; edits update summary while retaining form; invalid name/destination/duplicate produces inline errors/focus and preserves fields; folder/panel-layout/globe/puzzle cards select one radio with accent/tint/focus and update Template/environment; Extension Target/Contribution draw only from installed SDK metadata, stay disabled/unavailable when absent, never invent targets or treat unverified contributions as compatible, and allow partial drafts. Footer Cancel/Check and create/Save setup draft; validation waits for destination access/compatible environment and keeps form. Save creates or updates one setup draft identity, opens detail with Project setup draft status, overview/Finish setup, Edit setup/All projects, location/start/environment/source facts, Extension target/contribution facts, numbered next steps, and a receipt stating source files were not created; Cancel returns to Projects without saving/creating; missing selection shows Choose a project/Open project without manufacturing/substituting. Draft detail facts stay about the selected draft while another project opens; Resume reopens same form with saved values and focuses Project name. Create waits for access/environment/dependencies/SDK, shows failed stage and retains setup; source becomes Created only after confirmed result, opens usable project with same identity for Code/Sites/Stacks, and keeps draft available without mislabelling. Validation and principal isolation verified",
-      "elapsedMs": 106.0391
+      "elapsedMs": 109.0265
     },
     {
       "name": "dev.code-workspace",
       "passed": true,
       "detail": "Code section names projects/source/Sites/Data/Games/execution with existing registered owners and no competing authority. Source workspace opens one document identity across single tab strip/active file/tree/breadcrumb/outline with line-number gutter, monospace/syntax colours, differentiated current line, pending/unsaved indicator, labelled split-editor affordance and project-path breadcrumb with encoding/line endings; split changes only arrangement. Explorer tile shows project root/branch, indented folder/file rows with icons and accent-filled current file, Source control below tree with branch/changed count, configurable Outline with layout/text/image/pointer icons and selected file/item addressing the same location plus canvas/property inspector. Console has Output/Problems with count/Terminal/Tests tabs, selected configuration at right, chronological output with results and earlier logs distinct from draft diagnostics; separately labelled preview shows source/configuration/viewport with Viewport/State controls and Current or Last valid without mandatory right position or Test masquerade. Narrow layouts keep a real scrolling editor with intact line numbers/whitespace, scrolling long lines, own output scrolling and labelled bounded Explorer/Preview panels with titles/close actions without discarding file/selection/revision. Completion opens a compact rounded card beside the expression with symbol icon/name/kind, qualified symbol/explanation/fragment and Tab/Enter/Escape footer; accepting is one undoable edit at the current expression, dismissing leaves unrelated text unchanged, and semantic symbols follow the current source/draft revision. Diagnostics select Problems with updated count, mark the affected expression, show error icon/bold message/file-line-column/quick-fix button, navigate to actual source retaining file/selection, and keep the error until resolved/checked; quick fixes are explicit undoable edits with descriptive labels. Invalid drafts keep Last-valid preview and Problems error without presenting earlier output as validation; valid confirmed updates return Current and clear Problems; missing dependencies/unavailable runs stay visible Unavailable limits rather than success. Embedded Sites uses the canonical Sites domain/presentation with responsive markup and publication intent. Validation and principal isolation verified",
-      "elapsedMs": 169.9579
+      "elapsedMs": 146.5694
     },
     {
       "name": "dev.sites-workspace",
       "passed": true,
       "detail": "Sites section names page/component editing, responsive layout, source/publication and preview with existing registered owners and no competing authority. Page editor shows the page list and indented Page outline with layout/text/image/pointer icons, highlighted selected component identified on canvas/inspector, Add section plus insertion for registered sections/components, and status distinguishing draft/staging with unpublished state. Toolbar places Select/Insert component/Undo left with page/component breadcrumb, Desktop/Tablet/Mobile icons and numeric width right; canvas is bounded, selected region outlined/labelled at edge and footer shows breakpoint/zoom/fit; selection changes inspector and preview size creates no page. Inspector shows selected name/type, Layout controls with paired numeric values, Appearance token/swatch/value/authored swatches, responsive rules and Open source at bottom; page fonts/colours/imagery stay isolated. Responsive inspector retains preview with selected-section header/X, Desktop/Tablet/Mobile choices, paired preview width/orientation row, active breakpoint, override/base help, inherited Layout values with Reset, narrow navigation options retaining links, Reset overrides/Done bottom row and draft-only state. Overrides change only one breakpoint rule and remain undoable; Reset/Undo restore inheritance without copying a mobile page; Done returns to editor with shared state. Open source opens the page\u0027s actual source within same project/revision, links visual/source views and never substitutes last-viewed Code project; returning restores page context. Preview opens current responsive page with separate draft/staging/production states and no publish; Publish reviews environment/proposed changes, keeps draft on failure without labelling updated or using preview as success, associates revision with same site/project and leaves new drafts unpublished. Validation and principal isolation verified",
-      "elapsedMs": 161.06
+      "elapsedMs": 151.2038
     },
     {
       "name": "dev.data-workspace",
       "passed": true,
       "detail": "Data section establishes Data as write authority for workbook and record resources with registered owners and no competing authority. Workbook workspace shows formula bar name box, italic fx and active expression/address; lettered columns and numbered rows frame a sheet with tinted selected range, stronger active-cell outline, own editing expression state and distinguishable states; selecting another range preserves underlying data. Sheet strip shows New sheet plus, named sheets with active treatment and a derived selected-cell count/sum/average; the grid scrolls independently/horizontally at narrow widths without squeezing columns and the strip scrolls on overflow. Spreadsheet/Database/SQL views share records only through explicit projections, keep selection/edit/target connection/affected-record context, never silently duplicate on view change, label SQL separately as a toolbar entry and keep chart sources addressable. Formula editor anchors above the sheet with target cell left, formula/caret central, X/checkmark Cancel/Commit right, coloured referenced-range geometry and function help with Tab hint/signature/description. Commit applies to the same cell, Enter commits before navigation, calculation results/errors populate values, Cancel/closing does not apply, manual editing remains separate from AI mutation and function completion inserts at the caret without replacing unrelated cells. Insert chart opens a rounded right panel over the workbook with header/close, chart type first, bounded live preview, stacked source/category/series controls, visible labelled switches and Cancel/filled Insert chart footer; previewing/cancel inserts nothing, Insert creates a live-bound chart with reviewed mappings/headers/series/authored colours, source edits update the chart and theme changes preserve authored colours. AI action review opens a centred rounded dialog over the dimmed workbook with DATA \u00B7 ACTION REVIEW, target/connection/environment/matching-record count/write-access badge, exact-action review requirement, monospace removed/added diff, scope/recovery cards and backup-ready approval gating; Reject/close/Approve/execution status stay separate, proposed after-values are never presented as saved and data remains unchanged. Validation and principal isolation verified",
-      "elapsedMs": 184.8602
+      "elapsedMs": 169.9731
     },
     {
       "name": "dev.stacks-workspace",
       "passed": true,
       "detail": "Stacks owns history, branch ancestry, freeze boundaries and conflict resolution without creating another authoring or file authority. Workspace places project/review state in header with View history (history icon) and Review changes (comparison arrows); sidebar shows project selector, protected main branch and indented Branch/Twig/Leaf hierarchy where each level retains identity/ancestry, active domain has selected-row treatment and Current domain card repeats name/type/parent/local-incoming counts/Active badge. Protected boundaries follow the card with separate Root/lock and Frozen/snowflake restrictions; selecting Freeze opens target/descendant scope, boundary rules cannot be bypassed by Agent instructions/descendant views, and ordinary files outside remain editable. Freeze details replace the main review area while retaining the sidebar, show Boundary details/frozen resource/Frozen badge/X close and project/scope breadcrumb, a wider left Domain/Relation/Effective state table covering scope parent, inheriting descendants including newly created and neighbours outside scope while distinguishing named-subtree freeze from every file in an active Leaf, and right policy/history with creator/time/revision/expiry/new-descendant treatment/labelled Reason/Edit scope plus queued upstream changes and explicit View history/Review thaw; editing/thawing needs management permission and thaw/expiry recheck active work and queued changes without silently applying or completing them; Close returns without thawing. Conflict review shows alert/count/file/\u002Badded/-removed badge, proposed resolution with Base/Local/Incoming and Resolution details chevron, identifiers stay attached and domain selection never retargets; equal Local/Proposed panes have headings/line-numbered monospace, tinted edge-marked removed/added lines, local availability note and proposal explanation; narrow stacks panes while retaining horizontal scrolling without altering text; validation strip lists state dot/result/schema/protected scopes/unresolved markers; bottom Reject/Accept without Merging/filled branch-merge Accept and Merge keep commit/push/merge/deployment distinct and never inferred from closing. Reject retains source, Accept without Merging saves for later, Accept and Merge commits/merges only when authorised and valid. Validation and principal isolation verified",
-      "elapsedMs": 126.818
+      "elapsedMs": 127.1415
     },
     {
       "name": "dev.games-workspace",
       "passed": true,
       "detail": "Games owns scene, runtime and asset semantics while reusing NAV-01 Home and Build/UI editing. Games Home is an Unreal-style 9UI Home with embedded Project Browser (not pop-out) providing search, pinning, creation/opening and adding Build/custom projects; project cards retain identity/name/location/thumbnail/save/setup state; new projects use native .9to1game format and never expose project.godot as canonical; compatible Godot projects use the legacy adapter with preserved upstream attribution and accurate engine/dependency/failure disclosure; creation/opening validate the real project, not a placeholder; search/pinning preserve identity. Manage Game is the project-bound NAV-01 management view with Project settings/separate Contents, replacing the fixed view strip with project-bound document workspace and ordinary Haven tabs, contextual Play test and project-list access; Contents uses the shared Files browser wrapper with Games icon/accent/scope, inherits Files capabilities and game-specific New/\u002B Add options, routes creation, shows asset types/context commands like Set as Main Scene and retains project identity; the Scene Contents drawer reuses the same compact browser/assets. Scenes use native .scene files, 2D/3D, Set as Main Scene with stable identity across rename/reorder, legacy .tscn through the adapter and validated engine-confirmed Level.Load switching one active runtime level without conflating editor tabs; missing/unloadable levels surface errors. Integrated asset routing opens HUD/menus/widgets in CUI Visual Builder with Unreal workflow, graphs in the graph editor, scripts/shaders in Code, images/sprites/textures in Frame/Picture, models in Sculpt, music/SFX in Wave and cutscenes/videos in Motion, each in ordinary project-bound Haven tabs with stable original asset identity and owning-editor persistence; opening an existing asset updates it, preserves references and does not duplicate/flatten or use a separate donor. Scene editor opens in its own ordinary Haven tab with project/scene identity/saving, contextual authoring/play-test toolbar, Scene Graph, viewport, selected-object inspector, compact Contents drawer, resizable/collapsible responsive panels and animation timeline; hierarchy/viewport/inspector select the same object. Viewport tools Select/Move/Rotate/Scale with local/world-space controls suit the authored dimension; 2D/3D are not rigid app tabs; 3D supports 2D cameras/hybrid; alternative views retain scene/object identities and never convert dimension. Component Properties shows icon/name/type above Transform with applicable axes only, no unsupported Z for 2D, Movement Speed/Jump height units and collision facts or Checkpoint trigger/target/action, View source below; field changes retain values and refresh authored representation, Development keeps same component properties, numeric controls expose bounds/step. Scene Lighting Style is exactly In World or Lit with clear unlit explanation, preserved per level, applied in Scene/play testing, without changing other levels. Validation and principal isolation verified",
-      "elapsedMs": 173.5214
+      "elapsedMs": 153.6715
     },
     {
       "name": "dev.games-ui-play",
       "passed": true,
       "detail": "Game UI opens HUD/menu/widget assets in the shared 9UI Visual Builder in ordinary project-bound Haven tabs, retaining the Elements hierarchy, responsive canvas, selected-element properties and authored UI toolbar; hierarchy and canvas identify the same element, actual game project/UI asset identity is shown and editing updates that asset rather than a disconnected copy, with authored UI distinct from gameplay source/runtime preview and return to Scene/Manage Game through Haven tabs. The property panel places Content first with the element label; for compatible edge-anchored elements Layout follows with Anchor choices Top left/Top right/Bottom left/Bottom right, paired X/Y offsets and Width; field changes update the same element/preview, anchor determines offset edges and width stays bounded by the available canvas. Canvas percentages/Stack ordering/bound values expose actual parent layout/binding without silent conversion or override, and labels/layout persist in play-test HUD without borrowing another element\u0027s settings. Development opens scripts/shaders in Code in ordinary Haven tabs with game project context, real source identity/content/revision/saving state, applicable diagnostics, language/encoding/read-only status, file navigation/line-numbered editable source and no separate Games source-tab strip; read-only/illustrative content never claims compilation, and scenes/UI route to Scene/9UI Visual Builder via the same project-bound asset opening contract. Component context shows icon/name above Scene/Object facts, editable Movement/Checkpoint properties matching the Scene inspector/scene object with View scene beneath, changing context and fields together when switching source files while retaining the selected file and avoiding duplicate components or overwriting authored values. Play testing runs a separate preview session started from the contextual toolbar (not a permanent nav tab), from the configured main scene for game-level play or the chosen scene for scene preview, with real runtime availability/current scene/diagnostics, authored state/HUD, Playing/Paused/Play/Pause/Restart/Stop controls and temporary changes separate from saved authoring. Controllable Player scenes show a hint beside directional arrow/touch buttons; Play is Playing, Pause is Paused, arrow keys move while Playing using authored movement settings without writing back, touch buttons can begin movement from Paused, editable-field focus ignores keyboard movement and other scenes do not acquire those controls. Restart restores the authored start paused; Stop/Back to scene returns to the authored Scene editor retaining project/HUD, clears temporary session state without discarding authored changes and opens the actual Scene inspector for Inspect Player. A scene preview alone is not evidence of a packaged build, genuine engine physics or successful diagnostics; those are verified separately and unavailable results disclosed rather than simulated. Immersive editor compliance preserves Unreal layout/Atlas styling/approved overlay behaviour and shared 9UI authoring separation without inventing new semantics. Validation and principal isolation verified",
-      "elapsedMs": 164.3874
+      "elapsedMs": 154.9628
     },
     {
       "name": "dev.games-immersive-scope",
       "passed": true,
       "detail": "The single UE6-backed Games editor rebuilt in 9UI and laid out per the approved V10 Atlas is titled 9to1 Games \u2014 Immersive Editor. Established immersive requirements/delivery gates live in the specification; D01\u2013D13 are open proposals (not implementation mandates), reference calibration is not a set of mandatory dimensions, explicit applicable owner instructions and established requirements outrank proposals/reference defaults/prototype limitations, prototype limitations are not production requirements, and conflicts with existing capabilities preserve the capability and record the conflict rather than quietly removing it. Scope/vocabulary defines Haven, Games hosted by Haven, the 9UI component system, C#, the historical reference as non-normative evidence only (never overriding GAMES-UE6-02/-06), workspace as Games\u0027 client area, viewport as scene rendering, overlays over the viewport, scene dimensions as 2D or 3D obtained from the scene definition, entity/component ownership, gizmos manipulating entity transforms, selection service identity, transient/pinned panel distinctions, logical-pixel units, editor cameras vs gameplay cameras and no viewport dimension-switch control. Scope implementation uses UE6 architecture in shared 9UI under GAMES-UE6-01\u201309, preserves compatible historical interaction, uses Verse/C# first-class roles and qualified other-language paths, uses shared 9UI runtime/components/themes, preserves Haven tabs/shared navigation/project-asset contracts, and adds no shell change, tab bar, address bar, model picker, application navigator, theme picker, window controls, HTML production editor or simulated production entities; it uses the native scene runtime, reuses existing files/entities/components/transform/persistence/history/preview services, preserves formats/editing capabilities, requires no separate donor editor and uses the same conventions for 2D/3D. Unreal layout/Atlas styling/approved overlay behaviour and separate runtime/9UI authoring remain intact without new semantics, camera/navigation or format changes, and true 3D/platform support is never inferred from the prototype. Validation and principal isolation verified",
-      "elapsedMs": 72.3042
+      "elapsedMs": 58.7722
     },
     {
       "name": "dev.games-immersive-layout",
       "passed": true,
       "detail": "Immersive workspace/layout follows the approved V10 Atlas Unreal-style layout. The viewport renders throughout the workspace and behind every translucent overlay; no column/row is reserved for closed overlays, opening an overlay does not resize the viewport, closing an overlay does not reposition the editor camera and overlay positions are measured relative to the workspace. Transform tools, contextually adjacent keyboard-reachable tool settings, Scene Graph toggle and initially left-editor-region resizable/dockable Scene Graph/Outliner, right-editor-region Details/Inspector, lower-left Contents strip and above-strip aligned Contents drawer preserving the selected resource, and top-right history/camera/preview control groups (history left of camera left of preview, separated by gaps and not combined into one container, grouped by shared 9UI toolbar) occupy approved V10 Atlas regions rather than fixed historical coordinates. The entity actions group positions relative to the selected entity; no permanent status bar is added. Validation and principal isolation verified",
-      "elapsedMs": 72.3093
+      "elapsedMs": 75.6514
     },
     {
       "name": "dev.games-immersive-state",
       "passed": true,
       "detail": "Immersive initial state activates Select mode, closes the Scene Graph/Outliner, Details/Inspector and Contents drawer, clears selection and hides the entity actions group. Reopening restores valid saved panel positions and pin states; a saved selection identifying an existing entity is restored and the entity actions group shown; a saved selection identifying no existing entity is cleared and the entity actions group hidden. Responsive layout keeps every overlay inside the workspace, uses 9UI density/scaling systems and minimum accessible target size, limits overflowing panel height and enables internal scrolling, wraps/compacts overflowing toolbars without hiding required controls, keeps wrapped tool settings adjacent to transform tools and out of the entity actions group, prevents overlapping controls and concealed essential viewport controls, allows a draggable panel over another only while every panel header stays accessible, and never reduces fonts below the 9UI accessibility minimum. Validation and principal isolation verified",
-      "elapsedMs": 85.1666
+      "elapsedMs": 87.6959
     },
     {
       "name": "dev.games-immersive-appearance",
       "passed": true,
       "detail": "Immersive 9UI/visual appearance follows the shared theme: toolbars and floating panels use rounded semantic radius/elevation surfaces; transient menus and overlays inherit the current Haven host theme; shared tokens determine tint, opacity, blur, corner shape, typography, icon/text colours and shadows. Where permitted, overlays use translucent surfaces preserving scene visibility; blur is limited to the viewport area behind blur-requiring surfaces and never a whole-viewport blur for a floating panel. Without backend backdrop blur, a readable theme-tinted fallback surface is used and the fallback is reported. Interface labels use shared 9UI typography including Montserrat where specified with readable weights and the shared line-icon system; every icon-only button has a tooltip and accessible name and every active control has a non-colour-only visual state. Depth uses shared contrast/elevation tokens, with no square background behind rounded surfaces, partial border, glass bevel, arbitrary thin outline as contrast substitute or separate theme system. 9UI accessibility conventions and overlay primitives are preserved/reused, and the scene renderer composes with 9UI layout/hit testing through engine viewport integration without either owning the other\u0027s state. Validation and principal isolation verified",
-      "elapsedMs": 68.3313
+      "elapsedMs": 57.5281
     },
     {
       "name": "dev.games-transform-tools",
       "passed": true,
       "detail": "Transform toolbar exposes Select, Pan viewport navigation (OPEN-GAMES-PAN-VIEWPORT owner approval, no authored-scene mutation), Move, Rotate and Scale controls with icons, accessible names, tooltips and shortcuts, no persistent text labels, one active mode, previous-mode deactivation, non-colour active distinction and one toolbar. Tool settings hide for Select/Pan and bind to Move/Rotate/Scale with magnet snapping/axis selector and increment field/unit only while enabled, retaining increments when disabled and remaining available without selection outside the entity toolbar. Move/Rotate/Scale configurations persist enable/increment in editor preferences with scene-unit/degree/scale-factor units, restore on reopen and survive mode changes; valid increments commit, invalid values are rejected with validation and last valid retained; snapping clicks invert enable state. Enabled transformations quantise with the saved increment (never fixed), in the transformation coordinate system, from original\u002Bcurrent-pointer without rounding accumulation and respecting axis constraints; disabled ones do not quantise. Axis options follow 2D/3D scene dimension, expose native plane constraints where supported, preserve local/world coordinate systems and replace invalid constraints with valid ones. Validation and principal isolation verified",
-      "elapsedMs": 108.6317
+      "elapsedMs": 101.4954
     },
     {
       "name": "dev.games-input-gizmos",
       "passed": true,
       "detail": "Input routes overlay-owned events to the interactive overlay without panning; viewport drags use pointer capture and a drag threshold before scene changes; Select clicks select/clear and synchronize viewport/Scene Graph/Inspector; right-button pan works regardless of mode/gizmo, both-button pan retains selection, left-before-right suppresses pending click selection, pan never selects/places/transforms, Pan\u002Bleft-drag pans, wheel zooms by dimension/projection, right-button during transformation cancels/restores/starts pan at current pointer without history, pan-end waits for release\u002Bpress, captured release outside ends drag, lost capture cancels transform/ends pan, right-drag suppresses context menu while non-drag click preserves it, and camera pan/zoom creates no history. Escape precedence exits preview, then cancels gesture, then dismisses topmost transient overlay, never dismissing pinned panels. Native gizmos use actual scene coordinates and editor-camera projection: Select shows bounds/outline without a transform gizmo; Pan shows no transform gizmo; Move shows red X/green Y/blue Z directional handles (no missing-axis handle), free/plane handles for 3D and free for 2D; Rotate shows a pivot marker and draggable 2D ring or valid 3D rings with current angle while dragging; Scale shows eight 2D bounds handles (four corners/two-axis scaling, four midpoints/single-axis constraint) or 3D axis/plane/uniform handles; constraints/pivot are respected, invalid transformations rejected natively, hit regions meet 9UI target size, gizmos remain usable across zoom levels with contrast and update projection on camera/entity/viewport changes. Changed dragging commits one undoable command; unchanged/cancelled drags commit none and cancellation restores the original transformation. Validation and principal isolation verified",
-      "elapsedMs": 80.4457
+      "elapsedMs": 93.1288
     },
     {
       "name": "dev.games-entity-toolbar",
       "passed": true,
       "detail": "Entity toolbar calculates projected bounds for the selected visible entity and shows when preview is inactive, bounds intersect the viewport and a valid workspace position avoids overlays/entity/gizmo handles; it hides on cleared selection, deleted entity, no viewport intersection, active preview or no valid position. Initial placement is below when valid, then evaluates above, right and left, retains a valid current side, searches nearby edges when no side works, displays when a valid position returns, updates with camera/entity movement without animation, and never shows snapping/axis controls. Ordinary entities show Properties, Copy, Delete and vertical-ellipsis Overflow in order with Duplicate/context commands in the overflow menu; component/interface selections show relevant commands. Properties opens the panel, Copy/Duplicate use existing services and preserve hierarchy/component data, Duplicate/Delete record undoable scene mutations, Delete respects safeguards and hides the toolbar, and deleted/blocked cases behave correctly. Validation and principal isolation verified",
-      "elapsedMs": 84.2383
+      "elapsedMs": 76.6873
     },
     {
       "name": "dev.games-properties-panel",
       "passed": true,
       "detail": "Properties panel has a stable right-edge position independent of the selected entity, preserves width/position during transformation and remains open through ordinary editing and camera gestures; it has a header displaying Properties and a Close button (no pin button), a body identifying the selected entity with Transform and Components sections, existing property editors and independent scrolling. Direct selection rebinds the panel; cleared selection, deleted selected entity and Close button close it; other-overlay clicks do not. Property updates do not recreate the panel or restart its opening animation, preserve focus/scroll and never replace uncommitted text during scene updates. 2D scenes show X/Y position, rotation angle and X/Y scale; 3D scenes show X/Y/Z position, rotation and X/Y/Z scale with units, valid editable axes, native rotation representation and editable Z (never disabled for simulated depth). Components list the real components, include an Add Component command using the real registry with native C# and 9UI components, and preserve existing component-property editors. Valid commits update the actual entity through the existing service using Enter/focus-loss/completed-gesture conventions; invalid values are rejected while retaining the last valid scene value. Validation and principal isolation verified",
-      "elapsedMs": 114.9718
+      "elapsedMs": 116.4973
     },
     {
       "name": "dev.games-scene-tree",
       "passed": true,
       "detail": "Scene Tree toggle opens/closes the scene tree once without extra outside-click dismissal. The Scene Tree has a theme-matched rounded surface with translucency only where the theme permits, a header with drag grip/Scene Tree label/Add/pin, search field and actual scene entity/component hierarchy with indentation, expansion controls, type icons and selection state; entities use stable identifiers rather than display names, tree selection selects the same viewport entity, search filters the real hierarchy, Add opens the real entity-creation workflow and existing commands are preserved. Scene-tree and contents-drawer pin states are independent and saved for the workspace, pin buttons identify state visually/accessibly, pinning/unpinning retains the open panel without rebuilding, outside clicks dismiss only transient panels, internal controls do not dismiss, pinned panels survive mode/selection/other-overlay changes, explicit close clears the pin, and unpinning makes the panel transient. Header drag moves/clamps the panel without animation, body drag does not move it, release snaps to a nearby workspace edge, last valid position is retained and restored on reopening, and theme translucency policy is honored. Validation and principal isolation verified",
-      "elapsedMs": 100.261
+      "elapsedMs": 92.6025
     },
     {
       "name": "dev.games-contents-strip",
       "passed": true,
       "detail": "Contents strip/drawer provides exactly four slots: one Contents folder action and three real asset-shortcut slots with persistent explicit pins taking precedence over distinct recent assets in recency order, empty remaining slots when fewer than three eligible assets exist, thumbnail/type-icon display, asset-name tooltips, removal of invalid shortcuts with missing pinned-asset reporting, and keys 1/2/3 only when no existing shortcut conflicts (existing shortcuts are preserved). Placement is drag-to-place primary with click-to-place secondary and no double-click requirement. The folder button opens the closed drawer with an upward transition and closes an open drawer; the header contains file-tree toggle, Contents title, Add menu, flexible space, pin and close in order, with Add in the header and not an asset tile; Close closes the drawer. The body has a collapsible file tree left of the asset browser, collapsing to zero layout width, animating width on expansion and retaining the drawer\u0027s outer size. The file tree represents actual project folders, the browser shows the selected folder\u0027s files with search and existing filters, readable names, thumbnails/type icons and type indicators, internal scrolling, 9UI virtualisation, preserved file-navigation and asset-context commands and never only demonstration files. The directory is reused, real assets are displayed and theme translucency policy is honored. Validation and principal isolation verified",
-      "elapsedMs": 112.4712
+      "elapsedMs": 110.0861
     },
     {
       "name": "dev.games-creation-placement",
       "passed": true,
       "detail": "Creation and import: the Add menu provides the existing creation commands (entity/prefab, scene, C# script, material, interface and existing content types) and the existing import command; commands requiring a file location or name use the existing file or creation dialog, apply the existing project naming rules and project format, take a scene\u0027s dimension from the scene-creation workflow, and on confirmation create/import real files, assets, index and thumbnails. Failures report an error with no file, asset or fictitious asset. Drag-to-place: dragging from the asset browser or shortcut slot creates a session with the actual asset identifier; a transient Contents drawer retracts without cancelling placement while a pinned drawer stays open. The editor camera and native scene-placement service calculate the preview: 2D uses the editing plane, 3D uses a valid hit surface or the existing construction plane; enabled Move snapping quantises by the Move increment regardless of active mode and disabled Move configuration does not quantise; leaving the viewport hides the preview. Releasing at a valid location instantiates with the native scene service using the same location and parent-selection rules, selects the new entity, updates Scene Graph/Outliner, inspector binding, asset recency and modified state, and records exactly one undoable command. Releasing outside a valid location or pressing Escape cancels the session, removing the preview and releasing capture without creating an entity or history entry. Non-placeable assets are never instantiated and expose the existing Attach command. Validation and principal isolation verified",
-      "elapsedMs": 123.5855
+      "elapsedMs": 127.848
     },
     {
       "name": "dev.games-history-camera-preview",
       "passed": true,
       "detail": "History controls contain Save, Undo and Redo in that order; camera controls contain the Editor camera button and preview controls contain the Preview button. Save persists the current scene through the existing persistence service, the modified state is displayed, save failure is reported while retaining modified state, Undo/Redo are disabled without available history and undo/redo the most recent command through the existing history service; Ctrl\u002BS/Ctrl\u002BZ/Ctrl\u002BShift\u002BZ shortcuts are preserved. The editor-camera button opens a theme-matched popover with movement-speed control/numeric indication, free-camera, entity-attachment and Reset commands; perspective cameras show a field-of-view control while 2D cameras show zoom/pan and no FOV; speed changes update the editor camera, entity attachment uses the native camera-follow service on the actual entity, a missing attached entity detaches with a valid camera state, Reset restores existing conventions, gameplay cameras are never modified and editor-camera state is stored separately from gameplay-scene state. Preview starts the existing native preview runtime, enters preview with editing overlays/gizmos/selection outlines hidden and an Exit Preview control; Exit Preview or Escape stops preview, restores prior panel states and valid selection, restores overlays/gizmos/outlines, never commits transient gameplay changes and retains the editing state on failure instead of only hiding the interface. Validation and principal isolation verified",
-      "elapsedMs": 128.9638
+      "elapsedMs": 140.0719
     },
     {
       "name": "dev.games-motion",
       "passed": true,
       "detail": "Shared 9UI provides a reusable overlay-transition motion primitive for overlay transitions and navigation transitions in other 9to1 interfaces without redesigning the Haven shell; the existing primitive is reused and can reverse or stop before finishing, uses composited opacity/translation when supported, avoids avoidable frame drops and full-workspace fades for minor control changes, and reduced motion removes nonessential spatial motion while preserving all interactions. Games animates transient menu open/close, floating panel open/close, Contents drawer open/close, file-tree expand/collapse and entity actions group appearance/disappearance; hover/pressed/selected states have transitions; closing an opening overlay or opening a closing overlay reverses or interrupts the animation; input is never delayed until unrelated animation finishes; a closing overlay disables hit testing unless it owns active pointer capture; invisible overlays never block input; bound value changes do not restart opening animations; entity movement updates the entity actions group and panel dragging updates panel position without easing; and minor control changes never use a full-workspace fade. Validation and principal isolation verified",
-      "elapsedMs": 69.2991
+      "elapsedMs": 76.5905
     },
     {
       "name": "dev.build-workspace-controls",
       "passed": true,
       "detail": "The Build immersive workspace corrects the actual Build implementation using the existing Haven shell without modifying global navigation, reuses 9UI components/theme tokens/editor services/shared AI interfaces, preserves project services/source edits/diagnostics/collaboration/runtime integration and never treats a static renderer as a running Test. Haven owns the only document tab strip using the same pattern as Games scene tabs; opening files opens/selects project\u002Bfile tabs, same-named files in different folders stay distinguishable, tabs retain file/project/unsaved/editor view/selection/cursor/scroll, switching tabs never restarts Test and closing unsaved tabs follows safe unsaved-document behaviour. The integrated IDE workspace removes separate page navigation, keeps project management in the project selector, files in Explorer, AI in the shared interface and Test as an integrated configurable V4 workspace tool. Source-only, combined source/live-target and running Test modes follow the approved V4 workspace and preserve source/cursor/scroll/selection/Test state; running Test is never labelled Visual/Preview, Inspect selects runtime elements and navigates to source and 9UI authoring retains Visual/Source/Split over the same draft. The single Build toolbar under Haven navigation provides project selection, Run test, Stop, Debug, Live Reload, compilation scope (Component/Dependency/Full Program, default Dependency), editing/Test views, decision-model control and AI placement; Run test starts the selected actual debug target, Stop stops only that target, Debug opens supported configuration, Live Reload exposes Automatic/Manual/Paused and stalled revisions never mean stopped Test, the decision model shows actual status without fabrication, and accessible icons/tooltips/focus/disabled states give specific reasons without inert buttons or placeholder toasts. Validation and principal isolation verified",
-      "elapsedMs": 89.8297
+      "elapsedMs": 90.0752
     },
     {
       "name": "dev.build-workspace-tools",
       "passed": true,
       "detail": "Explorer is populated from the real project tree with expandable folders, relevant file-type icons, selected file, modified and diagnostic indicators, search, new file and contextual file actions; Parent folder/Previous files/Next files/manual refresh are removed as primary navigation and refresh remains contextual recovery. Outline is a distinct V4 tool interoperable with Explorer, grouped without losing selection, with expandable hierarchical rows, synced selection with source/Test/inspector and a concise contextual empty state when a file type has no supported outline. The source editor provides syntax highlighting, line numbers, selection, undo/redo, indentation, find/go-to and completion where supported, a compact breadcrumb/save-state indicator, no nested file tabs, ordinary source save without Review Edit/Apply Reviewed/Save Reviewed, and separately configurable AI review. Test connects to the actual running debug application with real input/layout/state/diagnostics; a static draft fallback is separately identified and never a connected Test; no running target shows a concise Start Test action and failures report the specific cause and recovery action. The compact Test header contains connection status, Test, target name, Interact/Inspect and fit with no second full-width navigation bar; Interact is the default, Inspect is a deliberate mode change, Escape clears selection and a further Escape returns to Interact, Inspect overlays do not consume layout or leak and Fit changes only presentation. Properties is an independent contextual V4 tool showing element name/type/instance count, Class/Instance scope, grouped typed controls, distinct inherited/bound/local values without replacing bindings, real source/compile/reload integration, undo/redo restoring source and Test, not forced open in Code and stable width. AI reuses the shared 9UI floating bar used by Games without a Build copy/duplicate composer/separate Assistant page, matching its appearance/spacing/controls/behaviour with the shared component authoritative; Floating is the default anchored above the bottom of the central workspace and not obscuring diagnostics/Test controls, Sidebar docks right under V4 with conversation/composer/agent activity and undocking, Hidden hides without ending the session and is restorable from the toolbar; all placements share one conversation/draft/attachments/model/operations/results, moving never sends/discards/duplicates messages and context includes actual project/file/source/UI element/diagnostics without secrets or unrelated production state. Visual design uses one continuous shell-coloured workspace with integrated non-bordered side surfaces, approved V4 tile/EDIT-03 appearance, surface contrast/spacing/selective shadows, no bordered cards/partial rounded borders/glass overlays/large pill toolbar buttons/excessive rounding; existing theme tokens and Montserrat labels with monospaced source, Haven typography/icons/active states/menus, illustrative mockup colours, contrast and focus without every label bold or thin primary text; approved V4 responsive sizing with supported resize/collapse/width retention, usable central editor with docked AI, narrow adaptation without clipping, consistent spacing and one option per dropdown row, shared AI-bar dimensions; selection/diagnostic/AI-response/mode changes do not resize panels or shift layout, panels scroll internally, empty states are concise, no long instruction paragraphs/redundant headings/permanent banners and primary source/Test receives most space while valid workspace layouts are honoured. Validation and principal isolation verified",
-      "elapsedMs": 87.8431
+      "elapsedMs": 87.7077
     },
     {
       "name": "dev.build-diagnostics-supervision",
       "passed": true,
       "detail": "Build diagnostics keep Problems, Output, Terminal and Debug Console in a collapsible diagnostic tool inside the configurable workspace while preserving other testing/task functions contextually. Diagnostics display real counts/statuses, distinguish errors/deterministic warnings/heuristic-model suggestions, navigate to actual source and the Test element where possible and never auto-expand the entire panel for a suggestion. The status bar shows actual 9# availability, Live Reload state, Test connection, compilation scope and relevant source metadata; failures report the affected component and reason while independent components remain reload-eligible; static mockups and disconnected services never report Test connected or Live Reload active. Execution/supervision: the assigned integration/acceptance owner coordinates Build/9UI, the 9# compiler/runtime, Test and Live Reload without duplicate implementations/sessions, preserves existing changes and coordinates file ownership, inspects actual Build and the shared AI component before editing, implements the single-tab/workspace restructuring first, integrates existing editor/Test services, reuses the shared AI bar, connects inspector/diagnostics/status, performs visual correction on the real debug app and uses the reference for comparison only. Workers are actively monitored for meaningful activity rather than process existence, stalls/blockers are investigated and independent tasks reassigned, verified productive work is never interrupted, inaccessible tools/workers are reported as exact limitations while accessible work continues, and intervention/completion evidence is never invented. Validation and principal isolation verified",
-      "elapsedMs": 62.3846
+      "elapsedMs": 61.9975
+    },
+    {
+      "name": "dev.virtual-device-workspace",
+      "passed": true,
+      "detail": "Virtual Device opens with machine name, actual runtime state and provider in the header, Snapshot (camera icon), Pause (two bars) and Power in the right-hand action group; Your machines rows show a machine icon, name and written state with the selected row highlighted; Workspace lists Viewer, Snapshots with count, Storage, Network, Shared folders and Configuration, and selecting a row changes the inspected machine/workspace view without creating a replacement machine. The Latest snapshot block beneath the navigation shows recorded snapshot name/time/description with Manage; Snapshot requests a named snapshot of the selected machine, Manage opens its snapshot history, snapshot/runtime changes retain machine identity and displayed counts describe recorded snapshots rather than an incomplete proposal. Viewer control ownership: the top status bar shows control state/input-owner explanation on the left and View-only plus full-screen on the right; Control sends input to the focused viewer, View-only releases input while retaining the display, input is never delivered merely because a view-only viewer is focused, keyboard capture is escapable, the release-input hint stays beside the close/runtime explanation and the display is bounded from 9to1 controls. The information row below the guest display shows clipboard sharing, shared folders, resolution and fit mode distinct from control permission; the inspector shows status/CPU/vCPU/memory/disk, Network/Display/Clipboard facts and provider/session identity reflecting that machine and connection; a disconnected viewer never implies the guest stopped. At narrow widths machine navigation and status/configuration remain reachable through labelled panel controls, the guest viewport scrolls independently with readable display/fit state, input control/release stays outside the guest image and panel/layout changes preserve the selected machine and permissions without fabricating provider support. Pause and Power address the selected machine; Pause, save state, stop and shutdown remain distinct with actual acknowledged states; unsupported provider operations remain unavailable with written limitations; clipboard, shared folders and device sharing have independently visible permissions and changing one grants no other; snapshot/configuration operations are only shown successful when acknowledged. Close viewer is labelled in the machine inspector and repeated beneath the guest display as leaving the machine running; closing detaches only this viewing surface and stopping requires its separate lifecycle action; reconnecting where supported returns to the same machine and session and re-identifies connection and input-control state instead of assuming the previous control grant. Validation verified",
+      "elapsedMs": 59.2273
     },
     {
       "name": "intel.mcp-connectors",
       "passed": true,
       "detail": "External App Connector MCP server registry records MIP transport configurations separate from model providers; Add server creates configuration only without starting processes/network, cards show name/connection/role/transport badges and Configure and inspect, form fields/secure credentials and two-column mobile stacking, Save configuration below Trust, All servers back, Connect/Reconnect and revalidate/Stop connection states following actual transport/discovery results with event history and no tools ready while failed/stopped. Saving changed configuration leaves Stopped; reconnect revalidates server identity and schemas without replaying completed side effects. Capability snapshots show revision/negotiated protocol, typed Tool/Resource/Prompt cards with server-qualified identities, descriptions/schemas/URIs, enabled/ready state and bottom Enable/Disable actions visible without hover; duplicate names across servers stay distinct; enumeration registers no second authority or access. Validation and neutral foreign boundaries verified",
-      "elapsedMs": 165.8003
+      "elapsedMs": 208.3783
     },
     {
       "name": "trust.organisation-action-review",
       "passed": true,
       "detail": "ACT-01 applies to real file moves, event changes, message submission, automation activation and device actions: read-only agents can draft but cannot acquire edit/send authority; already authorised instructions retain shared permission/Control policy without redundant approval; Guardian review requests exact approval for external actions and rejects bypass/duplicates; authorised actions dispatch through the canonical operation runtime with receipts/result references; denied actions never execute; validation and neutral foreign boundaries verified",
-      "elapsedMs": 214.0219
+      "elapsedMs": 202.8353
     },
     {
       "name": "platform.task-effects-activity",
       "passed": true,
       "detail": "Task activity list shows awaiting-action, completed, failed and reconciling items; move/event update/authorised send complete only after owning-service confirmation; completed entries reveal current item and receipt with undo action only when owning service supports it; uncertain response shows reconciliation in progress before retry and retry only after reconciliation; failed item remains available for correction without repeating completed items; persistence, validation and neutral foreign boundaries verified",
-      "elapsedMs": 164.3
+      "elapsedMs": 119.2086
     },
     {
       "name": "platform.scheduled-work-management",
       "passed": true,
       "detail": "Scheduled work management record shows objective, trigger/interval, timezone, execution location, next check and last outcome; configured but unacknowledged schedules remain visibly inactive and cannot run; Pause prevents new checks, Resume restores eligible scheduling, Stop cancels future checks while retaining previous results and last outcome; check results/next check persist; validation and neutral foreign boundaries verified. Repeat detail uses two bent arrows forming a rectangular loop, stacks monitoring target/positive interval/conditional work above Save Repeat settings, then a separate action row with Start schedule (play triangle) before Check now/Stop schedule, all visible while selected; Repeat saves with the task, uses the registered scheduler and shared recovery authority, Start schedule records the next check, Check now records time/observed result/applicable action (no action required when none applies) and sleeps until next check; a check receipt is never Goal completion. Detail shows Sleeping and next-check time with schedule state below the action row, prior checks beneath in latest-first vertical history beside a short rule with smaller muted time below; Stop schedule remains beside Check now, cancels later checks and retains history",
-      "elapsedMs": 143.2901
+      "elapsedMs": 124.7256
     },
     {
       "name": "trust.useful-without-ai",
       "passed": true,
       "detail": "manual authoring, local opening, saving and recovery remain usable with model/account/network unavailable; actions requiring a missing service identify that dependency beside the action while local work and unrelated controls remain usable; partial availability disables only the missing dependency; local drafts save/update/recover and are isolated per principal",
-      "elapsedMs": 75.6281
+      "elapsedMs": 73.0893
     },
     {
       "name": "intel.dulche-boundary",
       "passed": true,
       "detail": "Dulche boundary dispatches scoped tool work and model-routed work with actual runtime state, persistent result summary and Guardian/source permission checks; owning app action rules and required capabilities are enforced; tool unavailability/app absence/refused source permission fail before effects and stay neutral; foreign runtime reporting/inspection is refused",
-      "elapsedMs": 134.6498
+      "elapsedMs": 109.5129
     },
     {
       "name": "intel.memory-tools-compute-routing-residency",
       "passed": true,
       "detail": "GMP compartments/classification inheritance/permission-first search; MIP tool discovery/invoke/idempotency; compute fencing/bounds; Fluid identity invalidation; deterministic specialist/fallback/dense/no-fallback routing; residency separate from availability; provider privacy eligibility",
-      "elapsedMs": 322.5451
+      "elapsedMs": 316.25
     },
     {
       "name": "intel.blitz-and-training",
       "passed": true,
       "detail": "Blitz fallback disclosed; monotonic observations; stale target/review gates; approved action ack; interrupt/takeover/recording/close; ALORA only selected experts train; checkpoints; held-out evaluation; serving qualification before promotion",
-      "elapsedMs": 161.1133
+      "elapsedMs": 125.5799
     },
     {
       "name": "intel.freefall-blitz-integration",
       "passed": true,
       "detail": "Existing Freefall donor located/pinned with MIT licence/provenance/content digest; thin canonical Blitz adapter maps Freefall command grammar (click/double/drag/scroll/type/press/open/focus/move/wait/say/done/point/hold/release/inspect) into typed Blitz session actions; partial/unsupported commands refused; consequential commands require exact approvals; acknowledged commands use canonical Blitz receipts and session sequence; donor UI/router/authority/memory/scheduler/storage not adopted",
-      "elapsedMs": 155.333
+      "elapsedMs": 140.3071
     },
     {
       "name": "dev.extensions-projects-sources",
       "passed": true,
       "detail": "signed extension install/enable/capabilities/uninstall with tampered refusal; project setup draft vs created source; one source identity across two views; optimistic save and conflict; versioned diagnostic range",
-      "elapsedMs": 62.0573
+      "elapsedMs": 49.4474
     },
     {
       "name": "dev.build-deploy-redaction-diagnostics",
       "passed": true,
       "detail": "build progress/cancellation/failure retains last valid artifact; fixture tests labelled; deployment hash/approval/target receipt/rollback; secret redaction absent from logs/audit; deterministic vs heuristic diagnostics",
-      "elapsedMs": 177.8176
+      "elapsedMs": 144.884
     }
   ],
   "allPassed": true,
-  "passedCount": 153,
+  "passedCount": 154,
   "failedCount": 0
 }

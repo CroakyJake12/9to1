@@ -1234,6 +1234,19 @@
       "V10-REQ-01273",
       "V10-REQ-01274",
       "V10-REQ-01275"
+    ],
+    "dev.virtual-device-workspace": [
+      "V10-REQ-01291",
+      "V10-REQ-01292",
+      "V10-REQ-01293",
+      "V10-REQ-01294",
+      "V10-REQ-01295",
+      "V10-REQ-01296",
+      "V10-REQ-01297",
+      "V10-REQ-01298",
+      "V10-REQ-01299",
+      "V10-REQ-01300",
+      "V10-REQ-01301"
     ]
   },
   "product_checks": [

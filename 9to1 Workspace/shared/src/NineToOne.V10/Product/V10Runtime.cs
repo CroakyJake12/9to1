@@ -192,6 +192,7 @@ public sealed class V10Runtime
         EditableOutputs = new EditableOutputService(dataDirectory, Audit);
         TaskInventory = new TaskInventoryService(dataDirectory, Audit);
         Diagnostics = new DiagnosticsService(dataDirectory);
+        VirtualDevices = new VirtualDeviceService(dataDirectory);
     }
 
     public string DataDirectory => _dataDirectory;
@@ -349,6 +350,7 @@ public sealed class V10Runtime
     public IEditableOutputService EditableOutputs { get; }
     public ITaskInventoryService TaskInventory { get; }
     public IDiagnosticsService Diagnostics { get; }
+    public IVirtualDeviceService VirtualDevices { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

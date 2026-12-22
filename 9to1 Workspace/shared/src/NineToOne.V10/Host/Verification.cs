@@ -174,6 +174,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.build-workspace-controls", BuildWorkspaceControlsAsync).ConfigureAwait(false);
         await Add(checks, "dev.build-workspace-tools", BuildWorkspaceToolsAsync).ConfigureAwait(false);
         await Add(checks, "dev.build-diagnostics-supervision", BuildDiagnosticsSupervisionAsync).ConfigureAwait(false);
+        await Add(checks, "dev.virtual-device-workspace", VirtualDeviceWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -28924,6 +28925,331 @@ public sealed class VerificationRunner
             "dev.project_not_found", "opening diagnostics as another principal").ConfigureAwait(false);
 
         return "Build diagnostics keep Problems, Output, Terminal and Debug Console in a collapsible diagnostic tool inside the configurable workspace while preserving other testing/task functions contextually. Diagnostics display real counts/statuses, distinguish errors/deterministic warnings/heuristic-model suggestions, navigate to actual source and the Test element where possible and never auto-expand the entire panel for a suggestion. The status bar shows actual 9# availability, Live Reload state, Test connection, compilation scope and relevant source metadata; failures report the affected component and reason while independent components remain reload-eligible; static mockups and disconnected services never report Test connected or Live Reload active. Execution/supervision: the assigned integration/acceptance owner coordinates Build/9UI, the 9# compiler/runtime, Test and Live Reload without duplicate implementations/sessions, preserves existing changes and coordinates file ownership, inspects actual Build and the shared AI component before editing, implements the single-tab/workspace restructuring first, integrates existing editor/Test services, reuses the shared AI bar, connects inspector/diagnostics/status, performs visual correction on the real debug app and uses the reference for comparison only. Workers are actively monitored for meaningful activity rather than process existence, stalls/blockers are investigated and independent tasks reassigned, verified productive work is never interrupted, inaccessible tools/workers are reported as exact limitations while accessible work continues, and intervention/completion evidence is never invented. Validation and principal isolation verified";
+    }
+
+    private async Task<string> VirtualDeviceWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<VirtualMachineWorkspaceView> DeviceAsync(VirtualDeviceRequest request) =>
+            await rt.VirtualDevices.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var createdHaven = await DeviceAsync(new VirtualDeviceRequest(
+            "CreateMachine", MachineId: "vm-haven", Name: "Workstation",
+            Provider: "Haven Virtualization", MachineState: "Running")).ConfigureAwait(false);
+        var createdLimited = await DeviceAsync(new VirtualDeviceRequest(
+            "CreateMachine", MachineId: "vm-limited", Name: "Offline Box",
+            Provider: "Limited Provider", MachineState: "Off",
+            SupportedOperations: ["Stop", "Shutdown"])).ConfigureAwait(false);
+        Expect(createdHaven.MachineCount == 1 && createdLimited.MachineCount == 2 &&
+               createdLimited.Machines.Any(row => row.MachineId == "vm-limited" &&
+                   row.WrittenState == "Off" && row.Icon == "monitor"),
+            "Virtual Device did not register actual machines with written states and rows");
+
+        var initial = await DeviceAsync(new VirtualDeviceRequest("Open", MachineId: "vm-haven"))
+            .ConfigureAwait(false);
+        Expect(initial.SectionHeading == "Virtual Device" && initial.MachineId == "vm-haven" &&
+               initial.MachineName == "Workstation" && initial.HeaderRuntimeState == "Running" &&
+               initial.HeaderProvider == "Haven Virtualization" &&
+               initial.HeaderActions.SequenceEqual(["Snapshot", "Pause", "Power"], StringComparer.Ordinal) &&
+               initial.SnapshotActionHasCameraIcon && initial.PauseActionHasTwoBarsIcon &&
+               initial.PowerActionPresent && initial.HeaderActionGroupRightAligned &&
+               initial.YourMachinesHeading == "Your machines" && initial.MachineCount == 2 &&
+               initial.MachineIcon == "monitor" && initial.SelectedMachineId == "vm-haven" &&
+               initial.Machines.Single(row => row.MachineId == "vm-haven") is
+                   { WrittenState: "Running", Selected: true, Icon: "monitor" } &&
+               initial.Machines.Single(row => row.MachineId == "vm-limited") is
+                   { WrittenState: "Off", Selected: false, Icon: "monitor" } &&
+               initial.WorkspaceNavigationHeading == "Workspace" &&
+               initial.WorkspaceNavigation.SequenceEqual(
+                   ["Viewer", "Snapshots (0)", "Storage", "Network", "Shared folders", "Configuration"],
+                   StringComparer.Ordinal) &&
+               initial.SelectedWorkspaceView == "Viewer" &&
+               initial.SelectingRowChangesMachineWithoutReplacement &&
+               initial.MachineIdentityRetainedAcrossChanges && initial.NoReplacementMachineCreated &&
+               initial.LatestSnapshotBlockBeneathWorkspaceNavigation &&
+               initial.SnapshotCount == 0 && initial.LatestSnapshotName is null &&
+               initial.LatestSnapshotManageLabel == "Manage" &&
+               initial.LatestSnapshotDescribesRecordedSnapshots &&
+               !initial.SnapshotHistoryOpen && !initial.SnapshotRecorded && !initial.SnapshotCompleted &&
+               initial.SnapshotOperationAvailable && initial.SnapshotDisabledReason is null &&
+               initial.MachineIdentityRetainedBySnapshotAndRuntimeChanges &&
+               initial.RecordedSnapshots.Count == 0,
+            "Virtual Device did not show machine identity/runtime/provider header actions, Your machines rows, workspace navigation with snapshot count, latest snapshot block or machine identity retention");
+
+        Expect(initial.ViewerConnected && initial.ControlMode == "Control" &&
+               initial.ControlStateText == "Control enabled" &&
+               initial.InputOwnerExplanation.Contains("input goes to the focused viewer",
+                   StringComparison.OrdinalIgnoreCase) &&
+               initial.InputGoesToFocusedViewer && !initial.ViewOnlyReleasesInputControl &&
+               initial.ViewOnlyRetainsDisplay &&
+               !initial.InputDeliveredToViewOnlyFocusedViewer &&
+               initial.ControlStatusBarLeftStateAndExplanation &&
+               initial.ControlStatusBarRightViewOnlyAndFullScreen &&
+               initial.FullScreenIconPresent && !initial.FullScreenActive &&
+               initial.MachineDisplayCenteredBoundedFromControls &&
+               initial.ReleaseInputHintVisibleBesideCloseRuntimeExplanation &&
+               !string.IsNullOrWhiteSpace(initial.ReleaseInputHint) &&
+               initial.KeyboardCaptureActive && initial.KeyboardCaptureEscapable &&
+               !initial.EscapeReleasedKeyboardCapture,
+            "Viewer control ownership did not show control state/input owner, View-only/full-screen controls, release hint or keyboard capture state");
+
+        Expect(initial.InfoRowBelowGuestDisplay && !initial.ClipboardSharingEnabled &&
+               !initial.SharedFoldersEnabled && !initial.DeviceSharingEnabled &&
+               initial.ClipboardSharingState == "Sharing disabled" &&
+               initial.SharedFolderState == "Shared folders off" &&
+               initial.Resolution == "1920 × 1200" && initial.FitMode == "Fit" &&
+               initial.IndicatorsDistinctFromControlPermission &&
+               initial.InspectorMachineStatus == "Running" && initial.CpuActivityPercent == 37.5 &&
+               initial.VirtualProcessorCount == 4 && initial.MemoryUsedMb == 4096 &&
+               initial.MemoryAllocatedMb == 8192 && initial.VirtualDiskUsedGb == 64 &&
+               initial.VirtualDiskAllocatedGb == 128 &&
+               initial.NetworkFacts.Any(fact => fact.Contains("Network")) &&
+               initial.DisplayFacts.Any(fact => fact.Contains("Resolution")) &&
+               initial.ClipboardFacts.Any(fact => fact.Contains("Clipboard")) &&
+               initial.NetworkDisplayClipboardSeparatelyLabelled &&
+               initial.IdentityBlockProvider == "Haven Virtualization" &&
+               initial.IdentityBlockSession == "session-vm-haven" &&
+               initial.IdentityBlockNamesProviderAndSession &&
+               initial.ValuesReflectSelectedMachineAndConnection &&
+               initial.DisconnectedViewerDoesNotImplyGuestStopped &&
+               initial.ClipboardPermissionVisible && initial.SharedFolderPermissionVisible &&
+               initial.DeviceSharingPermissionVisible &&
+               initial.IndependentSharingPermissionsVisible &&
+               !initial.ChangingOnePermissionGrantsOthers,
+            "Virtual Device did not show display/sharing indicators, inspector resource facts, provider/session identity or independent permission visibility");
+
+        Expect(!initial.Narrow && initial.NarrowLabelledPanelControls &&
+               initial.MachineNavigationReachable && initial.StatusInspectorReachable &&
+               initial.GuestViewportIndependentlyScrollable &&
+               initial.ReadableDisplayFitStateNotShrunk &&
+               initial.InputControlAndReleaseReachableOutsideGuestImage &&
+               initial.PanelOrLayoutChangePreservesSelectedMachine &&
+               initial.PanelOrLayoutChangeDoesNotGrantPermissions &&
+               initial.DoesNotFabricateSupportForDifferentProvider &&
+               initial.PauseAvailable && initial.PauseDisabledReason is null &&
+               !initial.PauseOperationSucceeded && initial.PowerAvailable &&
+               initial.PowerDisabledReason is null && !initial.PowerOperationSucceeded &&
+               initial.PowerMenuOptions.SequenceEqual(
+                   ["Save state", "Stop", "Shutdown"], StringComparer.Ordinal) &&
+               initial.LastLifecycleOperation == "None" &&
+               initial.AcknowledgedLifecycleState == "Running" &&
+               initial.LifecycleOperationsDistinctMeanings &&
+               initial.UnsupportedProviderOperationUnavailableWithWrittenLimitation &&
+               initial.SnapshotOrConfigurationShownSuccessfulOnlyWhenAcknowledged &&
+               initial.CloseViewerLabel == "Close viewer" &&
+               initial.CloseViewerInMachineInspector &&
+               initial.CloseViewerExplanation == "Closing the viewer leaves the machine running." &&
+               initial.CloseViewerExplanationRepeatedBelowGuestDisplay &&
+               initial.ClosingViewerLeavesMachineRunning &&
+               initial.ClosingViewerDetachesViewingSurface &&
+               initial.StoppingMachineRequiresSeparateLifecycleAction &&
+               !initial.ViewerDetached && initial.ReconnectAvailable &&
+               initial.ReconnectDisabledReason is null && !initial.ReconnectOperationSucceeded &&
+               initial.ReconnectReturnsToSameMachineAndSessionWhereSupported &&
+               !initial.ReconnectedToSameMachineAndSession &&
+               !initial.ReconnectIdentifiesConnectionAndInputControlStateAgain &&
+               !initial.ReconnectAssumedPreviousControlGrant &&
+               initial.ReconnectRestoredSessionId is null,
+            "Virtual Device did not expose explicit lifecycle availability/meanings, unsupported limitations, close-viewer/reconnect semantics or narrow-layout reachability");
+
+        var snapshot = await DeviceAsync(new VirtualDeviceRequest("Snapshot", MachineId: "vm-haven",
+            SnapshotName: "Baseline")).ConfigureAwait(false);
+        Expect(snapshot.SnapshotRecorded && snapshot.SnapshotCompleted &&
+               snapshot.SnapshotCount == 1 && snapshot.LatestSnapshotName == "Baseline" &&
+               snapshot.LatestSnapshotAt is not null &&
+               !string.IsNullOrWhiteSpace(snapshot.LatestSnapshotDescription) &&
+               snapshot.LatestSnapshotManageLabel == "Manage" &&
+               snapshot.SnapshotRequestIsNamed && snapshot.SnapshotOperationAvailable &&
+               snapshot.SnapshotDisabledReason is null &&
+               snapshot.RecordedSnapshots.Count == 1 &&
+               snapshot.RecordedSnapshots[0].Name == "Baseline" &&
+               snapshot.RecordedSnapshots[0].Recorded &&
+               snapshot.WorkspaceNavigation.Contains("Snapshots (1)") &&
+               snapshot.MachineId == "vm-haven" && snapshot.MachineName == "Workstation" &&
+               snapshot.HeaderProvider == "Haven Virtualization" &&
+               snapshot.HeaderRuntimeState == "Running" && snapshot.MachineCount == 2,
+            "Snapshot did not record a named snapshot retaining machine identity or report recorded snapshot count/latest information");
+
+        var managed = await DeviceAsync(new VirtualDeviceRequest("ManageSnapshots", MachineId: "vm-haven"))
+            .ConfigureAwait(false);
+        Expect(managed.SnapshotHistoryOpen && managed.SelectedWorkspaceView == "Snapshots" &&
+               managed.SnapshotCount == 1 && managed.LatestSnapshotName == "Baseline" &&
+               managed.MachineId == "vm-haven",
+            "Manage did not open the selected machine's snapshot history or changed machine identity");
+
+        var viewOnly = await DeviceAsync(new VirtualDeviceRequest("Open", MachineId: "vm-haven",
+            ControlMode: "ViewOnly")).ConfigureAwait(false);
+        Expect(viewOnly.ControlMode == "ViewOnly" && viewOnly.ControlStateText == "View-only" &&
+               !viewOnly.InputGoesToFocusedViewer && viewOnly.ViewOnlyReleasesInputControl &&
+               viewOnly.ViewOnlyRetainsDisplay &&
+               !viewOnly.InputDeliveredToViewOnlyFocusedViewer &&
+               viewOnly.InputOwnerExplanation.Contains("View-only", StringComparison.OrdinalIgnoreCase) &&
+               !viewOnly.KeyboardCaptureActive && viewOnly.ViewerConnected,
+            "View-only did not release input control while retaining display or delivered input to a focused view-only viewer");
+
+        var controlled = await DeviceAsync(new VirtualDeviceRequest("Open", MachineId: "vm-haven",
+            ControlMode: "Control", FullScreen: true)).ConfigureAwait(false);
+        Expect(controlled.ControlMode == "Control" &&
+               controlled.ControlStateText == "Control enabled" &&
+               controlled.InputGoesToFocusedViewer && !controlled.ViewOnlyReleasesInputControl &&
+               controlled.FullScreenActive && controlled.FullScreenIconPresent &&
+               controlled.KeyboardCaptureActive,
+            "Control mode did not send input to the focused viewer or reflect full-screen state");
+        var escaped = await DeviceAsync(new VirtualDeviceRequest("Open", MachineId: "vm-haven",
+            ControlMode: "Control", EscapePressed: true)).ConfigureAwait(false);
+        Expect(escaped.EscapeReleasedKeyboardCapture && !escaped.KeyboardCaptureActive &&
+               !escaped.InputGoesToFocusedViewer && escaped.KeyboardCaptureEscapable,
+            "Escape did not release keyboard capture");
+        var releasedInput = await DeviceAsync(new VirtualDeviceRequest("ReleaseInput",
+            MachineId: "vm-haven")).ConfigureAwait(false);
+        Expect(releasedInput.ControlMode == "ViewOnly" &&
+               releasedInput.ViewOnlyReleasesInputControl &&
+               !releasedInput.InputGoesToFocusedViewer &&
+               releasedInput.InputOwnerExplanation.Contains("View-only", StringComparison.OrdinalIgnoreCase),
+            "Release input did not switch to View-only and release input control");
+
+        var clipboard = await DeviceAsync(new VirtualDeviceRequest("Open", MachineId: "vm-haven",
+            ControlMode: "Control", ClipboardSharing: true)).ConfigureAwait(false);
+        Expect(clipboard.ClipboardSharingEnabled && !clipboard.SharedFoldersEnabled &&
+               !clipboard.DeviceSharingEnabled &&
+               clipboard.ClipboardSharingState == "Sharing enabled" &&
+               clipboard.SharedFolderState == "Shared folders off" &&
+               clipboard.ClipboardFacts.Any(fact => fact.Contains("enabled")) &&
+               clipboard.ClipboardPermissionVisible && !clipboard.ChangingOnePermissionGrantsOthers &&
+               clipboard.ClipboardSharingEnabled && clipboard.InputGoesToFocusedViewer,
+            "Changing clipboard permission did not stay independent from shared folders/device sharing or became confused with viewer control");
+        var shared = await DeviceAsync(new VirtualDeviceRequest("Open", MachineId: "vm-haven",
+            SharedFolders: true)).ConfigureAwait(false);
+        Expect(shared.ClipboardSharingEnabled && shared.SharedFoldersEnabled &&
+               !shared.DeviceSharingEnabled &&
+               shared.SharedFolderState == "Shared folders on" &&
+               shared.ClipboardSharingState == "Sharing enabled" &&
+               !shared.ChangingOnePermissionGrantsOthers,
+            "Changing shared folders did not preserve clipboard state or stay independent from device sharing");
+
+        var closedViewer = await DeviceAsync(new VirtualDeviceRequest("CloseViewer", MachineId: "vm-haven"))
+            .ConfigureAwait(false);
+        Expect(!closedViewer.ViewerConnected && closedViewer.ViewerDetached &&
+               closedViewer.ClosingViewerLeavesMachineRunning &&
+               closedViewer.ClosingViewerDetachesViewingSurface &&
+               closedViewer.StoppingMachineRequiresSeparateLifecycleAction &&
+               closedViewer.HeaderRuntimeState == "Running" &&
+               !closedViewer.InputGoesToFocusedViewer &&
+               closedViewer.DisconnectedViewerDoesNotImplyGuestStopped &&
+               closedViewer.CloseViewerLabel == "Close viewer" &&
+               closedViewer.CloseViewerInMachineInspector &&
+               closedViewer.CloseViewerExplanation == "Closing the viewer leaves the machine running." &&
+               closedViewer.CloseViewerExplanationRepeatedBelowGuestDisplay &&
+               closedViewer.ReconnectAvailable,
+            "Close viewer did not detach only the viewing surface, leave the machine running or show its labelled explanation");
+        var reconnected = await DeviceAsync(new VirtualDeviceRequest("Reconnect", MachineId: "vm-haven"))
+            .ConfigureAwait(false);
+        Expect(reconnected.ViewerConnected && reconnected.ReconnectOperationSucceeded &&
+               reconnected.ReconnectedToSameMachineAndSession &&
+               reconnected.ReconnectReturnsToSameMachineAndSessionWhereSupported &&
+               reconnected.ReconnectRestoredSessionId == "session-vm-haven" &&
+               reconnected.MachineId == "vm-haven" &&
+               reconnected.HeaderRuntimeState == "Running" &&
+               reconnected.ControlMode == "ViewOnly" &&
+               !reconnected.InputGoesToFocusedViewer &&
+               reconnected.ViewOnlyReleasesInputControl &&
+               reconnected.ReconnectIdentifiesConnectionAndInputControlStateAgain &&
+               !reconnected.ReconnectAssumedPreviousControlGrant,
+            "Reconnect did not return to the same machine/session, re-identify connection/input state or avoid assuming the previous control grant");
+
+        var narrow = await DeviceAsync(new VirtualDeviceRequest("Open", MachineId: "vm-haven",
+            Narrow: true, Panel: "inspector")).ConfigureAwait(false);
+        Expect(narrow.Narrow && narrow.NarrowLabelledPanelControls &&
+               narrow.MachineNavigationReachable && narrow.StatusInspectorReachable &&
+               narrow.GuestViewportIndependentlyScrollable &&
+               narrow.ReadableDisplayFitStateNotShrunk &&
+               narrow.InputControlAndReleaseReachableOutsideGuestImage &&
+               narrow.PanelOrLayoutChangePreservesSelectedMachine &&
+               narrow.PanelOrLayoutChangeDoesNotGrantPermissions &&
+               narrow.DoesNotFabricateSupportForDifferentProvider &&
+               narrow.MachineId == "vm-haven" &&
+               narrow.ClipboardSharingEnabled && narrow.SharedFoldersEnabled &&
+               !narrow.DeviceSharingEnabled && !string.IsNullOrWhiteSpace(narrow.Resolution) &&
+               !string.IsNullOrWhiteSpace(narrow.FitMode),
+            "Narrow layout did not retain reachable labelled panels, independent guest scrolling, readable display/fit state or keep selected machine/permissions/provider support unchanged");
+
+        var paused = await DeviceAsync(new VirtualDeviceRequest("Pause", MachineId: "vm-haven"))
+            .ConfigureAwait(false);
+        Expect(paused.PauseAvailable && paused.PauseOperationSucceeded &&
+               paused.HeaderRuntimeState == "Paused" &&
+               paused.LastLifecycleOperation == "Pause" &&
+               paused.AcknowledgedLifecycleState == "Paused" &&
+               paused.MachineId == "vm-haven",
+            "Pause did not address the selected machine or acknowledge Paused state");
+        var savedState = await DeviceAsync(new VirtualDeviceRequest("Power", MachineId: "vm-haven",
+            PowerAction: "SaveState")).ConfigureAwait(false);
+        Expect(savedState.PowerOperationSucceeded && savedState.HeaderRuntimeState == "Saved" &&
+               savedState.LastLifecycleOperation == "Save state" &&
+               savedState.AcknowledgedLifecycleState == "Saved" &&
+               savedState.AcknowledgedLifecycleState != paused.AcknowledgedLifecycleState,
+            "Save state did not differ from Pause or acknowledge Saved state");
+        var stoppedMachine = await DeviceAsync(new VirtualDeviceRequest("Power", MachineId: "vm-haven",
+            PowerAction: "Stop")).ConfigureAwait(false);
+        Expect(stoppedMachine.PowerOperationSucceeded && stoppedMachine.HeaderRuntimeState == "Off" &&
+               stoppedMachine.LastLifecycleOperation == "Stop" &&
+               stoppedMachine.AcknowledgedLifecycleState == "Stopped" &&
+               stoppedMachine.AcknowledgedLifecycleState != savedState.AcknowledgedLifecycleState,
+            "Stop did not stop only the selected machine or acknowledge Stopped state");
+
+        var selectLimited = await DeviceAsync(new VirtualDeviceRequest("SelectMachine",
+            MachineId: "vm-limited")).ConfigureAwait(false);
+        Expect(selectLimited.SelectedMachineId == "vm-limited" &&
+               selectLimited.MachineId == "vm-limited" &&
+               selectLimited.HeaderProvider == "Limited Provider" &&
+               selectLimited.HeaderRuntimeState == "Off" &&
+               selectLimited.MachineCount == 2 && selectLimited.NoReplacementMachineCreated &&
+               selectLimited.MachineIdentityRetainedAcrossChanges &&
+               selectLimited.Machines.Single(row => row.MachineId == "vm-limited").Selected &&
+               !selectLimited.PauseAvailable &&
+               selectLimited.PauseDisabledReason is not null &&
+               selectLimited.PauseDisabledReason.Contains("does not support Pause") &&
+               !selectLimited.SnapshotOperationAvailable &&
+               selectLimited.SnapshotDisabledReason is not null &&
+               !selectLimited.ReconnectAvailable &&
+               selectLimited.ReconnectDisabledReason is not null &&
+               selectLimited.PowerAvailable &&
+               selectLimited.UnsupportedProviderOperationUnavailableWithWrittenLimitation,
+            "Selecting the limited-provider machine did not switch the inspected machine without replacement or expose unsupported operation limitations");
+        var limitedPause = await DeviceAsync(new VirtualDeviceRequest("Pause", MachineId: "vm-limited"))
+            .ConfigureAwait(false);
+        Expect(!limitedPause.PauseAvailable && limitedPause.PauseDisabledReason is not null &&
+               !limitedPause.PauseOperationSucceeded &&
+               limitedPause.HeaderRuntimeState == "Off" &&
+               limitedPause.MachineId == "vm-limited" &&
+               limitedPause.UnsupportedProviderOperationUnavailableWithWrittenLimitation,
+            "An unsupported provider Pause was presented as successful or changed the machine");
+        var limitedSnapshot = await DeviceAsync(new VirtualDeviceRequest("Snapshot",
+            MachineId: "vm-limited", SnapshotName: "ShouldNotRecord")).ConfigureAwait(false);
+        Expect(!limitedSnapshot.SnapshotOperationAvailable &&
+               limitedSnapshot.SnapshotDisabledReason is not null &&
+               !limitedSnapshot.SnapshotRecorded && !limitedSnapshot.SnapshotCompleted &&
+               limitedSnapshot.SnapshotCount == 0 && limitedSnapshot.LatestSnapshotName is null &&
+               limitedSnapshot.SnapshotOrConfigurationShownSuccessfulOnlyWhenAcknowledged,
+            "An unsupported snapshot was presented as successful or recorded");
+        var limitedShutdown = await DeviceAsync(new VirtualDeviceRequest("Power",
+            MachineId: "vm-limited", PowerAction: "Shutdown")).ConfigureAwait(false);
+        Expect(limitedShutdown.PowerOperationSucceeded &&
+               limitedShutdown.LastLifecycleOperation == "Shutdown" &&
+               limitedShutdown.AcknowledgedLifecycleState == "Shutdown" &&
+               limitedShutdown.HeaderRuntimeState == "Off" &&
+               limitedShutdown.MachineId == "vm-limited" &&
+               limitedShutdown.AcknowledgedLifecycleState != stoppedMachine.AcknowledgedLifecycleState,
+            "Supported Shutdown on the limited-provider machine did not acknowledge its distinct state");
+
+        var backToHaven = await DeviceAsync(new VirtualDeviceRequest("Open", MachineId: "vm-haven"))
+            .ConfigureAwait(false);
+        Expect(backToHaven.MachineId == "vm-haven" && backToHaven.SnapshotCount == 1 &&
+               backToHaven.LatestSnapshotName == "Baseline" && backToHaven.MachineCount == 2 &&
+               backToHaven.IdentityBlockSession == "session-vm-haven",
+            "Returning to the original machine lost its recorded snapshots or identity");
+
+        return "Virtual Device opens with machine name, actual runtime state and provider in the header, Snapshot (camera icon), Pause (two bars) and Power in the right-hand action group; Your machines rows show a machine icon, name and written state with the selected row highlighted; Workspace lists Viewer, Snapshots with count, Storage, Network, Shared folders and Configuration, and selecting a row changes the inspected machine/workspace view without creating a replacement machine. The Latest snapshot block beneath the navigation shows recorded snapshot name/time/description with Manage; Snapshot requests a named snapshot of the selected machine, Manage opens its snapshot history, snapshot/runtime changes retain machine identity and displayed counts describe recorded snapshots rather than an incomplete proposal. Viewer control ownership: the top status bar shows control state/input-owner explanation on the left and View-only plus full-screen on the right; Control sends input to the focused viewer, View-only releases input while retaining the display, input is never delivered merely because a view-only viewer is focused, keyboard capture is escapable, the release-input hint stays beside the close/runtime explanation and the display is bounded from 9to1 controls. The information row below the guest display shows clipboard sharing, shared folders, resolution and fit mode distinct from control permission; the inspector shows status/CPU/vCPU/memory/disk, Network/Display/Clipboard facts and provider/session identity reflecting that machine and connection; a disconnected viewer never implies the guest stopped. At narrow widths machine navigation and status/configuration remain reachable through labelled panel controls, the guest viewport scrolls independently with readable display/fit state, input control/release stays outside the guest image and panel/layout changes preserve the selected machine and permissions without fabricating provider support. Pause and Power address the selected machine; Pause, save state, stop and shutdown remain distinct with actual acknowledged states; unsupported provider operations remain unavailable with written limitations; clipboard, shared folders and device sharing have independently visible permissions and changing one grants no other; snapshot/configuration operations are only shown successful when acknowledged. Close viewer is labelled in the machine inspector and repeated beneath the guest display as leaving the machine running; closing detaches only this viewing surface and stopping requires its separate lifecycle action; reconnecting where supported returns to the same machine and session and re-identifies connection and input-control state instead of assuming the previous control grant. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
