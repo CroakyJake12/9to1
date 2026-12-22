@@ -6,3 +6,10 @@
 2026-12-22T03:45:14.2708628+00:00  task_effects.reconciliation_resolved  task-synthetic-1
 2026-12-22T03:46:09.4110876+00:00  task_effects.effect_queued  task-synthetic-1
 2026-12-22T03:52:46.7365882+00:00  task_effects.effect_confirmed  task-synthetic-1
+2026-12-22T04:02:13.067433+00:00  task_effects.effect_queued  task-synthetic-1
+2026-12-22T04:06:25.6870639+00:00  task_effects.effect_failed  task-synthetic-1
+2026-12-22T04:13:00.5659164+00:00  task_effects.effect_corrected  task-synthetic-1
+2026-12-22T04:16:35.6031398+00:00  task_effects.effect_queued  task-synthetic-1
+2026-12-22T04:17:42.8599442+00:00  task_effects.uncertain_reported  task-synthetic-1
+2026-12-22T04:25:21.1018608+00:00  task_effects.reconciliation_resolved  task-synthetic-1
+2026-12-22T04:26:29.5879951+00:00  task_effects.retry_requested  task-synthetic-1

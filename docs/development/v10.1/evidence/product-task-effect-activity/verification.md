@@ -91,3 +91,50 @@ task/effect records only; nothing was sent, moved or written to real items.
   Shift+Tab navigation hit Confirm instead of Report uncertain, producing the
   extra confirmed `effect-3`.
 - R-0013 remains `ACKNOWLEDGED`; not `READY_FOR_INTEGRATION`.
+
+## Follow-up: failed entry, correction and retry-required verified (2026-12-22)
+
+- Queued `effect-4`, clicked **Report failed** with failure reason
+  `Destination unavailable`: canonical state `failed`,
+  `availableForCorrection = true`, `canRetry = false`, message
+  `Owning service files reported failure: Destination unavailable The item
+  remains available for correction without repeating completed items.`
+  Audit: `task_effects.effect_failed`.
+  Evidence: `task-effects-failed-entry.png`.
+- Clicked **Correct failed entry** with correction note
+  `Retry with the corrected destination` (default item/destination):
+  canonical `effect-4` returned to `awaiting-action` as **attempt 2**, with
+  `correctionNote = Retry with the corrected destination`, no failure reason,
+  `availableForCorrection = false`; message
+  `Failed item corrected (Retry with the corrected destination) and returned to
+  awaiting action as attempt 2; completed items were not repeated.`
+  Evidence: `task-effects-corrected.png`.
+- Queued `effect-5`, clicked **Report uncertain**, then changed the
+  reconciliation outcome to `retry-required` and clicked **Resolve
+  reconciliation**:
+  - state `ready-for-retry`, `reconciliationState = resolved-retry`,
+    `canRetry = true`, message
+    `Reconciliation completed and retry is available; no completed item is
+    repeated.`
+  - Evidence: `task-effects-retry-required.png`.
+- Clicked **Retry after reconciliation**:
+  - `effect-5` became `awaiting-action` again as **attempt 2**,
+    `canRetry = false`, `receiptId` absent, message
+    `Retry attempt 2 requested; waiting for owning service files confirmation.`
+  - Audit: `task_effects.retry_requested`.
+  - Evidence: `task-effects-retried.png`.
+- Final canonical state contains:
+  - `effect-1..effect-3`: completed with receipt `receipt-1`, `Undo move`;
+  - `effect-2`: `resolved-confirmed`;
+  - `effect-4`: awaiting-action, attempt 2, correction note retained;
+  - `effect-5`: awaiting-action, attempt 2, `resolved-retry` retained.
+  Evidence: `platform.task-effects.json`, `audit-actions.txt`.
+
+## Remaining R-0013 gaps
+
+- **Open entry** on a completed/failed entry was not separately exercised in
+  real UI; the CUI authoring includes the `effects.open-entry` action but no
+  visible Open-entry button was placed in the tall scrolling panel.
+- The CUI keyboard focus order remains non-obvious in the tall panel; navigation
+  required Tab/Shift+Tab and coordinate correction during verification.
+- R-0013 remains `ACKNOWLEDGED`; not `READY_FOR_INTEGRATION`.
