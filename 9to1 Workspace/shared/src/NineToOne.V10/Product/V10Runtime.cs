@@ -235,6 +235,7 @@ public sealed class V10Runtime
         WaveStemExport = new WaveStemExportService();
         MotionWorkspace = new MotionWorkspaceService();
         MotionEditing = new MotionEditingService();
+        MotionProperties = new MotionPropertiesService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -434,6 +435,7 @@ public sealed class V10Runtime
     public IWaveStemExportService WaveStemExport { get; }
     public IMotionWorkspaceService MotionWorkspace { get; }
     public IMotionEditingService MotionEditing { get; }
+    public IMotionPropertiesService MotionProperties { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

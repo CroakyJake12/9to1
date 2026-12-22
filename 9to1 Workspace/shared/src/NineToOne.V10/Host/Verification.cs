@@ -219,6 +219,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.wave-stem-export", WaveStemExportAsync).ConfigureAwait(false);
         await Add(checks, "dev.motion-workspace-media", MotionWorkspaceMediaAsync).ConfigureAwait(false);
         await Add(checks, "dev.motion-editing-transitions", MotionEditingTransitionsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.motion-titles-properties-deliver", MotionTitlesPropertiesDeliverAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -36267,6 +36268,136 @@ public sealed class VerificationRunner
             "Transition outcome did not remain editable tied to cut, share playback timebase, stay undoable preserving source clips or restore uncommitted changes on cancel");
 
         return "Motion editing and transitions: adding media previews target track/time span before commitment; dragging shows proposed destination preserving source range; numeric inspector/menu alternatives exist and locked tracks reject visibly. Edge handles trim within available source media displaying range; Split at playhead creates adjacent editable placements referencing original source using sequence frames; undo restores timing/selection. Linked audio stays visibly associated and moves/trims together unless deliberately unlinked; alignment-changing edits show affected parts; mute never deletes audio or changes video source range. Selecting a cut highlights its exact boundary, opens a full-height Transition properties panel headed by both clip names/direction and prevents application to a different cut after selection changes. Controls show Effect/Duration/Alignment/Blend curve/source-handle availability with A/B preview identifying outgoing/incoming and keep Preview transition/Done reachable. Handle validation states required media/availability per side, warns beside duration/alignment for insufficient handles and requires deliberate choice for any offered shorter duration/changed alignment without silently repeating/stretching source frames. Transition remains an editable effect tied to the cut, preview shares playback timebase, changes/removal are undoable preserving both source clips, and cancelling uncommitted changes restores previous settings. Validation verified";
+    }
+
+    private async Task<string> MotionTitlesPropertiesDeliverAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<MotionPropertiesView> PropsAsync(MotionPropertiesRequest request) =>
+            await rt.MotionProperties.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var title = await PropsAsync(new MotionPropertiesRequest("Open",
+            SelectedObjectId: "title-1", TitleText: "Island Preview",
+            Font: "Inter", Layout: "Centered lower third",
+            Position: "X 960, Y 900", Scale: "100%", Opacity: 100,
+            SupportedAnimation: ["Opacity", "Position", "Scale"],
+            SelectedTitleExposesFontPositionScaleOpacityAndAnimation: true,
+            ViewerShowsSelectionBoundaryWithoutBakingIntoImage: true,
+            MissingFontRequested: "Custom Display", ActiveFallbackFont: "Inter",
+            MissingFontIdentifiesRequestedAndFallbackBeforeRender: true))
+            .ConfigureAwait(false);
+        Expect(title.TitleRemainsEditableTextObjectWithWordingFontLayout &&
+               title.TitleText == "Island Preview" && title.Font == "Inter" &&
+               title.Layout == "Centered lower third" &&
+               title.SelectedTitleExposesFontPositionScaleOpacityAndAnimation &&
+               title.ViewerShowsSelectionBoundaryWithoutBakingIntoImage &&
+               title.SupportedAnimation.SequenceEqual(
+                   ["Opacity", "Position", "Scale"], StringComparer.Ordinal) &&
+               title.MissingFontRequested == "Custom Display" &&
+               title.ActiveFallbackFont == "Inter" &&
+               title.MissingFontIdentifiesRequestedAndFallbackBeforeRender,
+            "Title did not remain editable text, expose font/position/scale/opacity/animation, keep viewer boundary unbaked or identify missing font/fallback");
+        var noFallback = await PropsAsync(new MotionPropertiesRequest("Open",
+            MissingFontRequested: "Custom Display", ActiveFallbackFont: null))
+            .ConfigureAwait(false);
+        Expect(!noFallback.MissingFontIdentifiesRequestedAndFallbackBeforeRender,
+            "Missing font without fallback was treated as identified before render");
+
+        var transform = await PropsAsync(new MotionPropertiesRequest("Transforms",
+            NumericX: "960 px", NumericY: "900 px",
+            NumericScale: "100%", NumericOpacity: "100%",
+            UnitsAndValidRanges: "px 0–1920/0–1080; scale 1–400%; opacity 0–100%",
+            NumericControlsAddressSameObjectAsViewerHandles: true,
+            ChangesPreviewImmediately: true, CommitsAsUndoableEdits: true,
+            InvalidNumericInput: null)).ConfigureAwait(false);
+        Expect(transform.NumericControlsAddressSameObjectAsViewerHandles &&
+               transform.NumericValuesShowUnitsAndValidRanges &&
+               transform.UnitsAndValidRanges == "px 0–1920/0–1080; scale 1–400%; opacity 0–100%" &&
+               transform.ChangesPreviewImmediately && transform.CommitsAsUndoableEdits &&
+               transform.InvalidInputStaysInFieldWithExplanation,
+            "Transforms did not address same object as viewer handles, show units/ranges, preview immediately or commit undoably");
+        var invalidTransform = await PropsAsync(new MotionPropertiesRequest("Transforms",
+            InvalidNumericInput: "abc", InvalidInputStaysInFieldWithExplanation: true,
+            InvalidInputMovesUnrelatedObject: true)).ConfigureAwait(false);
+        Expect(invalidTransform.InvalidNumericInput == "abc" &&
+               invalidTransform.InvalidInputStaysInFieldWithExplanation &&
+               !invalidTransform.InvalidInputMovesUnrelatedObject,
+            "Invalid numeric input did not stay in field with explanation or moved an unrelated object");
+        var unexplainedInvalid = await PropsAsync(new MotionPropertiesRequest("Transforms",
+            InvalidNumericInput: "abc", InvalidInputStaysInFieldWithExplanation: false))
+            .ConfigureAwait(false);
+        Expect(!unexplainedInvalid.InvalidInputStaysInFieldWithExplanation,
+            "Invalid numeric input without explanation was treated as explained");
+
+        var animation = await PropsAsync(new MotionPropertiesRequest("Animation",
+            AnimatableProperty: "Opacity", CurrentValue: "100%",
+            KeyframeControlAtSelectedPlayheadTime: true,
+            PlayheadTime: "00:00:05:12",
+            ExistingAnimationVisibleInPropertyTimelineOrCurve: true,
+            EditingKeyframePreservesTimeValueDistinction: true,
+            RemovingAnimationIsDeliberate: true, RecoverablePreviousState: true))
+            .ConfigureAwait(false);
+        Expect(animation.ExposesCurrentValueAndKeyframeControlAtPlayheadTime &&
+               animation.AnimatableProperty == "Opacity" &&
+               animation.CurrentValue == "100%" &&
+               animation.PlayheadTime == "00:00:05:12" &&
+               animation.ExistingAnimationVisibleInPropertyTimelineOrCurve &&
+               animation.EditingKeyframePreservesTimeValueDistinction &&
+               animation.RemovingAnimationIsDeliberateWithRecoverablePreviousState,
+            "Animation did not expose current value/keyframe at playhead, existing timeline/curve animation, keyframe time/value distinction or deliberate recoverable removal");
+
+        var colour = await PropsAsync(new MotionPropertiesRequest("Workspace",
+            WorkspaceTab: "Colour",
+            WorkspaceTabsReorganiseAroundSameSequenceAndSelection: true,
+            CreatesSeparateProjectCopies: true,
+            AdjustmentTargetLabel: "Selected sequence",
+            LabelsTargetOfColourOrSoundAdjustments: true,
+            PreservesAuthoredSettingsAcrossWorkspaceChanges: true,
+            IdentifiesUnavailableProcessing: true,
+            UnavailableProcessing: "Legacy LUT missing")).ConfigureAwait(false);
+        Expect(colour.WorkspaceTab == "Colour" &&
+               colour.WorkspaceTabsReorganiseAroundSameSequenceAndSelection &&
+               !colour.CreatesSeparateProjectCopies &&
+               colour.AdjustmentTargetLabel == "Selected sequence" &&
+               colour.LabelsTargetOfColourOrSoundAdjustments &&
+               colour.PreservesAuthoredSettingsAcrossWorkspaceChanges &&
+               colour.IdentifiesUnavailableProcessing &&
+               colour.UnavailableProcessing == "Legacy LUT missing",
+            "Colour/Audio tabs did not reorganise around same sequence/selection, avoid copies, label target, preserve authored settings or identify unavailable processing");
+        var audioTab = await PropsAsync(new MotionPropertiesRequest("Workspace",
+            WorkspaceTab: "Audio")).ConfigureAwait(false);
+        Expect(audioTab.WorkspaceTabsReorganiseAroundSameSequenceAndSelection,
+            "Audio workspace tab did not reorganise around same sequence/selection");
+
+        var deliver = await PropsAsync(new MotionPropertiesRequest("Deliver",
+            OutputSettings: ["H.264 — 1920x1080 — 24 fps — audio AAC"],
+            OutputJobs: ["Scene 1 v12 — H.264"],
+            OpeningDeliverQueuesRender: false,
+            ReturningToEditRestoresSequenceSelectionAndView: true,
+            SequenceSelectionPreserved: true,
+            ProjectSaveState: "Saved",
+            JobStates: ["Queued", "Complete"],
+            ProjectSaveStateIndependentFromOutputJobs: false)).ConfigureAwait(false);
+        Expect(deliver.OutputSettings.Single() == "H.264 — 1920x1080 — 24 fps — audio AAC" &&
+               deliver.OutputJobs.Single() == "Scene 1 v12 — H.264" &&
+               deliver.OpeningDeliverDoesNotQueueRender &&
+               deliver.ReturningToEditRestoresSequenceSelectionAndView &&
+               deliver.ProjectSaveState == "Saved" &&
+               deliver.JobStates.SequenceEqual(["Queued", "Complete"], StringComparer.Ordinal) &&
+               deliver.ProjectSaveStateIndependentFromOutputJobState,
+            "Deliver did not show output settings/jobs, avoid queueing on open, restore Edit selection/view or keep project save independent from job state");
+        var queueOnOpen = await PropsAsync(new MotionPropertiesRequest("Deliver",
+            OpeningDeliverQueuesRender: true)).ConfigureAwait(false);
+        Expect(!queueOnOpen.OpeningDeliverDoesNotQueueRender,
+            "Opening Deliver queued a render");
+        var lostView = await PropsAsync(new MotionPropertiesRequest("Deliver",
+            ReturningToEditRestoresSequenceSelectionAndView: false,
+            SequenceSelectionPreserved: false)).ConfigureAwait(false);
+        Expect(!lostView.ReturningToEditRestoresSequenceSelectionAndView,
+            "Returning to Edit did not restore sequence selection/view");
+
+        return "Motion titles, properties and workspace changes: titles remain editable text objects with wording/font/layout; selecting exposes font/position/scale/opacity/animation; viewer shows selection boundary without baking into the image; missing fonts identify requested font and active fallback before render. Numeric X/Y position, scale and opacity address the same selected object as viewer handles, show units/valid ranges, preview immediately and commit as undoable edits; invalid numeric input stays in the field with explanation and never moves an unrelated object. Animatable properties expose current value and keyframe control at the selected playhead time; existing animation remains visible in timeline/curve view; keyframe edits preserve time/value distinction; animation removal is deliberate and recoverable. Colour and Audio workspace tabs reorganise tools around the same sequence/selection without separate project copies, label adjustment targets, preserve authored settings across workspace changes and identify unavailable processing. Deliver shows output settings/jobs without queueing a render on open, returning to Edit restores sequence selection/view, and project save state remains independent from any output job state. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

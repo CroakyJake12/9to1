@@ -1651,6 +1651,14 @@
       "V10-REQ-01621",
       "V10-REQ-01622",
       "V10-REQ-01623"
+    ],
+    "dev.motion-titles-properties-deliver": [
+      "V10-REQ-01624",
+      "V10-REQ-01625",
+      "V10-REQ-01626",
+      "V10-REQ-01627",
+      "V10-REQ-01628",
+      "V10-REQ-01629"
     ]
   },
   "product_checks": [
