@@ -138,3 +138,19 @@ task/effect records only; nothing was sent, moved or written to real items.
 - The CUI keyboard focus order remains non-obvious in the tall panel; navigation
   required Tab/Shift+Tab and coordinate correction during verification.
 - R-0013 remains `ACKNOWLEDGED`; not `READY_FOR_INTEGRATION`.
+
+## Open entry verified (2026-12-22)
+
+- A visible **Open entry** control (`effects-open-entry`, binding
+  `CanConfirm`) was added after **Confirm effect** in the authored
+  `TaskEffectActivity.cui`.
+- Release build: `Build succeeded, 0 Error(s)`.
+- Real Files/Automations shell on the disposable profile: clicked **Open entry**;
+  CUI status showed `Opened current task-effect entry.` and canonical task-effect
+  state reloaded for the selected entry (`effect-1` completed with receipt
+  `receipt-1` / `Undo move`; all five entries visible with their states).
+- Evidence: `task-effects-open-entry.png`.
+- Remaining limit (not a failed requirement): the tall scrolling CUI panel's
+  keyboard focus order is non-obvious, so verification used a combination of
+  corrected pointer coordinates and Tab navigation. No canonical defects remain
+  for R-0013's exercised flows.

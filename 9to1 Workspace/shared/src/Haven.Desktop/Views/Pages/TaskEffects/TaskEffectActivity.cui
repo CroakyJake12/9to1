@@ -44,6 +44,7 @@
           <Input id="effects-confirm-receipt" Type="Text" Value="{Binding Effects.ReceiptId, mode=TwoWay}" placeholdertext="Receipt identity" accessible-name="Receipt identity" MinHeight="30" />
           <Input id="effects-confirm-undo-label" Type="Text" Value="{Binding Effects.UndoLabel, mode=TwoWay}" placeholdertext="Undo label" accessible-name="Undo label" MinHeight="30" />
           <Button id="effects-confirm" action="effects.confirm" content="Confirm effect" HorizontalAlignment="Left" Interactive="{Binding Effects.CanConfirm}" MinHeight="32" CornerRadius="10" />
+          <Button id="effects-open-entry" action="effects.open-entry" content="Open entry" HorizontalAlignment="Left" Interactive="{Binding Effects.CanConfirm}" MinHeight="32" CornerRadius="10" />
         </Container>
         <Container id="task-effects-reconcile-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
           <Text id="task-effects-reconcile-title" Text="Uncertain response / reconciliation" FontSize="13" FontWeight="650" />
