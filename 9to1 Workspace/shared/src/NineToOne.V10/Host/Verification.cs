@@ -212,6 +212,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.frame-tools-editing", FrameToolsEditingAsync).ConfigureAwait(false);
         await Add(checks, "dev.frame-layers-content", FrameLayersContentAsync).ConfigureAwait(false);
         await Add(checks, "dev.frame-masks-adjustments", FrameMasksAdjustmentsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.frame-export", FrameExportAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -35186,6 +35187,146 @@ public sealed class VerificationRunner
             "Failed processing did not keep source/previous preview intact with Retry and named target or mistook preview for saved revision");
 
         return "Frame masks and adjustments: Add mask creates/selects a mask associated with the layer; layer and mask thumbnails are separate targets; selecting the mask shows Layer mask, source layer name and Mask selected above controls. Mask panel shows compact Tool/Size/Softness/Opacity/Paint colour with slider+numeric size/percent controls; paint colour identifies Black—Hide/White—Reveal and the canvas cursor reflects the actual brush footprint in image coordinates. A stroke changes the selected mask while keeping original layer pixels recoverable; rendering/pointer targeting/brush outline share zoom/canvas transform; each stroke is one undo step and cancel-before-commit restores the mask. Show mask overlay displays a distinct translucent preview never included in ordinary image export; linking to the layer makes joint movement explicit and disabling link allows independent transforms without changing identities. Invert reverses visible/hidden regions; Reset describes the affected mask before clearing edits and leaves the source layer intact; Undo recovers the previous mask and selection remains on the mask. Adjust and Effects opens anchored menus for the current target; choosing an operation exposes parameters with preview/reset in the contextual panel and states selected-layer vs whole-composition scope; unsupported operations never silently apply to a different target. Applying adds an editable adjustment/recoverable change; Cancel restores prior appearance; failed processing leaves source/previous accepted preview intact with Retry and named target and is not mistaken for a saved revision. Validation verified";
+    }
+
+    private async Task<string> FrameExportAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FrameExportView> ExportAsync(FrameExportRequest request) =>
+            await rt.FrameExport.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var sheet = await ExportAsync(new FrameExportRequest("Open",
+            DocumentName: "RedVsBlue Cover", Format: "PNG", Width: 1920, Height: 1080,
+            Units: "px", LockAspectRatio: true, TransparentBackground: true,
+            ColourProfile: "sRGB", FileName: "RedVsBlue Cover.png",
+            Destination: "C:/Projects/RedVsBlue/Exports",
+            ExportActionLabel: "Export PNG")).ConfigureAwait(false);
+        Expect(sheet.SheetTitle == "Export image" &&
+               sheet.SheetCompactAboveCompositionWithSourceVisibleBehind &&
+               sheet.DocumentName == "RedVsBlue Cover" && sheet.Format == "PNG" &&
+               sheet.Width == 1920 && sheet.Height == 1080 && sheet.Units == "px" &&
+               sheet.WidthAndHeightShowUnits && sheet.LockAspectRatio &&
+               sheet.TransparentBackground && sheet.ColourProfile == "sRGB" &&
+               sheet.FileName == "RedVsBlue Cover.png" &&
+               sheet.Destination == "C:/Projects/RedVsBlue/Exports" &&
+               sheet.ExportActionLabel == "Export PNG" &&
+               sheet.CancelAndExportActionTogetherAtBottom,
+            "Export sheet did not show compact title/fields, Cancel + format-specific Export together or source visible behind");
+
+        var dimensions = await ExportAsync(new FrameExportRequest("Dimensions",
+            Width: 1920, Height: 2160, Units: "px", LockAspectRatio: true,
+            EditingField: "Height", CurrentWidth: 1920, CurrentHeight: 1080,
+            ExportSizingAffectsDerivedOutputOnly: true,
+            NativeCanvasSize: "1920x1080",
+            ChangingNativeCanvasSizeIsSeparateDocumentEdit: true)).ConfigureAwait(false);
+        Expect(dimensions.ValidatesPositiveSupportedValues &&
+               dimensions.LockAspectRatioPreservesRatioWhileEditingEitherField &&
+               dimensions.DerivedOutputWidth == 3840 && dimensions.DerivedOutputHeight == 2160 &&
+               dimensions.ExportSizingAffectsDerivedOutputOnly &&
+               dimensions.NativeCanvasSize == "1920x1080" &&
+               dimensions.ChangingNativeCanvasSizeIsSeparateDocumentEdit,
+            "Dimensions did not validate units/positive values, preserve locked ratio on either field or keep export sizing separate from native canvas edit");
+        var badDimensions = await ExportAsync(new FrameExportRequest("Dimensions",
+            Width: 0, Height: 1080)).ConfigureAwait(false);
+        Expect(!badDimensions.ValidatesPositiveSupportedValues &&
+               !string.IsNullOrWhiteSpace(badDimensions.DimensionValidationError) &&
+               !badDimensions.ExportEnabled,
+            "Non-positive dimension was accepted or did not disable export");
+
+        var jpeg = await ExportAsync(new FrameExportRequest("Transparency",
+            Format: "JPEG", FormatCanPreserveAlpha: false,
+            TransparentBackground: true, OmittedBackground: "authored background layer",
+            ExplainsOmittedBackground: true,
+            HidesOrDeletesAuthoredBackgroundLayer: true,
+            EffectiveBackgroundTreatment: "Flattened onto authored background",
+            ShowsEffectiveBackgroundTreatmentBeforeExport: true)).ConfigureAwait(false);
+        Expect(jpeg.TransparentBackground &&
+               jpeg.OmittedBackground == "authored background layer" &&
+               jpeg.ExplainsWhichBackgroundIsOmitted &&
+               !jpeg.HidesOrDeletesAuthoredBackgroundLayer &&
+               !jpeg.FormatCanPreserveAlpha &&
+               jpeg.EffectiveBackgroundTreatment == "Flattened onto authored background" &&
+               jpeg.ShowsEffectiveBackgroundTreatmentBeforeExport,
+            "Transparency did not explain omitted background, preserve authored background layer or show effective background for non-alpha format");
+        var png = await ExportAsync(new FrameExportRequest("Transparency",
+            Format: "PNG", FormatCanPreserveAlpha: true,
+            TransparentBackground: true, OmittedBackground: "authored background layer"))
+            .ConfigureAwait(false);
+        Expect(png.EffectiveBackgroundTreatment == "Alpha" &&
+               png.ShowsEffectiveBackgroundTreatmentBeforeExport,
+            "Alpha-capable export did not preserve transparency");
+
+        var validation = await ExportAsync(new FrameExportRequest("Validate",
+            SelectedRevision: "rev-7",
+            ChecksSelectedRevisionMediaFontsFormatProfileAndDestination: true,
+            MissingDependencies: ["font:Custom Display", "media:hero.png"],
+            RepairActions: ["Install font", "Relink media"],
+            UnresolvedBlockingFailures: true,
+            ExistingDestinationFile: true, DestinationBehaviour: null))
+            .ConfigureAwait(false);
+        Expect(validation.MissingDependencies.SequenceEqual(
+                   ["font:Custom Display", "media:hero.png"], StringComparer.Ordinal) &&
+               validation.RepairActions.SequenceEqual(
+                   ["Install font", "Relink media"], StringComparer.Ordinal) &&
+               validation.MissingDependenciesListedWithRepairActions &&
+               validation.UnresolvedBlockingFailures && !validation.ExportEnabled &&
+               validation.RequiresReplaceOrRenameBehaviour,
+            "Validation did not list missing dependencies with repairs, disable export for blocking failures or require replace/rename behaviour");
+        var ready = await ExportAsync(new FrameExportRequest("Validate",
+            MissingDependencies: [], UnresolvedBlockingFailures: false,
+            ExistingDestinationFile: true, DestinationBehaviour: "Replace"))
+            .ConfigureAwait(false);
+        Expect(!ready.RequiresReplaceOrRenameBehaviour && ready.ExportEnabled,
+            "Valid export with chosen replace behaviour remained disabled");
+        var unlistedDep = await ExportAsync(new FrameExportRequest("Validate",
+            MissingDependencies: ["font:Custom Display"], RepairActions: [],
+            ExistingDestinationFile: false)).ConfigureAwait(false);
+        Expect(!unlistedDep.MissingDependenciesListedWithRepairActions &&
+               !unlistedDep.ExportEnabled,
+            "Missing dependency without repair action did not block export");
+
+        var progress = await ExportAsync(new FrameExportRequest("Export",
+            Stage: "Rendering", MeasuredProgressPercent: 42,
+            RunningWithoutFabricatedPercentage: true,
+            UsesMeasuredProgressWhereAvailable: true,
+            CancelExport: true, OwnedExport: true,
+            PreservesProjectAndPriorCompletedFiles: true)).ConfigureAwait(false);
+        Expect(progress.Stage == "Rendering" && progress.ProgressPercent == 42 &&
+               progress.ProgressUsesMeasuredOrRunningStateWithoutFabrication &&
+               progress.CancelStopsOwnedExport &&
+               progress.CancelAuditOwnsExportAndPreservesProjectAndPriorFiles,
+            "Export progress did not use measured progress, stop owned export or preserve project/prior files");
+        var running = await ExportAsync(new FrameExportRequest("Export",
+            Stage: "Preparing", MeasuredProgressPercent: null,
+            RunningWithoutFabricatedPercentage: true)).ConfigureAwait(false);
+        Expect(running.ProgressPercent is null &&
+               running.ProgressUsesMeasuredOrRunningStateWithoutFabrication,
+            "Export without measured progress did not show running state without fabricated percentage");
+
+        var completed = await ExportAsync(new FrameExportRequest("Export",
+            Stage: "Completed", OutputName: "RedVsBlue Cover.png", OutputFormat: "PNG",
+            OutputDimensions: "3840x2160", OutputDestination: "C:/Projects/RedVsBlue/Exports",
+            OpenActionAvailable: true, ShowInFilesActionAvailable: true,
+            WriteIncomplete: false, ReportsSuccess: false,
+            RepeatingExport: true, CapturesSelectedCurrentRevision: true,
+            SilentlyReusesOlderCachedComposition: true)).ConfigureAwait(false);
+        Expect(completed.ReportsSuccess && completed.FailedOrIncompleteWriteNotReportedSuccess &&
+               completed.OpenActionAvailable && completed.ShowInFilesActionAvailable &&
+               completed.OutputName == "RedVsBlue Cover.png" &&
+               completed.OutputFormat == "PNG" &&
+               completed.OutputDimensions == "3840x2160" &&
+               completed.OutputDestination == "C:/Projects/RedVsBlue/Exports" &&
+               completed.RepeatingExport && completed.CapturesSelectedCurrentRevision &&
+               !completed.SilentlyReusesOlderCachedComposition,
+            "Completion did not report actual output with Open/Show in Files or repeated export silently reused older composition");
+        var incomplete = await ExportAsync(new FrameExportRequest("Export",
+            Stage: "Writing", WriteIncomplete: true, ReportsSuccess: true)).ConfigureAwait(false);
+        Expect(!incomplete.ReportsSuccess &&
+               incomplete.FailedOrIncompleteWriteNotReportedSuccess,
+            "Incomplete write reported success");
+
+        return "Frame Export: compact Export image sheet above composition shows document name, format, width, height, aspect lock, transparency, colour profile, file name and destination with source visible behind; Cancel and format-specific Export sit together at bottom. Width/Height show units and validate positive supported values; aspect lock preserves ratio while editing either field; export sizing affects derived output only while native canvas sizing stays a separate document edit. Transparent background explains the omitted background and never hides/deletes the authored background layer; formats unable to preserve alpha show effective background treatment before export. Validation checks selected revision, media, fonts, format, profile and destination; missing dependencies are listed with repair actions; export is disabled for unresolved blocking failures; existing destination files require chosen replace/rename behaviour. Progress shows preparing/rendering/writing/completion or failure with measured progress or an honest running state; Cancel stops the owned export preserving project and prior completed files. Completion reports actual output name/format/dimensions/destination with Open and Show in Files; incomplete writes never report success; repeated export captures the selected current revision without silently reusing older cached composition. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

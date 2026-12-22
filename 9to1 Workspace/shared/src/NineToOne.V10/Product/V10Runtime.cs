@@ -228,6 +228,7 @@ public sealed class V10Runtime
         FrameTools = new FrameToolsService();
         FrameLayers = new FrameLayersService();
         FrameMasks = new FrameMasksService();
+        FrameExport = new FrameExportService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -420,6 +421,7 @@ public sealed class V10Runtime
     public IFrameToolsService FrameTools { get; }
     public IFrameLayersService FrameLayers { get; }
     public IFrameMasksService FrameMasks { get; }
+    public IFrameExportService FrameExport { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
