@@ -197,7 +197,7 @@ internal sealed class V10OrganisationActionService
             var marker = effect.IndexOf("to=", StringComparison.Ordinal);
             if (marker < 0) throw new InvalidOperationException("The proposed effect must name the destination folder.");
             var destination = effect[(marker + 3)..].Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
-            var owner = operation.Target.Owner;
+            var owner = ctx.Principal.PrincipalId;
             ResourceRecord? found = null;
             foreach (var type in new[] { "folder", "document", "file", "note" })
             {
@@ -249,7 +249,7 @@ internal sealed class V10OrganisationActionService
         {
             var target = operation.Target.ResourceId;
             var resourceId = target.Contains(':') ? target[(target.IndexOf(':') + 1)..] : target;
-            var reference = new ResourceRef(resourceId, operation.Target.Owner, "folder");
+            var reference = new ResourceRef(resourceId, ctx.Principal.PrincipalId, "folder");
             var resolved = await _runtime.Resources.ResolveAsync(reference, ctx, ct).ConfigureAwait(false);
             if (resolved.Availability != ResourceAvailability.Available)
             {
