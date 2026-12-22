@@ -196,6 +196,7 @@ public sealed class V10Runtime
         Terminal = new TerminalService(dataDirectory);
         Prototype = new PrototypeService(dataDirectory);
         FilesBrowser = new FilesBrowserService(dataDirectory);
+        FilesOrganisations = new FilesOrganisationService(dataDirectory);
     }
 
     public string DataDirectory => _dataDirectory;
@@ -357,6 +358,7 @@ public sealed class V10Runtime
     public ITerminalService Terminal { get; }
     public IPrototypeService Prototype { get; }
     public IFilesBrowserService FilesBrowser { get; }
+    public IFilesOrganisationService FilesOrganisations { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

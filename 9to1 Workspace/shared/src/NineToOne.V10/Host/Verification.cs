@@ -180,6 +180,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.organise-domain", OrganiseDomainAsync).ConfigureAwait(false);
         await Add(checks, "dev.files-browser-workspace", FilesBrowserWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.files-operations", FilesOperationsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.files-organisation-model", FilesOrganisationModelAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -30637,6 +30638,206 @@ public sealed class VerificationRunner
             "Copied attachment sharing was not an explicitly chosen/applied action");
 
         return "Files operations: Rename uses an inline/focused name field retaining extension semantics with Enter validation/commit, Escape cancel, attempted-name retention for conflicts/invalid characters/lost permission, canonical identity preservation and updated references. Move to/Copy to preview sources and destination; same-provider Move preserves identity where supported, Copy creates an independent item, and cross-provider Move uses copy/verify/delete without deleting the source before the destination is confirmed usable. Name collisions show existing/incoming items and Replace/Keep both/Skip choices, state one-item vs all-conflicts scope, keep per-item outcomes including failures and never treat partial completion as full success. Transfer progress shows source/destination/current item and measured progress where available with Cancel/Pause/Resume, distinguishes untouched/partially transferred/committed cancellations and retries the same operation without duplicating completed files. Move to Trash is recoverable where supported; Trash exposes Restore and separate scoped permanent delete; restore conflicts use the same conflict review; removing favourites/pins/appearances is never labelled as trashing the original. Availability distinguishes local bytes, cloud-only content, download/upload progress, sync pending, conflict and unavailable provider; hydration preserves identity; concurrent edits preserve both recoverable versions or a supported merge path without silently overwriting the newer source. Properties show actual owner/provider metadata and supported edits; Sharing identifies recipients/target/role before applying, keeps organisation and linked-original permissions separately inspectable and requires an explicit choice between reference sharing and copied attachment. Validation verified";
+    }
+
+    private async Task<string> FilesOrganisationModelAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FilesOrganisationView> OrgAsync(FilesOrganisationRequest request) =>
+            await rt.FilesOrganisations.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        const string metadata = "geometry:grid; sections:alpha,beta; stages:todo,doing,done; axes:priority,owner";
+        var created = await OrgAsync(new FilesOrganisationRequest("CreateOrganisation",
+            OrganisationId: "org-a", Name: "Design Project", OrganisationType: "Project",
+            SpecialisedMetadata: metadata)).ConfigureAwait(false);
+        Expect(created.SectionHeading == "Files common organisation model" &&
+               created.OrganisationId == "org-a" && created.OrganisationName == "Design Project" &&
+               created.OrganisationType == "Project" &&
+               created.SupportedOrganisationTypes.SequenceEqual(
+                   ["Folder", "Project", "Tree", "Smart", "Timeline", "Pipeline", "Catalogue",
+                       "Stash", "Matrix", "Sheet"], StringComparer.Ordinal) &&
+               created.ParentOrganisationId is null && created.NestedOrganisations.Count == 0 &&
+               created.NestedOrganisationTypesRetained &&
+               created.NormalFilesSidebarBreadcrumbsSearchNewAndViewControls &&
+               created.SpecialisedViewHasOwnLabelledTabBesideContents &&
+               created.SpecialisedViewTabLabel == "Project" &&
+               created.RequestedView == "Contents" && created.ActiveView == "Contents" &&
+               created.ContentsShowsOrdinaryMembership &&
+               created.SpecialisedGeometrySectionsStagesAxesAndMetadataPreserved &&
+               created.SpecialisedMetadata == metadata &&
+               created.AppearanceCount == 0 && created.Appearances.Count == 0 &&
+               created.AddFilesDefaultsToAddReference &&
+               created.SharedAuthoredStructurePersistedWithOrganisation &&
+               created.PersonalSelection is null && created.PersonalScroll == "0" &&
+               created.PersonalViewport == "default" && created.PersonalExpandedGroups.Count == 0 &&
+               created.PersonalViewChoice == "Contents" && !created.SharePersonalStateExplicit,
+            "Organisation shell did not retain all ten types, normal Files controls, specialised tab beside Contents, Contents membership or specialised metadata");
+
+        var specialised = await OrgAsync(new FilesOrganisationRequest("SetView",
+            OrganisationId: "org-a", View: "Project")).ConfigureAwait(false);
+        Expect(specialised.RequestedView == "Project" && specialised.ActiveView == "Project" &&
+               specialised.SpecialisedViewTabLabel == "Project" &&
+               specialised.SpecialisedMetadata == metadata &&
+               specialised.ContentsShowsOrdinaryMembership &&
+               specialised.SpecialisedGeometrySectionsStagesAxesAndMetadataPreserved,
+            "Switching to the specialised view lost Contents membership or specialised metadata");
+        var contents = await OrgAsync(new FilesOrganisationRequest("SetView",
+            OrganisationId: "org-a", View: "Contents")).ConfigureAwait(false);
+        Expect(contents.ActiveView == "Contents" && contents.SpecialisedMetadata == metadata &&
+               contents.ContentsShowsOrdinaryMembership &&
+               contents.SpecialisedGeometrySectionsStagesAxesAndMetadataPreserved,
+            "Switching back to Contents erased specialised geometry/sections/stages/axes or metadata");
+
+        var added1 = await OrgAsync(new FilesOrganisationRequest("AddAppearance",
+            OrganisationId: "org-a", AppearanceId: "app-1", OriginalId: "orig-1",
+            OriginalOwnerApp: "Boards")).ConfigureAwait(false);
+        Expect(added1.AddFilesDefaultsToAddReference && added1.LastAddUsedAddReference &&
+               added1.AppearanceCount == 1 &&
+               added1.Appearances.Single() is
+               {
+                   AppearanceId: "app-1",
+                   OriginalId: "orig-1",
+                   OriginalOwnerApp: "Boards",
+                   PlacementIdentity: "placement:app-1",
+                   PointerToOriginal: "original:orig-1"
+               } &&
+               added1.SharedAuthoredOrder.SequenceEqual(["app-1"], StringComparer.Ordinal) &&
+               added1.SharedGeometry is not null && added1.SharedConnectors is not null &&
+               added1.SharedSectionMembership is not null && added1.SharedOpeningPolicy is not null,
+            "Add files did not default to Add reference or retain an appearance placement identity/pointer to the original");
+        var added2 = await OrgAsync(new FilesOrganisationRequest("AddAppearance",
+            OrganisationId: "org-a", AppearanceId: "app-2", OriginalId: "orig-1",
+            OriginalOwnerApp: "Boards")).ConfigureAwait(false);
+        Expect(added2.AppearanceCount == 2 &&
+               added2.SharedAuthoredOrder.SequenceEqual(["app-1", "app-2"], StringComparer.Ordinal) &&
+               added2.OriginalReferenceCount == 2,
+            "Second appearance of the same original did not get its own placement identity or order");
+        var removed = await OrgAsync(new FilesOrganisationRequest("RemoveAppearance",
+            OrganisationId: "org-a", AppearanceId: "app-1")).ConfigureAwait(false);
+        Expect(removed.RemovedAppearanceOnly && removed.AppearanceCount == 1 &&
+               removed.OriginalStillExists && removed.OriginalReferenceCount == 1 &&
+               removed.SharedAuthoredOrder.SequenceEqual(["app-2"], StringComparer.Ordinal) &&
+               removed.Appearances.Single().AppearanceId == "app-2",
+            "Remove appearance did not delete only that placement or keep the original/other appearance");
+        var deleteReview = await OrgAsync(new FilesOrganisationRequest("DeleteOriginal",
+            OrganisationId: "org-a", OriginalId: "orig-1", ConfirmDeleteOriginal: false))
+            .ConfigureAwait(false);
+        Expect(deleteReview.DeleteOriginalReviewOpen && !deleteReview.DeleteOriginalPerformed &&
+               !deleteReview.OriginalDeleted && deleteReview.DeleteOriginalAffectedReferenceCount == 1 &&
+               deleteReview.DeleteOriginalSeparatelyNamed &&
+               deleteReview.DeleteOriginalReviewExplainsEffectOnOtherReferences &&
+               deleteReview.AppearanceCount == 1,
+            "Delete original did not open a separately named review explaining effects on other references before commitment");
+        var deletedOriginal = await OrgAsync(new FilesOrganisationRequest("DeleteOriginal",
+            OrganisationId: "org-a", OriginalId: "orig-1", ConfirmDeleteOriginal: true))
+            .ConfigureAwait(false);
+        Expect(deletedOriginal.DeleteOriginalPerformed && deletedOriginal.OriginalDeleted &&
+               deletedOriginal.AppearanceCount == 0 && deletedOriginal.OriginalStillExists == false &&
+               deletedOriginal.DeleteOriginalAffectedReferenceCount == 1 &&
+               deletedOriginal.SharedAuthoredOrder.Count == 0,
+            "Confirmed Delete original did not remove the original and its references");
+
+        var createdChild = await OrgAsync(new FilesOrganisationRequest("CreateOrganisation",
+            OrganisationId: "org-b", Name: "Child Folder", OrganisationType: "Folder",
+            ParentOrganisationId: "org-a", SpecialisedMetadata: "folder:metadata")).ConfigureAwait(false);
+        Expect(createdChild.OrganisationType == "Folder" &&
+               createdChild.ParentOrganisationId == "org-a" &&
+               createdChild.SpecialisedViewTabLabel == "Folder" &&
+               createdChild.SpecialisedMetadata == "folder:metadata",
+            "Nested Folder organisation did not retain its type/metadata/parent");
+        await OrgAsync(new FilesOrganisationRequest("Open", OrganisationId: "org-a")).ConfigureAwait(false);
+        var cycle = await OrgAsync(new FilesOrganisationRequest("AddChildOrganisation",
+            OrganisationId: "org-a", ParentOrganisationId: "org-b")).ConfigureAwait(false);
+        Expect(cycle.CycleRejected && !string.IsNullOrWhiteSpace(cycle.CycleErrorMessage) &&
+               cycle.CycleErrorMessage!.Contains("cycle") &&
+               cycle.NestedOrganisationTypesRetained &&
+               cycle.NestedOrganisations.Contains("org-b") &&
+               cycle.OrganisationId == "org-a",
+            "Owned containment did not reject a cycle or retain nested organisation types");
+        var expanded = await OrgAsync(new FilesOrganisationRequest("Expand",
+            OrganisationId: "org-a", RecursiveReference: true, BreadcrumbIsSectionGroup: true))
+            .ConfigureAwait(false);
+        Expect(expanded.RecursiveReferenceDetected && expanded.RecoverableStopOffered &&
+               expanded.PreventsInfiniteTree &&
+               expanded.BreadcrumbSectionOrGroupIsNotPhysicalDirectory &&
+               expanded.BreadcrumbIsSectionGroup,
+            "Expanding recursive references did not offer a recoverable stop or confuse breadcrumb sections with physical directories");
+
+        var alice = await OrgAsync(new FilesOrganisationRequest("Open", OrganisationId: "org-a",
+            UserId: "alice", Selection: "appearance-alpha", Scroll: "120", Viewport: "fit",
+            ExpandedGroups: ["group-a", "group-b"], View: "Contents")).ConfigureAwait(false);
+        Expect(alice.PersonalUserId == "alice" && alice.PersonalSelection == "appearance-alpha" &&
+               alice.PersonalScroll == "120" && alice.PersonalViewport == "fit" &&
+               alice.PersonalExpandedGroups.SequenceEqual(["group-a", "group-b"], StringComparer.Ordinal) &&
+               alice.PersonalViewChoice == "Contents" && alice.PersonalStateStoredPerUser &&
+               !alice.SharePersonalStateExplicit &&
+               alice.SharedGeometry is not null && alice.SharedConnectors is not null &&
+               alice.SharedSectionMembership is not null && alice.SharedOpeningPolicy is not null &&
+               alice.SharedAuthoredStructurePersistedWithOrganisation,
+            "Personal selection/scroll/viewport/expanded groups/view choice were not stored per user or shared authored structure was not persisted");
+        var bob = await OrgAsync(new FilesOrganisationRequest("Open", OrganisationId: "org-a",
+            UserId: "bob")).ConfigureAwait(false);
+        Expect(bob.PersonalUserId == "bob" && bob.PersonalSelection is null &&
+               bob.PersonalScroll == "0" && bob.PersonalViewport == "default" &&
+               bob.PersonalExpandedGroups.Count == 0 && bob.PersonalViewChoice == "Contents" &&
+               bob.PersonalStateStoredPerUser && bob.SharedGeometry == alice.SharedGeometry &&
+               bob.SharedConnectors == alice.SharedConnectors &&
+               bob.SharedSectionMembership == alice.SharedSectionMembership &&
+               bob.SharedOpeningPolicy == alice.SharedOpeningPolicy,
+            "Another user saw personal state instead of isolated personal state with the same shared authored structure");
+        var aliceAgain = await OrgAsync(new FilesOrganisationRequest("Open", OrganisationId: "org-a",
+            UserId: "alice")).ConfigureAwait(false);
+        Expect(aliceAgain.PersonalSelection == "appearance-alpha" &&
+               aliceAgain.PersonalScroll == "120" && aliceAgain.PersonalViewport == "fit" &&
+               aliceAgain.PersonalExpandedGroups.SequenceEqual(["group-a", "group-b"], StringComparer.Ordinal),
+            "Personal state was not restored for the same user");
+        var reset = await OrgAsync(new FilesOrganisationRequest("Open", OrganisationId: "org-a",
+            UserId: "alice", ResetPersonalLayout: true)).ConfigureAwait(false);
+        Expect(reset.PersonalUserId == "alice" && reset.PersonalSelection is null &&
+               reset.PersonalScroll == "0" && reset.PersonalViewport == "default" &&
+               reset.PersonalExpandedGroups.Count == 0 &&
+               reset.PersonalLayoutResetPreservesSharedAuthoredStructure &&
+               reset.SharedGeometry == alice.SharedGeometry &&
+               reset.SharedConnectors == alice.SharedConnectors &&
+               reset.SharedSectionMembership == alice.SharedSectionMembership &&
+               reset.SharedOpeningPolicy == alice.SharedOpeningPolicy,
+            "Personal layout reset erased shared authored order/geometry/connectors/section membership/opening policy");
+        var shared = await OrgAsync(new FilesOrganisationRequest("Open", OrganisationId: "org-a",
+            UserId: "alice", Selection: "shared-selection", SharePersonalState: true))
+            .ConfigureAwait(false);
+        Expect(shared.SharePersonalStateExplicit && shared.PersonalSelection == "shared-selection" &&
+               shared.PersonalStateStoredPerUser,
+            "Explicitly shared personal state was not represented as explicit");
+
+        var unsupported = await OrgAsync(new FilesOrganisationRequest("Open",
+            OrganisationId: "org-a", View: "Project", ClientSupportsSpecialisedView: false,
+            Viewer: true, AttemptsHiddenRouteOrEmbeddedPreview: true)).ConfigureAwait(false);
+        Expect(unsupported.RequestedView == "Project" && unsupported.ActiveView == "Contents" &&
+               unsupported.UnsupportedSpecialisedView && unsupported.OffersPreservedContentsView &&
+               unsupported.UnavailableCapabilityMessage is not null &&
+               unsupported.UnavailableCapabilityMessage.Contains("Project") &&
+               unsupported.UnavailableCapabilityMessage.Contains("Contents") &&
+               unsupported.SpecialisedMetadata == metadata &&
+               unsupported.SpecialisedMetadataPreservedOnSaveAndExport &&
+               unsupported.ContentsShowsOrdinaryMembership &&
+               unsupported.ViewerCannotObtainProtectedAuthoringMetadata &&
+               !unsupported.ViewerObtainedProtectedAuthoringMetadata &&
+               unsupported.NormalFilesSidebarBreadcrumbsSearchNewAndViewControls,
+            "Unsupported specialised view did not offer preserved Contents view, state unavailable capability or protect authoring metadata from viewers");
+        var saved = await OrgAsync(new FilesOrganisationRequest("Save", OrganisationId: "org-a",
+            ClientSupportsSpecialisedView: false)).ConfigureAwait(false);
+        Expect(saved.SavedWithSpecialisedMetadata && saved.SpecialisedMetadata == metadata &&
+               saved.SpecialisedMetadataPreservedOnSaveAndExport &&
+               saved.SpecialisedMetadataPreservedOnSaveAndExport,
+            "Save did not preserve specialised metadata");
+        var exported = await OrgAsync(new FilesOrganisationRequest("Export", OrganisationId: "org-a",
+            ClientSupportsSpecialisedView: false)).ConfigureAwait(false);
+        Expect(exported.ExportedWithSpecialisedMetadata && exported.SpecialisedMetadata == metadata &&
+               exported.SpecialisedMetadataPreservedOnSaveAndExport,
+            "Export did not preserve specialised metadata");
+
+        return "Files common organisation model supports all ten organisation types (Folder, Project, Tree, Smart, Timeline, Pipeline, Catalogue, Stash, Matrix, Sheet): each retains the normal Files sidebar, breadcrumbs, search, New and view controls; a specialised view has its own labelled tab beside Contents, and switching to Contents shows ordinary membership without erasing specialised geometry, sections, stages, axes or other saved metadata. Add files defaults to Add reference for existing sources; each appearance retains its own placement identity and pointer to the original; Remove appearance deletes only that placement; Delete original is a separately named operation whose review explains its effect on every other reference. Organisations may contain supported nested organisations and file references retaining their types; owned containment rejects cycles, expanding references detects recursion and provides a recoverable stop instead of an infinite tree, and a breadcrumb section/group is not mistaken for a physical directory. Selection, scroll, viewport, expanded groups and view choice belong to the individual user unless explicitly shared, while authored order, geometry, connectors, section membership and opening policy persist with the organisation; a personal layout reset does not erase shared authored structure. If a client cannot render a specialised organisation it offers the preserved Contents view, states the unavailable capability, retains all specialised metadata on save/export and prevents viewers from obtaining protected authoring metadata through a hidden route or embedded preview. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

@@ -1303,6 +1303,14 @@
       "V10-REQ-01345",
       "V10-REQ-01346",
       "V10-REQ-01347"
+    ],
+    "dev.files-organisation-model": [
+      "V10-REQ-01348",
+      "V10-REQ-01349",
+      "V10-REQ-01350",
+      "V10-REQ-01351",
+      "V10-REQ-01352",
+      "V10-REQ-01353"
     ]
   },
   "product_checks": [
