@@ -4,6 +4,11 @@
     <Action name="blitz.close" command="blitz.close" />
     <Action name="blitz.translate" command="blitz.translate" />
     <Action name="blitz.execute" command="blitz.execute" />
+    <Action name="blitz.open-session" command="blitz.open-session" />
+    <Action name="blitz.create-thread" command="blitz.create-thread" />
+    <Action name="blitz.observe" command="blitz.observe" />
+    <Action name="blitz.takeover" command="blitz.takeover" />
+    <Action name="blitz.close-session" command="blitz.close-session" />
   </Actions>
   <Theme Name="user_preference">
     <Page id="blitz-page">
@@ -13,6 +18,19 @@
         <Container id="blitz-donor" Type="Vertical Stack" CellGap="3" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
           <Text id="blitz-donor-title" Text="Pinned Freefall donor (MIT, a6bd2ef7)" FontSize="13" FontWeight="650" />
           <Text id="blitz-donor-info" Text="{Binding Blitz.DonorInfo}" FontSize="10" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+        <Container id="blitz-session-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
+          <Text id="blitz-session-form-title" Text="Open synthetic Blitz session" FontSize="13" FontWeight="650" />
+          <Input id="blitz-thread-title" Type="Text" Value="{Binding Blitz.ThreadTitle, mode=TwoWay}" placeholdertext="Synthetic thread title" accessible-name="Synthetic thread title" MinHeight="30" />
+          <Button id="blitz-create-thread" action="blitz.create-thread" content="Create synthetic thread" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanCreateThread}" MinHeight="32" CornerRadius="10" />
+          <Input id="blitz-thread-id" Type="Text" Value="{Binding Blitz.ThreadId, mode=TwoWay}" placeholdertext="Thread identity" accessible-name="Blitz thread identity" MinHeight="30" />
+          <Input id="blitz-target-id" Type="Text" Value="{Binding Blitz.TargetId, mode=TwoWay}" placeholdertext="Computer target identity" accessible-name="Blitz computer target identity" MinHeight="30" />
+          <Button id="blitz-open-session" action="blitz.open-session" content="Open synthetic session" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanOpenSession}" MinHeight="32" CornerRadius="10" />
+          <Button id="blitz-observe" action="blitz.observe" content="Observe session" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanObserve}" MinHeight="32" CornerRadius="10" />
+          <Button id="blitz-takeover" action="blitz.takeover" content="Take over session" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanTakeover}" MinHeight="32" CornerRadius="10" />
+          <Button id="blitz-close-session" action="blitz.close-session" content="Close session" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanTakeover}" MinHeight="32" CornerRadius="10" />
+          <Text id="blitz-session-state" Text="{Binding Blitz.SessionStateMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text id="blitz-session-status" Text="{Binding Blitz.SessionMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
         <Container id="blitz-command-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
           <Text id="blitz-command-title" Text="Blitz command bridge (synthetic only)" FontSize="13" FontWeight="650" />

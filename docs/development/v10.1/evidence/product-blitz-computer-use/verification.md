@@ -56,3 +56,54 @@ Blitz session, click, type, launch or OS action was performed.
   (V10-ADD-047) is not recorded.
 - R-0014 remains `ACKNOWLEDGED`; R-0012 Connect/Planner/search-owner gaps and
   R-0017–R-0023, R-0025 remain pending.
+
+## Synthetic Blitz session verified (2026-12-22)
+
+- Added explicit synthetic-fixture controls to the authored Blitz CUI/host:
+  **Create synthetic thread**, **Open synthetic session**, **Observe session**,
+  **Take over session**, **Close session**, and a canonical session-state line.
+- Release build: `Build succeeded, 0 Error(s)`.
+- Real Files/CUI panel, disposable profile only:
+  1. **Create synthetic thread** called canonical
+     `ThreadService.CreateThreadAsync` with `ThreadMode.Pal`, storage `local`;
+     canonical `intel.threads.json` created
+     `thread-2b6001ba787449e791a71d16f1d453c6` titled
+     `Synthetic Blitz fixture thread`. No real thread/OS target involved.
+     Evidence: `blitz-synthetic-thread.png`.
+  2. **Open synthetic session** through `V10FreefallBlitzService.OpenAsync`:
+     canonical `intel.blitz.json` created active session
+     `blitz-b80f21918c20410eb0a19a7b79c98ba5` on that thread with
+     `effectiveModelId = synthetic-model`, negotiated representation
+     `screenshot`, `fallbackStatus = native`, `recordingEnabled = false`,
+     lease `blitz-lease-c403c5dc…`, state `active`. Guardian dispatch
+     permission was evaluated canonically (`blitz.open`/LocalWrite) and allowed;
+     audit `blitz.session_opened`. Opening performed no OS action.
+     Evidence: `blitz-session-opened.png`.
+  3. **Observe session** created canonical observation frame
+     `frame-66d128b3424e4dd49ad666d7e88d0f10`, sequence `1`, representation
+     `screenshot`, digest `8aa3bd7b…`.
+  4. **Take over session** set canonical participant
+     `participant-synthetic-takeover`, session state stayed `active`; audit
+     `blitz.takeover`. No OS control was exercised.
+     Evidence: `blitz-session-observed-takeover.png`.
+  5. **Close session** set canonical state `closed`; audit
+     `blitz.session_closed`. Evidence: `blitz-session-closed.png`.
+  6. Re-opened a second synthetic session on the same thread
+     (`blitz-b70689152d594aa28841d6102e68f9c…`, active) to demonstrate the
+     session boundary is per session; no OS action was performed.
+
+## Remaining R-0014 gaps
+
+- Typed dispatch/action receipt through an active session was **not completed**:
+  the donor command translation in this run remained
+  `No donor command translated yet.` and `Dispatch typed command` produced no
+  `ActionAck`/receipt. Therefore `ActAsync`/`receiptId` success remains
+  unverified; no real click/type was ever sent.
+- Guardian permission was checked/allowed at open, but a denied-permission path
+  and `Guardian` enforcement on a typed dispatch were not exercised.
+- Recording opt-in and inspect/takeover denial paths were not exercised.
+- Platform-adapter qualification (Linux X11/Wayland, Windows, macOS per
+  V10-ADD-047) is not recorded.
+- `audit-actions.txt` contains only `blitz.session_opened`, `blitz.takeover`,
+  `blitz.session_closed` (no `blitz.session_observed` or act audit observed).
+- R-0014 remains `ACKNOWLEDGED`, not `READY_FOR_INTEGRATION`.

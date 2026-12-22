@@ -15,6 +15,15 @@ internal sealed class V10FreefallBlitzService
         _foundation = foundation ?? throw new ArgumentNullException(nameof(foundation));
     }
 
+    public async Task<(string ThreadId, string Title)> CreateSyntheticThreadAsync(string title,
+        CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        var thread = await runtime.Threads.CreateThreadAsync(new CreateThreadRequest(title, ThreadMode.Pal, Storage: "local"),
+            runtime.OwnerContext, token).ConfigureAwait(false);
+        return (thread.ThreadId, thread.Title);
+    }
+
     public async Task<FreefallDonorIdentity> DonorAsync(CancellationToken token = default)
     {
         var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
