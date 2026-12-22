@@ -1570,6 +1570,16 @@
       "V10-REQ-01556",
       "V10-REQ-01557",
       "V10-REQ-01558"
+    ],
+    "dev.frame-masks-adjustments": [
+      "V10-REQ-01559",
+      "V10-REQ-01560",
+      "V10-REQ-01561",
+      "V10-REQ-01562",
+      "V10-REQ-01563",
+      "V10-REQ-01564",
+      "V10-REQ-01565",
+      "V10-REQ-01566"
     ]
   },
   "product_checks": [

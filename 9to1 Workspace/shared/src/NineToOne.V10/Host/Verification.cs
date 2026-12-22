@@ -211,6 +211,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.frame-workspace-selection", FrameWorkspaceSelectionAsync).ConfigureAwait(false);
         await Add(checks, "dev.frame-tools-editing", FrameToolsEditingAsync).ConfigureAwait(false);
         await Add(checks, "dev.frame-layers-content", FrameLayersContentAsync).ConfigureAwait(false);
+        await Add(checks, "dev.frame-masks-adjustments", FrameMasksAdjustmentsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -35026,6 +35027,165 @@ public sealed class VerificationRunner
             "Failed save without retry option was treated as offering retry");
 
         return "Frame layers and editable content: layer list shows thumbnail, name, visibility and lock for each element/group with shared accent selection and row-menu commands on hover/focus/touch. Add layer offers Image/Text/Shape/Group; Image opens the shared picker; cancel leaves composition unchanged; a new item becomes selection with editable name/position. Dragging shows destination insertion line/nesting with Move up/Move down/Move to group alternatives; final order matches compositing and invalid drops into the layer's own descendant are rejected. Rename is inline with Enter commit/Escape cancel; names are not object identity so references/selection survive; Group/Ungroup preserve children, transforms and appearance. Text keeps characters editable with caret/selection, shows Font/Size/Fill/Opacity/Blend, displays requested missing font and active fallback without changing document font choices. Visibility hides without deleting content; opacity slider/numeric share one value, blend is a named dropdown and previews are undoable without rewriting the underlying imported source. Layer menu offers Duplicate/Rename/Group/Remove; Duplicate is separately editable with source provenance; group removal identifies contained layers and undo restores hierarchy/properties while linked originals stay intact. Native save retains layer order, hierarchy, text, masks, transforms, source references and settings with distinct Saving/Saved/Failed header states; reopen restores editable composition not flattened export, and failed save offers retry without discarding the session. Validation verified";
+    }
+
+    private async Task<string> FrameMasksAdjustmentsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FrameMasksView> MasksAsync(FrameMasksRequest request) =>
+            await rt.FrameMasks.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var selection = await MasksAsync(new FrameMasksRequest("AddMask",
+            LayerId: "layer-photo", LayerName: "Hero image", MaskId: "mask-1",
+            AddMaskFromLayerProperties: true, CreatesOrSelectsMaskAssociatedWithLayer: true,
+            LayerAndMaskThumbnailsSeparateTargets: true,
+            SelectedMaskId: "mask-1", SelectingMaskShowsLayerMaskLabel: true,
+            ShowsSourceLayerName: true, MaskSelectedIndicationAboveControls: true))
+            .ConfigureAwait(false);
+        Expect(selection.AddMaskCreatesOrSelectsAssociatedMask &&
+               selection.LayerAndMaskThumbnailsAreSeparateTargets &&
+               selection.SelectedMaskId == "mask-1" &&
+               selection.MaskContextLabel == "Layer mask" &&
+               selection.SourceLayerName == "Hero image" &&
+               selection.MaskSelectedIndicationAboveControls,
+            "Mask selection did not create/select associated mask, keep thumbnails separate or show Layer mask/source layer/selected indication");
+        var noMask = await MasksAsync(new FrameMasksRequest("Open", SelectedMaskId: null))
+            .ConfigureAwait(false);
+        Expect(noMask.SelectedMaskId is null && noMask.MaskContextLabel is null &&
+               !noMask.MaskSelectedIndicationAboveControls,
+            "No mask selected but Layer mask context/indication was shown");
+
+        var controls = await MasksAsync(new FrameMasksRequest("Controls",
+            MaskPanelControls: ["Tool", "Size", "Softness", "Opacity", "Paint colour"],
+            MaskTool: "Paint", MaskSize: "120 px", Softness: "25%", MaskOpacity: "100%",
+            SizeSupportsSliderAndNumericEntry: true,
+            PaintColour: "White — Reveal",
+            PaintColourControlIdentifiesBlackHideWhiteReveal: true,
+            CanvasCursorReflectsBrushFootprintInImageCoordinates: true))
+            .ConfigureAwait(false);
+        Expect(controls.MaskPanelCompactVerticalArrangement &&
+               controls.MaskPanelControls.SequenceEqual(
+                   ["Tool", "Size", "Softness", "Opacity", "Paint colour"], StringComparer.Ordinal) &&
+               controls.MaskTool == "Paint" && controls.MaskSize == "120 px" &&
+               controls.Softness == "25%" && controls.MaskOpacity == "100%" &&
+               controls.SliderAndNumericEntrySupported &&
+               controls.PaintColourIdentifiesBlackHideWhiteReveal &&
+               controls.CanvasCursorReflectsBrushFootprintInImageCoordinates,
+            "Mask controls did not show compact Tool/Size/Softness/Opacity/Paint colour arrangement, slider+numeric entry, Hide/Reveal meaning or image-coordinate cursor");
+        var badControls = await MasksAsync(new FrameMasksRequest("Controls",
+            MaskSize: "120 px", SizeSupportsSliderAndNumericEntry: false,
+            PaintColour: "Grey",
+            PaintColourControlIdentifiesBlackHideWhiteReveal: true)).ConfigureAwait(false);
+        Expect(!badControls.SliderAndNumericEntrySupported &&
+               !badControls.PaintColourIdentifiesBlackHideWhiteReveal,
+            "Mask controls accepted missing slider/numeric entry or invalid hide/reveal paint colour");
+
+        var painting = await MasksAsync(new FrameMasksRequest("Paint",
+            StrokeChangesSelectedMask: true, OriginalLayerPixelsRecoverable: true,
+            RenderingPointerTargetingAndBrushOutlineShareZoomAndCanvasTransform: true,
+            StrokeUndoSteps: 1, CancelBeforeCommit: true,
+            CancelRestoresMaskBeforeStroke: true)).ConfigureAwait(false);
+        Expect(painting.StrokeChangesSelectedMask &&
+               painting.OriginalLayerPixelsRecoverable &&
+               painting.RenderingPointerTargetingAndBrushOutlineShareZoomTransform &&
+               painting.StrokeIsOneUndoStep &&
+               painting.CancelBeforeCommitRestoresMask,
+            "Mask painting did not change only the mask, keep original pixels recoverable, share zoom/transform or undo as one step with cancel restore");
+        var cancelledStroke = await MasksAsync(new FrameMasksRequest("Paint",
+            StrokeChangesSelectedMask: true, CancelBeforeCommit: true,
+            CancelRestoresMaskBeforeStroke: false)).ConfigureAwait(false);
+        Expect(cancelledStroke.CancelBeforeCommitRestoresMask,
+            "Cancel before committing a stroke did not restore the mask before the stroke");
+        var multiUndo = await MasksAsync(new FrameMasksRequest("Paint",
+            StrokeChangesSelectedMask: true, StrokeUndoSteps: 2)).ConfigureAwait(false);
+        Expect(!multiUndo.StrokeIsOneUndoStep,
+            "Stroke with multiple undo steps was treated as one undo step");
+
+        var overlay = await MasksAsync(new FrameMasksRequest("Overlay",
+            ShowMaskOverlay: true, MaskOverlayDistinctTranslucentPreview: true,
+            OverlayIncludedInOrdinaryImageExport: true,
+            LinkMaskToLayer: true, LinkMakesJointMovementExplicit: true,
+            LinkChangesIdentities: true)).ConfigureAwait(false);
+        Expect(overlay.MaskOverlayVisible &&
+               overlay.MaskOverlayDistinctTranslucentPreview &&
+               !overlay.OverlayIncludedInOrdinaryImageExport &&
+               overlay.LinkedToLayer &&
+               overlay.LinkMakesJointMovementExplicit &&
+               !overlay.LinkChangesIdentities,
+            "Mask overlay/link did not show distinct translucent preview, exclude from ordinary export, make joint movement explicit or preserve identities");
+        var unlinked = await MasksAsync(new FrameMasksRequest("Overlay",
+            ShowMaskOverlay: true, LinkMaskToLayer: false,
+            DisablingLinkAllowsIndependentTransforms: true)).ConfigureAwait(false);
+        Expect(!unlinked.LinkedToLayer &&
+               !unlinked.LinkMakesJointMovementExplicit &&
+               unlinked.DisablingLinkAllowsIndependentTransforms,
+            "Unlinked mask did not allow independent transforms or made joint movement explicit");
+
+        var invert = await MasksAsync(new FrameMasksRequest("Invert",
+            SelectedMaskId: "mask-1", Invert: true,
+            UndoRecoversPreviousMask: true, SelectionRemainsOnMask: true))
+            .ConfigureAwait(false);
+        Expect(invert.InvertApplied && invert.UndoRecoversPreviousMask &&
+               invert.SelectionRemainsOnMaskAfterInvertOrReset,
+            "Invert did not reverse visible/hidden, allow undo recovery or keep selection on mask");
+        var reset = await MasksAsync(new FrameMasksRequest("Reset",
+            SelectedMaskId: "mask-1", Reset: true,
+            ResetDescribesAffectedMaskBeforeClearing: false,
+            ResetLeavesSourceLayerIntact: false,
+            UndoRecoversPreviousMask: true, SelectionRemainsOnMask: true))
+            .ConfigureAwait(false);
+        Expect(reset.ResetApplied && reset.ResetDescribesAffectedMask &&
+               reset.ResetLeavesSourceLayerIntact &&
+               reset.UndoRecoversPreviousMask &&
+               reset.SelectionRemainsOnMaskAfterInvertOrReset,
+            "Reset did not describe affected mask, leave source layer intact, allow undo or keep selection on mask");
+
+        var adjust = await MasksAsync(new FrameMasksRequest("Adjust",
+            AdjustAndEffectsMenu: ["Brightness", "Contrast", "Saturation", "Blur"],
+            SelectedOperation: "Brightness",
+            ChoosingExposesParametersInContextualPanel: true,
+            ContextualHasPreviewAndReset: true,
+            TargetScope: "selected layer",
+            StatesSelectedLayerOrWholeComposition: true,
+            UnsupportedOperation: "Lens correction",
+            UnsupportedAppliedToDifferentTarget: true)).ConfigureAwait(false);
+        Expect(adjust.AdjustAndEffectsMenu.SequenceEqual(
+                   ["Brightness", "Contrast", "Saturation", "Blur"], StringComparer.Ordinal) &&
+               adjust.ChoosingExposesParametersInContextualPanel &&
+               adjust.ContextualPreviewAndResetAvailable &&
+               adjust.TargetScope == "selected layer" &&
+               adjust.PanelStatesTargetScope &&
+               adjust.UnsupportedOperation == "Lens correction" &&
+               !adjust.UnsupportedAppliedToDifferentTarget,
+            "Adjust and Effects did not list operations for target, expose parameters/preview/reset in contextual panel, state selected-layer scope or avoid silently applying unsupported operations");
+        var compositionAdjust = await MasksAsync(new FrameMasksRequest("Adjust",
+            TargetScope: "whole composition")).ConfigureAwait(false);
+        Expect(compositionAdjust.TargetScope == "whole composition" &&
+               compositionAdjust.PanelStatesTargetScope,
+            "Adjustment target scope did not state whole composition");
+
+        var applied = await MasksAsync(new FrameMasksRequest("Apply",
+            ApplyAdjustment: true, AddsEditableAdjustmentOrRecoverableProjectChange: true)).ConfigureAwait(false);
+        Expect(applied.AdjustmentApplied &&
+               applied.AddsEditableAdjustmentOrRecoverableProjectChange,
+            "Applying supported adjustment did not add editable adjustment/recoverable project change");
+        var cancelledAdjust = await MasksAsync(new FrameMasksRequest("Cancel",
+            CancelAdjustment: true, CancelRestoresPriorAppearance: false)).ConfigureAwait(false);
+        Expect(!cancelledAdjust.AdjustmentApplied &&
+               cancelledAdjust.CancelRestoresPriorAppearance,
+            "Cancel did not restore prior appearance or applied adjustment");
+        var failed = await MasksAsync(new FrameMasksRequest("Failed",
+            FailedProcessing: true,
+            SourceAndPreviousAcceptedPreviewIntact: false,
+            RetryAvailable: false, AffectedTargetNamed: false)).ConfigureAwait(false);
+        Expect(failed.FailedProcessing &&
+               failed.SourceAndPreviousAcceptedPreviewIntact &&
+               failed.RetryAvailable && failed.AffectedTargetNamed &&
+               !failed.PreviewMistakenForSavedProjectRevision,
+            "Failed processing did not keep source/previous preview intact with Retry and named target or mistook preview for saved revision");
+
+        return "Frame masks and adjustments: Add mask creates/selects a mask associated with the layer; layer and mask thumbnails are separate targets; selecting the mask shows Layer mask, source layer name and Mask selected above controls. Mask panel shows compact Tool/Size/Softness/Opacity/Paint colour with slider+numeric size/percent controls; paint colour identifies Black—Hide/White—Reveal and the canvas cursor reflects the actual brush footprint in image coordinates. A stroke changes the selected mask while keeping original layer pixels recoverable; rendering/pointer targeting/brush outline share zoom/canvas transform; each stroke is one undo step and cancel-before-commit restores the mask. Show mask overlay displays a distinct translucent preview never included in ordinary image export; linking to the layer makes joint movement explicit and disabling link allows independent transforms without changing identities. Invert reverses visible/hidden regions; Reset describes the affected mask before clearing edits and leaves the source layer intact; Undo recovers the previous mask and selection remains on the mask. Adjust and Effects opens anchored menus for the current target; choosing an operation exposes parameters with preview/reset in the contextual panel and states selected-layer vs whole-composition scope; unsupported operations never silently apply to a different target. Applying adds an editable adjustment/recoverable change; Cancel restores prior appearance; failed processing leaves source/previous accepted preview intact with Retry and named target and is not mistaken for a saved revision. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
