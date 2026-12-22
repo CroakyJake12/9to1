@@ -77,6 +77,11 @@ No engine dependency setup, toolchain setup or editor build has been performed o
 | Host capacity | 12 cores, 32.8 GB total RAM (~19 GB available during this pass), **276 GB free** on a 3.6 TB disk already 93% used |
 | Other load | two other Haven builds/instances and an unrelated UE 5.8 engine (185 GB) are present on the same machine |
 
+`Engine/Binaries/Linux/EpicClang/23` exists (include/share and its `Build.version`), but the
+`HostLinux/Linux_x64` SDK required by `SetupToolchain.sh` from `Linux_SDK.json` does not. The probe's
+UI wording "Linux toolchain is absent" refers to that missing installed SDK, not to the bundled
+EpicClang directory.
+
 `Setup.sh` would download that dependency set and run `BuildThirdParty.sh`; UBT would then need to
 build the engine and editor. That is not a bounded task on this shared machine: the dependencies alone
 would consume most of the remaining disk, and the editor build would exceed the currently free memory
