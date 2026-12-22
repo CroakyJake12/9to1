@@ -1689,6 +1689,14 @@
       "V10-REQ-01651",
       "V10-REQ-01652",
       "V10-REQ-01653"
+    ],
+    "dev.sculpt-assets-checkpoints-outputs": [
+      "V10-REQ-01654",
+      "V10-REQ-01655",
+      "V10-REQ-01656",
+      "V10-REQ-01657",
+      "V10-REQ-01658",
+      "V10-REQ-01659"
     ]
   },
   "product_checks": [

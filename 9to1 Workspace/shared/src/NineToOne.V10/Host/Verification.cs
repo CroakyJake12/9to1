@@ -223,6 +223,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.motion-render-recovery", MotionRenderRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "dev.sculpt-workspace-project", SculptWorkspaceProjectAsync).ConfigureAwait(false);
         await Add(checks, "dev.sculpt-modes-transform-creation", SculptModesTransformCreationAsync).ConfigureAwait(false);
+        await Add(checks, "dev.sculpt-assets-checkpoints-outputs", SculptAssetsCheckpointsOutputsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -36824,6 +36825,156 @@ public sealed class VerificationRunner
             "Simulation without dependencies was treated as fully identified");
 
         return "Sculpt modes, transforms and creation: Object/Edit/Sculpt appear together in viewport context header with only valid target modes enabled; non-mesh selections explain mesh editing unavailability; switching preserves object identity and tool context. Select/Move/Rotate/Scale use recognisable icons, tooltips and selected treatment; active tool exposes its manipulator; keyboard/numeric controls provide the same operations and touch exposes named controls without hover. Properties show Location/Rotation/Scale in labelled X/Y/Z fields with stated coordinate space; numeric edits and manipulators change the same values; cancelling restores starting state and undo recovers the complete accepted transform. Edit operations/sculpt brushes target actual selected geometry with header brush/params, cursor scope, undoable operations; disconnected preview is labelled unavailable for source editing and never claims a successful stroke. Materials/UVs expose assigned material, operate on native data and keep app theme from changing authored colours/texture data/lighting. Animation exposes scene range/playhead/selected rig/channels/keyframes, distinct playback, native saved undoable keyframe/rig changes and no cache replacing source. Node editors show domain/valid ports; simulation/bake controls identify source/range/dependencies/cache, run explicitly with actual progress/errors and never present a static success-looking preview. Validation verified";
+    }
+
+    private async Task<string> SculptAssetsCheckpointsOutputsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SculptAssetsView> AssetsAsync(SculptAssetsRequest request) =>
+            await rt.SculptAssets.ApplyAsync(request, owner).ConfigureAwait(false);
+        var tiles = new[]
+        {
+            new SculptAssetTile("terrain-mesh", "Owner: Sculpt", "mesh", "rev-3", true, "Link"),
+            new SculptAssetTile("rock-material", "Owner: Shared", "material", "rev-7", true, "Append"),
+            new SculptAssetTile("jungle-texture", "Owner: Library", "texture", "rev-2", false, "Import", "Source offline")
+        };
+
+        var browser = await AssetsAsync(new SculptAssetsRequest("AssetBrowser",
+            AssetScope: "Project: Island Sculpt", AssetSearchQuery: "",
+            AssetTiles: tiles, SelectedAsset: "terrain-mesh",
+            SelectingAssetShowsOwnerTypeAndAvailability: true,
+            StatesLinkAppendOrImportBeforeAccept: true,
+            DistinguishesSourceReferenceFromIndependentCopy: true, UseMode: "Link"))
+            .ConfigureAwait(false);
+        Expect(browser.AssetBrowserShowsScopeSelectorAndSearchableTilesWithSourceRevision &&
+               browser.AssetScopeSelector == "Project: Island Sculpt" &&
+               browser.AssetTiles.Count == 3 &&
+               browser.AssetTiles.All(t => !string.IsNullOrWhiteSpace(t.SourceRevision)) &&
+               browser.SelectedAssetName == "terrain-mesh" &&
+               browser.SelectedAssetOwner == "Owner: Sculpt" &&
+               browser.SelectedAssetType == "mesh" &&
+               browser.SelectedAssetAvailable == true &&
+               browser.SelectingAssetShowsOwnerTypeAndAvailability &&
+               browser.UseMode == "Link" &&
+               browser.UsingAssetStatesLinkAppendOrImportBeforeAccept &&
+               browser.DistinguishesSourceReferenceFromIndependentCopy &&
+               browser.AssetSourceIdentity == "Owner: Sculpt/mesh/terrain-mesh@rev-3",
+            "Asset Browser did not show scope/search/tiles with source revisions, owner/type/availability or Link/Append/Import distinction");
+        var search = await AssetsAsync(new SculptAssetsRequest("AssetBrowser",
+            AssetTiles: tiles, AssetSearchQuery: "material",
+            SelectedAsset: "rock-material", DistinguishesSourceReferenceFromIndependentCopy: true))
+            .ConfigureAwait(false);
+        Expect(search.AssetTiles.Count == 1 && search.AssetTiles[0].Name == "rock-material" &&
+               search.SelectedAssetName == "rock-material" &&
+               search.UseMode == "Append" &&
+               search.UsingAssetStatesLinkAppendOrImportBeforeAccept,
+            "Asset Browser search did not filter tiles or use the selected asset's Append mode");
+        var unavailableTile = await AssetsAsync(new SculptAssetsRequest("AssetBrowser",
+            AssetTiles: tiles, SelectedAsset: "jungle-texture")).ConfigureAwait(false);
+        Expect(unavailableTile.SelectedAssetAvailable == false &&
+               unavailableTile.UseMode == "Import" &&
+               unavailableTile.SelectingAssetShowsOwnerTypeAndAvailability,
+            "Unavailable asset tile was not shown as unavailable with its arm's Import mode");
+
+        var games = await AssetsAsync(new SculptAssetsRequest("GamesReferences",
+            AssetTiles: tiles, SelectedAsset: "terrain-mesh",
+            AssetUsedInGames: true, RetainsSourceIdentity: true,
+            Policy: "Pinned revision", OpenInGamesOpensExistingReference: true,
+            DuplicatesOrRegeneratesAsset: true,
+            ReferencedRevision: "rev-3", AvailableSourceRevision: "rev-4",
+            ShowsReferencedRevisionAndAvailableUpdate: true,
+            SilentlyOverwritesDestinationOwnedWork: true)).ConfigureAwait(false);
+        Expect(games.AssetUsedInGames && games.GamesRetainsSourceIdentityAndExplicitPolicy &&
+               games.Policy == "Pinned revision" &&
+               games.OpenInGamesOpensExistingReferenceWithoutDuplicating &&
+               games.ReferencedRevision == "rev-3" &&
+               games.AvailableSourceRevision == "rev-4" &&
+               games.ShowsAvailableUpdateWithoutSilentlyOverwritingDestinationWork,
+            "Games asset reference did not retain source identity/policy, open existing reference without duplicate or show available updates without overwrite");
+        var badPolicy = await AssetsAsync(new SculptAssetsRequest("GamesReferences",
+            AssetUsedInGames: true, Policy: "Overwrite automatically")).ConfigureAwait(false);
+        Expect(!badPolicy.GamesRetainsSourceIdentityAndExplicitPolicy,
+            "Invalid Games asset policy was treated as an explicit supported policy");
+        var noUpdate = await AssetsAsync(new SculptAssetsRequest("GamesReferences",
+            AssetUsedInGames: true, Policy: "Follow source",
+            ReferencedRevision: "rev-4", AvailableSourceRevision: "rev-4"))
+            .ConfigureAwait(false);
+        Expect(noUpdate.ReferencedRevision == "rev-4" &&
+               noUpdate.AvailableSourceRevision is null &&
+               noUpdate.ShowsAvailableUpdateWithoutSilentlyOverwritingDestinationWork,
+            "Up-to-date asset reference still showed an available update");
+
+        var capturedAt = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var checkpoint = await AssetsAsync(new SculptAssetsRequest("Checkpoint",
+            ProjectRevision: "rev-12", CheckpointCaptureScope: "Scene: Island",
+            CheckpointCapturedAt: capturedAt,
+            Checkpoints:
+            [
+                new SculptCheckpointInfo("cp-1", "Scene: Island", "rev-12", capturedAt,
+                    ["Scene: Island", "Object: Terrain", "Material: Terrain"])
+            ],
+            SelectedCheckpointId: "cp-1",
+            RestoreShowsCheckpointAndAffectedContentBeforeApplication: true,
+            RestorationCreatesRecoverableCurrentRevision: true,
+            RetainsProjectAndAssetIdentities: true,
+            ResetsUnrelatedInterfacePreferences: true)).ConfigureAwait(false);
+        Expect(checkpoint.CheckpointCapturesChosenNativeRevisionScopeAndTime &&
+               checkpoint.ProjectRevision == "rev-12" &&
+               checkpoint.CheckpointCaptureScope == "Scene: Island" &&
+               checkpoint.CheckpointCapturedAt == capturedAt &&
+               checkpoint.RestoreShowsSelectedCheckpointAndAffectedContent &&
+               checkpoint.RestorationCreatesRecoverableCurrentRevisionRetainingIdentities &&
+               !checkpoint.ResetsUnrelatedInterfacePreferences &&
+               checkpoint.SelectedCheckpointId == "cp-1",
+            "Checkpoint did not capture revision/scope/time, show selected checkpoint/affected content for restore, create recoverable revision or preserve preferences/identities");
+        var missingCheckpoint = await AssetsAsync(new SculptAssetsRequest("Checkpoint",
+            Checkpoints: [], SelectedCheckpointId: "missing")).ConfigureAwait(false);
+        Expect(!missingCheckpoint.CheckpointCapturesChosenNativeRevisionScopeAndTime &&
+               !missingCheckpoint.RestoreShowsSelectedCheckpointAndAffectedContent,
+            "Missing checkpoint was treated as restorable");
+
+        var commands = await AssetsAsync(new SculptAssetsRequest("Output",
+            ActiveCommand: "Export",
+            SaveExportRenderBakeDistinctCommands: true,
+            ReviewIdentifiesSourceRevisionSceneSelectionFrameRangeDependenciesSettingsDestination: true,
+            ReviewDependencies: ["terrain-mesh rev-12", "material-terrain"],
+            ReviewDestination: "C:/Projects/Island Sculpt/Exports/terrain.glb",
+            OutputHasOwnRecordNotReplaceEditableProject: true)).ConfigureAwait(false);
+        Expect(commands.SaveExportRenderBakeAreDistinctCommands &&
+               commands.ActiveCommand == "Export" &&
+               commands.ReviewIdentifiesSourceRevisionSceneSelectionFrameRangeDependenciesSettingsDestination &&
+               commands.ReviewDependencies.SequenceEqual(
+                   ["terrain-mesh rev-12", "material-terrain"], StringComparer.Ordinal) &&
+               commands.ReviewDestination == "C:/Projects/Island Sculpt/Exports/terrain.glb" &&
+               commands.OutputHasOwnRecordNotReplaceEditableProject,
+            "Save/Export/Render/Bake did not act as distinct commands with a complete output review and separate output record");
+        var badCommand = await AssetsAsync(new SculptAssetsRequest("Output",
+            ActiveCommand: "Overwrite", SaveExportRenderBakeDistinctCommands: true))
+            .ConfigureAwait(false);
+        Expect(!badCommand.SaveExportRenderBakeAreDistinctCommands,
+            "Unknown active output command was treated as a distinct supported command");
+
+        foreach (var state in new[] { "Pending", "Running", "Failed", "Cancelled", "Complete" })
+        {
+            var job = await AssetsAsync(new SculptAssetsRequest("Job", JobState: state,
+                ResourceFailureOrMissingDependenciesPreserveNativeEdits: true,
+                ExposesRetryOrRepair: true,
+                CancelAffectsOnlyOwnedJobAndRetainsCompletedOutputAndSources: true,
+                CancelAffectsOtherJobs: true)).ConfigureAwait(false);
+            Expect(job.JobState == state &&
+                   job.DistinguishesPendingRunningFailedCancelledAndVerifiedCompletion &&
+                   job.ResourceFailureOrMissingDependenciesPreserveNativeEditsWithRetryRepair &&
+                   job.CancelAffectsOnlyOwnedJobAndRetainsCompletedOutputAndSources &&
+                   !job.CancelAffectsOtherJobs,
+                $"Sculpt job state {state} was not distinct or failed retry/repair/cancel isolation");
+        }
+        var badJobState = await AssetsAsync(new SculptAssetsRequest("Job", JobState: "Paused"))
+            .ConfigureAwait(false);
+        Expect(!badJobState.DistinguishesPendingRunningFailedCancelledAndVerifiedCompletion,
+            "Unknown job state was treated as supported");
+
+        return "Sculpt assets, checkpoints and outputs: Asset Browser shows scope selector, searchable tiles with source/revision details, and selected asset owner/type/availability; using an asset states Link/Append/Import before accept, distinguishing source reference from independent copy. Games references retain source identity and explicit follow-source/pinned-revision policy; Open in Games opens the existing reference without duplicate/regeneration; source updates show referenced revision and available update without silently overwriting destination-owned work. Checkpoint captures chosen native revision/scope/time; Restore shows selected checkpoint/affected content before application, creates a recoverable current revision retaining project/asset identities and never resets unrelated interface preferences. Save/Export/Render/Bake are distinct commands; export/render review identifies source revision, scene/selection, frame range, dependencies, settings and destination; outputs have their own record and never replace the editable project. Job states Pending/Running/Failed/Cancelled/Complete are distinct; resource failure or missing dependencies preserve native edits with retry/repair; cancel affects only the owned job retaining completed outputs/source files. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
