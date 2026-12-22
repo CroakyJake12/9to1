@@ -226,6 +226,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.sculpt-assets-checkpoints-outputs", SculptAssetsCheckpointsOutputsAsync).ConfigureAwait(false);
         await Add(checks, "dev.media-authoring-behaviour", MediaAuthoringBehaviourAsync).ConfigureAwait(false);
         await Add(checks, "dev.shared-authoring-behaviour", SharedAuthoringBehaviourAsync).ConfigureAwait(false);
+        await Add(checks, "dev.boards-workspace-architecture", BoardsWorkspaceArchitectureAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -37271,6 +37272,240 @@ public sealed class VerificationRunner
             "Agent collaborators did not expose invitation workflow naming project/role/scope or invited agent wrongly started job/granted access/duplicated identity");
 
         return "Shared authoring behaviour: contextual agent entry sits below the main editor or in the shared contextual panel with selected artifact/permission identifiable, proposing edits against that source and showing affected layers/clips/objects before consequential changes; opening never starts capture/generation. Compatible text/vector/image/media objects use shared CAP-EDIT/CAP-MEDIA contracts preserving domain-native semantics; moving preserves structure/source references; conversion/flattening is disclosed before commitment with editable original retained. Undo/Redo act on canonical project operation history; view navigation stays distinct; restore/external updates identify revision/scope so later undo never targets stale/unrelated work. Collaborate shows project/members/effective roles; collaborator selection is distinguishable; conflicting edits/revoked access/interrupted sync retain recoverable local work and identify the affected source rather than replacing with an unrelated copy. Narrow layouts keep canvas/timeline primary with reachable drawers/tabs for same selection, preserving playhead/unsaved fields and keyboard clearance. Numeric position/time controls and named commands accompany precision gestures; focus/selection/validation/status are exposed to assistive tech; reduced motion simplifies UI without changing media timing/authored animation. Processing shows actual local/remote destination and capability; missing permissions/devices/resources produce scoped unavailable states; app setting changes never grant external capability or start services. Settings show Open app/workflow links/Shared app settings/Permissions; Frame Export, Wave Stems and Motion Render links reopen their reviews retaining the selected project's real state; shared appearance/layout/AI use existing owners. Header places History/Comments icon buttons beside collaboration, uses Haven's account control when hosted, opens revisions/source-anchored comments without replacing editor selection and badges reflect actual records. Collaborate exposes agent collaborator invitations naming project/role/scope without silently starting jobs, granting unrelated access or duplicating document identity. Validation verified";
+    }
+
+    private async Task<string> BoardsWorkspaceArchitectureAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<BoardsWorkspaceView> BoardAsync(BoardsWorkspaceRequest request) =>
+            await rt.BoardsWorkspace.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var ownership = await BoardAsync(new BoardsWorkspaceRequest("Open",
+            BoardId: "board-1", BoardName: "Island Plan", PageType: "Native page",
+            HasOrderedSectionPageHierarchy: true,
+            NativePageCombinesFlowingBlocksPositionedObjectsAndPageInk: true,
+            PageReferenceAndOriginalRemainDistinct: true,
+            MovingPageChangesBoardHierarchyNotExternalFile: true,
+            BoardExpertBelongsToWholeBoardNotPageType: true)).ConfigureAwait(false);
+        Expect(ownership.PersistentBoardWithOrderedSectionPageHierarchy &&
+               ownership.NativePageCombinesFlowingBlocksPositionedObjectsAndInk &&
+               ownership.PageReferenceAndOriginalRemainDistinct &&
+               ownership.MovingPageChangesBoardHierarchyNotExternalFile &&
+               ownership.BoardExpertBelongsToWholeBoardNotPageType,
+            "Board/page ownership did not keep Board persistent hierarchy, native page surface, distinct page reference or Board-level Board Expert");
+        var writePage = await BoardAsync(new BoardsWorkspaceRequest("Open",
+            BoardName: "Plan", PageType: "Write page",
+            OwningEditorOrConversation: "Write editor",
+            PageReferenceAndOriginalRemainDistinct: true)).ConfigureAwait(false);
+        Expect(writePage.WriteCanvasOrChatPageOpensOwningEditorRetainingContentIdentity &&
+               writePage.OwningEditorOrConversation == "Write editor" &&
+               writePage.PageReferenceAndOriginalRemainDistinct &&
+               !writePage.NativePageCombinesFlowingBlocksPositionedObjectsAndInk,
+            "Write/Canvas/Chat page did not open owning editor while retaining original content identity");
+        var missingOwner = await BoardAsync(new BoardsWorkspaceRequest("Open",
+            PageType: "Canvas page", OwningEditorOrConversation: null,
+            PageReferenceAndOriginalRemainDistinct: false)).ConfigureAwait(false);
+        Expect(!missingOwner.WriteCanvasOrChatPageOpensOwningEditorRetainingContentIdentity,
+            "Non-native page without owning editor identity was treated as valid");
+        var expertFalse = await BoardAsync(new BoardsWorkspaceRequest("Open",
+            BoardExpertBelongsToWholeBoardNotPageType: false)).ConfigureAwait(false);
+        Expect(!expertFalse.BoardExpertBelongsToWholeBoardNotPageType,
+            "Board Expert was allowed to belong to a page type");
+
+        var start = await BoardAsync(new BoardsWorkspaceRequest("Open",
+            BoardName: "Untitled", SelectedPageId: "page-untitled",
+            SelectedPageTitle: "Untitled",
+            StartTitle: "Boards",
+            StartActions: ["New board", "Open", "Import", "Templates"],
+            RecentBoards: ["Island Plan", "Research Notes"],
+            SavedDefaultDestinationExists: false,
+            SaveLabel: "Unsaved draft",
+            RecoveryJournalRetainsDraftBeforeCanonicalSave: true,
+            RecoveryJournalWriteMarksSavedLocally: true,
+            DraftCreationRequiresModelLoad: true,
+            OpenBoardFound: true,
+            RestoredPageNavigationScrollEditingAndPendingWork: true,
+            TemplateUsesSharedPreviewAndCreation: true)).ConfigureAwait(false);
+        Expect(start.StartUsesSharedWorkLaunchLayoutWithActionsAboveRecentList &&
+               start.StartActions.SequenceEqual(
+                   ["New board", "Open", "Import", "Templates"], StringComparer.Ordinal) &&
+               start.RecentBoards.SequenceEqual(
+                   ["Island Plan", "Research Notes"], StringComparer.Ordinal) &&
+               start.NewBoardOpensUntitledLocalDraftWithFocusedNativePage &&
+               start.RecoveryJournalRetainsDraftBeforeCanonicalSave &&
+               start.FirstSaveSelectsDestinationUnlessExplicitDefault &&
+               start.SaveStateLabel == "Unsaved draft" &&
+               start.RecoveryJournalWriteDoesNotChangeSaveLabel &&
+               start.DraftCreationRequiresNoModelLoad &&
+               start.OpenBoardFound &&
+               start.OpenRestoresSelectedPageNavigationScrollEditingAndPermittedPendingWork &&
+               start.TemplateUsesSharedPreviewAndCreation,
+            "Start/Open did not use shared Work launch layout, create Untitled local draft/focus, retain journal draft/save label, restore open state or avoid model load");
+        var missingRecent = await BoardAsync(new BoardsWorkspaceRequest("Open",
+            OpenBoardFound: false, OpenBoardMissingName: "Missing Board",
+            OpenBoardMissingLocation: "C:/Projects/Missing.board",
+            OpenBoardMissingRecoveryActions: true)).ConfigureAwait(false);
+        Expect(!missingRecent.OpenBoardFound &&
+               missingRecent.MissingRecentBoardShowsRecordedNameLocationAndRecoveryActions &&
+               missingRecent.OpenBoardMissingName == "Missing Board" &&
+               missingRecent.OpenBoardMissingLocation == "C:/Projects/Missing.board" &&
+               !missingRecent.OpenRestoresSelectedPageNavigationScrollEditingAndPermittedPendingWork,
+            "Missing recent Board did not show recorded name/location and recovery actions");
+        var missingRecentIncomplete = await BoardAsync(new BoardsWorkspaceRequest("Open",
+            OpenBoardFound: false, OpenBoardMissingName: null,
+            OpenBoardMissingLocation: null, OpenBoardMissingRecoveryActions: false))
+            .ConfigureAwait(false);
+        Expect(!missingRecentIncomplete.MissingRecentBoardShowsRecordedNameLocationAndRecoveryActions,
+            "Missing Board without recorded name/location/recovery was treated as recoverable");
+
+        var desktop = await BoardAsync(new BoardsWorkspaceRequest("Open",
+            SidebarWidth: 256, NativeContentColumnWidth: 760,
+            Consistent9UiAppearance: true,
+            CompactToolbarAbovePageBelowHavenControls: true,
+            NoSurroundingSheetCardOrInnerWindow: true,
+            ContentBeyondColumnUsesDocumentCoordinates: true,
+            ContextualAgentAreaReservesOwnSpace: true,
+            ContentOrRecoveryHiddenBehindAgentArea: true)).ConfigureAwait(false);
+        Expect(desktop.DesktopSidebarIs256UnitsAndPageUsesRemainingWidth &&
+               desktop.NativeColumn760CentredWithoutSheetCardOrInnerWindow &&
+               desktop.Consistent9UiAppearance &&
+               desktop.CompactToolbarAbovePageBelowHavenControls &&
+               desktop.ContentBeyondColumnUsesDocumentCoordinates &&
+               desktop.ContextualAgentAreaReservesOwnSpace &&
+               desktop.NoEditableContentOrRecoveryHiddenBehindAgentArea,
+            "Desktop arrangement did not place 256 unit sidebar, 760 centred column, consistent 9UI, compact toolbar, document coordinates or reserved agent area");
+        var wrongWidths = await BoardAsync(new BoardsWorkspaceRequest("Open",
+            SidebarWidth: 240, NativeContentColumnWidth: 800,
+            NoSurroundingSheetCardOrInnerWindow: false)).ConfigureAwait(false);
+        Expect(!wrongWidths.DesktopSidebarIs256UnitsAndPageUsesRemainingWidth &&
+               !wrongWidths.NativeColumn760CentredWithoutSheetCardOrInnerWindow,
+            "Wrong sidebar/column widths were treated as the specified desktop arrangement");
+
+        var sidebar = await BoardAsync(new BoardsWorkspaceRequest("Open",
+            SidebarParts: ["Boards icon/name", "Collapse navigation", "Board identity row",
+                "Save state", "Undo/Redo", "Search pages", "Board Expert", "Page tree",
+                "New page", "Account avatar", "Trash"],
+            BoardNameClickDoesNotRename: true,
+            SaveStateLabelBeneathIdentityRow: true)).ConfigureAwait(false);
+        Expect(sidebar.SidebarParts.Count == 11 &&
+               sidebar.SidebarParts.SequenceEqual(
+                   ["Boards icon/name", "Collapse navigation", "Board identity row",
+                    "Save state", "Undo/Redo", "Search pages", "Board Expert", "Page tree",
+                    "New page", "Account avatar", "Trash"], StringComparer.Ordinal) &&
+               sidebar.BoardNameClickDoesNotStartRename &&
+               sidebar.SaveStateLabelBeneathIdentityRow,
+            "Sidebar identity did not contain Boards identity/collapse, Board chevron/file-menu, save state, Undo/Redo, Search, Board Expert, tree, footer and Trash");
+        var sidebarRename = await BoardAsync(new BoardsWorkspaceRequest("Open",
+            BoardNameClickDoesNotRename: false, SaveStateLabelBeneathIdentityRow: false))
+            .ConfigureAwait(false);
+        Expect(!sidebarRename.BoardNameClickDoesNotStartRename &&
+               !sidebarRename.SaveStateLabelBeneathIdentityRow,
+            "Board name click/save-state placement violations were treated as valid");
+
+        var menu = await BoardAsync(new BoardsWorkspaceRequest("Open",
+            BoardName: "Island Plan",
+            BoardMenuRightEdge: 300, SidebarBoundaryWindowWidth: 1280,
+            BoardMenuRoundedAlignedBounded: true,
+            BoardFileMenuCommands: ["New board", "Open", "Save", "Save as", "Save a copy",
+                "Rename", "Change icon", "Export", "Print", "Version history",
+                "Document tools", "Board settings", "Switch board"],
+            DocumentToolsOpensSharedPanelWithRequiredActions: true,
+            SaveUsesCurrentDestination: true,
+            SaveOnUnsavedDraftOpensNameAndDestinationFormAndCommitsOnlyOnSave: true,
+            CancelSaveRetainsRecoverableDraft: true,
+            SaveAsChangesActiveLocatorPreservesBoardIdentity: true,
+            SaveACopyCreatesIndependentBoard: true,
+            RenameUsesSmallNameField: true,
+            InvalidNameRetainsTextAndExplainsProblem: true,
+            EscapeOrOutsideDismissClosesMenuWithoutAlteringPageOrCaret: true)).ConfigureAwait(false);
+        Expect(menu.BoardMenuRoundedAlignedBounded &&
+               menu.BoardMenuRightEdge <= menu.SidebarBoundaryWindowWidth &&
+               menu.BoardFileMenuGroupedWithRequiredCommands &&
+               menu.BoardFileMenuCommands.Count == 13 &&
+               menu.DocumentToolsOpensSharedPanelWithRequiredActions &&
+               menu.SaveUsesCurrentDestination &&
+               menu.SaveOnUnsavedDraftOpensSharedFormAndCommitsOnlyOnSave &&
+               menu.CancellingSaveRetainsRecoverableDraft &&
+               menu.SaveAsChangesActiveLocatorPreservingBoardIdentity &&
+               menu.SaveACopyCreatesIndependentBoard &&
+               menu.RenameUsesSmallNameField &&
+               menu.InvalidNameRetainsTextAndExplainsProblem &&
+               menu.EscapeOrOutsideDismissClosesMenuWithoutAlteringPageOrCaret,
+            "Board file menu did not align/bound commands, open shared Document tools, preserve destination/identity/draft or handle rename/invalid/dismiss");
+
+        var toolbar = await BoardAsync(new BoardsWorkspaceRequest("Open",
+            ToolbarLeftItems: ["Add", "Drawing", "Format"],
+            ToolbarRightItems: ["Edit/View", "Collaborate", "Page settings"],
+            ToolbarUsesVisibleLabels: true,
+            ToolbarRepeatsTitleSaveOrBreadcrumb: true,
+            PageSettingsFields: ["current page breadcrumb", "page type", "layout lock",
+                "snapping", "width", "background", "page actions"],
+            PageTitleAuthoredAtTopOfPage: true)).ConfigureAwait(false);
+        Expect(toolbar.ToolbarPlacesAddDrawingFormatLeftAndEditViewCollaboratePageSettingsRight &&
+               toolbar.ToolbarLeftItems.SequenceEqual(
+                   ["Add", "Drawing", "Format"], StringComparer.Ordinal) &&
+               toolbar.ToolbarRightItems.SequenceEqual(
+                   ["Edit/View", "Collaborate", "Page settings"], StringComparer.Ordinal) &&
+               toolbar.ToolbarUsesVisibleLabels &&
+               !toolbar.ToolbarRepeatsTitleSaveOrBreadcrumb &&
+               toolbar.PageSettingsExposeBreadcrumbTypeLayoutLockSnapWidthBackgroundActions &&
+               toolbar.PageTitleRemainsAuthoredContentAtTopOfPage,
+            "Compact toolbar did not order Add/Drawing/Format and Edit-View/Collaborate/Page settings, avoid repeating title/save/breadcrumb, expose page settings or keep title authored");
+        var badToolbar = await BoardAsync(new BoardsWorkspaceRequest("Open",
+            ToolbarLeftItems: ["Format", "Add", "Drawing"])).ConfigureAwait(false);
+        Expect(!badToolbar.ToolbarPlacesAddDrawingFormatLeftAndEditViewCollaboratePageSettingsRight,
+            "Wrong toolbar order was treated as specified");
+
+        var format = await BoardAsync(new BoardsWorkspaceRequest("Open",
+            FormatExpanded: true,
+            FormatExpandsInlineWithinSameToolbar: true,
+            FormatOpensFloatingSidePanel: false,
+            FormatWrapsOntoSecondLineWhenNeeded: true,
+            FormatShowsExpandedStateWithChevronAndAccessibleState: true,
+            FormatStaysOpenWhileSelectingTypingOrNestedMenus: true,
+            ClickingFormatAgainCollapses: true,
+            EscapeClosesDeepestNestedMenuFirstWithoutCollapsingToolbar: true))
+            .ConfigureAwait(false);
+        Expect(format.FormatExpanded &&
+               format.FormatExpandsInlineWithinSameToolbarNotFloatingPanel &&
+               format.FormatWrapsOntoSecondLineWhenNeeded &&
+               format.FormatShowsChevronAndAccessibleExpandedState &&
+               format.FormatRemainsOpenWhileSelectingTypingOrOpeningNestedMenus &&
+               format.ClickingFormatAgainCollapses &&
+               format.EscapeClosesDeepestNestedMenuFirstWithoutCollapsingToolbar,
+            "Inline Format disclosure did not expand inline, wrap, show accessible expanded state, stay open during nested use or collapse correctly");
+        var floatingFormat = await BoardAsync(new BoardsWorkspaceRequest("Open",
+            FormatExpanded: true, FormatOpensFloatingSidePanel: true))
+            .ConfigureAwait(false);
+        Expect(!floatingFormat.FormatExpandsInlineWithinSameToolbarNotFloatingPanel,
+            "Format opened a floating side panel instead of inline expansion");
+
+        var editing = await BoardAsync(new BoardsWorkspaceRequest("Open",
+            EditingState: "Edit", LayoutLocked: true, SnapEnabled: true,
+            AgentPermissionLevel: "edit-scoped",
+            EditPermitsRightsAllowedActions: true,
+            ViewPreservesNavigationSelectionCopySearchReadingPreventsAuthoredChanges: true,
+            LockedLayoutPreventsPositionedMoveResizeAllowsFlowingTextAndInk: true,
+            ChoosingViewCancelsPreviewPreservesLastCommittedGeometry: true,
+            AgentAuthorityChangesControlsOrGrantsRights: true)).ConfigureAwait(false);
+        Expect(editing.EditViewLayoutLockSnapAndAgentPermissionAreIndependentlyVisible &&
+               editing.EditPermitsActionsAllowedByUserDocumentRights &&
+               editing.ViewPreservesNavigationSelectionCopySearchReadingWhilePreventingAuthoredChanges &&
+               editing.LockedLayoutPreventsMovingResizingPositionedObjectsWhileAllowingFlowingTextAndInk &&
+               editing.ChoosingViewCancelsUnfinishedGeometryPreviewPreservingLastCommittedGeometry &&
+               !editing.AgentAuthorityChangesControlsOrGrantsAdditionalRights,
+            "Independent editing states did not expose Edit/View/Locked/Snap/agent permission or prevent agent authority changing controls/grants");
+        var viewDuringGesture = await BoardAsync(new BoardsWorkspaceRequest("Open",
+            EditingState: "View", UnfinishedGeometryGestureExists: true,
+            ChoosingViewCancelsPreviewPreservesLastCommittedGeometry: true,
+            ViewPreservesNavigationSelectionCopySearchReadingPreventsAuthoredChanges: true))
+            .ConfigureAwait(false);
+        Expect(viewDuringGesture.ViewPreservesNavigationSelectionCopySearchReadingWhilePreventingAuthoredChanges &&
+               viewDuringGesture.ChoosingViewCancelsUnfinishedGeometryPreviewPreservingLastCommittedGeometry,
+            "Choosing View during an unfinished geometry gesture did not cancel preview/preserve last committed geometry");
+
+        return "Boards architecture and workspace: a Board is a persistent document with an ordered section/page hierarchy; a Native page combines flowing blocks, positioned objects and editable page ink, while Write/Canvas/Chat pages open their owning editor/conversation retaining original content identity; page references and originals remain distinct, moving pages changes Board hierarchy not external files, and Board Expert belongs to the whole Board. The start view uses the shared Work launch layout with New board/Open/Import/Templates above recent Boards; New board creates an Untitled local draft with focused Native page and recovery-journal retention before canonical save, keeping the Unsaved draft label until canonical save succeeds and never requiring model load. Open restores the selected page/navigation/scroll/editing mode/permitted pending work; missing recent items show recorded name/location/recovery actions; templates use shared preview/creation. Desktop uses a 256-unit sidebar, 760-unit centred Native column without sheet cards/inner windows, consistent 9UI, compact toolbar above page below Haven controls, document coordinates beyond the column and reserved bottom agent space with no content/recovery hidden behind it. Sidebar identity places Boards/Collapse, Board identity/file-menu, save state, Undo/Redo/Search pages, Board Expert row, scrolling tree, footer New page/account avatar and Trash; Board name click does not rename. The Board file menu is rounded/aligned/bounded with all grouped commands, shared Document tools, destination-aware Save, unsaved-draft Name/Destination form committing only there, recoverable cancel, Save as preserving Board identity, independent Save a copy, small Rename field, invalid-name explanation and dismissal that preserves page/caret. Compact toolbar orders Add/Drawing/Format left and Edit-View/Collaborate/Page settings right with visible labels, no repeated title/save/breadcrumb, full page settings and authored page title. Inline Format expands within the same toolbar, wraps, shows chevron/accessible state, stays open while selecting/typing/nested menus, toggles collapse and closes nested menus before toolbar on Escape. Edit/View, Locked layout, Snap and agent permission are independent states; View preserves navigation/selection/copy/search/reading while preventing edits; Locked layout blocks positioned moves/resizes while allowing flowing text/ink; agent authority never alters controls or grants rights. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

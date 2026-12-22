@@ -1719,6 +1719,18 @@
       "V10-REQ-01675",
       "V10-REQ-01676",
       "V10-REQ-01677"
+    ],
+    "dev.boards-workspace-architecture": [
+      "V10-REQ-01678",
+      "V10-REQ-01679",
+      "V10-REQ-01680",
+      "V10-REQ-01681",
+      "V10-REQ-01682",
+      "V10-REQ-01683",
+      "V10-REQ-01684",
+      "V10-REQ-01685",
+      "V10-REQ-01686",
+      "V10-REQ-01687"
     ]
   },
   "product_checks": [
