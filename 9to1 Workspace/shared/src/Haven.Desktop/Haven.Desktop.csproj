@@ -133,6 +133,7 @@
     <EmbeddedResource Include="Views/Pages/Work/WorkDocumentContext.cui" LogicalName="Haven.Desktop.Work.DocumentContext.cui" />
     <EmbeddedResource Include="Views/Pages/Outputs/EditableOutputs.cui" LogicalName="Haven.Desktop.Outputs.EditableOutputs.cui" />
     <EmbeddedResource Include="Views/Pages/Experiments/Experiments.cui" LogicalName="Haven.Desktop.Experiments.Trials.cui" />
+    <EmbeddedResource Include="Views/Pages/TaskInventory/TaskInventory.cui" LogicalName="Haven.Desktop.TaskInventory.Manage.cui" />
     <EmbeddedResource Include="Views/Pages/Home/HomeSettingsKeyboard.cui" LogicalName="Haven.Desktop.Home.SettingsKeyboard.cui" />
     <EmbeddedResource Include="Views/Pages/Home/PreferenceRecovery.cui" LogicalName="Haven.Desktop.PreferenceRecovery.cui" />
     <EmbeddedResource Include="Views/Pages/Home/UnifiedHomeApps.cui" LogicalName="Haven.Desktop.Home.UnifiedApps.cui" />

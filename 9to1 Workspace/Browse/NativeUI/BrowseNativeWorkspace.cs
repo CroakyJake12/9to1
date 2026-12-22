@@ -87,7 +87,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         IBrowserOriginalDownloadFilesService? originalDownloadFilesService, IHavenHostContext? sharedContext,
         Func<AppContentAddress, string?>? tabIconSource, IBrowseNativeWindowControls? windowControls = null,
         Func<string>? tabSearchShortcut = null, IBrowseContextualAgentHost? contextualAgent = null,
-        Control? organiseConversationView = null, Control? taskEffectsView = null, Control? blitzView = null, Control? createView = null, Control? workView = null, Control? outputsView = null, Control? experimentsView = null)
+        Control? organiseConversationView = null, Control? taskEffectsView = null, Control? blitzView = null, Control? createView = null, Control? workView = null, Control? outputsView = null, Control? experimentsView = null, Control? manageView = null)
     {
         _tabIconSource = tabIconSource;
         _windowControls = windowControls;
@@ -102,6 +102,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         _workView = workView;
         _outputsView = outputsView;
         _experimentsView = experimentsView;
+        _manageView = manageView;
         _chrome = originalChrome ?? throw new ArgumentNullException(nameof(originalChrome));
         _originalActionAvailability = originalActionAvailability ?? throw new ArgumentNullException(nameof(originalActionAvailability));
         _snapshot = _chrome.State; _observedPageTab = _snapshot.SelectedTabId; _address = _snapshot.SelectedTab.Address.ToString(); _status = _snapshot.Status;
@@ -134,6 +135,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     private readonly Control? _experimentsView;
     private bool _experimentsOpen;
     public Control ExperimentsView => _experimentsView ?? new Border();
+    private readonly Control? _manageView;
+    private bool _manageOpen;
+    public Control ManageView => _manageView ?? new Border();
     public Control OrganiseConversationView => _organiseConversationView ?? new Border();
 
     private void OnContextualAgentChanged()
@@ -299,6 +303,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "Haven.OutputsOpen" => _outputsOpen,
             "Haven.ExperimentsAvailable" => _experimentsView is not null,
             "Haven.ExperimentsOpen" => _experimentsOpen,
+            "Haven.ManageAvailable" => _manageView is not null,
+            "Haven.ManageOpen" => _manageOpen,
             "Haven.ProfileAvailable" => _hostContext?.ProfileSupported == true,
             "Haven.ModelName" => model?.Name ?? string.Empty,
             "Haven.ModelDisplayName" => string.IsNullOrWhiteSpace(model?.Name) ? "Choose model" : model.Name,
@@ -437,6 +443,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (command == "9to1.Browse.ToggleWork") return _workView is not null;
         if (command == "9to1.Browse.ToggleOutputs") return _outputsView is not null;
         if (command == "9to1.Browse.ToggleExperiments") return _experimentsView is not null;
+        if (command == "9to1.Browse.ToggleManage") return _manageView is not null;
         var shared = HavenSharedActionAvailable(command);
         if (shared.HasValue) return shared;
         var tab = _snapshot.SelectedTab; var interactive = tab.EngineState == BrowseEngineState.Ready && _chrome.ObserveOriginalEngine(tab.Id) is not null;
@@ -575,6 +582,12 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (command == "9to1.Browse.ToggleExperiments")
         {
             _experimentsOpen = !_experimentsOpen;
+            Changed();
+            return ValueTask.CompletedTask;
+        }
+        if (command == "9to1.Browse.ToggleManage")
+        {
+            _manageOpen = !_manageOpen;
             Changed();
             return ValueTask.CompletedTask;
         }

@@ -1,0 +1,69 @@
+<Cui id="manage.task-inventory" version="1">
+  <Actions>
+    <Action name="tasks.toggle" command="tasks.toggle" />
+    <Action name="tasks.close" command="tasks.close" />
+    <Action name="tasks.register" command="tasks.register" />
+    <Action name="tasks.list" command="tasks.list" />
+    <Action name="tasks.open" command="tasks.open" />
+  </Actions>
+  <Theme Name="user_preference">
+    <Page id="tasks-page">
+      <Container id="tasks-panel" Type="Vertical Stack" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="6" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Tasks.PanelOpen}" AccessibleName="Manage task inventory and Spaces workbench">
+        <Text id="tasks-title" Text="{Binding Tasks.Title}" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
+        <Text id="tasks-status" Text="{Binding Tasks.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        <Container id="tasks-list-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
+          <Text id="tasks-list-heading" Text="Task inventory (read-only search and state filters)" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+          <Container id="tasks-list-row" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="tasks-search" Column="0" Type="Text" Value="{Binding Tasks.Search, mode=TwoWay}" placeholdertext="Search: title, objective, agent, state, location, activity" accessible-name="Task search" MinHeight="28" />
+            <Input id="tasks-state-filter" Column="1" Type="Text" Value="{Binding Tasks.StateFilter, mode=TwoWay}" placeholdertext="State filter: in_progress, scheduled, completed" accessible-name="Task state filter" MinHeight="28" />
+          </Container>
+          <Button id="tasks-list" action="tasks.list" content="List tasks" HorizontalAlignment="Left" Interactive="{Binding Tasks.CanList}" MinHeight="32" CornerRadius="10" />
+          <Text id="tasks-list-message" Text="{Binding Tasks.ListMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+        <Container id="tasks-open-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
+          <Text id="tasks-open-heading" Text="Open task in the same Spaces workbench" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+          <Input id="tasks-open-task-id" Type="Text" Value="{Binding Tasks.OpenTaskId, mode=TwoWay}" placeholdertext="Task identity to open" accessible-name="Task identity to open" MinHeight="28" />
+          <Button id="tasks-open" action="tasks.open" content="Open task" HorizontalAlignment="Left" Interactive="{Binding Tasks.CanOpen}" MinHeight="32" CornerRadius="10" />
+          <Text id="tasks-workbench-message" Text="{Binding Tasks.WorkbenchMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+        <Container id="tasks-register-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
+          <Text id="tasks-register-heading" Text="Register task inventory record (synthetic only)" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+          <Container id="tasks-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="tasks-task-id" Column="0" Type="Text" Value="{Binding Tasks.TaskId, mode=TwoWay}" placeholdertext="Task identity" accessible-name="Task identity" MinHeight="28" />
+            <Input id="tasks-agent" Column="1" Type="Text" Value="{Binding Tasks.ResponsibleAgent, mode=TwoWay}" placeholdertext="Responsible agent" accessible-name="Responsible agent" MinHeight="28" />
+          </Container>
+          <Input id="tasks-title-input" Type="Text" Value="{Binding Tasks.TaskTitle, mode=TwoWay}" placeholdertext="Task title" accessible-name="Task title" MinHeight="28" />
+          <Input id="tasks-objective-summary" Type="Text" Value="{Binding Tasks.ObjectiveSummary, mode=TwoWay}" placeholdertext="Objective summary" accessible-name="Objective summary" MinHeight="28" />
+          <Container id="tasks-row2" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="tasks-current-state" Column="0" Type="Text" Value="{Binding Tasks.CurrentState, mode=TwoWay}" placeholdertext="Current state" accessible-name="Current state" MinHeight="28" />
+            <Input id="tasks-location" Column="1" Type="Text" Value="{Binding Tasks.ExecutionLocation, mode=TwoWay}" placeholdertext="Execution location" accessible-name="Execution location" MinHeight="28" />
+          </Container>
+          <Container id="tasks-row3" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="tasks-latest-activity" Column="0" Type="Text" Value="{Binding Tasks.LatestActivity, mode=TwoWay}" placeholdertext="Latest activity" accessible-name="Latest activity" MinHeight="28" />
+            <Input id="tasks-workbench-id" Column="1" Type="Text" Value="{Binding Tasks.WorkbenchId, mode=TwoWay}" placeholdertext="Workbench identity (optional)" accessible-name="Workbench identity" MinHeight="28" />
+          </Container>
+          <Container id="tasks-row4" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="tasks-scheduled" Column="0" Type="Text" Value="{Binding Tasks.ScheduledWork, mode=TwoWay}" placeholdertext="Scheduled work: true, false" accessible-name="Scheduled work" MinHeight="28" />
+            <Input id="tasks-next-check" Column="1" Type="Text" Value="{Binding Tasks.NextCheck, mode=TwoWay}" placeholdertext="Next check for scheduled work" accessible-name="Next check" MinHeight="28" />
+          </Container>
+          <Container id="tasks-row5" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="tasks-goal-id" Column="0" Type="Text" Value="{Binding Tasks.GoalId, mode=TwoWay}" placeholdertext="Goal identity" accessible-name="Goal identity" MinHeight="28" />
+            <Input id="tasks-goal-state" Column="1" Type="Text" Value="{Binding Tasks.GoalState, mode=TwoWay}" placeholdertext="Goal state" accessible-name="Goal state" MinHeight="28" />
+          </Container>
+          <Container id="tasks-row6" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="tasks-goal-objective" Column="0" Type="Text" Value="{Binding Tasks.GoalObjective, mode=TwoWay}" placeholdertext="Goal objective" accessible-name="Goal objective" MinHeight="28" />
+            <Input id="tasks-goal-control" Column="1" Type="Text" Value="{Binding Tasks.GoalControl, mode=TwoWay}" placeholdertext="Goal control" accessible-name="Goal control" MinHeight="28" />
+          </Container>
+          <Input id="tasks-goal-conditions" Type="Text" Value="{Binding Tasks.CompletionConditions, mode=TwoWay}" placeholdertext="Completion conditions: condition-1,condition-2" accessible-name="Goal completion conditions" MinHeight="28" />
+          <Input id="tasks-plan-steps" Type="Text" Value="{Binding Tasks.PlanStepsSpec, mode=TwoWay}" placeholdertext="Plan: id|order|title|state|deps|actionAvailable|waitingReason;..." accessible-name="Plan steps" MinHeight="28" />
+          <Input id="tasks-questions" Type="Text" Value="{Binding Tasks.QuestionsSpec, mode=TwoWay}" placeholdertext="Questions (optional): id|prompt|state|answer;..." accessible-name="Workbench questions" MinHeight="28" />
+          <Input id="tasks-history" Type="Text" Value="{Binding Tasks.HistorySpec, mode=TwoWay}" placeholdertext="History (optional): id|kind|summary;..." accessible-name="Workbench history" MinHeight="28" />
+          <Input id="tasks-checkpoints" Type="Text" Value="{Binding Tasks.CheckpointsSpec, mode=TwoWay}" placeholdertext="Checkpoints (optional): id|revision|summary;..." accessible-name="Workbench checkpoints" MinHeight="28" />
+          <Input id="tasks-outputs" Type="Text" Value="{Binding Tasks.OutputsSpec, mode=TwoWay}" placeholdertext="Outputs (optional): id|title|kind|reference|state|version;..." accessible-name="Workbench outputs" MinHeight="28" />
+          <Button id="tasks-register" action="tasks.register" content="Register task" HorizontalAlignment="Left" Interactive="{Binding Tasks.CanRegister}" MinHeight="32" CornerRadius="10" />
+          <Text id="tasks-register-message" Text="{Binding Tasks.RegisterMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>
