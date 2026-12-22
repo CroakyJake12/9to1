@@ -79,6 +79,7 @@ internal sealed class BlitzWorkspaceCuiView : ContentControl, ICuiWritableBindin
     public bool CanObserve => _service is not null && SessionId.Trim().Length > 0 && SessionMessage.StartsWith("active", StringComparison.Ordinal);
     public bool CanTakeover => _service is not null && SessionId.Trim().Length > 0;
     public bool CanOpenSession => _service is not null && _threadId.Trim().Length > 0 && _targetId.Trim().Length > 0;
+    public bool CanOpenNoRecordingSession => CanOpenSession;
     public string TranslationMessage { get => _translation; private set { _translation = value; Notify(); } }
     public string AckMessage { get => _ack; private set { _ack = value; Notify(); } }
     public bool CanTranslate => _service is not null && Command.Trim().Length > 0 && ExpectedRevision.Trim().Length > 0;
@@ -120,6 +121,7 @@ internal sealed class BlitzWorkspaceCuiView : ContentControl, ICuiWritableBindin
             "Blitz.TargetId" => TargetId,
             "Blitz.SessionMessage" => SessionMessage,
             "Blitz.CanOpenSession" => CanOpenSession,
+            "Blitz.CanOpenNoRecordingSession" => CanOpenNoRecordingSession,
             "Blitz.ApprovalMessage" => ApprovalMessage,
             "Blitz.CanCreateApproval" => CanCreateApproval,
             "Blitz.PolicyMessage" => PolicyMessage,
@@ -141,6 +143,7 @@ internal sealed class BlitzWorkspaceCuiView : ContentControl, ICuiWritableBindin
         "blitz.translate" => CanTranslate,
         "blitz.execute" => CanExecute,
         "blitz.open-session" => CanOpenSession,
+        "blitz.open-no-recording-session" => CanOpenNoRecordingSession,
         "blitz.create-approval" => CanCreateApproval,
         "blitz.set-recording" => CanRecord,
         "blitz.deny-policy" or "blitz.clear-policy" => CanSetPolicy,
@@ -185,6 +188,13 @@ internal sealed class BlitzWorkspaceCuiView : ContentControl, ICuiWritableBindin
                 Status = "Created synthetic fixture thread.";
                 Notify();
                 return;
+            }
+            else if (command == "blitz.open-no-recording-session")
+            {
+                var opened = await _service.OpenNoRecordingSessionAsync(ThreadId.Trim(), TargetId.Trim(), token);
+                SessionId = opened.SessionId;
+                SessionMessage = $"{opened.State} · effective model {opened.EffectiveModelId} · {opened.NegotiatedRepresentations.Count} representation(s) · sequence {opened.ObservationSequence} · recording: {opened.RecordingEnabled} · policy: no recording · fallback: {opened.FallbackStatus}";
+                Status = "Opened synthetic no-recording Blitz session; the session policy does not admit opt-in recording.";
             }
             else if (command == "blitz.observe")
             {

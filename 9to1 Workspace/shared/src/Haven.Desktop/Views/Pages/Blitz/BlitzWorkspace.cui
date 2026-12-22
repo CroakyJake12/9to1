@@ -5,6 +5,7 @@
     <Action name="blitz.translate" command="blitz.translate" />
     <Action name="blitz.execute" command="blitz.execute" />
     <Action name="blitz.open-session" command="blitz.open-session" />
+    <Action name="blitz.open-no-recording-session" command="blitz.open-no-recording-session" />
     <Action name="blitz.create-thread" command="blitz.create-thread" />
     <Action name="blitz.observe" command="blitz.observe" />
     <Action name="blitz.takeover" command="blitz.takeover" />
@@ -30,6 +31,7 @@
           <Input id="blitz-thread-id" Type="Text" Value="{Binding Blitz.ThreadId, mode=TwoWay}" placeholdertext="Thread identity" accessible-name="Blitz thread identity" MinHeight="30" />
           <Input id="blitz-target-id" Type="Text" Value="{Binding Blitz.TargetId, mode=TwoWay}" placeholdertext="Computer target identity" accessible-name="Blitz computer target identity" MinHeight="30" />
           <Button id="blitz-open-session" action="blitz.open-session" content="Open synthetic session" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanOpenSession}" MinHeight="32" CornerRadius="10" />
+          <Button id="blitz-open-no-recording-session" action="blitz.open-no-recording-session" content="Open no-recording session" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanOpenNoRecordingSession}" MinHeight="32" CornerRadius="10" />
           <Button id="blitz-observe" action="blitz.observe" content="Observe session" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanObserve}" MinHeight="32" CornerRadius="10" />
           <Button id="blitz-takeover" action="blitz.takeover" content="Take over session" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanTakeover}" MinHeight="32" CornerRadius="10" />
           <Button id="blitz-close-session" action="blitz.close-session" content="Close session" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanTakeover}" MinHeight="32" CornerRadius="10" />

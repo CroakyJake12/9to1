@@ -269,3 +269,17 @@ Blitz session, click, type, launch or OS action was performed.
 - Platform-adapter qualification for Linux X11/Wayland, Windows and macOS
   (V10-ADD-047) is not recorded.
 - R-0014 remains `ACKNOWLEDGED`; not `READY_FOR_INTEGRATION`.
+
+## Recording-policy session attempt (2026-12-22)
+
+- Added a synthetic **Open no-recording session** control to the Blitz CUI/host
+  using `SessionPolicy("policy-no-recording", ["observe","act"], AllowRecording=false)`.
+- Release build: `Build succeeded, 0 Error(s)`.
+- On the disposable profile, the current deny policy layer blocked some bridge
+  ownership operations (`Blitz bridge unavailable: The principal is not authorised for
+  this section ownership operation.`) and the new **Open no-recording session**
+  control did not dispatch on repeated clicks in this run; a session with
+  `policy.allowRecording=false` was therefore not created and the canonical
+  `The session policy does not admit opt-in recording.` denial was not captured.
+- No OS capture or action was performed. The previously verified deny layer
+  (`synthetic-deny`) remains canonical; `policyRevision = 80`.

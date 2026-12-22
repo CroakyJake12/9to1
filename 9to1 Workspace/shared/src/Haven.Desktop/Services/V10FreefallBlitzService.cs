@@ -15,6 +15,17 @@ internal sealed class V10FreefallBlitzService
         _foundation = foundation ?? throw new ArgumentNullException(nameof(foundation));
     }
 
+    public async Task<BlitzSessionHandle> OpenNoRecordingSessionAsync(string threadId, string targetId,
+        CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.Blitz.OpenAsync(threadId, "user:local-owner",
+            new ComputerTarget(targetId, "desktop", "device-synthetic-1", "acct-synthetic-1", null, "rev-1"),
+            new SessionPolicy("policy-no-recording", ["observe", "act"], AllowRecording: false, AllowFallback: false),
+            "synthetic-model", ["screenshot"], ["screenshot"], "native", null, runtime.OwnerContext, token)
+            .ConfigureAwait(false);
+    }
+
     public async Task SetDenyLayerAsync(bool deny, CancellationToken token = default)
     {
         var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
