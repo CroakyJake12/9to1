@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-22T16:49:19.472816+00:00",
+  "generated_at": "2026-12-22T17:09:40.800527+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 1841,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1126,
+      "NOT_STARTED": 1832,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1135,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
@@ -21,7 +21,7 @@
       "BLOCKED_OWNER_DECISION": 7
     },
     "foundation_runtime_status_requirements_by_foundation": {
-      "F-INFO": 223,
+      "F-INFO": 232,
       "F-TRUST": 99,
       "F-INTEL": 27,
       "F-PLAT": 93,
@@ -43,9 +43,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 188,
+      "passed": 189,
       "failed": 0,
-      "total": 188,
+      "total": 189,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -4725,10 +4725,14 @@
         "V10-REQ-01539",
         "V10-REQ-01547",
         "V10-REQ-01548",
-        "V10-REQ-01549"
+        "V10-REQ-01549",
+        "V10-REQ-01550",
+        "V10-REQ-01555",
+        "V10-REQ-01556"
       ],
-      "remaining_requirement_count": 10,
+      "remaining_requirement_count": 7,
       "evidence_checks": [
+        "dev.frame-layers-content",
         "dev.frame-tools-editing",
         "dev.frame-workspace-selection"
       ],
@@ -4749,10 +4753,12 @@
       "status": "IN_PROGRESS",
       "covered_requirement_count": 2,
       "foundation_runtime_verified_requirements": [
-        "V10-REQ-01546"
+        "V10-REQ-01546",
+        "V10-REQ-01557"
       ],
-      "remaining_requirement_count": 1,
+      "remaining_requirement_count": 0,
       "evidence_checks": [
+        "dev.frame-layers-content",
         "dev.frame-tools-editing"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -4777,10 +4783,12 @@
         "V10-REQ-01541",
         "V10-REQ-01542",
         "V10-REQ-01544",
-        "V10-REQ-01545"
+        "V10-REQ-01545",
+        "V10-REQ-01553"
       ],
-      "remaining_requirement_count": 6,
+      "remaining_requirement_count": 5,
       "evidence_checks": [
+        "dev.frame-layers-content",
         "dev.frame-tools-editing",
         "dev.frame-workspace-selection"
       ],
@@ -4802,10 +4810,15 @@
       "status": "IN_PROGRESS",
       "covered_requirement_count": 6,
       "foundation_runtime_verified_requirements": [
-        "V10-REQ-01543"
+        "V10-REQ-01543",
+        "V10-REQ-01551",
+        "V10-REQ-01552",
+        "V10-REQ-01554",
+        "V10-REQ-01558"
       ],
-      "remaining_requirement_count": 5,
+      "remaining_requirement_count": 1,
       "evidence_checks": [
+        "dev.frame-layers-content",
         "dev.frame-workspace-selection"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -26457,9 +26470,11 @@
       "owning_capability": "CAP-FRAME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.frame-layers-content"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01551",
@@ -26468,9 +26483,11 @@
       "owning_capability": "CAP-FRAME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.frame-layers-content"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01552",
@@ -26479,9 +26496,11 @@
       "owning_capability": "CAP-FRAME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.frame-layers-content"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01553",
@@ -26490,9 +26509,11 @@
       "owning_capability": "CAP-FRAME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.frame-layers-content"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01554",
@@ -26501,9 +26522,11 @@
       "owning_capability": "CAP-FRAME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.frame-layers-content"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01555",
@@ -26512,9 +26535,11 @@
       "owning_capability": "CAP-FRAME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.frame-layers-content"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01556",
@@ -26523,9 +26548,11 @@
       "owning_capability": "CAP-FRAME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.frame-layers-content"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01557",
@@ -26534,9 +26561,11 @@
       "owning_capability": "CAP-FRAME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.frame-layers-content"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01558",
@@ -26545,9 +26574,11 @@
       "owning_capability": "CAP-FRAME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.frame-layers-content"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01559",

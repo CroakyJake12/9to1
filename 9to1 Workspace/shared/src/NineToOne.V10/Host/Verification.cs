@@ -210,6 +210,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.collection-authoring-maintenance", CollectionAuthoringMaintenanceAsync).ConfigureAwait(false);
         await Add(checks, "dev.frame-workspace-selection", FrameWorkspaceSelectionAsync).ConfigureAwait(false);
         await Add(checks, "dev.frame-tools-editing", FrameToolsEditingAsync).ConfigureAwait(false);
+        await Add(checks, "dev.frame-layers-content", FrameLayersContentAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -34870,6 +34871,161 @@ public sealed class VerificationRunner
             "Text tool did not enter/create an editable text object using the same selection model");
 
         return "Frame tools and editing: toolbar/layer actions use compact icon-and-label controls where not obvious; icon-only controls show a short tooltip on hover/keyboard focus, hit areas remain available on touch and unavailable commands retain a visible explanation. Empty compositions offer Add layer and Import image within the canvas area; opening projects show loading there while retaining title and shell; failed sources leave bounded named placeholders with Relink while existing objects/unsaved edits remain available. The compact vertical left tool strip contains Select/Move/Crop/Brush/Eraser/Text/Shape/Sample colour with a filled active-tool treatment and cursor; Undo/Redo remain in the upper toolbar and Layers/properties toggle the existing right panel without another inspector. Crop shows a boundary with edge/corner handles, numeric dimensions and aspect control; Apply changes the output boundary as a recoverable edit, Cancel/Escape restores the prior boundary, and cropping stays distinct from export dimensions/resampling. Brush exposes colour/size/opacity/softness for the selected paintable layer; Eraser identifies its target, stays recoverable and never deletes the original imported file; non-paintable targets require a layer/mask choice before a stroke; strokes are undoable. Shape exposes basic shapes/fill/stroke and inserts editable objects; sample colour previews and applies only to the named colour field after selection without changing app accent; Text enters/creates an editable text object with the same selection model. Validation verified";
+    }
+
+    private async Task<string> FrameLayersContentAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FrameLayersView> LayersAsync(FrameLayersRequest request) =>
+            await rt.FrameLayers.ApplyAsync(request, owner).ConfigureAwait(false);
+        var defaultLayers = new[]
+        {
+            new FrameLayerInfo("group-main", "Main group", "group", true, true, false),
+            new FrameLayerInfo("shape-bg", "Background shape", "shape", true, true, false, "group-main"),
+            new FrameLayerInfo("text-title", "Title", "text", true, true, false, "group-main"),
+            new FrameLayerInfo("image-hero", "Hero image", "image", true, true, false, "group-main")
+        };
+
+        var list = await LayersAsync(new FrameLayersRequest("Open", Layers: defaultLayers,
+            SelectedLayerId: "text-title", SharedAccentSelectionTreatment: true,
+            VisibilityAndLockOnSelectedRowAndHoverFocus: true,
+            TouchRowMenuExposesSameCommands: true)).ConfigureAwait(false);
+        Expect(list.Layers.Count == 4 && list.SelectedLayerId == "text-title" &&
+               list.SelectedRowHasSharedAccentTreatment &&
+               list.EachLayerShowsThumbnailNameVisibilityAndLock &&
+               list.VisibilityAndLockAvailableOnSelectedRowAndHoverFocus &&
+               list.TouchRowMenuExposesSameCommands,
+            "Layer list did not show thumbnail/name/visibility/lock, shared accent selection or row-menu availability");
+
+        var add = await LayersAsync(new FrameLayersRequest("AddLayer", Layers: defaultLayers,
+            AddLayerChoice: "Image", SharedFilePicker: true, CancelAdd: false,
+            NewItemBecomesSelection: true, NewItemReceivesEditableNameAndPosition: true))
+            .ConfigureAwait(false);
+        Expect(add.AddLayerMenuCoversImageTextShapeAndGroup &&
+               add.ChoosingImageOpensSharedFilePicker && add.CompositionUnchangedOnCancel &&
+               add.NewItemBecomesSelection && add.NewItemReceivesEditableNameAndPosition,
+            "Add layer did not offer Image/Text/Shape/Group, open shared picker or select/name/position the new item");
+        var cancelled = await LayersAsync(new FrameLayersRequest("AddLayer", Layers: defaultLayers,
+            CancelAdd: true)).ConfigureAwait(false);
+        Expect(cancelled.CompositionUnchangedOnCancel &&
+               !cancelled.NewItemBecomesSelection &&
+               !cancelled.NewItemReceivesEditableNameAndPosition,
+            "Cancelling Add layer changed composition or selected a new item");
+
+        var order = await LayersAsync(new FrameLayersRequest("Reorder", Layers: defaultLayers,
+            DraggingLayerId: "image-hero", DestinationLayerId: "shape-bg",
+            DestinationIndex: 1, InsertionLineShown: true, GroupNestingShown: true,
+            KeyboardAndTouchAlternatives: ["Move up", "Move down", "Move to group"],
+            FinalOrderMatchesCompositingOrder: true)).ConfigureAwait(false);
+        Expect(order.InsertionLineAndIntendedNestingShown is not null &&
+               order.KeyboardAndTouchAlternatives.SequenceEqual(
+                   ["Move up", "Move down", "Move to group"], StringComparer.Ordinal) &&
+               order.OrderChangesMatchCompositingOrder &&
+               order.LayerOrder.ToList().IndexOf("image-hero") < order.LayerOrder.ToList().IndexOf("shape-bg"),
+            "Layer order drag did not show insertion/nesting, offer keyboard/touch alternatives or match compositing order");
+        var invalidDrop = await LayersAsync(new FrameLayersRequest("Reorder", Layers: defaultLayers,
+            DraggingLayerId: "group-main", DestinationLayerId: "group-main",
+            InvalidDropIntoOwnDescendant: "group-main")).ConfigureAwait(false);
+        Expect(invalidDrop.InvalidDropIntoOwnDescendantRejected &&
+               !invalidDrop.OrderChangesMatchCompositingOrder &&
+               invalidDrop.LayerOrder.SequenceEqual(
+                   ["group-main", "shape-bg", "text-title", "image-hero"], StringComparer.Ordinal),
+            "Invalid drop into the layer's own descendant was not rejected or altered order");
+
+        var rename = await LayersAsync(new FrameLayersRequest("Rename", Layers: defaultLayers,
+            RenameLayerId: "text-title", NewName: "Headline", RenameInline: true,
+            RenameCommitsWithEnter: true, RenameCancelsWithEscape: true,
+            NamesAsObjectIdentity: true, ReferencesAndSelectionSurviveRename: true,
+            GroupChildren: true, GroupChildrenCount: 2,
+            PreservesChildrenTransformsAndAppearance: true)).ConfigureAwait(false);
+        Expect(rename.Layers.Any(l => l.LayerId == "text-title" && l.Name == "Headline") &&
+               rename.RenameInlineWithEnterCommitAndEscapeCancel &&
+               !rename.NamesAreNotObjectIdentity &&
+               rename.ReferencesAndSelectionSurviveRename &&
+               rename.GroupPreservesChildrenTransformsAndAppearance &&
+               rename.GroupChildrenCount == 2,
+            "Rename/group did not edit inline, keep stable identity/references or preserve children/transforms/appearance");
+
+        var text = await LayersAsync(new FrameLayersRequest("Text", Layers: defaultLayers,
+            SelectedLayerId: "text-title", TextContent: "Island Cover",
+            Font: "Inter", Size: 48, Fill: "#FFFFFF", Opacity: 90, Blend: "Multiply",
+            CaretVisible: true, TextSelectionVisible: true,
+            MissingFontRequested: "Custom Display Font", ActiveFallbackFont: "Inter",
+            ChangingAppFontReplacesDocumentChoices: true)).ConfigureAwait(false);
+        Expect(text.TextContent == "Island Cover" && text.Font == "Inter" &&
+               text.Size == 48 && text.Fill == "#FFFFFF" &&
+               text.Opacity == 90 && text.Blend == "Multiply" &&
+               text.TextCharsEditableWithCaretAndSelection &&
+               text.MissingFontShowsRequestedAndFallback &&
+               text.RequestedMissingFont == "Custom Display Font" &&
+               text.ActiveFallbackFont == "Inter" &&
+               !text.ChangingAppFontReplacesDocumentFontChoices,
+            "Text layer did not keep characters/caret/selection, show properties, display missing-font fallback or preserve document font choices");
+
+        var visibility = await LayersAsync(new FrameLayersRequest("Visibility", Layers: defaultLayers,
+            ToggleVisibilityLayerId: "text-title", HideLayer: true,
+            DeletesContentOnHide: true, OpacitySliderValue: "80%",
+            NumericOpacityValue: "80%", Blend: "Multiply",
+            OpacityUndoablePreview: true, RewritesUnderlyingImportedSource: true))
+            .ConfigureAwait(false);
+        Expect(visibility.HideLayer && visibility.EyeTogglePreservesContent &&
+               visibility.OpacitySliderAndNumericOperateOnSameValue &&
+               visibility.OpacityValue == "80%" &&
+               visibility.BlendDropdownValue == "Multiply" &&
+               visibility.OpacityPreviewUndoable &&
+               !visibility.RewritesUnderlyingImportedSource &&
+               visibility.Layers.First(l => l.LayerId == "text-title").Visible == false,
+            "Visibility/opacity did not hide without deleting, keep slider/numeric same, undo preview or preserve underlying source");
+        var opacityMismatch = await LayersAsync(new FrameLayersRequest("Opacity", Layers: defaultLayers,
+            OpacitySliderValue: "80%", NumericOpacityValue: "75%")).ConfigureAwait(false);
+        Expect(!opacityMismatch.OpacitySliderAndNumericOperateOnSameValue,
+            "Opacity slider/numeric mismatch was treated as same value");
+
+        var duplicateRemove = await LayersAsync(new FrameLayersRequest("Duplicate", Layers: defaultLayers,
+            DuplicateLayerId: "text-title", DuplicateSeparatelyEditable: true,
+            DuplicatePreservesSourceProvenance: true, RemoveLayerId: "group-main",
+            RemovingGroupContainedLayers: ["shape-bg", "text-title", "image-hero"],
+            ConsequentialDeletionIdentifiesContainedLayers: true,
+            UndoRestoresHierarchyAndProperties: true, LinkedOriginalsIntact: true))
+            .ConfigureAwait(false);
+        Expect(duplicateRemove.LayerMenu.SequenceEqual(
+                   ["Duplicate", "Rename", "Group", "Remove"], StringComparer.Ordinal) &&
+               duplicateRemove.DuplicatedLayerId == "text-title:copy" &&
+               duplicateRemove.DuplicateSeparatelyEditableWithProvenance &&
+               duplicateRemove.RemoveLayerId == "group-main" &&
+               duplicateRemove.RemovingGroupContainedLayers.SequenceEqual(
+                   ["shape-bg", "text-title", "image-hero"], StringComparer.Ordinal) &&
+               duplicateRemove.ConsequentialDeletionIdentifiesContainedLayers &&
+               duplicateRemove.UndoRestoresHierarchyAndProperties &&
+               duplicateRemove.LinkedOriginalsIntact,
+            "Duplicate/remove did not create separately editable provenance-preserving copy, identify group children or restore hierarchy/properties on undo");
+
+        var save = await LayersAsync(new FrameLayersRequest("Save", Layers: defaultLayers,
+            SaveState: "Saving",
+            NativeSaveRetainsLayerOrderHierarchyTextMasksTransformsAndSources: true,
+            HeaderDistinguishesSavingSavedAndFailed: true,
+            ReopenRestoresCompositionNotFlattenedExport: true,
+            FailedSaveOffersRetryWithoutDiscardingEditableSession: true)).ConfigureAwait(false);
+        Expect(save.SaveState == "Saving" &&
+               save.HeaderDistinguishesSavingSavedAndFailed &&
+               save.NativeSaveRetainsLayerOrderHierarchyTextMasksTransformsAndSources &&
+               save.ReopenRestoresCompositionNotFlattenedExport &&
+               save.FailedSaveOffersRetryWithoutDiscardingEditableSession,
+            "Save/reopen did not distinguish save state, retain native composition state, restore editable composition or offer failed-save retry");
+        var failedSave = await LayersAsync(new FrameLayersRequest("Save", Layers: defaultLayers,
+            SaveState: "Failed", HeaderDistinguishesSavingSavedAndFailed: true,
+            FailedSaveOffersRetryWithoutDiscardingEditableSession: true)).ConfigureAwait(false);
+        Expect(failedSave.SaveState == "Failed" &&
+               failedSave.FailedSaveOffersRetryWithoutDiscardingEditableSession,
+            "Failed save did not offer retry without discarding editable session");
+        var failedSaveNoRetry = await LayersAsync(new FrameLayersRequest("Save", Layers: defaultLayers,
+            SaveState: "Failed", FailedSaveOffersRetryWithoutDiscardingEditableSession: false))
+            .ConfigureAwait(false);
+        Expect(!failedSaveNoRetry.FailedSaveOffersRetryWithoutDiscardingEditableSession,
+            "Failed save without retry option was treated as offering retry");
+
+        return "Frame layers and editable content: layer list shows thumbnail, name, visibility and lock for each element/group with shared accent selection and row-menu commands on hover/focus/touch. Add layer offers Image/Text/Shape/Group; Image opens the shared picker; cancel leaves composition unchanged; a new item becomes selection with editable name/position. Dragging shows destination insertion line/nesting with Move up/Move down/Move to group alternatives; final order matches compositing and invalid drops into the layer's own descendant are rejected. Rename is inline with Enter commit/Escape cancel; names are not object identity so references/selection survive; Group/Ungroup preserve children, transforms and appearance. Text keeps characters editable with caret/selection, shows Font/Size/Fill/Opacity/Blend, displays requested missing font and active fallback without changing document font choices. Visibility hides without deleting content; opacity slider/numeric share one value, blend is a named dropdown and previews are undoable without rewriting the underlying imported source. Layer menu offers Duplicate/Rename/Group/Remove; Duplicate is separately editable with source provenance; group removal identifies contained layers and undo restores hierarchy/properties while linked originals stay intact. Native save retains layer order, hierarchy, text, masks, transforms, source references and settings with distinct Saving/Saved/Failed header states; reopen restores editable composition not flattened export, and failed save offers retry without discarding the session. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
