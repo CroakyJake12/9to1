@@ -205,6 +205,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.agent-action-gateways", AgentActionGatewaysAsync).ConfigureAwait(false);
         await Add(checks, "dev.projector-disconnection-recovery", ProjectorDisconnectionRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "dev.projector-launcher-navigation", ProjectorLauncherNavigationAsync).ConfigureAwait(false);
+        await Add(checks, "dev.launcher-layout-restoration", LauncherLayoutRestorationAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -34231,6 +34232,133 @@ public sealed class VerificationRunner
             "Failed/revoked widget without repair state was treated as repaired");
 
         return "Launcher mobile home and app navigation: Launcher is the mobile home boundary distinct from Haven New Tab, Collection and package management, owning home pages/dock/drawer/folders/shortcuts/widgets while referencing canonical installed apps/profiles and never duplicating placements on install/update. Home composition places widgets/app icons on the chosen grid with persistent dock and reachable Search/Go; clock/date/weather/calendar use actual source data and saved visibility settings; Atlas arrangement is an editable example, not a mandatory fixed list. App/activity shortcuts invoke the actual installed target and profile, distinguish work/personal instances, and missing/restricted targets stay recoverable via Locate/install/profile-access instead of opening another similarly named package. Drawer lists permitted installed apps with search/grouping; Search/Go uses shared app/file/action providers with explicit AI entry and identifies target type/permission context before launch. Arrangement mode reveals move/folder/page controls; folders show compact name/member panels with rename/reorder in edit mode; removing a membership or shortcut never uninstalls the app. Widgets identify owning app/config, share placement handles across native/9UI while preserving separate runtimes/permissions, and failed/revoked widgets show a repair state without deleting saved position/configuration. Validation verified";
+    }
+
+    private async Task<string> LauncherLayoutRestorationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<ProjectorLauncherLayoutView> LayoutAsync(ProjectorLauncherLayoutRequest request) =>
+            await rt.ProjectorLauncherLayout.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var grid = await LayoutAsync(new ProjectorLauncherLayoutRequest("Drag",
+            DragItemId: "app:IslandNotes", TargetCell: "2,3",
+            LegalCells: ["2,3", "2,4"], OccupiedCells: ["1,1"],
+            CollisionWith: "widget:Weather",
+            CollisionResolvedWithExplicitPlacementPreview: true,
+            CollisionPlacementUndoable: true,
+            NonDragAlternatives: ["Keyboard move", "Switch access move", "Visible move command"],
+            NonDragAlternativesAvailable: true, DragFailed: false)).ConfigureAwait(false);
+        Expect(grid.DragPreviewsLegalCellsAndOccupiedSpace &&
+               grid.LegalCells.SequenceEqual(["2,3", "2,4"], StringComparer.Ordinal) &&
+               grid.OccupiedCells.SequenceEqual(["1,1"], StringComparer.Ordinal) &&
+               grid.CollisionWith == "widget:Weather" &&
+               grid.CollisionResolvedThroughExplicitPreview &&
+               grid.CollisionPlacementUndoable &&
+               grid.NonDragAlternativesAvailableForKeyboardSwitchAndVisibleCommands &&
+               grid.NonDragAlternatives.Count >= 3,
+            "Grid editing did not preview legal/occupied cells, resolve collision explicitly/undoably or provide keyboard/switch/visible move alternatives");
+        var failedDrop = await LayoutAsync(new ProjectorLauncherLayoutRequest("Drop",
+            DragFailed: true, FailedDropReturnsToPreviousPlacement: true)).ConfigureAwait(false);
+        Expect(failedDrop.DragFailed &&
+               failedDrop.FailedDropPlacement == "previous-valid-placement" &&
+               failedDrop.FailedDropReturnsToPreviousValidPlacement,
+            "Failed drop did not return the item to its previous valid placement");
+        var failedLost = await LayoutAsync(new ProjectorLauncherLayoutRequest("Drop",
+            DragFailed: true, FailedDropReturnsToPreviousPlacement: false)).ConfigureAwait(false);
+        Expect(!failedLost.FailedDropReturnsToPreviousValidPlacement,
+            "Failed drop that lost its previous valid placement was treated as safe");
+
+        var density = await LayoutAsync(new ProjectorLauncherLayoutRequest("Density",
+            Grid: "4x6", IconSize: "Large", LabelVisibility: "Shown", Margins: "Standard",
+            DockGeometry: "Bottom persistent", FolderGeometry: "3x3",
+            DensityPreviewLive: true, DensityDisplacedItems: ["app:Camera", "widget:Weather"],
+            RecoverableLayoutOrOverflowArea: true,
+            DensitySilentlyDeletesWidgets: true, DensitySqueezesTouchTargetsBelowUsableSize: true))
+            .ConfigureAwait(false);
+        Expect(density.SizeAndDensityAdjustableFromLivePreview && density.DensityPreviewLive &&
+               density.DensityDisplacedItems.SequenceEqual(
+                   ["app:Camera", "widget:Weather"], StringComparer.Ordinal) &&
+               density.DensityPreservesRecoverableLayoutOrOverflowArea &&
+               !density.DensitySilentlyDeletesWidgets &&
+               !density.DensitySqueezesTouchTargetsBelowUsableSize,
+            "Size/density preview did not show displaced items or preserve recoverable layout/overflow without deleting widgets or squeezing touch targets");
+
+        var appearance = await LayoutAsync(new ProjectorLauncherLayoutRequest("Appearance",
+            Wallpaper: "wallpaper:atlas", IconPack: "icon-pack:default",
+            IconOverride: "icon:custom", Material: "material:default", Animations: "subtle",
+            AppearancePreferencesSeparate: true, AppearancePreviewAvailable: true,
+            AppearanceResetAvailable: true, AppearanceResetScope: "phone home pages",
+            UnavailableIconAsset: true, CanonicalIconFallback: true,
+            RewritesSourceDocumentThumbnails: true, ChangesAppLaunchIdentity: true))
+            .ConfigureAwait(false);
+        Expect(appearance.AppearancePreferencesSeparate &&
+               appearance.AppearancePreviewAndResetPerScope &&
+               appearance.AppearanceResetScope == "phone home pages" &&
+               appearance.UnavailableIconAsset && appearance.CanonicalIconFallbackApplied &&
+               !appearance.RewritesSourceDocumentThumbnails &&
+               !appearance.ChangesAppLaunchIdentity,
+            "Appearance did not keep separate preview/reset preferences, fall back to canonical icon or avoid rewriting source thumbnails/launch identity");
+
+        var gesture = await LayoutAsync(new ProjectorLauncherLayoutRequest("Gestures",
+            GestureAssignments: ["Swipe up -> Drawer", "Double tap -> Lock"],
+            Gesture: "Swipe up", GestureAction: "Open drawer",
+            GestureConflictState: "Occupied", AssignsOccupiedGesture: true,
+            OccupiedGestureChoice: null, UnsupportedPlatformGesture: true,
+            AdvertisesUnsupportedGestureAsActive: true)).ConfigureAwait(false);
+        Expect(gesture.GestureAssignments.SequenceEqual(
+                   ["Swipe up -> Drawer", "Double tap -> Lock"], StringComparer.Ordinal) &&
+               gesture.OccupiedGesture &&
+               gesture.GestureConflictState == "Occupied" &&
+               gesture.OccupiedGestureRequiresClearReplaceOrAlternate &&
+               !gesture.OccupiedGestureChoiceResolved &&
+               gesture.PrimaryNavigationSearchGoAndRecoveryRemainAccessible &&
+               !gesture.UnsupportedPlatformGestureAdvertisedActive,
+            "Gesture assignment did not expose conflict state, require replace/alternate choice, keep core navigation or suppress unsupported platform gesture");
+        var replacedGesture = await LayoutAsync(new ProjectorLauncherLayoutRequest("Gestures",
+            AssignsOccupiedGesture: true, OccupiedGestureChoice: "Replace")).ConfigureAwait(false);
+        Expect(replacedGesture.OccupiedGesture && replacedGesture.OccupiedGestureChoiceResolved,
+            "Explicit gesture replacement did not resolve the occupied-gesture conflict");
+
+        var backup = await LayoutAsync(new ProjectorLauncherLayoutRequest("Backup",
+            BackupFormat: "semantic-layout-v1", RestoreDeviceId: "phone-2",
+            KnownTargets: ["app:IslandNotes", "widget:Weather"],
+            UnresolvedItems: ["app:LegacyApp"], ExportsAccountCredentials: true,
+            RetainsUnresolvedAsLabelledPlaceholders: true,
+            UserCanRepairUnresolvedWithoutLosingLayout: true)).ConfigureAwait(false);
+        Expect(backup.PreservesSemanticPlacementsPagesOrderingFoldersWidgetConfig &&
+               !backup.ExportsAccountCredentials &&
+               backup.RestoreDeviceId == "phone-2" &&
+               backup.MapsKnownTargetsOnRestore &&
+               backup.KnownTargets.SequenceEqual(
+                   ["app:IslandNotes", "widget:Weather"], StringComparer.Ordinal) &&
+               backup.UnresolvedItems.SequenceEqual(["app:LegacyApp"], StringComparer.Ordinal) &&
+               backup.RetainsUnresolvedAsLabelledPlaceholders &&
+               backup.UserCanRepairUnresolvedWithoutLosingRest,
+            "Layout backup/import did not preserve semantic placements/config, avoid credentials or map known targets and retain unresolved placeholders for repair");
+        var unresolvedLost = await LayoutAsync(new ProjectorLauncherLayoutRequest("Backup",
+            UnresolvedItems: ["app:LegacyApp"],
+            RetainsUnresolvedAsLabelledPlaceholders: false,
+            UserCanRepairUnresolvedWithoutLosingLayout: false)).ConfigureAwait(false);
+        Expect(!unresolvedLost.RetainsUnresolvedAsLabelledPlaceholders,
+            "Unresolved restore item was treated as retained without a labelled placeholder");
+
+        var coexist = await LayoutAsync(new ProjectorLauncherLayoutRequest("Home",
+            ProjectorOwnsOtherDisplay: true,
+            ReturningHomeEndsRemoteExperience: true,
+            ReturningHomeCancelsAgentRun: true,
+            ReturningHomeUninstallsApp: true,
+            PlatformBehaviourFollowsMobileOs: true,
+            PreservesSavedLayoutIdentity: true)).ConfigureAwait(false);
+        Expect(coexist.ProjectorOwnsOtherDisplay &&
+               !coexist.ReturningHomeEndsRemoteExperience &&
+               !coexist.ReturningHomeCancelsAgentRun &&
+               !coexist.ReturningHomeUninstallsApp &&
+               coexist.PlatformBehaviourFollowsMobileOs &&
+               coexist.PreservesSavedLayoutIdentity,
+            "Mobile coexistence did not preserve remote experience/agent run/app install, follow Mobile OS behaviour or retain saved layout identity");
+
+        return "Launcher layout, gestures and restoration: dragging previews legal cells and occupied space; collisions resolve through explicit placement preview and remain undoable; keyboard, switch-access and visible move commands provide non-drag alternatives; failed drops return to the previous valid placement. Grid/icon/label/margin/dock/folder geometry adjust from live preview; density changes show displaced items and preserve recoverable layout or overflow without deleting widgets or squeezing touch targets. Wallpaper/icon packs/overrides/material/animations are separate preview/reset preferences; unavailable icon assets fall back to the canonical app icon; appearance never rewrites source document thumbnails or changes launch identity. Gesture assignments list gesture/action/conflict; occupied gestures require a clear replace or alternate choice; primary navigation, Search/Go and layout recovery remain accessible; unsupported platform gestures are never advertised active. Layout backup/import preserves semantic placements/pages/order/folders/widget configuration without credentials, maps known targets and retains unresolved items as labelled placeholders the user can repair without losing the rest. Launcher stays usable while Projector owns another display; returning Home never ends a remote experience, cancels an Agent run or uninstalls an app; platform behaviour follows the Mobile OS while retaining the same saved layout identity. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

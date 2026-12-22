@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-22T12:30:05.830884+00:00",
+  "generated_at": "2026-12-22T12:44:12.711375+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,20 +11,20 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 1875,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1092,
+      "NOT_STARTED": 1868,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1099,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
-      "NOT_STARTED": 227,
-      "IN_PROGRESS": 46,
+      "NOT_STARTED": 226,
+      "IN_PROGRESS": 47,
       "BLOCKED_OWNER_DECISION": 7
     },
     "foundation_runtime_status_requirements_by_foundation": {
       "F-INFO": 210,
       "F-TRUST": 98,
       "F-INTEL": 27,
-      "F-PLAT": 73,
+      "F-PLAT": 80,
       "F-DEV": 651,
       "GOVERNANCE": 33
     },
@@ -43,9 +43,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 183,
+      "passed": 184,
       "failed": 0,
-      "total": 183,
+      "total": 184,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -5797,10 +5797,12 @@
       "covered_requirement_count": 5,
       "foundation_runtime_verified_requirements": [
         "V10-REQ-01508",
-        "V10-REQ-01509"
+        "V10-REQ-01509",
+        "V10-REQ-01516"
       ],
-      "remaining_requirement_count": 3,
+      "remaining_requirement_count": 2,
       "evidence_checks": [
+        "dev.launcher-layout-restoration",
         "dev.projector-launcher-navigation"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -5817,12 +5819,16 @@
         "WP-APP-LAUNCHER-IA-NAV"
       ],
       "blocked_by_decisions": [],
-      "status": "NOT_STARTED",
+      "status": "IN_PROGRESS",
       "covered_requirement_count": 4,
-      "foundation_runtime_verified_requirements": [],
-      "remaining_requirement_count": 4,
-      "evidence_checks": [],
-      "note": "Not started in the shared foundation runtime programme."
+      "foundation_runtime_verified_requirements": [
+        "V10-REQ-01521"
+      ],
+      "remaining_requirement_count": 3,
+      "evidence_checks": [
+        "dev.launcher-layout-restoration"
+      ],
+      "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
     {
       "task_id": "WP-APP-LAUNCHER-CONTROLS-MENUS",
@@ -5841,10 +5847,12 @@
       "foundation_runtime_verified_requirements": [
         "V10-REQ-01510",
         "V10-REQ-01512",
-        "V10-REQ-01514"
+        "V10-REQ-01514",
+        "V10-REQ-01518"
       ],
-      "remaining_requirement_count": 1,
+      "remaining_requirement_count": 0,
       "evidence_checks": [
+        "dev.launcher-layout-restoration",
         "dev.projector-launcher-navigation"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -5866,10 +5874,13 @@
       "covered_requirement_count": 9,
       "foundation_runtime_verified_requirements": [
         "V10-REQ-01507",
-        "V10-REQ-01511"
+        "V10-REQ-01511",
+        "V10-REQ-01517",
+        "V10-REQ-01520"
       ],
-      "remaining_requirement_count": 7,
+      "remaining_requirement_count": 5,
       "evidence_checks": [
+        "dev.launcher-layout-restoration",
         "dev.projector-disconnection-recovery",
         "dev.projector-launcher-navigation"
       ],
@@ -5892,10 +5903,13 @@
       "covered_requirement_count": 7,
       "foundation_runtime_verified_requirements": [
         "V10-REQ-01513",
-        "V10-REQ-01515"
+        "V10-REQ-01515",
+        "V10-REQ-01519",
+        "V10-REQ-01522"
       ],
-      "remaining_requirement_count": 5,
+      "remaining_requirement_count": 3,
       "evidence_checks": [
+        "dev.launcher-layout-restoration",
         "dev.projector-launcher-navigation"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -25949,9 +25963,11 @@
       "owning_capability": "CAP-LAUNCHER",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.launcher-layout-restoration"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01517",
@@ -25960,9 +25976,11 @@
       "owning_capability": "CAP-LAUNCHER",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.launcher-layout-restoration"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01518",
@@ -25971,9 +25989,11 @@
       "owning_capability": "CAP-LAUNCHER",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.launcher-layout-restoration"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01519",
@@ -25982,9 +26002,11 @@
       "owning_capability": "CAP-LAUNCHER",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.launcher-layout-restoration"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01520",
@@ -25993,9 +26015,11 @@
       "owning_capability": "CAP-LAUNCHER",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.launcher-layout-restoration"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01521",
@@ -26004,9 +26028,11 @@
       "owning_capability": "CAP-LAUNCHER",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.launcher-layout-restoration"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01522",
@@ -26015,9 +26041,11 @@
       "owning_capability": "CAP-LAUNCHER",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.launcher-layout-restoration"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01523",

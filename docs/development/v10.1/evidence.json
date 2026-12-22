@@ -1515,6 +1515,15 @@
       "V10-REQ-01513",
       "V10-REQ-01514",
       "V10-REQ-01515"
+    ],
+    "dev.launcher-layout-restoration": [
+      "V10-REQ-01516",
+      "V10-REQ-01517",
+      "V10-REQ-01518",
+      "V10-REQ-01519",
+      "V10-REQ-01520",
+      "V10-REQ-01521",
+      "V10-REQ-01522"
     ]
   },
   "product_checks": [
