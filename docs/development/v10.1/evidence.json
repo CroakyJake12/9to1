@@ -1417,6 +1417,17 @@
       "V10-REQ-01437",
       "V10-REQ-01438",
       "V10-REQ-01439"
+    ],
+    "dev.automation-library-workspace": [
+      "V10-REQ-01440",
+      "V10-REQ-01441",
+      "V10-REQ-01442",
+      "V10-REQ-01443",
+      "V10-REQ-01444",
+      "V10-REQ-01445",
+      "V10-REQ-01446",
+      "V10-REQ-01447",
+      "V10-REQ-01448"
     ]
   },
   "product_checks": [

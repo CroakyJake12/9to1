@@ -191,6 +191,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.connect-sending-workspace", ConnectSendingWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.connect-messages-workspace", ConnectMessagesWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.connect-calls-workspace", ConnectCallsWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.automation-library-workspace", AutomationLibraryWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -32424,6 +32425,154 @@ public sealed class VerificationRunner
             "Call results did not show actual boundaries/source/access scope, label partial capture, retain artifacts or restrict Agent access");
 
         return "Connect calls show recent calls and an explicit Start/Join action associated with real recipients; Outgoing/Ringing/Joining/Active/Reconnecting/Ended/Missed states are distinguishable. A failed media connection preserves call context and offers retry without displaying the active timer as proof participants are connected. During a call, Microphone, Camera, Device selection, Screen/window share and End stay in a compact reachable row; mute/camera-off have persistent state indicators; joining respects the saved media-off choice; switching devices shows actual selected input/output or a failed-switch state. The participant view has an identifiable roster with Speaker/Grid views, hand-raise and participant actions where available; displayed participants come from the live session, while contact card, room membership and live media presence remain distinct. Screen/window sharing identifies its selected source and provides a persistent stop control; recording, transcription and AI participation are separate disclosed actions; recording requires participant agreement, and a later participant who cannot be excluded pauses recording rather than silently capturing them. Saved recordings/transcripts show actual start/end boundaries, source session and access scope; interrupted/partial capture is labelled; ending the call releases the media session without deleting separately retained artifacts; a contextual Agent accesses only the portions authorised for that conversation. Validation verified";
+    }
+
+    private async Task<string> AutomationLibraryWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<AutomationLibraryView> AutomationAsync(AutomationLibraryRequest request) =>
+            await rt.AutomationLibrary.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var entry = await AutomationAsync(new AutomationLibraryRequest("Open",
+            AutomationId: "auto-1", Name: "Daily digest", Purpose: "Send daily digest",
+            Active: true, DraftRevision: "draft-2", ActiveRevision: "active-1",
+            LatestRunOutcome: "Succeeded")).ConfigureAwait(false);
+        Expect(entry.SectionHeading == "Automations library and revisions" &&
+               entry.AutomationId == "auto-1" && entry.Name == "Daily digest" &&
+               entry.Purpose == "Send daily digest" &&
+               entry.LibraryEntryShowsNamePurposeActiveStateCurrentRevisionAndLatestRunOutcome &&
+               entry.ActiveState && entry.ActiveStateLabel == "Active" &&
+               entry.DraftRevision == "draft-2" && entry.ActiveRevision == "active-1" &&
+               entry.LatestRunOutcome == "Succeeded" &&
+               entry.OpeningExistingRetainsActiveRevisionWhileDraftEdited &&
+               entry.DraftAndActiveLabelsShownTogetherWhereDifferent &&
+               entry.ExistingScheduleContinuesOnActiveRevision &&
+               entry.SaveSavesDraftOnly && entry.TestDraftDoesNotEnableOrReplaceLiveGraph &&
+               entry.SearchAndFiltersDoNotChangeActivationOrScheduling &&
+               !entry.SearchOrFilter,
+            "Automation library entry did not show name/purpose/state/revisions/outcome or retain active revision while editing draft");
+
+        var created = await AutomationAsync(new AutomationLibraryRequest("New",
+            Name: "New automation", Active: false)).ConfigureAwait(false);
+        Expect(created.NewCreatesInactiveDraft && !created.ActiveState &&
+               created.ActiveStateLabel == "Disabled",
+            "New did not create an inactive draft");
+        var filtered = await AutomationAsync(new AutomationLibraryRequest("Search",
+            Active: true, SearchOrFilter: true)).ConfigureAwait(false);
+        Expect(filtered.SearchAndFiltersDoNotChangeActivationOrScheduling &&
+               filtered.SearchOrFilter && filtered.ActiveState &&
+               filtered.ActiveStateLabel == "Active",
+            "Search/filter changed activation or scheduling");
+
+        var save = await AutomationAsync(new AutomationLibraryRequest("SaveDraft",
+            SaveDraft: true)).ConfigureAwait(false);
+        Expect(save.SaveSavesDraftOnly && save.SaveDraftExecuted,
+            "Save did not save the draft only");
+        var test = await AutomationAsync(new AutomationLibraryRequest("TestDraft",
+            TestDraft: true)).ConfigureAwait(false);
+        Expect(test.TestDraftDoesNotEnableOrReplaceLiveGraph && test.TestDraftExecuted,
+            "Test draft enabled or replaced the live graph");
+        var failedSave = await AutomationAsync(new AutomationLibraryRequest("SaveDraft",
+            SaveDraft: true, FailedDraftSave: true)).ConfigureAwait(false);
+        Expect(failedSave.FailedDraftSaveRetainsGraphAndFieldEdits,
+            "Failed draft save did not retain graph/field edits");
+
+        var validDraft = await AutomationAsync(new AutomationLibraryRequest("Validate"))
+            .ConfigureAwait(false);
+        Expect(validDraft.DraftValid && validDraft.ValidationErrors.Count == 0 &&
+               validDraft.ValidationChecksRequiredFields && validDraft.ValidationChecksSupportedNodes &&
+               validDraft.ValidationChecksCompatibleTypedConnections &&
+               validDraft.ValidationChecksMissingSources && validDraft.ValidationChecksInvalidCycles &&
+               validDraft.ValidationChecksExecutionRequirements,
+            "Valid draft did not pass required validation checks");
+        var invalidDraft = await AutomationAsync(new AutomationLibraryRequest("Validate",
+            Active: true, RequiredFieldsValid: false, SupportedNodes: false,
+            CompatibleTypedConnections: false, MissingSources: true, InvalidCycles: true,
+            ExecutionRequirementsValid: false, ValidationErrorTarget: "edge:trigger->action",
+            MalformedDraft: true)).ConfigureAwait(false);
+        Expect(!invalidDraft.DraftValid && invalidDraft.ValidationErrors.Count == 6 &&
+               invalidDraft.ValidationErrors.All(error =>
+                   error.Contains("edge:trigger->action")) &&
+               invalidDraft.ValidationErrorsLinkExactNodePortOrEdge &&
+               invalidDraft.ValidationErrorTarget == "edge:trigger->action" &&
+               invalidDraft.ValidationErrorsRemainVisibleUntilResolved &&
+               !invalidDraft.MalformedDraftDisabledValidActiveRevision &&
+               invalidDraft.ActiveState,
+            "Validation did not report all required checks, link exact node/port/edge or keep valid active revision enabled");
+
+        var activation = await AutomationAsync(new AutomationLibraryRequest("ValidateActivate",
+            ValidateAndActivate: true, ActivationSuccessful: true, ActivationAtomic: true,
+            ChangedGrants: true, ChangedGrantsList: ["send:email", "calendar:read"],
+            SchedulingConsequence: "Runs daily at 09:00", DraftRevision: "draft-3",
+            ActiveRevision: "active-1")).ConfigureAwait(false);
+        Expect(activation.ActivationReviewOpen &&
+               activation.ActivationReviewShowsRevisedTriggerExecutorRequiredSourcesAndConsequentialActions &&
+               activation.ActivationSuccessful && activation.ActivationAtomic &&
+               !activation.ActivationFailed &&
+               activation.ChangedGrants &&
+               activation.ChangedGrantsList.SequenceEqual(
+                   ["send:email", "calendar:read"], StringComparer.Ordinal) &&
+               activation.SchedulingConsequence == "Runs daily at 09:00" &&
+               activation.PreviousActiveRevisionIdentifiedOnError is null,
+            "Activation review did not show changed grants/scheduling consequences or commit atomically");
+        var failedActivation = await AutomationAsync(new AutomationLibraryRequest("ValidateActivate",
+            ValidateAndActivate: true, ActivationSuccessful: false, ActiveRevision: "active-2"))
+            .ConfigureAwait(false);
+        Expect(failedActivation.ActivationFailed && !failedActivation.ActivationSuccessful &&
+               !failedActivation.ActivationAtomic &&
+               failedActivation.PreviousActiveRevisionIdentifiedOnError == "active-2",
+            "Failed activation did not leave the previous active revision clearly identified");
+
+        var disabled = await AutomationAsync(new AutomationLibraryRequest("Disable",
+            Active: true, Disable: true, AlreadyRunningWork: true,
+            StopEligibleRuns: true, LetReachSupportedBoundary: true))
+            .ConfigureAwait(false);
+        Expect(disabled.Disabled && !disabled.ActiveState &&
+               disabled.ActiveStateLabel == "Disabled" &&
+               disabled.DisablePreventsNewStarts &&
+               disabled.DisableSeparatelyExplainsAlreadyRunningWork &&
+               disabled.StopEligibleActiveRuns && disabled.LetRunsReachSupportedBoundary &&
+               !disabled.DisablePretendsSubmittedEmailOrRemoteActionUndone &&
+               disabled.AlreadyRunningWorkPresent,
+            "Disable did not prevent new starts, explain running work or avoid pretending submitted actions were undone");
+
+        var connections = await AutomationAsync(new AutomationLibraryRequest("Connections",
+            RequiredCapabilities: ["email.send", "calendar.read"],
+            MissingConnections: ["calendar account"], Reconnect: true,
+            WidenedGrants: true, RanPreviouslyMissedActions: true)).ConfigureAwait(false);
+        Expect(connections.RequiredCapabilities.SequenceEqual(
+                   ["email.send", "calendar.read"], StringComparer.Ordinal) &&
+               connections.MissingConnections.SequenceEqual(
+                   ["calendar account"], StringComparer.Ordinal) &&
+               connections.ConnectionsIdentifyRequiredCapabilitiesAndAvailability &&
+               connections.MissingConnectionHasSetupOrRepairRoute &&
+               connections.Reconnect &&
+               connections.ReconnectDoesNotWidenGrantsOrRunEveryMissedAction &&
+               !connections.ReconnectWidenedGrants &&
+               !connections.ReconnectRanPreviouslyMissedActions,
+            "Connections did not identify capabilities/availability, provide setup/repair for missing connections or prevent reconnect from widening grants/missed actions");
+
+        var contextual = await AutomationAsync(new AutomationLibraryRequest("Propose",
+            ProposedNodes: ["trigger-schedule", "action-email"],
+            ProposedFields: ["recipient", "subject"], ProposedTrigger: "When schedule fires",
+            ExternalEffects: ["send email"], AcceptDraft: true,
+            ImpliesActivationOrEffectPermission: true)).ConfigureAwait(false);
+        Expect(contextual.ContextualAgentProposesChangesToSameGraph &&
+               contextual.ProposedNodes.SequenceEqual(
+                   ["trigger-schedule", "action-email"], StringComparer.Ordinal) &&
+               contextual.ProposedFields.SequenceEqual(
+                   ["recipient", "subject"], StringComparer.Ordinal) &&
+               contextual.ProposedTrigger == "When schedule fires" &&
+               contextual.ExternalEffects.SequenceEqual(["send email"], StringComparer.Ordinal) &&
+               contextual.ContextualProposalShowsAffectedNodesFieldsTriggerAndExternalEffects &&
+               contextual.UserCanInspectAndEditProposalInGraphOrWhenIfThen &&
+               contextual.AcceptingDraftChangeDoesNotImplyActivationOrExternalEffectPermission &&
+               contextual.DraftAccepted &&
+               !contextual.ImpliedActivationOrExternalEffectPermission,
+            "Contextual editing did not propose changes to the same graph, show affected nodes/fields/trigger/effects or avoid implying activation/effect permission");
+
+        return "Automations library lists name, purpose, active/disabled state, current revision and latest run outcome; New creates an inactive draft; opening an existing entry retains its active revision while the draft is edited; search/filters never change activation or scheduling. The editor shows Draft and Active revision labels together where they differ with an indication that the existing schedule continues on the active revision; Save saves the draft only; Test draft never enables/replaces the live graph; failed draft save retains graph/field edits. Validation checks required fields, supported nodes, compatible typed connections, missing sources, invalid cycles and execution requirements; errors link exact node/port/edge and remain visible until resolved; a malformed draft never disables the valid active revision. Validate & activate shows revised trigger, executor, required sources and consequential actions before committing the new active revision, identifies changed grants/scheduling consequences, commits atomically when successful and leaves the previous active revision clearly identified on error. Disable prevents new starts, explains already running work, lets the user stop eligible runs or reach a supported boundary and never pretends a submitted email/remote action was undone. Connections identify required capabilities/availability, provide setup/repair for missing connections and reconnecting never widens grants or runs every previously missed action. Contextual editing proposes changes to the same graph with affected nodes/fields/trigger/external effects, lets the user inspect/edit in Graph or When/If/Then and never implies activation/external-effect permission from accepting a draft change. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
