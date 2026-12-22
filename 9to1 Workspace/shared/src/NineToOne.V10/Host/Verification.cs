@@ -218,6 +218,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.wave-mixer-recording-effects", WaveMixerRecordingEffectsAsync).ConfigureAwait(false);
         await Add(checks, "dev.wave-stem-export", WaveStemExportAsync).ConfigureAwait(false);
         await Add(checks, "dev.motion-workspace-media", MotionWorkspaceMediaAsync).ConfigureAwait(false);
+        await Add(checks, "dev.motion-editing-transitions", MotionEditingTransitionsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -36146,6 +36147,126 @@ public sealed class VerificationRunner
             "Choosing Blade split a clip before acting on a valid target");
 
         return "Motion workspace and media: selected sequence name/dimensions/frame rate appear beside workspace controls; switching sequences retains source identity/edits; viewer/timeline/inspector identify the same active sequence and a media-bin selection never silently replaces it. Media bin provides search/labelled thumbnails for clips/images/audio/titles; selecting exposes name/type/duration/availability; import uses shared picker; duplicate names stay distinguishable by source details; cancel/failed import leaves sequence unchanged. Viewer shows playhead frame/timecode/Fit/transport with selected outlines/handles and identifies delayed/approximate scrubbing frames rather than unrelated cached frames. Timeline aligns track headers/lanes/clip names/durations on one ruler, visibly distinguishes selection, keeps track visibility/lock/audio inspectable and preserves selected source/frame on zoom/scroll. Inspector names selected clip/object and track, changes controls with target, shows title text properties/position/scale/opacity/animation and cut-specific transition controls, and never applies last inspector values to another object on empty selection. Missing media retains placement/source name/range with Relink, previews replacement differences and keeps original mapping recoverable; Inspector toggles existing contextual panel, Workspace options opens layout prefs without changing content, Previous/Next edit navigate real cuts and Play sequence uses active transport; toolbar tools are compact with tooltips/selected states. Snapping shows enabled state and previews eligible targets; Blade splits targeted clip at the indicated sequence frame preserving source/undo and never splits merely on tool choice. Validation verified";
+    }
+
+    private async Task<string> MotionEditingTransitionsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<MotionEditingView> EditAsync(MotionEditingRequest request) =>
+            await rt.MotionEditing.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var place = await EditAsync(new MotionEditingRequest("Place",
+            TargetTrackId: "track-1", TargetTimeSpan: "4.0 - 8.0",
+            TargetTrackLocked: true,
+            DragClipShowsProposedDestination: true,
+            PreservesSourceRange: true,
+            NumericInspectorAndMenuAlternatives: ["Position X/Y fields", "Move to Track", "Move to Time"]))
+            .ConfigureAwait(false);
+        Expect(place.AddingMediaPreviewsTargetTrackAndTimeSpanBeforeCommit &&
+               place.TargetTrackId == "track-1" && place.TargetTimeSpan == "4.0 - 8.0" &&
+               place.DragClipShowsProposedDestinationAndPreservesSourceRange &&
+               place.NumericAndMenuAlternativesAvailable &&
+               place.NumericInspectorAndMenuAlternatives.Count == 3 &&
+               place.TargetTrackLocked && place.LockedTrackRejectsChangeVisibly,
+            "Place/move did not preview target track/span, show proposed destination/source range, provide numeric/menu alternatives or reject locked track");
+
+        var trim = await EditAsync(new MotionEditingRequest("Trim",
+            ClipId: "clip-1", AvailableSourceDuration: 12,
+            TrimWithinAvailableSourceMedia: true, ResultingRange: "1.0 - 4.0")).ConfigureAwait(false);
+        Expect(trim.TrimWithinAvailableSourceMedia &&
+               trim.ResultingRange == "1.0 - 4.0" &&
+               trim.UsesSequenceFramesRatherThanPixels,
+            "Trim did not stay within available source media or show resulting range/sequence frames");
+        var split = await EditAsync(new MotionEditingRequest("Split",
+            ClipId: "clip-1", SplitAtPlayhead: true, PlayheadFrame: 48,
+            UndoRestoresOriginalTimingAndSelection: true)).ConfigureAwait(false);
+        Expect(split.SplitAtPlayhead && split.PlayheadFrame == 48 &&
+               split.SplitCreatesAdjacentEditablePlacementsReferencingOriginalSource &&
+               split.UsesSequenceFramesRatherThanPixels &&
+               split.UndoRestoresOriginalTimingAndAffectedSelection,
+            "Split did not create adjacent editable placements at the playhead frame or allow undo restore");
+
+        var linked = await EditAsync(new MotionEditingRequest("LinkedAudio",
+            SourceHasAudio: true, LinkedPartsVisibleAssociation: true,
+            DeliberatelyUnlinked: false, ProposedEditChangesAlignment: true,
+            ProposedEditShowsAffectedParts: true, MutedAudio: true,
+            MuteDeletesAudioOrChangesVideoSourceRange: true)).ConfigureAwait(false);
+        Expect(linked.LinkedPartsVisiblyAssociated &&
+               linked.LinkedPartsMoveOrTrimTogetherUnlessUnlinked &&
+               linked.ProposedEditChangesAlignment &&
+               linked.ProposedEditShowsAffectedParts &&
+               !linked.MuteDeletesAudioOrChangesVideoSourceRange && linked.MutedAudio,
+            "Linked audio did not stay visibly associated, show affected parts on alignment change or avoid deletion/range change on mute");
+        var unlinked = await EditAsync(new MotionEditingRequest("LinkedAudio",
+            SourceHasAudio: true, DeliberatelyUnlinked: true,
+            ProposedEditChangesAlignment: true)).ConfigureAwait(false);
+        Expect(!unlinked.LinkedPartsMoveOrTrimTogetherUnlessUnlinked &&
+               unlinked.ProposedEditChangesAlignment,
+            "Deliberately unlinked audio still moved/trimmed together");
+
+        var cut = await EditAsync(new MotionEditingRequest("SelectCut",
+            SelectsCut: true, TransitionTargetCutId: "cut-1",
+            OutgoingClipName: "Clip A", IncomingClipName: "Clip B",
+            Direction: "A → B", HighlightsExactBoundary: true,
+            OpensFullHeightTransitionPanel: true,
+            TransitionHeaderShowsClipNamesAndDirection: true,
+            SelectionChangesAfterOpen: true,
+            Effect: "Cross dissolve", DurationFrames: 12,
+            Alignment: "Centered", BlendCurve: "Ease in/out",
+            HasSourceHandles: true, ABPreviewOutgoing: true, ABPreviewIncoming: true,
+            PreviewTransitionAndDoneReachableWithoutHidingEdit: true)).ConfigureAwait(false);
+        Expect(cut.SelectsCut && cut.TransitionTargetCutId == "cut-1" &&
+               cut.SelectingCutHighlightsExactBoundary &&
+               cut.OpensFullHeightTransitionPanel &&
+               cut.TransitionHeader == "Clip A — Clip B (A → B)" &&
+               cut.HeaderShowsTwoClipNamesAndDirection &&
+               cut.PreventsApplicationToDifferentCutAfterSelectionChanges &&
+               cut.Effect == "Cross dissolve" && cut.DurationFrames == 12 &&
+               cut.Alignment == "Centered" && cut.BlendCurve == "Ease in/out" &&
+               cut.SourceHandleAvailabilityShown &&
+               cut.ABPreviewIdentifiesOutgoingAndIncoming &&
+               cut.ABPreview == "Clip A → Clip B" &&
+               cut.PreviewTransitionAndDoneReachableWithoutHidingSelectedEdit,
+            "Cut selection/transition controls did not highlight exact boundary, open full-height panel with clip names/direction, guard against selection change, expose effect/duration/alignment/blend/AB preview or keep Preview/Done reachable");
+
+        var handles = await EditAsync(new MotionEditingRequest("HandleValidation",
+            RequiredMediaFromOutgoing: "2 frames", RequiredMediaFromIncoming: "2 frames",
+            HandlesAvailableFromOutgoing: true, HandlesAvailableFromIncoming: true,
+            InsufficientHandles: true,
+            OffersShorterDurationOrChangedAlignment: true,
+            DeliberateChoiceForOfferedChange: true,
+            SilentlyRepeatsOrStretchesArbitrarySourceFrames: true)).ConfigureAwait(false);
+        Expect(handles.RequiredMediaAndAvailabilityDescribed &&
+               handles.RequiredMediaFromOutgoing == "2 frames" &&
+               handles.RequiredMediaFromIncoming == "2 frames" &&
+               handles.InsufficientHandles &&
+               handles.WarningBesideDurationAndAlignment &&
+               handles.OffersShorterDurationOrChangedAlignment &&
+               handles.DeliberateChoiceRequiredForOfferedChange &&
+               !handles.SilentlyRepeatsOrStretchesArbitrarySourceFrames,
+            "Handle validation did not describe required media/availability, warn beside duration/alignment or require deliberate choice for changed alignment/duration");
+        var noDeliberate = await EditAsync(new MotionEditingRequest("HandleValidation",
+            InsufficientHandles: true,
+            OffersShorterDurationOrChangedAlignment: true,
+            DeliberateChoiceForOfferedChange: false)).ConfigureAwait(false);
+        Expect(!noDeliberate.DeliberateChoiceRequiredForOfferedChange,
+            "Offered shorter duration/changed alignment without deliberate choice was treated as deliberate");
+
+        var outcome = await EditAsync(new MotionEditingRequest("Outcome",
+            TransitionRemainsEditableTiedToCut: true,
+            PreviewUsesSameSequenceTimebaseAsPlayback: true,
+            ChangingOrRemovingTransitionUndoable: true,
+            PreservesBothSourceClips: true,
+            CancellingUncommittedChangeRestoresPreviousSettings: true))
+            .ConfigureAwait(false);
+        Expect(outcome.TransitionRemainsEditableEffectTiedToCut &&
+               outcome.PreviewUsesSameSequenceTimebaseAsPlayback &&
+               outcome.ChangingOrRemovingUndoableAndPreservesBothSourceClips &&
+               outcome.CancellingUncommittedChangeRestoresPreviousSettings,
+            "Transition outcome did not remain editable tied to cut, share playback timebase, stay undoable preserving source clips or restore uncommitted changes on cancel");
+
+        return "Motion editing and transitions: adding media previews target track/time span before commitment; dragging shows proposed destination preserving source range; numeric inspector/menu alternatives exist and locked tracks reject visibly. Edge handles trim within available source media displaying range; Split at playhead creates adjacent editable placements referencing original source using sequence frames; undo restores timing/selection. Linked audio stays visibly associated and moves/trims together unless deliberately unlinked; alignment-changing edits show affected parts; mute never deletes audio or changes video source range. Selecting a cut highlights its exact boundary, opens a full-height Transition properties panel headed by both clip names/direction and prevents application to a different cut after selection changes. Controls show Effect/Duration/Alignment/Blend curve/source-handle availability with A/B preview identifying outgoing/incoming and keep Preview transition/Done reachable. Handle validation states required media/availability per side, warns beside duration/alignment for insufficient handles and requires deliberate choice for any offered shorter duration/changed alignment without silently repeating/stretching source frames. Transition remains an editable effect tied to the cut, preview shares playback timebase, changes/removal are undoable preserving both source clips, and cancelling uncommitted changes restores previous settings. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

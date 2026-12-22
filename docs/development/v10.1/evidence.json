@@ -1641,6 +1641,16 @@
       "V10-REQ-01613",
       "V10-REQ-01614",
       "V10-REQ-01615"
+    ],
+    "dev.motion-editing-transitions": [
+      "V10-REQ-01616",
+      "V10-REQ-01617",
+      "V10-REQ-01618",
+      "V10-REQ-01619",
+      "V10-REQ-01620",
+      "V10-REQ-01621",
+      "V10-REQ-01622",
+      "V10-REQ-01623"
     ]
   },
   "product_checks": [
