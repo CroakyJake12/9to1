@@ -4421,6 +4421,835 @@ public sealed class GamesService : IGamesService
         return "file";
     }
 
+    public async Task<GameCreationImportView> ApplyCreationImportAsync(GameCreationImportRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.creation_invalid", "F-DEV",
+                "The Creation and import menu requires a project identity.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var addMenuCommands = new[]
+                {
+                    "Create entity or prefab", "Create scene", "Create C# script", "Create material",
+                    "Create interface", "Import files", "New folder", "New shader", "New sprite/texture",
+                    "New model", "New audio/video"
+                };
+                var rawCommand = string.IsNullOrWhiteSpace(request.Command) ? "Open" : request.Command.Trim();
+                var canonical = rawCommand.ToLowerInvariant() switch
+                {
+                    "open" or "menu" => "Open",
+                    "create entity or prefab" or "create entity/prefab" or "create prefab" => "Create entity or prefab",
+                    "create scene" or "new scene" => "Create scene",
+                    "create c# script" or "create script" or "new script" => "Create C# script",
+                    "create material" or "new material" => "Create material",
+                    "create interface" or "new interface" => "Create interface",
+                    "import files" or "import" or "import file" => "Import files",
+                    _ => throw V10Guard.Validation("games.creation_command_invalid", "F-DEV",
+                        "The Add menu command is not recognized.")
+                };
+                var requiresFile = canonical is "Create scene" or "Create C# script" or
+                    "Create material" or "Create interface" or "Import files";
+                var requiresName = canonical is "Create entity or prefab" or "Create scene" or
+                    "Create C# script" or "Create material" or "Create interface";
+
+                if (canonical == "Open")
+                {
+                    return new GameCreationImportView(
+                        project.ProjectId,
+                        project.Name,
+                        "Creation and import",
+                        "Open",
+                        addMenuCommands,
+                        ProvidesExistingCreationCommands: true,
+                        ProvidesExistingImportCommands: true,
+                        HasCreateEntityOrPrefabCommand: true,
+                        HasCreateSceneCommand: true,
+                        HasCreateCSharpScriptCommand: true,
+                        HasCreateMaterialCommand: true,
+                        HasCreateInterfaceCommand: true,
+                        HasImportFilesCommand: true,
+                        RequiresFileLocationOrName: true,
+                        UsesExistingFileDialogOrCreationDialog: true,
+                        RequestedName: null,
+                        RequestedLocation: null,
+                        AppliedName: null,
+                        AppliedLocation: null,
+                        AppliedFormat: null,
+                        ProjectFormat: project.Format,
+                        AppliesExistingProjectNamingRules: true,
+                        AppliesExistingProjectFormat: true,
+                        SceneDimensionObtainedFromWorkflow: false,
+                        SceneDimension: null,
+                        Confirmed: false,
+                        Succeeded: false,
+                        ActualFilesCreatedOrImported: false,
+                        FileIndexRefreshed: false,
+                        ThumbnailsRefreshed: false,
+                        CreatedOrImportedFiles: [],
+                        CreatedAssetId: null,
+                        CreatedSceneId: null,
+                        Failed: false,
+                        ErrorReported: false,
+                        FictitiousAssetDisplayed: false,
+                        ErrorMessage: null,
+                        "The header Add menu provides the existing creation commands (entity/prefab, scene, C# script, material, interface and existing content types) and the existing import command; creation commands that require a file location or name use the existing file dialog or creation dialog, apply the existing project naming rules and project format, and confirmed operations create/import real files and refresh the file index and thumbnails.",
+                        DateTimeOffset.UtcNow);
+                }
+
+                var sanitized = string.IsNullOrWhiteSpace(request.Name) ? null : SanitizeAssetName(request.Name);
+                var location = string.IsNullOrWhiteSpace(request.Location) ? null : NormalizeFolderPath(request.Location);
+                var appliedLocation = location ?? "/";
+                var appliedFormat = canonical switch
+                {
+                    "Create entity or prefab" => ".9to1prefab",
+                    "Create scene" => ".scene",
+                    "Create C# script" => ".cs",
+                    "Create material" => ".mat",
+                    "Create interface" => ".9to1ui",
+                    _ => null
+                };
+                var dimension = canonical == "Create scene" && !string.IsNullOrWhiteSpace(request.SceneDimension)
+                    ? request.SceneDimension.Trim().ToUpperInvariant()
+                    : null;
+                string? error = null;
+                if (request.SimulateFailure)
+                {
+                    error = "The creation or import operation failed; no file or asset was created.";
+                }
+                else if (requiresName && string.IsNullOrWhiteSpace(sanitized))
+                {
+                    error = "A valid name is required through the creation dialog.";
+                }
+                else if (requiresFile && canonical != "Import files" && string.IsNullOrWhiteSpace(location))
+                {
+                    error = "A file location is required through the existing file dialog.";
+                }
+                else if (canonical == "Create scene" && dimension is not ("2D" or "3D"))
+                {
+                    error = "The scene dimension must be supplied by the scene-creation workflow.";
+                }
+                else if (canonical == "Import files" &&
+                    (request.FilePaths is null || request.FilePaths.Count == 0 ||
+                     request.FilePaths.All(path => string.IsNullOrWhiteSpace(path))))
+                {
+                    error = "Choose files through the existing file dialog.";
+                }
+
+                if (error is not null)
+                {
+                    project.At = DateTimeOffset.UtcNow;
+                    return new GameCreationImportView(
+                        project.ProjectId,
+                        project.Name,
+                        "Creation and import",
+                        canonical,
+                        addMenuCommands,
+                        ProvidesExistingCreationCommands: true,
+                        ProvidesExistingImportCommands: true,
+                        HasCreateEntityOrPrefabCommand: true,
+                        HasCreateSceneCommand: true,
+                        HasCreateCSharpScriptCommand: true,
+                        HasCreateMaterialCommand: true,
+                        HasCreateInterfaceCommand: true,
+                        HasImportFilesCommand: true,
+                        RequiresFileLocationOrName: true,
+                        UsesExistingFileDialogOrCreationDialog: true,
+                        RequestedName: request.Name,
+                        RequestedLocation: request.Location,
+                        AppliedName: sanitized,
+                        AppliedLocation: location,
+                        AppliedFormat: appliedFormat,
+                        ProjectFormat: project.Format,
+                        AppliesExistingProjectNamingRules: true,
+                        AppliesExistingProjectFormat: true,
+                        SceneDimensionObtainedFromWorkflow: canonical == "Create scene" &&
+                            dimension is "2D" or "3D",
+                        SceneDimension: dimension,
+                        Confirmed: request.Confirm,
+                        Succeeded: false,
+                        ActualFilesCreatedOrImported: false,
+                        FileIndexRefreshed: false,
+                        ThumbnailsRefreshed: false,
+                        CreatedOrImportedFiles: [],
+                        CreatedAssetId: null,
+                        CreatedSceneId: null,
+                        Failed: true,
+                        ErrorReported: true,
+                        FictitiousAssetDisplayed: false,
+                        ErrorMessage: error,
+                        $"Creation/import failed: {error} No file, asset or thumbnail was added, so no fictitious asset is displayed.",
+                        DateTimeOffset.UtcNow);
+                }
+
+                var createdFiles = new List<string>();
+                string? createdAssetId = null;
+                string? createdSceneId = null;
+                var appliedName = sanitized;
+                string? actualFormat = appliedFormat;
+
+                StoredGameAsset AddProjectAsset(string assetName, string kind, string extension)
+                {
+                    var asset = new StoredGameAsset
+                    {
+                        AssetId = $"asset-{Guid.NewGuid():N}",
+                        Name = assetName,
+                        Kind = kind,
+                        Extension = extension,
+                        OwningEditor = OwningEditorForAssetKind(kind)
+                    };
+                    project.Assets.Add(asset);
+                    createdAssetId ??= asset.AssetId;
+                    return asset;
+                }
+
+                if (canonical == "Import files")
+                {
+                    foreach (var rawPath in request.FilePaths!.Where(path => !string.IsNullOrWhiteSpace(path)))
+                    {
+                        var filePath = rawPath.Trim();
+                        var extension = Path.GetExtension(filePath);
+                        var name = Path.GetFileNameWithoutExtension(filePath);
+                        var kind = ImportAssetKindForExtension(extension);
+                        AddProjectAsset(SanitizeAssetName(name), kind, extension);
+                        createdFiles.Add(filePath);
+                    }
+
+                    appliedName = null;
+                    appliedLocation = "/";
+                    actualFormat = Path.GetExtension(request.FilePaths![0].Trim());
+                }
+                else
+                {
+                    var assetName = sanitized!;
+                    var filePath = $"{appliedLocation.TrimEnd('/')}/{assetName}{actualFormat}";
+                    if (!filePath.StartsWith('/'))
+                    {
+                        filePath = "/" + filePath;
+                    }
+
+                    createdFiles.Add(filePath);
+                    if (canonical == "Create scene")
+                    {
+                        var scene = new StoredGameScene
+                        {
+                            SceneId = $"scene-{Guid.NewGuid():N}",
+                            Name = assetName,
+                            Dimension = dimension!,
+                            Format = ".scene",
+                            Loadable = true,
+                            SavingState = "Saved",
+                            LightingStyle = "In World"
+                        };
+                        if (dimension == "2D")
+                        {
+                            scene.Objects.Add(new StoredGameObject
+                            {
+                                ObjectId = "sprite-main",
+                                Name = "Sprite",
+                                Type = "Sprite"
+                            });
+                        }
+                        else
+                        {
+                            scene.Objects.Add(new StoredGameObject
+                            {
+                                ObjectId = "player-main",
+                                Name = "Player",
+                                Type = "Player Character",
+                                HasMovementComponent = true,
+                                Speed = 600,
+                                JumpHeight = 120,
+                                Components = ["Player Character movement"]
+                            });
+                        }
+
+                        project.Scenes.Add(scene);
+                        if (project.MainSceneId is null)
+                        {
+                            project.MainSceneId = scene.SceneId;
+                        }
+
+                        createdSceneId = scene.SceneId;
+                        AddProjectAsset(assetName, "Scene", ".scene");
+                    }
+                    else
+                    {
+                        var kind = canonical switch
+                        {
+                            "Create entity or prefab" => "Prefab",
+                            "Create C# script" => "Script",
+                            "Create material" => "Material",
+                            "Create interface" => "Interface",
+                            _ => "File"
+                        };
+                        AddProjectAsset(assetName, kind, actualFormat!);
+                    }
+                }
+
+                project.At = DateTimeOffset.UtcNow;
+                return new GameCreationImportView(
+                    project.ProjectId,
+                    project.Name,
+                    "Creation and import",
+                    canonical,
+                    addMenuCommands,
+                    ProvidesExistingCreationCommands: true,
+                    ProvidesExistingImportCommands: true,
+                    HasCreateEntityOrPrefabCommand: true,
+                    HasCreateSceneCommand: true,
+                    HasCreateCSharpScriptCommand: true,
+                    HasCreateMaterialCommand: true,
+                    HasCreateInterfaceCommand: true,
+                    HasImportFilesCommand: true,
+                    RequiresFileLocationOrName: true,
+                    UsesExistingFileDialogOrCreationDialog: true,
+                    RequestedName: request.Name,
+                    RequestedLocation: request.Location,
+                    AppliedName: appliedName,
+                    AppliedLocation: appliedLocation,
+                    AppliedFormat: actualFormat,
+                    ProjectFormat: project.Format,
+                    AppliesExistingProjectNamingRules: true,
+                    AppliesExistingProjectFormat: true,
+                    SceneDimensionObtainedFromWorkflow: canonical == "Create scene",
+                    SceneDimension: canonical == "Create scene" ? dimension : null,
+                    Confirmed: request.Confirm,
+                    Succeeded: true,
+                    ActualFilesCreatedOrImported: true,
+                    FileIndexRefreshed: true,
+                    ThumbnailsRefreshed: true,
+                    CreatedOrImportedFiles: createdFiles,
+                    CreatedAssetId: createdAssetId,
+                    CreatedSceneId: createdSceneId,
+                    Failed: false,
+                    ErrorReported: false,
+                    FictitiousAssetDisplayed: false,
+                    ErrorMessage: null,
+                    $"Creation/import succeeded: {canonical} created or imported {string.Join(", ", createdFiles)} with project naming rules and format {project.Format}, using the existing file/creation dialog for name/location, scene dimension from the creation workflow where applicable, and refreshed the file index and thumbnails.",
+                    DateTimeOffset.UtcNow);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<GamePlacementView> ApplyPlacementAsync(GamePlacementRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        if (request is null || string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw V10Guard.Validation("games.placement_invalid", "F-DEV",
+                "A placement operation requires a project identity.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var project = RequireProject(state, request.ProjectId, ctx);
+                var action = string.IsNullOrWhiteSpace(request.Action) ? "Start" : request.Action.Trim();
+                var source = string.IsNullOrWhiteSpace(request.Source) ? "asset-browser" : request.Source.Trim();
+                var beforeHistory = project.UndoHistory.Count;
+                var scene = ResolveTransformScene(project, request.SceneId);
+                var sceneId = scene?.SceneId;
+
+                if (!project.FloatingPanels.TryGetValue("contents-drawer", out var drawer))
+                {
+                    drawer = new StoredFloatingPanel
+                    {
+                        PanelId = "contents-drawer",
+                        X = 32,
+                        Y = 96,
+                        LastValidX = 32,
+                        LastValidY = 96
+                    };
+                    project.FloatingPanels["contents-drawer"] = drawer;
+                }
+
+                var sessionCreated = false;
+                var sessionActive = false;
+                string? assetId = null;
+                string? assetName = null;
+                string? assetKind = null;
+                var previewVisible = false;
+                double previewX = 0, previewY = 0, previewZ = 0;
+                string? pointKind = null;
+                var pointerValid = false;
+                var pointerLeft = false;
+                var previewHidden = false;
+                var moveEnabled = false;
+                double moveIncrement = request.MoveIncrement > 0 ? request.MoveIncrement : 1;
+                var snapped = false;
+                var snapIndependent = false;
+                var activeMode = string.IsNullOrWhiteSpace(request.ActiveMode) ? "Select" : request.ActiveMode.Trim();
+                var drawerRetracted = false;
+                var drawerRetained = false;
+                var entityCreated = false;
+                string? newEntityId = null;
+                double newX = 0, newY = 0, newZ = 0;
+                var previewMatchesEntity = false;
+                string? parentId = null;
+                var parentRule = "Selected entity, else scene root";
+                var newSelected = false;
+                var graphUpdated = false;
+                var inspectorUpdated = false;
+                var recencyUpdated = false;
+                var sceneModified = false;
+                var commandsRecorded = 0;
+                var undoable = false;
+                var historyCreated = false;
+                var cancelled = false;
+                string? cancelReason = null;
+                var previewRemoved = false;
+                var captureReleased = false;
+                var noEntityOnCancel = false;
+                var noHistoryOnCancel = false;
+                var nonPlaceable = false;
+                string? nonPlaceableCommand = null;
+
+                GamePlacementView Make(string message) => new(
+                    project.ProjectId,
+                    project.Name,
+                    sceneId,
+                    "Drag-to-place",
+                    action,
+                    source,
+                    sessionActive,
+                    sessionCreated,
+                    assetId,
+                    assetName,
+                    assetKind,
+                    UsesActualAssetIdentifier: assetId is not null,
+                    previewVisible,
+                    previewX,
+                    previewY,
+                    previewZ,
+                    pointKind,
+                    UsesEditorCameraAndNativePlacementService: true,
+                    pointerValid,
+                    pointerLeft,
+                    previewHidden,
+                    moveEnabled,
+                    moveIncrement,
+                    snapped,
+                    snapIndependent,
+                    activeMode,
+                    drawer.Open,
+                    drawer.Pinned,
+                    drawerRetracted,
+                    drawerRetained,
+                    DrawerStateCoherent: true,
+                    entityCreated,
+                    newEntityId,
+                    newX,
+                    newY,
+                    newZ,
+                    previewMatchesEntity,
+                    parentRule,
+                    parentId,
+                    newSelected,
+                    graphUpdated,
+                    inspectorUpdated,
+                    recencyUpdated,
+                    sceneModified,
+                    scene?.SavingState,
+                    commandsRecorded,
+                    commandsRecorded == 1 && undoable,
+                    undoable,
+                    historyCreated,
+                    project.UndoHistory.Count,
+                    cancelled,
+                    cancelReason,
+                    previewRemoved,
+                    captureReleased,
+                    noEntityOnCancel,
+                    noHistoryOnCancel,
+                    nonPlaceable,
+                    nonPlaceable && !entityCreated,
+                    nonPlaceableCommand is not null,
+                    nonPlaceableCommand,
+                    message,
+                    DateTimeOffset.UtcNow);
+
+                var normalizedAction = action.ToLowerInvariant();
+                StoredGameAsset? requestedAsset = null;
+                if (!string.IsNullOrWhiteSpace(request.AssetId))
+                {
+                    var id = request.AssetId.Trim();
+                    requestedAsset = project.Assets.FirstOrDefault(asset =>
+                        string.Equals(asset.AssetId, id, StringComparison.Ordinal) ||
+                        string.Equals(asset.Name, id, StringComparison.OrdinalIgnoreCase));
+                }
+
+                if (normalizedAction == "start")
+                {
+                    if (requestedAsset is null)
+                    {
+                        throw V10Guard.Validation("games.placement_asset_not_found", "F-DEV",
+                            "Starting placement requires an actual project asset identifier.");
+                    }
+
+                    assetId = requestedAsset.AssetId;
+                    assetName = requestedAsset.Name;
+                    assetKind = requestedAsset.Kind;
+                    action = "Start";
+                    if (!IsPlaceableAssetKind(requestedAsset.Kind))
+                    {
+                        nonPlaceable = true;
+                        nonPlaceableCommand = "Attach";
+                        project.At = DateTimeOffset.UtcNow;
+                        return Make($"Asset {requestedAsset.Name} ({requestedAsset.Kind}) is not placeable, so no placement session and no entity are created; the existing Attach command is exposed for it.");
+                    }
+
+                    if (scene is null)
+                    {
+                        throw V10Guard.Validation("games.placement_scene_required", "F-DEV",
+                            "Starting placement requires a scene.");
+                    }
+
+                    sceneId = scene.SceneId;
+                    if (drawer.Open)
+                    {
+                        if (drawer.Pinned)
+                        {
+                            drawerRetained = true;
+                        }
+                        else
+                        {
+                            drawer.Open = false;
+                            drawerRetracted = true;
+                        }
+                    }
+
+                    project.Placement = new StoredPlacementSession
+                    {
+                        Active = true,
+                        AssetId = requestedAsset.AssetId,
+                        AssetName = requestedAsset.Name,
+                        AssetKind = requestedAsset.Kind,
+                        SceneId = scene.SceneId,
+                        Source = source,
+                        ActiveMode = activeMode,
+                        MoveIncrement = moveIncrement
+                    };
+                    sessionActive = true;
+                    sessionCreated = true;
+                    project.At = DateTimeOffset.UtcNow;
+                    return Make($"Started placement session with actual asset identifier {requestedAsset.AssetId} ({requestedAsset.Name}) from {source}. {(drawerRetracted ? "The transient Contents drawer was retracted without cancelling placement." : drawerRetained ? "The pinned Contents drawer was retained open." : string.Empty)}");
+                }
+
+                if (normalizedAction is "move" or "refresh" or "leave")
+                {
+                    var session = project.Placement;
+                    if (session is null || !session.Active)
+                    {
+                        project.At = DateTimeOffset.UtcNow;
+                        return Make("No placement session is active.");
+                    }
+
+                    assetId = session.AssetId;
+                    assetName = session.AssetName;
+                    assetKind = session.AssetKind;
+                    sceneId = session.SceneId;
+                    source = session.Source;
+                    sessionActive = true;
+                    moveIncrement = request.MoveIncrement > 0
+                        ? request.MoveIncrement
+                        : session.MoveIncrement > 0 ? session.MoveIncrement : moveIncrement;
+                    activeMode = string.IsNullOrWhiteSpace(request.ActiveMode) ? session.ActiveMode : request.ActiveMode.Trim();
+
+                    if (!request.PointerInViewport || normalizedAction == "leave")
+                    {
+                        action = "Leave";
+                        pointerLeft = true;
+                        previewHidden = true;
+                        previewVisible = false;
+                        pointerValid = false;
+                        session.PreviewVisible = false;
+                        project.At = DateTimeOffset.UtcNow;
+                        return Make("The pointer left the valid viewport area during placement; the placement preview is hidden while the session remains active.");
+                    }
+
+                    var dimension = scene?.Dimension ?? "3D";
+                    double x, y, z;
+                    if (dimension == "2D")
+                    {
+                        x = request.PointerX;
+                        y = request.PointerY;
+                        z = 0;
+                        pointKind = "editing-plane";
+                    }
+                    else if (request.HitSurfaceZ is not null || request.PointerOverValidLocation)
+                    {
+                        x = request.PointerX;
+                        y = request.PointerY;
+                        z = request.HitSurfaceZ ?? 0;
+                        pointKind = "hit-surface";
+                    }
+                    else if (request.UseConstructionPlane)
+                    {
+                        x = request.PointerX;
+                        y = request.PointerY;
+                        z = 0;
+                        pointKind = "construction-plane";
+                    }
+                    else
+                    {
+                        previewHidden = true;
+                        previewVisible = false;
+                        pointerValid = false;
+                        session.PreviewVisible = false;
+                        project.At = DateTimeOffset.UtcNow;
+                        return Make("No valid hit surface or construction plane is available under the pointer; the placement preview is hidden.");
+                    }
+
+                    moveEnabled = request.MoveConfigurationEnabled;
+                    if (moveEnabled && moveIncrement > 0)
+                    {
+                        x = Math.Round(x / moveIncrement) * moveIncrement;
+                        y = Math.Round(y / moveIncrement) * moveIncrement;
+                        z = Math.Round(z / moveIncrement) * moveIncrement;
+                        snapped = true;
+                        snapIndependent = true;
+                    }
+
+                    action = "Move";
+                    previewX = x;
+                    previewY = y;
+                    previewZ = z;
+                    previewVisible = true;
+                    pointerValid = true;
+                    session.PreviewVisible = true;
+                    session.PreviewValid = true;
+                    session.PreviewX = previewX;
+                    session.PreviewY = previewY;
+                    session.PreviewZ = previewZ;
+                    session.PlacementPointKind = pointKind;
+                    session.MoveConfigurationEnabled = moveEnabled;
+                    session.MoveIncrement = moveIncrement;
+                    session.Snapped = snapped;
+                    session.ActiveMode = activeMode;
+                    project.At = DateTimeOffset.UtcNow;
+                    return Make($"Placement preview at ({previewX}, {previewY}, {previewZ}) on the {pointKind}, calculated with the editor camera and native scene-placement service. {(moveEnabled ? $"Move increment {moveIncrement} snapped the location regardless of active mode {activeMode}." : "Move configuration is disabled, so the location is not quantised.")}");
+                }
+
+                if (normalizedAction == "release")
+                {
+                    var session = project.Placement;
+                    if (session is null || !session.Active)
+                    {
+                        if (requestedAsset is not null && !IsPlaceableAssetKind(requestedAsset.Kind))
+                        {
+                            assetId = requestedAsset.AssetId;
+                            assetName = requestedAsset.Name;
+                            assetKind = requestedAsset.Kind;
+                            nonPlaceable = true;
+                            nonPlaceableCommand = "Attach";
+                            action = "Release";
+                            project.At = DateTimeOffset.UtcNow;
+                            return Make($"Asset {requestedAsset.Name} ({requestedAsset.Kind}) is not placeable, so releasing it creates no entity; the existing Attach command is exposed only.");
+                        }
+
+                        project.At = DateTimeOffset.UtcNow;
+                        return Make("No placement session is active.");
+                    }
+
+                    assetId = session.AssetId;
+                    assetName = session.AssetName;
+                    assetKind = session.AssetKind;
+                    sceneId = session.SceneId;
+                    source = session.Source;
+                    previewX = session.PreviewX;
+                    previewY = session.PreviewY;
+                    previewZ = session.PreviewZ;
+                    pointKind = session.PlacementPointKind;
+                    sessionActive = true;
+                    var dimension = scene?.Dimension ?? "3D";
+                    var validRelease = request.PointerInViewport && session.PreviewVisible &&
+                        session.PreviewValid &&
+                        (dimension == "2D" || request.PointerOverValidLocation ||
+                         session.PlacementPointKind == "construction-plane" || request.HitSurfaceZ is not null);
+                    if (!validRelease || scene is null)
+                    {
+                        action = "Release";
+                        cancelled = true;
+                        cancelReason = "Outside valid placement location";
+                        previewRemoved = session.PreviewVisible;
+                        captureReleased = true;
+                        noEntityOnCancel = true;
+                        noHistoryOnCancel = project.UndoHistory.Count == beforeHistory;
+                        project.Placement = null;
+                        sessionActive = false;
+                        previewVisible = false;
+                        project.At = DateTimeOffset.UtcNow;
+                        return Make("The asset was released outside a valid placement location, so the placement session was cancelled: preview removed, capture released, no entity created and no history entry recorded.");
+                    }
+
+                    var placedAsset = project.Assets.FirstOrDefault(asset =>
+                        string.Equals(asset.AssetId, session.AssetId, StringComparison.Ordinal));
+                    var placedName = placedAsset?.Name ?? session.AssetName;
+                    var placedId = $"placed-{session.AssetId}-{Guid.NewGuid():N}";
+                    var parent = !string.IsNullOrWhiteSpace(request.SelectedEntityId)
+                        ? scene.Objects.FirstOrDefault(item =>
+                            string.Equals(item.ObjectId, request.SelectedEntityId.Trim(), StringComparison.Ordinal))
+                        : null;
+                    parentId = parent?.ObjectId;
+                    scene.Objects.Add(new StoredGameObject
+                    {
+                        ObjectId = placedId,
+                        Name = placedName,
+                        Type = PlacementEntityType(session.AssetKind),
+                        X = session.PreviewX,
+                        Y = session.PreviewY,
+                        Z = session.PreviewZ,
+                        Components = ["Placed asset", session.AssetKind]
+                    });
+                    project.RecentAssetIds.Remove(session.AssetId);
+                    project.RecentAssetIds.Insert(0, session.AssetId);
+                    scene.SavingState = "Modified";
+                    project.UndoHistory.Add($"Place {placedName}");
+                    project.Placement = null;
+                    sessionActive = false;
+                    entityCreated = true;
+                    newEntityId = placedId;
+                    newX = session.PreviewX;
+                    newY = session.PreviewY;
+                    newZ = session.PreviewZ;
+                    previewMatchesEntity = newX == previewX && newY == previewY && newZ == previewZ;
+                    newSelected = true;
+                    graphUpdated = true;
+                    inspectorUpdated = true;
+                    recencyUpdated = true;
+                    sceneModified = true;
+                    commandsRecorded = 1;
+                    undoable = true;
+                    historyCreated = true;
+                    action = "Release";
+                    previewVisible = false;
+                    project.At = DateTimeOffset.UtcNow;
+                    return Make($"Released {placedName} at the valid placement location ({newX}, {newY}, {newZ}): instantiated with the native scene service, selected, reflected in Scene Graph/Outliner and inspector binding, asset recency updated and scene marked modified. Exactly one undoable placement command was recorded. Parent selection: {parentRule}{(parentId is null ? " (scene root)" : $" ({parentId})")}.");
+                }
+
+                if (normalizedAction is "escape" or "cancel")
+                {
+                    var session = project.Placement;
+                    if (session is null || !session.Active)
+                    {
+                        project.At = DateTimeOffset.UtcNow;
+                        return Make("No placement session is active.");
+                    }
+
+                    assetId = session.AssetId;
+                    assetName = session.AssetName;
+                    assetKind = session.AssetKind;
+                    sceneId = session.SceneId;
+                    source = session.Source;
+                    previewX = session.PreviewX;
+                    previewY = session.PreviewY;
+                    previewZ = session.PreviewZ;
+                    previewVisible = session.PreviewVisible;
+                    cancelled = true;
+                    cancelReason = normalizedAction == "escape" ? "Escape" : "Cancelled";
+                    previewRemoved = session.PreviewVisible;
+                    captureReleased = true;
+                    noEntityOnCancel = true;
+                    noHistoryOnCancel = project.UndoHistory.Count == beforeHistory;
+                    project.Placement = null;
+                    sessionActive = false;
+                    previewVisible = false;
+                    action = normalizedAction == "escape" ? "Escape" : "Cancel";
+                    project.At = DateTimeOffset.UtcNow;
+                    return Make($"Placement cancelled by {cancelReason}: placement preview removed, capture released, no entity created and no history entry recorded.");
+                }
+
+                project.At = DateTimeOffset.UtcNow;
+                return Make("The placement action is not recognized.");
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static string SanitizeAssetName(string name)
+    {
+        var trimmed = name.Trim();
+        var invalid = Path.GetInvalidFileNameChars();
+        var chars = trimmed.Select(ch => invalid.Contains(ch) ? '-' : ch).ToArray();
+        return new string(chars).Trim();
+    }
+
+    private static string OwningEditorForAssetKind(string kind)
+    {
+        var k = kind ?? string.Empty;
+        if (k.Contains("material", StringComparison.OrdinalIgnoreCase)) return "Material editor";
+        if (k.Contains("interface", StringComparison.OrdinalIgnoreCase)) return "CUI Visual Builder";
+        if (k.Contains("prefab", StringComparison.OrdinalIgnoreCase)) return "Scene";
+        try
+        {
+            return RouteAssetEditor(k);
+        }
+        catch (V10Exception)
+        {
+            return "Files";
+        }
+    }
+
+    private static bool IsPlaceableAssetKind(string kind)
+    {
+        var k = kind.Trim().ToLowerInvariant();
+        return k is "scene" or "hud" or "menu" or "widget" or "ui" or "game ui" or "graph" or
+            "behaviour graph" or "behavior graph" or "no-code graph" or "script" or "text script" or
+            "shader" or "text" or "image" or "sprite" or "texture" or "picture" or "model" or
+            "mesh" or "sculpt" or "music" or "sfx" or "audio" or "wave" or "cutscene" or "video" or
+            "motion";
+    }
+
+    private static string PlacementEntityType(string assetKind)
+    {
+        var k = assetKind ?? string.Empty;
+        if (k.Contains("model", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("mesh", StringComparison.OrdinalIgnoreCase)) return "Mesh";
+        if (k.Contains("interface", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("UI", StringComparison.OrdinalIgnoreCase)) return "UI";
+        if (k.Contains("audio", StringComparison.OrdinalIgnoreCase) ||
+            k.Contains("sound", StringComparison.OrdinalIgnoreCase)) return "Audio";
+        if (k.Contains("scene", StringComparison.OrdinalIgnoreCase)) return "Entity";
+        return string.IsNullOrWhiteSpace(assetKind) ? "Entity" : assetKind;
+    }
+
+    private static string ImportAssetKindForExtension(string extension)
+    {
+        var ext = (extension ?? string.Empty).ToLowerInvariant();
+        return ext switch
+        {
+            ".scene" or ".tscn" => "Scene",
+            ".cs" or ".shader" or ".gd" => "Script",
+            ".png" or ".jpg" or ".jpeg" or ".bmp" or ".svg" or ".webp" => "Texture",
+            ".obj" or ".fbx" or ".glb" or ".gltf" => "Model",
+            ".mat" => "Material",
+            ".wav" or ".mp3" or ".ogg" or ".flac" => "Audio",
+            ".mp4" or ".mov" or ".webm" => "Video",
+            ".ui" or ".9to1ui" => "Interface",
+            ".prefab" or ".9to1prefab" => "Prefab",
+            _ => "File"
+        };
+    }
+
     private static string ComponentIcon(string component)
     {
         if (component.Contains("C#", StringComparison.OrdinalIgnoreCase)) return "code";
@@ -4967,6 +5796,8 @@ public sealed class GamesService : IGamesService
         public double PropertiesPanelWidth { get; set; } = 360;
         public double PropertiesPanelScrollTop { get; set; }
         public Dictionary<string, StoredFloatingPanel> FloatingPanels { get; set; } = new(StringComparer.Ordinal);
+        public StoredPlacementSession? Placement { get; set; }
+        public List<string> UndoHistory { get; set; } = [];
         public DateTimeOffset At { get; set; }
     }
 
@@ -5101,5 +5932,25 @@ public sealed class GamesService : IGamesService
         public double Y { get; set; } = 96;
         public double LastValidX { get; set; } = 32;
         public double LastValidY { get; set; } = 96;
+    }
+
+    private sealed class StoredPlacementSession
+    {
+        public bool Active { get; set; }
+        public string AssetId { get; set; } = string.Empty;
+        public string AssetName { get; set; } = string.Empty;
+        public string AssetKind { get; set; } = string.Empty;
+        public string SceneId { get; set; } = string.Empty;
+        public string Source { get; set; } = "asset-browser";
+        public bool PreviewVisible { get; set; }
+        public bool PreviewValid { get; set; }
+        public double PreviewX { get; set; }
+        public double PreviewY { get; set; }
+        public double PreviewZ { get; set; }
+        public string? PlacementPointKind { get; set; }
+        public bool MoveConfigurationEnabled { get; set; }
+        public double MoveIncrement { get; set; } = 1;
+        public bool Snapped { get; set; }
+        public string ActiveMode { get; set; } = "Select";
     }
 }

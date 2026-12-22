@@ -536,4 +536,8 @@ public interface IGamesService
         RequestContext ctx, CancellationToken ct = default);
     Task<GameContentsStripView> ApplyContentsStripAsync(GameContentsStripRequest request,
         RequestContext ctx, CancellationToken ct = default);
+    Task<GameCreationImportView> ApplyCreationImportAsync(GameCreationImportRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<GamePlacementView> ApplyPlacementAsync(GamePlacementRequest request,
+        RequestContext ctx, CancellationToken ct = default);
 }

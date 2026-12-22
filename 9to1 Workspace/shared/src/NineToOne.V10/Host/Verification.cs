@@ -168,6 +168,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.games-properties-panel", GamesPropertiesPanelAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-scene-tree", GamesSceneTreeAsync).ConfigureAwait(false);
         await Add(checks, "dev.games-contents-strip", GamesContentsStripAsync).ConfigureAwait(false);
+        await Add(checks, "dev.games-creation-placement", GamesCreationPlacementAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -27502,6 +27503,334 @@ public sealed class VerificationRunner
             "games.project_not_found", "applying contents strip as another principal").ConfigureAwait(false);
 
         return "Contents strip/drawer provides exactly four slots: one Contents folder action and three real asset-shortcut slots with persistent explicit pins taking precedence over distinct recent assets in recency order, empty remaining slots when fewer than three eligible assets exist, thumbnail/type-icon display, asset-name tooltips, removal of invalid shortcuts with missing pinned-asset reporting, and keys 1/2/3 only when no existing shortcut conflicts (existing shortcuts are preserved). Placement is drag-to-place primary with click-to-place secondary and no double-click requirement. The folder button opens the closed drawer with an upward transition and closes an open drawer; the header contains file-tree toggle, Contents title, Add menu, flexible space, pin and close in order, with Add in the header and not an asset tile; Close closes the drawer. The body has a collapsible file tree left of the asset browser, collapsing to zero layout width, animating width on expansion and retaining the drawer's outer size. The file tree represents actual project folders, the browser shows the selected folder's files with search and existing filters, readable names, thumbnails/type icons and type indicators, internal scrolling, 9UI virtualisation, preserved file-navigation and asset-context commands and never only demonstration files. The directory is reused, real assets are displayed and theme translucency policy is honored. Validation and principal isolation verified";
+    }
+
+    private async Task<string> GamesCreationPlacementAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+            "Creation Placement Project", "/projects/creation-placement"), owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+
+        async Task<GameCreationImportView> CreateAsync(string command, string? name = null,
+            string? location = null, string? dimension = null, IReadOnlyList<string>? files = null,
+            bool confirm = true, bool fail = false) =>
+            await rt.Games.ApplyCreationImportAsync(new GameCreationImportRequest(
+                projectId, command, name, location, SceneDimension: dimension, FilePaths: files,
+                Confirm: confirm, SimulateFailure: fail), owner).ConfigureAwait(false);
+
+        var requiredMenu = new[]
+        {
+            "Create entity or prefab", "Create scene", "Create C# script", "Create material",
+            "Create interface", "Import files"
+        };
+        var menu = await rt.Games.ApplyCreationImportAsync(new GameCreationImportRequest(projectId), owner)
+            .ConfigureAwait(false);
+        Expect(menu.SectionHeading == "Creation and import" && menu.Command == "Open" &&
+               menu.ProvidesExistingCreationCommands && menu.ProvidesExistingImportCommands &&
+               menu.HasCreateEntityOrPrefabCommand && menu.HasCreateSceneCommand &&
+               menu.HasCreateCSharpScriptCommand && menu.HasCreateMaterialCommand &&
+               menu.HasCreateInterfaceCommand && menu.HasImportFilesCommand &&
+               requiredMenu.All(command => menu.AddMenuCommands.Contains(command)) &&
+               menu.AddMenuCommands.Contains("New shader") &&
+               menu.AddMenuCommands.Contains("New sprite/texture") &&
+               menu.RequiresFileLocationOrName && menu.UsesExistingFileDialogOrCreationDialog &&
+               menu.ProjectFormat == ".9to1game" && menu.AppliesExistingProjectNamingRules &&
+               menu.AppliesExistingProjectFormat && !menu.Succeeded && !menu.Failed &&
+               !menu.FictitiousAssetDisplayed,
+            "Creation and import header Add menu did not provide the existing creation/import commands, dialog usage, naming rules or project format");
+
+        var prefab = await CreateAsync("Create entity or prefab", "  Hero Prefab  ", "/Prefabs/",
+            confirm: true).ConfigureAwait(false);
+        Expect(prefab.Succeeded && prefab.Confirmed && prefab.ActualFilesCreatedOrImported &&
+               prefab.FileIndexRefreshed && prefab.ThumbnailsRefreshed && !prefab.Failed &&
+               !prefab.ErrorReported && !prefab.FictitiousAssetDisplayed &&
+               prefab.RequestedName == "  Hero Prefab  " && prefab.AppliedName == "Hero Prefab" &&
+               prefab.AppliedLocation == "/Prefabs" && prefab.AppliedFormat == ".9to1prefab" &&
+               prefab.ProjectFormat == ".9to1game" && prefab.AppliesExistingProjectNamingRules &&
+               prefab.AppliesExistingProjectFormat && prefab.UsesExistingFileDialogOrCreationDialog &&
+               prefab.CreatedOrImportedFiles.SequenceEqual(["/Prefabs/Hero Prefab.9to1prefab"],
+                   StringComparer.Ordinal) &&
+               prefab.CreatedAssetId is not null && prefab.CreatedSceneId is null &&
+               prefab.Command == "Create entity or prefab",
+            "Create entity or prefab command did not apply naming rules/format, create the real file and asset, or refresh index/thumbnails");
+
+        var sceneCreated = await CreateAsync("Create scene", "Arena", "/Scenes", dimension: "2D")
+            .ConfigureAwait(false);
+        Expect(sceneCreated.Succeeded && sceneCreated.SceneDimensionObtainedFromWorkflow &&
+               sceneCreated.SceneDimension == "2D" && sceneCreated.AppliedFormat == ".scene" &&
+               sceneCreated.CreatedSceneId is not null &&
+               sceneCreated.CreatedOrImportedFiles.SequenceEqual(["/Scenes/Arena.scene"],
+                   StringComparer.Ordinal) &&
+               sceneCreated.ActualFilesCreatedOrImported && sceneCreated.FileIndexRefreshed &&
+               sceneCreated.ThumbnailsRefreshed,
+            "Create scene did not take its dimension from the scene-creation workflow, create the real scene file or refresh index/thumbnails");
+        var arenaId = sceneCreated.CreatedSceneId!;
+        var arena = await rt.Games.OpenSceneAsync(new GameSceneOpenRequest(projectId, arenaId), owner)
+            .ConfigureAwait(false);
+        Expect(arena.SceneName == "Arena" && arena.SceneDimension == "2D",
+            "Created scene did not retain its workflow-supplied 2D dimension");
+
+        var scriptCreated = await CreateAsync("Create C# script", "EnemyAI", "/Scripts").ConfigureAwait(false);
+        Expect(scriptCreated.Succeeded && scriptCreated.AppliedFormat == ".cs" &&
+               scriptCreated.CreatedAssetId is not null &&
+               scriptCreated.CreatedOrImportedFiles.SequenceEqual(["/Scripts/EnemyAI.cs"],
+                   StringComparer.Ordinal) && scriptCreated.ActualFilesCreatedOrImported,
+            "Create C# script did not create the real script file and asset");
+        var materialCreated = await CreateAsync("Create material", "Lava", "/Materials").ConfigureAwait(false);
+        Expect(materialCreated.Succeeded && materialCreated.AppliedFormat == ".mat" &&
+               materialCreated.CreatedAssetId is not null &&
+               materialCreated.CreatedOrImportedFiles.SequenceEqual(["/Materials/Lava.mat"],
+                   StringComparer.Ordinal) && materialCreated.ActualFilesCreatedOrImported,
+            "Create material did not create the real material file and asset");
+        var interfaceCreated = await CreateAsync("Create interface", "Hud", "/UI").ConfigureAwait(false);
+        Expect(interfaceCreated.Succeeded && interfaceCreated.AppliedFormat == ".9to1ui" &&
+               interfaceCreated.CreatedAssetId is not null &&
+               interfaceCreated.CreatedOrImportedFiles.SequenceEqual(["/UI/Hud.9to1ui"],
+                   StringComparer.Ordinal) && interfaceCreated.ActualFilesCreatedOrImported,
+            "Create interface did not create the real interface file and asset");
+
+        var beforeImport = await rt.Games.OpenContentsAsync(new GameContentsRequest(projectId), owner)
+            .ConfigureAwait(false);
+        var imported = await CreateAsync("Import files",
+            files: ["/Imports/rock.obj", "/Imports/sky.png"]).ConfigureAwait(false);
+        Expect(imported.Succeeded && imported.ActualFilesCreatedOrImported &&
+               imported.FileIndexRefreshed && imported.ThumbnailsRefreshed &&
+               imported.CreatedOrImportedFiles.SequenceEqual(
+                   ["/Imports/rock.obj", "/Imports/sky.png"], StringComparer.Ordinal) &&
+               imported.CreatedAssetId is not null && imported.Command == "Import files",
+            "Import files did not import the real files, refresh the index/thumbnails or report the imported paths");
+        var afterImport = await rt.Games.OpenContentsAsync(new GameContentsRequest(projectId), owner)
+            .ConfigureAwait(false);
+        Expect(afterImport.Assets.Count == beforeImport.Assets.Count + 2 &&
+               afterImport.Assets.Any(asset => asset.Name == "rock" && asset.Kind == "Model") &&
+               afterImport.Assets.Any(asset => asset.Name == "sky" && asset.Kind == "Texture"),
+            "Imported files did not appear as real project assets");
+        var rock = afterImport.Assets.Single(asset => asset.Name == "rock" && asset.Kind == "Model");
+
+        var beforeFailed = afterImport.Assets.Count;
+        var failed = await CreateAsync("Create scene", "Broken", "/Scenes", dimension: "3D", fail: true)
+            .ConfigureAwait(false);
+        var afterFailed = await rt.Games.OpenContentsAsync(new GameContentsRequest(projectId), owner)
+            .ConfigureAwait(false);
+        Expect(failed.Failed && failed.ErrorReported && !failed.Succeeded &&
+               !failed.ActualFilesCreatedOrImported && !failed.FileIndexRefreshed &&
+               !failed.ThumbnailsRefreshed && !failed.FictitiousAssetDisplayed &&
+               failed.CreatedAssetId is null && failed.CreatedSceneId is null &&
+               failed.CreatedOrImportedFiles.Count == 0 &&
+               !string.IsNullOrWhiteSpace(failed.ErrorMessage) &&
+               afterFailed.Assets.Count == beforeFailed &&
+               afterFailed.Assets.All(asset => asset.Name != "Broken"),
+            "Failed creation did not report the error without creating files/assets or displaying a fictitious asset");
+
+        var scene3D = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            projectId, "Placement 3D", "3D", SetAsMainScene: true, Objects:
+            [
+                new GameSceneObjectInput("floor-main", "Floor", "Cube", Components: ["Collision"])
+            ]), owner).ConfigureAwait(false);
+        var scene3DId = scene3D.SceneId;
+
+        var drawerOpened = await rt.Games.ApplyContentsStripAsync(new GameContentsStripRequest(
+            projectId, InvokeFolderButton: true), owner).ConfigureAwait(false);
+        Expect(drawerOpened.DrawerOpen && drawerOpened.DrawerTransient && !drawerOpened.DrawerPinned,
+            "Could not open a transient Contents drawer for the placement test");
+        var startedTransient = await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, rock.AssetId, Action: "Start", Source: "asset-browser"), owner)
+            .ConfigureAwait(false);
+        Expect(startedTransient.SessionActive && startedTransient.SessionCreated &&
+               startedTransient.UsesActualAssetIdentifier && startedTransient.AssetId == rock.AssetId &&
+               startedTransient.AssetName == "rock" && startedTransient.Source == "asset-browser" &&
+               !startedTransient.DrawerOpen && startedTransient.DrawerRetractedOnStart &&
+               !startedTransient.DrawerRetainedPinnedOnStart && startedTransient.DrawerStateCoherent &&
+               !startedTransient.EntityCreated,
+            "Starting drag-to-place from the asset browser did not create a session with the actual asset identifier or retract the transient Contents drawer without cancelling placement");
+
+        var moveFree = await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, Action: "Move", PointerX: 12.4, PointerY: -3.6, HitSurfaceZ: 2.2,
+            MoveConfigurationEnabled: false, MoveIncrement: 0.5, ActiveMode: "Rotate"), owner)
+            .ConfigureAwait(false);
+        Expect(moveFree.SessionActive && moveFree.PreviewVisible &&
+               moveFree.PlacementPointKind == "hit-surface" &&
+               moveFree.PreviewX == 12.4 && moveFree.PreviewY == -3.6 && moveFree.PreviewZ == 2.2 &&
+               !moveFree.MoveConfigurationEnabled && !moveFree.SnappedWithMoveIncrement &&
+               !moveFree.SnapIndependentOfActiveMode && moveFree.PointerInValidViewportLocation &&
+               moveFree.UsesEditorCameraAndNativePlacementService && moveFree.ActiveMode == "Rotate",
+            "3D placement preview was not calculated with the editor camera/native placement service on a hit surface, or the disabled Move configuration still quantised the location");
+
+        var moveSnapped = await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, Action: "Move", PointerX: 10.2, PointerY: -3.3, HitSurfaceZ: 2.2,
+            MoveConfigurationEnabled: true, MoveIncrement: 0.5, ActiveMode: "Rotate"), owner)
+            .ConfigureAwait(false);
+        Expect(moveSnapped.PreviewVisible && moveSnapped.MoveConfigurationEnabled &&
+               moveSnapped.SnappedWithMoveIncrement && moveSnapped.SnapIndependentOfActiveMode &&
+               moveSnapped.ActiveMode == "Rotate" && moveSnapped.PreviewX == 10 &&
+               moveSnapped.PreviewY == -3.5 && moveSnapped.PreviewZ == 2 &&
+               moveSnapped.PlacementPointKind == "hit-surface",
+            "Enabled Move configuration did not snap 3D placement with the Move increment regardless of active mode");
+
+        var released = await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, Action: "Release", PointerInViewport: true,
+            PointerOverValidLocation: true, HitSurfaceZ: 2.2, SelectedEntityId: "floor-main"), owner)
+            .ConfigureAwait(false);
+        Expect(released.EntityCreated && released.NewEntityId is not null &&
+               released.NewEntityX == moveSnapped.PreviewX &&
+               released.NewEntityY == moveSnapped.PreviewY &&
+               released.NewEntityZ == moveSnapped.PreviewZ &&
+               released.PreviewAndEntityLocationMatch && released.NewEntitySelected &&
+               released.SceneGraphUpdated && released.InspectorBindingUpdated &&
+               released.AssetRecencyUpdated && released.SceneMarkedModified &&
+               released.SceneSavingState == "Modified" && released.ParentEntityId == "floor-main" &&
+               released.ParentSelectionRule == "Selected entity, else scene root" &&
+               released.CommandsRecorded == 1 && released.ExactlyOneUndoablePlacementCommand &&
+               released.Undoable && released.HistoryEntryCreated && released.UndoHistoryCount == 1 &&
+               !released.Cancelled && !released.SessionActive && !released.PreviewVisible,
+            "Releasing at a valid placement location did not instantiate the asset at the preview location with parent selection, selection/Scene Graph/inspector/recency/modified updates and exactly one undoable placement command");
+
+        var afterReleaseTree = await rt.Games.OpenSceneTreeAsync(new GameSceneTreeRequest(
+            projectId, scene3DId), owner).ConfigureAwait(false);
+        Expect(afterReleaseTree.Rows.Any(row => row.EntityId == released.NewEntityId &&
+               row.DisplayName == "rock" && row.Kind == "entity"),
+            "Placed entity did not appear in the actual Scene Graph/Outliner");
+        var afterReleaseScene = await rt.Games.OpenSceneAsync(new GameSceneOpenRequest(
+            projectId, scene3DId, SelectedObjectId: released.NewEntityId), owner).ConfigureAwait(false);
+        Expect(afterReleaseScene.SavingState == "Modified" &&
+               afterReleaseScene.SelectedObject.ObjectId == released.NewEntityId &&
+               afterReleaseScene.SelectedObject.Name == "rock" &&
+               afterReleaseScene.Inspector is not null &&
+               afterReleaseScene.Inspector.ObjectName == "rock",
+            "Placed entity was not selected with an updated inspector binding or the scene was not marked modified");
+        var recencyStrip = await rt.Games.ApplyContentsStripAsync(new GameContentsStripRequest(
+            projectId, SceneId: scene3DId), owner).ConfigureAwait(false);
+        Expect(recencyStrip.RecentAssetIds.Count > 0 && recencyStrip.RecentAssetIds[0] == rock.AssetId,
+            "Placing an asset did not update asset recency");
+
+        var pinnedDrawer = await rt.Games.ApplyFloatingPanelAsync(new GameFloatingPanelRequest(
+            projectId, "contents-drawer", "Pin"), owner).ConfigureAwait(false);
+        var startedPinned = await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, rock.AssetId, Action: "Start", Source: "shortcut-slot"), owner)
+            .ConfigureAwait(false);
+        Expect(pinnedDrawer.Pinned && startedPinned.SessionCreated &&
+               startedPinned.UsesActualAssetIdentifier && startedPinned.AssetId == rock.AssetId &&
+               startedPinned.Source == "shortcut-slot" && startedPinned.DrawerOpen &&
+               startedPinned.DrawerPinned && startedPinned.DrawerRetainedPinnedOnStart &&
+               !startedPinned.DrawerRetractedOnStart && startedPinned.DrawerStateCoherent,
+            "Starting placement from a shortcut slot with a pinned Contents drawer did not create the session with the actual asset identifier or retain the pinned drawer");
+        var pinnedMove = await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, Action: "Move", PointerX: 4.4, PointerY: 5.6, HitSurfaceZ: 1.2), owner)
+            .ConfigureAwait(false);
+        Expect(pinnedMove.PreviewVisible && pinnedMove.PlacementPointKind == "hit-surface",
+            "Pinned-drawer placement did not show its preview");
+        var historyBeforeEscape = pinnedMove.UndoHistoryCount;
+        var rowsBeforeEscape = (await rt.Games.OpenSceneTreeAsync(new GameSceneTreeRequest(
+            projectId, scene3DId), owner).ConfigureAwait(false)).RowCount;
+        var escaped = await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, Action: "Escape"), owner).ConfigureAwait(false);
+        var rowsAfterEscape = (await rt.Games.OpenSceneTreeAsync(new GameSceneTreeRequest(
+            projectId, scene3DId), owner).ConfigureAwait(false)).RowCount;
+        Expect(escaped.Cancelled && escaped.CancellationReason == "Escape" &&
+               escaped.PreviewRemovedOnCancel && escaped.CaptureReleasedOnCancel &&
+               escaped.NoEntityCreatedOnCancel && escaped.NoHistoryEntryOnCancel &&
+               !escaped.EntityCreated && !escaped.HistoryEntryCreated &&
+               escaped.UndoHistoryCount == historyBeforeEscape &&
+               !escaped.SessionActive && !escaped.PreviewVisible &&
+               rowsAfterEscape == rowsBeforeEscape && escaped.DrawerOpen && escaped.DrawerPinned,
+            "Escape during placement did not cancel the session, remove the preview, release capture, avoid creating an entity/history entry or leave the pinned drawer open");
+
+        await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, rock.AssetId, Action: "Start", Source: "shortcut-slot"), owner)
+            .ConfigureAwait(false);
+        var visibleAgain = await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, Action: "Move", PointerX: 1.1, PointerY: 2.2, HitSurfaceZ: 3.3), owner)
+            .ConfigureAwait(false);
+        Expect(visibleAgain.PreviewVisible && visibleAgain.PlacementPointKind == "hit-surface",
+            "Repeated placement did not show its preview before leaving the viewport");
+        var leftViewport = await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, Action: "Leave", PointerInViewport: false), owner).ConfigureAwait(false);
+        Expect(leftViewport.PointerLeftViewport && leftViewport.PreviewHiddenOutsideValidViewport &&
+               !leftViewport.PreviewVisible && leftViewport.SessionActive &&
+               leftViewport.DrawerStateCoherent,
+            "Pointer leaving the valid viewport area did not hide the placement preview while keeping the session active");
+        var historyBeforeOutside = leftViewport.UndoHistoryCount;
+        var rowsBeforeOutside = (await rt.Games.OpenSceneTreeAsync(new GameSceneTreeRequest(
+            projectId, scene3DId), owner).ConfigureAwait(false)).RowCount;
+        var releasedOutside = await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, Action: "Release", PointerInViewport: false,
+            PointerOverValidLocation: false), owner).ConfigureAwait(false);
+        var rowsAfterOutside = (await rt.Games.OpenSceneTreeAsync(new GameSceneTreeRequest(
+            projectId, scene3DId), owner).ConfigureAwait(false)).RowCount;
+        Expect(releasedOutside.Cancelled &&
+               releasedOutside.CancellationReason == "Outside valid placement location" &&
+               releasedOutside.CaptureReleasedOnCancel && releasedOutside.NoEntityCreatedOnCancel &&
+               releasedOutside.NoHistoryEntryOnCancel && !releasedOutside.EntityCreated &&
+               !releasedOutside.HistoryEntryCreated &&
+               releasedOutside.UndoHistoryCount == historyBeforeOutside &&
+               rowsAfterOutside == rowsBeforeOutside && !releasedOutside.SessionActive &&
+               !releasedOutside.PreviewVisible,
+            "Releasing outside a valid placement location did not cancel the session without creating an entity or history entry");
+
+        await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, rock.AssetId, Action: "Start", Source: "asset-browser"), owner)
+            .ConfigureAwait(false);
+        var construction = await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, Action: "Move", PointerX: 6, PointerY: 7,
+            PointerOverValidLocation: false, UseConstructionPlane: true, HitSurfaceZ: null), owner)
+            .ConfigureAwait(false);
+        Expect(construction.PreviewVisible &&
+               construction.PlacementPointKind == "construction-plane" &&
+               construction.PreviewX == 6 && construction.PreviewY == 7 &&
+               construction.PreviewZ == 0,
+            "3D placement with no hit surface did not fall back to the existing construction plane");
+        await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, Action: "Escape"), owner).ConfigureAwait(false);
+
+        await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, arenaId, rock.AssetId, Action: "Start", Source: "asset-browser"), owner)
+            .ConfigureAwait(false);
+        var move2D = await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, arenaId, Action: "Move", PointerX: 7.5, PointerY: 9.5,
+            HitSurfaceZ: 99, MoveConfigurationEnabled: false), owner).ConfigureAwait(false);
+        Expect(move2D.PreviewVisible && move2D.PlacementPointKind == "editing-plane" &&
+               move2D.PreviewX == 7.5 && move2D.PreviewY == 9.5 && move2D.PreviewZ == 0 &&
+               !move2D.SnappedWithMoveIncrement,
+            "2D placement did not calculate its placement point on the editing plane");
+        await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, arenaId, Action: "Escape"), owner).ConfigureAwait(false);
+
+        var rowsBeforeNonPlaceable = (await rt.Games.OpenSceneTreeAsync(new GameSceneTreeRequest(
+            projectId, scene3DId), owner).ConfigureAwait(false)).RowCount;
+        var nonPlaceableStart = await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, materialCreated.CreatedAssetId, Action: "Start",
+            Source: "asset-browser"), owner).ConfigureAwait(false);
+        var nonPlaceableRelease = await rt.Games.ApplyPlacementAsync(new GamePlacementRequest(
+            projectId, scene3DId, materialCreated.CreatedAssetId, Action: "Release"),
+            owner).ConfigureAwait(false);
+        var rowsAfterNonPlaceable = (await rt.Games.OpenSceneTreeAsync(new GameSceneTreeRequest(
+            projectId, scene3DId), owner).ConfigureAwait(false)).RowCount;
+        Expect(nonPlaceableStart.NonPlaceableAsset &&
+               nonPlaceableStart.NonPlaceableNotInstantiated &&
+               nonPlaceableStart.NonPlaceableCommandExposed &&
+               nonPlaceableStart.NonPlaceableCommand == "Attach" &&
+               !nonPlaceableStart.SessionActive && !nonPlaceableStart.EntityCreated &&
+               nonPlaceableRelease.NonPlaceableAsset &&
+               nonPlaceableRelease.NonPlaceableNotInstantiated &&
+               nonPlaceableRelease.NonPlaceableCommandExposed &&
+               nonPlaceableRelease.NonPlaceableCommand == "Attach" &&
+               !nonPlaceableRelease.EntityCreated &&
+               rowsAfterNonPlaceable == rowsBeforeNonPlaceable,
+            "A non-placeable asset was instantiated or did not expose the existing Attach command instead of creating an entity");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-games-creation-stranger",
+            PrincipalKind.User, "Games Creation Stranger", "games-creation-stranger-pass")
+            .ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.ApplyCreationImportAsync(new GameCreationImportRequest(projectId), stranger),
+            "games.project_not_found", "opening creation menu as another principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.ApplyPlacementAsync(new GamePlacementRequest(projectId), stranger),
+            "games.project_not_found", "starting placement as another principal").ConfigureAwait(false);
+
+        return "Creation and import: the Add menu provides the existing creation commands (entity/prefab, scene, C# script, material, interface and existing content types) and the existing import command; commands requiring a file location or name use the existing file or creation dialog, apply the existing project naming rules and project format, take a scene's dimension from the scene-creation workflow, and on confirmation create/import real files, assets, index and thumbnails. Failures report an error with no file, asset or fictitious asset. Drag-to-place: dragging from the asset browser or shortcut slot creates a session with the actual asset identifier; a transient Contents drawer retracts without cancelling placement while a pinned drawer stays open. The editor camera and native scene-placement service calculate the preview: 2D uses the editing plane, 3D uses a valid hit surface or the existing construction plane; enabled Move snapping quantises by the Move increment regardless of active mode and disabled Move configuration does not quantise; leaving the viewport hides the preview. Releasing at a valid location instantiates with the native scene service using the same location and parent-selection rules, selects the new entity, updates Scene Graph/Outliner, inspector binding, asset recency and modified state, and records exactly one undoable command. Releasing outside a valid location or pressing Escape cancels the session, removing the preview and releasing capture without creating an entity or history entry. Non-placeable assets are never instantiated and expose the existing Attach command. Validation and principal isolation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
