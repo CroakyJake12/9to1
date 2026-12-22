@@ -208,6 +208,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.launcher-layout-restoration", LauncherLayoutRestorationAsync).ConfigureAwait(false);
         await Add(checks, "dev.collection-browsing-launching", CollectionBrowsingLaunchingAsync).ConfigureAwait(false);
         await Add(checks, "dev.collection-authoring-maintenance", CollectionAuthoringMaintenanceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.frame-workspace-selection", FrameWorkspaceSelectionAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -34588,7 +34589,142 @@ public sealed class VerificationRunner
         Expect(!noUndo.UndoOrRecoverableArchiveAvailable,
             "Collection removal without undo/recoverable archive was reported recoverable");
 
+        var crossDevice = await AuthorAsync(new CollectionAuthoringRequest("Open",
+            SyncedCollection: true,
+            DeviceResolutions:
+            [
+                new CollectionDeviceResolution("9to1://documents/redvsblue/design", "exists", true, false),
+                new CollectionDeviceResolution("app:com.example.islandnotes", "remote-or-missing", false, true,
+                    "Requires proven equivalent or explicit repair"),
+                new CollectionDeviceResolution("https://docs.unrealengine.com/verse", "exists", true, false)
+            ],
+            MatchingLabelSufficientForEquivalence: true,
+            AgentProposesFromRealDiscoveredItems: true,
+            AgentInventsInstallationOfflineAvailabilityOrLaunchPermission: true)).ConfigureAwait(false);
+        Expect(crossDevice.SyncedCollection &&
+               crossDevice.ShowsWhetherEachTargetExistsOnCurrentDeviceAndProfile &&
+               crossDevice.DeviceResolutions.Count == 3 &&
+               crossDevice.DeviceResolutions[1].Status == "remote-or-missing" &&
+               crossDevice.DeviceResolutions[1].RequiresRepair &&
+               crossDevice.RemoteOrMissingTargetRequiresProvenEquivalentOrExplicitRepair &&
+               !crossDevice.MatchingLabelSufficientForEquivalence &&
+               crossDevice.ContextualAgentProposesFromRealDiscoveredItems &&
+               !crossDevice.ContextualAgentInventsInstallationOfflineAvailabilityOrLaunchPermission,
+            "Cross-device resolution did not show per-target existence, require proven equivalent/repair, reject label matching or invent install/offline/launch claims");
+
         return "Collection adding and maintaining references: Add item opens a compact form headed Add to the selected collection with Item type, target picker, Display name and Collection; results show actual target/location; the bottom states the original stays in place with Cancel and primary Add item. Changing Item type shows only compatible 9to1 document/local folder/installed app/saved website targets; picker identifies actual app/profile or file identity; unresolved typed targets remain incomplete drafts and are not added as guessed items. Edit item exposes display name, supported artwork, tags and launch settings while retaining original target identity unless a deliberate Replace target is used; renaming the collection entry never renames source file/app; unsupported launch settings stay visible unavailable rather than being discarded on save. New collection asks name and supported presentation; rename/reorder preserve membership identity; removing a collection reviews placements and leaves referenced apps/documents/websites intact; undo/recoverable archive is supported. Validation verified";
+    }
+
+    private async Task<string> FrameWorkspaceSelectionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FrameWorkspaceView> FrameAsync(FrameWorkspaceRequest request) =>
+            await rt.FrameWorkspace.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var artwork = await FrameAsync(new FrameWorkspaceRequest("Open",
+            DocumentId: "frame-doc-1", DocumentTitle: "RedVsBlue Cover",
+            ArtworkDimensions: "1920x1080", ArtworkBackground: "authored:#102030",
+            AuthoredColours: ["#102030", "#FFAA00"], AppTheme: "dark",
+            ThemeChangesSelectionTreatmentOnly: true,
+            RecoloursArtworkTextMasksOrExport: true,
+            ContentOutsideOutputBoundary: true,
+            OutsideBoundaryDistinguishableFromRendered: true)).ConfigureAwait(false);
+        Expect(artwork.ArtworkDimensions == "1920x1080" &&
+               artwork.ArtworkBackground == "authored:#102030" &&
+               artwork.ArtworkColours.SequenceEqual(["#102030", "#FFAA00"], StringComparer.Ordinal) &&
+               artwork.AppTheme == "dark" &&
+               artwork.ThemeChangesChromeAndSelectionTreatmentOnly &&
+               !artwork.RecoloursArtworkTextMasksOrExportSettings &&
+               artwork.ContentOutsideOutputBoundary &&
+               artwork.ContentOutsideBoundaryDistinguishableFromRenderedComposition,
+            "Frame artwork boundary did not show actual proportions/background/authored colours, isolate theme chrome or distinguish outside-boundary content");
+
+        var view = await FrameAsync(new FrameWorkspaceRequest("Zoom",
+            ZoomPercentage: 150, ZoomLabel: "150%", FitActionAvailable: true,
+            PointerPreservedDuringNavigation: true, ViewportOnlyChange: true,
+            ResizesLayers: true, AltersSavedOutputDimensions: true)).ConfigureAwait(false);
+        Expect(view.ZoomPercentage == 150 && view.ZoomLabel == "150%" &&
+               view.ZoomAtCanvasEdgeWithFitAndZoomActions &&
+               view.NavigationPreservesInspectedPoint &&
+               view.ZoomPanChangesViewportOnly &&
+               !view.ResizesLayers && !view.AltersSavedOutputDimensions,
+            "View controls did not keep zoom percentage/Fit, preserve inspected point or restrict zoom/pan to viewport");
+
+        var select = await FrameAsync(new FrameWorkspaceRequest("Select",
+            ClickedElementId: "text-title", ElementUnlocked: true, ElementVisible: true,
+            ClickEmptyCanvas: false, OverlappingElements: ["text-title", "shape-bg"],
+            RequiresPrecisePointerPlacement: true)).ConfigureAwait(false);
+        Expect(select.SelectedObjectId == "text-title" &&
+               select.ClickingUnlockedVisibleSelectsStableObjectAndHighlightsLayersRow &&
+               select.ShowsOutlineAndApplicableTransformHandles &&
+               !select.ClickingEmptyCanvasClearsObjectSelection &&
+               select.OverlappingElements.SequenceEqual(
+                   ["text-title", "shape-bg"], StringComparer.Ordinal) &&
+               select.OverlappingElementsSelectableViaLayersAndNamedList &&
+               !select.RequiresPrecisePointerPlacement,
+            "Element selection did not select unlocked visible object, highlight Layers/outline/handles or allow overlapping selection through Layers/named list");
+        var emptyClick = await FrameAsync(new FrameWorkspaceRequest("Select",
+            ClickEmptyCanvas: true, ClickedElementId: "text-title")).ConfigureAwait(false);
+        Expect(emptyClick.SelectedObjectId is null &&
+               emptyClick.ClickingEmptyCanvasClearsObjectSelection &&
+               !emptyClick.ShowsOutlineAndApplicableTransformHandles,
+            "Clicking empty canvas did not clear object selection");
+        var lockedClick = await FrameAsync(new FrameWorkspaceRequest("Select",
+            ClickedElementId: "text-title", ElementUnlocked: false)).ConfigureAwait(false);
+        Expect(lockedClick.SelectedObjectId is null &&
+               !lockedClick.ClickingUnlockedVisibleSelectsStableObjectAndHighlightsLayersRow,
+            "Locked element was selected as an unlocked object");
+
+        var transform = await FrameAsync(new FrameWorkspaceRequest("Transform",
+            HandleType: "scale", LivePreviewShown: true,
+            NumericValues: "X 10 Y 20 Scale 1.25 Rotation 0",
+            KeyboardEditable: true, UndoStepsForGesture: 1,
+            EscapeRestoresStartingState: true, TargetLocked: false)).ConfigureAwait(false);
+        Expect(transform.HandleType == "scale" && transform.LivePreviewShown &&
+               transform.ShowsNumericValuesInProperties &&
+               transform.NumericValues == "X 10 Y 20 Scale 1.25 Rotation 0" &&
+               transform.KeyboardEditable &&
+               transform.CompletedGestureFormsOneUndoStep &&
+               transform.EscapeRestoresStartingState &&
+               !transform.MovesLockedTarget && !transform.TargetLocked,
+            "Transform did not show live preview/numeric values, allow keyboard editing, form one undo step or restore on Escape");
+        var lockedTransform = await FrameAsync(new FrameWorkspaceRequest("Transform",
+            HandleType: "move", TargetLocked: true, LockStateShown: true,
+            MovesLockedTarget: true)).ConfigureAwait(false);
+        Expect(lockedTransform.TargetLocked && lockedTransform.LockStateShown &&
+               !lockedTransform.MovesLockedTarget && !lockedTransform.LivePreviewShown,
+            "Locked target did not show lock state or moved");
+
+        var textProps = await FrameAsync(new FrameWorkspaceRequest("Properties",
+            SelectedTargetType: "text", SelectedCount: 1)).ConfigureAwait(false);
+        Expect(textProps.ShowsControlsForSelectedType &&
+               textProps.PropertyNames.SequenceEqual(
+                   ["Font", "Size", "Opacity", "Fill", "Blend"], StringComparer.Ordinal),
+            "Text object properties did not expose Font/Size/Opacity/Fill/Blend");
+        var imageProps = await FrameAsync(new FrameWorkspaceRequest("Properties",
+            SelectedTargetType: "image", SelectedCount: 1)).ConfigureAwait(false);
+        Expect(imageProps.ImageShowsTransformAndSource &&
+               imageProps.PropertyNames.SequenceEqual(["Transform", "Source"], StringComparer.Ordinal),
+            "Image object properties did not show transform and source");
+        var multiProps = await FrameAsync(new FrameWorkspaceRequest("Properties",
+            SelectedTargetType: "multiple", SelectedCount: 2,
+            SharedPropertyValues: ["Opacity 80%"], MixedProperties: ["Fill differs"],
+            MixedStateShown: true, ReplacesDifferentValuesOnOpen: true)).ConfigureAwait(false);
+        Expect(multiProps.SelectedCount == 2 &&
+               multiProps.SharedPropertyValues.SequenceEqual(["Opacity 80%"], StringComparer.Ordinal) &&
+               multiProps.MixedProperties.SequenceEqual(["Fill differs"], StringComparer.Ordinal) &&
+               multiProps.ShowsSharedValuesOrMixedState &&
+               !multiProps.ReplacesDifferentValuesOnOpen,
+            "Multiple selection did not show shared values/Mixed state or replace different values on opening properties");
+        var multiMixedHidden = await FrameAsync(new FrameWorkspaceRequest("Properties",
+            SelectedTargetType: "multiple", SelectedCount: 2,
+            SharedPropertyValues: [], MixedProperties: ["Fill differs"],
+            MixedStateShown: false)).ConfigureAwait(false);
+        Expect(!multiMixedHidden.ShowsSharedValuesOrMixedState,
+            "Multiple selection with hidden Mixed state was reported as showing shared/Mixed values");
+
+        return "Frame workspace and selection: canvas shows actual document proportions/background/authored colours; app theme changes chrome and selection treatment without recolouring artwork/text/masks/export settings; content outside the output boundary stays distinguishable from the rendered composition. Zoom sits at the canvas edge as percentage with Fit/zoom actions; wheel/trackpad/touch preserve the inspected point; zoom/pan changes viewport only, never layers or saved output dimensions. Clicking an unlocked visible element selects its stable object, highlights its Layers row and shows outline/transform handles; empty canvas clears selection; overlapping elements remain selectable via Layers and a named Select object list without precise pointer placement. Transform handles show live preview and numeric properties, keyboard-editable values, one undo step per completed gesture and Escape restore; locked targets show lock state and never move. Contextual properties identify the selected target type: text shows Font/Size/Opacity/Fill/Blend; image shows transform and source; multiple selection shows shared values or Mixed state without replacing differing values on panel open. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()

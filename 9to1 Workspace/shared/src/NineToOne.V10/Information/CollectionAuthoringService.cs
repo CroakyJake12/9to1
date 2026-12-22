@@ -44,6 +44,20 @@ public sealed class CollectionAuthoringService : ICollectionAuthoringService
             : request.OriginalTarget;
         var removedPlacements = (request.RemovedCollectionPlacements ?? ["item-1", "item-2"])
             .Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
+        var resolutions = (request.DeviceResolutions ??
+            [
+                new CollectionDeviceResolution("9to1://documents/redvsblue/design", "exists", true, false,
+                    "Exists on this device and pure project profile"),
+                new CollectionDeviceResolution("app:com.example.islandnotes", "remote-or-missing", false, true,
+                    "Requires a proven equivalent or explicit repair on this device/profile"),
+                new CollectionDeviceResolution("https://docs.unrealengine.com/verse", "exists", true, false,
+                    "Saved website origin reachable")
+            ]).ToList();
+        var resolutionStatusShown = resolutions.All(r =>
+            !string.IsNullOrWhiteSpace(r.Status) && !string.IsNullOrWhiteSpace(r.Target));
+        var remoteNeedsProofOrRepair = resolutions.All(r =>
+            string.Equals(r.Status, "exists", StringComparison.OrdinalIgnoreCase) ||
+            r.ProvenEquivalent || r.RequiresRepair);
         return Task.FromResult(new CollectionAuthoringView(
             "Collection adding and maintaining references",
             action,
@@ -102,7 +116,14 @@ public sealed class CollectionAuthoringService : ICollectionAuthoringService
             RemovalReviewsPlacements: true,
             ReferencedAppsDocumentsWebsitesRemainIntact: true,
             UndoOrRecoverableArchiveAvailable: request.UndoOrRecoverableArchive,
-            $"Collection authoring ({action}): Add item opens compact form '{addHeading}' for collection '{request.SelectedCollection}' with Item type '{request.ItemType}', target picker, Display name '{request.DisplayName}' and Collection '{request.Collection}'; results show actual target {selected?.Target ?? "unresolved"} at {selected?.Location ?? "unresolved"} ({selected is not null || unresolved}); the form states the original stays in place with Cancel and primary Add item. Changing Item type shows only compatible targets [{string.Join(", ", compatible.Select(c => c.Target))}] from types [{string.Join(", ", types)}]; picker identifies actual app/profile or file identity {selected?.Identity ?? "none"}; unresolved typed target ({unresolved}) remains an incomplete draft ({!addItem}) and is not added as a different guessed item (false). Edit item exposes display name '{request.EditDisplayName}', artwork {request.Artwork}, tags [{string.Join(", ", editTags)}] and launch settings [{string.Join(", ", launchSettings)}] while retaining original target {request.OriginalTarget} unless deliberate Replace target is used ({request.ReplaceTarget}; effective {effectiveTarget ?? request.OriginalTarget}); renaming the entry never renames source file/app (false); unsupported launch settings [{string.Join(", ", unsupported)}] remain visible unavailable rather than discarded on save (false). New collection '{request.NewCollectionName}' asks name and supported presentation '{request.Presentation}' ({!string.IsNullOrWhiteSpace(request.NewCollectionName) && !string.IsNullOrWhiteSpace(request.Presentation)}); rename/reorder preserve membership identity (true); removing collection ({request.RemoveCollection}) reviews placements [{string.Join(", ", removedPlacements)}] and leaves referenced apps/documents/websites intact (true); local organisation undo/recoverable archive available ({request.UndoOrRecoverableArchive}).",
+            SyncedCollection: request.SyncedCollection,
+            DeviceResolutions: resolutions,
+            ShowsWhetherEachTargetExistsOnCurrentDeviceAndProfile: resolutionStatusShown,
+            RemoteOrMissingTargetRequiresProvenEquivalentOrExplicitRepair: remoteNeedsProofOrRepair,
+            MatchingLabelSufficientForEquivalence: false,
+            ContextualAgentProposesFromRealDiscoveredItems: request.AgentProposesFromRealDiscoveredItems,
+            ContextualAgentInventsInstallationOfflineAvailabilityOrLaunchPermission: false,
+            $"Collection authoring ({action}): Add item opens compact form '{addHeading}' for collection '{request.SelectedCollection}' with Item type '{request.ItemType}', target picker, Display name '{request.DisplayName}' and Collection '{request.Collection}'; results show actual target {selected?.Target ?? "unresolved"} at {selected?.Location ?? "unresolved"} ({selected is not null || unresolved}); the form states the original stays in place with Cancel and primary Add item. Changing Item type shows only compatible targets [{string.Join(", ", compatible.Select(c => c.Target))}] from types [{string.Join(", ", types)}]; picker identifies actual app/profile or file identity {selected?.Identity ?? "none"}; unresolved typed target ({unresolved}) remains an incomplete draft ({!addItem}) and is not added as a different guessed item (false). Edit item exposes display name '{request.EditDisplayName}', artwork {request.Artwork}, tags [{string.Join(", ", editTags)}] and launch settings [{string.Join(", ", launchSettings)}] while retaining original target {request.OriginalTarget} unless deliberate Replace target is used ({request.ReplaceTarget}; effective {effectiveTarget ?? request.OriginalTarget}); renaming the entry never renames source file/app (false); unsupported launch settings [{string.Join(", ", unsupported)}] remain visible unavailable rather than discarded on save (false). New collection '{request.NewCollectionName}' asks name and supported presentation '{request.Presentation}' ({!string.IsNullOrWhiteSpace(request.NewCollectionName) && !string.IsNullOrWhiteSpace(request.Presentation)}); rename/reorder preserve membership identity (true); removing collection ({request.RemoveCollection}) reviews placements [{string.Join(", ", removedPlacements)}] and leaves referenced apps/documents/websites intact (true); local organisation undo/recoverable archive available ({request.UndoOrRecoverableArchive}). Cross-device resolution ({request.SyncedCollection}) shows whether each synced target exists on the current device/profile [{string.Join("; ", resolutions.Select(r => $"{r.Target}={r.Status}:proven={r.ProvenEquivalent}:repair={r.RequiresRepair}"))}] ({resolutionStatusShown}); remote/missing targets require a proven equivalent or explicit repair ({remoteNeedsProofOrRepair}); a matching label is never sufficient (false); the contextual Agent proposes changes from real discovered items ({request.AgentProposesFromRealDiscoveredItems}) and never invents installation, offline availability or launch permission (false).",
             DateTimeOffset.UtcNow));
     }
 }

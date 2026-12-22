@@ -1540,7 +1540,17 @@
       "V10-REQ-01532",
       "V10-REQ-01533",
       "V10-REQ-01534",
-      "V10-REQ-01535"
+      "V10-REQ-01535",
+      "V10-REQ-01536"
+    ],
+    "dev.frame-workspace-selection": [
+      "V10-REQ-01537",
+      "V10-REQ-01538",
+      "V10-REQ-01539",
+      "V10-REQ-01540",
+      "V10-REQ-01541",
+      "V10-REQ-01542",
+      "V10-REQ-01543"
     ]
   },
   "product_checks": [

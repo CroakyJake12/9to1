@@ -2,6 +2,13 @@ namespace NineToOne.V10.Contracts;
 
 /// <summary>Collection adding and maintaining references: add-item form,
 /// compatible target selection, item editing and collection editing.</summary>
+public sealed record CollectionDeviceResolution(
+    string Target,
+    string Status,
+    bool ProvenEquivalent,
+    bool RequiresRepair,
+    string? Detail = null);
+
 public sealed record CollectionTargetCandidate(
     string ItemType,
     string Target,
@@ -40,7 +47,12 @@ public sealed record CollectionAuthoringRequest(
     IReadOnlyList<string>? RemovedCollectionPlacements = null,
     bool RemoveCollection = false,
     bool DeletesReferencedTargets = false,
-    bool UndoOrRecoverableArchive = true);
+    bool UndoOrRecoverableArchive = true,
+    bool SyncedCollection = true,
+    IReadOnlyList<CollectionDeviceResolution>? DeviceResolutions = null,
+    bool MatchingLabelSufficientForEquivalence = false,
+    bool AgentProposesFromRealDiscoveredItems = true,
+    bool AgentInventsInstallationOfflineAvailabilityOrLaunchPermission = false);
 
 public interface ICollectionAuthoringService
 {
@@ -96,5 +108,12 @@ public sealed record CollectionAuthoringView(
     bool RemovalReviewsPlacements,
     bool ReferencedAppsDocumentsWebsitesRemainIntact,
     bool UndoOrRecoverableArchiveAvailable,
+    bool SyncedCollection,
+    IReadOnlyList<CollectionDeviceResolution> DeviceResolutions,
+    bool ShowsWhetherEachTargetExistsOnCurrentDeviceAndProfile,
+    bool RemoteOrMissingTargetRequiresProvenEquivalentOrExplicitRepair,
+    bool MatchingLabelSufficientForEquivalence,
+    bool ContextualAgentProposesFromRealDiscoveredItems,
+    bool ContextualAgentInventsInstallationOfflineAvailabilityOrLaunchPermission,
     string Message,
     DateTimeOffset At);
