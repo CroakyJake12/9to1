@@ -216,6 +216,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.wave-timeline-transport", WaveTimelineTransportAsync).ConfigureAwait(false);
         await Add(checks, "dev.wave-clip-editing", WaveClipEditingAsync).ConfigureAwait(false);
         await Add(checks, "dev.wave-mixer-recording-effects", WaveMixerRecordingEffectsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.wave-stem-export", WaveStemExportAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -35798,6 +35799,177 @@ public sealed class VerificationRunner
             "Device loss did not retain recoverable captured material, report interruption or avoid discarding earlier takes/presenting take complete");
 
         return "Wave mixer, recording and effects: mixer shows one channel strip per visible track plus a distinct Master strip, each with name/meter/gain fader numeric dB/pan; selecting a strip identifies its track and mixer scrolling never moves clips/playhead. Meters/peaks derive from actual monitored/playing signal; silence, stopped playback and disconnected output are distinct states; clipping uses the shared warning treatment and remains inspectable after the peak; theme colours never change numerical values. Effects target the selected clip or track and state scope in the panel title; effect chain shows ordered named entries with enable/bypass/parameters; reorder/reset/remove are undoable and bypass preserves settings; unavailable effects remain visible with repair information. Master chain and selected output device appear at mixer end with ready/unavailable state; project save retains the mix and device-specific choice uses device preference scope rather than asset reference. Record setup shows selected input/target/armed/monitoring before capture, displays repair actions for missing permission/unavailable input, and selecting a microphone never starts capture until Record. Recording shows unmistakable state/elapsed/Stop, associates captured audio with target track and actual source, finalises before presenting the take complete, and device loss retains recoverable material and reports interruption without discarding earlier takes. Validation verified";
+    }
+
+    private async Task<string> WaveStemExportAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<WaveStemExportView> StemAsync(WaveStemExportRequest request) =>
+            await rt.WaveStemExport.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var setup = await StemAsync(new WaveStemExportRequest("Open",
+            SourceClipId: "clip-1", SourceRevision: "rev-7",
+            ProcessingDestination: "C:/Projects/RedVsBlue/Wave/Stems",
+            SeparationMode: "4-stem", AvailableModes: ["2-stem", "4-stem"],
+            UnsupportedMode: "6-stem",
+            UnsupportedModeExplanation: "Backend supports 2 or 4 stems",
+            ProposedOutputTracks: ["Vocals", "Drums", "Bass", "Other instruments"],
+            KeepOriginalTrack: true, SourceClipPlacement: "track-1 @ 0.0s",
+            TurningOffPlacementDeletesSourceFile: true)).ConfigureAwait(false);
+        Expect(setup.CompactStemSheetNamesSourceDestinationModeAndOutputs &&
+               setup.SourceClipId == "clip-1" && setup.SourceRevision == "rev-7" &&
+               setup.ProcessingDestination == "C:/Projects/RedVsBlue/Wave/Stems" &&
+               setup.SeparationMode == "4-stem" &&
+               setup.AvailableModes.SequenceEqual(["2-stem", "4-stem"], StringComparer.Ordinal) &&
+               setup.FourStemModeShowsVocalsDrumsBassAndOther &&
+               setup.UnsupportedMode == "6-stem" &&
+               setup.UnsupportedModeUnavailableWithExplanation &&
+               setup.UnsupportedModeExplanation == "Backend supports 2 or 4 stems",
+            "Stem setup did not name source/destination/mode/outputs, show 4-stem outputs or mark unsupported mode unavailable with explanation");
+        Expect(setup.KeepOriginalTrack && setup.OriginalTrackAndPlacementShown &&
+               setup.GeneratedTracksSeparateWithSourceProvenance &&
+               !setup.TurningOffPlacementDeletesSourceFile,
+            "Original track placement/provenance was not shown or disabling placement could delete the source file");
+
+        var running = await StemAsync(new WaveStemExportRequest("Start",
+            JobState: "Running", UsableOutputConfirmed: false,
+            CancelJob: true, PreservesOriginal: true,
+            OffersRetryOnSameReviewedInputs: true,
+            RetryRevalidatesSourceRevisionPermissionsCapacity: true,
+            ReconcilesUncertainOutputReceipt: true,
+            DuplicatesOutput: true)).ConfigureAwait(false);
+        Expect(running.ExposesPendingRunningFailedCancelledCompleteAndCancelAction &&
+               running.CancelVisible &&
+               !running.GeneratedTracksOnlyAfterUsableOutputConfirmed &&
+               running.CancelOrFailurePreservesOriginal &&
+               running.OffersRetryOnSameReviewedInputs &&
+               running.RetryRevalidatesSourceRevisionPermissionsCapacity &&
+               running.ReconcilesUncertainOutputReceipt &&
+               !running.DuplicatesOutput,
+            "Job start/cancel did not expose states/cancel, wait for usable output, preserve original/retry or avoid duplicate output");
+        var complete = await StemAsync(new WaveStemExportRequest("Start",
+            JobState: "Complete", UsableOutputConfirmed: true,
+            StemOutputs:
+            [
+                new WaveStemOutput("Vocals", "stem-vocals", 0, 12, true),
+                new WaveStemOutput("Drums", "stem-drums", 0, 12, true),
+                new WaveStemOutput("Bass", "stem-bass", 0, 12, true),
+                new WaveStemOutput("Other instruments", "stem-other", 0, 12, true)
+            ], SuccessfulOutputsEditableClipsOnNamedTracks: true,
+            SharesOriginalTimingReference: true,
+            AlignmentAndDurationCheckedBeforeInsertion: true))
+            .ConfigureAwait(false);
+        Expect(complete.JobState == "Complete" &&
+               complete.GeneratedTracksOnlyAfterUsableOutputConfirmed &&
+               complete.SuccessfulOutputsBecomeIndividuallyEditableClipsOnNamedTracks &&
+               complete.OutputsShareOriginalTimingReference &&
+               complete.AlignmentAndDurationCheckedBeforeInsertion &&
+               complete.MissingOutputs.Count == 0,
+            "Complete stem job did not insert individually editable aligned clips on named tracks after usable output confirmed");
+
+        var partial = await StemAsync(new WaveStemExportRequest("StemAlignment",
+            JobState: "Complete", UsableOutputConfirmed: true,
+            StemOutputs:
+            [
+                new WaveStemOutput("Vocals", "stem-vocals", 0, 12, true),
+                new WaveStemOutput("Drums", "stem-drums", 0, 12, false, "Backend returned no usable drums output"),
+                new WaveStemOutput("Bass", "stem-bass", 0, 12, true),
+                new WaveStemOutput("Other instruments", "stem-other", 0, 12, false, "Backend returned no usable other output")
+            ], PartialResultIdentifiesMissingOutputs: true,
+            PartialPresentedAsComplete: true)).ConfigureAwait(false);
+        Expect(partial.MissingOutputs.SequenceEqual(
+                   ["Drums", "Other instruments"], StringComparer.Ordinal) &&
+               partial.PartialResultIdentifiesMissingOutputs &&
+               !partial.PartialResultPresentedAsComplete &&
+               !partial.SuccessfulOutputsBecomeIndividuallyEditableClipsOnNamedTracks,
+            "Partial stem result did not identify missing outputs, presented incomplete set complete or inserted incomplete outputs");
+        var badAlignment = await StemAsync(new WaveStemExportRequest("StemAlignment",
+            StemOutputs: [new WaveStemOutput("Vocals", "stem-vocals", 0, 0, true)]))
+            .ConfigureAwait(false);
+        Expect(!badAlignment.AlignmentAndDurationCheckedBeforeInsertion,
+            "Stem output with zero duration was treated as alignment-checked");
+
+        var exportSheet = await StemAsync(new WaveStemExportRequest("Export",
+            ProjectName: "RedVsBlue Wave Session", ProjectRevision: "rev-12",
+            SelectedRange: "0.0 - 12.0", Format: "WAV", SampleRate: 48000,
+            Channels: "Stereo", FileName: "mix.wav",
+            Destination: "C:/Projects/RedVsBlue/Wave/Exports",
+            MixAndEffectAvailability: "Mix and effects available for range",
+            CancelReturnsSameProjectAndSelection: true,
+            ChangesMixSettings: true)).ConfigureAwait(false);
+        Expect(exportSheet.ExportSheetShowsSourceRevisionRangeFormatRateChannelsFileDestination &&
+               exportSheet.ProjectName == "RedVsBlue Wave Session" &&
+               exportSheet.ProjectRevision == "rev-12" &&
+               exportSheet.Format == "WAV" && exportSheet.SampleRate == 48000 &&
+               exportSheet.Channels == "Stereo" && exportSheet.FileName == "mix.wav" &&
+               exportSheet.Destination == "C:/Projects/RedVsBlue/Wave/Exports" &&
+               exportSheet.MixAndEffectAvailability == "Mix and effects available for range" &&
+               exportSheet.CancelReturnsSameProjectAndSelectionWithoutChangingMix &&
+               !exportSheet.ChangesMixSettings,
+            "Export audio sheet did not show source/project/revision/range/format/rate/channels/file/destination, mix/effect availability or preserve mix on cancel");
+
+        var validExport = await StemAsync(new WaveStemExportRequest("ExportValidate",
+            SourceAvailable: true, SupportedFormatSettings: true, EffectsAvailable: true,
+            DestinationWritable: true, UnsupportedRateChannelCombination: false,
+            MissingProcessing: false)).ConfigureAwait(false);
+        Expect(validExport.ValidatesSourceFormatSettingsEffectsAndDestination &&
+               validExport.ExportEnabled &&
+               !validExport.UnsupportedRateChannelCombination,
+            "Valid export settings were not enabled after validating source/format/effects/destination");
+        var badRate = await StemAsync(new WaveStemExportRequest("ExportValidate",
+            SampleRate: 384000, Channels: "7.1", OutputChannelCount: 8,
+            UnsupportedRateChannelCombination: true,
+            RateOrChannelExplanation: "Rate/channel combination is unsupported by this format")).ConfigureAwait(false);
+        Expect(badRate.UnsupportedRateChannelCombination &&
+               badRate.ShowsRateChannelExplanationNextToField &&
+               badRate.RateOrChannelExplanation == "Rate/channel combination is unsupported by this format" &&
+               !badRate.ExportEnabled,
+            "Unsupported rate/channel combination did not explain next to the field or disable export");
+        var missingProcessing = await StemAsync(new WaveStemExportRequest("ExportValidate",
+            MissingProcessing: true, RepairOrExplicitChangedExportChoice: true,
+            OmitsMissingProcessingFromMix: false)).ConfigureAwait(false);
+        Expect(missingProcessing.MissingProcessingRequiresRepairOrExplicitChangedChoice &&
+               missingProcessing.ExportEnabled &&
+               !missingProcessing.OmitsMissingProcessingFromSupposedlySuccessfulMix,
+            "Missing processing did not require repair or explicit changed export choice");
+        var omittedProcessing = await StemAsync(new WaveStemExportRequest("ExportValidate",
+            MissingProcessing: true, RepairOrExplicitChangedExportChoice: false,
+            OmitsMissingProcessingFromMix: true)).ConfigureAwait(false);
+        Expect(!omittedProcessing.MissingProcessingRequiresRepairOrExplicitChangedChoice &&
+               !omittedProcessing.OmitsMissingProcessingFromSupposedlySuccessfulMix &&
+               !omittedProcessing.ExportEnabled,
+            "Missing processing was omitted from a supposedly successful mix");
+
+        var outcome = await StemAsync(new WaveStemExportRequest("ExportOutcome",
+            ExportStage: "complete", ActualFile: "RedVsBlue Mix.wav",
+            RenderedRange: "0.0 - 12.0", OpenAvailable: true, ShowInFilesAvailable: true,
+            OutputDurationSeconds: 12, OutputChannelCount: 2,
+            MatchesChosenRangeAndSettings: true,
+            NativeProjectSaveState: "Saved", HeaderSeparatesNativeProjectSave: true))
+            .ConfigureAwait(false);
+        Expect(outcome.DistinguishesRenderingWritingFailedCancelledComplete &&
+               outcome.ExposesActualFileAndRenderedRangeWithOpenAndShowInFiles &&
+               outcome.ActualFile == "RedVsBlue Mix.wav" &&
+               outcome.RenderedRange == "0.0 - 12.0" &&
+               outcome.OpenAvailable && outcome.ShowInFilesAvailable &&
+               outcome.OutputReflectsChosenRangeAndSettings &&
+               outcome.NativeProjectSaveRemainsSeparateHeaderState,
+            "Export outcome did not expose actual file/range with Open/Show in Files, reflect chosen range/settings or keep native save separate");
+        var failedOutcome = await StemAsync(new WaveStemExportRequest("ExportOutcome",
+            ExportStage: "failed", ActualFile: "", RenderedRange: "",
+            OpenAvailable: false, ShowInFilesAvailable: false)).ConfigureAwait(false);
+        Expect(failedOutcome.ExportStage == "failed" &&
+               failedOutcome.DistinguishesRenderingWritingFailedCancelledComplete &&
+               !failedOutcome.ExposesActualFileAndRenderedRangeWithOpenAndShowInFiles,
+            "Failed export outcome was treated as exposing a completed output");
+        var badOutput = await StemAsync(new WaveStemExportRequest("ExportOutcome",
+            ExportStage: "complete", MatchesChosenRangeAndSettings: false))
+            .ConfigureAwait(false);
+        Expect(!badOutput.OutputReflectsChosenRangeAndSettings,
+            "Output not reflecting chosen range/settings was treated as matching");
+
+        return "Wave split stems and export: compact stem sheet names selected source, processing destination, separation mode and proposed output tracks; 4-stem shows Vocals/Drums/Bass/Other instruments; available modes come from the backend and unsupported modes are unavailable with explanation. Keep original track and source placement are shown; generated tracks are separate with source provenance, and disabling placement never deletes the source file. Start/cancel captures revision/range/backend/outputs; job states Pending/Running/Failed/Cancelled/Complete and cancel are exposed; generated tracks appear only after usable output is confirmed; cancel/failure preserves original and offers retry on same reviewed inputs with revision/permission/capacity revalidation and uncertain-receipt reconciliation, never duplicating output. Successful outputs become individually editable aligned clips on named tracks sharing original timing; alignment/duration are checked before insertion; partial results identify missing outputs instead of presenting an incomplete set complete. Export audio sheet shows project/revision/range/format/rate/channels/file/destination and mix/effect availability; cancel returns the same project/selection without changing mix. Validation checks source/format/effects/destination; unsupported rate/channel combinations explain beside the field; missing processing requires repair or explicit changed choice and is never omitted from a supposedly successful mix. Outcome distinguishes rendering/writing/failed/cancelled/complete; completion exposes actual file/rendered range with Open/Show in Files, output duration/channels match chosen range/settings, and native project save remains separate in the header. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
