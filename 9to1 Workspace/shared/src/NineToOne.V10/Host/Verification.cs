@@ -253,6 +253,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-actions-nodes-connections", PresentActionsNodesConnectionsAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-actions-inspector-diagnostics-preview", PresentActionsInspectorDiagnosticsPreviewAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-playback-layout", PresentPlaybackLayoutAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-playback-controls", PresentPlaybackControlsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -42124,6 +42125,189 @@ public sealed class VerificationRunner
             "Blank title/node/revisions/selected slide/connection/slide titles/time, incomplete dropdown/controls/missing lists or disabled viewport/start/layout/privacy safeguards were treated as valid");
 
         return "Present Actions viewport continuity and presenter start/layout: dragging a node header changes authored graph position as one undoable gesture while dragging blank space with Pan or the middle button changes only the personal viewport; wheel/pinch zoom preserves its focal point, Fit graph includes visible labels and relevant node bounds, the transition-owned region has a labelled group boundary with extension nodes visibly outside it, returning to Transitions retains custom extensions or shows Custom/Advanced when round-trip is impossible, and neither viewport movement nor switching editors copies the graph, resets saved parameters or starts a preview. The header Present play button starts from the selected slide using the current committed presentation and variant revision; its adjacent dropdown offers From beginning, From current slide and Choose audience output; accepted edits still saving are identified with Wait for save or Present last saved revision; required missing media/fonts/outputs appear in preparation results with deliberate continuation only where a supported degraded result exists; starting creates one playback session while preserving authoring slide, selection and viewport. The private presenter layout places the title and Private display label top left with actual audience connection state and End presentation top right; a large current audience-slide preview occupies the left portion above Previous slide, slide counter with dropdown, Next slide, Pointer, Live ink and Pause; the right column contains Next slide with preview, private Slide Notes and elapsed session time; a lower privacy label identifies the private display and notes, timing, thumbnails, editing handles and controls never enter audience output by default. Validation certified\";";
+    }
+
+    private async Task<string> PresentPlaybackControlsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentPlaybackControlsView> PlaybackAsync(PresentPlaybackControlsRequest request) =>
+            await rt.PresentPlaybackControls.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await PlaybackAsync(new PresentPlaybackControlsRequest("PlaybackControls",
+            PresentationId: "present-deck-1",
+            TriggerInput: "Next", RequestedSlideStableId: "slide-4",
+            NavigationKeysIssueOneRequestEachThroughActionsRuntime: true,
+            SlideCounterOpensLabelledThumbnailChooserSelectingRequestsStableIdentity: true,
+            SequentialSlides: ["slide-1", "slide-2", "slide-4"],
+            SkippedSlides: ["slide-3"],
+            SkippedSlidesOmittedFromSequentialButExplicitlySelectable: true,
+            AtBoundaryUnavailableDirectionDisabledOrNextOffersEndPresentation: true,
+            AvailableOutputs: ["Stage display", "Meeting room"],
+            CurrentOutput: "Stage display",
+            ChooseAudienceOutputListsActualDisplaysAndCurrentDestination: true,
+            ApplyingNewOutputTransfersOnlyAudienceSurface: true,
+            DisconnectedOutputShowsDisconnectedAndOffersReconnectOrChooseAnotherWithoutFalseFrames: true,
+            DisconnectedOutputState: "Disconnected",
+            MultipleNavigationRequestsIssuedForOneActivation: true,
+            SkippedSlidesRemovedFromExplicitSelection: true,
+            OutputChangeMovesPresenterLayoutOrClaimsFalseFrames: true,
+            ActiveTransientMode: "Live ink",
+            SelectedPenSettings: "Pen 2 · 3 px · #1F6FEB",
+            InkOverflowMenu: ["Clear current slide ink", "Clear all session ink", "Save ink to slide"],
+            PointerAndLiveInkMutuallyExclusiveTransientModesWithClearSelectedState: true,
+            PointerMovementShowsTemporaryPointerInAudienceFrame: true,
+            LiveInkCapturesOneStrokePerPressAndReleaseUsingPresentationPenSettings: true,
+            SessionInkAssociatedWithCurrentSlideAndReturnsOnRevisit: true,
+            OverflowMenuOffersClearCurrentClearAllSaveToSlide: true,
+            AuthoringTarget: "slide-2", AuthoringRevision: "rev 12",
+            SaveInkIdentifiesAuthoringTargetAndRevisionThenCommitsEditableStrokesThroughSharedEngine: true,
+            CancelledGestureCreatesNoInkObject: true,
+            PointerAndLiveInkActiveTogether: true,
+            CancelledGestureCreatesInkObject: true,
+            SaveInkFlattensStrokesOrSkipsRevisionId: true,
+            PauseIsActive: true,
+            PauseFreezesTimedProgressionElapsedClockAndPausableMediaLabelBecomesResume: true,
+            NonPausableItems: ["Embedded video"],
+            NonPausableItemsIndividuallyIdentified: true,
+            ManualNavigationAvailableWhilePausedResetsNewSlidePendingTimer: true,
+            ResumeContinuesRetainedStateNotRestartAllAnimations: true,
+            PendingNavigationDoesNotExecuteTwiceAcrossPauseResumeAroundCompletion: true,
+            ScrollingOrSelectingPrivateNotesDoesNotNavigateOrDrawInk: true,
+            PresenterNotesReadOnlyWithEditNotesReturnRouteToAuthoring: true,
+            PauseButtonLabel: "Resume",
+            PauseRestartsAllAnimationsOnResume: true,
+            PendingNavigationExecutesTwice: true,
+            NotesInteractionNavigatesOrDrawsInk: true,
+            NotesEditableDirectlyInPresenterView: true,
+            SessionRevision: "rev 12",
+            ResolvedSources: ["workbook-1", "media-2"],
+            ChangedSlides: ["slide-3"], ChangedActions: ["node-4"],
+            ChangedSources: ["workbook-1"],
+            UpdateAvailableIndicatorShownWhenOtherViewChanges: true,
+            SelectingIndicatorOpensReviewOfChangedSlidesActionsAndLinkedSources: true,
+            ApplyAtNextSlideBoundaryRefreshesOnlyAfterValidSafeBoundary: true,
+            CancelKeepsSessionCurrentSnapshot: true,
+            ActiveSlideOrRequiredActionDisappearingRequiresValidContinuationSelection: true,
+            LiveDataLinkDoesNotProduceUnreviewedMidFrameChange: true,
+            ApplyRefreshMidFrameOrAtUnsafeBoundary: true,
+            LiveDataChangeAppliesUnreviewedMidFrame: true,
+            CancelUpdatesSessionSnapshot: true,
+            RefreshContinuesWithoutContinuationWhenActiveDisappears: true)).ConfigureAwait(false);
+        Expect(all.NavigationKeysIssueOneRequestEachThroughActionsRuntime &&
+               all.SlideCounterOpensLabelledThumbnailChooserSelectingRequestsStableIdentity &&
+               all.SkippedSlidesOmittedFromSequentialButExplicitlySelectable &&
+               !all.MultipleNavigationRequestsIssuedForOneActivation &&
+               !all.SkippedSlidesRemovedFromExplicitSelection &&
+               all.AtBoundaryUnavailableDirectionDisabledOrNextOffersEndPresentation &&
+               all.ChooseAudienceOutputListsActualDisplaysAndCurrentDestination &&
+               all.ApplyingNewOutputTransfersOnlyAudienceSurface &&
+               !all.OutputChangeMovesPresenterLayoutOrClaimsFalseFrames &&
+               all.DisconnectedOutputShowsDisconnectedAndOffersReconnectOrChooseAnotherWithoutFalseFrames &&
+               all.PointerAndLiveInkMutuallyExclusiveTransientModesWithClearSelectedState &&
+               !all.PointerAndLiveInkActiveTogether &&
+               all.PointerMovementShowsTemporaryPointerInAudienceFrame &&
+               all.LiveInkCapturesOneStrokePerPressAndReleaseUsingPresentationPenSettings &&
+               all.SessionInkAssociatedWithCurrentSlideAndReturnsOnRevisit &&
+               all.OverflowMenuOffersClearCurrentClearAllSaveToSlide &&
+               all.InkOverflowMenu.SequenceEqual(
+                   ["Clear current slide ink", "Clear all session ink", "Save ink to slide"],
+                   StringComparer.Ordinal) &&
+               all.SaveInkIdentifiesAuthoringTargetAndRevisionThenCommitsEditableStrokesThroughSharedEngine &&
+               !all.SaveInkFlattensStrokesOrSkipsRevisionId &&
+               all.CancelledGestureCreatesNoInkObject &&
+               !all.CancelledGestureCreatesInkObject &&
+               all.PauseFreezesTimedProgressionElapsedClockAndPausableMediaLabelBecomesResume &&
+               all.NonPausableItemsIndividuallyIdentified &&
+               all.ManualNavigationAvailableWhilePausedResetsNewSlidePendingTimer &&
+               all.ResumeContinuesRetainedStateNotRestartAllAnimations &&
+               !all.PauseRestartsAllAnimationsOnResume &&
+               all.PendingNavigationDoesNotExecuteTwiceAcrossPauseResumeAroundCompletion &&
+               !all.PendingNavigationExecutesTwice &&
+               all.ScrollingOrSelectingPrivateNotesDoesNotNavigateOrDrawInk &&
+               !all.NotesInteractionNavigatesOrDrawsInk &&
+               all.PresenterNotesReadOnlyWithEditNotesReturnRouteToAuthoring &&
+               !all.NotesEditableDirectlyInPresenterView &&
+               all.UpdateAvailableIndicatorShownWhenOtherViewChanges &&
+               all.SelectingIndicatorOpensReviewOfChangedSlidesActionsAndLinkedSources &&
+               all.ApplyAtNextSlideBoundaryRefreshesOnlyAfterValidSafeBoundary &&
+               !all.ApplyRefreshMidFrameOrAtUnsafeBoundary &&
+               all.CancelKeepsSessionCurrentSnapshot && !all.CancelUpdatesSessionSnapshot &&
+               all.ActiveSlideOrRequiredActionDisappearingRequiresValidContinuationSelection &&
+               !all.RefreshContinuesWithoutContinuationWhenActiveDisappears &&
+               all.LiveDataLinkDoesNotProduceUnreviewedMidFrameChange &&
+               !all.LiveDataChangeAppliesUnreviewedMidFrame,
+            "Present playback controls did not satisfy single navigation requests, stable slide selection, skipped omission/explicit selection, boundary End presentation, output list/current destination/audience-only transfer/disconnected state, Pointer/Live ink exclusivity and stroke/session/save/cancel semantics, Pause/Resume freeze/timer/non-pausable/manual-navigation/notes-read-only semantics, or Update available review/safe-boundary apply/Cancel snapshot/continuation selection/live Data isolation");
+
+        var wrong = await PlaybackAsync(new PresentPlaybackControlsRequest("PlaybackControls",
+            TriggerInput: "", RequestedSlideStableId: "",
+            NavigationKeysIssueOneRequestEachThroughActionsRuntime: true,
+            SlideCounterOpensLabelledThumbnailChooserSelectingRequestsStableIdentity: true,
+            SequentialSlides: [], SkippedSlides: ["slide-9"],
+            SkippedSlidesOmittedFromSequentialButExplicitlySelectable: true,
+            AtBoundaryUnavailableDirectionDisabledOrNextOffersEndPresentation: false,
+            AvailableOutputs: ["Stage display"], CurrentOutput: "Missing display",
+            ChooseAudienceOutputListsActualDisplaysAndCurrentDestination: true,
+            ApplyingNewOutputTransfersOnlyAudienceSurface: false,
+            DisconnectedOutputShowsDisconnectedAndOffersReconnectOrChooseAnotherWithoutFalseFrames: true,
+            DisconnectedOutputState: "Connected",
+            ActiveTransientMode: "Both", SelectedPenSettings: "",
+            InkOverflowMenu: ["Clear all session ink"],
+            PointerAndLiveInkMutuallyExclusiveTransientModesWithClearSelectedState: true,
+            PointerMovementShowsTemporaryPointerInAudienceFrame: false,
+            LiveInkCapturesOneStrokePerPressAndReleaseUsingPresentationPenSettings: true,
+            SessionInkAssociatedWithCurrentSlideAndReturnsOnRevisit: false,
+            OverflowMenuOffersClearCurrentClearAllSaveToSlide: true,
+            AuthoringTarget: "", AuthoringRevision: "",
+            SaveInkIdentifiesAuthoringTargetAndRevisionThenCommitsEditableStrokesThroughSharedEngine: true,
+            CancelledGestureCreatesNoInkObject: false,
+            PauseIsActive: false,
+            PauseFreezesTimedProgressionElapsedClockAndPausableMediaLabelBecomesResume: true,
+            NonPausableItems: [], NonPausableItemsIndividuallyIdentified: true,
+            ManualNavigationAvailableWhilePausedResetsNewSlidePendingTimer: false,
+            ResumeContinuesRetainedStateNotRestartAllAnimations: false,
+            PendingNavigationDoesNotExecuteTwiceAcrossPauseResumeAroundCompletion: false,
+            ScrollingOrSelectingPrivateNotesDoesNotNavigateOrDrawInk: false,
+            PresenterNotesReadOnlyWithEditNotesReturnRouteToAuthoring: false,
+            PauseButtonLabel: "Pause",
+            SessionRevision: "", ResolvedSources: [],
+            ChangedSlides: [], ChangedActions: [], ChangedSources: [],
+            UpdateAvailableIndicatorShownWhenOtherViewChanges: false,
+            SelectingIndicatorOpensReviewOfChangedSlidesActionsAndLinkedSources: true,
+            ApplyAtNextSlideBoundaryRefreshesOnlyAfterValidSafeBoundary: false,
+            CancelKeepsSessionCurrentSnapshot: false,
+            ActiveSlideOrRequiredActionDisappearingRequiresValidContinuationSelection: false,
+            LiveDataLinkDoesNotProduceUnreviewedMidFrameChange: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.NavigationKeysIssueOneRequestEachThroughActionsRuntime &&
+               !wrong.SlideCounterOpensLabelledThumbnailChooserSelectingRequestsStableIdentity &&
+               !wrong.SkippedSlidesOmittedFromSequentialButExplicitlySelectable &&
+               !wrong.AtBoundaryUnavailableDirectionDisabledOrNextOffersEndPresentation &&
+               !wrong.ChooseAudienceOutputListsActualDisplaysAndCurrentDestination &&
+               !wrong.ApplyingNewOutputTransfersOnlyAudienceSurface &&
+               !wrong.DisconnectedOutputShowsDisconnectedAndOffersReconnectOrChooseAnotherWithoutFalseFrames &&
+               !wrong.PointerAndLiveInkMutuallyExclusiveTransientModesWithClearSelectedState &&
+               !wrong.PointerMovementShowsTemporaryPointerInAudienceFrame &&
+               !wrong.LiveInkCapturesOneStrokePerPressAndReleaseUsingPresentationPenSettings &&
+               !wrong.SessionInkAssociatedWithCurrentSlideAndReturnsOnRevisit &&
+               !wrong.OverflowMenuOffersClearCurrentClearAllSaveToSlide &&
+               !wrong.SaveInkIdentifiesAuthoringTargetAndRevisionThenCommitsEditableStrokesThroughSharedEngine &&
+               !wrong.CancelledGestureCreatesNoInkObject &&
+               !wrong.PauseFreezesTimedProgressionElapsedClockAndPausableMediaLabelBecomesResume &&
+               !wrong.NonPausableItemsIndividuallyIdentified &&
+               !wrong.ManualNavigationAvailableWhilePausedResetsNewSlidePendingTimer &&
+               !wrong.ResumeContinuesRetainedStateNotRestartAllAnimations &&
+               !wrong.PendingNavigationDoesNotExecuteTwiceAcrossPauseResumeAroundCompletion &&
+               !wrong.ScrollingOrSelectingPrivateNotesDoesNotNavigateOrDrawInk &&
+               !wrong.PresenterNotesReadOnlyWithEditNotesReturnRouteToAuthoring &&
+               !wrong.SelectingIndicatorOpensReviewOfChangedSlidesActionsAndLinkedSources &&
+               !wrong.ApplyAtNextSlideBoundaryRefreshesOnlyAfterValidSafeBoundary &&
+               !wrong.CancelKeepsSessionCurrentSnapshot &&
+               !wrong.ActiveSlideOrRequiredActionDisappearingRequiresValidContinuationSelection &&
+               !wrong.LiveDataLinkDoesNotProduceUnreviewedMidFrameChange,
+            "Blank trigger/requested slide/pen/target/revision, empty sequences/items/sources/lists, invalid mode, mismatched output/skipped slide or disabled navigation/output/ink/pause/notes/refresh safeguards were treated as valid");
+
+        return "Present navigation and outputs: Previous/Next/Left/Right/PageUp/PageDown issue one navigation request through the Actions runtime per deliberate activation; the slide counter opens a labelled thumbnail chooser requesting the chosen slide's stable identity; skipped slides are omitted from sequential navigation while remaining explicitly selectable; boundaries disable the unavailable direction or offer End presentation; Choose audience output lists actual available displays/current destination, new output transfers only the audience surface, and disconnected outputs show Disconnected with Reconnect/Choose another output without false frame claims. Pointer and Live ink are mutually exclusive transient modes with clear selected state; Pointer movement shows a temporary pointer in the audience frame; Live ink captures one stroke per press-and-release using the presentation pen settings, associates session ink with the current slide and restores it on revisit; overflow offers Clear current slide ink, Clear all session ink and Save ink to slide; Save identifies authoring target/revision and commits editable strokes through the shared engine; cancelled gestures create no ink object. Pause freezes timed progression, the elapsed clock and pausable media with the label changing to Resume, individually lists non-pausable items, keeps manual navigation available while resetting the newly selected slide's pending timer, resumes from retained state rather than restarting animations, prevents double execution of a pending navigation across pause/resume completion, keeps notes scrolling/selection non-navigating/non-drawing, and leaves presenter notes read-only with Edit notes returning to authoring. Audience playback uses an explicit revision and resolved source set; other-view changes show Update available, opening a review of changed slides/Actions/sources; Apply at the next safe slide boundary refreshes only after valid safety while Cancel keeps the current snapshot; disappearing active slides/required actions require valid continuation selection; live Data links never cause unreviewed mid-frame changes. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
