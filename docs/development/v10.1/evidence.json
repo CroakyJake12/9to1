@@ -1843,6 +1843,16 @@
       "V10-REQ-01777",
       "V10-REQ-01778",
       "V10-REQ-01779"
+    ],
+    "dev.write-review-collaboration": [
+      "V10-REQ-01780",
+      "V10-REQ-01781",
+      "V10-REQ-01782",
+      "V10-REQ-01783",
+      "V10-REQ-01784",
+      "V10-REQ-01785",
+      "V10-REQ-01786",
+      "V10-REQ-01787"
     ]
   },
   "product_checks": [

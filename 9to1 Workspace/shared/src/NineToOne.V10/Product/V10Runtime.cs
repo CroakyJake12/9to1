@@ -253,6 +253,7 @@ public sealed class V10Runtime
         WriteWorkspace = new WriteWorkspaceService();
         WriteLayout = new WriteLayoutService();
         WriteContent = new WriteContentService();
+        WriteReview = new WriteReviewService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -470,6 +471,7 @@ public sealed class V10Runtime
     public IWriteWorkspaceService WriteWorkspace { get; }
     public IWriteLayoutService WriteLayout { get; }
     public IWriteContentService WriteContent { get; }
+    public IWriteReviewService WriteReview { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

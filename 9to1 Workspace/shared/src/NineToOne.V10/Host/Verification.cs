@@ -237,6 +237,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.write-workspace", WriteWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.write-sections-layout", WriteSectionsLayoutAsync).ConfigureAwait(false);
         await Add(checks, "dev.write-formatting-content", WriteFormattingContentAsync).ConfigureAwait(false);
+        await Add(checks, "dev.write-review-collaboration", WriteReviewCollaborationAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -39715,6 +39716,197 @@ public sealed class VerificationRunner
             "Missing spelling suggestions/Find query/Replace controls/AI search mode were treated as complete");
 
         return "Write writing, formatting and inserted objects: toolbar places Insert/Pen first, then Style/Font/Size/Weight/emphasis/colour/highlight/alignment/lists/spacing/Link/More with Views at the right; shared formatting shows selected/Mixed/unavailable values from the actual range; named styles update paragraph semantics/outline entries and local overrides stay distinguishable; toolbar focus preserves the range and Escape from nested pickers restores it without preview; copied text stays editable. Styles offer Title/Subtitle/Headings/Body/Quote with live previews, Modify shows document-wide scope, Update from selection names adopted properties, Font/Size fields support search or numeric values with Mixed until replaced, missing fonts show requested/effective fallbacks, bold and numeric weight are one value, and 9UI appearance never rewrites authored typography. Properties opens a right pane with type title/X and paragraph alignment/indentation/line spacing/spacing/pagination-constraint fields plus list style/start/continue-restart/indent; invalid values stay in their field with local errors, Enter commits, Escape restores, selection changes never apply invalid fields elsewhere and closing keeps committed changes/range. Insert opens the anchored searchable catalogue grouped Text and structure/Tables/Media/Drawing/Mathematics/References/Linked content with required entries; simple entries insert directly or open parameter forms, link/source pickers show copy/reference semantics and closing/cancelling leaves no empty objects. Tables use grid/numeric sizing with rich editable cells, click selects and Enter/double-click enters content, active-table clicks move the caret, selected tables expose row/column/border/fill/header/size operations; figures retain image/alt/caption/numbering separately, caption forms sit below the figure, cross-references target stable caption identities, moving preserves caption/references and broken references remain visible/repairable. Objects select on border click and enter native editors on double-click/Enter, show resize/rotation handles, offer In line/Square/Tight/Behind text/In front of text with previews, Tight uses transformed outer geometry/stroke, images default to crop boundary, Contour properties identify Geometry/Crop boundary, Use alpha contour is a separate explicit supported image choice, unsupported kinds keep disabled Tight with explanations, imported unsupported contours retain data/status with Open original or Choose contour without silent substitution, anchor markers name attached paragraphs/sections, Properties expose exact size/offsets/lock, layout lock blocks geometry changes while keeping text edits and arrow nudging applies only to object selection. Equations/graphs use the shared semantic editors/rendering with Data ownership retained for linked datasets/charts; Pen activates explicit authored drawing with shared controls, Eraser offers Segment/Whole stroke, ink retains editable stroke objects/document anchors without flattening the page, selected drawings use shared shape/path tools and moving views preserves anchoring while export omits adornments. Footnotes create semantic references at the caret and focus note content; Endnotes use section/document end; note editors show generated markers and Return to reference; notes accept rich text and stay editable in Continuous via expansion or References; renumbering preserves identities and deleting markers discloses attached notes in undoable changes. Citation opens a source picker with Add source/search/style, adding shows bibliographic fields before Save/Insert, inserted citations retain source identity with Edit/Open/Remove, bibliography renders the same cited collection, Contents previews heading levels/presentation then inserts an editable generated object and Update refreshes headings/pages without overwriting text; unsupported imported citation fields stay inspectable with compatibility. Link opens Text/Destination fields for the retained range accepting external addresses/headings/bookmarks/sections/compatible originals; bookmarks save named anchors without filler, following internal references reveals targets with a return position, link editing is a separate menu action, Copy section link preserves document/section identity, labels/page numbers update with targets and unresolved/denied targets are clearly identified. Spelling uses a restrained underline and context menu with replacement suggestions/Ignore/Add to dictionary changing only the identified word; document/range language states spelling/hyphenation effects; Find searches the current document with next/previous/count, Replace shows Find/Replace with/Match case/Whole word/visible scope and AI search stays a separate mode returning source-linked findings without rewriting. Validation verified";
+    }
+
+    private async Task<string> WriteReviewCollaborationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<WriteReviewView> ReviewAsync(WriteReviewRequest request) =>
+            await rt.WriteReview.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var pane = await ReviewAsync(new WriteReviewRequest("ReviewPane",
+            DocumentId: "write-doc-1",
+            ReviewInStatusRowOpensRightPane: true, PaneTitle: "Review",
+            ActualItemCount: 3, PaneTitleHasActualCountAndX: true,
+            AllChangesOpensTypeAuthorStatusFilters: true,
+            PreviousNextChangeBesideFilters: true,
+            SuggestionCardsShowAuthorTimeTypeExcerptProposedDiff: true,
+            CommentsUseSameAnchoredNavigationWithDiscussionControls: true,
+            ClickingCardRevealsTargetHighlightsMatchingContent: true,
+            ClickingCardAcceptsSuggestion: true,
+            PaneScrollsIndependentlyPreservesSelectedRecord: true,
+            DistinguishesNoChangesNoMatchesFailedToLoad: true)).ConfigureAwait(false);
+        Expect(pane.ReviewOpensRightPaneTitledReviewWithCountAndX &&
+               pane.PaneTitle == "Review" && pane.ActualItemCount == 3 &&
+               pane.AllChangesFiltersPreviousNextControls &&
+               pane.SuggestionCardsShowRequiredFields &&
+               pane.CommentsUseAnchoredNavigationAndDiscussionControls &&
+               pane.ClickingCardRevealsTargetHighlightsWithoutAccepting &&
+               pane.PaneScrollsIndependentlyPreservesSelectedRecord &&
+               pane.DistinguishesEmptyNoMatchesAndFailedToLoad,
+            "Review pane did not show title/count/X, All changes filters/Previous-Next, suggestion card fields, comments navigation, non-accepting card click, independent scroll or empty/no-match/failed distinctions");
+        var wrongPane = await ReviewAsync(new WriteReviewRequest("ReviewPane",
+            PaneTitle: "Comments", PaneTitleHasActualCountAndX: true))
+            .ConfigureAwait(false);
+        Expect(!wrongPane.ReviewOpensRightPaneTitledReviewWithCountAndX,
+            "Wrong Review pane title was treated as the Review pane");
+
+        var suggest = await ReviewAsync(new WriteReviewRequest("Suggesting",
+            TypingInSuggestCreatesProposalAgainstRetainedRange: true,
+            InsertionsDeletionsDistinctMarksAccessibleDescriptionsAndAuthor: true,
+            FormattingSuggestionIdentifiesOldAndProposedValues: true,
+            SuggestionBecomesAcceptedWhenAuthorLeavesSuggestOrPaneCloses: true,
+            ConsecutiveCompatibleTypingGroupedUnrelatedReviewableSeparately: true,
+            MovingContainingSectionPreservesProposalAnchorOrReportsConflict: true,
+            OriginalAndProposedAvailableUntilDecisionCommit: true)).ConfigureAwait(false);
+        Expect(suggest.TypingInSuggestCreatesProposalAgainstRetainedRange &&
+               suggest.InsertionsDeletionsDistinctMarksAccessibleDescriptionsAndAuthor &&
+               suggest.FormattingSuggestionIdentifiesOldAndProposedValues &&
+               !suggest.SuggestionBecomesAcceptedOnAuthorLeavingOrPanelClose &&
+               suggest.ConsecutiveTypingGroupedUnrelatedSeparatelyReviewable &&
+               suggest.MovingSectionPreservesProposalAnchorOrReportsConflict &&
+               suggest.OriginalAndProposedAvailableUntilDecision,
+            "Suggesting did not create proposals against retained range, show distinct marks/author/format values, stay unaccepted on mode/pane change, group compatible typing, preserve/know anchor conflicts or keep versions available");
+
+        var accept = await ReviewAsync(new WriteReviewRequest("AcceptDismiss",
+            AcceptIcon: "check", DismissIcon: "X",
+            AcceptAndDismissBelowProposedChange: true,
+            AcceptValidatesExactProposalAndCurrentTargetCommitsDisplayedChange: true,
+            DismissRejectsProposalRetainsOriginal: true,
+            ButtonsShowPendingPreventDuplicateActivationWhileUncertain: true,
+            StaleTargetOffersRefreshChangeAndInspectableDifferences: true,
+            OverwritesInterveningEdits: true,
+            AfterCompletionFocusNextItemOrReviewHeading: true,
+            UndoReversesAcceptedEditPreservingAttributableReviewHistory: true))
+            .ConfigureAwait(false);
+        Expect(accept.AcceptIcon == "check" && accept.DismissIcon == "X" &&
+               accept.AcceptAndDismissBelowProposedChange &&
+               accept.AcceptValidatesExactProposalAndCurrentTargetCommitsOnlyDisplayedChange &&
+               accept.DismissRejectsProposalRetainsOriginal &&
+               accept.ButtonsShowPendingPreventDuplicateActivationWhileUncertain &&
+               accept.StaleTargetOffersRefreshAndInspectableDifferences &&
+               !accept.OverwritesInterveningEdits &&
+               accept.AfterCompletionFocusMovesToNextRemainingOrReviewHeading &&
+               accept.UndoReversesAcceptedEditPreservingAttributableHistory,
+            "Accept/dismiss did not place check/X below proposed change, validate exact proposal/target, dismiss to original, show pending, handle stale targets, preserve intervening edits, move focus or preserve attributable undo");
+        var wrongIcons = await ReviewAsync(new WriteReviewRequest("AcceptDismiss",
+            AcceptIcon: "done", DismissIcon: "X",
+            AcceptAndDismissBelowProposedChange: true)).ConfigureAwait(false);
+        Expect(!wrongIcons.AcceptAndDismissBelowProposedChange,
+            "Accept without check icon was treated as valid");
+
+        var options = await ReviewAsync(new WriteReviewRequest("ReviewOptionsBulk",
+            SuggestionOverflowMenu: ["Inspect provenance", "Copy link", "Author action", "Status action"],
+            OverflowOffersProvenanceCopyLinkAndAuthorStatusActions: true,
+            SelectedReviewFilter: "range: section-2",
+            ReviewSelectionFiltersToIntersectingCapturedRange: true,
+            BulkAcceptOrDismissEnumeratesSelectedProposalsShowsConflictsExclusions: true,
+            ConfirmationAppliesOnlyEnumeratedSet: true,
+            LaterArrivingProposalsIncludedAutomatically: true,
+            SelectingPreviewItemRevealsContentWithoutChangingSetOrCommitting: true,
+            CancellingPreservesDocumentAndAllProposalStates: true,
+            UnsupportedProposalTypesStateDifferentReviewActionReason: true))
+            .ConfigureAwait(false);
+        Expect(options.SuggestionOverflowMenu.Count == 4 &&
+               options.OverflowOffersProvenanceCopyLinkAndAuthorStatusActions &&
+               options.SelectedReviewFilter == "range: section-2" &&
+               options.ReviewSelectionFiltersToIntersectingRange &&
+               options.BulkEnumeratesSelectedProposalsShowsConflictsExclusions &&
+               options.ConfirmationAppliesOnlyEnumeratedSet &&
+               !options.LaterArrivingProposalsIncludedAutomatically &&
+               options.SelectingPreviewItemRevealsContentWithoutChangingSetOrCommitting &&
+               options.CancellingPreservesDocumentAndProposalStates &&
+               options.UnsupportedProposalTypesStateReason,
+            "Review options/bulk did not offer provenance/copy-link/author/status actions, filter intersecting range, enumerate/conflict-exclusion preview, restrict confirmation set, exclude later arrivals, preserve set on preview/cancel or explain unsupported proposal actions");
+
+        var comments = await ReviewAsync(new WriteReviewRequest("Comments",
+            SelectedRangeOrObject: "paragraph-2",
+            NewCommentAttachesToSelectionOpensDraftCardWithExcerptAuthorPostCancel: true,
+            PostCreatesAnchoredDiscussion: true,
+            CancelRemovesOnlyUnsentCommentDraft: true,
+            ReplyAddsToSameDiscussion: true,
+            ResolveAndReopenChangeStateWithoutAcceptingOrDeleting: true,
+            CommentCardMenu: ["Copy link", "Edit", "Delete"],
+            CardMenuExposesCopyLinkAndPermittedEditDelete: true,
+            DeletedOrUnavailableAnchorShowsLastPermissibleExcerptAndUnresolvedState: true,
+            AllowsExplicitReattachment: true,
+            DiscussionVisibilityRespectsDocumentAndCommentPermissions: true))
+            .ConfigureAwait(false);
+        Expect(comments.NewCommentAttachesToSelectionOpensDraftCard &&
+               comments.SelectedRangeOrObject == "paragraph-2" &&
+               comments.PostCreatesOneAnchoredDiscussion &&
+               comments.CancelRemovesOnlyUnsentDraft &&
+               comments.ReplyAddsToSameDiscussion &&
+               comments.ResolveAndReopenChangeStateWithoutAcceptingOrDeleting &&
+               comments.CardMenuExposesCopyLinkAndPermittedEditDelete &&
+               comments.CommentCardMenu.SequenceEqual(["Copy link", "Edit", "Delete"], StringComparer.Ordinal) &&
+               comments.DeletedOrUnavailableAnchorShowsLastExcerptAndUnresolvedState &&
+               comments.AllowsExplicitReattachment &&
+               comments.DiscussionVisibilityRespectsPermissions,
+            "Comments/replies did not attach to selection, create anchored discussion, cancel only draft, reply in thread, resolve/reopen without content changes, expose card menu, retain last excerpt/unresolved state, reattach explicitly or respect permissions");
+        var noRange = await ReviewAsync(new WriteReviewRequest("Comments",
+            SelectedRangeOrObject: null,
+            NewCommentAttachesToSelectionOpensDraftCardWithExcerptAuthorPostCancel: true))
+            .ConfigureAwait(false);
+        Expect(!noRange.NewCommentAttachesToSelectionOpensDraftCard,
+            "Comment without selected range/object was treated as attached");
+        var badCommentMenu = await ReviewAsync(new WriteReviewRequest("Comments",
+            CommentCardMenu: ["Copy link"],
+            CardMenuExposesCopyLinkAndPermittedEditDelete: true)).ConfigureAwait(false);
+        Expect(!badCommentMenu.CardMenuExposesCopyLinkAndPermittedEditDelete,
+            "Incomplete comment card menu was treated as exposing Copy link/Edit/Delete");
+
+        var collaborators = await ReviewAsync(new WriteReviewRequest("Collaborators",
+            SelectedScopeName: "Selected range",
+            CollaborateOpensCommonParticipantPickerNamingDocumentAndScope: true,
+            HumanAccessAgentWorkingScopeAndUserModeDistinct: true,
+            PresenceIdentifiesCollaboratorsWithoutStealingLocalCaret: true,
+            FollowCollaboratorExplicitAndExitedByStopFollowingOrLocalNavigation: true,
+            AgentWorkShowsTaskAndStateInSharedActivityView: true,
+            ProposedEditsAppearInReviewUnderAgentIdentity: true,
+            ClosingCollaboratorPanelStopsTaskOrRevokesAccess: true))
+            .ConfigureAwait(false);
+        Expect(collaborators.CollaborateOpensCommonParticipantPickerWithNamedDocumentScope &&
+               collaborators.SelectedScopeName == "Selected range" &&
+               collaborators.HumanAccessAgentScopeAndUserModeDistinct &&
+               collaborators.PresenceIdentifiesCollaboratorsWithoutStealingCaret &&
+               collaborators.FollowCollaboratorExplicitAndExitedByStopOrNavigation &&
+               collaborators.AgentWorkShowsTaskAndStateInActivityView &&
+               collaborators.ProposedEditsAppearInReviewUnderAgentIdentity &&
+               !collaborators.ClosingCollaboratorPanelStopsTaskOrRevokesAccess,
+            "Collaborators did not open participant picker with named scope, distinguish human/agent/mode, preserve local caret on presence, make Follow explicit/stoppable, show agent task state, attribute proposals or keep closing panel non-destructive");
+        var noScope = await ReviewAsync(new WriteReviewRequest("Collaborators",
+            SelectedScopeName: "",
+            CollaborateOpensCommonParticipantPickerNamingDocumentAndScope: true))
+            .ConfigureAwait(false);
+        Expect(!noScope.CollaborateOpensCommonParticipantPickerWithNamedDocumentScope,
+            "Collaborator picker without named scope was treated as naming document/scope");
+
+        var concurrent = await ReviewAsync(new WriteReviewRequest("Concurrency",
+            IncomingEditsPreserveSurvivingSelectionAnchorsReadingPositionAndPendingInput: true,
+            OverlappingProposalBecomesConflictedRetainingBothVersions: true,
+            ReviewFiltersAndSelectedCardsRemainPersonalState: true,
+            HeaderOrEmbeddedEditIdentifiedWithThatScopeNotBodyParagraph: true,
+            SavingOrPaginationResetsCaretScrollOrActiveBuffer: true,
+            UnmergeableOperationOffersConcreteComparisonAndRecoveryChoice: true))
+            .ConfigureAwait(false);
+        Expect(concurrent.IncomingEditsPreserveSurvivingSelectionAnchorsReadingPositionAndPendingInput &&
+               concurrent.OverlappingProposalBecomesConflictedRetainingBothVersions &&
+               concurrent.ReviewFiltersAndSelectedCardsRemainPersonalState &&
+               concurrent.HeaderOrEmbeddedEditIdentifiedWithThatScopeNotBodyParagraph &&
+               !concurrent.SavingOrPaginationResetsCaretScrollOrActiveBuffer &&
+               concurrent.UnmergeableOperationOffersComparisonAndRecoveryChoice,
+            "Concurrent changes did not preserve selection anchors/reading position/pending input, conflict overlapping proposals retaining both versions, keep review state personal, identify header/embedded scope, avoid resetting caret/scroll/buffer on save/pagination or offer comparison/recovery for unmergeable operations");
+        var lostAnchor = await ReviewAsync(new WriteReviewRequest("Concurrency",
+            IncomingEditsPreserveSurvivingSelectionAnchorsReadingPositionAndPendingInput: false,
+            OverlappingProposalBecomesConflictedRetainingBothVersions: false))
+            .ConfigureAwait(false);
+        Expect(!lostAnchor.IncomingEditsPreserveSurvivingSelectionAnchorsReadingPositionAndPendingInput &&
+               !lostAnchor.OverlappingProposalBecomesConflictedRetainingBothVersions,
+            "Incoming edits that lost selection anchors or failed to conflict overlapping proposals were treated as safe");
+
+        return "Write suggestions, comments and collaboration: Review in the status row opens a right-hand pane titled Review with actual count/X, All changes filters by type/author/status with Previous/Next, suggestion cards show author/time/type/source excerpt/proposed difference, comments share anchored navigation with discussion controls, clicking a card reveals its target/highlights content without accepting, the pane scrolls independently preserving selection and distinguishes No changes/No matches/Failed to load. Typing in Suggest creates proposals against the retained range; insertions/deletions have distinct marks/accessible descriptions/author info; formatting suggestions identify old/proposed values; proposals never become accepted merely because the author leaves Suggest or Review closes; consecutive compatible typing groups while unrelated operations remain separately reviewable; moving the containing section preserves anchors or reports conflict; original and proposed content stay available until a valid decision commits. Accept uses a check icon and Dismiss an X below the proposed change; Accept validates the exact proposal/current target and commits only the displayed change; Dismiss rejects it retaining the original; buttons show pending and prevent duplicate activation while acknowledgement is uncertain; stale targets offer Refresh change and inspectable differences without overwriting intervening edits; focus moves to the next remaining item or Review heading; Undo reverses accepted edits while preserving attributable review history. Overflow offers Inspect provenance/Copy link/permitted author or status actions; Review selection filters to intersecting captured ranges; bulk accept/dismiss enumerates only selected proposals, shows conflicts/exclusions and applies only that enumerated set without later arrivals; preview selection reveals content without changing the set; Cancel preserves document/proposal states; unsupported proposal types state why a different review action is required. New comment attaches to the selected range/object opening a draft card with excerpt/author/Post/Cancel; Post creates one anchored discussion; Cancel removes only the unsent draft; Reply adds to the same discussion; Resolve/Reopen change only discussion state; card menu exposes Copy link/permitted Edit/Delete; deleted/unavailable anchors show the last permissible excerpt/unresolved state with explicit reattachment and permission-respecting visibility. Collaborate opens the common participant picker naming document/selected scope; human access, agent working scope and user Edit/Suggest/View remain distinct; presence identifies collaborators without stealing the local caret; Follow collaborator is explicit and exited by labelled Stop following or deliberate local navigation; agent work shows task/current state in the shared activity view and proposed edits appear in Review under the agent identity; closing the panel never stops authorised tasks or revokes access. Incoming edits preserve surviving selection anchors, reading position and pending local input; overlapping proposals become conflicted retaining both versions; review filters/cards stay personal; header/embedded-original edits are attributed to that scope rather than the current body paragraph; saving/pagination never resets caret/scroll/active buffer; unmergeable operations offer a concrete comparison/recovery choice. Validation verified";
     }
 
     private async Task<string> McpConnectorsAsync()
