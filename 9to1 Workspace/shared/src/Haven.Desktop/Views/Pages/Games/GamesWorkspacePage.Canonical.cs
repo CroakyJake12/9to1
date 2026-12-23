@@ -698,8 +698,9 @@ internal sealed partial class GamesWorkspacePage
             " transform position" + (sharedGroups.Length == 1 ? "" : "s") +
             (wraps ? " and wrap side by side at 4 per row" : " and are offset side by side") +
             " (marked shared N/M)";
+        var markerAxes = scene.Dimension == "2d" ? "marker rotation Z / scale X,Y" : "marker rotation Y / scale X,Z";
         return sceneName + " · " + scene.Dimension + " · " + scene.Entities.Length + " entities · " + links +
-            " parent link" + (links == 1 ? "" : "s") + " · positions mapped " + axes + sharedNote +
+            " parent link" + (links == 1 ? "" : "s") + " · positions mapped " + axes + " · " + markerAxes + sharedNote +
             " into a 9to1 canonical data preview. This is not a UE6 render, engine Scene Graph object or Play session.";
     }
 
@@ -747,7 +748,7 @@ internal sealed partial class GamesWorkspacePage
         }
         const double canvasWidth = 820;
         const double nodeWidth = 190;
-        const double nodeHeight = 68;
+        const double nodeHeight = 100;
         const double nodeGap = 8;
         const double rowGap = 10;
         const double margin = 14;
@@ -841,6 +842,32 @@ internal sealed partial class GamesWorkspacePage
                 string.Join(" · ", entity.Components.Select(component => component.Name + ":" + component.Type));
             (int Index, int Count)? shared = null;
             if (sharedOrder.TryGetValue(entity.Id, out var sharedMarker)) shared = sharedMarker;
+            var rotationMarker = scene.Dimension == "2d" ? entity.Transform.Rotation[2] : entity.Transform.Rotation[1];
+            var scaleMarkerX = Math.Clamp(entity.Transform.Scale[0], 0.35, 2.25);
+            var scaleMarkerY = Math.Clamp(scene.Dimension == "2d" ? entity.Transform.Scale[1] : entity.Transform.Scale[2],
+                0.35, 2.25);
+            var markerTransform = new TransformGroup();
+            markerTransform.Children.Add(new ScaleTransform(scaleMarkerX, scaleMarkerY));
+            markerTransform.Children.Add(new RotateTransform(rotationMarker));
+            var markerBar = new Border
+            {
+                Width = 26,
+                Height = 8,
+                Background = new SolidColorBrush(Color.Parse(shared is not null ? "#E5B567" :
+                    entity.Parent is null ? "#7AA2F7" : "#9AA4B2")),
+                CornerRadius = new Avalonia.CornerRadius(4),
+                RenderTransformOrigin = Avalonia.RelativePoint.Center,
+                RenderTransform = markerTransform
+            };
+            var markerCanvas = new Avalonia.Controls.Canvas
+            {
+                Width = nodeWidth - 16,
+                Height = 26,
+                ClipToBounds = false
+            };
+            Avalonia.Controls.Canvas.SetLeft(markerBar, (nodeWidth - 16 - 26) / 2);
+            Avalonia.Controls.Canvas.SetTop(markerBar, 9);
+            markerCanvas.Children.Add(markerBar);
             var node = new Border
             {
                 Width = nodeWidth,
@@ -877,7 +904,20 @@ internal sealed partial class GamesWorkspacePage
                             FontSize = 10,
                             Foreground = new SolidColorBrush(Color.Parse(shared is not null ? "#F2D49B" : "#8FA0B8")),
                             TextTrimming = TextTrimming.CharacterEllipsis
-                        }
+                        },
+                        new TextBlock
+                        {
+                            Text = "r " + FormatPreviewNumber(entity.Transform.Rotation[0]) + " " +
+                                   FormatPreviewNumber(entity.Transform.Rotation[1]) + " " +
+                                   FormatPreviewNumber(entity.Transform.Rotation[2]) + " · s " +
+                                   FormatPreviewNumber(entity.Transform.Scale[0]) + " " +
+                                   FormatPreviewNumber(entity.Transform.Scale[1]) + " " +
+                                   FormatPreviewNumber(entity.Transform.Scale[2]),
+                            FontSize = 9,
+                            Foreground = new SolidColorBrush(Color.Parse("#9FB0C7")),
+                            TextTrimming = TextTrimming.CharacterEllipsis
+                        },
+                        markerCanvas
                     }
                 }
             };

@@ -795,3 +795,31 @@ Lead evidence: `evidence/canonical-transform-editor-selected.png`,
 `evidence/canonical-transform-editor-scale-set.png`,
 `evidence/canonical-transform-editor-invalid-rotation.png`,
 `evidence/canonical-entity-transform-edit.txt`; docs `CANONICAL-PROJECT-FORMAT.md`.
+
+
+## 20. 23 December (fifteenth pass) — QA checks for rotation/scale preview markers
+
+Lead-verified on the rebuilt Release product; QA should repeat independently.
+
+1. Open a project with Root and Child whose Child transform has non-default rotation/scale (or set them
+   via §19). In the scene preview each box must show `r rx ry rz · s sx sy sz` and a marker bar.
+   For 2D, the marker shows Z rotation and X/Y scale (clamped 0.35..2.25): e.g. rotation [0,90,15] and
+   scale [2,0.5,3] must draw a wide, thin bar rotated about 15°; default Root (0,0,0 / 1,1,1) draws a
+   short horizontal blue bar.
+2. Change Rotation Z (e.g. 15 → 90) and click **Set rotation**. Expect the `.scene` rotation to update
+   and the preview marker to rotate to vertical while node text/note update. Change Scale X/Y (e.g. to
+   1.5/1.5) and click **Set scale**. Expect the marker to become shorter/thicker and the `.scene`,
+   node text and note to refresh; position/rotation must be preserved.
+3. The note must include `marker rotation Z / scale X,Y` for 2D (or `marker rotation Y / scale X,Z`
+   for 3D) and still say `not a UE6 render, engine Scene Graph object or Play session`.
+4. Check shared-position groups: markers use amber colour with `shared N/M`; wrapping at 4 per row and
+   shared_groups side-by-side offset must still work (§17). Rotation X/Y (or X/Z for 3D) and the unused
+   scale axis are canonical data only in the value line/note; marker scale is clamped.
+5. Recheck §11–§19. Still not delivered: UE6 editor/Play/Stop, engine Scene Graph runtime/render,
+   material/lighting/camera rendering, Verse/TIB bridge, packaging. UE6 build remains gated on a
+   dedicated host with RAM/swap headroom; no Setup/UBT was started.
+
+Lead evidence: `evidence/canonical-preview-marker-rot15-scale2x05.png`,
+`evidence/canonical-preview-marker-rot90.png`,
+`evidence/canonical-preview-marker-scale15.png`,
+`evidence/canonical-scene-preview-rotation-scale.txt`; docs `CANONICAL-PROJECT-FORMAT.md`.

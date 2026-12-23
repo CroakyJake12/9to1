@@ -478,3 +478,27 @@ above Exposed C# properties. `scene-graph <projectRoot>` prints the same main-sc
 - Limits: main-scene entity transforms only; 9to1 canonical editing/data preview only — no UE6 editor,
   engine Scene Graph runtime object, viewport/render, Play/Stop, Verse/TIB bridge or packaging. UE6 build
   remains gated on a dedicated host with RAM/swap headroom.
+
+## 23 December — scene preview visualizes rotation and scale markers
+
+- Each scene-preview entity box (190×100) now shows its transform values on a compact line
+  (`r rx ry rz · s sx sy sz`) plus a 26×8 marker bar inside the box.
+- The marker uses `RenderTransformOrigin = Center` and `TransformGroup`:
+  `ScaleTransform(clamp(scaleX, 0.35, 2.25), clamp(scaleYorZ, 0.35, 2.25))` then
+  `RotateTransform(angle)`. 2D maps **Z rotation and X/Y scale**; 3D maps **Y rotation (yaw) and X/Z
+  scale**. Marker colour: root accent blue, child slate, shared-position amber.
+- The preview note adds `marker rotation Z / scale X,Y` (2D) or `marker rotation Y / scale X,Z` (3D)
+  before the shared-position note and still explicitly disclaims UE6 render/Scene Graph/Play.
+- Other components (rotation X/Y in 2D or X/Z in 3D; scale Z in 2D or Y in 3D) remain canonical data
+  shown in the value line/entity note, not in the 2D marker; marker scale is clamped for readability.
+- Real UI verified on `Position UI` (profile `games-profile21`): initial Child rotation [0,90,15] and
+  scale [2,0.5,3] rendered a wide thin marker rotated 15°; editing Rotation Z to 90 refreshed the
+  preview to a vertical marker and `.scene` [0,90,90]; editing Scale X/Y to 1.5/1.5 refreshed the preview
+  to a shorter/thicker vertical marker and `.scene` [1.5,1.5,3], preserving position/rotation.
+- Evidence: `evidence/canonical-preview-marker-rot15-scale2x05.png`,
+  `evidence/canonical-preview-marker-rot90.png`,
+  `evidence/canonical-preview-marker-scale15.png`,
+  `evidence/canonical-scene-preview-rotation-scale.txt`.
+- Limits: markers are illustrative 2D indicators, not a UE6 viewport/material/lighting/camera render,
+  engine Scene Graph runtime object, editor or Play session. UE6 build remains gated on a dedicated host
+  with RAM/swap headroom.

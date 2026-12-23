@@ -406,3 +406,15 @@ packaging.
 The 9to1 side now edits full canonical transform position, rotation and scale with validation,
 atomic `.scene` writes and UI refresh. The full UE6 objective still requires the real UE6 editor,
 Play/Stop, engine Scene Graph runtime/render, Verse/TIB-qualified bridge and packaging.
+
+
+## 19. 23 December (fifteenth pass) — preview markers for rotation and scale
+
+| # | Step | Now |
+| --- | --- | --- |
+| 5/8 preview | Rotation/scale visualization | Preview entity boxes now include `r rx ry rz · s sx sy sz` and a transform marker bar (ScaleTransform clamped 0.35..2.25 then RotateTransform at centre). 2D marker shows Z rotation and X/Y scale; 3D shows Y yaw and X/Z scale; root/child/shared colours blue/slate/amber. Real UI verified on `Position UI`: rotation [0,90,15] + scale [2,0.5,3] drew a wide thin 15° marker; editing Rotation Z to 90 refreshed to vertical; editing Scale X/Y to 1.5/1.5 refreshed to shorter/thicker vertical; `.scene`, node text, inputs and note all refreshed while position/rotation were preserved. |
+| 6/7 | Scene editor / engine render | **Still blocked**: markers are illustrative 2D indicators (2D shows Z rotation/X-Y scale, 3D shows Y rotation/X-Z scale; other components are data only). No UE6 editor, Play/Stop, engine Scene Graph runtime/render, Verse/TIB bridge or packaging. UE6 build remains gated on a dedicated host with RAM/swap headroom. |
+
+The 9to1 scene preview now reflects canonical position, rotation and scale changes as a data preview.
+The full UE6 Games objective still requires the real UE6 editor, Play/Stop, engine Scene Graph
+runtime/render, Verse/TIB-qualified bridge and packaging.
