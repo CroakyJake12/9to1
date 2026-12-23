@@ -295,6 +295,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.decks-rich-card-editor", DecksRichCardEditorAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-card-properties-embedded", DecksCardPropertiesEmbeddedAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-bulk-import-recovery", DecksBulkImportRecoveryAsync).ConfigureAwait(false);
+        await Add(checks, "dev.decks-bulk-create-responsive", DecksBulkCreateResponsiveAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -48250,6 +48251,223 @@ public sealed class VerificationRunner
         !v.FailedSaveLosesSideOrReplacesPreviousValidRevision &&
         !v.InterruptionRecoveryOmitsExactCardOrSharedComparison &&
         !v.RestoredDraftAttachesToNextVirtualisedRailRow;
+
+    private async Task<string> DecksBulkCreateResponsiveAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<DecksResponsiveView> ResponsiveAsync(DecksResponsiveRequest request) =>
+            await rt.DecksResponsive.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ResponsiveAsync(new DecksResponsiveRequest("OpenBulkCreate")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Responsive behaviour and acceptance" &&
+               all.Action == "OpenBulkCreate" && all.SetId == "deck-set-1" &&
+               all.AddCardChevronBesideAddCardOpensMenuContainingBulkCreate &&
+               all.AddCardLabel == "Add card" &&
+               all.AddCardChevronPosition == "Immediately beside Add card" &&
+               all.AddCardMenuEntries.SequenceEqual(
+                   ["Add card", "Bulk create"], StringComparer.Ordinal) &&
+               all.BulkCreateMenuEntry == "Bulk create" &&
+               all.BulkCreateWideDialogHeadedBulkCreateCardsNamesDestinationSet &&
+               all.WideDialog && all.BulkCreateDialogHeading == "Bulk create cards" &&
+               all.DestinationSetLabel == "deck-set-1" &&
+               all.NumberedGridHasFrontBackColumnsAndRemoveRowControlAtRight &&
+               all.GridColumnHeaders.SequenceEqual(
+                   ["Row", "Front", "Back", "Remove row"], StringComparer.Ordinal) &&
+               all.NumberedRows && all.RemoveRowControlAtRight &&
+               all.AddRowSitsBelowGridAtLeft && all.AddRowLabel == "Add row" &&
+               all.AddRowPlacement == "Below grid at left" &&
+               all.PasteTsvAcceptsClipboardMapsFirstTwoColumnsToFrontBackAndReportsExtraColumnsOrMalformedRowsBeforeInsertion &&
+               all.ClipboardTsv.Length > 0 &&
+               all.TsvMappedColumns.SequenceEqual(["Front", "Back"], StringComparer.Ordinal) &&
+               all.TsvReports.SequenceEqual(
+                   ["Extra column 3 reported", "Malformed row 2 reported"], StringComparer.Ordinal) &&
+               all.ReportsBeforeInsertion &&
+               all.PastingIntoGridProducesSameReviewableRows &&
+               all.GridPasteResult == "Same reviewable rows" &&
+               all.PreviewCardsFooterShowsEachProposedCardAndRowLevelErrors &&
+               all.PreviewCardsFooter == "Preview cards in footer" &&
+               all.ProposedCards.SequenceEqual(
+                   ["Row 1: Front A | Back A", "Row 2: Front B | Back B"], StringComparer.Ordinal) &&
+               all.RowErrors.SequenceEqual(
+                   ["Row 2: Back is required", "Row 3: malformed TSV"], StringComparer.Ordinal) &&
+               all.CompletelyEmptyRowsExcludedWithVisibleCount &&
+               all.ExcludedEmptyRowCount == 2 &&
+               all.ExcludedEmptyRowsLabel == "2 completely empty rows excluded" &&
+               all.CancelAndCreateNCardsSitLowerRight &&
+               all.FooterActions.SequenceEqual(
+                   ["Cancel", "Create 3 cards"], StringComparer.Ordinal) &&
+               all.FooterPlacement == "Lower right" &&
+               all.CreationRequiresCurrentValidPreviewOrExplicitIncludeValidRowsOnlyWhenSomeRowsFail &&
+               all.CurrentValidPreview && all.SomeRowsFailValidation &&
+               all.IncludeValidRowsOnlyExplicit && all.IncludeValidRowsOnlyChosen &&
+               all.CreatesOneNewCardIdAndMembershipPerAcceptedRowWithStableOperationAndRowIdentity &&
+               all.AcceptedRowCount == 2 &&
+               all.AcceptedRowIds.SequenceEqual(["row-1", "row-2"], StringComparer.Ordinal) &&
+               all.CreatedCardIds.SequenceEqual(["card-10", "card-11"], StringComparer.Ordinal) &&
+               all.CreatedMembershipSetIds.SequenceEqual(
+                   ["deck-set-1", "deck-set-1"], StringComparer.Ordinal) &&
+               all.OperationId == "bulk-create-op-1" &&
+               all.RowIdentities.SequenceEqual(
+                   ["row-1", "row-2", "row-3"], StringComparer.Ordinal) &&
+               all.EachRowShowsCreatedPendingOrFailedWithExplanation &&
+               all.RowResultStatuses.SequenceEqual(
+                   ["row-1: Created", "row-2: Pending", "row-3: Failed"], StringComparer.Ordinal) &&
+               all.RowExplanations.SequenceEqual(
+                   ["row-1: Created card-10", "row-2: Pending acknowledgement",
+                    "row-3: Back is required"], StringComparer.Ordinal) &&
+               all.PartialSuccessRetainsFailedRowsAndEnteredContentForCorrection &&
+               all.FailedRowIds.SequenceEqual(["row-3"], StringComparer.Ordinal) &&
+               all.FailedRowDrafts.SequenceEqual(
+                   ["row-3: Front C | Back C"], StringComparer.Ordinal) &&
+               all.RetryFailedRowsReconcilesPendingOutcomesFirstAndNeverRecreatesConfirmedCards &&
+               all.RetryFailedRowsLabel == "Retry failed rows" &&
+               all.ConfirmedCardIdsBeforeRetry.SequenceEqual(["card-10"], StringComparer.Ordinal) &&
+               all.ReconciledPendingCardIds.SequenceEqual(["card-11"], StringComparer.Ordinal) &&
+               all.RetriedCreatedCardIds.SequenceEqual(
+                   ["card-10", "card-11", "card-12"], StringComparer.Ordinal) &&
+               all.RetriedFailedRowIds.SequenceEqual(["row-3"], StringComparer.Ordinal) &&
+               all.RetryRecreatedConfirmedCount == 0 && all.RetryReconcilesPendingFirst &&
+               all.ClosingAfterPartialSuccessNamesRemainingUnsavedRowsAndOffersKeepDraftOrDiscardRemainingRows &&
+               all.RemainingUnsavedRows.SequenceEqual(["row-3"], StringComparer.Ordinal) &&
+               all.RemainingUnsavedLabel == "1 unsaved row remains: row-3" &&
+               all.ClosingChoices.SequenceEqual(
+                   ["Keep draft", "Discard remaining rows"], StringComparer.Ordinal) &&
+               all.ResponsiveBehaviourAndAcceptanceSectionDeclared &&
+               all.LayoutSectionDeclaration == "Responsive behaviour and acceptance" &&
+               all.CompactEditPropertiesRightDrawerOpenedBySlidersBesideMoreWithScrollableRail &&
+               all.CompactEditPropertiesPresentation == "Right-side drawer" &&
+               all.CompactEditOpenerIcon == "Sliders" &&
+               all.CompactEditOpenerBeside == "More" && all.CompactRailScrollable &&
+               all.NarrowEditRailCardsSheetBesideTitleSeparatePropertiesSheetOnlyOneOpen &&
+               all.NarrowEditRailPresentation == "Cards sheet" &&
+               all.NarrowEditRailSheetOpener == "Beside set title" &&
+               all.NarrowEditPropertiesPresentation == "Separate Properties sheet" &&
+               all.OpenSheetCount == 1 &&
+               all.FrontBackFlipSaveRemainReachableAboveOnScreenKeyboard &&
+               all.AboveKeyboardControls.SequenceEqual(
+                   ["Front/Back", "Flip", "Save"], StringComparer.Ordinal) &&
+               all.AboveKeyboardReachable &&
+               all.KeyboardState == "On-screen keyboard visible" &&
+               all.NarrowReviewRetainsCardNavigationAllThreeLabelledRatings &&
+               all.NarrowReviewCardRetained && all.NarrowReviewNavigationRetained &&
+               all.NarrowReviewRatings.SequenceEqual(
+                   ["Revisit", "Developing", "Confident"], StringComparer.Ordinal) &&
+               all.NeighbouringPreviewsMayShrinkButNoAdditionalFocusModeIntroduced &&
+               all.NarrowReviewPreviewsMayShrink && all.NoAdditionalFocusModeIntroduced &&
+               all.ClosingSheetRestoresCardSideAndOpenerFocus &&
+               all.ClosingSheetAction == "Close sheet" &&
+               all.OpenerFocusId == "properties-button" &&
+               all.FocusAfterClose == "properties-button" &&
+               all.CardBeforeSheet == "card-3" && all.CardAfterClose == "card-3" &&
+               all.SideBeforeSheet == "Front" && all.SideAfterClose == "Front" &&
+               noProhibited(all),
+            "Bulk create/responsive layout did not satisfy Add-card chevron Bulk create menu, wide destination dialog/numbered Front-Back grid/remove-row/Add row below-left, Paste TSV mapping/reports/same grid rows, footer proposed-card/error preview with excluded empty rows, lower-right Cancel/Create N, valid-preview-or-explicit-valid-only creation, stable operation/row identities and one CardID/membership per accepted row, Created/Pending/Failed explanations, retained partial failed drafts, pending-first retry without recreating confirmed cards, unsaved-row Keep draft/Discard choices, responsive section declaration, compact right drawer sliders beside More with scrollable rail, narrow Cards/Properties separate single sheet, above-keyboard controls, narrow review card/navigation/labelled ratings/no extra focus mode or closing-sheet card/side/focus restoration");
+
+        var wrong = await ResponsiveAsync(new DecksResponsiveRequest("",
+            SetId: "", AddCardLabel: "", AddCardChevronPosition: "",
+            AddCardMenuEntries: ["Add card"], BulkCreateMenuEntry: "Other",
+            WideDialog: false, BulkCreateDialogHeading: "", DestinationSetLabel: "",
+            GridColumnHeaders: ["Front"], NumberedRows: false, RemoveRowControlAtRight: false,
+            AddRowLabel: "", AddRowPlacement: "", ClipboardTsv: "",
+            TsvMappedColumns: ["Front"], TsvReports: [], ReportsBeforeInsertion: false,
+            GridPasteResult: "Different", PreviewCardsFooter: "", ProposedCards: [], RowErrors: [],
+            ExcludedEmptyRowCount: 0, ExcludedEmptyRowsLabel: "",
+            FooterActions: ["Create"], FooterPlacement: "", CurrentValidPreview: false,
+            SomeRowsFailValidation: false, IncludeValidRowsOnlyExplicit: false,
+            IncludeValidRowsOnlyChosen: false, AcceptedRowCount: 0, AcceptedRowIds: [],
+            CreatedCardIds: [], CreatedMembershipSetIds: [], OperationId: "", RowIdentities: [],
+            RowResultStatuses: [], RowExplanations: [], FailedRowIds: [], FailedRowDrafts: [],
+            RetryFailedRowsLabel: "", ConfirmedCardIdsBeforeRetry: [],
+            ReconciledPendingCardIds: [], RetriedCreatedCardIds: [], RetriedFailedRowIds: [],
+            RetryRecreatedConfirmedCount: 1, RetryReconcilesPendingFirst: false,
+            RemainingUnsavedRows: [], RemainingUnsavedLabel: "", ClosingChoices: [],
+            LayoutSectionDeclaration: "", CompactEditPropertiesPresentation: "",
+            CompactEditOpenerIcon: "", CompactEditOpenerBeside: "", CompactRailScrollable: false,
+            NarrowEditRailPresentation: "", NarrowEditRailSheetOpener: "",
+            NarrowEditPropertiesPresentation: "", OpenSheetCount: 2,
+            AboveKeyboardControls: [], AboveKeyboardReachable: false, KeyboardState: "",
+            NarrowReviewCardRetained: false, NarrowReviewNavigationRetained: false,
+            NarrowReviewRatings: [], NarrowReviewPreviewsMayShrink: false,
+            NoAdditionalFocusModeIntroduced: false, ClosingSheetAction: "",
+            OpenerFocusId: "", FocusAfterClose: "", CardBeforeSheet: "card-3",
+            CardAfterClose: "card-4", SideBeforeSheet: "Front", SideAfterClose: "Back",
+            AddCardMenuChevronMissingOrLacksBulkCreate: true,
+            BulkCreateDialogNotWideOrHeadingDestinationMissing: true,
+            GridMissingNumberingFrontBackColumnsOrRemoveControl: true,
+            AddRowMissingOrNotBelowGridLeft: true,
+            PasteTsvFailsMappingOrHidesExtraMalformedReports: true,
+            GridPasteRowsNotReviewableOrDifferFromTsv: true,
+            PreviewFooterMissingProposedCardsOrRowErrors: true,
+            EmptyRowsNotExcludedOrCountHidden: true,
+            CancelOrCreateNCardsNotLowerRight: true,
+            CreationAllowsInvalidPreviewOrImplicitValidOnlyOnFailures: true,
+            CreatesMultipleCardIdsOrMembershipsOrUnstableOperationRowIdentity: true,
+            RowsOmitCreatedPendingFailedStateOrExplanation: true,
+            PartialSuccessDropsFailedRowsOrEnteredContent: true,
+            RetryFailedRowsRecreatesConfirmedOrSkipsPendingReconciliation: true,
+            ClosingPartialSuccessOmitsUnsavedRowsOrKeepDiscardChoices: true,
+            ResponsiveSectionHeadingMissing: true,
+            CompactEditPropertiesNotRightDrawerOrSlidersBesideMoreOrRailNotScrollable: true,
+            NarrowEditRailNotCardsSheetBesideTitleOrPropertiesSharesSheetWithMultipleOpen: true,
+            FrontBackFlipSaveNotReachableAboveKeyboard: true,
+            NarrowReviewLosesCardNavigationOrLabelledRatings: true,
+            NarrowPreviewsDoNotShrinkOrAdditionalFocusModeIntroduced: true,
+            ClosingSheetLosesCardSideOrOpenerFocus: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/incomplete set/labels/headings/destination/grid/TSV/reports/preview/errors/empty-row/footer/row/card/membership/operation/status/explanation/failed-draft/retry/unsaved/closing/layout/sheet/keyboard/review/focus values, invalid row selection/creation condition/retry recreation/multiple sheets or side/card changes or prohibited Bulk create menu/dialog/grid/add-row/paste/preview/footer/creation/stability/row-state/partial/retry/closing/responsive/compact/narrow/keyboard/narrow-review/focus safeguards were treated as valid");
+
+        return "Decks bulk create and responsive layout: a chevron immediately beside Add card opens a menu containing Bulk create, opening a wide Bulk create cards dialog naming the destination set over a numbered grid with Front/Back columns and remove-row controls at the right; Add row sits below-left. Paste TSV maps the first two columns to Front/Back and reports extra columns/malformed rows before insertion, with grid paste producing the same reviewable rows. Preview cards in the footer shows proposed cards and row-level errors, empty rows are excluded with visible count, and Cancel/Create N cards sit lower right. Creation requires a current valid preview or explicit Include valid rows only when some rows fail; one new CardID/membership is created per accepted row with stable operation/row identity. Rows show Created/Pending/Failed and explanations; partial success retains failed rows/entered content, Retry failed rows reconciles pending outcomes first and never recreates confirmed cards, and closing names remaining unsaved rows with Keep draft/Discard remaining rows. Responsive behaviour: compact Edit uses a right-side Properties drawer opened by sliders beside More with a scrollable card rail; narrow Edit turns the rail into a Cards sheet beside the set title and Properties into a separate sheet with only one open. Front/Back, Flip and Save remain reachable above the on-screen keyboard; narrow review keeps the card, navigation and all three labelled ratings, neighbouring previews may shrink without any extra Focus mode, and closing a sheet restores card/side/opener focus. Validation certified\";";
+    }
+
+    private static bool all0(DecksResponsiveView v) =>
+        !v.AddCardChevronBesideAddCardOpensMenuContainingBulkCreate &&
+        !v.BulkCreateWideDialogHeadedBulkCreateCardsNamesDestinationSet &&
+        !v.NumberedGridHasFrontBackColumnsAndRemoveRowControlAtRight &&
+        !v.AddRowSitsBelowGridAtLeft &&
+        !v.PasteTsvAcceptsClipboardMapsFirstTwoColumnsToFrontBackAndReportsExtraColumnsOrMalformedRowsBeforeInsertion &&
+        !v.PastingIntoGridProducesSameReviewableRows &&
+        !v.PreviewCardsFooterShowsEachProposedCardAndRowLevelErrors &&
+        !v.CompletelyEmptyRowsExcludedWithVisibleCount &&
+        !v.CancelAndCreateNCardsSitLowerRight &&
+        !v.CreationRequiresCurrentValidPreviewOrExplicitIncludeValidRowsOnlyWhenSomeRowsFail &&
+        !v.CreatesOneNewCardIdAndMembershipPerAcceptedRowWithStableOperationAndRowIdentity &&
+        !v.EachRowShowsCreatedPendingOrFailedWithExplanation &&
+        !v.PartialSuccessRetainsFailedRowsAndEnteredContentForCorrection &&
+        !v.RetryFailedRowsReconcilesPendingOutcomesFirstAndNeverRecreatesConfirmedCards &&
+        !v.ClosingAfterPartialSuccessNamesRemainingUnsavedRowsAndOffersKeepDraftOrDiscardRemainingRows &&
+        !v.ResponsiveBehaviourAndAcceptanceSectionDeclared &&
+        !v.CompactEditPropertiesRightDrawerOpenedBySlidersBesideMoreWithScrollableRail &&
+        !v.NarrowEditRailCardsSheetBesideTitleSeparatePropertiesSheetOnlyOneOpen &&
+        !v.FrontBackFlipSaveRemainReachableAboveOnScreenKeyboard &&
+        !v.NarrowReviewRetainsCardNavigationAllThreeLabelledRatings &&
+        !v.NeighbouringPreviewsMayShrinkButNoAdditionalFocusModeIntroduced &&
+        !v.ClosingSheetRestoresCardSideAndOpenerFocus;
+
+    private static bool noProhibited(DecksResponsiveView v) =>
+        !v.AddCardMenuChevronMissingOrLacksBulkCreate &&
+        !v.BulkCreateDialogNotWideOrHeadingDestinationMissing &&
+        !v.GridMissingNumberingFrontBackColumnsOrRemoveControl &&
+        !v.AddRowMissingOrNotBelowGridLeft &&
+        !v.PasteTsvFailsMappingOrHidesExtraMalformedReports &&
+        !v.GridPasteRowsNotReviewableOrDifferFromTsv &&
+        !v.PreviewFooterMissingProposedCardsOrRowErrors &&
+        !v.EmptyRowsNotExcludedOrCountHidden &&
+        !v.CancelOrCreateNCardsNotLowerRight &&
+        !v.CreationAllowsInvalidPreviewOrImplicitValidOnlyOnFailures &&
+        !v.CreatesMultipleCardIdsOrMembershipsOrUnstableOperationRowIdentity &&
+        !v.RowsOmitCreatedPendingFailedStateOrExplanation &&
+        !v.PartialSuccessDropsFailedRowsOrEnteredContent &&
+        !v.RetryFailedRowsRecreatesConfirmedOrSkipsPendingReconciliation &&
+        !v.ClosingPartialSuccessOmitsUnsavedRowsOrKeepDiscardChoices &&
+        !v.ResponsiveSectionHeadingMissing &&
+        !v.CompactEditPropertiesNotRightDrawerOrSlidersBesideMoreOrRailNotScrollable &&
+        !v.NarrowEditRailNotCardsSheetBesideTitleOrPropertiesSharesSheetWithMultipleOpen &&
+        !v.FrontBackFlipSaveNotReachableAboveKeyboard &&
+        !v.NarrowReviewLosesCardNavigationOrLabelledRatings &&
+        !v.NarrowPreviewsDoNotShrinkOrAdditionalFocusModeIntroduced &&
+        !v.ClosingSheetLosesCardSideOrOpenerFocus;
 
     private async Task<string> McpConnectorsAsync()
     {

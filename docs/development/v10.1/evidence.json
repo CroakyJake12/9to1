@@ -2159,6 +2159,11 @@
       "V10-REQ-01978",
       "V10-REQ-01979",
       "V10-REQ-01980"
+    ],
+    "dev.decks-bulk-create-responsive": [
+      "V10-REQ-01981",
+      "V10-REQ-01982",
+      "V10-REQ-01983"
     ]
   },
   "product_checks": [
