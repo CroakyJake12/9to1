@@ -241,6 +241,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.write-reading-output", WriteReadingOutputAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-architecture-controls", PresentArchitectureControlsAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-commands-toolbar-save", PresentCommandsToolbarSaveAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-slides-rail", PresentSlidesRailAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -40354,6 +40355,108 @@ public sealed class VerificationRunner
             "Incomplete menus/toolbar, invalid Align bounds, valid zoom accepted as invalid, blank pending field, missing last slide, missing acknowledgement state or empty save acknowledgement were treated as safe/complete");
 
         return "Present commands, editing toolbar, status/zoom/notes and save/recovery: File provides New, Open, Import, Save, Save a copy, Export, Print, Version history and Document tools; New opens the shared creation flow for a separate presentation; Open/Import use shared identity/compatibility review; Save flushes accepted edits exposing actual acknowledgement; Save a copy creates an independent presentation preserving the original; Export/Print open output settings; Version history inspects the active presentation/variant; Document tools provides Save as template, Document theme, Components, Comments, Document properties, Move and Move to trash while preserving selected slide/selection; opening File, choosing a destination or previewing export never mutates native content. Edit provides Undo, Redo, Cut, Copy, Paste, Duplicate, Delete and Select all routed to text, objects or slides by focus; Slide provides New slide, Layout, Duplicate slide, Delete slide, Skip in presentation and Slide size; Delete slide names selected slides and affected links/Actions targets first; Undo restores deleted content with original identities; Skip retains the slide in editor/exports unless the output profile excludes it. Arrange provides Group, Ungroup, Align, Distribute, Bring forward, Send backward, Bring to front and Send to back; Align names selection or slide bounds; Distribute waits for enough compatible objects; View entries open/close views without changing content; Help opens alongside work retaining selection on return. The toolbar follows left-to-right Undo/Redo/Select/Insert/Actions, font family/size, emphasis/colour, paragraph/list and object alignment/stacking controls with Properties/More at the right, grouped with separators; active tool/formatting show non-hover selected state, font values show Mixed for unequal ranges and More exposes overflowed controls preserving target selection. The status row places Slide Notes/active slide/total/selection description left and Zoom out/slider/percentage or Fit/Zoom in/Fit icon right with accessible Fit naming; manual zoom rejects invalid input while retaining it and changes only viewport scale, Fit accounts for every open panel and reopening Notes/Properties retains selection without altering font sizes/object coordinates. Saving includes slides, stable ids, masters/layouts, notes, sources, Actions and variants; native save, local pending edits, sync, export progress and audience playback stay distinct; closing inspectors retains valid committed changes while invalid fields stay pending; reopening restores the eligible slide/viewport/panels/drafts; interrupted saves offer recovery and reconcile uncertain acknowledgements before repeating writes. Validation certified\";";
+    }
+
+    private async Task<string> PresentSlidesRailAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentSlidesView> SlidesAsync(PresentSlidesRequest request) =>
+            await rt.PresentSlides.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var rail = await SlidesAsync(new PresentSlidesRequest("SlideRail",
+            PresentationId: "present-deck-1",
+            RailHeading: "Slides",
+            PlusButtonAtTop: true,
+            RowsShowThumbnailAboveCaptionWithOrdinalTitleOverflow: true,
+            NewSlideButtonFollowsFinalRow: true,
+            ActiveSlideAccentOutlineDistinctFromMultiSelectionAndKeyboardFocus: true,
+            ClickingThumbnailActivatesSlideRestoresContext: true,
+            ShiftClickSelectsContiguousRange: true,
+            CtrlCmdClickTogglesIndividualSlides: true,
+            DoubleClickKeepsEditorOpenNotPlayback: true,
+            DoubleClickStartsPlayback: true,
+            ActiveSlideIndex: 2,
+            TotalSlides: 5,
+            SelectedSlideIndexes: [2, 3],
+            KeyboardFocusSlide: "slide-4",
+            NewSlideInsertsAfterActiveUsingCompatibleLayoutFocusesFirstPlaceholder: true,
+            AdjacentMenuOffersLayoutChoiceBeforeCreation: true,
+            SlideOverflowContextMenu: ["New slide after", "Duplicate", "Layout",
+                "Skip in presentation", "Copy slide link", "Present from this slide", "Delete"],
+            SlideOverflowContextMenuExposesRequiredEntries: true,
+            DraggingShowsBeforeAfterInsertionMarkerAndAutoScrolls: true,
+            ReleasingMovesSelectedSlidesInExistingRelativeOrder: true,
+            EscapeCancelsMove: true,
+            MoveEarlierMoveLaterProvideKeyboardTouchCommands: true,
+            DraggingMovesSelectedSlidesOutOfOrder: true)).ConfigureAwait(false);
+        Expect(rail.RailHasSlidesHeadingAndTopPlusButton &&
+               rail.RailHeading == "Slides" && rail.PlusButtonAtTop &&
+               rail.RowsShowThumbnailAboveCaptionWithOrdinalTitleAndTrailingOverflow &&
+               rail.NewSlideButtonFollowsFinalRow &&
+               rail.ActiveSlideAccentOutlineDistinctFromMultiSelectionAndKeyboardFocus &&
+               rail.ClickingThumbnailActivatesAndRestoresContext &&
+               rail.ShiftClickSelectsContiguousRange &&
+               rail.CtrlCmdClickTogglesIndividualSlides &&
+               rail.DoubleClickKeepsEditorOpenRatherThanStartPlayback &&
+               !rail.DoubleClickStartsPlayback &&
+               rail.ActiveSlideIndex == 2 && rail.TotalSlides == 5 &&
+               rail.SelectedSlideIndexes.SequenceEqual([2, 3]) &&
+               rail.KeyboardFocusSlide == "slide-4" &&
+               rail.NewSlideInsertsAfterActiveUsingCompatibleLayoutAndFocusesFirstEditablePlaceholder &&
+               rail.AdjacentMenuOffersLayoutChoiceBeforeCreation &&
+               rail.SlideOverflowAndContextMenu.SequenceEqual(
+                   ["New slide after", "Duplicate", "Layout", "Skip in presentation",
+                    "Copy slide link", "Present from this slide", "Delete"],
+                   StringComparer.Ordinal) &&
+               rail.OverflowAndContextMenuExposeRequiredEntries &&
+               rail.DraggingSelectedThumbnailsShowsBeforeOrAfterMarkerAndAutoScrollsNearEdges &&
+               rail.ReleasingMovesSelectedSlidesInExistingRelativeOrder &&
+               rail.EscapeCancelsMove &&
+               rail.MoveEarlierAndMoveLaterProvideKeyboardTouchCommands &&
+               !rail.DraggingMovesSelectedSlidesOutOfOrder,
+            "Present slide rail did not show Slides heading/top plus, thumbnail-above-caption rows with ordinal/title/overflow, trailing New slide button, distinct active/multi-select/focus treatments, click/Shift-click/Ctrl-click activation and ranges, non-playback double-click, insertion after active with layout/focus, overflow/context menu entries, drag insertion marker/auto-scroll/order release, Escape cancellation or keyboard/touch Move earlier/later");
+
+        var wrong = await SlidesAsync(new PresentSlidesRequest("SlideRail",
+            RailHeading: "Slides panel",
+            PlusButtonAtTop: false,
+            RowsShowThumbnailAboveCaptionWithOrdinalTitleOverflow: false,
+            NewSlideButtonFollowsFinalRow: false,
+            ActiveSlideAccentOutlineDistinctFromMultiSelectionAndKeyboardFocus: false,
+            ClickingThumbnailActivatesSlideRestoresContext: false,
+            ShiftClickSelectsContiguousRange: false,
+            CtrlCmdClickTogglesIndividualSlides: false,
+            DoubleClickKeepsEditorOpenNotPlayback: false,
+            ActiveSlideIndex: 9,
+            TotalSlides: 5,
+            NewSlideInsertsAfterActiveUsingCompatibleLayoutFocusesFirstPlaceholder: false,
+            AdjacentMenuOffersLayoutChoiceBeforeCreation: false,
+            SlideOverflowContextMenu: ["New slide after", "Duplicate", "Layout", "Skip in presentation", "Delete"],
+            SlideOverflowContextMenuExposesRequiredEntries: true,
+            DraggingShowsBeforeAfterInsertionMarkerAndAutoScrolls: false,
+            ReleasingMovesSelectedSlidesInExistingRelativeOrder: false,
+            EscapeCancelsMove: false,
+            MoveEarlierMoveLaterProvideKeyboardTouchCommands: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.RailHasSlidesHeadingAndTopPlusButton &&
+               !wrong.RowsShowThumbnailAboveCaptionWithOrdinalTitleAndTrailingOverflow &&
+               !wrong.NewSlideButtonFollowsFinalRow &&
+               !wrong.ActiveSlideAccentOutlineDistinctFromMultiSelectionAndKeyboardFocus &&
+               !wrong.ClickingThumbnailActivatesAndRestoresContext &&
+               !wrong.ShiftClickSelectsContiguousRange &&
+               !wrong.CtrlCmdClickTogglesIndividualSlides &&
+               !wrong.DoubleClickKeepsEditorOpenRatherThanStartPlayback &&
+               wrong.ActiveSlideIndex == 0 &&
+               !wrong.NewSlideInsertsAfterActiveUsingCompatibleLayoutAndFocusesFirstEditablePlaceholder &&
+               !wrong.AdjacentMenuOffersLayoutChoiceBeforeCreation &&
+               !wrong.OverflowAndContextMenuExposeRequiredEntries &&
+               !wrong.DraggingSelectedThumbnailsShowsBeforeOrAfterMarkerAndAutoScrollsNearEdges &&
+               !wrong.ReleasingMovesSelectedSlidesInExistingRelativeOrder &&
+               !wrong.EscapeCancelsMove &&
+               !wrong.MoveEarlierAndMoveLaterProvideKeyboardTouchCommands,
+            "Wrong rail heading/header controls, missing row/menu entries, invalid active slide, broken double-click/selection/drag/escape/move semantics were treated as valid");
+
+        return "Present slides, objects and text / slide rail: the rail has a Slides heading and top plus button, each row shows a thumbnail above a caption with ordinal/title/trailing overflow and a New slide button follows the final row; the active slide has an accent outline distinct from multi-selection and keyboard focus; clicking a thumbnail activates that slide and restores its editing context, Shift-click selects a contiguous range, Ctrl/Cmd-click toggles individual slides and double-click keeps the editor open rather than starting playback. New slide inserts after the active slide using the current compatible layout and focuses the first editable placeholder; the adjacent menu offers a layout choice before creation; overflow/context menus expose New slide after, Duplicate, Layout, Skip in presentation, Copy slide link, Present from this slide and Delete; dragging selected thumbnails from their grip shows a before/after insertion marker with edge auto-scroll, releasing moves them in their existing relative order, Escape cancels the move and Move earlier/later provide equivalent keyboard and touch commands. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

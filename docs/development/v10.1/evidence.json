@@ -1877,6 +1877,11 @@
       "V10-REQ-01803",
       "V10-REQ-01804",
       "V10-REQ-01805"
+    ],
+    "dev.present-slides-rail": [
+      "V10-REQ-01806",
+      "V10-REQ-01807",
+      "V10-REQ-01808"
     ]
   },
   "product_checks": [
