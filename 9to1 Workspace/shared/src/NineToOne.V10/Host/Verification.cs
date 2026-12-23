@@ -296,6 +296,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.decks-card-properties-embedded", DecksCardPropertiesEmbeddedAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-bulk-import-recovery", DecksBulkImportRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-bulk-create-responsive", DecksBulkCreateResponsiveAsync).ConfigureAwait(false);
+        await Add(checks, "forms.creation-workspace-builder", FormsCreationWorkspaceBuilderAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -48468,6 +48469,183 @@ public sealed class VerificationRunner
         !v.NarrowReviewLosesCardNavigationOrLabelledRatings &&
         !v.NarrowPreviewsDoNotShrinkOrAdditionalFocusModeIntroduced &&
         !v.ClosingSheetLosesCardSideOrOpenerFocus;
+
+    private async Task<string> FormsCreationWorkspaceBuilderAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsBuilderView> FormsAsync(FormsBuilderRequest request) =>
+            await rt.FormsBuilder.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await FormsAsync(new FormsBuilderRequest("OpenBuilder")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Forms" &&
+               all.CreationAndWorkspaceHeading == "Creation and workspace" &&
+               all.Action == "OpenBuilder" && all.FormId == "form-1" &&
+               all.FormTitle == "Customer feedback" && all.Mode == "Test" &&
+               all.FormsDomainSectionDeclared && all.CreationAndWorkspaceSectionDeclared &&
+               all.SingleVersionedFormDefinitionUsedAcrossBuilderPreviewRespondentAndHostedSession &&
+               all.DefinitionVersionId == "v3" && all.DraftRevision == 3 &&
+               all.DefinitionSurfaces.SequenceEqual(
+                   ["Builder", "Preview", "Respondent", "Hosted session"], StringComparer.Ordinal) &&
+               all.FormModesCoverFormsTestsAndQuizzes &&
+               all.FormModes.SequenceEqual(["Form", "Test", "Quiz"], StringComparer.Ordinal) &&
+               all.DraftPublishingAnsweringMarkingReleasingAndDataWritingAreDistinctOperationsWithVisibleStatesAndTraceableOutcomes &&
+               all.DistinctOperations.SequenceEqual(
+                   ["Draft editing", "Publishing", "Answering", "Marking",
+                    "Releasing results", "Writing to Data"], StringComparer.Ordinal) &&
+               all.OperationStates.SequenceEqual(
+                   ["Draft saved", "Saving", "Unsaved", "Published", "Answering",
+                    "Marking", "Results released", "Written to Data"], StringComparer.Ordinal) &&
+               all.TraceableOperationId == "form-op-1" && all.OperationOutcomesTraceable &&
+               all.BuilderHeaderLeftHasFormsIdentityEditableTitleAndTruthfulDraftSaveState &&
+               all.FormsIdentity == "Forms" && all.HeaderLeftItems.SequenceEqual(
+                   ["Forms identity", "Editable title", "Draft save state"], StringComparer.Ordinal) &&
+               all.SaveState == "Draft saved" && all.SaveStates.SequenceEqual(
+                   ["Draft saved", "Saving", "Unsaved"], StringComparer.Ordinal) &&
+               all.PreviewEyeIconAndFilledPublishWithSendIconAtRight &&
+               all.HeaderRightItems.SequenceEqual(["Preview", "Publish"], StringComparer.Ordinal) &&
+               all.PreviewLabel == "Preview" && all.PreviewIcon == "Eye" &&
+               all.PublishLabel == "Publish" && all.PublishIcon == "Send" && all.PublishFilled &&
+               all.IdentityChevronPresent &&
+               all.IdentityOrChevronOpensDocumentMenuWithVisibleDocumentToolsEntryInheritingSharedActions &&
+               all.DocumentMenuEntries.SequenceEqual(["Document tools"], StringComparer.Ordinal) &&
+               all.DocumentToolsActions.SequenceEqual(
+                   ["Save as template", "Add comment", "Collaborate", "Version history"],
+                   StringComparer.Ordinal) &&
+               all.ThemeTabIsDesignatedDocumentThemeAndShortcutsOpenSameTab &&
+               all.ActiveDocumentToolsShortcut == "Document theme" &&
+               all.WorkspaceTabs.SequenceEqual(
+                   ["Build", "Logic", "Theme", "Responses"], StringComparer.Ordinal) &&
+               all.ActiveTab == "Build" && all.ThemeTab == "Theme" &&
+               all.ActiveDocumentThemeTab == "Theme" &&
+               all.SecondRowHasBuildLogicThemeResponsesTabsWithClickableDraftRevisionAndPublishedResponseIndicators &&
+               all.DraftRevisionIndicator == "Draft rev 3" &&
+               all.PublishedIndicator == "Published v2 · 14 responses" &&
+               all.ClickableDraftRevision && all.ClickablePublishedResponseCount &&
+               all.ActiveTabUsesAccentTintedRoundedBackground &&
+               all.ActiveTabBackground == "Accent-tinted rounded" &&
+               all.StatusIndicatorsOpenRevisionDetailsWithoutPublishing &&
+               all.RevisionDetailsTitle == "Revision details" && all.RevisionDetailsOpen &&
+               all.SharedContextualAgentRemainsBelowWorkingRegion &&
+               all.ContextualAgentPlacement == "Below working region" &&
+               all.BuildDividesIntoLeftQuestionsOutlineCentralVerticallyScrollingFormPreviewAndRightContextualInspector &&
+               all.BuildPanes.SequenceEqual(
+                   ["Questions outline", "Form preview", "Contextual inspector"], StringComparer.Ordinal) &&
+               all.PreviewScrolling == "Vertically scrolling" &&
+               all.QuestionsAndAddQuestionPlusShareOutlineHeader &&
+               all.OutlineHeader == "Questions" && all.AddQuestionLabel == "Add question" &&
+               all.AddQuestionIcon == "Plus" &&
+               all.WelcomeFirstNumberedQuestionsSectionHeadingsThenFinishLast &&
+               all.OutlineOrder.SequenceEqual(
+                   ["Welcome", "Question 1", "Section A", "Question 2", "Finish"],
+                   StringComparer.Ordinal) &&
+               all.OutlineFooterShowsModeQuestionMarkTotalTimerAndIndividualOrHostedSetting &&
+               all.OutlineFooterFields.SequenceEqual(
+                   ["Mode", "Question/mark total", "Timer", "Individual or Hosted setting"],
+                   StringComparer.Ordinal) &&
+               all.QuestionMarkTotal == "4 questions / 8 marks" &&
+               all.Timer == "15 minutes" && all.Setting == "Individual" &&
+               all.SelectingRowScrollsSameFieldIdPageIdIntoViewAppliesVisibleSelectedOutlineAndUpdatesInspector &&
+               all.SelectedRowId == "field-2" && all.SelectedRowType == "Question" &&
+               all.CanvasTargetFieldId == "field-2" && all.CanvasTargetPageId == "page-1" &&
+               all.ScrolledFieldId == "field-2" && all.ScrolledPageId == "page-1" &&
+               all.SelectedOutlineStyle == "Visible selected outline" &&
+               all.SelectedCanvasRegionId == "field-2" && all.InspectorSelectedId == "field-2" &&
+               all.SelectionIsNotRespondentAnswer && all.SelectionIsOnlyEditorSelection &&
+               noProhibited(all),
+            "Forms creation/workspace did not satisfy declared Forms/workspace sections, one versioned definition across builder/preview/respondent/hosted, Form/Test/Quiz modes, distinct traceable operations/states, header identity/title/truthful Draft save state with eye Preview and filled send Publish, identity/chevron Document menu/tools/shared actions, designated Theme tab and same-tab shortcut, second-row tabs with clickable draft/published-response indicators, accent-tinted rounded active tab, revision-details without publishing, contextual agent below, three-pane Build layout with vertically scrolling preview, shared Questions/Add question plus outline header, Welcome first/numbered questions/section headings/Finish last order, outline footer mode/marks/timer/setting, or row selection scrolling same FieldID/PageID, visible outline, inspector update and non-answer editor selection");
+
+        var wrong = await FormsAsync(new FormsBuilderRequest("",
+            FormId: "", FormTitle: "", Mode: "Unknown", FormModes: ["Form"],
+            DefinitionVersionId: "", DraftRevision: 0, DefinitionSurfaces: ["Builder"],
+            DistinctOperations: ["Draft editing"], OperationStates: ["Draft saved"],
+            TraceableOperationId: "", OperationOutcomesTraceable: false,
+            FormsIdentity: "", HeaderLeftItems: ["Forms identity"], SaveState: "Unknown",
+            SaveStates: ["Draft saved"], HeaderRightItems: ["Preview"],
+            PreviewLabel: "", PreviewIcon: "", PublishLabel: "", PublishIcon: "",
+            PublishFilled: false, IdentityChevronPresent: false, DocumentMenuEntries: [],
+            DocumentToolsActions: ["Save as template"], ActiveDocumentToolsShortcut: "",
+            WorkspaceTabs: ["Build"], ActiveTab: "Unknown", ThemeTab: "Appearance",
+            ActiveDocumentThemeTab: "Theme", ActiveTabBackground: "",
+            DraftRevisionIndicator: "", PublishedIndicator: "", ClickableDraftRevision: false,
+            ClickablePublishedResponseCount: false, RevisionDetailsTitle: "",
+            RevisionDetailsOpen: false, ContextualAgentPlacement: "",
+            BuildPanes: ["Questions outline"], PreviewScrolling: "", OutlineHeader: "",
+            AddQuestionLabel: "", AddQuestionIcon: "",
+            OutlineOrder: ["Welcome", "Finish"], OutlineFooterFields: ["Mode"],
+            QuestionMarkTotal: "", Timer: "", Setting: "Group", SelectedRowId: "",
+            SelectedRowType: "Section", CanvasTargetFieldId: "field-other",
+            CanvasTargetPageId: "", ScrolledFieldId: "field-other", ScrolledPageId: "",
+            SelectedOutlineStyle: "", SelectedCanvasRegionId: "", InspectorSelectedId: "",
+            SelectionIsOnlyEditorSelection: false, FormsDomainSectionDeclared: false,
+            CreationAndWorkspaceSectionDeclared: false,
+            FormsDomainMissing: true,
+            CreationAndWorkspaceSectionMissing: true,
+            SurfacesDivergeAcrossMultipleUnversionedDefinitions: true,
+            FormsTestsQuizzesModeMissing: true,
+            DraftPublishingAnsweringMarkingReleasingDataWritingCollapsedOrUntraceable: true,
+            HeaderMissingIdentityEditableTitleOrTruthfulSaveState: true,
+            PreviewMissingEyeOrPublishNotFilledOrMissingSendIcon: true,
+            DocumentMenuMissingIdentityChevronDocumentToolsEntryOrSharedActions: true,
+            ThemeShortcutOpensDifferentTabOrThemeNotDesignated: true,
+            SecondRowMissingTabsRevisionOrPublishedResponseIndicators: true,
+            ActiveTabLacksAccentTintedRoundedBackground: true,
+            StatusIndicatorsPublishOrOmitRevisionDetails: true,
+            ContextualAgentNotBelowWorkingRegion: true,
+            BuildPanesMissingOrPreviewNotVerticallyScrolling: true,
+            AddQuestionPlusNotSharingOutlineHeader: true,
+            WelcomeNotFirstQuestionsNotNumberedSectionHeadingsMissingOrFinishNotLast: true,
+            OutlineFooterOmitsModeTotalsTimerOrSetting: true,
+            RowSelectionDoesNotScrollSameFieldPageApplyOutlineOrUpdateInspector: true,
+            SelectionCountsAsRespondentAnswer: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form identity/title/version/operation/header/save/preview/publish/icons/menu/actions/shortcut/tabs/theme/indicators/details/placement/panes/scrolling/outline/footer/selection IDs/styles, invalid modes/surfaces/operations/states/theme/order/settings or prohibited missing-domain/workspace, divergent surfaces, missing modes/collapsed operations/header/preview/menu/theme/tabs/background/details/contextual/panes/outline/footer/selection/answer safeguards were treated as valid");
+
+        return "Forms creation and workspace: Forms authors structured forms, tests and quizzes, collecting typed responses and reviewing results through one versioned form definition shared by Builder, Preview, Respondent and Hosted session, with distinct Draft editing, Publishing, Answering, Marking, Releasing results and Writing to Data operations carrying visible states and traceable outcomes. The builder header places Forms identity, editable title and truthful Draft saved/Saving/Unsaved state left, with eye-icon Preview and filled send-icon Publish right; identity/chevron opens the form document menu including visible Document tools inheriting Save as template/Add comment/Collaborate/Version history, and Theme is the designated document-theme tab with any shortcut opening it. A compact second row holds Build/Logic/Theme/Responses tabs followed by clickable Draft revision and Published version/response-count indicators; the active tab has an accent-tinted rounded background, status indicators open revision details without publishing, and the shared contextual agent remains below the working region. Build divides into left Questions outline, central vertically scrolling form preview and right contextual inspector; Questions and Add question plus share the outline header; Welcome appears first with numbered questions and section headings then Finish last; the footer shows Mode, question/mark total, timer and Individual/Hosted setting. Selecting a row scrolls the same FieldID/PageID into view, applies a visible selected outline and updates the inspector without treating selection as a respondent answer. Validation certified\";";
+    }
+
+    private static bool all0(FormsBuilderView v) =>
+        !v.FormsDomainSectionDeclared &&
+        !v.CreationAndWorkspaceSectionDeclared &&
+        !v.SingleVersionedFormDefinitionUsedAcrossBuilderPreviewRespondentAndHostedSession &&
+        !v.FormModesCoverFormsTestsAndQuizzes &&
+        !v.DraftPublishingAnsweringMarkingReleasingAndDataWritingAreDistinctOperationsWithVisibleStatesAndTraceableOutcomes &&
+        !v.BuilderHeaderLeftHasFormsIdentityEditableTitleAndTruthfulDraftSaveState &&
+        !v.PreviewEyeIconAndFilledPublishWithSendIconAtRight &&
+        !v.IdentityOrChevronOpensDocumentMenuWithVisibleDocumentToolsEntryInheritingSharedActions &&
+        !v.ThemeTabIsDesignatedDocumentThemeAndShortcutsOpenSameTab &&
+        !v.SecondRowHasBuildLogicThemeResponsesTabsWithClickableDraftRevisionAndPublishedResponseIndicators &&
+        !v.ActiveTabUsesAccentTintedRoundedBackground &&
+        !v.StatusIndicatorsOpenRevisionDetailsWithoutPublishing &&
+        !v.SharedContextualAgentRemainsBelowWorkingRegion &&
+        !v.BuildDividesIntoLeftQuestionsOutlineCentralVerticallyScrollingFormPreviewAndRightContextualInspector &&
+        !v.QuestionsAndAddQuestionPlusShareOutlineHeader &&
+        !v.WelcomeFirstNumberedQuestionsSectionHeadingsThenFinishLast &&
+        !v.OutlineFooterShowsModeQuestionMarkTotalTimerAndIndividualOrHostedSetting &&
+        !v.SelectingRowScrollsSameFieldIdPageIdIntoViewAppliesVisibleSelectedOutlineAndUpdatesInspector &&
+        !v.SelectionIsNotRespondentAnswer;
+
+    private static bool noProhibited(FormsBuilderView v) =>
+        !v.FormsDomainMissing &&
+        !v.CreationAndWorkspaceSectionMissing &&
+        !v.SurfacesDivergeAcrossMultipleUnversionedDefinitions &&
+        !v.FormsTestsQuizzesModeMissing &&
+        !v.DraftPublishingAnsweringMarkingReleasingDataWritingCollapsedOrUntraceable &&
+        !v.HeaderMissingIdentityEditableTitleOrTruthfulSaveState &&
+        !v.PreviewMissingEyeOrPublishNotFilledOrMissingSendIcon &&
+        !v.DocumentMenuMissingIdentityChevronDocumentToolsEntryOrSharedActions &&
+        !v.ThemeShortcutOpensDifferentTabOrThemeNotDesignated &&
+        !v.SecondRowMissingTabsRevisionOrPublishedResponseIndicators &&
+        !v.ActiveTabLacksAccentTintedRoundedBackground &&
+        !v.StatusIndicatorsPublishOrOmitRevisionDetails &&
+        !v.ContextualAgentNotBelowWorkingRegion &&
+        !v.BuildPanesMissingOrPreviewNotVerticallyScrolling &&
+        !v.AddQuestionPlusNotSharingOutlineHeader &&
+        !v.WelcomeNotFirstQuestionsNotNumberedSectionHeadingsMissingOrFinishNotLast &&
+        !v.OutlineFooterOmitsModeTotalsTimerOrSetting &&
+        !v.RowSelectionDoesNotScrollSameFieldPageApplyOutlineOrUpdateInspector &&
+        !v.SelectionCountsAsRespondentAnswer;
 
     private async Task<string> McpConnectorsAsync()
     {

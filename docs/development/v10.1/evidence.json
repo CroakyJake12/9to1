@@ -2164,6 +2164,13 @@
       "V10-REQ-01981",
       "V10-REQ-01982",
       "V10-REQ-01983"
+    ],
+    "forms.creation-workspace-builder": [
+      "V10-REQ-01986",
+      "V10-REQ-01987",
+      "V10-REQ-01988",
+      "V10-REQ-01989",
+      "V10-REQ-01990"
     ]
   },
   "product_checks": [
