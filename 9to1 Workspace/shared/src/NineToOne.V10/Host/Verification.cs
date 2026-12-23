@@ -297,6 +297,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.decks-bulk-import-recovery", DecksBulkImportRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-bulk-create-responsive", DecksBulkCreateResponsiveAsync).ConfigureAwait(false);
         await Add(checks, "forms.creation-workspace-builder", FormsCreationWorkspaceBuilderAsync).ConfigureAwait(false);
+        await Add(checks, "forms.field-inspector-owner-capabilities", FormsFieldInspectorOwnerCapabilitiesAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -48646,6 +48647,210 @@ public sealed class VerificationRunner
         !v.OutlineFooterOmitsModeTotalsTimerOrSetting &&
         !v.RowSelectionDoesNotScrollSameFieldPageApplyOutlineOrUpdateInspector &&
         !v.SelectionCountsAsRespondentAnswer;
+
+    private async Task<string> FormsFieldInspectorOwnerCapabilitiesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsInspectorView> InspectorAsync(FormsInspectorRequest request) =>
+            await rt.FormsInspector.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await InspectorAsync(new FormsInspectorRequest("OpenInspector")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Forms creation and workspace" &&
+               all.Action == "OpenInspector" && all.FormId == "form-1" &&
+               all.PageId == "page-1" && all.FieldId == "field-2" &&
+               all.OptionId == "opt-1" && all.ColumnId == "col-1" &&
+               all.RuleId == "rule-1" && all.CriterionId == "criterion-1" &&
+               all.InspectorHeadingShowsCurrentDisplayNumberAndType &&
+               all.InspectorHeadingNumber == "2" && all.InspectorHeadingType == "Number" &&
+               all.InspectorHeading == "Question 2 · Number" &&
+               all.ContentAndAnswerSettingsAppearFirstFollowedByRequiredTypeSpecificValidationAndAssessmentFields &&
+               all.InspectorSectionOrder.SequenceEqual(
+                   ["Content and Answer settings",
+                    "Required, type-specific validation and assessment fields",
+                    "Branch after answer and Edit marking rules"], StringComparer.Ordinal) &&
+               all.RequiredFieldPresent && all.TypeValidationField == "Numeric range 1-100" &&
+               all.AssessmentField == "2 marks" &&
+               all.FinalGroupContainsBranchAfterAnswerAndEditMarkingRulesWhereApplicable &&
+               all.FinalInspectorGroup.SequenceEqual(
+                   ["Branch after answer", "Edit marking rules"], StringComparer.Ordinal) &&
+               all.BranchAfterAnswerApplicable && all.EditMarkingRulesApplicable &&
+               all.LabelsSitAboveControlsAndExplanatoryTextBelowThem &&
+               all.LabelPlacement == "Above controls" &&
+               all.ExplanatoryPlacement == "Below controls" &&
+               all.NumericFieldCommitsOnEnterOrDeliberateFocusDepartureOnlyWhenValid &&
+               all.CommitTrigger == "Enter" && all.LastCommittedValue == "10" &&
+               all.ValidNumericInput == "12" && all.ValueAfterValidCommit == "12" &&
+               all.InvalidTextRemainsVisiblyPendingWithoutCommit &&
+               all.InvalidNumericInput == "twelve" && all.ValueAfterInvalidAttempt == "10" &&
+               all.InvalidInputVisiblyPending &&
+               all.CancelFieldEditRestoresInputsLastCommittedValueWithoutResettingRestOfForm &&
+               all.CancelledInput == "12" && all.ValueAfterCancel == "10" &&
+               all.OtherFieldBeforeCancel == "Original label" &&
+               all.OtherFieldAfterCancel == "Original label" &&
+               noProhibited(all),
+            "Forms field inspector did not satisfy display-number/type heading, Content/Answer first then required-validated-assessed settings and final Branch/Edit-marking group, labels above/explanations below, valid-only Enter/deliberate-departure numeric commit with visibly pending invalid text, or Cancel restoring input without resetting other fields");
+        Expect(all.FormPageFieldOptionColumnAndRuleCriterionIdsRemainStableThroughRenameAndReorder &&
+               all.IdentityIdsBeforeRenameReorder.SequenceEqual(
+                   ["form-1", "page-1", "field-2", "opt-1", "col-1", "rule-1", "criterion-1"],
+                   StringComparer.Ordinal) &&
+               all.IdentityIdsAfterRenameReorder.SequenceEqual(
+                   ["form-1", "page-1", "field-2", "opt-1", "col-1", "rule-1", "criterion-1"],
+                   StringComparer.Ordinal) &&
+               all.DisplayQuestionNumbersDerivedFromCurrentAuthoredOrder &&
+               all.AuthoredFieldOrder.SequenceEqual(
+                   ["field-1", "field-2", "field-3"], StringComparer.Ordinal) &&
+               all.DerivedQuestionNumbers.SequenceEqual([1, 2, 3]) &&
+               all.DraftRevisionsAndPublishedFormVersionIdsRemainDistinct &&
+               all.DraftRevisionId == "draft-rev-3" &&
+               all.PublishedFormVersionId == "published-v2" &&
+               all.TabSelectionOpenInspectorSectionsAndPreviewWidthArePersonalWorkspaceState &&
+               all.WorkspaceStateStoredInPersonalState && all.WorkspaceStateOwner == "user:jacob" &&
+               all.SharedFormDefinitionId == "form-1" && all.ActiveTab == "Build" &&
+               all.SelectedFieldId == "field-2" &&
+               all.OpenInspectorSections.SequenceEqual(
+                   ["Content", "Answer"], StringComparer.Ordinal) &&
+               all.PreviewWidth == 720 &&
+               all.SwitchingTabsRetainsValidDraftChangesAndExposesUnresolvedLocalInputBeforeConflictingAction &&
+               all.DraftChange == "question label updated" && all.ValidDraftChangesRetained &&
+               all.PendingInputFieldId == "field-2" && all.PendingLocalInput == "twelve" &&
+               all.UnresolvedInputExposedBeforeConflictingAction && all.ConflictingAction == "Publish" &&
+               all.CollaborateManagePermissionsOpensExistingFormsOwnerRoleSettingsForFormIdWithoutWorkRoleStore &&
+               all.PermissionSurface == "Collaborate > Manage permissions" &&
+               all.PermissionFormId == "form-1" && all.PermissionStore == "Forms owner-role settings" &&
+               all.UsesExistingFormsOwnerRoleStore &&
+               all.OwnerRolesResolveDistinctCapabilitiesForEditPublishViewResponsesReviewMarksReleaseResultsExportAndHostModerate &&
+               all.OwnerRoles.SequenceEqual(
+                   ["Edit definition", "Publish", "View responses", "Review marks",
+                    "Release results", "Export responses", "Host/moderate"], StringComparer.Ordinal) &&
+               all.RoleCapabilityDescriptions.SequenceEqual(
+                   ["Edit definition: Build/Logic/Theme and definition changes",
+                    "Publish: publication and collection availability",
+                    "View responses: response lists, details and private response counts",
+                    "Review marks: committed mark review",
+                    "Release results: result/feedback release including hosted reveal",
+                    "Export responses: response-data export",
+                    "Host/moderate: lobby creation, session control and moderation"],
+                   StringComparer.Ordinal) &&
+               all.EditDefinitionAloneGrantsNoPrivateResponseCapabilities &&
+               all.EditDefinitionGrantedCapabilities.SequenceEqual(
+                   ["Edit definition", "Build/Logic/Theme and definition changes"],
+                   StringComparer.Ordinal) &&
+               all.PrivateResponseCapabilities.SequenceEqual(
+                   ["View responses", "Review marks", "Release results", "Export responses",
+                    "Host/moderate"], StringComparer.Ordinal) &&
+               all.RestrictedEntriesDisabledWithRequiredCapabilityBeforeProtectedDataLoaded &&
+               all.RestrictedEntry == "View responses" && all.RequiredCapability == "View responses" &&
+               all.RestrictedEntryDisabled && !all.ProtectedDataLoaded &&
+               all.EveryCommitRechecksCurrentOwnerAuthority &&
+               all.CommitOperation == "Publish" && all.OwnerAuthority == "Publish" &&
+               all.OwnerAuthorityRecheckedAtCommit && all.CurrentOwnerHasCommitAuthority &&
+               all.ResponseRetentionCommandsUseOwnersSeparateRetentionAuthority &&
+               all.RetentionCommand == "Delete responses" &&
+               all.RetentionAuthority == "Owner retention authority" &&
+               all.RetentionUsesSeparateAuthority &&
+               noProhibited(all),
+            "Forms field inspector/identity/owner capabilities did not satisfy display-number/type heading, Content/Answer first then required-validated-assessed settings and final Branch/Edit-marking group, labels above/explanations below, valid-only Enter/deliberate-departure numeric commit with invisible invalid pending text, Cancel restoring input without resetting other fields, stable Form/Page/Field/Option/Column/rule-criterion IDs through rename/reorder, order-derived display numbers, distinct draft/published versions, personal tab/selection/open-sections/preview-width state, retained draft changes and exposed unresolved input before conflicting action, existing same-FormID owner-role permission store, distinct role capabilities, edit-only non-private capability, disabled required-capability gating before load, commit authority rechecks or separate retention authority");
+
+        Expect(all.OtherFieldBeforeCancel.Length > 0 &&
+               all.OtherFieldBeforeCancel == all.OtherFieldAfterCancel &&
+               all.ValueAfterCancel == all.LastCommittedValue &&
+               all.ValueAfterCancel != all.CancelledInput,
+            "Cancel field edit did not restore last committed value while preserving the rest of the form");
+
+        var wrong = await InspectorAsync(new FormsInspectorRequest("",
+            FormId: "", PageId: "", FieldId: "", OptionId: "", ColumnId: "",
+            RuleId: "", CriterionId: "", IdentityIdsBeforeRenameReorder: [],
+            IdentityIdsAfterRenameReorder: [], AuthoredFieldOrder: [],
+            DerivedQuestionNumbers: [], DraftRevisionId: "", PublishedFormVersionId: "v",
+            ActiveTab: "Other", SelectedFieldId: "", OpenInspectorSections: [],
+            PreviewWidth: 0, WorkspaceStateOwner: "user:other",
+            SharedFormDefinitionId: "form-other", WorkspaceStateStoredInPersonalState: false,
+            DraftChange: "", ValidDraftChangesRetained: false, PendingInputFieldId: "",
+            PendingLocalInput: "", UnresolvedInputExposedBeforeConflictingAction: false,
+            ConflictingAction: "", InspectorHeadingNumber: "", InspectorHeadingType: "",
+            InspectorHeading: "", InspectorSectionOrder: [], FinalInspectorGroup: [],
+            LabelPlacement: "Below controls", ExplanatoryPlacement: "Above controls",
+            RequiredFieldPresent: false, TypeValidationField: "", AssessmentField: "",
+            BranchAfterAnswerApplicable: false, EditMarkingRulesApplicable: false,
+            LastCommittedValue: "", ValidNumericInput: "12", ValueAfterValidCommit: "10",
+            CommitTrigger: "Blur without intent", InvalidNumericInput: "twelve",
+            ValueAfterInvalidAttempt: "12", InvalidInputVisiblyPending: false,
+            CancelledInput: "12", ValueAfterCancel: "12",
+            OtherFieldBeforeCancel: "Original label", OtherFieldAfterCancel: "Changed label",
+            PermissionSurface: "Other", PermissionFormId: "form-other",
+            PermissionStore: "Work role store", UsesExistingFormsOwnerRoleStore: false,
+            OwnerRoles: ["Edit definition"], RoleCapabilityDescriptions: ["Edit definition: only"],
+            EditDefinitionGrantedCapabilities: ["Edit definition", "View responses"],
+            PrivateResponseCapabilities: ["View responses"], RestrictedEntry: "",
+            RequiredCapability: "", RestrictedEntryDisabled: false, ProtectedDataLoaded: true,
+            CommitOperation: "", OwnerAuthority: "", OwnerAuthorityRecheckedAtCommit: false,
+            CurrentOwnerHasCommitAuthority: false, RetentionCommand: "",
+            RetentionAuthority: "Publish", RetentionUsesSeparateAuthority: false,
+            InspectorHeadingOmitsDisplayNumberOrType: true,
+            ContentOrAnswerNotFirstOrRequiredValidationAssessmentMissing: true,
+            FinalGroupMissingBranchAfterAnswerOrEditMarkingRules: true,
+            LabelsBelowOrExplanatoryAboveControls: true,
+            NumericCommitsOnNonEnterOrNonDeliberateFocusOrWhenInvalid: true,
+            InvalidTextCommitsOrIsHidden: true,
+            CancelKeepsUncommittedInputOrResetsRestOfForm: true,
+            IdentityIdsChangeThroughRenameOrReorder: true,
+            DisplayQuestionNumbersNotDerivedFromAuthoredOrder: true,
+            DraftRevisionsAndPublishedVersionIdsCollapse: true,
+            TabSelectionOpenSectionsOrPreviewWidthMutateSharedDefinition: true,
+            TabSwitchDropsValidChangesOrHidesUnresolvedInputBeforeConflict: true,
+            ManagePermissionsCreatesWorkRoleStoreOrDifferentFormId: true,
+            OwnerRolesCollapseOrOmitCapabilities: true,
+            EditDefinitionGrantsPrivateResponseCapabilities: true,
+            RestrictedEntryEnabledOrLoadsProtectedDataBeforeCapability: true,
+            CommitSkipsCurrentOwnerAuthorityRecheck: true,
+            ResponseRetentionUsesDefinitionAuthorityOrOmitsSeparateRetentionAuthority: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial IDs/order/numbers/revisions/workspace/sections/final-group/placements/validation/assessment/values/cancel/other-field/permission/entry/capability/commit/retention inputs, invalid tab/trigger/pending state, mismatched FormID or store/role grants or prohibited heading/order/final-group/placement/numeric/invalid/Cancel/identity/numbering/revision/workspace/tab-switch/permission/role-grant/restriction/commit/retention safeguards were treated as valid");
+
+        return "Forms field inspector and owner capabilities: the selected question heading shows current display number and type; Content and Answer settings come first, followed by Required, type-specific validation and assessment settings, with Branch after answer and Edit marking rules in the final group where applicable; labels sit above controls and explanatory text below. Numeric fields commit on Enter or deliberate focus departure only when valid; invalid text stays visibly pending, and Cancel restores that input's last committed value without resetting the rest of the form. FormID, PageID, FieldID, OptionID, ColumnID and independent rule/criterion IDs remain stable through rename/reorder; display numbers derive from current authored order; draft revisions and published FormVersionIDs remain distinct; tab, selection, open inspector sections and preview width are personal workspace state; switching tabs retains valid draft changes and exposes unresolved local input before conflicting actions. Collaborate > Manage permissions opens the existing Forms owner-role settings for the FormID without a Work role store; owner roles provide distinct Edit definition/Publish/View responses/Review marks/Release results/Export responses/Host-moderate capabilities; Edit definition alone grants no private-response capability; restricted entries stay disabled with their required capability before protected data loads; every commit rechecks owner authority; response retention uses the owner's separate retention authority. Validation certified\";";
+    }
+
+    private static bool all0(FormsInspectorView v) =>
+        !v.InspectorHeadingShowsCurrentDisplayNumberAndType &&
+        !v.ContentAndAnswerSettingsAppearFirstFollowedByRequiredTypeSpecificValidationAndAssessmentFields &&
+        !v.FinalGroupContainsBranchAfterAnswerAndEditMarkingRulesWhereApplicable &&
+        !v.LabelsSitAboveControlsAndExplanatoryTextBelowThem &&
+        !v.NumericFieldCommitsOnEnterOrDeliberateFocusDepartureOnlyWhenValid &&
+        !v.InvalidTextRemainsVisiblyPendingWithoutCommit &&
+        !v.CancelFieldEditRestoresInputsLastCommittedValueWithoutResettingRestOfForm &&
+        !v.FormPageFieldOptionColumnAndRuleCriterionIdsRemainStableThroughRenameAndReorder &&
+        !v.DisplayQuestionNumbersDerivedFromCurrentAuthoredOrder &&
+        !v.DraftRevisionsAndPublishedFormVersionIdsRemainDistinct &&
+        !v.TabSelectionOpenInspectorSectionsAndPreviewWidthArePersonalWorkspaceState &&
+        !v.SwitchingTabsRetainsValidDraftChangesAndExposesUnresolvedLocalInputBeforeConflictingAction &&
+        !v.CollaborateManagePermissionsOpensExistingFormsOwnerRoleSettingsForFormIdWithoutWorkRoleStore &&
+        !v.OwnerRolesResolveDistinctCapabilitiesForEditPublishViewResponsesReviewMarksReleaseResultsExportAndHostModerate &&
+        !v.EditDefinitionAloneGrantsNoPrivateResponseCapabilities &&
+        !v.RestrictedEntriesDisabledWithRequiredCapabilityBeforeProtectedDataLoaded &&
+        !v.EveryCommitRechecksCurrentOwnerAuthority &&
+        !v.ResponseRetentionCommandsUseOwnersSeparateRetentionAuthority;
+
+    private static bool noProhibited(FormsInspectorView v) =>
+        !v.InspectorHeadingOmitsDisplayNumberOrType &&
+        !v.ContentOrAnswerNotFirstOrRequiredValidationAssessmentMissing &&
+        !v.FinalGroupMissingBranchAfterAnswerOrEditMarkingRules &&
+        !v.LabelsBelowOrExplanatoryAboveControls &&
+        !v.NumericCommitsOnNonEnterOrNonDeliberateFocusOrWhenInvalid &&
+        !v.InvalidTextCommitsOrIsHidden &&
+        !v.CancelKeepsUncommittedInputOrResetsRestOfForm &&
+        !v.IdentityIdsChangeThroughRenameOrReorder &&
+        !v.DisplayQuestionNumbersNotDerivedFromAuthoredOrder &&
+        !v.DraftRevisionsAndPublishedVersionIdsCollapse &&
+        !v.TabSelectionOpenSectionsOrPreviewWidthMutateSharedDefinition &&
+        !v.TabSwitchDropsValidChangesOrHidesUnresolvedInputBeforeConflict &&
+        !v.ManagePermissionsCreatesWorkRoleStoreOrDifferentFormId &&
+        !v.OwnerRolesCollapseOrOmitCapabilities &&
+        !v.EditDefinitionGrantsPrivateResponseCapabilities &&
+        !v.RestrictedEntryEnabledOrLoadsProtectedDataBeforeCapability &&
+        !v.CommitSkipsCurrentOwnerAuthorityRecheck &&
+        !v.ResponseRetentionUsesDefinitionAuthorityOrOmitsSeparateRetentionAuthority;
 
     private async Task<string> McpConnectorsAsync()
     {

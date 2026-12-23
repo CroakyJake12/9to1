@@ -2171,6 +2171,10 @@
       "V10-REQ-01988",
       "V10-REQ-01989",
       "V10-REQ-01990"
+    ],
+    "forms.field-inspector-owner-capabilities": [
+      "V10-REQ-01991",
+      "V10-REQ-01992"
     ]
   },
   "product_checks": [

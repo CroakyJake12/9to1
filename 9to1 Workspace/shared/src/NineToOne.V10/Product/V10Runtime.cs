@@ -313,6 +313,7 @@ public sealed class V10Runtime
         DecksBulk = new DecksBulkService();
         DecksResponsive = new DecksResponsiveService();
         FormsBuilder = new FormsBuilderService();
+        FormsInspector = new FormsInspectorService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -590,6 +591,7 @@ public sealed class V10Runtime
     public IDecksBulkService DecksBulk { get; }
     public IDecksResponsiveService DecksResponsive { get; }
     public IFormsBuilderService FormsBuilder { get; }
+    public IFormsInspectorService FormsInspector { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
