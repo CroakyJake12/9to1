@@ -127,3 +127,33 @@ real message was sent and no real automation or device action was run.
   those action-kind paths; real-UI acceptance evidence for completed bindings,
   file-move, message submission, shared-policy review and read-only drafting is
   recorded here.
+
+## Event-change and automation-activation execution verified (2026-12-23)
+
+- Drafted and executed **event-change** `act-event-1` for `calendar-service`
+  (authority `edit`, target `event:synthetic-event-2`, proposed effect “Move
+  synthetic event to Friday”). Guardian returned `review-required` with exact
+  approval `approval-5b781db56923410faa1d1b4549520e1d`; approved the exact
+  request, re-reviewed authorised, then executed through canonical
+  `OperationRuntime`: receipt `operation-d8028e63fa814cbb8c565586dcdb0215`,
+  result `synthetic-event-2@2`, destination canonical resource metadata
+  `{'act01.kind':'event-change','act01.effect':'Move synthetic event to Friday'}`
+  at revision 2. Audit `operation.committed`,
+  `organisation_action.executed`. Evidence:
+  `16-act-event-automation-panel.png`, `trust.organisation-actions.json`,
+  `info.resources.json`, `audit-actions.txt`.
+- Drafted and executed **automation-activation** `act-automation-1` for
+  `automation-service` (authority `edit`, target
+  `automation:synthetic-automation-2`, proposed effect “Activate synthetic
+  automation”) with the same exact-approval → authorised → execute flow.
+  Canonical `OperationRuntime` receipt
+  `operation-630395b8da014c2795980c2d4dd5a144`, result
+  `synthetic-automation-2@2`, destination canonical resource metadata
+  `{'act01.kind':'automation-activation','act01.effect':'Activate synthetic automation'}`
+  at revision 2. Audit `operation.committed`,
+  `organisation_action.executed`.
+- Remaining: `device-action` has only the read-only draft-only verification;
+  its approved execution was not re-run (the attempted draft did not create a new
+  action and the execute button target was already executed). Event/automation/
+  device handlers write canonical resource-effect state in the disposable
+  profile because no specialised Calendar/Automation/Device product owner exists.
