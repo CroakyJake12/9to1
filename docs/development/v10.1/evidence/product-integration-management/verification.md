@@ -243,3 +243,14 @@ Synthetic MCP configuration was exercised in the real Integrations panel:
   Evidence: `15-controls-search-expanded.png`.
 - Still unverified in real UI: Control pill actions/readiness and any remaining
   Settings/preset edge flows; R-0025 remains **ACKNOWLEDGED**.
+
+## Control pill verified (2026-12-23)
+
+- **Open control pill** for `ctrl-1` on `task-ctrl-1`: canonical/UI message
+  showed the inline pill names task `task-ctrl-1`, scope `task:task-ctrl-1`,
+  state `Enabled`, one offered action and `affects only this control = true`;
+  message confirmed offered actions affect that Control alone and grant no
+  permission. Evidence: `16-control-pill-enabled.png`.
+- Remaining R-0025 edge flows not separately exercised: prerequisite/
+  incompatibility conflict presentation, preset missing-prerequisite/settings
+  branches, conversation-staged Control change/removal and swarm settings.
