@@ -40,7 +40,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         bool? SnapRotateEnabled = null, double? SnapRotateIncrement = null,
         bool? SnapScaleEnabled = null, double? SnapScaleIncrement = null,
         double? CameraSpeed = null, double? CameraFieldOfViewDegrees = null,
-        string[]? ContentsPinned = null, string[]? ContentsRecent = null);
+        string[]? ContentsPinned = null, string[]? ContentsRecent = null,
+        string[]? CanonicalProjects = null, string? CanonicalRoot = null);
     private readonly IGodotProjectWorkspace _workspace;
     private readonly IGameEngineCatalog _engineCatalog;
     private readonly GodotProcessRunner _runner;
@@ -215,7 +216,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _preferences = _preferences with { Executable = _preferences.Executable ?? GodotProcessRunner.FindExecutable() };
         RestoreLayoutPreferences();
         _initialized = true;
+        var restoredCanonical = await RestoreCanonicalProjectsAsync(token);
         PresentProjects(); Present();
+        if (restoredCanonical) return;
         if (_levelDocument is not null)
         {
             await OpenLevelDocumentAsync(token);

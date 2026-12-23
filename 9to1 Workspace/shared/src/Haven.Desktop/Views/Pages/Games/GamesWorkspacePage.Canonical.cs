@@ -6,30 +6,69 @@ using Haven.Infrastructure.Games;
 namespace Haven.Desktop.Views.Pages.Games;
 
 /// <summary>Projects view support for the engine-independent canonical UE6 project
-/// format and GFA staging. Creating, adding an entity, attaching C# source and
-/// staging are real file operations on the disposable project. No UE6 editor,
-/// rendering, C# runtime execution or Play is claimed here.</summary>
+/// format and GFA staging. Projects are discovered/listed across relaunch and can
+/// be reopened; entities and C# source are edited through the canonical store.
+/// This is not a UE6 editor, viewport, renderer or Play session.</summary>
 internal sealed partial class GamesWorkspacePage
 {
+    private sealed record CanonicalPropertyChoice(
+        string EntityId,
+        string EntityName,
+        string ComponentId,
+        string ComponentName,
+        string Key,
+        JsonElement Value)
+    {
+        public override string ToString() => EntityName + " · " + ComponentName + "." + Key + " = " + CanonicalScalarText(Value);
+    }
+
     private readonly IGamesCanonicalProjectStore _canonicalStore = new GamesCanonicalProjectStore();
+    private readonly GamesCsharpHostContract _canonicalCsharp = new(
+        GamesInteropManifest.Unqualified, new UnsupportedGameEngineTransactionalBridge());
     private string? _canonicalProjectRoot;
     private GamesCanonicalProject? _canonicalProject;
     private GamesCanonicalStageDocument? _canonicalStage;
     private string _canonicalNotice = "";
+    private string _canonicalListNotice = "";
     private int _canonicalEntityCount;
     private int _canonicalComponentCount;
+    private List<GamesCanonicalProjectListing> _canonicalListings = [];
+    private List<CanonicalPropertyChoice> _canonicalProperties = [];
+    private CanonicalPropertyChoice? _canonicalSelectedProperty;
+    private CanonicalPropertyChoice? _canonicalPropertyShown;
+    private bool _presentingCanonical;
 
     private void MountCanonicalControls()
     {
         // CUI Text elements are plain text until mounted as the control the
         // presenter updates; without these the panel throws KeyNotFoundException.
-        foreach (var key in new[] { "canonical-name", "canonical-path", "canonical-scenes", "canonical-stage", "canonical-notice" })
+        foreach (var key in new[]
+        {
+            "canonical-name", "canonical-path", "canonical-scenes", "canonical-stage",
+            "canonical-notice", "canonical-list-notice", "canonical-csharp"
+        })
             Mount(key, new TextBlock());
+        Mount("canonical-projects", new ListBox());
+        Mount("canonical-properties", new ListBox());
+        Mount("canonical-property-value", new TextBox());
+        Select("canonical-projects").SelectionChanged += async (_, _) =>
+        {
+            if (_presentingCanonical || _disposed || _retiring) return;
+            if (Select("canonical-projects").SelectedItem is GamesCanonicalProjectListing listing)
+                await OpenCanonicalListingAsync(listing);
+        };
+        Select("canonical-properties").SelectionChanged += (_, _) =>
+        {
+            if (_presentingCanonical || _disposed) return;
+            SelectCanonicalProperty();
+        };
         foreach (var (key, action) in new[]
         {
             ("canonical-add-entity", "add-entity"),
             ("canonical-attach", "attach-csharp"),
             ("canonical-stage-again", "stage"),
+            ("canonical-set-property", "set-property"),
+            ("canonical-check-tib", "check-tib"),
             ("canonical-close", "close")
         })
         {
@@ -37,24 +76,204 @@ internal sealed partial class GamesWorkspacePage
             Mount(key, button);
             button.Click += async (_, _) =>
             {
-                if (action == "close") CloseCanonicalProject();
+                if (action == "close") await CloseCanonicalProjectAsync();
+                else if (action == "check-tib") CheckCanonicalTib();
                 else await ActCanonicalAsync(action);
             };
         }
     }
 
-    private void CloseCanonicalProject()
+    /// <summary>Runs on page initialization after preferences are loaded. Lists
+    /// canonical projects from the saved roots plus the managed Games folder and
+    /// reopens the last open canonical project when it is still valid. A listing
+    /// problem does not prevent the rest of Games from opening.</summary>
+    private async Task<bool> RestoreCanonicalProjectsAsync(CancellationToken token)
     {
-        if (_canonicalProjectRoot is null) return;
+        try
+        {
+            var listings = new List<GamesCanonicalProjectListing>();
+            foreach (var root in _preferences.CanonicalProjects ?? [])
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    var listing = await _canonicalStore.DescribeAsync(root, token);
+                    if (listing is not null) AddCanonicalListing(listings, listing);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or GamesCanonicalException) { }
+            }
+            var managed = ManagedProjectsParent();
+            if (Directory.Exists(managed))
+            {
+                try
+                {
+                    foreach (var listing in await _canonicalStore.ListAsync(managed, token))
+                        AddCanonicalListing(listings, listing);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or GamesCanonicalException)
+                {
+                    _canonicalListNotice = "Some canonical projects could not be listed: " + error.Message;
+                }
+            }
+            _canonicalListings = listings.OrderBy(listing => listing.Name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(listing => listing.Root, StringComparer.Ordinal).ToList();
+            if (_preferences.CanonicalRoot is { } last)
+            {
+                var listing = _canonicalListings.FirstOrDefault(item => SameCanonicalRoot(item.Root, last));
+                if (listing is { IsValid: true })
+                {
+                    await OpenCanonicalAsync(listing.Root, token, savePreference: false, restored: true);
+                    _canonicalListNotice = "Reopened " + listing.Name + " from the saved canonical projects.";
+                    return true;
+                }
+                if (listing is { IsValid: false })
+                    _canonicalListNotice = "The last canonical project could not be reopened: " + (listing.Error ?? "its manifest is invalid.");
+                else
+                    _canonicalListNotice = "The last canonical project is no longer in its saved location. Its files were not deleted.";
+            }
+            return false;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or GamesCanonicalException)
+        {
+            _canonicalListNotice = "Canonical project discovery failed: " + error.Message;
+            return false;
+        }
+    }
+
+    private static void AddCanonicalListing(List<GamesCanonicalProjectListing> listings, GamesCanonicalProjectListing listing)
+    {
+        if (listings.All(existing => !SameCanonicalRoot(existing.Root, listing.Root)))
+            listings.Add(listing);
+    }
+
+    private static bool SameCanonicalRoot(string left, string right)
+    {
+        try
+        {
+            return string.Equals(CanonicalRootKey(left), CanonicalRootKey(right),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
+    private static string CanonicalRootKey(string root) =>
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+
+    private async Task OpenCanonicalListingAsync(GamesCanonicalProjectListing listing)
+    {
+        if (_busy || _retiring || _disposed) return;
+        if (!listing.IsValid)
+        {
+            _canonicalNotice = listing.Error ?? "This canonical project cannot be opened.";
+            Label("status", _canonicalNotice);
+            Present();
+            return;
+        }
+        _busy = true;
+        Present();
+        try
+        {
+            await OpenCanonicalAsync(listing.Root, _lifetime.Token, savePreference: true, restored: false);
+            Label("status", _canonicalNotice);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or GamesCanonicalException
+            or UnauthorizedAccessException or OperationCanceledException)
+        {
+            _canonicalNotice = "Could not open the canonical project " + listing.Name + ": " + error.Message;
+            Label("status", _canonicalNotice);
+        }
+        finally
+        {
+            _busy = false;
+            Present();
+        }
+    }
+
+    private async Task OpenCanonicalAsync(string root, CancellationToken token, bool savePreference, bool restored)
+    {
+        var project = await _canonicalStore.OpenProjectAsync(root, token);
+        var stage = await _canonicalStore.StageAsync(root, token);
+        await RefreshCanonicalAsync(root, token);
+        _canonicalProjectRoot = root;
+        _canonicalStage = stage;
+        _canonicalNotice = (restored ? "Reopened after relaunch. " : "Opened the canonical UE6 project. ") +
+            "Staged " + stage.Map.Length + " items; materialized=false (no engine object) and no UE6 editor is available.";
+        AddCanonicalListing(_canonicalListings, new GamesCanonicalProjectListing(root, project.Name, project.Id, true, null));
+        _canonicalListings = _canonicalListings.OrderBy(listing => listing.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(listing => listing.Root, StringComparer.Ordinal).ToList();
+        if (savePreference) await RememberCanonicalAsync(root, token);
+        _activeView = "projects";
+    }
+
+    private async Task RefreshCanonicalAsync(string root, CancellationToken token)
+    {
+        var project = await _canonicalStore.OpenProjectAsync(root, token);
+        var entities = 0;
+        var components = 0;
+        var properties = new List<CanonicalPropertyChoice>();
+        foreach (var sceneRef in project.Scenes)
+        {
+            var scene = await _canonicalStore.OpenSceneAsync(root, sceneRef.Path, token);
+            entities += scene.Entities.Length;
+            foreach (var entity in scene.Entities)
+                foreach (var component in entity.Components)
+                {
+                    components++;
+                    if (component.Properties is null) continue;
+                    foreach (var (key, value) in component.Properties)
+                        properties.Add(new CanonicalPropertyChoice(entity.Id, entity.Name, component.Id,
+                            component.Name, key, value.Clone()));
+                }
+        }
+        _canonicalProject = project;
+        _canonicalEntityCount = entities;
+        _canonicalComponentCount = components;
+        _canonicalProperties = properties;
+        if (_canonicalSelectedProperty is { } selected)
+            _canonicalSelectedProperty = _canonicalProperties.FirstOrDefault(choice =>
+                choice.EntityId == selected.EntityId && choice.ComponentId == selected.ComponentId && choice.Key == selected.Key);
+    }
+
+    private async Task RememberCanonicalAsync(string? root, CancellationToken token)
+    {
+        var roots = new List<string>();
+        if (root is not null) roots.Add(CanonicalRootKey(root));
+        foreach (var existing in _preferences.CanonicalProjects ?? [])
+            if (root is null || !SameCanonicalRoot(existing, root)) roots.Add(existing);
+        _preferences = _preferences with
+        {
+            CanonicalProjects = roots.Distinct(OperatingSystem.IsWindows()
+                ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).Take(100).ToArray(),
+            CanonicalRoot = root is null ? null : CanonicalRootKey(root)
+        };
+        try { await SavePreferencesAsync(token); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            _canonicalNotice += " The canonical project list could not be saved: " + error.Message;
+        }
+    }
+
+    private async Task CloseCanonicalProjectAsync()
+    {
+        if (_canonicalProjectRoot is null || _busy || _retiring || _disposed) return;
         var root = _canonicalProjectRoot;
         _canonicalProjectRoot = null;
         _canonicalProject = null;
         _canonicalStage = null;
+        _canonicalProperties = [];
+        _canonicalSelectedProperty = null;
+        _canonicalPropertyShown = null;
         _canonicalNotice = "";
         _canonicalEntityCount = 0;
         _canonicalComponentCount = 0;
+        await RememberCanonicalAsync(null, _lifetime.Token);
         Present();
-        Label("status", "Closed the canonical UE6 project panel. Its files remain in " + root + "; no editor was opened.");
+        Label("status", "Closed the canonical UE6 project panel. Its files remain in " + root +
+            " and it stays in the canonical project list; no editor was opened.");
     }
 
     private async Task<GamesCanonicalProject> CreateCanonicalProjectFromDialogAsync(NewProjectRequest request, CancellationToken token)
@@ -73,8 +292,15 @@ internal sealed partial class GamesWorkspacePage
         _canonicalStage = stage;
         _canonicalEntityCount = 1;
         _canonicalComponentCount = 0;
+        _canonicalProperties = [];
+        _canonicalSelectedProperty = null;
+        _canonicalPropertyShown = null;
         _canonicalNotice = "Created the canonical .9to1game project and staged " + stage.Map.Length +
             " items. No UE6 editor binary is built, so the project cannot open in the editor or Play yet.";
+        AddCanonicalListing(_canonicalListings, new GamesCanonicalProjectListing(root, project.Name, project.Id, true, null));
+        _canonicalListings = _canonicalListings.OrderBy(listing => listing.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(listing => listing.Root, StringComparer.Ordinal).ToList();
+        await RememberCanonicalAsync(root, token);
         _showNewProject = false;
         Input("new-project-name").Text = "";
         _activeView = "projects";
@@ -98,6 +324,7 @@ internal sealed partial class GamesWorkspacePage
                 throw new GamesCanonicalException("This canonical project has no main scene.");
             var sceneRef = project.Scenes.FirstOrDefault(scene => scene.Id == project.MainScene)
                 ?? throw new GamesCanonicalException("The main scene is missing from this project.");
+            string message;
             if (action == "add-entity")
             {
                 var scene = await _canonicalStore.OpenSceneAsync(root, sceneRef.Path, token);
@@ -106,7 +333,7 @@ internal sealed partial class GamesWorkspacePage
                 while (scene.Entities.Any(entity => string.Equals(entity.Name, name, StringComparison.OrdinalIgnoreCase)))
                     name = "Entity " + (++index);
                 var entity = await _canonicalStore.AddEntityAsync(root, sceneRef.Path, name, null, token);
-                _canonicalNotice = "Added entity " + entity.Name + " to " + sceneRef.Name + ".";
+                message = "Added entity " + entity.Name + " to " + sceneRef.Name + ".";
             }
             else if (action == "attach-csharp")
             {
@@ -126,16 +353,27 @@ internal sealed partial class GamesWorkspacePage
                 };
                 var component = await _canonicalStore.AttachCsharpComponentAsync(root, sceneRef.Path, entity.Id,
                     name, script, properties, token);
-                _canonicalNotice = "Attached C# component " + component.Name + " to " + entity.Name + " (" + script +
+                message = "Attached C# component " + component.Name + " to " + entity.Name + " (" + script +
                     "). The source is saved as canonical data; no C# host compiled or executed it.";
             }
-            else if (action == "stage")
+            else if (action == "set-property")
             {
-                _canonicalNotice = "Regenerated the derived GFA staging from canonical files.";
+                var selected = _canonicalSelectedProperty
+                    ?? throw new GamesCanonicalException("Choose an exposed C# property to edit, then set its value.");
+                var value = ParseCanonicalScalar(Input("canonical-property-value").Text);
+                await _canonicalStore.SetPropertyAsync(root, sceneRef.Path, selected.EntityId, selected.ComponentId,
+                    selected.Key, value, token);
+                message = "Set " + selected.EntityName + " · " + selected.ComponentName + "." + selected.Key +
+                    " to " + CanonicalScalarText(value) + ".";
+            }
+            else
+            {
+                message = "Regenerated the derived GFA staging from canonical files.";
             }
             _canonicalStage = await _canonicalStore.StageAsync(root, token);
-            _canonicalNotice += " Staged " + _canonicalStage.Map.Length + " items; materialized=false (no engine object).";
             await RefreshCanonicalAsync(root, token);
+            _canonicalNotice = message + " Staged " + _canonicalStage.Map.Length +
+                " items; materialized=false (no engine object).";
             Label("status", _canonicalNotice);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or GamesCanonicalException
@@ -151,43 +389,147 @@ internal sealed partial class GamesWorkspacePage
         }
     }
 
-    private async Task RefreshCanonicalAsync(string root, CancellationToken token)
+    private void SelectCanonicalProperty()
     {
-        var project = await _canonicalStore.OpenProjectAsync(root, token);
-        var entities = 0;
-        var components = 0;
-        foreach (var sceneRef in project.Scenes)
+        _canonicalSelectedProperty = Select("canonical-properties").SelectedItem as CanonicalPropertyChoice;
+        if (_canonicalSelectedProperty is { } selected)
         {
-            var scene = await _canonicalStore.OpenSceneAsync(root, sceneRef.Path, token);
-            entities += scene.Entities.Length;
-            components += scene.Entities.Sum(item => item.Components.Length);
+            Input("canonical-property-value").Text = CanonicalScalarText(selected.Value);
+            _canonicalPropertyShown = selected;
         }
-        _canonicalProject = project;
-        _canonicalEntityCount = entities;
-        _canonicalComponentCount = components;
+        else _canonicalPropertyShown = null;
+        Enabled("canonical-set-property", _initialized && !_busy && !_retiring && !_disposed
+            && _canonicalProjectRoot is not null && _canonicalSelectedProperty is not null);
+    }
+
+    /// <summary>Wires the TIB contract into the canonical panel's non-engine
+    /// boundary check. It uses the production unqualified manifest/bridge: an
+    /// unlisted call fails closed, a deferred effect is discarded by Abort and
+    /// nothing is dispatched. No engine state is touched.</summary>
+    private void CheckCanonicalTib()
+    {
+        if (_busy || _retiring || _disposed || _canonicalProjectRoot is null) return;
+        try
+        {
+            var codes = new List<string>();
+            var host = _canonicalCsharp;
+            var attempt = host.BeginAttempt("canonical panel boundary check");
+            try { attempt.Call("9to1.csharp.engine.write", GamesTransactionPhase.InsideAttempt); }
+            catch (GamesInteropException error) { codes.Add(error.Code.ToString()); }
+            var effect = attempt.DeferEffect("9to1 Wave", "play click", "panel-check");
+            attempt.Abort();
+            _canonicalNotice = "TIB boundary check: code=" + string.Join("/", codes) +
+                "; bridgeQualified=" + host.BridgeQualified.ToString().ToLowerInvariant() +
+                "; manifestEntries=" + host.Manifest.Entries.Count +
+                "; deferred=" + effect.Status.ToString().ToLowerInvariant() +
+                "; dispatched=" + (effect.Status == GamesDeferredStatus.Dispatched).ToString().ToLowerInvariant() + ".";
+            Label("status", _canonicalNotice);
+            Present();
+        }
+        catch (Exception error) when (error is GamesInteropException or GamesCanonicalException)
+        {
+            _canonicalNotice = "TIB boundary check failed: " + error.Message;
+            Label("status", _canonicalNotice);
+            Present();
+        }
     }
 
     private void PresentCanonical()
     {
-        var open = _canonicalProjectRoot is not null && _canonicalProject is not null;
-        _bindings.Set("Games.CanonicalProject", open);
-        if (!open) return;
-        var project = _canonicalProject!;
-        Label("canonical-name", project.Name + " · " + project.Id);
-        Label("canonical-path", _canonicalProjectRoot!);
-        Label("canonical-scenes", "Scenes " + project.Scenes.Length + " (" +
-            string.Join(", ", project.Scenes.Select(scene => scene.Name + " · " + scene.Dimension)) +
-            ") · entities " + _canonicalEntityCount + " · C# components " + _canonicalComponentCount);
-        Label("canonical-stage", _canonicalStage is { } stage
-            ? "Staging " + stage.Map.Length + " items · digest " + ShortDigest(stage.CanonicalDigest) +
-              " · materialized false · no UE6 editor object exists"
-            : "Staging has not been written.");
-        Label("canonical-notice", _canonicalNotice);
-        var ready = _initialized && !_busy && !_retiring && !_disposed;
-        Enabled("canonical-add-entity", ready);
-        Enabled("canonical-attach", ready);
-        Enabled("canonical-stage-again", ready);
-        Enabled("canonical-close", ready);
+        if (_presentingCanonical) return;
+        _presentingCanonical = true;
+        try
+        {
+            var open = _canonicalProjectRoot is not null && _canonicalProject is not null;
+            _bindings.Set("Games.CanonicalProject", open);
+            _bindings.Set("Games.CanonicalProjectList", _canonicalListings.Count > 0);
+            var projectList = Select("canonical-projects");
+            if (!ReferenceEquals(projectList.ItemsSource, _canonicalListings))
+                projectList.ItemsSource = _canonicalListings;
+            var selectedListing = _canonicalProjectRoot is null ? null :
+                _canonicalListings.FirstOrDefault(listing => SameCanonicalRoot(listing.Root, _canonicalProjectRoot));
+            if (!ReferenceEquals(projectList.SelectedItem, selectedListing)) projectList.SelectedItem = selectedListing;
+            Label("canonical-list-notice", _canonicalListNotice);
+
+            var ready = _initialized && !_busy && !_retiring && !_disposed;
+            var propertyList = Select("canonical-properties");
+            if (!ReferenceEquals(propertyList.ItemsSource, _canonicalProperties))
+                propertyList.ItemsSource = _canonicalProperties;
+            if (!open)
+            {
+                _canonicalSelectedProperty = null;
+                propertyList.SelectedItem = null;
+                Label("canonical-csharp", "");
+                Enabled("canonical-add-entity", false);
+                Enabled("canonical-attach", false);
+                Enabled("canonical-stage-again", false);
+                Enabled("canonical-set-property", false);
+                Enabled("canonical-check-tib", false);
+                Enabled("canonical-close", false);
+                return;
+            }
+            var project = _canonicalProject!;
+            Label("canonical-name", project.Name + " · " + project.Id);
+            Label("canonical-path", _canonicalProjectRoot!);
+            Label("canonical-scenes", "Scenes " + project.Scenes.Length + " (" +
+                string.Join(", ", project.Scenes.Select(scene => scene.Name + " · " + scene.Dimension)) +
+                ") · entities " + _canonicalEntityCount + " · C# components " + _canonicalComponentCount);
+            Label("canonical-stage", _canonicalStage is { } stage
+                ? "Staging " + stage.Map.Length + " items · digest " + ShortDigest(stage.CanonicalDigest) +
+                  " · materialized false · no UE6 editor object exists"
+                : "Staging has not been written.");
+            Label("canonical-notice", _canonicalNotice);
+            if (_canonicalSelectedProperty is not null &&
+                !_canonicalProperties.Any(choice => ReferenceEquals(choice, _canonicalSelectedProperty)))
+                _canonicalSelectedProperty = null;
+            if (!ReferenceEquals(propertyList.SelectedItem, _canonicalSelectedProperty))
+                propertyList.SelectedItem = _canonicalSelectedProperty;
+            // Populate the value field only when the selected property object
+            // changed, never on an unrelated Present: a Present caused by focus
+            // or layout must not overwrite the owner's typed value.
+            if (!ReferenceEquals(_canonicalSelectedProperty, _canonicalPropertyShown))
+            {
+                Input("canonical-property-value").Text = _canonicalSelectedProperty is { } property
+                    ? CanonicalScalarText(property.Value) : "";
+                _canonicalPropertyShown = _canonicalSelectedProperty;
+            }
+            Label("canonical-csharp", "C# gameplay bridge: not qualified (TIB-05). " +
+                "Engine writes and deferred effects fail closed. Panel edits change canonical files only.");
+            Enabled("canonical-add-entity", ready);
+            Enabled("canonical-attach", ready);
+            Enabled("canonical-stage-again", ready);
+            Enabled("canonical-set-property", ready && _canonicalSelectedProperty is not null);
+            Enabled("canonical-check-tib", ready);
+            Enabled("canonical-close", ready);
+        }
+        finally { _presentingCanonical = false; }
+    }
+
+    private static string CanonicalScalarText(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String => value.GetString() ?? "",
+        _ => value.GetRawText()
+    };
+
+    private static JsonElement ParseCanonicalScalar(string? raw)
+    {
+        var text = raw?.Trim() ?? "";
+        if (text.Length == 0) throw new GamesCanonicalException("Enter a value for the selected property.");
+        if (text.Length > GamesCanonicalFormat.MaximumPropertyValueBytes)
+            throw new GamesCanonicalException("The property value is too long.");
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<JsonElement>(text);
+            if (parsed.ValueKind is JsonValueKind.String or JsonValueKind.Number
+                or JsonValueKind.True or JsonValueKind.False) return parsed;
+            throw new GamesCanonicalException("Exposed properties accept only a string, number or boolean. For text containing JSON punctuation, wrap it in quotes.");
+        }
+        catch (JsonException)
+        {
+            // Unquoted plain text is the human-friendly path; a numeric or
+            // boolean-looking value above already parsed as its typed scalar.
+            return JsonSerializer.SerializeToElement(text);
+        }
     }
 
     private static string ShortDigest(string digest) => digest.Length > 12 ? digest[..12] : digest;

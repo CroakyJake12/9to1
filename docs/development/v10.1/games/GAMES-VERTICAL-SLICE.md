@@ -220,3 +220,38 @@ canonical project/staging codec and a fail-closed C# host contract are now usabl
 The C# contract is not wired into the panel or Play; it is a testable fail-closed boundary. The next
 UI step is canonical project discovery/listing and a property editor; the next engine step is still the
 P0 UE6 editor build.
+
+## 7. 23 December (third pass) — canonical listing/relaunch and property editor
+
+Still **no UE6 editor binary**; UE6 Play/editor steps remain blocked. The canonical UI now covers
+discovery/listing across relaunch and property editing.
+
+| # | Step | Now |
+| --- | --- | --- |
+| 2 | Create a project | UE6 canonical project created in the real dialog, listed and staged. Still no editor open. |
+| 3 | Create a scene | Main scene auto-created; adding another scene is CLI-only. |
+| 4 | Import an asset | CLI-only; not in the UI. |
+| 5 | Create and manipulate an entity | Add entity works on the canonical model; no viewport/gizmo or UE6 entity. |
+| 6 | Attach a C# component | Writes canonical component + `scripts/Spinner.cs`; no compile/instantiate/run. |
+| 7 | Modify an exposed property | **Verified in the UI**: selected `Root · Spinner.RotationSpeedDegreesPerSecond`, changed 180 → 225, Set value wrote 225 and restaged (digest `7f75bf41e30b`). |
+| 8 | Create a CUI button | The panel buttons are 9to1 UI, not an authored game CUI HUD button. Not done. |
+| 9 | Connect the button to runtime behaviour | Not done; TIB boundary check is fail-closed only. |
+| 10 | Save the project | Confirmed after property edit; scene contains 225. |
+| 11 | Close and reopen | **Verified in the UI**: relaunch with the panel open reopened the last project; Close kept the listing with `CanonicalRoot=None`; relaunch showed the list without the panel; choosing the list item reopened the project with 225 preserved. |
+| 12 | Enter Play mode | **Blocked** (no UE6 editor). |
+| 13 | Observe expected behaviour | **Blocked**. |
+| 14 | Stop and return to preserved state | **Blocked**. |
+
+Evidence: `evidence/canonical-property-editor-225.png`,
+`evidence/canonical-relaunch-reopened.png`,
+`evidence/canonical-list-after-close-relaunch.png`,
+`evidence/canonical-list-open-reopened.png`, `evidence/canonical-tib-check.png`,
+`evidence/canonical-ui-relaunch-property.txt`.
+
+A real defect found during property editing was fixed: focus-change `Present()` was overwriting the
+typed value with 180; the field now updates only when the selected property object changes. The rebuilt
+product stored 225.
+
+Still not delivered: UE6 editor/engine entity, C# compilation/execution, authored CUI HUD button and
+runtime connection, Play/Stop, asset import in UI, canonical project search/rename and an engine consumer
+of staging. P0 UE6 editor build remains the gate.

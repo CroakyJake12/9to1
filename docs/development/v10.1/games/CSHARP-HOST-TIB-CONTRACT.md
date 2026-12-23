@@ -106,3 +106,18 @@ qualified engine-side bridge.
 - Real retry reconciliation after an unknown acknowledgement.
 - Wiring this contract into the Games editor as a Play/Test runtime. The canonical UI currently stages
   and edits canonical data only; it does not call this host contract or claim C# execution.
+
+## Panel wiring (23 December, second pass)
+
+The canonical panel now has a **Check TIB boundary** action wired to this contract (same unqualified
+manifest and bridge). On the rebuilt product it showed:
+
+```text
+TIB boundary check: code=UnclassifiedSymbol; bridgeQualified=false; manifestEntries=0; deferred=discarded; dispatched=false.
+```
+
+It runs one unlisted C# engine-write call (refused), records a deferred `9to1 Wave` effect, calls
+`Abort` (effect `Discarded`) and confirms nothing was dispatched. It does not run C# source, Verse or
+auto-engine work. The ordinary panel actions (Add entity, Attach C# component, Stage again, property
+editor, Close) are non-transactional canonical file operations, distinct from Verse gameplay
+transactions and editor undo.

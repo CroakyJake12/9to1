@@ -404,6 +404,90 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
         return stage;
     }
 
+    public async Task<GamesCanonicalProjectListing?> DescribeAsync(string projectRoot, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(projectRoot)) return null;
+        string root;
+        try { root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectRoot)); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+        if (!Directory.Exists(root)) return null;
+        try
+        {
+            if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) return null;
+            var path = Path.Combine(root, GamesCanonicalFormat.ProjectFileName);
+            if (!File.Exists(path)) return null;
+            var fallbackName = Path.GetFileName(root);
+            if (string.IsNullOrEmpty(fallbackName)) fallbackName = root;
+            string text;
+            try { text = await ReadTextBoundedAsync(path, GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false); }
+            catch (GamesCanonicalException error)
+            {
+                return new GamesCanonicalProjectListing(root, fallbackName, null, false, error.Message);
+            }
+            // A legacy version 1 manifest is a project.9to1game sidecar for a
+            // Godot project, not a canonical UE6 project. It stays with the
+            // legacy path and is not listed here.
+            if (!LooksLikeCanonicalV2(text)) return null;
+            try
+            {
+                var project = ParseProject(text);
+                ValidateProject(project);
+                return new GamesCanonicalProjectListing(root, project.Name, project.Id, true, null);
+            }
+            catch (GamesCanonicalException error)
+            {
+                return new GamesCanonicalProjectListing(root, fallbackName, null, false, error.Message);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or GamesCanonicalException)
+        {
+            return new GamesCanonicalProjectListing(root, Path.GetFileName(root), null, false, error.Message);
+        }
+    }
+
+    public async Task<IReadOnlyList<GamesCanonicalProjectListing>> ListAsync(string parentDirectory, CancellationToken token)
+    {
+        var parent = RequireDirectory(parentDirectory, "The Games folder does not exist.");
+        var listings = new List<GamesCanonicalProjectListing>();
+        try
+        {
+            if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0) return listings;
+            var directories = new DirectoryInfo(parent).EnumerateDirectories()
+                .Where(directory => (directory.Attributes & FileAttributes.ReparsePoint) == 0)
+                .OrderBy(directory => directory.Name, StringComparer.OrdinalIgnoreCase)
+                .Take(128)
+                .ToArray();
+            foreach (var directory in directories)
+            {
+                token.ThrowIfCancellationRequested();
+                var listing = await DescribeAsync(directory.FullName, token).ConfigureAwait(false);
+                if (listing is not null) listings.Add(listing);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new GamesCanonicalException("Could not list the canonical UE6 projects in " + parent + ": " + error.Message, error);
+        }
+        return listings.OrderBy(listing => listing.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(listing => listing.Root, StringComparer.Ordinal).ToArray();
+    }
+
+    private static bool LooksLikeCanonicalV2(string text)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 24 });
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return false;
+            if (!root.TryGetProperty("schema", out var schema) || schema.ValueKind != JsonValueKind.String
+                || schema.GetString() != GamesCanonicalFormat.ProjectSchema) return false;
+            if (!root.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number
+                || !version.TryGetInt32(out var number)) return false;
+            return number == GamesCanonicalFormat.ProjectVersion;
+        }
+        catch (JsonException) { return false; }
+    }
+
     private static void AppendDigest(IncrementalHash digest, string path, byte[] bytes)
     {
         digest.AppendData(Utf8.GetBytes(path + "\n"));

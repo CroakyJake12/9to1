@@ -114,6 +114,22 @@ public sealed record GamesCanonicalStageDocument(
     string Note,
     GamesCanonicalStageEntry[] Map);
 
+/// <summary>A listed canonical project. <see cref="IsValid"/> is false when a
+/// v2 project file exists but cannot be opened; the card keeps its location and
+/// reports the error instead of silently hiding it. Legacy version 1 manifests
+/// are not listed here.</summary>
+public sealed record GamesCanonicalProjectListing(
+    string Root,
+    string Name,
+    string? Id,
+    bool IsValid,
+    string? Error)
+{
+    public override string ToString() => IsValid
+        ? Name + " · " + Root
+        : Name + " · unreadable: " + (Error ?? "unknown error");
+}
+
 /// <summary>The mapping table as its own derived document. It is regenerated from
 /// canonical state and is never a second project database.</summary>
 public sealed record GamesCanonicalMappingDocument(
@@ -159,4 +175,8 @@ public interface IGamesCanonicalProjectStore
         string kind, CancellationToken token);
 
     Task<GamesCanonicalStageDocument> StageAsync(string projectRoot, CancellationToken token);
+
+    Task<IReadOnlyList<GamesCanonicalProjectListing>> ListAsync(string parentDirectory, CancellationToken token);
+
+    Task<GamesCanonicalProjectListing?> DescribeAsync(string projectRoot, CancellationToken token);
 }

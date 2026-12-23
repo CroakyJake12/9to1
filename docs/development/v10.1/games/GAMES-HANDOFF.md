@@ -267,3 +267,36 @@ P0 UE6 editor build remains the gate: **≥300 GB free disk and enough RAM** (th
 Do not start Setup.sh/UBT on the shared machine. Once an editor exists: load `GamesEditorBridge`,
 verify real `status → play → pause → resume → save → stop`, then wire the canonical project discovery
 and property editor, C# hosting and the 14-step UE6 acceptance.
+
+## 8. 23 December (third pass) — QA checks for listing, relaunch and property editor
+
+Use a fresh disposable profile on a free display with the rebuilt Release product and
+`NINE_TO_ONE_UE6_ROOT` set to the pinned checkout. No UE6 parity is claimed.
+
+1. Continue locally → Apps → Games → New game project → type a unique name → Enter. Expect the
+   **UE6 canonical project** panel. Click **Attach C# component**; expect `scripts/Spinner.cs` and three
+   listed properties: `Spinner.RotationSpeedDegreesPerSecond = 180`, `Spinner.Label = Orbit`,
+   `Spinner.Enabled = true`.
+2. Select `Spinner.RotationSpeedDegreesPerSecond`, check the value field shows `180`, change it to
+   `225` and click **Set value**. Expect the row to show `225`, the digest to change, `Staged 3 items;
+   materialized=false`, the scene file to contain `225`, and `Stage again` to keep `225`. No engine file
+   or C# execution. (`evidence/canonical-property-editor-225.png`.)
+3. Click **Check TIB boundary**. Expect `code=UnclassifiedSymbol; bridgeQualified=false;
+   manifestEntries=0; deferred=discarded; dispatched=false`. (`evidence/canonical-tib-check.png`.)
+4. Kill/relaunch the same profile without closing the panel. Expect the project list and the panel to
+   reopen automatically with property `225` preserved. (`evidence/canonical-relaunch-reopened.png`.)
+5. Click **Close**. Check `workspace-*.json` keeps `CanonicalProjects` and has `CanonicalRoot=null`.
+   Kill/relaunch the same profile. Expect the **Canonical UE6 projects** list without a panel
+   (`evidence/canonical-list-after-close-relaunch.png`). Click the project in the list: expect the
+   panel to reopen with `225` preserved (`evidence/canonical-list-open-reopened.png`).
+6. Negative checks: malformed v2 `project.9to1game` must be listed as unreadable with its error and
+   must not crash or replace the current panel; a legacy version 1 manifest must not appear in this list;
+   typing `[1]` or `{}` in the property field must be refused; invalid JSON must not alter the scene.
+   These negatives were not independently exercised by QA yet.
+7. Existing legacy Godot creation must still work by selecting **Godot 4.7 — legacy compatibility** in
+   New game; the canonical project and legacy project lists are separate.
+
+Builds: `Haven.Desktop` Release 0 errors; `GamesCanonicalAcceptance` Release 0 errors; canonical and
+TIB CLI acceptance pass; `py_compile` passes. Latest commit contains the listing, property editor and
+evidence. Still blocked: P0 UE6 editor build (dedicated host with ≥300 GB free and enough RAM); then
+load the bridge in UE6 and verify real editor/Play.

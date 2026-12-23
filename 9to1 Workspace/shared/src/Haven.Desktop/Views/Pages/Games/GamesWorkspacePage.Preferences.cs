@@ -204,7 +204,11 @@ internal sealed partial class GamesWorkspacePage
             // re-creates these arrays on every save, so a reference check made
             // a stale tab's unchanged copy always win over the latest saved one.
             ContentsPinned = SamePreferencePaths(local.ContentsPinned, baseline.ContentsPinned) ? current.ContentsPinned : local.ContentsPinned,
-            ContentsRecent = SamePreferencePaths(local.ContentsRecent, baseline.ContentsRecent) ? current.ContentsRecent : local.ContentsRecent
+            ContentsRecent = SamePreferencePaths(local.ContentsRecent, baseline.ContentsRecent) ? current.ContentsRecent : local.ContentsRecent,
+            // Canonical UE6 projects are separate from legacy Godot ProjectChoice
+            // entries. An untouched stale page keeps the latest saved list.
+            CanonicalProjects = SamePreferencePaths(local.CanonicalProjects, baseline.CanonicalProjects) ? current.CanonicalProjects : local.CanonicalProjects,
+            CanonicalRoot = SamePreferenceRoot(local.CanonicalRoot, baseline.CanonicalRoot) ? current.CanonicalRoot : local.CanonicalRoot
         };
     }
 
@@ -239,6 +243,19 @@ internal sealed partial class GamesWorkspacePage
         foreach (var paths in new[] { preferences.ContentsPinned, preferences.ContentsRecent })
             if (paths is not null && (paths.Length > 64 || paths.Any(path => path is null || GodotDiagnostics.SafeProjectRelativePath(path) != path)))
                 throw new InvalidDataException("The Games workspace contains an invalid contents shortcut. Its contents were preserved.");
+        if (preferences.CanonicalRoot is { } canonicalRoot
+            && (!Path.IsPathFullyQualified(canonicalRoot) || canonicalRoot.Contains('\0')))
+            throw new InvalidDataException("The Games workspace contains an invalid canonical UE6 project selection. Its contents were preserved.");
+        if (preferences.CanonicalProjects is not null)
+        {
+            if (preferences.CanonicalProjects.Length > 100)
+                throw new InvalidDataException("The Games workspace lists too many canonical UE6 projects. Its contents were preserved.");
+            var canonicalSeen = new HashSet<string>(PreferencePathComparer);
+            foreach (var canonicalPath in preferences.CanonicalProjects)
+                if (string.IsNullOrWhiteSpace(canonicalPath) || !Path.IsPathFullyQualified(canonicalPath)
+                    || canonicalPath.Contains('\0') || !canonicalSeen.Add(canonicalPath))
+                    throw new InvalidDataException("The Games workspace contains an invalid or duplicate canonical UE6 project path. Its contents were preserved.");
+        }
         foreach (var increment in new[] { preferences.SnapMoveIncrement, preferences.SnapRotateIncrement, preferences.SnapScaleIncrement })
             if (increment is { } value && !GamesSnapSettings.IsValidIncrement(value))
                 throw new InvalidDataException("The Games workspace contains an invalid transform snap increment. Its contents were preserved.");

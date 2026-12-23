@@ -60,6 +60,13 @@
               <!-- A refusal or an unavailable native picker is reported beside the project actions. -->
               <Text id="games-project-notice" Text="{Binding Games.ProjectNotice}" IsVisible="{Binding Games.ProjectNoticeVisible}"
                     TextWrapping="Wrap" FontSize="12" FontWeight="600" AccessibleName="Project action status" />
+              <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Games.CanonicalProjectList}" Padding="16 14"
+                         MaxWidth="900" HorizontalAlignment="Stretch" Background="{Resource CuiPanelBrush}"
+                         CornerRadius="{Resource CuiCardRadius}" id="games-canonical-list-panel">
+                <Text Text="Canonical UE6 projects" FontSize="16" FontRole="SectionTitle" id="games-canonical-list-title" />
+                <Input id="games-canonical-projects" Type="List" AccessibleName="Canonical UE6 projects saved on this device; choose one to reopen" MinHeight="60" MaxHeight="150" FontSize="12" />
+                <Text id="games-canonical-list-notice" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
               <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Games.CanonicalProject}" Padding="16 14"
                          MaxWidth="900" HorizontalAlignment="Stretch" Background="{Resource CuiPanelBrush}"
                          CornerRadius="{Resource CuiCardRadius}" id="games-canonical-panel">
@@ -69,10 +76,18 @@
                 <Text id="games-canonical-scenes" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Text id="games-canonical-stage" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Text id="games-canonical-notice" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="Exposed C# properties" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-properties-title" />
+                <Input id="games-canonical-properties" Type="List" AccessibleName="Exposed C# component properties; choose one to edit" MinHeight="44" MaxHeight="110" FontSize="12" />
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-auto-57">
+                  <Input id="games-canonical-property-value" Type="Text" AccessibleName="Value for the selected exposed property" PlaceholderText="225, true or text" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-set-property" Column="1" Content="Set value" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected exposed C# property to this value" />
+                </Container>
+                <Text id="games-canonical-csharp" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
                 <Container Type="Wrap" CellGap="8" id="games-auto-56">
                   <Button id="games-canonical-add-entity" Content="Add entity" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add an entity to the main scene of the canonical UE6 project" />
                   <Button id="games-canonical-attach" Content="Attach C# component" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Attach a C# source component to an entity in the canonical UE6 project" />
                   <Button id="games-canonical-stage-again" Content="Stage again" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Regenerate the derived GFA staging from canonical project files" />
+                  <Button id="games-canonical-check-tib" Content="Check TIB boundary" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Check the fail-closed C# interop boundary on this canonical project" />
                   <Button id="games-canonical-close" Content="Close" MinHeight="32" Padding="12 6" FontWeight="600" Chromeless="True" AccessibleName="Close the canonical UE6 project panel; files stay on disk" />
                 </Container>
               </Container>

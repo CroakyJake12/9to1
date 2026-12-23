@@ -236,3 +236,67 @@ Two real defects were found by the interaction and fixed before the passing run:
   canonical project picker/scan and is the next product step.
 - The C# starter script is not compiled; the TIB contract (`CSHARP-HOST-TIB-CONTRACT.md`) is not wired
   to the panel or to Play. It is an independent fail-closed contract.
+
+## 23 December (second pass) — discovery, listing, relaunch and property editor
+
+The Games UI now lists canonical projects and edits exposed C# properties on the 9to1 side. This is
+still engine-independent; no UE6 editor or C# runtime is claimed.
+
+- **Discovery.** `ListAsync(managedFolder)` scans at most 128 immediate child folders for a v2
+  `project.9to1game`; `DescribeAsync(root)` validates one project, skips a legacy version 1 manifest and
+  returns an unreadable listing (`IsValid=false` with the error) when a v2 project file exists but cannot
+  be opened. Symlinked folders/files are skipped. The profile scans its managed Games folder plus the
+  saved `CanonicalProjects` roots (including custom destinations).
+- **Preferences.** `CanonicalProjects` (max 100 full paths, unique) and `CanonicalRoot` are saved in the
+  existing `workspace-*.json` with merge/validation. Closing the panel keeps the list and sets
+  `CanonicalRoot=null`; killing the app with the panel open reopens that project on relaunch.
+- **Listing UI.** The **Canonical UE6 projects** list appears above the panel. Choosing a valid project
+  opens it, stages it and shows the panel; an unreadable project reports its error and leaves the
+  current panel unchanged.
+- **Property editor.** The panel lists every exposed C# property as `Entity · Component.Key = value`.
+  Selecting one fills the value field; **Set value** parses a JSON string/number/boolean (unquoted text
+  is a string, `225` is a number, `true` is a boolean; arrays/objects are refused), writes through
+  `SetPropertyAsync`, restages and refreshes the list/digest. It edits canonical data only and does not
+  compile or run the C# source.
+- **TIB boundary in the panel.** **Check TIB boundary** runs the production unqualified contract and
+  shows `code=UnclassifiedSymbol; bridgeQualified=false; manifestEntries=0; deferred=discarded;
+  dispatched=false`. This is a non-engine boundary check, not Verse or C# execution.
+
+### Real product interaction — observed 23 December
+
+Private Xvfb `:92`, fresh profile then the same profile for relaunch checks, with
+`NINE_TO_ONE_UE6_ROOT` set to the pinned UE6 checkout, rebuilt Release product:
+
+1. Created `Canonical Slice` (project id `302d56769afe470b80ec4c9dffdd9dd6`), clicked **Attach C#
+   component**, then **Check TIB boundary**. The panel status showed `code=UnclassifiedSymbol;
+   bridgeQualified=false; manifestEntries=0; deferred=discarded; dispatched=false`
+   (`evidence/canonical-tib-check.png`).
+2. Selected `Root · Spinner.RotationSpeedDegreesPerSecond`, changed `180` → `225`, clicked **Set
+   value**. The panel then showed `Root · Spinner.RotationSpeedDegreesPerSecond = 225` and
+   `Staging 3 items · digest 7f75bf41e30b`
+   (`evidence/canonical-property-editor-225.png`). The scene file on disk had
+   `{"Enabled": true, "Label": "Orbit", "RotationSpeedDegreesPerSecond": 225}`.
+3. A real defect was found and fixed here: the first set wrote **180** instead of **225** because a
+   `Present()` triggered by focus loss reset the value field from the selected property. The field is now
+   populated only when the selected property object changes; the rebuilt product set **225** and the
+   digest changed.
+4. Killed and relaunched the same profile. Observed the canonical list and the panel **reopened
+   automatically** with the saved property 225 (`evidence/canonical-relaunch-reopened.png`).
+5. Clicked **Close**, then read the preferences: `CanonicalRoot=None`,
+   `CanonicalProjects=['/…/Games/Canonical Slice']`. Killed and relaunched the same profile: observed the
+   **Canonical UE6 projects** list with **no panel**
+   (`evidence/canonical-list-after-close-relaunch.png`). Clicked `Canonical Slice` in the list: the
+   project **reopened** with property 225 (`evidence/canonical-list-open-reopened.png`).
+6. Full operation text is in `evidence/canonical-ui-relaunch-property.txt`. No `project.godot`, `.tscn`,
+   `.uproject` or engine file existed in the project.
+
+### Limits of this step
+
+- An unreadable v2 project listing is implemented but was not exercised in this interaction run; QA must
+  test it with a disposable malformed `project.9to1game` (expected: listed as unreadable, error shown, no
+  panel change, no crash).
+- There is no general project search/filter for canonical projects, no project rename/move from the UI,
+  and no asset import button in the panel (asset import remains CLI-only).
+- The property editor edits the canonical record and the C# source starter is not regenerated on later
+  property changes; there is no C# compile or runtime. No UE6 editor object exists.
+- No Play/Stop, Scene editor view of `.scene`, or engine-consumed staging.
