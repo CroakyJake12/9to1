@@ -212,4 +212,6 @@ public interface IGamesCanonicalProjectStore
     Task<GamesCanonicalHudButton> AddHudButtonAsync(string projectRoot, CancellationToken token);
 
     Task<GamesCanonicalHudButton?> GetHudButtonAsync(string projectRoot, CancellationToken token);
+
+    Task<string?> ReadHudMarkupAsync(string projectRoot, CancellationToken token);
 }

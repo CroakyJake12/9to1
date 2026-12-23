@@ -424,6 +424,14 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
         return null;
     }
 
+    public async Task<string?> ReadHudMarkupAsync(string projectRoot, CancellationToken token)
+    {
+        var hud = await GetHudButtonAsync(projectRoot, token).ConfigureAwait(false);
+        if (hud is null) return null;
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        return await ReadTextBoundedAsync(Path.Combine(root, hud.UiPath), GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false);
+    }
+
     public async Task<GamesCanonicalHudButton> AddHudButtonAsync(string projectRoot, CancellationToken token)
     {
         var root = RequireDirectory(projectRoot, "The game project folder does not exist.");

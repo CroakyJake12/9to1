@@ -1,6 +1,11 @@
 using System.Text.Json;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.LogicalTree;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
+using CakeOS.Cui.Language;
+using CakeOS.Cui.Runtime;
 using Haven.Application.Games;
 using Haven.Infrastructure.Games;
 
@@ -36,6 +41,15 @@ internal sealed partial class GamesWorkspacePage
     private List<GamesCanonicalProjectListing> _canonicalListings = [];
     private GamesCanonicalHudButton? _canonicalHud;
     private string? _canonicalHudError;
+    private readonly ContentControl _canonicalHudPreview = new()
+    {
+        IsVisible = false,
+        MinHeight = 120,
+        HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+        VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch
+    };
+    private CuiControlLoader? _canonicalHudLoader;
+    private Control? _canonicalHudRendered;
     private List<CanonicalPropertyChoice> _canonicalProperties = [];
     private CanonicalPropertyChoice? _canonicalSelectedProperty;
     private CanonicalPropertyChoice? _canonicalPropertyShown;
@@ -51,6 +65,7 @@ internal sealed partial class GamesWorkspacePage
             "canonical-notice", "canonical-list-notice", "canonical-hud", "canonical-csharp"
         })
             Mount(key, new TextBlock());
+        Mount("canonical-hud-preview", _canonicalHudPreview);
         Mount("canonical-projects", new ListBox());
         Mount("canonical-properties", new ListBox());
         Mount("canonical-property-value", new TextBox());
@@ -212,6 +227,7 @@ internal sealed partial class GamesWorkspacePage
         _canonicalStage = stage;
         _canonicalNotice = (restored ? "Reopened after relaunch. " : "Opened the canonical UE6 project. ") +
             "Staged " + stage.Map.Length + " items; materialized=false (no engine object) and no UE6 editor is available.";
+        await RenderCanonicalHudAsync(token);
         AddCanonicalListing(_canonicalListings, new GamesCanonicalProjectListing(root, project.Name, project.Id, true, null));
         _canonicalListings = _canonicalListings.OrderBy(listing => listing.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(listing => listing.Root, StringComparer.Ordinal).ToList();
@@ -287,6 +303,7 @@ internal sealed partial class GamesWorkspacePage
         _canonicalProperties = [];
         _canonicalHud = null;
         _canonicalHudError = null;
+        ClearCanonicalHudRender();
         _canonicalSelectedProperty = null;
         _canonicalPropertyShown = null;
         _canonicalNotice = "";
@@ -318,6 +335,7 @@ internal sealed partial class GamesWorkspacePage
         _canonicalProperties = [];
         _canonicalHud = null;
         _canonicalHudError = null;
+        ClearCanonicalHudRender();
         _canonicalSelectedProperty = null;
         _canonicalPropertyShown = null;
         Input("canonical-asset-path").Text = "";
@@ -445,7 +463,7 @@ internal sealed partial class GamesWorkspacePage
                 var hudButton = await _canonicalStore.AddHudButtonAsync(root, token);
                 message = "Added HUD button " + hudButton.ButtonId + " (" + hudButton.ButtonText + ") in " +
                     hudButton.UiPath + "; wired Clicked to " + hudButton.TargetComponentName + "." +
-                    hudButton.TargetMethod + ". No HUD was rendered and no C# ran yet.";
+                    hudButton.TargetMethod + ".";
             }
             else
             {
@@ -455,6 +473,7 @@ internal sealed partial class GamesWorkspacePage
             await RefreshCanonicalAsync(root, token);
             _canonicalNotice = message + " Staged " + _canonicalStage.Map.Length +
                 " items; materialized=false (no engine object).";
+            await RenderCanonicalHudAsync(token);
             Label("status", _canonicalNotice);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or GamesCanonicalException
@@ -487,11 +506,101 @@ internal sealed partial class GamesWorkspacePage
     /// boundary check. It uses the production unqualified manifest/bridge: an
     /// unlisted call fails closed, a deferred effect is discarded by Abort and
     /// nothing is dispatched. No engine state is touched.</summary>
+    private void ShowCanonicalHudPreview(bool visible)
+    {
+        // CUI owns IsVisible at built-in precedence and reverts raw native writes
+        // through CuiPropertyPresentation, so drive it through the typed store.
+        if (!CuiPropertyPresentation.Set(_canonicalHudPreview, "IsVisible", visible,
+            CuiPropertyLevel.Instance, "Games canonical HUD preview", order: 2))
+            _canonicalHudPreview.IsVisible = visible;
+    }
+
+    private void ClearCanonicalHudRender()
+    {
+        _canonicalHudPreview.Content = null;
+        ShowCanonicalHudPreview(false);
+        _canonicalHudRendered = null;
+        var loader = _canonicalHudLoader;
+        _canonicalHudLoader = null;
+        if (loader is not null)
+        {
+            try { loader.Dispose(); } catch { }
+        }
+    }
+
+    /// <summary>Renders the authored ui/main.cui through the shared CUI runtime
+    /// (CuiControlLoader) inside the canonical panel, and wires the rendered
+    /// Button's own Click event to the host event contract / 9to1 C# host.
+    /// Invalid CUI, a missing root or a missing button disables the preview and
+    /// shows the exact CUI diagnostic; no failure is rendered as success.</summary>
+    private async Task RenderCanonicalHudAsync(CancellationToken token)
+    {
+        ClearCanonicalHudRender();
+        if (_canonicalProjectRoot is null || _canonicalHud is not { } hud) return;
+        string? markup;
+        try
+        {
+            markup = await _canonicalStore.ReadHudMarkupAsync(_canonicalProjectRoot, token);
+            if (markup is null)
+                throw new GamesHudWiringException("ui_missing", "The HUD UI resource is missing.");
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            _canonicalHudError = error.GetType().Name + ": " + error.Message;
+            return;
+        }
+        CuiControlLoader? loader = null;
+        try
+        {
+            loader = new CuiControlLoader(CreateGamesAtlasRegistry());
+            var loaded = loader.LoadMarkup(markup, hud.UiPath);
+            if (loaded.Root is null)
+            {
+                var errors = loaded.Diagnostics.Where(diagnostic => diagnostic.Severity == CuiDiagnosticSeverity.Error)
+                    .Select(diagnostic => diagnostic.Message).ToArray();
+                loader.Dispose();
+                _canonicalHudError = "The HUD could not be rendered: " +
+                    (errors.Length == 0 ? "the CUI loader produced no root." : string.Join("; ", errors));
+                return;
+            }
+            Button? button = null;
+            var rendered = loaded.Root.GetLogicalDescendants().Prepend(loaded.Root)
+                .Concat(loaded.Root.GetVisualDescendants().Prepend(loaded.Root)).Distinct();
+            foreach (var candidate in rendered.OfType<Button>())
+                if (candidate.Name == hud.ButtonId || AutomationProperties.GetAutomationId(candidate) == hud.ButtonId)
+                { button = candidate; break; }
+            if (button is null)
+            {
+                loader.Dispose();
+                _canonicalHudError = "The rendered HUD has no Button with id '" + hud.ButtonId + "'.";
+                return;
+            }
+            // This is the rendered CUI Button's own Click event. A real pointer
+            // click on the visible button reaches the same handler as the panel's
+            // canonical test event, but only this path is a rendered-button click.
+            button.Click += (_, _) => _ = ClickCanonicalHudAsync(pressedRenderedButton: true);
+            _canonicalHudLoader = loader;
+            _canonicalHudRendered = loaded.Root;
+            _canonicalHudPreview.Content = loaded.Root;
+            ShowCanonicalHudPreview(true);
+            _canonicalHudError = null;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            try { loader?.Dispose(); } catch { }
+            _canonicalHudRendered = null;
+            ShowCanonicalHudPreview(false);
+            _canonicalHudPreview.Content = null;
+            _canonicalHudError = "The HUD could not be rendered: " + error.GetType().Name + ": " + error.Message;
+        }
+    }
+
     /// <summary>Sends the canonical HUD button's Clicked event through the
     /// explicit host event-wiring contract and invokes the bound C# component
-    /// method in the 9to1 C# host on a fresh instance. This is the panel's test
-    /// event, not a rendered CUI HUD button press and not the UE6 runtime.</summary>
-    private async Task ClickCanonicalHudAsync()
+    /// method in the 9to1 C# host on a fresh instance. pressedRenderedButton is
+    /// true only when the event came from the shared CUI runtime's rendered Button;
+    /// otherwise this is the panel's canonical test event.</summary>
+    private async Task ClickCanonicalHudAsync(bool pressedRenderedButton = false)
     {
         if (_busy || _retiring || _disposed || _canonicalProjectRoot is null || _action is { IsCompleted: false }) return;
         var root = _canonicalProjectRoot;
@@ -516,7 +625,8 @@ internal sealed partial class GamesWorkspacePage
             var run = new GamesCsharpComponentHost(root).Invoke(target, hud.TargetMethod, token);
             var values = string.Join(", ", run.Values.OrderBy(pair => pair.Key, StringComparer.Ordinal)
                 .Select(pair => pair.Key + " = " + CanonicalScalarText(pair.Value)));
-            _canonicalNotice = "HUD event " + hud.ButtonId + "." + GamesHudHostContract.ClickedEvent +
+            _canonicalNotice = (pressedRenderedButton ? "Rendered HUD button clicked. " : "") +
+                "HUD event " + hud.ButtonId + "." + GamesHudHostContract.ClickedEvent +
                 " ran " + hud.TargetComponentName + "." + hud.TargetMethod + " in the 9to1 C# host (transactional=" +
                 run.Transactional.ToString().ToLowerInvariant() + "): " + values + ". No UE6 engine state was touched.";
             Label("status", _canonicalNotice);
@@ -589,6 +699,7 @@ internal sealed partial class GamesWorkspacePage
                 propertyList.SelectedItem = null;
                 Label("canonical-csharp", "");
                 Label("canonical-hud", "");
+                ShowCanonicalHudPreview(false);
                 Enabled("canonical-add-entity", false);
                 Enabled("canonical-attach", false);
                 Enabled("canonical-stage-again", false);
@@ -630,13 +741,14 @@ internal sealed partial class GamesWorkspacePage
             }
             Label("canonical-csharp", "C# gameplay bridge: not qualified (TIB-05). " +
                 "Engine writes and deferred effects fail closed. Panel edits change canonical files only.");
-            Label("canonical-hud", _canonicalHud is { } hud
-                ? "HUD button " + hud.ButtonId + " (" + hud.ButtonText + ") in " + hud.UiPath + ": " +
-                  hud.ButtonId + ".Clicked → " + hud.TargetComponentName + "." + hud.TargetMethod +
-                  ". Wiring resolved; Click HUD button runs the 9to1 C# host."
-                : _canonicalHudError is { } hudError
-                    ? "HUD wiring error: " + hudError
+            Label("canonical-hud", _canonicalHudError is { } hudError
+                ? "HUD wiring/rendering error: " + hudError
+                : _canonicalHud is { } hud
+                    ? "HUD button " + hud.ButtonId + " (" + hud.ButtonText + ") in " + hud.UiPath + ": " +
+                      hud.ButtonId + ".Clicked → " + hud.TargetComponentName + "." + hud.TargetMethod +
+                      ". Wiring resolved; Click HUD button runs the 9to1 C# host."
                     : "No HUD button yet. Add HUD button creates ui/main.cui, a C# handler and the explicit Clicked wiring.");
+            ShowCanonicalHudPreview(_canonicalHud is not null && _canonicalHudRendered is not null);
             Enabled("canonical-add-entity", ready);
             Enabled("canonical-attach", ready);
             Enabled("canonical-stage-again", ready);

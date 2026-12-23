@@ -1,0 +1,68 @@
+Canonical CUI HUD rendered through the shared CUI runtime, pointer click, and error paths
+Recorded 2026-12-23 on the rebuilt Release product (Haven.Desktop + GamesCanonicalAcceptance 0 errors).
+
+Setup:
+- Xvfb :88 1440x920 (our display; other displays belong to other workers).
+- HOME=/tmp/opencode/games-home13, HAVEN_DATA_DIR=/tmp/opencode/games-profile13.
+- NINE_TO_ONE_UE6_ROOT=/home/jacob/Documents/GitHub/9to1-games-unreal (source-only checkout; no editor binary).
+- Project: "Hud Render" (id 74400761bdc64d2e9883e828fb5663d2), root
+  /tmp/opencode/games-home13/Documents/9to1/Games/Hud Render
+  Created in the prior pass with Add HUD button:
+  ui/main.cui (Button spin, Content "Spin"), scripts/ButtonHandler.cs,
+  scene csharp ButtonHandler (OnSpinClicked) and cui Hud with binding spin.Clicked -> ButtonHandler.OnSpinClicked,
+  project UI entry Main HUD -> ui/main.cui.
+
+1. Rendered HUD (evidence/canonical-hud-rendered.png)
+- Killed and relaunched the same profile; clicked the restored "Hud Render" project row.
+- Panel: "Opened ... Reopened after relaunch. Staged 5 items; materialized=false ...".
+- HUD label: "HUD button spin (Spin) in ui/main.cui: spin.Clicked -> ButtonHandler.OnSpinClicked.
+  Wiring resolved; Click HUD button runs the 9to1 C# host."
+- Below the panel HUD controls the shared CUI runtime rendered the authored ui/main.cui:
+  heading "Hud Render" and a full-width "Spin" Button.
+- Rendering is via new CuiControlLoader(CreateGamesAtlasRegistry()).LoadMarkup(markup, hud.UiPath)
+  in GamesWorkspacePage.Canonical.cs; the rendered CUI root is placed in the panel's
+  canonical-hud-preview ContentControl. CUI owns IsVisible at built-in precedence, so visibility
+  is set through CuiPropertyPresentation.Set(..., CuiPropertyLevel.Instance, ...).
+- No UE6 editor is running and no UE6 state is touched.
+
+2. Real pointer click on the rendered Spin button (evidence/canonical-hud-rendered-click.png)
+- xdotool mousemove 710 771 (the rendered Spin button's centre in the panel preview) then click 1.
+- Rendered Button's own Click event fired (the event attached to the Avalonia Button created by the
+  shared CUI runtime from the authored <Button id="spin">), invoking ClickCanonicalHudAsync(pressedRenderedButton: true).
+- Panel notice and status showed:
+  "Rendered HUD button clicked. HUD event spin.Clicked ran ButtonHandler.OnSpinClicked in the 9to1 C# host
+   (transactional=false): ClickCount = 1, LastAction = Spin clicked. No UE6 engine state was touched."
+- This is a real pointer click on the rendered CUI HUD button, not the panel's "Click HUD button" test action.
+- The panel "Click HUD button" remains available as a canonical test event and does not carry the
+  "Rendered HUD button clicked." prefix.
+
+3. Malformed CUI (evidence/canonical-hud-malformed-cui.png)
+- Replaced ui/main.cui with invalid XML (unclosed <Button ...> and mismatched closing tag),
+  relaunched the same profile; process alive.
+- HUD label showed the exact CUI diagnostic:
+  "HUD wiring/rendering error: The HUD CUI document is not valid XML: Name cannot begin with the '<'
+   character, hexadecimal value 0x3C. Line 5, position 5."
+- Preview was not shown; "Click HUD button" was disabled; staging showed a changed 5-item digest. Panel stayed usable. File was restored from backup afterward.
+
+4. Missing ui/main.cui (evidence/canonical-hud-missing-file.png)
+- Removed ui/main.cui (left ui entry in project.9to1game), relaunched the same profile; process alive.
+- Auto-restore refused to open the saved project and showed:
+  "Canonical project discovery failed: The file does not exist:
+   /tmp/opencode/games-home13/Documents/9to1/Games/Hud Render/ui/main.cui."
+- No canonical panel was opened, no HUD was rendered and no C# ran. No crash. The row remains listed;
+  opening it reports the missing file. File was restored from backup afterward.
+
+5. UI entry removed from project.9to1game (evidence/canonical-hud-ui-not-listed.png)
+- Restored ui/main.cui on disk, removed the ui entry from project.9to1game, relaunched the same profile.
+- Panel opened the project (4 staging rows, digest bd020963a560; no ui asset), process alive.
+- HUD label showed:
+  "HUD wiring/rendering error: The HUD resource ui/main.cui is not listed in project.9to1game."
+- No preview was shown and "Click HUD button" was disabled. No crash. Manifest and files restored afterward;
+  relaunch again showed Staging 5 items, digest c1f7035e8667, with the rendered HUD and Spin button working.
+
+Limits still in force:
+- No UE6 editor binary (source-only checkout; dependencies outstanding). No engine Scene Graph entity,
+  transform, render, Play/Stop, Verse transaction or AutoRTFM; TIB-01..06 remain fail-closed.
+- The 9to1 C# host is an ordinary non-transactional host (transactional=false), compiling and invoking
+  a fresh ButtonHandler instance per invocation; no persistent host, lifecycle callbacks or multiple events.
+- No packaging or engine asset import.

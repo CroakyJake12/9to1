@@ -94,6 +94,8 @@
                   <Button id="games-canonical-add-hud" Content="Add HUD button" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Create a CUI HUD with a button and wire its Clicked event to a C# component method" />
                   <Button id="games-canonical-click-hud" Content="Click HUD button" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Send the wired HUD button Clicked event to the 9to1 C# host" />
                 </Container>
+                <Container Type="Overlay" MinHeight="120" HorizontalAlignment="Stretch" Background="{Resource CuiPanelBrush}"
+                           CornerRadius="8" ClipToBounds="True" id="games-canonical-hud-preview" />
                 <Text id="games-canonical-csharp" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
                 <Container Type="Wrap" CellGap="8" id="games-auto-56">
                   <Button id="games-canonical-add-entity" Content="Add entity" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add an entity to the main scene of the canonical UE6 project" />

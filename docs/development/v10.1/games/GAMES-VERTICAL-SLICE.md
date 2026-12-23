@@ -286,3 +286,17 @@ the engine gate.
 
 The panel now has a canonical HUD button and a working 9to1 C# event path, but the shared CUI HUD is
 not displayed and no engine/rendered game session exists. P0 UE6 build remains the gate.
+
+
+## 10. 23 December (sixth pass) — authored CUI HUD rendered; real pointer click; error paths
+
+| # | Step | Now |
+| --- | --- | --- |
+| 8 | Create a CUI button | **Created and now rendered by the shared CUI runtime**: `ui/main.cui` with Button `spin` (Content `Spin`) loads through `CuiControlLoader.LoadMarkup` into the canonical panel preview; `Hud Render` title and `Spin` button are visible. Verified on the rebuilt product after relaunch. |
+| 9 | Connect the button to runtime behaviour | **Real pointer click on the rendered CUI Spin button**: `xdotool` click at the rendered button fires its own `Click` event -> `ClickCanonicalHudAsync(pressedRenderedButton: true)` -> host wiring contract `spin.Clicked` -> `ButtonHandler.OnSpinClicked` in the ordinary 9to1 C# host. Notice: `Rendered HUD button clicked. … ClickCount = 1, LastAction = Spin clicked. No UE6 engine state was touched.` (`transactional=false`). |
+| 8/9 errors | Refusals | Invalid CUI XML shows the CUI/XML diagnostic, hides the preview and disables Click HUD; removing `ui/main.cui` keeps the app alive and reports the missing file on reopen; removing the UI manifest entry shows `ui_not_listed`, hides the preview and disables Click HUD. |
+| 12–14 | Play / observe / stop on UE6 | **Still blocked** (no UE6 editor binary). |
+
+The 9to1 panel now renders the authored CUI HUD and executes a click on the rendered 9to1 button
+through its 9to1 C# host, but there is still no UE6 editor, engine Scene Graph, Play/Stop or Verse
+runtime, and the C# host is fresh-per-click and non-transactional. P0 UE6 build remains the gate.

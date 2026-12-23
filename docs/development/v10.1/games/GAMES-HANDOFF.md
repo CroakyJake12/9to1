@@ -370,3 +370,38 @@ Expect `hud ui=ui/main.cui button=spin (Spin) -> ButtonHandler.OnSpinClicked`,
 Lead evidence: `evidence/canonical-hud-wired.png`, `evidence/canonical-hud-host-click.png`,
 `evidence/canonical-ui-hud-and-csharp-host.txt`; docs `CUI-HUD-AND-CSHARP-HOST.md`. Still blocked:
 no UE6 editor binary; a dedicated host with ≥300 GB free and enough RAM is required for P0.
+
+
+## 11. 23 December (sixth pass) — QA checks for the rendered CUI HUD, pointer click and error paths
+
+Lead-verified on the rebuilt Release product; QA should repeat independently on a fresh disposable
+profile with its own Xvfb display. Do not reuse another worker's display.
+
+1. Games → New game project → name `Hud QA` → Enter. Click **Add HUD button**.
+2. In the panel's HUD preview (below **HUD button and event wiring**) the shared CUI runtime must now
+   render the authored `ui/main.cui`: the project's HUD title and a full-width **Spin** button.
+3. Click the rendered **Spin** button with the pointer (not the panel's **Click HUD button**). Expect the
+   panel notice/status:
+   `Rendered HUD button clicked. HUD event spin.Clicked ran ButtonHandler.OnSpinClicked in the 9to1 C# host (transactional=false): ClickCount = 1, LastAction = Spin clicked. No UE6 engine state was touched.`
+   Clicking the panel's **Click HUD button** must produce the same result **without** the
+   `Rendered HUD button clicked.` prefix.
+4. Kill/relaunch the same profile: the project reopens, the rendered HUD renders again, and the pointer
+   click on the rendered Spin button still works.
+5. Error paths (restore the file/manifest afterward):
+   - Corrupt `ui/main.cui` (invalid XML) and relaunch. Expect process alive, no preview, **Click HUD
+     button** disabled, and `HUD wiring/rendering error: The HUD CUI document is not valid XML: …`.
+   - Remove `ui/main.cui` while leaving its `ui` entry in `project.9to1game` and relaunch. Expect
+     process alive, no panel opened, and `Canonical project discovery failed: The file does not exist:
+     …/ui/main.cui.`
+   - Restore `ui/main.cui`, remove the `ui` entry from `project.9to1game`, relaunch. Expect panel
+     opens with 4 staging items, no preview, **Click HUD button** disabled, and `HUD wiring/rendering
+     error: The HUD resource ui/main.cui is not listed in project.9to1game.`
+6. Existing canonical CLI, TIB boundary check and legacy Godot creation must still pass. Still not
+   delivered: UE6 editor/Play/Stop, engine Scene Graph/render, Verse transactions, persistent C# host
+   instances/lifecycle, packaging.
+
+Lead evidence: `evidence/canonical-hud-rendered.png`, `evidence/canonical-hud-rendered-click.png`,
+`evidence/canonical-hud-malformed-cui.png`, `evidence/canonical-hud-missing-file.png`,
+`evidence/canonical-hud-ui-not-listed.png`, `evidence/canonical-cui-hud-render-and-errors.txt`;
+docs `CUI-HUD-AND-CSHARP-HOST.md`. Still blocked: no UE6 editor binary; a dedicated host with
+≥300 GB free and enough RAM is required for P0.

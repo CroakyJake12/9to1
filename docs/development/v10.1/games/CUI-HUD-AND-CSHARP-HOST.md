@@ -2,10 +2,12 @@
 
 **Recorded:** 2026-12-23  
 **Owner:** Principal Games & Unreal Engine Engineer (`games-unreal`)  
-**Status:** implemented and lead-verified in the real Games UI and CLI. C# executes in an
-**ordinary non-transactional 9to1 in-process host**. The authored CUI HUD is **not rendered** by
-the shared CUI runtime in this pass; no UE6 editor, Verse runtime, TIB-qualified bridge, engine
-render or Play/Stop is claimed.
+**Status:** implemented and lead-verified in the real Games UI and CLI. The authored `ui/main.cui`
+is **rendered through the shared CUI runtime** inside the canonical panel, and a real pointer click
+on the rendered Spin button reaches `ButtonHandler.OnSpinClicked` through the explicit wiring
+contract in an **ordinary non-transactional 9to1 in-process host**. Malformed CUI, a missing
+`ui/main.cui` file and an unlisted UI asset are refused with visible errors. No UE6 editor, Verse
+runtime, TIB-qualified bridge, engine render or Play/Stop is claimed.
 
 ## 1. Canonical CUI HUD asset and scene wiring
 
@@ -83,15 +85,45 @@ The result has `Transactional = false`. This host is **not** the UE6 editor/Vers
 touch engine-owned state. TIB-01..06 remain the separate fail-closed contract; an ordinary C# call is not
 treated as Verse transaction-aware.
 
-## 4. UI wiring in the canonical panel
+## 4. UI wiring, rendered CUI HUD and pointer click
 
 The panel has **HUD button and event wiring** with **Add HUD button** and **Click HUD button**, plus a
 line describing the resolved wiring. On open/relaunch the HUD is discovered from the canonical scene and
 CUI asset; `Click HUD button` is enabled only when the wiring resolves.
 
+### Rendered shared-CUI HUD
+
+`RenderCanonicalHudAsync` (`GamesWorkspacePage.Canonical.cs`) reads the bounded `ui/main.cui` markup
+through `ReadHudMarkupAsync`, then loads it with the shared runtime:
+
+```csharp
+loader = new CuiControlLoader(CreateGamesAtlasRegistry());
+var loaded = loader.LoadMarkup(markup, hud.UiPath);
+```
+
+The rendered root is placed in the panel's `ContentControl` (`games-canonical-hud-preview`). The
+renderer finds the rendered `Button` by its authored id (`spin`, matching `Name` or `AutomationId`).
+The button's own Avalonia `Click` event is hooked to `ClickCanonicalHudAsync(pressedRenderedButton: true)`;
+the panel's **Click HUD button** calls the same method with `pressedRenderedButton: false` as a
+canonical test event. The two paths are distinguishable in the visible notice.
+
+CUI owns `IsVisible` at built-in precedence and reverts raw native writes through
+`CuiPropertyPresentation`, so preview visibility is set through
+`CuiPropertyPresentation.Set(_canonicalHudPreview, "IsVisible", visible, CuiPropertyLevel.Instance, ...)`.
+
 `Click HUD button` sends the canonical `spin.Clicked` event through the host wiring contract to the 9to1
-C# host on a fresh component instance. It does **not** press a rendered CUI control: the authored HUD is
-not rendered in this pass. The panel action is a test event for the explicit wiring and host.
+C# host on a fresh component instance. It is a test event, not a rendered control press.
+
+### Error paths
+
+- Invalid CUI XML: the preview is not shown, `Click HUD button` is disabled, and the HUD line displays
+  `HUD wiring/rendering error: The HUD CUI document is not valid XML: …` with the CUI/XML diagnostic.
+- `ui/main.cui` removed while listed: project staging refuses `The file does not exist: …/ui/main.cui.`
+  and the saved project is not opened; the list and process stay usable.
+- UI entry removed from `project.9to1game`: the project opens, no preview is shown, `Click HUD button`
+  is disabled, and the HUD line displays
+  `HUD wiring/rendering error: The HUD resource ui/main.cui is not listed in project.9to1game.`
+- No success is rendered for any refused path.
 
 ## 5. Verification
 
@@ -141,10 +173,40 @@ Fresh profile on Xvfb `:89` (`/tmp/opencode/games-profile12`), rebuilt Release p
 Evidence: `evidence/canonical-hud-wired.png`, `evidence/canonical-hud-host-click.png`,
 `evidence/canonical-ui-hud-and-csharp-host.txt`.
 
+### Real product UI — rendered shared-CUI HUD and pointer click
+
+Rebuilt Release product on Xvfb `:88` (`/tmp/opencode/games-profile13`, project `Hud Render`):
+
+1. Relaunched the same profile. The canonical panel reopened with the HUD label
+   `HUD button spin (Spin) in ui/main.cui: spin.Clicked → ButtonHandler.OnSpinClicked. Wiring resolved; …`
+   and the shared CUI runtime rendered the authored HUD in the panel: the `Hud Render` title and the
+   full-width `Spin` button. Staging was 5 items, digest `c1f7035e8667`.
+2. Located the rendered `Spin` button's centre with a cropped gridded screenshot (x≈710, y≈771 in
+   1440×920) and sent a real `xdotool mousemove 710 771 click 1`. The rendered Button's own `Click`
+   event fired and the panel showed:
+
+   ```text
+   Rendered HUD button clicked. HUD event spin.Clicked ran ButtonHandler.OnSpinClicked in the 9to1 C# host (transactional=false): ClickCount = 1, LastAction = Spin clicked. No UE6 engine state was touched.
+   ```
+
+3. Error paths, each on the same rebuilt product and profile:
+   - **Malformed CUI:** replaced `ui/main.cui` with invalid XML, relaunched. Process stayed alive;
+     preview was absent; `Click HUD button` was disabled; the HUD line showed
+     `HUD wiring/rendering error: The HUD CUI document is not valid XML: Name cannot begin with the '<' character, hexadecimal value 0x3C. Line 5, position 5.` Restored the file.
+   - **Missing `ui/main.cui` file:** removed the file, relaunched. Process stayed alive; auto-restore
+     refused the project with `Canonical project discovery failed: The file does not exist: …/Hud Render/ui/main.cui.` No panel opened and no C# ran. Restored the file.
+   - **UI asset not listed:** removed the `ui` entry from `project.9to1game` while keeping the file,
+     relaunched. Panel opened with 4 staging items, no preview, `Click HUD button` disabled, and
+     `HUD wiring/rendering error: The HUD resource ui/main.cui is not listed in project.9to1game.` Restored the manifest.
+
+Evidence: `evidence/canonical-hud-rendered.png`, `evidence/canonical-hud-rendered-click.png`,
+`evidence/canonical-hud-malformed-cui.png`, `evidence/canonical-hud-missing-file.png`,
+`evidence/canonical-hud-ui-not-listed.png`, `evidence/canonical-cui-hud-render-and-errors.txt`.
+
 ## 6. Limits / next work
 
-- **No rendered CUI HUD:** the shared CUI runtime has not displayed `ui/main.cui` and no pointer click
-  on a rendered `Button` was exercised. The panel's Click HUD button is a canonical event test action.
+- **Rendered HUD is 9to1-side only:** `ui/main.cui` renders in the 9to1 shared CUI runtime inside the
+  Games panel; it is not in a UE6 viewport or Play session.
 - **No persistent host instance:** each click compiles and runs one fresh `ButtonHandler`; `ClickCount`
   therefore reads 1 each time. Long-lived host instances, multiple components and lifecycle callbacks are
   not implemented.
