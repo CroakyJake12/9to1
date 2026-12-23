@@ -2012,6 +2012,10 @@
       "V10-REQ-01886",
       "V10-REQ-01887",
       "V10-REQ-01888"
+    ],
+    "dev.canvas-organise-context": [
+      "V10-REQ-01889",
+      "V10-REQ-01890"
     ]
   },
   "product_checks": [

@@ -267,6 +267,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.canvas-smoothing-stylus", CanvasSmoothingStylusAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-erase-recovery", CanvasEraseRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-selection-transforms", CanvasSelectionTransformsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.canvas-organise-context", CanvasOrganiseContextAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -44041,6 +44042,129 @@ public sealed class VerificationRunner
             "Mismatched selected count/ids, blank marquee/lasso/gesture hints, incomplete option/property lists, wrong nudge units or disabled selection/entry/escape/transform safeguards were treated as valid");
 
         return "Canvas Selection and transformations: Select chooses the topmost visible eligible object on click, Shift-click toggles, blank-space click clears and the options host begins with the actual selected count; left-to-right blank-space marquee selects fully contained objects while right-to-left selects intersected objects with distinct outlines and a status hint; Lasso shows its inclusion rule before activation; double-click/Enter opens the selected text/table/graph/path editor and enters a group as a container first; Escape leaves that editor/group before clearing the outer selection. Selection options place Move, Rotate, Group or Ungroup, Duplicate, Align, Arrange, Lock and More after the count; body drag moves captured objects, handles resize and Rotate exposes a pivot and rotation handle; Properties in More opens exact X, Y, Width, Height, Rotation, aspect lock and Opacity fields; proportioned objects begin with aspect lock on; Shift during resize reverses the visible aspect lock, Shift movement constrains the axis and Shift rotation uses 15-degree steps with the temporary rule shown in the gesture hint; Alt bypasses snapping; arrows nudge one document unit (ten with Shift) when canvas owns focus; release/numeric commit creates one transaction and Escape restores all captured transforms. Validation certified\";";
+    }
+
+    private async Task<string> CanvasOrganiseContextAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CanvasOrganiseView> OrgAsync(CanvasOrganiseRequest request) =>
+            await rt.CanvasOrganise.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await OrgAsync(new CanvasOrganiseRequest("OrganiseAndContext",
+            DocumentId: "canvas-doc-1",
+            AlignOptions: ["Left", "Centre", "Right", "Top", "Middle", "Bottom"],
+            GroupCreatesParentPreservingChildIdentitiesAndVisibleGeometry: true,
+            GroupFlattensChildIdentitiesOrGeometry: true,
+            UngroupRetainsTransformedPositionsOfEveryChild: true,
+            UngroupChangesChildTransformedPositions: true,
+            AlignOffersRequiredOptionsWithVisibleReferenceSelectorSelectionBoundsOrCurrentPage: true,
+            AlignReference: "Selection bounds",
+            AlignAppliesToIneligibleMixedSelectionSilently: true,
+            InfiniteCanvasUsesSelectionBoundsUnlessSpecificFrameChosen: true,
+            DistributeRequiresEnoughCompatibleObjectsAndIdentifiesAxis: true,
+            DistributeRunsWithoutEnoughCompatibleObjectsOrAxis: true,
+            DistributeAxis: "Horizontal",
+            ArrangeChangesStackingWithinCurrentLayer: true,
+            ArrangeChangesLayerMembership: true,
+            MoveToLayerExplicitlyChangesMembership: true,
+            MoveToLayerChangesStackingOnly: true,
+            MixedLockOrIncompatibleParentsExplainLimitationAndRequireEligibleSubset: true,
+            MixedSelectionSilentlySkipsIneligibleObjects: true,
+            MixedSelectionExplanation: "Mixed lock states: select an eligible subset",
+            ContextMenuEntries: ["Cut", "Copy", "Paste here", "Duplicate", "Delete",
+                "Group or Ungroup", "Move to layer", "Arrange", "Lock", "Properties"],
+            SourceActions: ["Edit original", "Open original"],
+            SourceActionsApplicable: true,
+            RightClickSelectedPreservesMultiSelectionOpensRequiredMenuWithSourceActions: true,
+            RightClickClearsExistingMultiSelection: true,
+            RightClickUnselectedVisiblyRetargetsSelectionBeforeMenu: true,
+            RightClickUnselectedOpensMenuWithoutRetarget: true,
+            DuplicateCreatesNewOwnedIdentitiesOffsetsCopyAndRemapsInternalLinks: true,
+            DuplicateReusesIdentitiesOrLinksOrMovesOriginal: true,
+            ExternalSourceReferencesRemainReferencesToOriginals: true,
+            ExternalSourceBecomesOwnedCopy: true,
+            DeleteRemovesSelectedPlacementsOrOwnedObjectsOnly: true,
+            DeleteRemovesUnselectedOrSeparatelyOwnedSourceContent: true,
+            UndoRestoresOriginalIdentityAndMembershipWhereRecoverable: true,
+            UndoDuplicatesIdentityOrLosesMembership: true)).ConfigureAwait(false);
+        Expect(all.GroupCreatesParentPreservingChildIdentitiesAndVisibleGeometry &&
+               !all.GroupFlattensChildIdentitiesOrGeometry &&
+               all.UngroupRetainsTransformedPositionsOfEveryChild &&
+               !all.UngroupChangesChildTransformedPositions &&
+               all.AlignOffersRequiredOptionsWithVisibleReferenceSelector &&
+               all.AlignOptions.SequenceEqual(
+                   ["Left", "Centre", "Right", "Top", "Middle", "Bottom"], StringComparer.Ordinal) &&
+               all.AlignReferenceIsSelectionBoundsOrCurrentPage &&
+               !all.AlignAppliesToIneligibleMixedSelectionSilently &&
+               all.InfiniteCanvasUsesSelectionBoundsUnlessSpecificFrameChosen &&
+               all.DistributeRequiresEnoughCompatibleObjectsAndIdentifiesAxis &&
+               all.DistributeAxisIsHorizontalOrVertical &&
+               !all.DistributeRunsWithoutEnoughCompatibleObjectsOrAxis &&
+               all.ArrangeChangesStackingWithinCurrentLayer && !all.ArrangeChangesLayerMembership &&
+               all.MoveToLayerExplicitlyChangesMembership && !all.MoveToLayerChangesStackingOnly &&
+               all.MixedLockOrIncompatibleParentsExplainLimitationAndRequireEligibleSubset &&
+               !all.MixedSelectionSilentlySkipsIneligibleObjects &&
+               all.RightClickSelectedPreservesMultiSelectionOpensRequiredMenuWithSourceActions &&
+               all.ContextMenuEntries.SequenceEqual(
+                   ["Cut", "Copy", "Paste here", "Duplicate", "Delete", "Group or Ungroup",
+                    "Move to layer", "Arrange", "Lock", "Properties"], StringComparer.Ordinal) &&
+               all.SourceActions.SequenceEqual(["Edit original", "Open original"], StringComparer.Ordinal) &&
+               !all.RightClickClearsExistingMultiSelection &&
+               all.RightClickUnselectedVisiblyRetargetsSelectionBeforeMenu &&
+               !all.RightClickUnselectedOpensMenuWithoutRetarget &&
+               all.DuplicateCreatesNewOwnedIdentitiesOffsetsCopyAndRemapsInternalLinks &&
+               !all.DuplicateReusesIdentitiesOrLinksOrMovesOriginal &&
+               all.ExternalSourceReferencesRemainReferencesToOriginals &&
+               !all.ExternalSourceBecomesOwnedCopy &&
+               all.DeleteRemovesSelectedPlacementsOrOwnedObjectsOnly &&
+               !all.DeleteRemovesUnselectedOrSeparatelyOwnedSourceContent &&
+               all.UndoRestoresOriginalIdentityAndMembershipWhereRecoverable &&
+               !all.UndoDuplicatesIdentityOrLosesMembership,
+            "Canvas organise/context did not satisfy group/ungroup geometry preservation, align option/reference selector behavior, infinite-canvas default, distribute prerequisites/axis, stacking-vs-membership distinction, mixed-selection explanation/subset, selected/unselected right-click selection behavior, context/source menu entries, duplicate identities/offset/link remap/external reference preservation, delete ownership scope or undo identity/membership restoration");
+
+        var wrong = await OrgAsync(new CanvasOrganiseRequest("OrganiseAndContext",
+            AlignOptions: ["Left", "Right"],
+            GroupCreatesParentPreservingChildIdentitiesAndVisibleGeometry: false,
+            UngroupRetainsTransformedPositionsOfEveryChild: false,
+            AlignOffersRequiredOptionsWithVisibleReferenceSelectorSelectionBoundsOrCurrentPage: true,
+            AlignReference: "Page bounds",
+            InfiniteCanvasUsesSelectionBoundsUnlessSpecificFrameChosen: false,
+            DistributeRequiresEnoughCompatibleObjectsAndIdentifiesAxis: true,
+            DistributeAxis: "Diagonal",
+            ArrangeChangesStackingWithinCurrentLayer: false,
+            MoveToLayerExplicitlyChangesMembership: false,
+            MixedLockOrIncompatibleParentsExplainLimitationAndRequireEligibleSubset: true,
+            MixedSelectionExplanation: "   ",
+            ContextMenuEntries: ["Cut", "Copy", "Delete"],
+            SourceActions: ["Open original"],
+            SourceActionsApplicable: true,
+            RightClickSelectedPreservesMultiSelectionOpensRequiredMenuWithSourceActions: true,
+            RightClickUnselectedVisiblyRetargetsSelectionBeforeMenu: false,
+            DuplicateCreatesNewOwnedIdentitiesOffsetsCopyAndRemapsInternalLinks: false,
+            ExternalSourceReferencesRemainReferencesToOriginals: false,
+            DeleteRemovesSelectedPlacementsOrOwnedObjectsOnly: false,
+            UndoRestoresOriginalIdentityAndMembershipWhereRecoverable: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.GroupCreatesParentPreservingChildIdentitiesAndVisibleGeometry &&
+               !wrong.UngroupRetainsTransformedPositionsOfEveryChild &&
+               !wrong.AlignOffersRequiredOptionsWithVisibleReferenceSelector &&
+               !wrong.AlignReferenceIsSelectionBoundsOrCurrentPage &&
+               !wrong.InfiniteCanvasUsesSelectionBoundsUnlessSpecificFrameChosen &&
+               !wrong.DistributeRequiresEnoughCompatibleObjectsAndIdentifiesAxis &&
+               !wrong.DistributeAxisIsHorizontalOrVertical &&
+               !wrong.ArrangeChangesStackingWithinCurrentLayer &&
+               !wrong.MoveToLayerExplicitlyChangesMembership &&
+               !wrong.MixedLockOrIncompatibleParentsExplainLimitationAndRequireEligibleSubset &&
+               !wrong.RightClickSelectedPreservesMultiSelectionOpensRequiredMenuWithSourceActions &&
+               !wrong.RightClickUnselectedVisiblyRetargetsSelectionBeforeMenu &&
+               !wrong.DuplicateCreatesNewOwnedIdentitiesOffsetsCopyAndRemapsInternalLinks &&
+               !wrong.ExternalSourceReferencesRemainReferencesToOriginals &&
+               !wrong.DeleteRemovesSelectedPlacementsOrOwnedObjectsOnly &&
+               !wrong.UndoRestoresOriginalIdentityAndMembershipWhereRecoverable,
+            "Incomplete align/context/source lists, invalid align reference/distribute axis, blank mixed-selection explanation or disabled group/ungroup/stacking/layer/context/duplicate/delete/undo safeguards were treated as valid");
+
+        return "Canvas groups, alignment, stacking and context menus: Group creates a parent preserving child identities and visible geometry while Ungroup retains every child's transformed positions; Align offers Left, Centre, Right, Top, Middle and Bottom with a visible Selection bounds/Current page reference selector, infinite canvases default to Selection bounds unless a specific frame is chosen, and mixed ineligible selections are never silently changed; Distribute requires enough compatible objects and names its axis; Arrange changes stacking only within the current layer while Move to layer explicitly changes membership; mixed lock states or incompatible parents explain the limitation and require selecting an eligible subset instead of silently skipping objects. Right-clicking a selected object preserves the multi-selection and opens Cut, Copy, Paste here, Duplicate, Delete, Group or Ungroup, Move to layer, Arrange, Lock and Properties with source actions where applicable; right-clicking an unselected object visibly retargets selection before opening the menu; Duplicate creates new owned identities, offsets the copy and remaps internal links while external source references remain references to the originals; Delete removes only selected placements/owned objects; Undo restores the original identity and membership where recoverable. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
