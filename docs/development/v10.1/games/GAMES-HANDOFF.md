@@ -405,3 +405,43 @@ Lead evidence: `evidence/canonical-hud-rendered.png`, `evidence/canonical-hud-re
 `evidence/canonical-hud-ui-not-listed.png`, `evidence/canonical-cui-hud-render-and-errors.txt`;
 docs `CUI-HUD-AND-CSHARP-HOST.md`. Still blocked: no UE6 editor binary; a dedicated host with
 ≥300 GB free and enough RAM is required for P0.
+
+
+## 12. 23 December (seventh pass) — QA checks for the persistent C# host session
+
+Lead-verified; QA should repeat independently on a fresh disposable profile/display.
+
+1. Games → New game project → name `Hud Session QA` → Enter → **Add HUD button**. The shared CUI
+   runtime renders the project HUD with title and **Spin** button.
+2. Click the rendered **Spin** button twice with the pointer. Expect:
+   - First click: `Rendered HUD button clicked. HUD event spin.Clicked ran ButtonHandler.OnSpinClicked
+     in the persistent 9to1 C# host (transactional=false, session invocation 1): ClickCount = 1,
+     LastAction = Spin clicked. No UE6 engine state was touched.`
+   - Second click (after locating the moved button if the notice wrapped): `… session invocation 2):
+     ClickCount = 2, LastAction = Spin clicked. …`
+   If ClickCount returns to 1 on the second click, the session was not reused — report it.
+3. The panel **Click HUD button** shares the same session for the open project; its notice has no
+   `Rendered HUD button clicked.` prefix. A canonical action that re-renders the HUD (**Stage again**,
+   changing a property/asset, **Add entity**, **Attach C# component**) releases the session, so the next
+   click starts at `ClickCount = 1` and `session invocation 1`. **Close** also releases it.
+4. Relaunch the same profile: the rendered HUD returns and the session starts fresh (`ClickCount = 1`);
+   `ClickCount` is in-memory only and is not saved to canonical files or the staging map.
+5. CLI check on a disposable project:
+
+   ```bash
+   dotnet tools/games/canonical/bin/Release/net10.0/GamesCanonicalAcceptance.dll create "$BASE" "Hud Session" 2d
+   dotnet tools/games/canonical/bin/Release/net10.0/GamesCanonicalAcceptance.dll add-hud "$ROOT"
+   dotnet tools/games/canonical/bin/Release/net10.0/GamesCanonicalAcceptance.dll hud-session "$ROOT" 2
+   ```
+
+   Expect `HUD_INVOCATION 1 reused=false` with `ClickCount: 1` and `HUD_INVOCATION 2 reused=true`
+   with `ClickCount: 2`. The one-shot `hud "$ROOT"` still prints `ClickCount = 1`.
+6. Recheck malformed CUI, missing `ui/main.cui`, unlisted UI entry and the TIB boundary check from
+   §11; no regression. Still not delivered: UE6 editor/Play/Stop, engine Scene Graph/render, Verse
+   transactions/TIB-qualified bridge, multiple hosted components/events, lifecycle callbacks, state
+   persistence across relaunch, packaging.
+
+Lead evidence: `evidence/canonical-hud-rendered-before-click.png`,
+`evidence/canonical-hud-persistent-click-1.png`, `evidence/canonical-hud-persistent-click-2.png`,
+`evidence/canonical-cui-hud-persistent-host.txt`; docs `CUI-HUD-AND-CSHARP-HOST.md`. Still blocked:
+no UE6 editor binary; a dedicated host with ≥300 GB free and enough RAM is required for P0.

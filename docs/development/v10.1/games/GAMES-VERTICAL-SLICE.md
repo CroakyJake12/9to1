@@ -300,3 +300,17 @@ not displayed and no engine/rendered game session exists. P0 UE6 build remains t
 The 9to1 panel now renders the authored CUI HUD and executes a click on the rendered 9to1 button
 through its 9to1 C# host, but there is still no UE6 editor, engine Scene Graph, Play/Stop or Verse
 runtime, and the C# host is fresh-per-click and non-transactional. P0 UE6 build remains the gate.
+
+
+## 11. 23 December (seventh pass) — persistent 9to1 C# host session; two rendered pointer clicks
+
+| # | Step | Now |
+| --- | --- | --- |
+| 8 | Create a CUI button | Unchanged: authored `ui/main.cui` renders through the shared CUI runtime in the canonical panel. |
+| 9 | Connect the button to runtime behaviour | **Persistent session + two real pointer clicks**: `GamesCsharpComponentHost.StartSession` compiles/loads/instantiates one `ButtonHandler` and applies canonical properties once; `GamesCsharpComponentSession.Invoke` reuses that instance and `Dispose` unloads the collectible ALC. Two real pointer clicks on the rendered Spin button produced `session invocation 1: ClickCount = 1` then `session invocation 2: ClickCount = 2`, both `LastAction = Spin clicked`, `transactional=false`. The session is released on open/Close/render/act/dispose and on host error. |
+| 12–14 | Play / observe / stop on UE6 | **Still blocked** (no UE6 editor binary). |
+
+The 9to1 side now has a rendered canonical CUI HUD and a persistent, non-transactional in-process C#
+host session whose component state survives consecutive HUD clicks. It is still not UE6: no editor,
+Scene Graph entity/render, Play/Stop, Verse transaction, multi-component/event runtime, lifecycle
+callbacks or state persistence across relaunch. P0 UE6 build remains the gate.

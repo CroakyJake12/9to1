@@ -95,6 +95,39 @@ internal static class Program
                     Console.WriteLine("HUD_HOST type=" + hudRun.TypeName + " transactional=" + hudRun.Transactional.ToString().ToLowerInvariant());
                     Console.WriteLine(JsonSerializer.Serialize(hudRun.Values, JsonOptions));
                     return 0;
+                case "hud-session":
+                    Require(args, 2, "hud-session <projectRoot> [invocations]");
+                    var sessionHud = await store.GetHudButtonAsync(args[1], token)
+                        ?? throw new GamesHudWiringException("unwired", "This canonical project has no HUD button wiring.");
+                    var sessionHudProject = await store.OpenProjectAsync(args[1], token);
+                    if (sessionHudProject.MainScene is null)
+                        throw new GamesHudWiringException("no_main_scene", "The project has no main scene.");
+                    var sessionHudSceneRef = sessionHudProject.Scenes.First(scene => scene.Id == sessionHudProject.MainScene);
+                    var sessionHudScene = await store.OpenSceneAsync(args[1], sessionHudSceneRef.Path, token);
+                    GamesCanonicalComponent? sessionHudHandler = null;
+                    foreach (var sessionEntity in sessionHudScene.Entities)
+                        foreach (var sessionComponent in sessionEntity.Components)
+                            if (sessionComponent.Id == sessionHud.TargetComponentId) sessionHudHandler = sessionComponent;
+                    if (sessionHudHandler is null)
+                        throw new GamesHudWiringException("unknown_target", "The wired C# component is missing from the scene.");
+                    var sessionCount = 2;
+                    if (args.Length > 2 && (!int.TryParse(args[2], out sessionCount) || sessionCount < 1 || sessionCount > 100))
+                        throw new GamesCanonicalException("The invocation count must be an integer from 1 to 100.");
+                    using (var persistentHud = new GamesCsharpComponentHost(args[1]).StartSession(sessionHudHandler, sessionHud.TargetMethod, token))
+                    {
+                        Console.WriteLine("HUD_EVENT " + sessionHud.ButtonId + "." + GamesHudHostContract.ClickedEvent +
+                            " -> " + sessionHud.TargetComponentName + "." + sessionHud.TargetMethod);
+                        Console.WriteLine("HUD_HOST type=" + persistentHud.TypeName + " transactional=" +
+                            persistentHud.Transactional.ToString().ToLowerInvariant() + " persistent=true");
+                        for (var invocation = 1; invocation <= sessionCount; invocation++)
+                        {
+                            var sessionRun = persistentHud.Invoke(sessionHud.TargetMethod, token);
+                            Console.WriteLine("HUD_INVOCATION " + sessionRun.SessionInvocations + " reused=" +
+                                sessionRun.ReusedInstance.ToString().ToLowerInvariant() + " " +
+                                JsonSerializer.Serialize(sessionRun.Values, JsonOptions));
+                        }
+                    }
+                    return 0;
                 case "tib":
                     RunTibAcceptance();
                     return 0;
@@ -292,6 +325,7 @@ internal static class Program
               bridge <handshakeFile> <command> [jsonArgs]
               add-hud <projectRoot>
               hud <projectRoot>
+              hud-session <projectRoot> [invocations]
               tib
             """);
     }

@@ -1,0 +1,56 @@
+Persistent 9to1 C# host session: two real pointer clicks on the rendered Spin button
+Recorded 2026-12-23 on the rebuilt Release product after commit 1cd54ae21 plus the persistent-session change.
+
+Build:
+- Haven.Desktop Release: 0 errors, 1 pre-existing warning.
+- GamesCanonicalAcceptance Release: 0 errors, 1 pre-existing warning.
+
+1. CLI contract check (disposable project)
+$ dotnet tools/games/canonical/bin/Release/net10.0/GamesCanonicalAcceptance.dll hud-session "/tmp/opencode/games-hud-session-cli/Hud Session" 2
+HUD_EVENT spin.Clicked -> ButtonHandler.OnSpinClicked
+HUD_HOST type=NineToOne.Games.Gameplay.ButtonHandler transactional=false persistent=true
+HUD_INVOCATION 1 reused=false {
+  "ClickCount": 1,
+  "LastAction": "Spin clicked"
+}
+HUD_INVOCATION 2 reused=true {
+  "ClickCount": 2,
+  "LastAction": "Spin clicked"
+}
+$ dotnet ... hud "/tmp/opencode/games-hud-session-cli/Hud Session"
+HUD_HOST type=NineToOne.Games.Gameplay.ButtonHandler transactional=false
+{ "ClickCount": 1, "LastAction": "Spin clicked" }
+The one-shot `hud` command still starts a fresh session and reports ClickCount 1.
+
+2. Real UI on our Xvfb :88 with profile /tmp/opencode/games-profile13 (project "Hud Render",
+   canonical digest c1f7035e8667, 5 staged items).
+- Launched rebuilt Release Haven.dll; clicked the restored project row; scrolled the panel.
+- Before clicking (evidence/canonical-hud-rendered-before-click.png):
+  - HUD wiring resolved; shared CUI runtime rendered "Hud Render" and the full-width "Spin" Button.
+  - Panel check: HUD button spin (Spin) in ui/main.cui: spin.Clicked -> ButtonHandler.OnSpinClicked.
+- First real pointer click: xdotool mousemove 710 771 click 1 on the rendered Spin button
+  (evidence/canonical-hud-persistent-click-1.png):
+  "Rendered HUD button clicked. HUD event spin.Clicked ran ButtonHandler.OnSpinClicked in the persistent
+   9to1 C# host (transactional=false, session invocation 1): ClickCount = 1, LastAction = Spin clicked.
+   No UE6 engine state was touched."
+- The longer notice moved the layout; the rendered Spin button's background was located at
+  y=814..847 (x 295..1128), centre (710, 830).
+- Second real pointer click on the rendered Spin button: xdotool mousemove 710 830 click 1
+  (evidence/canonical-hud-persistent-click-2.png):
+  "Rendered HUD button clicked. HUD event spin.Clicked ran ButtonHandler.OnSpinClicked in the persistent
+   9to1 C# host (transactional=false, session invocation 2): ClickCount = 2, LastAction = Spin clicked.
+   No UE6 engine state was touched."
+- ClickCount is a public property of ButtonHandler; it read 1 after the first click and 2 after the second,
+  demonstrating the same ButtonHandler instance was reused by one persistent host session.
+- Process stayed alive after both clicks; no UE6 state or editor was involved.
+
+3. Session lifetime in code
+- `_canonicalHudSession` / `_canonicalHudSessionKey` live in GamesWorkspacePage.Canonical.cs.
+- ClickCanonicalHudAsync reuses the session when root + target component id + method match; otherwise
+  releases any old session and calls GamesCsharpComponentHost.StartSession once.
+- ClearCanonicalHudRender (called on open, Add HUD, Stage again, property/asset/entity/C# changes,
+  Render failure and Close) and page Dispose release the session (unload the collectible ALC).
+- A host exception releases the session so the next click starts cleanly.
+- The panel "Click HUD button" shares the same persistent session for the open project; the
+  `pressedRenderedButton` prefix is still present only for the rendered CUI Button's own Click event.
+- This remains an ordinary non-transactional 9to1 C# host; no UE6 editor/Play/Scene Graph/Verse/TIB bridge.

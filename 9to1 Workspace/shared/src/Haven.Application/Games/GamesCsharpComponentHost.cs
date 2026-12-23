@@ -25,6 +25,70 @@ public sealed record GamesCsharpRunResult(
     IReadOnlyDictionary<string, JsonElement> Values)
 {
     public bool Transactional => false;
+    /// <summary>True when this invocation reused a live component instance in the same session.</summary>
+    public bool ReusedInstance { get; init; }
+    /// <summary>Number of method invocations on this session's component instance, including this one.</summary>
+    public int SessionInvocations { get; init; } = 1;
+}
+
+/// <summary>One live component instance in the 9to1 C# host. Start it once,
+/// invoke the component's declared methods repeatedly, then dispose it to unload
+/// the collectible assembly. It is ordinary non-transactional C# state, not a
+/// UE6/Verse runtime session and not transaction-aware (TIB-01..06 stay fail-closed).</summary>
+public sealed class GamesCsharpComponentSession : IDisposable
+{
+    private readonly AssemblyLoadContext _context;
+    private readonly Type _type;
+    private readonly object _instance;
+    private readonly HashSet<string> _methods;
+    private int _invocations;
+    private bool _disposed;
+
+    internal GamesCsharpComponentSession(AssemblyLoadContext context, Type type, object instance, IEnumerable<string> methods)
+    {
+        _context = context;
+        _type = type;
+        _instance = instance;
+        _methods = new HashSet<string>(methods, StringComparer.Ordinal);
+    }
+
+    public string TypeName => _type.FullName ?? _type.Name;
+    public bool Transactional => false;
+    public int Invocations => _invocations;
+    public bool IsDisposed => _disposed;
+
+    public GamesCsharpRunResult Invoke(string methodName, CancellationToken token)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (string.IsNullOrWhiteSpace(methodName) || methodName.Length > 64)
+            throw new GamesCsharpHostException("invalid_method", "The C# component method name is invalid.");
+        if (!_methods.Contains(methodName))
+            throw new GamesCsharpHostException("method_missing", "C# component '" + _type.Name + "' does not declare method '" + methodName + "'.");
+        token.ThrowIfCancellationRequested();
+        var method = _type.GetMethod(methodName, BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null)
+            ?? throw new GamesCsharpHostException("method_missing", "The C# method '" + methodName + "' disappeared from " + _type.Name + ".");
+        try { method.Invoke(_instance, null); }
+        catch (TargetInvocationException error)
+        {
+            var inner = error.InnerException ?? error;
+            throw new GamesCsharpHostException("method_failed", "C# component " + _type.Name + "." + methodName +
+                " threw " + inner.GetType().Name + ": " + inner.Message, error);
+        }
+        _invocations++;
+        var values = GamesCsharpComponentHost.ReadValues(_type, _instance);
+        return new GamesCsharpRunResult(TypeName, methodName, values)
+        {
+            ReusedInstance = _invocations > 1,
+            SessionInvocations = _invocations
+        };
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        try { _context.Unload(); } catch { }
+    }
 }
 
 /// <summary>Engine-independent host for ordinary C# gameplay component methods.
@@ -47,6 +111,15 @@ public sealed class GamesCsharpComponentHost
     }
 
     public GamesCsharpRunResult Invoke(GamesCanonicalComponent component, string methodName, CancellationToken token)
+    {
+        using var session = StartSession(component, methodName, token);
+        return session.Invoke(methodName, token);
+    }
+
+    /// <summary>Compiles, loads and instantiates the C# component once and applies
+    /// its canonical exposed properties. The returned session keeps that same
+    /// instance alive across invocations until it is disposed.</summary>
+    public GamesCsharpComponentSession StartSession(GamesCanonicalComponent component, string methodName, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(component);
         if (string.IsNullOrWhiteSpace(methodName) || methodName.Length > 64)
@@ -114,28 +187,16 @@ public sealed class GamesCsharpComponentHost
             }
             ApplyExposedProperties(component, componentType, instance);
             token.ThrowIfCancellationRequested();
-            var method = componentType.GetMethod(methodName, BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null)
-                ?? throw new GamesCsharpHostException("method_missing", "The C# method '" + methodName + "' disappeared from " + componentType.Name + ".");
-            try { method.Invoke(instance, null); }
-            catch (TargetInvocationException error)
-            {
-                var inner = error.InnerException ?? error;
-                throw new GamesCsharpHostException("method_failed", "C# component " + componentType.Name + "." + methodName +
-                    " threw " + inner.GetType().Name + ": " + inner.Message, error);
-            }
-            var values = ReadValues(componentType, instance);
-            return new GamesCsharpRunResult(componentType.FullName ?? componentType.Name, methodName, values);
+            return new GamesCsharpComponentSession(context, componentType, instance, component.Methods);
         }
-        catch (GamesCsharpHostException) { throw; }
+        catch (GamesCsharpHostException) { try { context.Unload(); } catch { } throw; }
         catch (Exception error) when (error is BadImageFormatException or FileLoadException or TypeLoadException
             or ReflectionTypeLoadException or MemberAccessException or NotSupportedException)
         {
+            try { context.Unload(); } catch { }
             throw new GamesCsharpHostException("load_failed", "The compiled C# component could not be loaded: " + error.Message, error);
         }
-        finally
-        {
-            try { context.Unload(); } catch { }
-        }
+        catch { try { context.Unload(); } catch { } throw; }
     }
 
     private string ResolveScript(string script)
@@ -203,7 +264,7 @@ public sealed class GamesCsharpComponentHost
     private static GamesCsharpHostException Mismatch(string key, string expected) =>
         new("property_mismatch", "The exposed property '" + key + "' cannot be set: the C# property requires " + expected + ".");
 
-    private static IReadOnlyDictionary<string, JsonElement> ReadValues(Type type, object instance)
+    internal static IReadOnlyDictionary<string, JsonElement> ReadValues(Type type, object instance)
     {
         var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance)

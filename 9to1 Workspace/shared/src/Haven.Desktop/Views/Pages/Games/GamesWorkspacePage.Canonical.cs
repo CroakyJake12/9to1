@@ -50,6 +50,8 @@ internal sealed partial class GamesWorkspacePage
     };
     private CuiControlLoader? _canonicalHudLoader;
     private Control? _canonicalHudRendered;
+    private GamesCsharpComponentSession? _canonicalHudSession;
+    private string? _canonicalHudSessionKey;
     private List<CanonicalPropertyChoice> _canonicalProperties = [];
     private CanonicalPropertyChoice? _canonicalSelectedProperty;
     private CanonicalPropertyChoice? _canonicalPropertyShown;
@@ -515,11 +517,23 @@ internal sealed partial class GamesWorkspacePage
             _canonicalHudPreview.IsVisible = visible;
     }
 
+    private void ReleaseCanonicalHudSession()
+    {
+        var session = _canonicalHudSession;
+        _canonicalHudSession = null;
+        _canonicalHudSessionKey = null;
+        if (session is not null)
+        {
+            try { session.Dispose(); } catch { }
+        }
+    }
+
     private void ClearCanonicalHudRender()
     {
         _canonicalHudPreview.Content = null;
         ShowCanonicalHudPreview(false);
         _canonicalHudRendered = null;
+        ReleaseCanonicalHudSession();
         var loader = _canonicalHudLoader;
         _canonicalHudLoader = null;
         if (loader is not null)
@@ -597,8 +611,11 @@ internal sealed partial class GamesWorkspacePage
 
     /// <summary>Sends the canonical HUD button's Clicked event through the
     /// explicit host event-wiring contract and invokes the bound C# component
-    /// method in the 9to1 C# host on a fresh instance. pressedRenderedButton is
-    /// true only when the event came from the shared CUI runtime's rendered Button;
+    /// method in one persistent 9to1 C# host session, so successive clicks reuse
+    /// the same ButtonHandler instance. The session is released when the project
+    /// is closed, another canonical action changes the files, the HUD is
+    /// re-rendered or the host call fails. pressedRenderedButton is true only
+    /// when the event came from the shared CUI runtime's rendered Button;
     /// otherwise this is the panel's canonical test event.</summary>
     private async Task ClickCanonicalHudAsync(bool pressedRenderedButton = false)
     {
@@ -622,18 +639,34 @@ internal sealed partial class GamesWorkspacePage
                     if (component.Id == hud.TargetComponentId) target = component;
             if (target is null)
                 throw new GamesHudWiringException("unknown_target", "The wired C# component is missing from the scene.");
-            var run = new GamesCsharpComponentHost(root).Invoke(target, hud.TargetMethod, token);
+            var sessionKey = root + "\0" + target.Id + "\0" + hud.TargetMethod;
+            GamesCsharpRunResult run;
+            if (_canonicalHudSession is { IsDisposed: false } existing
+                && string.Equals(_canonicalHudSessionKey, sessionKey, StringComparison.Ordinal))
+            {
+                run = existing.Invoke(hud.TargetMethod, token);
+            }
+            else
+            {
+                ReleaseCanonicalHudSession();
+                var next = new GamesCsharpComponentHost(root).StartSession(target, hud.TargetMethod, token);
+                _canonicalHudSession = next;
+                _canonicalHudSessionKey = sessionKey;
+                run = next.Invoke(hud.TargetMethod, token);
+            }
             var values = string.Join(", ", run.Values.OrderBy(pair => pair.Key, StringComparer.Ordinal)
                 .Select(pair => pair.Key + " = " + CanonicalScalarText(pair.Value)));
             _canonicalNotice = (pressedRenderedButton ? "Rendered HUD button clicked. " : "") +
                 "HUD event " + hud.ButtonId + "." + GamesHudHostContract.ClickedEvent +
-                " ran " + hud.TargetComponentName + "." + hud.TargetMethod + " in the 9to1 C# host (transactional=" +
-                run.Transactional.ToString().ToLowerInvariant() + "): " + values + ". No UE6 engine state was touched.";
+                " ran " + hud.TargetComponentName + "." + hud.TargetMethod + " in the persistent 9to1 C# host (transactional=" +
+                run.Transactional.ToString().ToLowerInvariant() + ", session invocation " + run.SessionInvocations + "): " +
+                values + ". No UE6 engine state was touched.";
             Label("status", _canonicalNotice);
         }
         catch (Exception error) when (error is IOException or GamesCanonicalException or GamesHudWiringException
             or GamesCsharpHostException or UnauthorizedAccessException or OperationCanceledException)
         {
+            ReleaseCanonicalHudSession();
             _canonicalNotice = error.Message;
             Label("status", _canonicalNotice);
         }
