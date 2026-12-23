@@ -1914,6 +1914,11 @@
       "V10-REQ-01826",
       "V10-REQ-01827",
       "V10-REQ-01828"
+    ],
+    "dev.present-transition-timing-preview-apply": [
+      "V10-REQ-01829",
+      "V10-REQ-01830",
+      "V10-REQ-01831"
     ]
   },
   "product_checks": [

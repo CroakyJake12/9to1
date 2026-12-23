@@ -248,6 +248,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-data-interop", PresentDataInteropAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-equations-graphs-ink", PresentEquationsGraphsInkAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-transitions-actions", PresentTransitionsActionsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-transition-timing-preview-apply", PresentTransitionTimingPreviewApplyAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -41396,6 +41397,180 @@ public sealed class VerificationRunner
             "Wrong inspector title/no X, missing source/same destination slides, incomplete gallery/absent preset checkmark/blank fields/disabled sidebar-Actions safeguards or mismatched advanced label were treated as valid");
 
         return "Present transitions: View > Transitions or Transitions within Actions opens a right-hand inspector titled Transitions with an X close button, identifies source and destination slides, shows a gallery starting None/Fade/Push with accent/checkmark on the selected preset, repeats the chosen name beside Preview, and provides labelled Duration seconds, Easing and Advance fields while the slide remains visible and aspect-correct; closing retains committed settings and returns focus to the opener. Transitions is the simple editor for a marked region of the presentation's existing Actions graph: choosing a preset updates only transition-owned nodes/properties preserving valid extension nodes outside its boundary; None removes the visual effect while retaining the navigation request and compatible external sequence; the lower section states Built with Actions with Open in Actions revealing/selecting the same generated nodes; returning through Open Transitions retains the same graph/selection context; structures that cannot be represented simply show Custom/Advanced. Validation certified\";";
+    }
+
+    private async Task<string> PresentTransitionTimingPreviewApplyAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentTransitionTimingView> TimingAsync(PresentTransitionTimingRequest request) =>
+            await rt.PresentTransitionTiming.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await TimingAsync(new PresentTransitionTimingRequest("TimingPreviewApply",
+            PresentationId: "present-deck-1", SlideId: "slide-2",
+            TransitionName: "Fade", DurationInput: "0.5",
+            ZeroDurationMeansInstantaneous: true,
+            EasingOptions: ["Linear", "Ease in", "Ease out", "Ease in and out"],
+            SelectedEasing: "Ease out", EasingCurrentChoiceShown: true,
+            AdvanceMode: "On next", AdvanceShowsOnNextByDefault: true,
+            AdvanceAfterDelayMode: false, AdvanceDelay: "3 s",
+            AdvanceAfterDelayEnablesSeparateDelayField: true,
+            TimerBeginsAtSlideEntryCompletionEvent: true,
+            EditingTimingFieldDoesNotStartPlayback: true,
+            InvalidInputRemainsPendingWithExplanation: true,
+            InvalidTimingExplanation: "Duration must be a finite non-negative number of seconds",
+            AdvancedGraphOwnsIncompatibleTrigger: false,
+            IncompatibleTriggerIdentifiedWithActionsDirection: true,
+            DependencyExplanation: "An advanced Actions trigger controls this transition; edit it in Actions",
+            EditingTimingFieldStartsPlayback: true,
+            IncompatibleTriggerOverwrittenBySimpleField: true,
+            PreviewRunsSelectedTransitionInBoundedResettableStagePreviewUsingCurrentValidDraft: true,
+            PreviewIsRunning: true, PreviewProgress: 0.4, PreviewError: null,
+            WhileRunningBecomesStopPreviewWithActualProgressOrError: true,
+            StopOrEscapeEndsFuturePreviewEventsAndRestoresPrePreviewStage: true,
+            SecondPreviewStartsFreshRunSameStartNoAccumulatedTimersOrSavedStateChange: true,
+            AuthoringPointerGesturesDisabledOnPreviewSurfaceUntilPreviewEnds: true,
+            UnrelatedDocumentNavigationAndStopRemainAvailable: true,
+            SecondPreviewAccumulatesTimers: true,
+            PreviewSilentlyAltersSavedSlideState: true,
+            AuthoringPointerGesturesActiveDuringPreview: true,
+            TargetSlides: ["slide-1", "slide-3", "slide-4"],
+            SelectedCompatibleSlides: ["slide-1", "slide-4"],
+            IncompatibleSlides: ["slide-3"],
+            PropertiesToCopy: ["Transition preset", "Duration", "Easing", "Advance"],
+            IncompatibleConflictExplanation:
+                "Custom graph uses an incompatible trigger and cannot accept this transition",
+            ApplyReviewListsTargetSlidesPropertiesAndIncompatibleCustomGraphs: true,
+            CompatibleSubsetSelectableUnavailableRowsExplainConflict: true,
+            ApplyCommitsReviewedChangesWithPerTargetOutcomeAndCoherentUndo: true,
+            ChangedTargetRevisionRequiresAffectedRowRefresh: true,
+            ReviewPreservesExternalGraphExtensionsAndReportsPartialResultExplicitly: true,
+            CancelBeforeApplyLeavesPresentationUnchanged: true,
+            OutcomeSummary: "2 slides changed; 1 slide skipped due to an incompatible custom graph",
+            ReportsAllSlidesChangedWhenPartial: true,
+            ApplyCommitsWithoutReview: true,
+            CancelBeforeApplyMutatesPresentation: true,
+            ReviewDeletesExternalGraphExtensions: true,
+            ApplyIgnoresChangedTargetRevision: true)).ConfigureAwait(false);
+        Expect(all.DurationAcceptsFiniteNonnegativeSeconds &&
+               all.DurationSeconds == 0.5 &&
+               all.EasingOffersRequiredChoicesWithCurrentShown &&
+               all.EasingOptions.SequenceEqual(
+                   ["Linear", "Ease in", "Ease out", "Ease in and out"], StringComparer.Ordinal) &&
+               all.SelectedEasing == "Ease out" &&
+               all.AdvanceShowsOnNextByDefault && all.AdvanceMode == "On next" &&
+               all.TimerBeginsAtSlideEntryCompletionEvent &&
+               all.EditingTimingFieldDoesNotStartPlayback &&
+               !all.EditingTimingFieldStartsPlayback &&
+               !all.InvalidInputRemainsPendingWithExplanation &&
+               !all.IncompatibleTriggerIdentifiesDependencyAndDirectsToActions &&
+               !all.IncompatibleTriggerOverwrittenBySimpleField &&
+               all.PreviewRunsSelectedTransitionInBoundedResettableStagePreviewUsingCurrentValidDraft &&
+               all.WhileRunningBecomesStopPreviewWithActualProgressOrError &&
+               all.StopOrEscapeEndsFuturePreviewEventsAndRestoresPrePreviewStage &&
+               all.SecondPreviewStartsFreshRunSameStartNoAccumulatedTimersOrSavedStateChange &&
+               !all.SecondPreviewAccumulatesTimers &&
+               !all.PreviewSilentlyAltersSavedSlideState &&
+               all.AuthoringPointerGesturesDisabledOnPreviewSurfaceUntilPreviewEnds &&
+               !all.AuthoringPointerGesturesActiveDuringPreview &&
+               all.UnrelatedDocumentNavigationAndStopRemainAvailable &&
+               all.ApplyReviewListsTargetSlidesPropertiesAndIncompatibleCustomGraphs &&
+               all.TargetSlides.SequenceEqual(["slide-1", "slide-3", "slide-4"], StringComparer.Ordinal) &&
+               all.PropertiesToCopy.SequenceEqual(
+                   ["Transition preset", "Duration", "Easing", "Advance"], StringComparer.Ordinal) &&
+               all.IncompatibleSlides.SequenceEqual(["slide-3"], StringComparer.Ordinal) &&
+               all.CompatibleSubsetSelectableUnavailableRowsExplainConflict &&
+               all.SelectedCompatibleSlides.SequenceEqual(["slide-1", "slide-4"], StringComparer.Ordinal) &&
+               all.ApplyCommitsReviewedChangesWithPerTargetOutcomeAndCoherentUndo &&
+               !all.ReportsAllSlidesChangedWhenPartial &&
+               !all.ApplyCommitsWithoutReview &&
+               all.ChangedTargetRevisionRequiresAffectedRowRefresh &&
+               !all.ApplyIgnoresChangedTargetRevision &&
+               all.ReviewPreservesExternalGraphExtensionsAndReportsPartialResultExplicitly &&
+               !all.ReviewDeletesExternalGraphExtensions &&
+               all.CancelBeforeApplyLeavesPresentationUnchanged &&
+               !all.CancelBeforeApplyMutatesPresentation,
+            "Present transition timing/preview/apply did not satisfy non-negative duration, easing choices/current, On next default, entry-completion timer, non-playing field edits, preview Stop/actual progress/error/restore/fresh second run/pointer lock/navigation availability, or review target/property/incompatible lists, compatible subset/conflict explanations, per-target outcomes/undo, revision refresh, extension preservation/partial report or Cancel-unchanged semantics");
+
+        var zero = await TimingAsync(new PresentTransitionTimingRequest("TimingPreviewApply",
+            DurationInput: "0", ZeroDurationMeansInstantaneous: true)).ConfigureAwait(false);
+        Expect(zero.DurationAcceptsFiniteNonnegativeSeconds &&
+               zero.DurationSeconds == 0 && zero.ZeroDurationMeansInstantaneous,
+            "Zero duration was not accepted as instantaneous");
+
+        var delay = await TimingAsync(new PresentTransitionTimingRequest("TimingPreviewApply",
+            AdvanceMode: "After delay", AdvanceAfterDelayMode: true,
+            AdvanceDelay: "3 s", AdvanceAfterDelayEnablesSeparateDelayField: true))
+            .ConfigureAwait(false);
+        Expect(delay.AdvanceAfterDelayEnablesSeparateDelayField && delay.AdvanceDelay == "3 s",
+            "Advance after delay did not enable its separate delay field");
+
+        var invalid = await TimingAsync(new PresentTransitionTimingRequest("TimingPreviewApply",
+            DurationInput: "-2", InvalidInputRemainsPendingWithExplanation: true,
+            InvalidTimingExplanation: "Duration must be a finite non-negative number of seconds"))
+            .ConfigureAwait(false);
+        Expect(!invalid.DurationAcceptsFiniteNonnegativeSeconds &&
+               invalid.DurationSeconds is null &&
+               invalid.InvalidInputRemainsPendingWithExplanation,
+            "Negative duration was not rejected as pending with an explanation");
+
+        var incompatible = await TimingAsync(new PresentTransitionTimingRequest("TimingPreviewApply",
+            AdvancedGraphOwnsIncompatibleTrigger: true,
+            IncompatibleTriggerIdentifiedWithActionsDirection: true,
+            DependencyExplanation: "An advanced Actions trigger controls this transition; edit it in Actions"))
+            .ConfigureAwait(false);
+        Expect(incompatible.IncompatibleTriggerIdentifiesDependencyAndDirectsToActions,
+            "Advanced graph incompatible trigger did not identify its dependency and direct to Actions");
+
+        var wrong = await TimingAsync(new PresentTransitionTimingRequest("TimingPreviewApply",
+            DurationInput: "abc",
+            EasingOptions: ["Linear", "Ease out"], SelectedEasing: "Bounce",
+            EasingCurrentChoiceShown: true,
+            AdvanceMode: "Manual", AdvanceShowsOnNextByDefault: true,
+            AdvanceAfterDelayMode: true, AdvanceDelay: "",
+            AdvanceAfterDelayEnablesSeparateDelayField: true,
+            TimerBeginsAtSlideEntryCompletionEvent: false,
+            EditingTimingFieldDoesNotStartPlayback: false,
+            InvalidInputRemainsPendingWithExplanation: true,
+            InvalidTimingExplanation: "   ",
+            PreviewIsRunning: true, PreviewProgress: double.NaN, PreviewError: null,
+            WhileRunningBecomesStopPreviewWithActualProgressOrError: true,
+            StopOrEscapeEndsFuturePreviewEventsAndRestoresPrePreviewStage: false,
+            SecondPreviewStartsFreshRunSameStartNoAccumulatedTimersOrSavedStateChange: false,
+            AuthoringPointerGesturesDisabledOnPreviewSurfaceUntilPreviewEnds: false,
+            UnrelatedDocumentNavigationAndStopRemainAvailable: false,
+            TargetSlides: [], SelectedCompatibleSlides: ["slide-2"],
+            IncompatibleSlides: ["slide-3"],
+            PropertiesToCopy: [],
+            ApplyReviewListsTargetSlidesPropertiesAndIncompatibleCustomGraphs: true,
+            CompatibleSubsetSelectableUnavailableRowsExplainConflict: true,
+            IncompatibleConflictExplanation: "   ",
+            ApplyCommitsReviewedChangesWithPerTargetOutcomeAndCoherentUndo: false,
+            ChangedTargetRevisionRequiresAffectedRowRefresh: false,
+            ReviewPreservesExternalGraphExtensionsAndReportsPartialResultExplicitly: true,
+            CancelBeforeApplyLeavesPresentationUnchanged: false,
+            OutcomeSummary: "   ")).ConfigureAwait(false);
+        Expect(!wrong.DurationAcceptsFiniteNonnegativeSeconds &&
+               !wrong.EasingOffersRequiredChoicesWithCurrentShown &&
+               !wrong.AdvanceShowsOnNextByDefault &&
+               !wrong.AdvanceAfterDelayEnablesSeparateDelayField &&
+               !wrong.TimerBeginsAtSlideEntryCompletionEvent &&
+               !wrong.EditingTimingFieldDoesNotStartPlayback &&
+               !wrong.InvalidInputRemainsPendingWithExplanation &&
+               !wrong.WhileRunningBecomesStopPreviewWithActualProgressOrError &&
+               !wrong.StopOrEscapeEndsFuturePreviewEventsAndRestoresPrePreviewStage &&
+               !wrong.SecondPreviewStartsFreshRunSameStartNoAccumulatedTimersOrSavedStateChange &&
+               !wrong.AuthoringPointerGesturesDisabledOnPreviewSurfaceUntilPreviewEnds &&
+               !wrong.UnrelatedDocumentNavigationAndStopRemainAvailable &&
+               !wrong.ApplyReviewListsTargetSlidesPropertiesAndIncompatibleCustomGraphs &&
+               !wrong.CompatibleSubsetSelectableUnavailableRowsExplainConflict &&
+               !wrong.ApplyCommitsReviewedChangesWithPerTargetOutcomeAndCoherentUndo &&
+               !wrong.ChangedTargetRevisionRequiresAffectedRowRefresh &&
+               !wrong.ReviewPreservesExternalGraphExtensionsAndReportsPartialResultExplicitly &&
+               !wrong.CancelBeforeApplyLeavesPresentationUnchanged,
+            "Invalid duration/easing/advance options, blank delay/explanation, NaN preview progress, disabled preview/pointer/navigation safeguards, empty review lists/conflict/outcome, unknown selected target or disabled apply/refresh/cancel safeguards were treated as valid");
+
+        return "Present transition timing, preview and Apply to all slides: Duration accepts finite non-negative seconds with zero treated as instantaneous; Easing offers Linear, Ease in, Ease out and Ease in and out with the current choice shown; Advance shows On next by default and enables a separate delay field when advancing after a delay, with its timer starting at slide-entry completion; editing timing fields never starts playback and invalid input stays pending with an explanation; an incompatible advanced graph trigger identifies its dependency and directs to Actions instead of being overwritten. Preview runs the selected transition in a bounded resettable stage preview using the current valid draft; while running it becomes Stop preview with actual progress or error; Stop/Escape ends future preview events and restores the pre-preview stage; a second Preview starts a fresh run from the same selected start without accumulating timers or silently altering saved slide state; authoring pointer gestures are disabled on the preview surface until preview ends while unrelated navigation and Stop remain available. Apply to all slides opens a review listing target slides, transition properties to copy and incompatible custom graphs; compatible subsets are selectable while unavailable rows explain conflicts; Apply transitions commits reviewed changes with per-target outcomes and coherent undo where storage allows, changed target revisions require row refresh, external graph extensions are preserved and partial results explicitly reported rather than claiming every slide changed, and Cancel before Apply leaves the presentation unchanged. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
