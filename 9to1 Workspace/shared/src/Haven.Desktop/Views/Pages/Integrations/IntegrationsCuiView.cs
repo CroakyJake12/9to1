@@ -23,7 +23,7 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
     private readonly CuiSceneHost _host;
     private bool _disposed, _panelOpen = true;
     private string _packageId = "pkg-1", _packageType = "action", _packageVersion = "1.0.0", _validation = "valid", _packageName = "Synthetic Action Pack", _packageDescription = "Synthetic package for integration management", _author = "Synthetic author", _origin = "synthetic", _requestedScopes = "records.read,records.write", _packageItems = "act-item-1|action|Run synthetic action|none|preserved", _dependencies = "";
-    private string _filterSearch = "", _filterType = "", _filterState = "", _discoveryCategory = "", _expectedVersion = "1.0.0", _credentialRef = "vault://synthetic/credential-1", _authoriseScopes = "records.read,records.write", _assignmentScopes = "Agent,Assistant", _updateVersion = "1.1.0", _updateScopes = "records.export", _quarantineKind = "integrity", _quarantineReason = "Synthetic manifest checksum mismatch", _callableContext = "Synthetic context", _callableCapability = "records.read", _attachContext = "ctx-integration-1", _attachCategory = "actions", _attachQuery = "synthetic";
+    private string _filterSearch = "", _filterType = "", _filterState = "", _discoveryCategory = "", _expectedVersion = "1.0.0", _credentialRef = "vault://synthetic/credential-1", _authoriseScopes = "records.read,records.write", _assignmentScopes = "Agent,Assistant", _updateVersion = "1.1.0", _updateScopes = "records.export", _quarantineKind = "integrity", _quarantineReason = "Synthetic manifest checksum mismatch", _callableContext = "Synthetic context", _callableCapability = "records.read", _attachContext = "ctx-integration-1", _attachCategory = "actions", _attachQuery = "synthetic", _closeMethod = "escape", _closeTypedSearch = "synthetic", _closeReferences = "action:pkg-1:act-item-1";
     private string _controlId = "ctrl-1", _controlCategory = "Review", _controlName = "Synthetic control", _controlShort = "Synthetic control short description", _controlOutcome = "Synthetic control outcome", _controlBehaviour = "preview", _controlIcon = "sparkles", _controlPrerequisites = "", _controlIncompatible = "", _controlRequiredSettings = "apiKey,tone";
     private string _presetId = "preset-1", _presetName = "Synthetic preset", _presetControlIds = "ctrl-1", _presetDefaults = "tone=calm", _controlTaskId = "task-ctrl-1", _controlConversationId = "conv-ctrl-1", _hasLinkedTask = "true", _selectedControlId = "ctrl-1", _controlSettings = "apiKey=synthetic-key; tone=calm", _controlQuery = "synthetic", _controlDraft = "Use synthetic";
     private string _mcpServerId = "mcp-1", _mcpRole = "Client", _mcpName = "Synthetic MCP", _mcpTransport = "stdio", _mcpCommand = "synthetic-mcp", _mcpEndpoint = "", _mcpCredential = "credential:synthetic-mcp-1", _mcpOwner = "Synthetic", _mcpScopes = "tools.read", _mcpTrust = "trusted", _mcpSearch = "", _mcpStateFilter = "", _mcpCapabilities = "tool|Synthetic tool|synthetic.tool|Runs a synthetic tool|none|none|true", _mcpDegraded = "false", _mcpProtocol = "2025-06-18", _mcpFailure = "", _mcpStopReason = "Synthetic session closed", _mcpCapabilityId = "synthetic.tool", _mcpCapabilityEnabled = "true";
@@ -86,6 +86,9 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
     public string AttachContextId { get => _attachContext; set { _attachContext = value; Notify(); } }
     public string AttachCategory { get => _attachCategory; set { _attachCategory = value; Notify(); } }
     public string AttachQuery { get => _attachQuery; set { _attachQuery = value; Notify(); } }
+    public string CloseMethod { get => _closeMethod; set { _closeMethod = value; Notify(); } }
+    public string CloseTypedSearchText { get => _closeTypedSearch; set { _closeTypedSearch = value; Notify(); } }
+    public string CloseReferences { get => _closeReferences; set { _closeReferences = value; Notify(); } }
     public string ControlId { get => _controlId; set { _controlId = value; Notify(); } }
     public string ControlCategory { get => _controlCategory; set { _controlCategory = value; Notify(); } }
     public string ControlName { get => _controlName; set { _controlName = value; Notify(); } }
@@ -136,6 +139,7 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
     public bool CanRegisterPackage => _service is not null && NotBlank(PackageId, PackageType, PackageVersion, PackageName, PackageDescription, PackageAuthor, PackageOrigin, RequestedScopes, PackageItems);
     public bool CanCallable => _service is not null && NotBlank(PackageId, CallableContext, CallableCapability);
     public bool CanAttachAction => _service is not null && NotBlank(PackageId, AttachContextId);
+    public bool CanClose => _service is not null;
     public bool CanRegisterControl => _service is not null && NotBlank(ControlId, ControlName, ControlCategory, ControlShortDescription, ControlOutcomeDescription, ControlBehaviour, ControlIcon) && NotBlank(PresetId, PresetName, PresetControlIds);
     public bool CanControls => _service is not null && NotBlank(ControlId);
     public bool CanMcp => _service is not null && NotBlank(McpServerId);
@@ -175,6 +179,9 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
             case "Integrations.AttachContextId": AttachContextId = text; return true;
             case "Integrations.AttachCategory": AttachCategory = text; return true;
             case "Integrations.AttachQuery": AttachQuery = text; return true;
+            case "Integrations.CloseMethod": CloseMethod = text; return true;
+            case "Integrations.CloseTypedSearchText": CloseTypedSearchText = text; return true;
+            case "Integrations.CloseReferences": CloseReferences = text; return true;
             case "Integrations.ControlId": ControlId = text; return true;
             case "Integrations.ControlCategory": ControlCategory = text; return true;
             case "Integrations.ControlName": ControlName = text; return true;
@@ -254,6 +261,9 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
             "Integrations.AttachContextId" => AttachContextId,
             "Integrations.AttachCategory" => AttachCategory,
             "Integrations.AttachQuery" => AttachQuery,
+            "Integrations.CloseMethod" => CloseMethod,
+            "Integrations.CloseTypedSearchText" => CloseTypedSearchText,
+            "Integrations.CloseReferences" => CloseReferences,
             "Integrations.ControlId" => ControlId,
             "Integrations.ControlCategory" => ControlCategory,
             "Integrations.ControlName" => ControlName,
@@ -304,6 +314,7 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
             "Integrations.CanRegisterPackage" => CanRegisterPackage,
             "Integrations.CanCallable" => CanCallable,
             "Integrations.CanAttachAction" => CanAttachAction,
+            "Integrations.CanClose" => CanClose,
             "Integrations.CanRegisterControl" => CanRegisterControl,
             "Integrations.CanControls" => CanControls,
             "Integrations.CanMcp" => CanMcp,
@@ -317,7 +328,8 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
         "int.toggle" or "int.close" => true,
         "int.register-package" => CanRegisterPackage,
         "int.list-packages" or "int.discovery" => CanList,
-        "int.open-package" or "int.install" or "int.enable" or "int.disable" or "int.credential" or "int.authorise" or "int.assign" or "int.stage-update" or "int.review-update" or "int.apply-update" or "int.rollback-update" or "int.quarantine" or "int.replace" or "int.navigation" or "int.search-attach" or "int.select-attach" or "int.close-attach" => CanPackage,
+        "int.open-package" or "int.install" or "int.enable" or "int.disable" or "int.credential" or "int.authorise" or "int.assign" or "int.stage-update" or "int.review-update" or "int.apply-update" or "int.rollback-update" or "int.quarantine" or "int.replace" or "int.navigation" or "int.search-attach" or "int.select-attach" => CanPackage,
+        "int.close-attach" => CanClose,
         "int.check-callable" => CanCallable,
         "int.attach-action" => CanAttachAction,
         "int.register-control" or "int.register-preset" => CanRegisterControl,
@@ -405,6 +417,12 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
                 var selection = await _service.SelectAttachResultAsync(packageId, ParseItems(PackageItems)[0].ItemId, new IntegrationAttachSelectionRequest(draft, query, queryStart), token);
                 AttachMessage = $"{selection.Message}\n{selection.PackageId}/{selection.ItemId} · {selection.Kind} · {selection.Category} · inline {selection.InlineReference} · draft '{selection.Draft}' · only query replaced {selection.OnlyQueryReplaced} · retained rest {selection.RetainedRestOfDraft} · retained refs {selection.RetainedExistingReferences} · available {selection.AvailableInContext} executed {selection.Executed} grants permission {selection.GrantsPermission}";
                 Status = "Selected Attach result; only the typed query was replaced while the rest of the draft and existing references were retained.";
+            }
+            else if (command == "int.close-attach")
+            {
+                var close = await _service.CloseAttachAsync(CloseMethod.Trim(), new IntegrationAttachCloseRequest(CloseTypedSearchText, ControlDraft, ParseList(CloseReferences)), token);
+                AttachMessage = $"{close.Message}\nMethod {close.CloseMethod} · closed {close.Closed} · retained typed search '{close.RetainedTypedSearchText}' · retained draft '{close.RetainedDraft}' · retained references [{string.Join(",", close.RetainedReferences)}]";
+                Status = close.Closed ? "Closed the Attach menu while retaining the typed search, draft and existing references." : "The Attach menu remained open.";
             }
             else if (command == "int.register-control")
             {

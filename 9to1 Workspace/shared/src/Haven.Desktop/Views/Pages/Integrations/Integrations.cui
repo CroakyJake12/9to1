@@ -137,6 +137,12 @@
             <Button id="int-search-attach" action="int.search-attach" content="Search attach" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
             <Button id="int-select-attach" action="int.select-attach" content="Select attach result" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
           </Container>
+          <Container id="int-attach-close-row" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-close-method" Column="0" Type="Text" Value="{Binding Integrations.CloseMethod, mode=TwoWay}" placeholdertext="Close method: escape, x" accessible-name="Close method" MinHeight="28" />
+            <Input id="int-close-typed-search" Column="1" Type="Text" Value="{Binding Integrations.CloseTypedSearchText, mode=TwoWay}" placeholdertext="Typed search text" accessible-name="Typed search text" MinHeight="28" />
+          </Container>
+          <Input id="int-close-references" Type="Text" Value="{Binding Integrations.CloseReferences, mode=TwoWay}" placeholdertext="Existing references: ref-1,ref-2" accessible-name="Existing attach references" MinHeight="28" />
+          <Button id="int-close-attach" action="int.close-attach" content="Close attach" HorizontalAlignment="Left" Interactive="{Binding Integrations.CanClose}" MinHeight="32" CornerRadius="10" />
           <Text id="int-attach-message" Text="{Binding Integrations.AttachMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
         <Container id="int-controls-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
