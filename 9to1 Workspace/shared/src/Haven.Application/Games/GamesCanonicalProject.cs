@@ -89,6 +89,16 @@ public sealed record GamesCanonicalHudButton(
     string TargetMethod,
     string HandlerScript);
 
+/// <summary>One listed CUI HUD asset with its bounded authored markup and all
+/// resolved button bindings. A listed asset may have no wired buttons yet; it
+/// still renders. The panel renders one root per listed asset.</summary>
+public sealed record GamesCanonicalHudAsset(
+    string UiId,
+    string UiName,
+    string UiPath,
+    string Markup,
+    GamesCanonicalHudButton[] Buttons);
+
 public sealed record GamesCanonicalEntity(
     string Id,
     string Name,
@@ -214,6 +224,8 @@ public interface IGamesCanonicalProjectStore
     Task<GamesCanonicalHudButton?> GetHudButtonAsync(string projectRoot, CancellationToken token);
 
     Task<IReadOnlyList<GamesCanonicalHudButton>> GetHudButtonsAsync(string projectRoot, CancellationToken token);
+
+    Task<IReadOnlyList<GamesCanonicalHudAsset>> GetHudAssetsAsync(string projectRoot, CancellationToken token);
 
     Task<string?> ReadHudMarkupAsync(string projectRoot, CancellationToken token);
 }

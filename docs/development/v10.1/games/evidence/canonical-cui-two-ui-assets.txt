@@ -1,0 +1,69 @@
+Rendering every listed CUI HUD asset: two roots, independent component sessions
+Recorded 2026-12-23 on the final rebuilt Release product (Haven.Desktop + GamesCanonicalAcceptance 0 errors).
+
+Fixture (disposable): /tmp/opencode/games-two-ui/Two Ui, copied to
+/tmp/opencode/games-home21/Documents/9to1/Games/Two Ui for the UI run.
+Project "Two Ui", id 4d89091fabde4f2eaa17e70587e8f8f4, project.9to1game has two UI entries:
+- Main HUD      -> ui/main.cui      (Text "Main Hud", Button spin  "Spin"  -> ButtonHandler.OnSpinClicked)
+- Secondary HUD -> ui/secondary.cui (Text "Second Hud", Button reset "Reset" -> ResetHandler.OnResetClicked)
+Scene: 1 scene, 2 entities (Root, Counter), 2 C# components (ButtonHandler, ResetHandler), 2 CUI components
+(Hud -> ui/main.cui binding spin; Hud2 -> ui/secondary.cui binding reset), 9 staging rows, digest
+be2a3356f815... Both scripts declare OnReady/click/OnExit and expose ReadyCount, click count, ExitCount,
+LastAction.
+
+1. CLI checks
+$ dotnet ... hud-assets "/tmp/opencode/games-two-ui/Two Ui"
+HUD_ASSETS count=2
+HUD_ASSET path=ui/main.cui id=9a5a5428d70c43fbba6896ea2a625c6e name=Main HUD chars=399 buttons=spin->ButtonHandler.OnSpinClicked
+HUD_ASSET path=ui/secondary.cui id=a4c2f7d4650b47d7bd027766fc9f716f name=Secondary HUD chars=424 buttons=reset->ResetHandler.OnResetClicked
+$ dotnet ... hud-dispatch "/tmp/opencode/games-two-ui/Two Ui" spin reset spin reset
+HUD_INVOCATION button=spin  component=ButtonHandler method=OnSpinClicked  session=1 reused=false ready=true
+  ClickCount: 1, ExitCount: 0, LastAction: "Spin clicked", ReadyCount: 1
+HUD_INVOCATION button=reset component=ResetHandler  method=OnResetClicked session=1 reused=false ready=true
+  ExitCount: 0, LastAction: "Reset clicked", ReadyCount: 1, ResetCount: 1
+HUD_INVOCATION button=spin  component=ButtonHandler method=OnSpinClicked  session=2 reused=true  ready=true
+  ClickCount: 2, ExitCount: 0, LastAction: "Spin clicked", ReadyCount: 1
+HUD_INVOCATION button=reset component=ResetHandler  method=OnResetClicked session=2 reused=true  ready=true
+  ExitCount: 0, LastAction: "Reset clicked", ReadyCount: 1, ResetCount: 2
+HUD_EXIT component=ButtonHandler invoked=true error=none { ClickCount: 2, ExitCount: 1, LastAction: "Exited", ReadyCount: 1 }
+HUD_EXIT component=ResetHandler invoked=true error=none { ExitCount: 1, LastAction: "Exited", ReadyCount: 1, ResetCount: 2 }
+Malformed second UI asset (restored afterward):
+$ printf '<Cui version="1">\n  <Page id="secondary-hud-page">\n    <Button id="reset" Content="Reset"\n  </Page>\n</Cui>\n' > ui/secondary.cui
+$ dotnet ... hud-assets "/tmp/opencode/games-two-ui/Two Ui"
+ERROR[invalid_cui]: HUD asset ui/secondary.cui: The HUD CUI document is not valid XML: Name cannot begin with the '<' character, hexadecimal value 0x3C. Line 4, position 3.
+Restored fixture: HUD_ASSETS count=2; verify=ok map=9 digest be2a3356f81587f48d318688a29e6ee0d11ad28e8f513f4641b62dc8a0473c18.
+
+2. Real rebuilt product UI on Xvfb :88, profile /tmp/opencode/games-profile21 (two-UI project)
+- Panel line: "HUD button spin (Spin) in ui/main.cui: spin.Clicked -> ButtonHandler.OnSpinClicked
+  (+1 more wired button) across 2 UI assets. Wiring resolved; click a rendered button or Click HUD
+  button for spin; each target component has its own persistent 9to1 C# session."
+- The shared CUI runtime loaded both listed UI assets with separate CuiControlLoader instances and
+  stacked both roots in the preview (evidence/canonical-two-ui-rendered.png):
+  first root "Main Hud" with a full-width "Spin" button (background y≈658..691, centre 710,674);
+  second root "Second Hud" with a full-width "Reset" button (background y≈773..806, centre 710,789).
+- Real pointer click on rendered Spin from the first root (evidence/canonical-two-ui-spin-1.png):
+  "Rendered HUD button clicked. HUD event spin.Clicked ran ButtonHandler.OnSpinClicked in the persistent
+   9to1 C# host (transactional=false, session invocation 1, ready=true): ClickCount = 1, ExitCount = 0,
+   LastAction = Spin clicked, ReadyCount = 1. No UE6 engine state was touched."
+- After the notice wrapped, Spin bar moved to y=715..748 and Reset bar to y=830..863.
+- Real pointer click on rendered Reset from the second root at (710, 846)
+  (evidence/canonical-two-ui-reset-1.png):
+  "Rendered HUD button clicked. HUD event reset.Clicked ran ResetHandler.OnResetClicked in the persistent
+   9to1 C# host (transactional=false, session invocation 1, ready=true): ExitCount = 0,
+   LastAction = Reset clicked, ReadyCount = 1, ResetCount = 1. No UE6 engine state was touched."
+- Final binary relaunch auto-reopened Two Ui and rendered both roots again. Real pointer click on Spin
+  (evidence/canonical-two-ui-spin-2.png):
+  ButtonHandler session invocation 2, ClickCount = 2, ReadyCount = 1, ExitCount = 0.
+- Real pointer click on Reset at (710, 846) (evidence/canonical-two-ui-reset-2.png):
+  ResetHandler session invocation 2, ResetCount = 2, ReadyCount = 1, ExitCount = 0.
+- Process stayed alive; buttons from both UI roots dispatched to their bound components with independent
+  sessions/counters and one-time OnReady; no UE6 engine state was touched.
+- (An intermediate click at (710, 638) landed on the panel buttons row / empty gap, not on a rendered HUD
+  button, and changed nothing; the final evidence above uses the measured rendered-button backgrounds.)
+
+Limits:
+- Still 9to1-side only; no UE6 editor binary, Scene Graph entity/render, Play/Stop, Verse transaction,
+  TIB-qualified bridge, multi-UI state persistence or packaging.
+- All listed UI assets are read/parsed and rendered in one vertical preview stack; UI assets must be listed
+  in project.9to1game (unlisted CUI resource -> ui_not_listed) and duplicate UI paths are now refused by
+  project validation. Session state remains in-memory per target component.

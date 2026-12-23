@@ -7,11 +7,13 @@ is **rendered through the shared CUI runtime** inside the canonical panel, and r
 on the rendered Spin button reach `ButtonHandler.OnSpinClicked` through the explicit wiring contract
 in **ordinary non-transactional persistent 9to1 in-process host sessions** — one session per target
 component. Two pointer clicks reused one `ButtonHandler` instance and reported `ClickCount = 2` (session
-invocation 2). Multiple CUI buttons in one HUD asset now dispatch to different C# components, with one
-session each; declared `OnReady` runs once at session start and `OnExit` runs once at release. Malformed
-CUI, a missing `ui/main.cui` file, an unlisted UI asset and duplicate button events are refused with
-visible errors. No UE6 editor, Verse runtime, TIB-qualified bridge, engine render or Play/Stop is
-claimed.
+invocation 2). Multiple CUI buttons dispatch to different C# components, with one session each; declared
+`OnReady` runs once at session start and `OnExit` runs once at release. Every listed CUI HUD asset is
+now loaded with its own `CuiControlLoader` and rendered as one root in a vertical preview stack; a two-UI
+project rendered both roots and clicking a button from each dispatched to its bound component with
+independent sessions. Malformed CUI (now naming the offending UI asset path), a missing `ui/main.cui`
+file, an unlisted UI asset, duplicate UI paths and duplicate button events are refused with visible
+errors. No UE6 editor, Verse runtime, TIB-qualified bridge, engine render or Play/Stop is claimed.
 
 ## 1. Canonical CUI HUD asset and scene wiring
 
@@ -120,15 +122,21 @@ loader = new CuiControlLoader(CreateGamesAtlasRegistry());
 var loaded = loader.LoadMarkup(markup, hud.UiPath);
 ```
 
-The rendered root is placed in the panel's `ContentControl` (`games-canonical-hud-preview`). The
-renderer finds each rendered `Button` by its binding's authored id (matching `Name` or `AutomationId`).
-Every bound button's own Avalonia `Click` event is hooked to
-`ClickCanonicalHudAsync(binding, pressedRenderedButton: true)`; the panel's **Click HUD button** calls
-the same method for the first binding with `pressedRenderedButton: false` as a canonical test event.
-The two paths are distinguishable in the visible notice. `GetHudButtonsAsync` resolves all bindings
-across CUI HUD components; duplicate events on the same UI asset and bindings beyond 256 are refused
-with `duplicate_binding` / `invalid_binding`. The preview renders the markup of the first CUI HUD asset;
-multiple UI assets are validated but not stacked in the preview.
+`GetHudAssetsAsync` reads and validates every UI entry listed in `project.9to1game` (path order), and
+resolves all bindings across the scene's CUI components. A CUI component may reference only a listed UI
+asset (`ui_not_listed`); duplicate UI paths are refused by project validation; duplicate button events on
+one UI asset and more than 256 bindings are refused (`duplicate_binding` / `invalid_binding`). A listed UI
+asset may have no wired buttons and still renders.
+
+`RenderCanonicalHudAsync` creates one `CuiControlLoader` per listed UI asset, calls
+`LoadMarkup(asset.Markup, asset.UiPath)` for each, and adds each rendered root as a child of one vertical
+`StackPanel` placed in the panel's `ContentControl` (`games-canonical-hud-preview`). Any invalid asset
+root/button disposes all loaders, hides the preview and reports the offending asset path; no partial or
+false success is shown. The renderer finds each rendered `Button` in its own asset by the binding's
+authored id (matching `Name` or `AutomationId`). Every bound button's own Avalonia `Click` event is hooked
+to `ClickCanonicalHudAsync(binding, pressedRenderedButton: true)`; the panel's **Click HUD button** calls
+the same method for the first binding with `pressedRenderedButton: false` as a canonical test event. The
+two paths are distinguishable in the visible notice.
 
 CUI owns `IsVisible` at built-in precedence and reverts raw native writes through
 `CuiPropertyPresentation`, so preview visibility is set through
@@ -339,6 +347,48 @@ Evidence: `evidence/canonical-multi-hud-rendered.png`, `canonical-multi-hud-spin
 `canonical-multi-hud-reset-1.png`, `canonical-multi-hud-spin-2.png`, `canonical-multi-hud-reset-2.png`,
 `canonical-cui-multi-component-lifecycle.txt`.
 
+### Every listed CUI HUD asset rendered — two-UI fixture, CLI and UI
+
+Fixture `/tmp/opencode/games-two-ui/Two Ui` (project `Two Ui`, id `4d89091fabde4f2eaa17e70587e8f8f4`,
+9 staging rows, digest `be2a3356f815…`):
+
+- `project.9to1game` lists `Main HUD -> ui/main.cui` and `Secondary HUD -> ui/secondary.cui`.
+- `ui/main.cui` has Text `Main Hud` and Button `spin` (`Spin`) bound to `ButtonHandler.OnSpinClicked`;
+  `ui/secondary.cui` has Text `Second Hud` and Button `reset` (`Reset`) bound to
+  `ResetHandler.OnResetClicked`. Two CUI components (`Hud`, `Hud2`) reference the two listed assets.
+
+CLI `hud-assets`:
+
+```text
+HUD_ASSETS count=2
+HUD_ASSET path=ui/main.cui id=9a5a5428d70c43fbba6896ea2a625c6e name=Main HUD chars=399 buttons=spin->ButtonHandler.OnSpinClicked
+HUD_ASSET path=ui/secondary.cui id=a4c2f7d4650b47d7bd027766fc9f716f name=Secondary HUD chars=424 buttons=reset->ResetHandler.OnResetClicked
+```
+
+CLI `hud-dispatch … spin reset spin reset`: ButtonHandler session 1/`ClickCount 1`, ResetHandler
+session 1/`ResetCount 1`, ButtonHandler session 2/`ClickCount 2`, ResetHandler session 2/`ResetCount 2`,
+both `ready=true`, `ReadyCount 1`; both exits `invoked=true` with `ExitCount 1`/`LastAction "Exited"`.
+Corrupting `ui/secondary.cui` fails with
+`ERROR[invalid_cui]: HUD asset ui/secondary.cui: The HUD CUI document is not valid XML: … Line 4, position 3.`
+(files restored; `verify` digest `be2a3356f815…`).
+
+Real rebuilt product UI on Xvfb `:88`, fresh profile `games-profile21`:
+
+- The panel label read `HUD button spin (Spin) in ui/main.cui: spin.Clicked → ButtonHandler.OnSpinClicked
+  (+1 more wired button) across 2 UI assets. …`.
+- The preview stacked both rendered roots: `Main Hud` with `Spin` and `Second Hud` with `Reset`.
+- Real pointer click on the rendered `Spin` from the first root: `ButtonHandler` session invocation 1,
+  `ready=true`, `ClickCount = 1`, `ReadyCount = 1`, `ExitCount = 0`.
+- Real pointer click on the rendered `Reset` from the second root: `ResetHandler` session invocation 1,
+  `ready=true`, `ResetCount = 1`, `ReadyCount = 1`, `ExitCount = 0`.
+- On the final rebuilt binary after relaunch: Spin click → `ButtonHandler` session invocation 2,
+  `ClickCount = 2`; Reset click → `ResetHandler` session invocation 2, `ResetCount = 2`; both remained
+  `ReadyCount = 1`, `ExitCount = 0`. Process stayed alive; no UE6 state was touched.
+
+Evidence: `evidence/canonical-two-ui-rendered.png`, `canonical-two-ui-spin-1.png`,
+`canonical-two-ui-reset-1.png`, `canonical-two-ui-spin-2.png`, `canonical-two-ui-reset-2.png`,
+`evidence/canonical-cui-two-ui-assets.txt`.
+
 ## 6. Limits / next work
 
 - **Rendered HUD is 9to1-side only:** `ui/main.cui` renders in the 9to1 shared CUI runtime inside the
@@ -346,9 +396,9 @@ Evidence: `evidence/canonical-multi-hud-rendered.png`, `canonical-multi-hud-spin
 - **Sessions are per open-project target component:** consecutive clicks on one component reuse its
   instance; another component gets its own session. A relaunch, Close, failed host call or canonical file
   action releases the sessions and the next click starts fresh instances (state is in-memory only).
-  The preview renders the first CUI HUD asset only; multiple UI assets are validated but not all shown.
-  No shared component dependencies, state persistence across relaunch, engine lifecycle or UE6-hosted
-  session exists.
+  The preview renders every listed UI asset as a vertical stack of roots; unlisted UI assets are refused,
+  and session state is in-memory only. No shared component dependencies, state persistence across
+  relaunch, engine lifecycle or UE6-hosted session exists.
 - **No engine state:** no UE6 editor/Scene Graph entity, transform, render or input; no Play/Stop.
 - **No Verse transaction:** C# host calls are ordinary and `transactional=false`; TIB-01..06 remain
   fail-closed. No AutoRTFM or Verse commit/abort/retry exists.

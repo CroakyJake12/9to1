@@ -139,6 +139,16 @@ internal static class Program
                             Console.WriteLine(JsonSerializer.Serialize(exitValues, JsonOptions));
                     }
                     return 0;
+                case "hud-assets":
+                    Require(args, 2, "hud-assets <projectRoot>");
+                    var hudAssets = await store.GetHudAssetsAsync(args[1], token);
+                    Console.WriteLine("HUD_ASSETS count=" + hudAssets.Count);
+                    foreach (var hudAsset in hudAssets)
+                        Console.WriteLine("HUD_ASSET path=" + hudAsset.UiPath + " id=" + hudAsset.UiId +
+                            " name=" + hudAsset.UiName + " chars=" + hudAsset.Markup.Length + " buttons=" +
+                            (hudAsset.Buttons.Length == 0 ? "(none)" : string.Join(",", hudAsset.Buttons.Select(item =>
+                                item.ButtonId + "->" + item.TargetComponentName + "." + item.TargetMethod))));
+                    return 0;
                 case "hud-dispatch":
                     Require(args, 3, "hud-dispatch <projectRoot> <buttonId> [buttonId...]");
                     var dispatchHuds = await store.GetHudButtonsAsync(args[1], token);
@@ -390,6 +400,7 @@ internal static class Program
               add-hud <projectRoot>
               hud <projectRoot>
               hud-session <projectRoot> [invocations]
+              hud-assets <projectRoot>
               hud-dispatch <projectRoot> <buttonId> [buttonId...]
               tib
             """);

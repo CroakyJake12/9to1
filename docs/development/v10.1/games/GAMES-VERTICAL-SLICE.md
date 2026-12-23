@@ -329,3 +329,17 @@ The 9to1 side now has rendered CUI buttons dispatching to multiple persistent C#
 `OnReady`/`OnExit` lifecycle calls. It is still not UE6: no editor, Scene Graph entity/render,
 Play/Stop, Verse transaction, multi-UI-asset preview stacking, state persistence across relaunch or
 packaging. P0 UE6 build remains the gate and needs a dedicated host with enough RAM/headroom.
+
+
+## 13. 23 December (ninth pass) — every listed CUI HUD asset rendered
+
+| # | Step | Now |
+| --- | --- | --- |
+| 8 | Create a CUI button | `GetHudAssetsAsync` reads/validates every UI entry listed in `project.9to1game`; `RenderCanonicalHudAsync` loads one `CuiControlLoader` per asset and stacks every rendered root in the preview. Two-UI fixture rendered `Main Hud` + `Spin` and `Second Hud` + `Reset`; malformed second asset fails closed naming `ui/secondary.cui`. |
+| 9 | Connect the button to runtime behaviour | Buttons in both rendered roots dispatch to their bound components with independent persistent sessions: real pointer clicks showed `ButtonHandler` session 1/2 (`ClickCount` 1/2) and `ResetHandler` session 1/2 (`ResetCount` 1/2), each `ReadyCount = 1`; no counters crossed between components. |
+| 12–14 | Play / observe / stop on UE6 | **Still blocked**: no UE6 editor binary, no Play/Stop or Scene Graph render. Disk rechecked at 316 GB free, but host RAM/swap headroom is insufficient and other workers are active; no UE6 Setup/UBT started. |
+
+The 9to1 side now renders every listed CUI HUD asset and dispatches buttons from each rendered root to
+its bound C# component session. It is still not UE6: no editor, Play/Stop, engine Scene Graph/render,
+Verse transaction, TIB-qualified bridge, packaging or state persistence across relaunch. P0 UE6 build
+remains the gate.

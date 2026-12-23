@@ -407,46 +407,71 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
     public async Task<GamesCanonicalHudButton?> GetHudButtonAsync(string projectRoot, CancellationToken token) =>
         (await GetHudButtonsAsync(projectRoot, token).ConfigureAwait(false)).FirstOrDefault();
 
-    /// <summary>Resolves every CUI button event binding across all CUI HUD
-    /// components in the main scene. Each button maps to exactly one explicit
-    /// target component and method; duplicate events on the same UI asset and
-    /// wiring beyond 256 bindings are refused.</summary>
-    public async Task<IReadOnlyList<GamesCanonicalHudButton>> GetHudButtonsAsync(string projectRoot, CancellationToken token)
+    public async Task<IReadOnlyList<GamesCanonicalHudButton>> GetHudButtonsAsync(string projectRoot, CancellationToken token) =>
+        (await GetHudAssetsAsync(projectRoot, token).ConfigureAwait(false))
+            .SelectMany(asset => asset.Buttons).ToArray();
+
+    /// <summary>Reads every listed CUI HUD asset in project.9to1game, validates
+    /// each CUI document and resolves every button binding across the scene's CUI
+    /// components. Returns one HUD asset per listed UI file (even without wired
+    /// buttons) in path order. A CUI component may reference only a listed UI
+    /// asset; duplicate button events on one UI asset and more than 256 total
+    /// bindings are refused.</summary>
+    public async Task<IReadOnlyList<GamesCanonicalHudAsset>> GetHudAssetsAsync(string projectRoot, CancellationToken token)
     {
         var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
         var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
-        if (project.MainScene is null) return [];
-        var sceneRef = project.Scenes.FirstOrDefault(scene => scene.Id == project.MainScene);
-        if (sceneRef is null) return [];
-        var scene = await OpenSceneAsync(root, sceneRef.Path, token).ConfigureAwait(false);
-        var buttons = new List<GamesCanonicalHudButton>();
-        var seenEvents = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var hud in scene.Entities.SelectMany(entity => entity.Components)
-            .Where(component => component.Type == "cui" && component.Resource is not null && component.Bindings is { Length: > 0 }))
+        var parsed = new Dictionary<string, (GamesCanonicalUiRef Ui, string Markup, IReadOnlyDictionary<string, string> Buttons)>(StringComparer.Ordinal);
+        foreach (var ui in project.Ui.OrderBy(item => item.Path, StringComparer.Ordinal))
         {
-            var ui = project.Ui.FirstOrDefault(item => string.Equals(item.Path, hud.Resource, StringComparison.Ordinal))
-                ?? throw new GamesHudWiringException("ui_not_listed", "The HUD resource " + hud.Resource + " is not listed in project.9to1game.");
-            var text = await ReadTextBoundedAsync(Path.Combine(root, ui.Path), GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false);
-            var cuiButtons = GamesHudHostContract.ReadButtons(text);
-            foreach (var binding in GamesHudHostContract.ResolveAll(scene, hud, ui, cuiButtons))
+            token.ThrowIfCancellationRequested();
+            var markup = await ReadTextBoundedAsync(Path.Combine(root, ui.Path), GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false);
+            IReadOnlyDictionary<string, string> buttons;
+            try { buttons = GamesHudHostContract.ReadButtons(markup); }
+            catch (GamesHudWiringException error)
             {
-                if (!seenEvents.Add(ui.Id + "\0" + binding.ButtonId + "\0" + GamesHudHostContract.ClickedEvent))
-                    throw new GamesHudWiringException("duplicate_binding", "HUD button '" + binding.ButtonId + "' in " + ui.Path +
-                        " is wired more than once across the scene's CUI components.");
-                buttons.Add(binding);
-                if (buttons.Count > 256)
-                    throw new GamesHudWiringException("invalid_binding", "The scene wires more than 256 HUD button events.");
+                throw new GamesHudWiringException(error.Code, "HUD asset " + ui.Path + ": " + error.Message, error);
+            }
+            parsed[ui.Path] = (ui, markup, buttons);
+        }
+        var resolved = new Dictionary<string, List<GamesCanonicalHudButton>>(StringComparer.Ordinal);
+        foreach (var path in parsed.Keys) resolved[path] = [];
+        if (project.MainScene is { } mainScene)
+        {
+            var sceneRef = project.Scenes.FirstOrDefault(scene => scene.Id == mainScene);
+            if (sceneRef is not null)
+            {
+                var scene = await OpenSceneAsync(root, sceneRef.Path, token).ConfigureAwait(false);
+                var seenEvents = new HashSet<string>(StringComparer.Ordinal);
+                var total = 0;
+                foreach (var hud in scene.Entities.SelectMany(entity => entity.Components)
+                    .Where(component => component.Type == "cui" && component.Resource is not null && component.Bindings is { Length: > 0 }))
+                {
+                    if (hud.Resource is null || !parsed.TryGetValue(hud.Resource, out var entry))
+                        throw new GamesHudWiringException("ui_not_listed", "The HUD resource " + (hud.Resource ?? "(none)") + " is not listed in project.9to1game.");
+                    foreach (var binding in GamesHudHostContract.ResolveAll(scene, hud, entry.Ui, entry.Buttons))
+                    {
+                        if (!seenEvents.Add(entry.Ui.Id + "\0" + binding.ButtonId + "\0" + GamesHudHostContract.ClickedEvent))
+                            throw new GamesHudWiringException("duplicate_binding", "HUD button '" + binding.ButtonId + "' in " + entry.Ui.Path +
+                                " is wired more than once across the scene's CUI components.");
+                        resolved[entry.Ui.Path].Add(binding);
+                        total++;
+                        if (total > 256)
+                            throw new GamesHudWiringException("invalid_binding", "The scene wires more than 256 HUD button events.");
+                    }
+                }
             }
         }
-        return buttons;
+        return parsed.Values.OrderBy(item => item.Ui.Path, StringComparer.Ordinal)
+            .Select(item => new GamesCanonicalHudAsset(item.Ui.Id, item.Ui.Name, item.Ui.Path, item.Markup,
+                resolved[item.Ui.Path].ToArray()))
+            .ToArray();
     }
 
     public async Task<string?> ReadHudMarkupAsync(string projectRoot, CancellationToken token)
     {
-        var huds = await GetHudButtonsAsync(projectRoot, token).ConfigureAwait(false);
-        if (huds.Count == 0) return null;
-        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
-        return await ReadTextBoundedAsync(Path.Combine(root, huds[0].UiPath), GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false);
+        var assets = await GetHudAssetsAsync(projectRoot, token).ConfigureAwait(false);
+        return assets.Count == 0 ? null : assets[0].Markup;
     }
 
     public async Task<GamesCanonicalHudButton> AddHudButtonAsync(string projectRoot, CancellationToken token)
@@ -731,6 +756,7 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
             if (!assetPaths.Add(asset.Path)) throw new GamesCanonicalException("Two assets share the path " + asset.Path + ".");
         }
         var uiIds = new HashSet<string>(StringComparer.Ordinal);
+        var uiPaths = new HashSet<string>(StringComparer.Ordinal);
         foreach (var ui in project.Ui)
         {
             if (ui is null) throw new GamesCanonicalException("A UI entry is missing.");
@@ -738,6 +764,7 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
             ValidateDisplayName(ui.Name, "UI name");
             ValidateUiPath(ui.Path);
             if (!uiIds.Add(ui.Id)) throw new GamesCanonicalException("Two UI assets share the identity " + ui.Id + ".");
+            if (!uiPaths.Add(ui.Path)) throw new GamesCanonicalException("Two UI assets share the path " + ui.Path + ".");
         }
     }
 

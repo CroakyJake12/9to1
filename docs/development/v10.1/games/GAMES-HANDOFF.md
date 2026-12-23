@@ -514,3 +514,52 @@ Lead evidence: `evidence/canonical-multi-hud-rendered.png`, `canonical-multi-hud
 `canonical-cui-multi-component-lifecycle.txt`; docs `CUI-HUD-AND-CSHARP-HOST.md`. Still blocked: no UE6
 editor binary; host RAM/swap headroom is insufficient for a safe UE6 build even though disk now reports
 316 GB free.
+
+
+## 14. 23 December (ninth pass) — QA checks for every listed CUI HUD asset rendered
+
+Lead-verified on the final rebuilt Release product; QA should repeat independently.
+
+### CLI checks
+
+Create/copy a two-UI fixture (e.g. `/tmp/opencode/games-two-ui/Two Ui`): `project.9to1game` lists
+`Main HUD -> ui/main.cui` (Button `spin -> ButtonHandler.OnSpinClicked`) and
+`Secondary HUD -> ui/secondary.cui` (Button `reset -> ResetHandler.OnResetClicked`), with two CUI
+components referencing the two assets.
+
+```bash
+CLI=tools/games/canonical/bin/Release/net10.0/GamesCanonicalAcceptance.dll
+dotnet "$CLI" hud-assets "/tmp/opencode/games-two-ui/Two Ui"
+dotnet "$CLI" hud-dispatch "/tmp/opencode/games-two-ui/Two Ui" spin reset spin reset
+```
+
+Expect `HUD_ASSETS count=2` with one `HUD_ASSET` line per listed path and its buttons; `hud-dispatch`
+expects ButtonHandler session 1/`ClickCount 1`, ResetHandler session 1/`ResetCount 1`, ButtonHandler
+session 2/`ClickCount 2`, ResetHandler session 2/`ResetCount 2`, both `ready=true`/`ReadyCount 1`, both
+`HUD_EXIT … invoked=true` with `ExitCount 1`. Corrupt `ui/secondary.cui` → `ERROR[invalid_cui]: HUD
+asset ui/secondary.cui: …` naming the path. Restore files afterward.
+
+### UI checks
+
+1. Fresh profile with the two-UI canonical project in `Documents/9to1/Games`. Open Games → Manage Game →
+   click the project row. Expect the HUD label to include `(+1 more wired button) across 2 UI assets` and
+   the preview to stack both rendered roots: first asset title and button, then second asset title and
+   button (e.g. `Main Hud` + `Spin`, then `Second Hud` + `Reset`).
+2. Click the rendered button from the first root: expect `ButtonHandler` session invocation 1,
+   `ready=true`, `ClickCount = 1`, `ReadyCount = 1`, `ExitCount = 0`.
+3. Click the rendered button from the second root: expect `ResetHandler` session invocation 1,
+   `ready=true`, `ResetCount = 1`, `ReadyCount = 1`, `ExitCount = 0`. Locate buttons again if the notice
+   wraps and moves the preview.
+4. Click each again: first root `ButtonHandler` session invocation 2/`ClickCount = 2`; second root
+   `ResetHandler` session invocation 2/`ResetCount = 2`; `ReadyCount` stays 1 for each. If one root's
+   counters change when the other root's button is clicked, report it.
+5. Malformed CUI should now name the offending asset path in the panel error; malformed second asset
+   should hide the whole preview rather than show a partial first asset. Recheck §11–§13 error and
+   persistence checks.
+6. Still not delivered: UE6 editor/Play/Stop, engine Scene Graph/render, Verse/TIB transaction,
+   packaging, state persistence across relaunch. UE6 build remains blocked: 316 GB free disk but no editor
+   binary and insufficient RAM/swap headroom on this shared host; no Setup/UBT was started.
+
+Lead evidence: `evidence/canonical-two-ui-rendered.png`, `canonical-two-ui-spin-1.png`,
+`canonical-two-ui-reset-1.png`, `canonical-two-ui-spin-2.png`, `canonical-two-ui-reset-2.png`,
+`evidence/canonical-cui-two-ui-assets.txt`; docs `CUI-HUD-AND-CSHARP-HOST.md`.

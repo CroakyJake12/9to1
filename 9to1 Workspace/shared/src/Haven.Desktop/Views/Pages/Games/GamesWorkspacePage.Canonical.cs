@@ -49,8 +49,9 @@ internal sealed partial class GamesWorkspacePage
         HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
         VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch
     };
-    private CuiControlLoader? _canonicalHudLoader;
+    private List<CuiControlLoader> _canonicalHudLoaders = [];
     private Control? _canonicalHudRendered;
+    private int _canonicalHudAssetCount;
     private readonly Dictionary<string, GamesCsharpComponentSession> _canonicalHudSessions = new(StringComparer.Ordinal);
     private List<CanonicalPropertyChoice> _canonicalProperties = [];
     private CanonicalPropertyChoice? _canonicalSelectedProperty;
@@ -533,72 +534,72 @@ internal sealed partial class GamesWorkspacePage
         ShowCanonicalHudPreview(false);
         _canonicalHudRendered = null;
         ReleaseCanonicalHudSessions();
-        var loader = _canonicalHudLoader;
-        _canonicalHudLoader = null;
-        if (loader is not null)
+        foreach (var loader in _canonicalHudLoaders)
         {
             try { loader.Dispose(); } catch { }
         }
+        _canonicalHudLoaders = [];
+        _canonicalHudAssetCount = 0;
     }
 
-    /// <summary>Renders the authored ui/main.cui through the shared CUI runtime
-    /// (CuiControlLoader) inside the canonical panel, and wires the rendered
-    /// Button's own Click event to the host event contract / 9to1 C# host.
-    /// Invalid CUI, a missing root or a missing button disables the preview and
-    /// shows the exact CUI diagnostic; no failure is rendered as success.</summary>
+    /// <summary>Renders every listed CUI HUD asset through the shared CUI runtime
+    /// (one CuiControlLoader and one rendered root per listed UI asset) inside
+    /// the canonical panel, stacking the roots in path order, and wires every
+    /// rendered Button's own Click event to its binding's host event contract /
+    /// 9to1 C# host. Invalid CUI, a missing root or a missing button disables
+    /// the preview and shows the exact diagnostic with the asset path; no failure
+    /// is rendered as success.</summary>
     private async Task RenderCanonicalHudAsync(CancellationToken token)
     {
         ClearCanonicalHudRender();
-        if (_canonicalProjectRoot is null || _canonicalHud is not { } hud) return;
-        string? markup;
+        if (_canonicalProjectRoot is null) return;
+        IReadOnlyList<GamesCanonicalHudAsset> assets;
         try
         {
-            markup = await _canonicalStore.ReadHudMarkupAsync(_canonicalProjectRoot, token);
-            if (markup is null)
-                throw new GamesHudWiringException("ui_missing", "The HUD UI resource is missing.");
+            assets = await _canonicalStore.GetHudAssetsAsync(_canonicalProjectRoot, token);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
             _canonicalHudError = error.GetType().Name + ": " + error.Message;
             return;
         }
-        CuiControlLoader? loader = null;
+        _canonicalHudAssetCount = assets.Count;
+        if (assets.Count == 0) return;
+        var stack = new StackPanel { Spacing = 12 };
+        var loaders = new List<CuiControlLoader>();
         try
         {
-            loader = new CuiControlLoader(CreateGamesAtlasRegistry());
-            var loaded = loader.LoadMarkup(markup, hud.UiPath);
-            if (loaded.Root is null)
-            {
-                var errors = loaded.Diagnostics.Where(diagnostic => diagnostic.Severity == CuiDiagnosticSeverity.Error)
-                    .Select(diagnostic => diagnostic.Message).ToArray();
-                loader.Dispose();
-                _canonicalHudError = "The HUD could not be rendered: " +
-                    (errors.Length == 0 ? "the CUI loader produced no root." : string.Join("; ", errors));
-                return;
-            }
-            var rendered = loaded.Root.GetLogicalDescendants().Prepend(loaded.Root)
-                .Concat(loaded.Root.GetVisualDescendants().Prepend(loaded.Root)).Distinct();
-            var renderedButtons = rendered.OfType<Button>().ToArray();
             var matched = new List<(Button Button, GamesCanonicalHudButton Hud)>();
-            foreach (var buttonHud in _canonicalHudButtons)
+            foreach (var asset in assets)
             {
-                Button? button = null;
-                foreach (var candidate in renderedButtons)
-                    if (candidate.Name == buttonHud.ButtonId || AutomationProperties.GetAutomationId(candidate) == buttonHud.ButtonId)
-                    { button = candidate; break; }
-                if (button is null)
+                var loader = new CuiControlLoader(CreateGamesAtlasRegistry());
+                loaders.Add(loader);
+                var loaded = loader.LoadMarkup(asset.Markup, asset.UiPath);
+                if (loaded.Root is null)
                 {
-                    loader.Dispose();
-                    _canonicalHudError = "The rendered HUD has no Button with id '" + buttonHud.ButtonId + "'.";
-                    return;
+                    var errors = loaded.Diagnostics.Where(diagnostic => diagnostic.Severity == CuiDiagnosticSeverity.Error)
+                        .Select(diagnostic => diagnostic.Message).ToArray();
+                    throw new InvalidOperationException("The HUD asset " + asset.UiPath + " could not be rendered: " +
+                        (errors.Length == 0 ? "the CUI loader produced no root." : string.Join("; ", errors)));
                 }
-                if (matched.Any(item => ReferenceEquals(item.Button, button)))
+                var rendered = loaded.Root.GetLogicalDescendants().Prepend(loaded.Root)
+                    .Concat(loaded.Root.GetVisualDescendants().Prepend(loaded.Root)).Distinct();
+                var renderedButtons = rendered.OfType<Button>().ToArray();
+                foreach (var buttonHud in asset.Buttons)
                 {
-                    loader.Dispose();
-                    _canonicalHudError = "More than one HUD binding uses rendered Button '" + buttonHud.ButtonId + "'.";
-                    return;
+                    Button? button = null;
+                    foreach (var candidate in renderedButtons)
+                        if (candidate.Name == buttonHud.ButtonId || AutomationProperties.GetAutomationId(candidate) == buttonHud.ButtonId)
+                        { button = candidate; break; }
+                    if (button is null)
+                        throw new InvalidOperationException("The rendered HUD asset " + asset.UiPath +
+                            " has no Button with id '" + buttonHud.ButtonId + "'.");
+                    if (matched.Any(item => ReferenceEquals(item.Button, button)))
+                        throw new InvalidOperationException("More than one HUD binding uses rendered Button '" +
+                            buttonHud.ButtonId + "' in " + asset.UiPath + ".");
+                    matched.Add((button, buttonHud));
                 }
-                matched.Add((button, buttonHud));
+                stack.Children.Add(loaded.Root);
             }
             // Each rendered CUI Button's own Click event dispatches to its
             // explicit binding's C# component. A real pointer click on the visible
@@ -609,15 +610,20 @@ internal sealed partial class GamesWorkspacePage
                 var bound = buttonHud;
                 button.Click += (_, _) => _ = ClickCanonicalHudAsync(bound, pressedRenderedButton: true);
             }
-            _canonicalHudLoader = loader;
-            _canonicalHudRendered = loaded.Root;
-            _canonicalHudPreview.Content = loaded.Root;
+            _canonicalHudLoaders = loaders;
+            _canonicalHudRendered = stack;
+            _canonicalHudPreview.Content = stack;
             ShowCanonicalHudPreview(true);
             _canonicalHudError = null;
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            try { loader?.Dispose(); } catch { }
+            foreach (var loader in loaders)
+            {
+                try { loader.Dispose(); } catch { }
+            }
+            _canonicalHudLoaders = [];
+            _canonicalHudAssetCount = 0;
             _canonicalHudRendered = null;
             ShowCanonicalHudPreview(false);
             _canonicalHudPreview.Content = null;
@@ -784,6 +790,7 @@ internal sealed partial class GamesWorkspacePage
             }
             Label("canonical-csharp", "C# gameplay bridge: not qualified (TIB-05). " +
                 "Engine writes and deferred effects fail closed. Panel edits change canonical files only.");
+            var hudUiAssets = _canonicalHudButtons.Select(item => item.UiPath).Distinct(StringComparer.Ordinal).Count();
             Label("canonical-hud", _canonicalHudError is { } hudError
                 ? "HUD wiring/rendering error: " + hudError
                 : _canonicalHud is { } hud
@@ -793,10 +800,15 @@ internal sealed partial class GamesWorkspacePage
                           ? " (+" + (_canonicalHudButtons.Length - 1) + " more wired button" +
                             (_canonicalHudButtons.Length > 2 ? "s" : "") + ")"
                           : "") +
+                      (hudUiAssets > 1 ? " across " + hudUiAssets + " UI assets" : "") +
                       ". Wiring resolved; click a rendered button or Click HUD button for " + hud.ButtonId +
                       "; each target component has its own persistent 9to1 C# session."
-                    : "No HUD button yet. Add HUD button creates ui/main.cui, a C# handler and the explicit Clicked wiring.");
-            ShowCanonicalHudPreview(_canonicalHud is not null && _canonicalHudRendered is not null);
+                    : _canonicalHudAssetCount > 0
+                        ? "HUD rendered (" + _canonicalHudAssetCount + " UI asset" +
+                          (_canonicalHudAssetCount == 1 ? "" : "s") +
+                          ") with no wired button events. Add HUD button creates ui/main.cui, a C# handler and explicit Clicked wiring."
+                        : "No HUD button yet. Add HUD button creates ui/main.cui, a C# handler and the explicit Clicked wiring.");
+            ShowCanonicalHudPreview(_canonicalHudRendered is not null);
             Enabled("canonical-add-entity", ready);
             Enabled("canonical-attach", ready);
             Enabled("canonical-stage-again", ready);
