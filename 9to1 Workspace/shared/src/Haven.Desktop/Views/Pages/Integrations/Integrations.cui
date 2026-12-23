@@ -81,7 +81,7 @@
             <Input id="int-filter-state" Column="0" Type="Text" Value="{Binding Integrations.FilterState, mode=TwoWay}" placeholdertext="State filter: available, installed, ..." accessible-name="Package state filter" MinHeight="28" />
             <Input id="int-discovery-category" Column="1" Type="Text" Value="{Binding Integrations.DiscoveryCategory, mode=TwoWay}" placeholdertext="Discovery category" accessible-name="Discovery category" MinHeight="28" />
           </Container>
-          <Container id="int-list-actions" Type="Horizontal Stack" CellGap="6">
+          <Container id="int-list-actions" Type="Vertical Stack" CellGap="6">
             <Button id="int-list-packages" action="int.list-packages" content="List packages" Interactive="{Binding Integrations.CanList}" MinHeight="32" CornerRadius="10" />
             <Button id="int-discovery" action="int.discovery" content="Discovery" Interactive="{Binding Integrations.CanList}" MinHeight="32" CornerRadius="10" />
             <Button id="int-open-package" action="int.open-package" content="Open package" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
@@ -93,12 +93,12 @@
           </Container>
           <Input id="int-authorise-scopes" Type="Text" Value="{Binding Integrations.AuthoriseScopes, mode=TwoWay}" placeholdertext="Authorise scopes: scope-1,scope-2" accessible-name="Authorise scopes" MinHeight="28" />
           <Input id="int-assignment-scopes" Type="Text" Value="{Binding Integrations.AssignmentScopes, mode=TwoWay}" placeholdertext="Assignment scopes: Agent,Assistant,Research,This conversation" accessible-name="Assignment scopes" MinHeight="28" />
-          <Container id="int-pkg-actions1" Type="Horizontal Stack" CellGap="6">
+          <Container id="int-pkg-actions1" Type="Vertical Stack" CellGap="6">
             <Button id="int-install" action="int.install" content="Install package" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
             <Button id="int-enable" action="int.enable" content="Enable" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
             <Button id="int-disable" action="int.disable" content="Disable" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
           </Container>
-          <Container id="int-pkg-actions2" Type="Horizontal Stack" CellGap="6">
+          <Container id="int-pkg-actions2" Type="Vertical Stack" CellGap="6">
             <Button id="int-credential" action="int.credential" content="Connect credential" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
             <Button id="int-authorise" action="int.authorise" content="Authorise scopes" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
             <Button id="int-assign" action="int.assign" content="Save assignment" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
@@ -108,7 +108,7 @@
             <Input id="int-update-scopes" Column="1" Type="Text" Value="{Binding Integrations.UpdateAdditionalScopes, mode=TwoWay}" placeholdertext="Additional requested scopes" accessible-name="Update additional scopes" MinHeight="28" />
           </Container>
           <Button id="int-stage-update" action="int.stage-update" content="Stage update" HorizontalAlignment="Left" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
-          <Container id="int-update-actions" Type="Horizontal Stack" CellGap="6">
+          <Container id="int-update-actions" Type="Vertical Stack" CellGap="6">
             <Button id="int-review-update" action="int.review-update" content="Open update review" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
             <Button id="int-apply-update" action="int.apply-update" content="Apply update" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
             <Button id="int-rollback-update" action="int.rollback-update" content="Rollback" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
@@ -117,13 +117,13 @@
             <Input id="int-quarantine-kind" Column="0" Type="Text" Value="{Binding Integrations.QuarantineKind, mode=TwoWay}" placeholdertext="Failure kind: integrity, schema" accessible-name="Quarantine failure kind" MinHeight="28" />
             <Input id="int-quarantine-reason" Column="1" Type="Text" Value="{Binding Integrations.QuarantineReason, mode=TwoWay}" placeholdertext="Quarantine failure reason" accessible-name="Quarantine failure reason" MinHeight="28" />
           </Container>
-          <Container id="int-quarantine-actions" Type="Horizontal Stack" CellGap="6">
+          <Container id="int-quarantine-actions" Type="Vertical Stack" CellGap="6">
             <Button id="int-quarantine" action="int.quarantine" content="Quarantine package" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
             <Button id="int-replace" action="int.replace" content="Replace quarantined" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
           </Container>
           <Input id="int-callable-context" Type="Text" Value="{Binding Integrations.CallableContext, mode=TwoWay}" placeholdertext="Callable context label" accessible-name="Callable context" MinHeight="28" />
           <Input id="int-callable-capability" Type="Text" Value="{Binding Integrations.CallableCapability, mode=TwoWay}" placeholdertext="Callable capability" accessible-name="Callable capability" MinHeight="28" />
-          <Container id="int-attach-actions1" Type="Horizontal Stack" CellGap="6">
+          <Container id="int-attach-actions1" Type="Vertical Stack" CellGap="6">
             <Button id="int-check-callable" action="int.check-callable" content="Check callable" Interactive="{Binding Integrations.CanCallable}" MinHeight="32" CornerRadius="10" />
             <Button id="int-attach-action" action="int.attach-action" content="Attach action" Interactive="{Binding Integrations.CanAttachAction}" MinHeight="32" CornerRadius="10" />
             <Button id="int-navigation" action="int.navigation" content="Attach navigation" Interactive="{Binding Integrations.CanList}" MinHeight="32" CornerRadius="10" />
@@ -171,12 +171,12 @@
             <Input id="int-control-linked" Column="0" Type="Text" Value="{Binding Integrations.HasLinkedTask, mode=TwoWay}" placeholdertext="Has linked task: true, false" accessible-name="Has linked task" MinHeight="28" />
             <Input id="int-control-selected" Column="1" Type="Text" Value="{Binding Integrations.SelectedControlId, mode=TwoWay}" placeholdertext="Selected control identity" accessible-name="Selected control identity" MinHeight="28" />
           </Container>
-          <Container id="int-controls-actions1" Type="Horizontal Stack" CellGap="6">
+          <Container id="int-controls-actions1" Type="Vertical Stack" CellGap="6">
             <Button id="int-open-controls" action="int.open-controls" content="Open controls" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
             <Button id="int-select-control-row" action="int.select-control-row" content="Select control row" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
             <Button id="int-enable-control" action="int.enable-control" content="Enable control" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
           </Container>
-          <Container id="int-controls-actions2" Type="Horizontal Stack" CellGap="6">
+          <Container id="int-controls-actions2" Type="Vertical Stack" CellGap="6">
             <Button id="int-disable-control" action="int.disable-control" content="Disable control" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
             <Button id="int-save-control-settings" action="int.save-control-settings" content="Save settings" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
             <Button id="int-apply-preset" action="int.apply-preset" content="Apply preset" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
@@ -184,7 +184,7 @@
           <Input id="int-control-settings" Type="Text" Value="{Binding Integrations.ControlSettings, mode=TwoWay}" placeholdertext="Settings: key=value; key2=value" accessible-name="Control settings" MinHeight="28" />
           <Input id="int-control-query" Type="Text" Value="{Binding Integrations.ControlQuery, mode=TwoWay}" placeholdertext="Control search query" accessible-name="Control search query" MinHeight="28" />
           <Input id="int-control-draft" Type="Text" Value="{Binding Integrations.ControlDraft, mode=TwoWay}" placeholdertext="Existing draft" accessible-name="Control existing draft" MinHeight="28" />
-          <Container id="int-controls-actions3" Type="Horizontal Stack" CellGap="6">
+          <Container id="int-controls-actions3" Type="Vertical Stack" CellGap="6">
             <Button id="int-search-controls" action="int.search-controls" content="Search controls" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
             <Button id="int-select-control" action="int.select-control" content="Select control" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
             <Button id="int-open-control-pill" action="int.open-control-pill" content="Open control pill" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
@@ -211,7 +211,7 @@
             <Input id="int-mcp-scopes" Column="0" Type="Text" Value="{Binding Integrations.McpAuthorisedScopes, mode=TwoWay}" placeholdertext="Authorised scopes: tools.read" accessible-name="MCP authorised scopes" MinHeight="28" />
             <Input id="int-mcp-trust" Column="1" Type="Text" Value="{Binding Integrations.McpTrust, mode=TwoWay}" placeholdertext="Trust" accessible-name="MCP server trust" MinHeight="28" />
           </Container>
-          <Container id="int-mcp-actions1" Type="Horizontal Stack" CellGap="6">
+          <Container id="int-mcp-actions1" Type="Vertical Stack" CellGap="6">
             <Button id="int-add-server" action="int.add-server" content="Add server" Interactive="{Binding Integrations.CanMcp}" MinHeight="32" CornerRadius="10" />
             <Button id="int-list-servers" action="int.list-servers" content="List servers" Interactive="{Binding Integrations.CanMcp}" MinHeight="32" CornerRadius="10" />
             <Button id="int-open-server" action="int.open-server" content="Open server" Interactive="{Binding Integrations.CanMcp}" MinHeight="32" CornerRadius="10" />
@@ -227,7 +227,7 @@
             <Input id="int-mcp-protocol" Column="1" Type="Text" Value="{Binding Integrations.McpProtocol, mode=TwoWay}" placeholdertext="Protocol" accessible-name="MCP protocol" MinHeight="28" />
             <Input id="int-mcp-failure" Column="2" Type="Text" Value="{Binding Integrations.McpFailureReason, mode=TwoWay}" placeholdertext="Failure reason" accessible-name="MCP failure reason" MinHeight="28" />
           </Container>
-          <Container id="int-mcp-actions2" Type="Horizontal Stack" CellGap="6">
+          <Container id="int-mcp-actions2" Type="Vertical Stack" CellGap="6">
             <Button id="int-connect-server" action="int.connect-server" content="Connect" Interactive="{Binding Integrations.CanMcp}" MinHeight="32" CornerRadius="10" />
             <Button id="int-reconnect-server" action="int.reconnect-server" content="Reconnect" Interactive="{Binding Integrations.CanMcp}" MinHeight="32" CornerRadius="10" />
             <Button id="int-stop-server" action="int.stop-server" content="Stop connection" Interactive="{Binding Integrations.CanMcp}" MinHeight="32" CornerRadius="10" />
