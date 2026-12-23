@@ -254,3 +254,25 @@ Synthetic MCP configuration was exercised in the real Integrations panel:
 - Remaining R-0025 edge flows not separately exercised: prerequisite/
   incompatibility conflict presentation, preset missing-prerequisite/settings
   branches, conversation-staged Control change/removal and swarm settings.
+
+## Control prerequisites/incompatibility conflict verified (2026-12-23)
+
+- Used keyboard focus in the Controls form to create `ctrl-2` “Synthetic
+  conflict control” (Review, behaviour preview, icon sparkles, required settings
+  `apiKey,tone`, prerequisite `ctrl-3`, incompatible with `ctrl-1`). Canonical
+  `controls` retained prerequisites `[ctrl-3]` and `incompatibleWith [ctrl-1]`;
+  audit `integration_control.registered Review`.
+- Registered `preset-2` “Synthetic conflict preset” with controls
+  `[ctrl-1, ctrl-2]` and default `tone=calm`; audit
+  `integration_control.preset_registered ctrl-1,ctrl-2`.
+- Applied `preset-2` to `task-ctrl-1`: canonical/UI returned **applied = false**,
+  conflict Controls `[ctrl-2]`, missing prerequisites `[ctrl-3]`, no settings,
+  readiness none, defaults applied `false`, grants access `false`; message
+  “Preset 'Synthetic conflict preset' requires resolution before it can be
+  applied to task task-ctrl-1; no selected Control was removed and no permission
+  was granted.” Canonical `taskControls` remained `['ctrl-1']` and no selected
+  Control was silently removed. Evidence: `17-preset-conflict-resolution.png`,
+  `info.integration-controls.json`, `audit-actions.txt`.
+- Remaining R-0025 edge flows: preset apply that fills missing settings and
+  readiness, conversation-staged Control change/removal, and swarm settings;
+  these controls are not yet exposed in the product CUI.
