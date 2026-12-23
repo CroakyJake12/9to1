@@ -254,6 +254,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-actions-inspector-diagnostics-preview", PresentActionsInspectorDiagnosticsPreviewAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-playback-layout", PresentPlaybackLayoutAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-playback-controls", PresentPlaybackControlsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-variants-recovery", PresentVariantsRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -42308,6 +42309,125 @@ public sealed class VerificationRunner
             "Blank trigger/requested slide/pen/target/revision, empty sequences/items/sources/lists, invalid mode, mismatched output/skipped slide or disabled navigation/output/ink/pause/notes/refresh safeguards were treated as valid");
 
         return "Present navigation and outputs: Previous/Next/Left/Right/PageUp/PageDown issue one navigation request through the Actions runtime per deliberate activation; the slide counter opens a labelled thumbnail chooser requesting the chosen slide's stable identity; skipped slides are omitted from sequential navigation while remaining explicitly selectable; boundaries disable the unavailable direction or offer End presentation; Choose audience output lists actual available displays/current destination, new output transfers only the audience surface, and disconnected outputs show Disconnected with Reconnect/Choose another output without false frame claims. Pointer and Live ink are mutually exclusive transient modes with clear selected state; Pointer movement shows a temporary pointer in the audience frame; Live ink captures one stroke per press-and-release using the presentation pen settings, associates session ink with the current slide and restores it on revisit; overflow offers Clear current slide ink, Clear all session ink and Save ink to slide; Save identifies authoring target/revision and commits editable strokes through the shared engine; cancelled gestures create no ink object. Pause freezes timed progression, the elapsed clock and pausable media with the label changing to Resume, individually lists non-pausable items, keeps manual navigation available while resetting the newly selected slide's pending timer, resumes from retained state rather than restarting animations, prevents double execution of a pending navigation across pause/resume completion, keeps notes scrolling/selection non-navigating/non-drawing, and leaves presenter notes read-only with Edit notes returning to authoring. Audience playback uses an explicit revision and resolved source set; other-view changes show Update available, opening a review of changed slides/Actions/sources; Apply at the next safe slide boundary refreshes only after valid safety while Cancel keeps the current snapshot; disappearing active slides/required actions require valid continuation selection; live Data links never cause unreviewed mid-frame changes. Validation certified\";";
+    }
+
+    private async Task<string> PresentVariantsRecoveryAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentVariantsView> VariantsAsync(PresentVariantsRequest request) =>
+            await rt.PresentVariants.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await VariantsAsync(new PresentVariantsRequest("EndAndVariants",
+            PresentationId: "present-deck-1", SessionHasInk: true,
+            EndingInkChoices: ["Save ink", "Discard session ink", "Return to presentation"],
+            EndStopsFutureEventsDetachesAudienceOutputRestoresCapturedAuthoringView: true,
+            EndLeavesFutureEventsRunningOrAudienceAttached: true,
+            SessionInkChoiceOffersSaveDiscardOrReturn: true,
+            SessionInkChoiceSkippedWhenInkExists: true,
+            SaveUsesIdentifiedSlideTargetsAndCurrentPermissions: true,
+            SaveIgnoresTargetsOrPermissions: true,
+            InkSaveTarget: "slide-2", InkSavePermissionState: "Edit permitted",
+            EscapeClosesChooserOrCancelsStrokeBeforeInvokingEnd: true,
+            EscapeInvokesEndBeforeClosingChooserOrCancellingStroke: true,
+            InterruptedAudienceRetainsMetadataForResumeFromLastConfirmedSlideOrEnd: true,
+            LastConfirmedSlide: "slide-3",
+            ResumeDoesNotReplayAcknowledgedExternalEffectsOrRestartCompletedTimer: true,
+            ResumeReplaysAcknowledgedEffectsOrRestartsCompletedTimer: true,
+            ActiveVariant: "Main", InspectedVariant: "Draft B",
+            BranchNames: ["Main", "Draft B", "Client review"],
+            TitleVariantLabelAndViewVariantsOpenVariantWorkspace: true,
+            LeftListShowsMainAndNamedBranchesWithRevisionAndState: true,
+            ActiveEditingMarkerDistinctFromInspectedRow: true,
+            ClickingBranchOpensVariantWithoutMerging: true,
+            ClickingBranchMergesVariant: true,
+            VariantOverflowMenu: ["Open", "Compare into", "Duplicate variant", "Rename", "Archive"],
+            OverflowMenuContainsRequiredEntries: true,
+            DuplicateCreatesBranchWithRecordedAncestry: true,
+            RenameRetainsIdentity: true,
+            ArchiveRemovesFromDefaultActiveListWhilePreservingRecoverableHistory: true,
+            ArchiveDeletesRecoverableHistory: true,
+            MainBranchNotArchivable: true,
+            MainArchivedFromActiveList: true,
+            RenameChangesVariantIdentity: true,
+            BackToEditorReturnsToActiveVariant: true)).ConfigureAwait(false);
+        Expect(all.EndStopsFutureEventsDetachesAudienceOutputRestoresCapturedAuthoringView &&
+               !all.EndLeavesFutureEventsRunningOrAudienceAttached &&
+               all.SessionInkChoiceOffersSaveDiscardOrReturn &&
+               all.EndingInkChoices.SequenceEqual(
+                   ["Save ink", "Discard session ink", "Return to presentation"],
+                   StringComparer.Ordinal) &&
+               all.SaveUsesIdentifiedSlideTargetsAndCurrentPermissions &&
+               !all.SaveIgnoresTargetsOrPermissions &&
+               all.EscapeClosesChooserOrCancelsStrokeBeforeInvokingEnd &&
+               !all.EscapeInvokesEndBeforeClosingChooserOrCancellingStroke &&
+               all.InterruptedAudienceRetainsMetadataForResumeFromLastConfirmedSlideOrEnd &&
+               all.LastConfirmedSlide == "slide-3" &&
+               all.ResumeDoesNotReplayAcknowledgedExternalEffectsOrRestartCompletedTimer &&
+               !all.ResumeReplaysAcknowledgedEffectsOrRestartsCompletedTimer &&
+               all.TitleVariantLabelAndViewVariantsOpenVariantWorkspace &&
+               all.LeftListShowsMainAndNamedBranchesWithRevisionAndState &&
+               all.BranchNames.SequenceEqual(
+                   ["Main", "Draft B", "Client review"], StringComparer.Ordinal) &&
+               all.ActiveEditingMarkerDistinctFromInspectedRow &&
+               all.ClickingBranchOpensVariantWithoutMerging &&
+               !all.ClickingBranchMergesVariant &&
+               all.OverflowMenuContainsRequiredEntries &&
+               all.VariantOverflowMenu.SequenceEqual(
+                   ["Open", "Compare into", "Duplicate variant", "Rename", "Archive"],
+                   StringComparer.Ordinal) &&
+               all.DuplicateCreatesBranchWithRecordedAncestry &&
+               all.RenameRetainsIdentity &&
+               all.ArchiveRemovesFromDefaultActiveListWhilePreservingRecoverableHistory &&
+               !all.ArchiveDeletesRecoverableHistory &&
+               all.MainBranchNotArchivable && !all.MainArchivedFromActiveList &&
+               !all.RenameChangesVariantIdentity &&
+               all.BackToEditorReturnsToActiveVariant,
+            "Present end/recovery/variants did not satisfy event stop/output detach/authoring restore, ink Save/Discard/Return choice with targets/permissions, Escape priority, interrupted Resume/End metadata and no replay/restart, Main/named branch list, active-vs-inspected marker, non-merging branch click, overflow entries, Duplicate ancestry, Rename identity, Archive recovery and non-archivable Main or Back to editor return");
+
+        var wrong = await VariantsAsync(new PresentVariantsRequest("EndAndVariants",
+            SessionHasInk: false,
+            EndingInkChoices: ["Save ink", "Discard session ink"],
+            EndStopsFutureEventsDetachesAudienceOutputRestoresCapturedAuthoringView: false,
+            SessionInkChoiceOffersSaveDiscardOrReturn: true,
+            SaveUsesIdentifiedSlideTargetsAndCurrentPermissions: true,
+            InkSaveTarget: "", InkSavePermissionState: "",
+            EscapeClosesChooserOrCancelsStrokeBeforeInvokingEnd: false,
+            InterruptedAudienceRetainsMetadataForResumeFromLastConfirmedSlideOrEnd: true,
+            LastConfirmedSlide: "",
+            ResumeDoesNotReplayAcknowledgedExternalEffectsOrRestartCompletedTimer: false,
+            ActiveVariant: "Main", InspectedVariant: "Main",
+            BranchNames: ["Draft B", "Client review"],
+            TitleVariantLabelAndViewVariantsOpenVariantWorkspace: false,
+            LeftListShowsMainAndNamedBranchesWithRevisionAndState: true,
+            ActiveEditingMarkerDistinctFromInspectedRow: true,
+            ClickingBranchOpensVariantWithoutMerging: false,
+            VariantOverflowMenu: ["Open", "Compare into"],
+            OverflowMenuContainsRequiredEntries: true,
+            DuplicateCreatesBranchWithRecordedAncestry: false,
+            RenameRetainsIdentity: false,
+            ArchiveRemovesFromDefaultActiveListWhilePreservingRecoverableHistory: false,
+            MainBranchNotArchivable: false,
+            BackToEditorReturnsToActiveVariant: false)).ConfigureAwait(false);
+        Expect(!wrong.EndStopsFutureEventsDetachesAudienceOutputRestoresCapturedAuthoringView &&
+               !wrong.SessionInkChoiceOffersSaveDiscardOrReturn &&
+               !wrong.SaveUsesIdentifiedSlideTargetsAndCurrentPermissions &&
+               !wrong.EscapeClosesChooserOrCancelsStrokeBeforeInvokingEnd &&
+               !wrong.InterruptedAudienceRetainsMetadataForResumeFromLastConfirmedSlideOrEnd &&
+               !wrong.ResumeDoesNotReplayAcknowledgedExternalEffectsOrRestartCompletedTimer &&
+               !wrong.TitleVariantLabelAndViewVariantsOpenVariantWorkspace &&
+               !wrong.LeftListShowsMainAndNamedBranchesWithRevisionAndState &&
+               !wrong.ActiveEditingMarkerDistinctFromInspectedRow &&
+               !wrong.ClickingBranchOpensVariantWithoutMerging &&
+               !wrong.OverflowMenuContainsRequiredEntries &&
+               !wrong.DuplicateCreatesBranchWithRecordedAncestry &&
+               !wrong.RenameRetainsIdentity &&
+               !wrong.ArchiveRemovesFromDefaultActiveListWhilePreservingRecoverableHistory &&
+               !wrong.MainBranchNotArchivable &&
+               !wrong.BackToEditorReturnsToActiveVariant,
+            "Missing session ink/choices/target/permission/last slide, incomplete branch/overflow lists, same active/inspected branch or disabled end/recovery/variant safeguards were treated as valid");
+
+        return "Present end, return and recovery: End presentation stops this session's future events, detaches its audience output and restores the captured authoring view; when session ink exists a compact choice offers Save ink, Discard session ink and Return to presentation, with Save using the identified slide targets and current permissions; Escape first closes a chooser or cancels a stroke before invoking End; an interrupted audience process retains enough metadata to offer Resume from the last confirmed slide or End session, and resuming never replays acknowledged external effects or restarts a completed timer. Variant navigation: the title's variant label and View > Variants open the variant workspace; the left list shows Main and named branches with revision/state, with an active-editing marker distinct from the inspected row; clicking a branch opens that variant without merging; its overflow menu contains Open, Compare into, Duplicate variant, Rename and Archive; Duplicate records ancestry, Rename keeps identity, Archive removes a branch from the default active list while preserving recoverable history, Main is never archivable and Back to editor returns to the active variant. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

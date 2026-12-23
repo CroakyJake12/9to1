@@ -1945,6 +1945,11 @@
       "V10-REQ-01845",
       "V10-REQ-01846",
       "V10-REQ-01847"
+    ],
+    "dev.present-variants-recovery": [
+      "V10-REQ-01848",
+      "V10-REQ-01849",
+      "V10-REQ-01850"
     ]
   },
   "product_checks": [

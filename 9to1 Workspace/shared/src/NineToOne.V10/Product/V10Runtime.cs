@@ -270,6 +270,7 @@ public sealed class V10Runtime
         PresentActionsInspector = new PresentActionsInspectorService();
         PresentPlayback = new PresentPlaybackService();
         PresentPlaybackControls = new PresentPlaybackControlsService();
+        PresentVariants = new PresentVariantsService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -504,6 +505,7 @@ public sealed class V10Runtime
     public IPresentActionsInspectorService PresentActionsInspector { get; }
     public IPresentPlaybackService PresentPlayback { get; }
     public IPresentPlaybackControlsService PresentPlaybackControls { get; }
+    public IPresentVariantsService PresentVariants { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
