@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "workspace": {
+    "workspaceId": "913b60c7-3b5e-4574-8086-1f8503bd5505",
+    "roots": [
+      {
+        "rootId": "567eee7d-d842-4f67-95c1-02f8b13f64ed",
+        "location": "/tmp/opencode/haven-r0008d-home/Documents/9to1/Projects/StackFixture",
+        "environmentId": "local"
+      }
+    ],
+    "projects": [
+      {
+        "projectId": "3ea99444-12e6-4fda-b795-ee019c6d7a13",
+        "projectTypeId": "existing",
+        "name": "StackFixture",
+        "rootIds": [
+          "567eee7d-d842-4f67-95c1-02f8b13f64ed"
+        ],
+        "language": "unknown",
+        "framework": null,
+        "buildSystem": "unconfigured",
+        "targetPlatforms": [],
+        "toolchainRequirementIds": [],
+        "runConfigurationIds": [],
+        "debugConfigurationIds": [],
+        "previewProviderId": null,
+        "revision": 1
+      }
+    ],
+    "openEditors": [
+      {
+        "fileId": "48342dcc-ad7f-4fd4-8fc6-0e74ab7c210f",
+        "projectId": "3ea99444-12e6-4fda-b795-ee019c6d7a13",
+        "canonicalResourceId": "48342dcc-ad7f-4fd4-8fc6-0e74ab7c210f",
+        "groupId": "main",
+        "order": 0,
+        "isPinned": false,
+        "isPreview": false
+      }
+    ],
+    "tasks": [],
+    "runConfigurations": [],
+    "debugConfigurations": [],
+    "toolchains": [],
+    "environments": [],
+    "sourceControlBindings": [],
+    "extensionState": [],
+    "settings": {
+      "selectedProjectId": "3ea99444-12e6-4fda-b795-ee019c6d7a13",
+      "selectedEnvironmentId": "local",
+      "defaultAiReviewMode": "review-first",
+      "layoutByProjectId": {},
+      "nonSecretPreferences": {}
+    },
+    "createdAt": "2026-12-23T12:05:33.8116861+00:00",
+    "modifiedAt": "2026-12-23T12:05:33.8116861+00:00",
+    "revision": 1
+  }
+}

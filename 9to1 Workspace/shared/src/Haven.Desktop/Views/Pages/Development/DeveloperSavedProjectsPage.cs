@@ -724,6 +724,17 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                     await original.AwaitAsync(opened).ConfigureAwait(false);
                     return;
                 }
+                catch (OperationCanceledException) when (!scope.Token.IsCancellationRequested)
+                {
+                    // A dismissed Home approval cancels only its own wait; the same
+                    // manual open can be retried without replaying or replacing ids.
+                    await PublishAsync(original, () =>
+                    {
+                        _manualBusy = false;
+                        _manualStatus = "Opening the project folder was cancelled. The same folder can be opened again.";
+                    }).ConfigureAwait(false);
+                    return;
+                }
                 catch (OperationCanceledException) { throw; } // Cancellation never replays effects or replaces setup/workspace ids.
                 catch (Exception error)
                 {

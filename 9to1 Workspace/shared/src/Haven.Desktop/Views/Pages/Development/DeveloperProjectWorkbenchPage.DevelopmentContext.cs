@@ -2,6 +2,7 @@ using System.Globalization;
 using CakeOS.Cui.Runtime;
 using Haven.Application;
 using Haven.Desktop.Services;
+using HavenOS.Apps.Dev;
 using NineToOne.V10.Contracts;
 
 namespace Haven.Desktop.Views.Pages.Development;
@@ -29,6 +30,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private V10DevelopmentContextService? _devContextService;
     private bool _devContextServiceResolved;
     private DevelopmentContextView? _devContext;
+    private bool _devContextRestored;
     private bool _devContextPanelOpen;
     private bool _devContextBusy;
     private string _devContextRequestedChange = string.Empty;
@@ -364,12 +366,62 @@ public sealed partial class DeveloperProjectWorkbenchPage
         }));
     }
 
+    /// <summary>Restores the single canonical development context beside a restored
+    /// workspace after the application reopens. The context is read from the
+    /// canonical owner; this page only reattaches the existing panel, never
+    /// creating another context, proposal or project binding.</summary>
+    private async Task RestoreDevelopmentContextAsync(DesktopOriginalWorkLifetime.Original original,
+        DeveloperResolvedProject project, CancellationToken token)
+    {
+        lock (_gate)
+        {
+            if (_devContextRestored) return;
+            _devContextRestored = true;
+        }
+        if (ResolveDevContextService() is not { } service) return;
+        var projectId = project.Reference.ProjectId.ToString("N");
+        var contextId = "devctx-" + projectId;
+        var existing = await original.AwaitAsync(InvokeOriginalSource(() =>
+            service.TryInspectAsync(contextId, token))).ConfigureAwait(false);
+        if (existing is null ||
+            !StringComparer.OrdinalIgnoreCase.Equals(existing.ProjectId.Replace("-", string.Empty), projectId)) return;
+        await PublishAsync(original, () =>
+        {
+            if (_devContext is not null || _devContextPanelOpen) return;
+            _devContext = existing;
+            _devContextPanelOpen = true;
+            _devReviewPanelOpen = false;
+            _devDesignPanelOpen = false;
+            _devContextStatus = $"Restored the existing development context from {existing.EntrySurfaceLabel} beside {project.Project.Name}. " +
+                (existing.Message ?? "The conversation remains beside the active project.");
+        }).ConfigureAwait(false);
+    }
+
     private string DevContextEntrySurface()
     {
         var type = _project.Project.ProjectTypeId.ToLowerInvariant();
         if (type.Contains("site", StringComparison.Ordinal)) return "sites";
         if (type.Contains("stack", StringComparison.Ordinal)) return "stacks";
-        return "code";
+        var path = (CurrentSourceTab()?.Path ?? string.Empty).Replace('\\', '/');
+        // A Stacks project's manifest, roots and domain documents are authored
+        // from the Stacks surface of the same Build project.
+        if (path.StartsWith(".branches/", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith(".roots/", StringComparison.OrdinalIgnoreCase) ||
+            path.Contains("/.branches/", StringComparison.OrdinalIgnoreCase) ||
+            path.EndsWith("stack.manifest.json", StringComparison.OrdinalIgnoreCase))
+            return "stacks";
+        var extension = Path.GetExtension(path).ToLowerInvariant();
+        // Websites open their pages and stylesheets from the Sites surface.
+        if (extension is ".html" or ".htm" or ".xhtml" or ".css" or ".scss" or ".less") return "sites";
+        // Source and project descriptors are the Code surface. A project opened
+        // from Build start without a recognised source keeps the Build start
+        // entry so the context is not mislabelled as Code.
+        if (extension is ".cs" or ".csproj" or ".cui" or ".py" or ".pyproj" or ".js" or ".mjs" or ".ts" or
+            ".jsx" or ".tsx" or ".json" or ".xml" or ".xaml" or ".yaml" or ".yml" or ".toml" or ".md" or
+            ".sh" or ".bash" or ".ps1" or ".java" or ".class" or ".c" or ".cc" or ".cpp" or ".h" or ".hpp" or
+            ".go" or ".rs" or ".rb" or ".php" or ".swift" or ".kt" or ".kts" or ".sln" or ".slnx" or ".fs" or
+            ".fsproj" or ".vb" or ".vbproj" or ".gd" or ".tscn" or ".sql") return "code";
+        return "build-start";
     }
 
     private string DevContextFileRevision(SourceTab tab)

@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "workspace": {
+    "workspaceId": "af5a94d8-5850-48f5-b005-f50e61d78156",
+    "roots": [
+      {
+        "rootId": "4d74edd4-5b17-45fc-9d9a-cc7c816d0960",
+        "location": "/tmp/opencode/haven-r0008d-home/Documents/9to1/Projects/SiteProj",
+        "environmentId": "local"
+      }
+    ],
+    "projects": [
+      {
+        "projectId": "3ff24326-d9bf-433b-a60a-6ee5eb1446e4",
+        "projectTypeId": "existing",
+        "name": "SiteProj",
+        "rootIds": [
+          "4d74edd4-5b17-45fc-9d9a-cc7c816d0960"
+        ],
+        "language": "unknown",
+        "framework": null,
+        "buildSystem": "unconfigured",
+        "targetPlatforms": [],
+        "toolchainRequirementIds": [],
+        "runConfigurationIds": [],
+        "debugConfigurationIds": [],
+        "previewProviderId": null,
+        "revision": 1
+      }
+    ],
+    "openEditors": [],
+    "tasks": [],
+    "runConfigurations": [],
+    "debugConfigurations": [],
+    "toolchains": [],
+    "environments": [],
+    "sourceControlBindings": [],
+    "extensionState": [],
+    "settings": {
+      "selectedProjectId": "3ff24326-d9bf-433b-a60a-6ee5eb1446e4",
+      "selectedEnvironmentId": "local",
+      "defaultAiReviewMode": "review-first",
+      "layoutByProjectId": {},
+      "nonSecretPreferences": {}
+    },
+    "createdAt": "2026-12-23T10:26:43.2080528+00:00",
+    "modifiedAt": "2026-12-23T10:26:43.2080528+00:00",
+    "revision": 1
+  }
+}

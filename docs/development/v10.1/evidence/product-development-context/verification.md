@@ -196,3 +196,159 @@ Private Xvfb `:98`; source-built Haven Release binary from product commit
 - Foundation-verified foreign/unknown neutral refusal and stale/foreign binding
   refusal are not re-run in product UI in this pass; product forwards canonical
   errors without creating local substitutes.
+
+## Sites, Stacks, Build start and restored-workspace automatic opening (2026-12-23)
+
+**Request:** R-0008 remaining product acceptance. **Branch:** `product/v10.1-production`.
+**Environment:** private Xvfb `:98`, Release `Haven` built from this product
+branch, two brand-new disposable HOME/profile pairs:
+`/tmp/opencode/haven-r0008d-home` + `/tmp/opencode/haven-r0008d-profile`, and
+`/tmp/opencode/haven-r0008e-home` + `/tmp/opencode/haven-r0008e-profile`.
+
+### Product changes in this pass
+
+- `DeveloperProjectWorkbenchPage.DevContextEntrySurface` now selects the
+  surface from the actual workbench project and active source: a site project or
+  an `.html`/`.htm`/`.css` source is **Sites**; a `.branches/`, `.roots/` or
+  `stack.manifest.json` source is **Stacks**; a code/project source is **Code**;
+  a project opened through **Build → Open project** with no recognised
+  code/site/stack source is **Build start**. This is still the same canonical
+  `IDevelopmentContextService` call; no new context, proposal, project or
+  synthetic surface state is created by the product.
+- `DeveloperProjectWorkbenchPage.RestoreDevelopmentContextAsync` reads the
+  existing deterministic context (`devctx-<projectIdN>`) from canonical
+  `TryInspectAsync` while the restored workspace activates and reattaches the
+  existing panel only when the canonical `ProjectId` matches. It runs for both
+  legacy source-tab restoration and the `_queueHavenSourceDocument` path, and
+  compares the dashed/dashless GUID forms. It never calls `StartAsync`, so a
+  relaunch cannot create another context or proposal.
+- Dismissing a Home folder approval previously left **Open project** stuck on
+  “Opening the existing project folder…”. The cancel path now releases the
+  manual busy state when only the approval wait was cancelled, so the same
+  folder can be opened again without replaying or replacing setup/workspace IDs.
+
+### Profile A — Sites, Stacks and Build start on real UI
+
+1. Welcome → **Continue locally** → **Not now** → **Home → Apps → Build**.
+2. **New project** `SiteProj`, **Website (HTML)** starter, typed parent
+   destination, **Check and create**, accepting the real Home read/register/
+   create approvals. The actual `SiteProj` project opened and Explorer showed
+   `index.html`.
+3. Opened `index.html` (real read-only approval), **Tools → Context**, entered
+   requested change `Add site home page heading`, conditions
+   `index.html shows Hello world; Site context opens beside the project`, and
+   specification `Static web page with HTML and stylesheet`; clicked **Open
+   context beside project**.
+   - Canonical `V10/dev.development-context.json`: context
+     `devctx-3ff24326d9bf433ba60a6ee5eb1446e4`,
+     `entrySurface = "sites"`, `entrySurfaceLabel = "Sites"`, projectId equal
+     to the product projectId.
+   - Panel showed the `index.html` file pill, specification pill, project
+     revision pill, requested change, completion conditions (2), existing
+     project inputs and the same-review queue.
+   - Evidence: `sites-development-context.png`,
+     `dev.development-context.surface-verification.json`.
+4. **Build → Open project** opened the representative `StackFixture` folder
+   (a disposable existing folder containing `.branches/stack.manifest.json` and
+   `.roots/`). Approved real read/register/folder-read approvals; Explorer
+   showed `.branches`; opened `.branches/stack.manifest.json`, then
+   **Tools → Context**, entered the stack requested change/conditions/
+   specification and clicked **Open context beside project**.
+   - Canonical context `devctx-3ea9944412e64fdab795ee019c6d7a13`,
+     `entrySurface = "stacks"`, `entrySurfaceLabel = "Stacks"`.
+   - Panel showed the manifest file pill, specification pill, project revision
+     pill, requested change, both conditions and existing inputs.
+   - Evidence: `stacks-development-context.png`.
+5. **Build → Open project** opened `StartFixture` (a disposable existing
+   folder with `NOTES.txt`, no configured toolchain). Opened `NOTES.txt`, then
+   **Tools → Context** with requested change `Check build start workspace
+   readiness`, conditions `NOTES.txt shows project notes; Build start context
+   opens beside the project` and specification `Existing folder workspace with
+   no configured toolchain`; clicked **Open context beside project**.
+   - Canonical context `devctx-d876dc711bdb4bc794c97253a6623b96`,
+     `entrySurface = "build-start"`, `entrySurfaceLabel = "Build start"`.
+   - Panel showed the NOTES.txt, specification and project-revision pills,
+     task header, both conditions and existing inputs.
+   - Evidence: `build-start-development-context.png`.
+6. **Approval cancellation recovery:** while opening a folder, dismissing the
+   Home folder approval returned the form to an actionable **Open project** with
+   status “Opening the project folder was cancelled. The same folder can be
+   opened again.” Reopening the same folder succeeded through the normal
+   approvals; it did not create a second context for an already-registered
+   project.
+7. **Restored-workspace automatic opening:** terminated the disposable process
+   and relaunched the same profile/binary. The workspace restored the
+   `SiteProj` workbench and, after the real read-only source approval, the
+   **Development context** panel opened automatically with the saved
+   `index.html`, specification and project-revision pills, requested change,
+   completion conditions and existing inputs. **Open context beside project was
+   not clicked again.** Canonical state was still exactly 3 contexts and 3
+   canonical project/product-binding records, each projectId matching its
+   single product workspace. Evidence:
+   `restored-sites-context-auto-open.png`.
+
+### Profile B — clean-session relaunch for Build start
+
+1. Brand-new profile: Welcome → **Continue locally** → Home → **Files** (opened
+   the real Files workspace; the local `.9to1-files` workspace and Apps/Sites/
+   Projects folders rendered), then **Apps → Build → Open project** for
+   `RestoreProbe` (`NOTES.txt` only).
+2. Opened `NOTES.txt`, **Tools → Context**, entered requested change
+   `Verify restored workspace context`, conditions `NOTES.txt shows clean restore
+   probe; Context reopens automatically after relaunch` and specification
+   `Disposable folder workspace restored after close`. Canonical context
+   `devctx-d1dee4aaf8194d6a8dd092347b36747a` recorded
+   `entrySurface = "build-start"`, `entrySurfaceLabel = "Build start"`.
+   Evidence: `dev.development-context.restored-build-start.json`.
+3. Relaunched the same profile. The restored workbench opened `Build ·
+   NOTES.txt`; after the real read-only approval, the Development context
+   panel **opened automatically** with the saved NOTES.txt/specification/
+   project-revision pills, requested change and both conditions. No start
+   button was clicked. Canonical state remained exactly 1 project and 1 context.
+   Evidence: `restored-build-start-context-auto-open.png`,
+   `dev.projects.restored-build-start.json`.
+4. Files opened normally in this profile; no Files/Spaces edit was made.
+   Evidence: `files-workspace-opened.png`.
+
+### Identity and duplicate check
+
+- Profile A: 3 product workspaces (`SiteProj`, `StackFixture`, `StartFixture`),
+  3 canonical projects, 3 development contexts. Each context's `projectId`
+  equals its single product project/workflow projectId; no duplicate canonical
+  project, duplicate context or duplicate proposal was created.
+- Profile B: 1 product workspace, 1 canonical project, 1 development context,
+  all with the same projectId. Relaunch added none.
+- Code surface was previously real-UI verified on `Program.cs` in R-0008
+  (`development-context-binding-pills-task-header.png`). This pass did not re-run
+  a separate code project; the new source mapping keeps `.cs`, `.csproj`, `.cui`
+  and the other code descriptors on `code`.
+
+### Limits and observed defects
+
+- **Not installed / not exercised:** the disposable profile does not register
+  separate Sites or Stacks native apps/routes. Home Apps listed Build, Data and
+  Games under Develop; Build's New project showed “Website (Sites) ·
+  unavailable” and no Stack starter. Therefore:
+  - the **Sites** surface was verified with a real Website (HTML) project in the
+    Build workbench, not with the separate Sites native authoring page or its
+    preview/publish controls;
+  - the **Stacks** surface was verified with the real Build existing-project
+    workbench and a representative `.branches/stack.manifest.json` fixture; the
+    Stacks native app and Stacks-engine manifest validation were not exercised;
+  - **Build start** was verified through Build's real **Open project** flow with
+    an existing folder whose active source is `NOTES.txt`; no separate Build
+    start app route exists.
+- **Graceful window close preflight failed** in both profiles and left the
+  process running (logs: `shutdown-close-preflight.log`):
+  - clean profile B: `UnauthorizedAccessException: The original Files Home
+    binding retired` while closing the open Files tab (`PrepareClose` →
+    `FilesNativeBrowserSurface.RevalidateOriginalOwnerCoreAsync`);
+  - profile A: a retained `TaskCanceledException` from the dismissed Home
+    approval and the saved-project host close not acknowledged.
+  Automatic restored-workspace opening was therefore verified after process
+  restart/relaunch, not after a clean window close. This is recorded as a defect
+  on `development.context`; it is not claimed as passed.
+- **Not run here:** independent first-use usability review (this is an agent
+  interaction check), Sites preview/publish and Stacks conflict/domain runtime,
+  cross-platform (Wayland/Windows/macOS) behaviour, real remote services, and
+  the Code workflow in this profile.

@@ -386,6 +386,9 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 await RestoreTaskRecoveryAsync(original, project, scope.Token).ConfigureAwait(false);
                 if (!_taskRecoveryHasSavedSnapshot) await RestoreCleanSessionAsync(original, project, scope.Token).ConfigureAwait(false);
             }
+            // The canonical development context is independent of which source-tab
+            // view restored the workspace; reattach its existing panel once.
+            await RestoreDevelopmentContextAsync(original, project, scope.Token).ConfigureAwait(false);
             Task? show = null;
             var dispatcher = Dispatcher.UIThread.InvokeAsync(() =>
             {
