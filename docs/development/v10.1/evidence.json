@@ -2076,6 +2076,11 @@
       "V10-REQ-01924",
       "V10-REQ-01925",
       "V10-REQ-01926"
+    ],
+    "dev.flow-placement-inspector-width": [
+      "V10-REQ-01927",
+      "V10-REQ-01928",
+      "V10-REQ-01929"
     ]
   },
   "product_checks": [

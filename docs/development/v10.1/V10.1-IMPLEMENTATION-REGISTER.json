@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-23T12:52:45.268508+00:00",
+  "generated_at": "2026-12-23T13:11:23.991268+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,17 +11,17 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 1464,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1503,
+      "NOT_STARTED": 1461,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1506,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
-      "NOT_STARTED": 181,
-      "IN_PROGRESS": 95,
+      "NOT_STARTED": 180,
+      "IN_PROGRESS": 96,
       "BLOCKED_OWNER_DECISION": 4
     },
     "foundation_runtime_status_requirements_by_foundation": {
-      "F-INFO": 532,
+      "F-INFO": 535,
       "F-TRUST": 102,
       "F-INTEL": 28,
       "F-PLAT": 103,
@@ -44,9 +44,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 258,
+      "passed": 259,
       "failed": 0,
-      "total": 258,
+      "total": 259,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -2899,11 +2899,13 @@
       "covered_requirement_count": 3,
       "foundation_runtime_verified_requirements": [
         "V10-REQ-01911",
-        "V10-REQ-01912"
+        "V10-REQ-01912",
+        "V10-REQ-01927"
       ],
-      "remaining_requirement_count": 1,
+      "remaining_requirement_count": 0,
       "evidence_checks": [
-        "dev.flow-architecture-workspace"
+        "dev.flow-architecture-workspace",
+        "dev.flow-placement-inspector-width"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
@@ -2963,12 +2965,16 @@
         "WP-INFO-SYNC-COLLAB"
       ],
       "blocked_by_decisions": [],
-      "status": "NOT_STARTED",
+      "status": "IN_PROGRESS",
       "covered_requirement_count": 3,
-      "foundation_runtime_verified_requirements": [],
-      "remaining_requirement_count": 3,
-      "evidence_checks": [],
-      "note": "Not started in the shared foundation runtime programme."
+      "foundation_runtime_verified_requirements": [
+        "V10-REQ-01929"
+      ],
+      "remaining_requirement_count": 2,
+      "evidence_checks": [
+        "dev.flow-placement-inspector-width"
+      ],
+      "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
     {
       "task_id": "WP-APP-FLOW-AI-CROSS",
@@ -2999,14 +3005,16 @@
         "V10-REQ-01923",
         "V10-REQ-01924",
         "V10-REQ-01925",
-        "V10-REQ-01926"
+        "V10-REQ-01926",
+        "V10-REQ-01928"
       ],
-      "remaining_requirement_count": 10,
+      "remaining_requirement_count": 9,
       "evidence_checks": [
         "dev.canvas-output-continuity",
         "dev.flow-architecture-workspace",
         "dev.flow-captions-blocks-recursion",
         "dev.flow-outline-toolbar-new",
+        "dev.flow-placement-inspector-width",
         "dev.flow-reading-insertion",
         "dev.flow-source-reference-blocks"
       ],
@@ -32005,9 +32013,11 @@
       "owning_capability": "CAP-FLOW",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.flow-placement-inspector-width"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01928",
@@ -32016,9 +32026,11 @@
       "owning_capability": "CAP-FLOW",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.flow-placement-inspector-width"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01929",
@@ -32027,9 +32039,11 @@
       "owning_capability": "CAP-FLOW",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.flow-placement-inspector-width"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01930",

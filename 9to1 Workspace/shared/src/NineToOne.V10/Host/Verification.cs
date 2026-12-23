@@ -280,6 +280,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.flow-reading-insertion", FlowReadingInsertionAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-source-reference-blocks", FlowSourceReferenceBlocksAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-captions-blocks-recursion", FlowCaptionsBlocksRecursionAsync).ConfigureAwait(false);
+        await Add(checks, "dev.flow-placement-inspector-width", FlowPlacementInspectorWidthAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -45776,6 +45777,131 @@ public sealed class VerificationRunner
             "Blank placement/original/override/caption/section/policy/cycle text, incomplete overflow/target/cycle lists, zero depth limit or disabled caption/reorder/duplicate/recursion safeguards were treated as valid");
 
         return "Flow captions and section titles: the block menu offers Add caption and, for source placements, Override displayed heading; captions are Flow-owned text directly below the placement that remains separately editable; overrides change only placement presentation while the source label retains the original section name in its details; removing a caption is an ordinary undoable Flow edit; source-derived caption references use normal citations/links rather than silently editable copies. Reorder and duplicate: dragging the block grip previews a full-width insertion marker, auto-scrolls the document at its edges and commits on a valid drop; dragging selected text inside a block remains text selection; the overflow offers Move earlier, Move later, Move to position, Duplicate block/placement, Properties and Remove; Move to position lists surrounding headings and numbered boundaries; duplicating owned content creates new identities while duplicating a reference creates a new placement of the same source; one Undo restores the prior composition order. Recursive references: inserting a Flow section uses its stable section and revision policy; the source picker detects direct/indirect self-reference before creation and explains the cycle with relevant source names; it offers Choose another section or Insert a permitted independent snapshot where possible; source expansion has a declared bounded depth and names a diagnostic if exceeded; it never hangs the reader, repeatedly duplicates content or silently omits a circular branch. Validation certified\";";
+    }
+
+    private async Task<string> FlowPlacementInspectorWidthAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FlowPlacementView> PlacementAsync(FlowPlacementRequest request) =>
+            await rt.FlowPlacement.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await PlacementAsync(new FlowPlacementRequest("PlacementInspector",
+            DocumentId: "flow-doc-1", SelectedContentName: "Risks",
+            IsReference: true, SourceSection: "Quarterly plan › Risks",
+            RevisionPolicies: ["Live", "Pinned"], SelectedPolicy: "Live",
+            WidthChoices: ["Standard", "Full width", "Custom"],
+            WidthChoice: "Custom", CustomWidth: "720 px",
+            WidthBounds: "320-1200 px", SpaceBefore: "12 px", SpaceAfter: "16 px",
+            FormattingOptions: ["Preserve source formatting", "Use Flow styles"],
+            FormattingChoice: "Use Flow styles",
+            FooterControls: ["Done", "Open original", "Remove appearance"],
+            PendingField: "Space after",
+            InspectorTitledPlacementWithContentNameAndReferenceSourceSectionRevisionFirst: true,
+            InspectorTitledPropertiesInsteadOfPlacementOrOmitsContentName: true,
+            ReferenceInspectorHidesSourceSectionOrRevisionPolicy: true,
+            ContentWidthOffersStandardFullWidthCustomWithNumericUnitsAndBounds: true,
+            CustomWidthMissingUnitsOrBounds: true,
+            SpaceBeforeAndSpaceAfterAreLabelledNumericFields: true,
+            SpaceFieldsUnlabelledOrNonNumeric: true,
+            SourceFormattingOffersPreserveSourceAndUseFlowStylesWhereSupported: true,
+            FormattingOptionsMissingOrUnsupportedRestyleOffered: true,
+            FooterContainsDoneOpenOriginalRemoveAppearanceAsDistinctControls: true,
+            FooterControlsMergedOrMissing: true,
+            DoneValidatesPendingFieldsRetainsValidChangesReturnsFocusToPlacement: true,
+            DoneSkipsValidationOrLosesFocus: true,
+            CurrentWidthPreset: "Standard", DraggedWidthPreview: "640 px",
+            PriorWidth: "Standard", InvalidSpaceInput: "-4 px",
+            SpaceInlineError: "Space must be a finite non-negative value",
+            MinimumMeaningfulWidth: "1400 px", ViewportWidth: "900 px",
+            ChangingWidthPresetCommitsOneLayoutOperation: true,
+            WidthPresetCommitsMultipleOperationsOrMovesPlacement: true,
+            DraggingSideHandlePreviewsCustomWidthWithNumericIndicatorReleaseCommitsEscapeRestoresPrior: true,
+            DraggingLosesNumericIndicatorReleaseOrEscapeRestore: true,
+            SpaceBeforeAfterAcceptFiniteNonNegativeValuesWithInlineErrorForInvalidInput: true,
+            InvalidSpaceAcceptedOrNoInlineError: true,
+            DoNotInsertBlankParagraphsIntoOriginal: true,
+            BlankParagraphsInsertedIntoOriginal: true,
+            LayoutRemainsEditableWhenFlowEditableButSourceViewOnly: true,
+            SourceViewOnlyBlocksFlowLayoutEditing: true,
+            MinimumWidthExceedingViewportOffersHorizontalInspectionOrOpenOriginalKeepingCaptionControlsReachable: true,
+            WidePlacementHidesCaptionControlsOrViewportInspection: true,
+            PlacementAndSourceManagementSectionDeclared: true)).ConfigureAwait(false);
+        Expect(all.PlacementAndSourceManagementSectionPresent &&
+               all.InspectorTitledPlacementWithContentNameAndReferenceSourceSectionRevisionFirst &&
+               !all.InspectorTitledPropertiesInsteadOfPlacementOrOmitsContentName &&
+               !all.ReferenceInspectorHidesSourceSectionOrRevisionPolicy &&
+               all.ContentWidthOffersStandardFullWidthCustomWithNumericUnitsAndBounds &&
+               all.WidthChoices.SequenceEqual(
+                   ["Standard", "Full width", "Custom"], StringComparer.Ordinal) &&
+               !all.CustomWidthMissingUnitsOrBounds &&
+               all.SpaceBeforeAndSpaceAfterAreLabelledNumericFields &&
+               !all.SpaceFieldsUnlabelledOrNonNumeric &&
+               all.SourceFormattingOffersPreserveSourceAndUseFlowStylesWhereSupported &&
+               all.FormattingOptions.SequenceEqual(
+                   ["Preserve source formatting", "Use Flow styles"], StringComparer.Ordinal) &&
+               !all.FormattingOptionsMissingOrUnsupportedRestyleOffered &&
+               all.FooterContainsDoneOpenOriginalRemoveAppearanceAsDistinctControls &&
+               all.FooterControls.SequenceEqual(
+                   ["Done", "Open original", "Remove appearance"], StringComparer.Ordinal) &&
+               !all.FooterControlsMergedOrMissing &&
+               all.DoneValidatesPendingFieldsRetainsValidChangesReturnsFocusToPlacement &&
+               !all.DoneSkipsValidationOrLosesFocus &&
+               all.ChangingWidthPresetCommitsOneLayoutOperation &&
+               !all.WidthPresetCommitsMultipleOperationsOrMovesPlacement &&
+               all.DraggingSideHandlePreviewsCustomWidthWithNumericIndicatorReleaseCommitsEscapeRestoresPrior &&
+               !all.DraggingLosesNumericIndicatorReleaseOrEscapeRestore &&
+               all.SpaceBeforeAfterAcceptFiniteNonNegativeValuesWithInlineErrorForInvalidInput &&
+               !all.InvalidSpaceAcceptedOrNoInlineError &&
+               all.DoNotInsertBlankParagraphsIntoOriginal &&
+               !all.BlankParagraphsInsertedIntoOriginal &&
+               all.LayoutRemainsEditableWhenFlowEditableButSourceViewOnly &&
+               !all.SourceViewOnlyBlocksFlowLayoutEditing &&
+               all.MinimumWidthExceedingViewportOffersHorizontalInspectionOrOpenOriginalKeepingCaptionControlsReachable &&
+               !all.WidePlacementHidesCaptionControlsOrViewportInspection,
+            "Flow placement inspector/width did not satisfy Placement title/content name/reference-first fields, Standard/Full-width/Custom choices with units/bounds, labelled numeric spacing, Preserve/Flow-style formatting options, Done/Open original/Remove appearance footer, Done validation/focus return, single layout-op preset commits, side-handle preview/release/Escape restore, finite non-negative inline-error spacing, no blank paragraph insertion, editable Flow layout with view-only source or wide-placement horizontal/Open-original inspection keeping caption/controls reachable");
+
+        var wrong = await PlacementAsync(new FlowPlacementRequest("PlacementInspector",
+            SelectedContentName: "", SourceSection: "",
+            RevisionPolicies: ["Pinned"], SelectedPolicy: "Auto",
+            WidthChoices: ["Standard", "Custom"], WidthChoice: "Wide",
+            CustomWidth: "", WidthBounds: "",
+            SpaceBefore: "", SpaceAfter: "",
+            FormattingOptions: ["Use Flow styles"], FormattingChoice: "Auto",
+            FooterControls: ["Done"], PendingField: "",
+            InspectorTitledPlacementWithContentNameAndReferenceSourceSectionRevisionFirst: true,
+            ContentWidthOffersStandardFullWidthCustomWithNumericUnitsAndBounds: true,
+            SpaceBeforeAndSpaceAfterAreLabelledNumericFields: true,
+            SourceFormattingOffersPreserveSourceAndUseFlowStylesWhereSupported: true,
+            FooterContainsDoneOpenOriginalRemoveAppearanceAsDistinctControls: true,
+            DoneValidatesPendingFieldsRetainsValidChangesReturnsFocusToPlacement: false,
+            ChangingWidthPresetCommitsOneLayoutOperation: false,
+            DraggedWidthPreview: "", PriorWidth: "",
+            DraggingSideHandlePreviewsCustomWidthWithNumericIndicatorReleaseCommitsEscapeRestoresPrior: true,
+            InvalidSpaceInput: "", SpaceInlineError: "",
+            SpaceBeforeAfterAcceptFiniteNonNegativeValuesWithInlineErrorForInvalidInput: true,
+            DoNotInsertBlankParagraphsIntoOriginal: false,
+            LayoutRemainsEditableWhenFlowEditableButSourceViewOnly: false,
+            MinimumMeaningfulWidth: "", ViewportWidth: "",
+            MinimumWidthExceedingViewportOffersHorizontalInspectionOrOpenOriginalKeepingCaptionControlsReachable: true,
+            PlacementAndSourceManagementSectionDeclared: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.PlacementAndSourceManagementSectionPresent &&
+               !wrong.InspectorTitledPlacementWithContentNameAndReferenceSourceSectionRevisionFirst &&
+               !wrong.ContentWidthOffersStandardFullWidthCustomWithNumericUnitsAndBounds &&
+               !wrong.SpaceBeforeAndSpaceAfterAreLabelledNumericFields &&
+               !wrong.SourceFormattingOffersPreserveSourceAndUseFlowStylesWhereSupported &&
+               !wrong.FooterContainsDoneOpenOriginalRemoveAppearanceAsDistinctControls &&
+               !wrong.DoneValidatesPendingFieldsRetainsValidChangesReturnsFocusToPlacement &&
+               !wrong.ChangingWidthPresetCommitsOneLayoutOperation &&
+               !wrong.DraggingSideHandlePreviewsCustomWidthWithNumericIndicatorReleaseCommitsEscapeRestoresPrior &&
+               !wrong.SpaceBeforeAfterAcceptFiniteNonNegativeValuesWithInlineErrorForInvalidInput &&
+               !wrong.DoNotInsertBlankParagraphsIntoOriginal &&
+               !wrong.LayoutRemainsEditableWhenFlowEditableButSourceViewOnly &&
+               !wrong.MinimumWidthExceedingViewportOffersHorizontalInspectionOrOpenOriginalKeepingCaptionControlsReachable,
+            "Blank name/source/width/spacing/pending/preview/error/bounds strings, incomplete policy/choice/footer lists, invalid policy/width/format choice or disabled placement/width/spacing safeguards were treated as valid");
+
+        return "Flow placement inspector and width/spacing: Properties opens a right inspector titled Placement with the selected content name below; source section and revision policy appear first for references; content width follows with Standard, Full width and Custom choices where Custom exposes a numeric width with units and bounds; Space before and Space after are labelled numeric fields; source formatting offers Preserve source formatting and Use Flow styles where supported; the footer contains Done, Open original and Remove appearance as distinct controls; Done validates pending fields, retains valid changes and returns focus to the placement. Changing a width preset commits one layout operation on this placement; dragging a side handle previews custom width with a numeric indicator, commits on release and Escape restores the prior value; Space fields accept finite non-negative values with inline errors for invalid input and never insert blank paragraphs into the original; layout remains editable when Flow is editable while the source is view-only; placements whose minimum meaningful width exceeds the viewport offer horizontal inspection or Open original while keeping caption and controls reachable. The Placement and source management section is declared. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
