@@ -294,6 +294,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.decks-rating-controls-history", DecksRatingControlsHistoryAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-rich-card-editor", DecksRichCardEditorAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-card-properties-embedded", DecksCardPropertiesEmbeddedAsync).ConfigureAwait(false);
+        await Add(checks, "dev.decks-bulk-import-recovery", DecksBulkImportRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -47949,6 +47950,306 @@ public sealed class VerificationRunner
         !v.PointerAndNumericGeometrySelectionsDiverge &&
         !v.InkModeImplicitInputOrDoneDrawingMisplacedOrBlocksTouchScrollOutside &&
         !v.MissingAssetPlaceholderUnboundedUnnamedOrErasesSideContent;
+
+    private async Task<string> DecksBulkImportRecoveryAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<DecksBulkView> BulkAsync(DecksBulkRequest request) =>
+            await rt.DecksBulk.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await BulkAsync(new DecksBulkRequest("OpenBulkOperations")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Bulk operations, import and recovery" &&
+               all.Action == "OpenBulkOperations" && all.SetId == "deck-set-1" &&
+               all.SetTitle == "Cell Biology" && all.DestinationSetId == "deck-set-2" &&
+               all.BulkDialogWideHeadingNamesSelectedCountAndSet &&
+               all.BulkDialogHeading == "Bulk edit 3 cards in Cell Biology" &&
+               all.SelectedCount == 3 &&
+               all.LeftColumnListsImmutableTargetIdentitiesWithInclusionCheckboxes &&
+               all.ImmutableTargetIds.SequenceEqual(
+                   ["card-1", "card-2", "card-3"], StringComparer.Ordinal) &&
+               all.IncludedTargetCount == 3 && all.InclusionCheckboxes &&
+               all.RightColumnHasOperationSideAndOperationSpecificValues &&
+               all.RightColumnFields.SequenceEqual(
+                   ["Operation", "Side", "Operation-specific values"], StringComparer.Ordinal) &&
+               all.OperationsOfferReplaceTextAppendTextSetFormattingSetBackgroundSetTopicChangeMembership &&
+               all.BulkOperations.SequenceEqual(
+                   ["Replace text", "Append text", "Set formatting", "Set background",
+                    "Set topic", "Change membership"], StringComparer.Ordinal) &&
+               all.SideOffersFrontBackBothWhereApplicable &&
+               all.BulkSides.SequenceEqual(["Front", "Back", "Both"], StringComparer.Ordinal) &&
+               all.PreviewChangesDisplaysPerCardBeforeAfterResultsBeneathControls &&
+               all.PreviewHeading == "Preview changes" &&
+               all.PreviewResults.SequenceEqual(
+                   ["card-1: mitochondria -> powerhouse", "card-2: mitochondria -> powerhouse",
+                    "card-3: mitochondria -> powerhouse"], StringComparer.Ordinal) &&
+               all.PreviewRevisions.SequenceEqual([4, 4, 3]) &&
+               all.CurrentRevisions.SequenceEqual([4, 4, 3]) &&
+               all.PreviewShownBeneathControls &&
+               all.ApplyReviewedChangesEnabledOnlyForPreviewAndChecksCurrentRevisions &&
+               all.ApplyEnabled && all.ApplyLabel == "Apply reviewed changes" &&
+               all.CancelPreservesContentAndReturnsSameRailSelection &&
+               all.CancelLabel == "Cancel" &&
+               all.RailSelectionBefore.SequenceEqual(
+                   ["card-1", "card-2", "card-3"], StringComparer.Ordinal) &&
+               all.RailSelectionAfterCancel.SequenceEqual(
+                   ["card-1", "card-2", "card-3"], StringComparer.Ordinal) &&
+               all.ContentBeforeCancel == all.ContentAfterCancel &&
+               all.ImportAcceptsNativeStructuredDecksJsonCsvTsvThroughSharedImportFlow &&
+               all.ImportFlow == "Shared import flow" &&
+               all.ImportFormats.SequenceEqual(
+                   ["Native structured Decks JSON", "CSV", "TSV"], StringComparer.Ordinal) &&
+               all.ImportFormat == "Native structured Decks JSON" && all.SourceFile == "cards.json" &&
+               all.MappingPagePlacesSourceColumnsLeftAndMappingsRight &&
+               all.MappingPageLayout == "Source columns left; mapping targets right" &&
+               all.SourceColumns.SequenceEqual(
+                   ["Front", "Back", "Label", "Subject", "Topic", "Asset"], StringComparer.Ordinal) &&
+               all.MappingTargets.SequenceEqual(
+                   ["Front", "Back", "Label", "Subject", "Topic", "Asset mappings"], StringComparer.Ordinal) &&
+               all.FirstRowContainsHeadingsAndDelimiterOptionsSitAbovePreviewTable &&
+               all.FirstRowHeadings && all.DelimiterOptions.SequenceEqual(
+                   ["Comma", "Tab"], StringComparer.Ordinal) &&
+               all.Delimiter == "Comma" && all.PreviewTableHeading == "Preview table" &&
+               all.NativeImportRetainsStructuredEditableObjectsAndUnknownCompatibleFields &&
+               all.NativeStructuredObjectsRetained && all.NativeUnknownCompatibleFieldsRetained &&
+               !all.SimplifiedImportsIdentifyUnsupportedFormattingOrAssets &&
+               all.CreateCardsNamesValidCountAndDestinationSet && all.ValidRowCount == 3 &&
+               all.DestinationSetId == "deck-set-2" &&
+               all.CreateCardsLabel == "Create 3 cards in deck-set-2" &&
+               all.InvalidRowsRemainInspectable && all.InvalidRowCount == 1 &&
+               all.InvalidRowsInspectable &&
+               all.RowOutcomes.SequenceEqual(
+                   ["row-1: Valid", "row-2: Valid", "row-3: Valid", "row-4: Invalid - missing Front"],
+                   StringComparer.Ordinal) &&
+               all.IncludeValidRowsOnlyRequiresExplicitChoiceAndProducesPerRowOutcomes &&
+               all.IncludeValidRowsOnlyExplicit && all.IncludeValidRowsOnlyChosen &&
+               all.IncludedImportRowCount == 3 &&
+               all.ExportUsesSharedDialogWithAllCardsSelectedCardsAndExplicitNativeJsonCsvTsvFlattenPng &&
+               all.ExportScopes.SequenceEqual(["All cards", "Selected cards"], StringComparer.Ordinal) &&
+               all.ExportScope == "All cards" &&
+               all.ExportFormats.SequenceEqual(
+                   ["Native editable JSON", "CSV", "TSV", "Flatten to images (PNG)"],
+                   StringComparer.Ordinal) &&
+               all.ExportFormat == "Native editable JSON" &&
+               all.NativeJsonRetainsStructuredEditableSidesAndObjectRelationships &&
+               all.NativeJsonStructuredSidesAndObjectRelationshipsRetained &&
+               all.CsvTsvOutputPreviewsRichContentFormattingAndAssetLossesBeforeExportAndRequiresAcceptance &&
+               all.ConversionLossPreview.SequenceEqual(
+                   ["Rich content", "Formatting", "Assets"], StringComparer.Ordinal) &&
+               all.ConversionAccepted &&
+               all.FlattenToImagesPreviewsLossOfEditabilityAndEmitsOnePngFrontBackPerCardInZip &&
+               all.FlattenLossPreview.SequenceEqual(["Loss of editability"], StringComparer.Ordinal) &&
+               all.FlattenPreviewAccepted && all.ExportZipName == "deck-set-1-export.zip" &&
+               all.ExportCardCount == 2 && all.ZipPngCount == 4 &&
+               all.ZeroPaddedFilenamesFollowCurrentSetMembershipOrderFrontBeforeBack &&
+               all.FlattenFilenames.SequenceEqual(
+                   ["0001-front.png", "0001-back.png", "0002-front.png", "0002-back.png"],
+                   StringComparer.Ordinal) &&
+               all.JsonManifestRecordsOrderFilenamesSetIdCardIdsSideAndCapturedRevisions &&
+               all.ManifestPath == "manifest.json" &&
+               all.ManifestFields.SequenceEqual(
+                   ["order", "filenames", "SetID", "CardIDs", "side", "captured revisions"],
+                   StringComparer.Ordinal) &&
+               all.ExportedCardIds.SequenceEqual(["card-1", "card-2"], StringComparer.Ordinal) &&
+               all.ManifestCardIds.SequenceEqual(["card-1", "card-2"], StringComparer.Ordinal) &&
+               all.ManifestCapturedRevisions.SequenceEqual([4, 4]) &&
+               all.PersonalReviewEvidenceExcludedAndExportHistoryIsSeparateAction &&
+               all.PersonalReviewEvidenceExcluded && all.ExportHistorySeparateAction &&
+               all.CreationAndImportRetriesRetainOperationIdentityAndReconcilePartialSuccessBeforeAddingMore &&
+               all.OperationId == "import-op-1" && all.RetryOperationIdentity == "import-op-1" &&
+               all.ConfirmedCreatedCardIds.SequenceEqual(["card-1", "card-2"], StringComparer.Ordinal) &&
+               all.ReconcilesPartialSuccessBeforeAddingMore && all.RetryAddedCardCount == 1 &&
+               all.NoRetryDuplicatesCardsAlreadyConfirmedAsCreated && all.DuplicateCreatedCardCount == 0 &&
+               all.TrashExposesSeparateCardsAndSetsViews &&
+               all.TrashViews.SequenceEqual(["Cards", "Sets"], StringComparer.Ordinal) &&
+               all.ActiveTrashView == "Cards" &&
+               all.TrashRowsShowLabelDeletionTimeAndAffectedMemberships &&
+               all.TrashRowFields.SequenceEqual(
+                   ["Label", "Deletion time", "Affected memberships"], StringComparer.Ordinal) &&
+               all.TrashLabel == "Card 3" && all.DeletionTime == "2026-12-23T18:00:00Z" &&
+               all.AffectedMemberships.SequenceEqual(
+                   ["deck-set-1", "deck-set-2"], StringComparer.Ordinal) &&
+               all.RestoreRetainsOriginalIdentityAndOffersDestinationIfFormerSetMissing &&
+               all.OriginalCardIdentity == "card-3" && all.RestoredCardIdentity == "card-3" &&
+               all.FormerSetMissing && all.FormerSetMissingDestination == "deck-set-fallback" &&
+               all.RestoreDestination == "deck-set-fallback" &&
+               all.ContentSaveFlushesSetCardEditsOnlyWhileReviewRecordsRetainSeparateState &&
+               all.ContentSaveScope == "Set/card edits only" &&
+               all.ReviewStateBeforeSave == all.ReviewStateAfterSave &&
+               all.FailedSavesPreserveBothSidesAndPreviousValidRevision &&
+               all.PreservedFrontDraft == all.FailedSaveFrontDraft &&
+               all.PreservedBackDraft == all.FailedSaveBackDraft &&
+               all.PreviousValidRevision == 4 && all.RevisionAfterFailedSave == 4 &&
+               all.ReopeningAfterInterruptionOffersSharedRecoveryComparisonForExactCard &&
+               all.InterruptedCardId == "card-3" && all.RecoveryComparisonCardId == "card-3" &&
+               all.RestoredDraftsCannotAttachToNextVirtualisedRailRow &&
+               all.RecoveredDraftCardId == "card-3" &&
+               all.RailRowIdentities.SequenceEqual(
+                   ["card-1", "card-2", "card-3"], StringComparer.Ordinal) &&
+               all.NextVirtualisedRailRowCardId == "card-4" &&
+               noProhibited(all),
+            "Bulk operations/import/recovery did not satisfy wide count/set Bulk edit heading, immutable target list/inclusion, right operation/side/value fields with all operations/sides, per-card revision-checked preview and cancel preservation, shared import flow/formats/mapping/headings/delimiters/native retention and simplified loss notices, valid-count/destination label, invalid inspection and explicit valid-only per-row outcomes, export scopes/formats and Native JSON/CSV-TSV loss acceptance/Flatten PNG ZIP ordering/manifest/excluded review evidence, retry operation/reconciliation/no duplicates, separate Trash Cards/Sets rows/restore destination, content-only save leaving review state, failed-save draft/revision preservation or exact-card interruption recovery/rail-row isolation");
+
+        var simplified = await BulkAsync(new DecksBulkRequest("OpenBulkOperations",
+            ImportFormat: "CSV", ImportMode: "Simplified",
+            SimplifiedLossNotices: ["Unsupported rich formatting", "Unsupported asset"]))
+            .ConfigureAwait(false);
+        Expect(simplified.SimplifiedImportsIdentifyUnsupportedFormattingOrAssets &&
+               !simplified.NativeImportRetainsStructuredEditableObjectsAndUnknownCompatibleFields &&
+               noProhibited(simplified),
+            "Simplified import did not identify unsupported formatting/assets or native retention leaked into simplified mode");
+
+        var wrong = await BulkAsync(new DecksBulkRequest("",
+            SetId: "", SetTitle: "", DestinationSetId: "", BulkDialogHeading: "",
+            SelectedCount: 0, ImmutableTargetIds: ["card-1"], IncludedTargetCount: 2,
+            InclusionCheckboxes: false, RightColumnFields: ["Operation"],
+            BulkOperations: ["Replace text"], BulkOperation: "Unknown",
+            BulkSides: ["Front"], BulkSide: "Unknown", FindValue: "", OperationValue: "",
+            PreviewResults: ["card-1: before -> after"], PreviewHeading: "",
+            PreviewRevisions: [4], CurrentRevisions: [3], PreviewShownBeneathControls: false,
+            ApplyEnabled: false, ApplyLabel: "", CancelLabel: "",
+            RailSelectionBefore: ["card-1"], RailSelectionAfterCancel: ["card-2"],
+            ContentBeforeCancel: "changed", ContentAfterCancel: "other",
+            ImportFlow: "Bypassed", ImportFormats: ["CSV"], ImportFormat: "Unknown",
+            SourceFile: "", ImportMode: "Unknown", SourceColumns: ["Front"],
+            MappingTargets: ["Front"], MappingPageLayout: "Wrong", FirstRowHeadings: false,
+            DelimiterOptions: ["Semicolon"], Delimiter: "Unknown", PreviewTableHeading: "",
+            NativeStructuredObjectsRetained: false, NativeUnknownCompatibleFieldsRetained: false,
+            SimplifiedLossNotices: ["Unsupported formatting"], ValidRowCount: 0, InvalidRowCount: 0,
+            RowOutcomes: ["row-1: Valid"], CreateCardsLabel: "Create cards",
+            InvalidRowsInspectable: false, IncludeValidRowsOnlyExplicit: false,
+            IncludeValidRowsOnlyChosen: false, IncludedImportRowCount: 0,
+            ExportScopes: ["All cards"], ExportScope: "Unknown",
+            ExportFormats: ["Native editable JSON"], ExportFormat: "Unknown",
+            NativeJsonStructuredSidesAndObjectRelationshipsRetained: false,
+            ConversionLossPreview: ["Rich content"], ConversionAccepted: false,
+            FlattenLossPreview: ["Loss"], FlattenPreviewAccepted: false, ExportZipName: "",
+            ExportCardCount: 2, ZipPngCount: 2,
+            FlattenFilenames: ["01-front.png", "01-back.png"], ManifestPath: "",
+            ManifestFields: ["order"], ExportedCardIds: ["card-1"],
+            ManifestCardIds: ["card-2"], ManifestCapturedRevisions: [4, 4, 4],
+            PersonalReviewEvidenceExcluded: false, ExportHistorySeparateAction: false,
+            OperationId: "op-1", RetryOperationIdentity: "op-2",
+            ConfirmedCreatedCardIds: ["card-1", "card-1"],
+            ReconcilesPartialSuccessBeforeAddingMore: false, RetryAddedCardCount: 0,
+            DuplicateCreatedCardCount: 1, TrashViews: ["Cards"], ActiveTrashView: "Unknown",
+            TrashRowFields: ["Label"], TrashLabel: "", DeletionTime: "",
+            AffectedMemberships: ["deck-set-1"], OriginalCardIdentity: "card-3",
+            RestoredCardIdentity: "card-other", FormerSetMissing: true,
+            FormerSetMissingDestination: "", RestoreDestination: "",
+            ContentSaveScope: "All content", ReviewStateBeforeSave: "Pending",
+            ReviewStateAfterSave: "Changed", FailedSaveFrontDraft: "",
+            FailedSaveBackDraft: "back", PreservedFrontDraft: "front",
+            PreservedBackDraft: "other", PreviousValidRevision: 0,
+            RevisionAfterFailedSave: 2, InterruptedCardId: "card-3",
+            RecoveryComparisonCardId: "card-4", RecoveredDraftCardId: "card-other",
+            RailRowIdentities: ["card-1"], NextVirtualisedRailRowCardId: "card-other",
+            BulkDialogNotWideOrHeadingOmitsSelectedCountOrSet: true,
+            LeftColumnOmitsImmutableIdentitiesOrInclusionCheckboxes: true,
+            RightColumnOmitsOperationSideOrOperationValues: true,
+            OperationsOmitRequiredOperation: true,
+            SideOmitsFrontBackOrBoth: true,
+            PreviewDoesNotShowPerCardBeforeAfterBeneathControls: true,
+            ApplyEnabledWithoutPreviewOrSkipsCurrentRevisionCheck: true,
+            CancelChangesContentOrRailSelection: true,
+            ImportRejectsOrBypassesSharedFlowOrFormats: true,
+            MappingPageSourceColumnsNotLeftOrMappingsNotRightOrIncomplete: true,
+            FirstRowHeadingsOrDelimiterOptionsMissingOrBelowPreview: true,
+            NativeImportDropsStructuredObjectsOrUnknownCompatibleFields: true,
+            SimplifiedImportDoesNotIdentifyUnsupportedFormattingOrAssets: true,
+            CreateCardsOmitsValidCountOrDestinationSet: true,
+            InvalidRowsNotInspectable: true,
+            IncludeValidRowsOnlyImplicitOrOmitsPerRowOutcomes: true,
+            ExportOmitsAllSelectedScopeOrExplicitFormat: true,
+            NativeJsonDropsStructuredSidesOrObjectRelationships: true,
+            CsvTsvExportsWithoutLossPreviewOrAcceptance: true,
+            FlattenOmitsEditabilityLossPreviewOrPngPairZip: true,
+            FilenamesNotZeroPaddedOrOutOfMembershipOrSideOrder: true,
+            ManifestOmitsOrderFilenamesSetIdCardIdsSideOrCapturedRevisions: true,
+            PersonalReviewEvidenceIncludedOrExportHistoryNotSeparate: true,
+            RetryChangesOperationIdentityOrSkipsPartialReconciliation: true,
+            RetryDuplicatesConfirmedCards: true,
+            TrashMissingCardsOrSetsView: true,
+            TrashRowsOmitLabelDeletionTimeOrAffectedMemberships: true,
+            RestoreChangesIdentityOrLacksMissingSetDestination: true,
+            ContentSaveFlushesReviewRecordsOrLeavesEditsUnflushed: true,
+            FailedSaveLosesSideOrReplacesPreviousValidRevision: true,
+            InterruptionRecoveryOmitsExactCardOrSharedComparison: true,
+            RestoredDraftAttachesToNextVirtualisedRailRow: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial IDs/headings/labels/values/preview/revisions/delimiters/outcomes/formats/losses/filenames/manifest/memberships/deletion/drafts/content, invalid operations/sides/mapping layout/import mode/export scope/format/zip counts/retry/trash/save/recovery/rail-row state or prohibited bulk-dialog/column/preview/apply/cancel/import/native/simplified/export/manifest/review/retry/trash/restore/save/interruption safeguards were treated as valid");
+
+        return "Decks bulk operations, import and recovery: Bulk edit opens a wide dialog whose heading names selected count and set, left column lists immutable target identities with inclusion checkboxes and right column Operation/Side/operation-specific values for Replace text/Append text/Set formatting/Set background/Set topic/Change membership with Front/Back/Both; Preview changes shows per-card before/after beneath controls, Apply reviewed changes is enabled only after preview and checks current revisions, and Cancel preserves content and rail selection. Import accepts native structured Decks JSON, CSV and TSV through the shared flow with source columns left and Front/Back/Label/Subject/Topic/asset mappings right, headings and delimiter options above the preview table; native imports retain structured editable objects/unknown compatible fields while simplified imports identify unsupported formatting/assets, Create cards names valid count/destination set, invalid rows stay inspectable, and Include valid rows only is explicit with per-row outcomes. Export offers All cards/Selected cards and Native editable JSON/CSV/TSV/Flatten to images (PNG); Native JSON keeps structured sides/relationships, CSV/TSV preview rich-content/formatting/asset losses for acceptance, Flatten previews editability loss and emits Front/Back PNG pairs in membership order in a ZIP with a JSON manifest of order/filenames/SetID/CardIDs/side/revisions; personal review evidence is excluded and history remains separate. Creation/import retries keep operation identity, reconcile partial success before adding cards and never duplicate confirmed cards. Trash has separate Cards/Sets views with label/deletion time/affected memberships and restore keeps identity with destination if the former set is missing; content Save flushes only set/card edits while review records remain separate, failed saves preserve both sides/previous revision, reopening offers exact-card recovery comparison, and restored drafts cannot attach to the next virtualised rail row. Validation certified\";";
+    }
+
+    private static bool all0(DecksBulkView v) =>
+        !v.BulkDialogWideHeadingNamesSelectedCountAndSet &&
+        !v.LeftColumnListsImmutableTargetIdentitiesWithInclusionCheckboxes &&
+        !v.RightColumnHasOperationSideAndOperationSpecificValues &&
+        !v.OperationsOfferReplaceTextAppendTextSetFormattingSetBackgroundSetTopicChangeMembership &&
+        !v.SideOffersFrontBackBothWhereApplicable &&
+        !v.PreviewChangesDisplaysPerCardBeforeAfterResultsBeneathControls &&
+        !v.ApplyReviewedChangesEnabledOnlyForPreviewAndChecksCurrentRevisions &&
+        !v.CancelPreservesContentAndReturnsSameRailSelection &&
+        !v.ImportAcceptsNativeStructuredDecksJsonCsvTsvThroughSharedImportFlow &&
+        !v.MappingPagePlacesSourceColumnsLeftAndMappingsRight &&
+        !v.FirstRowContainsHeadingsAndDelimiterOptionsSitAbovePreviewTable &&
+        !v.NativeImportRetainsStructuredEditableObjectsAndUnknownCompatibleFields &&
+        !v.SimplifiedImportsIdentifyUnsupportedFormattingOrAssets &&
+        !v.CreateCardsNamesValidCountAndDestinationSet &&
+        !v.InvalidRowsRemainInspectable &&
+        !v.IncludeValidRowsOnlyRequiresExplicitChoiceAndProducesPerRowOutcomes &&
+        !v.ExportUsesSharedDialogWithAllCardsSelectedCardsAndExplicitNativeJsonCsvTsvFlattenPng &&
+        !v.NativeJsonRetainsStructuredEditableSidesAndObjectRelationships &&
+        !v.CsvTsvOutputPreviewsRichContentFormattingAndAssetLossesBeforeExportAndRequiresAcceptance &&
+        !v.FlattenToImagesPreviewsLossOfEditabilityAndEmitsOnePngFrontBackPerCardInZip &&
+        !v.ZeroPaddedFilenamesFollowCurrentSetMembershipOrderFrontBeforeBack &&
+        !v.JsonManifestRecordsOrderFilenamesSetIdCardIdsSideAndCapturedRevisions &&
+        !v.PersonalReviewEvidenceExcludedAndExportHistoryIsSeparateAction &&
+        !v.CreationAndImportRetriesRetainOperationIdentityAndReconcilePartialSuccessBeforeAddingMore &&
+        !v.NoRetryDuplicatesCardsAlreadyConfirmedAsCreated &&
+        !v.TrashExposesSeparateCardsAndSetsViews &&
+        !v.TrashRowsShowLabelDeletionTimeAndAffectedMemberships &&
+        !v.RestoreRetainsOriginalIdentityAndOffersDestinationIfFormerSetMissing &&
+        !v.ContentSaveFlushesSetCardEditsOnlyWhileReviewRecordsRetainSeparateState &&
+        !v.FailedSavesPreserveBothSidesAndPreviousValidRevision &&
+        !v.ReopeningAfterInterruptionOffersSharedRecoveryComparisonForExactCard &&
+        !v.RestoredDraftsCannotAttachToNextVirtualisedRailRow;
+
+    private static bool noProhibited(DecksBulkView v) =>
+        !v.BulkDialogNotWideOrHeadingOmitsSelectedCountOrSet &&
+        !v.LeftColumnOmitsImmutableIdentitiesOrInclusionCheckboxes &&
+        !v.RightColumnOmitsOperationSideOrOperationValues &&
+        !v.OperationsOmitRequiredOperation &&
+        !v.SideOmitsFrontBackOrBoth &&
+        !v.PreviewDoesNotShowPerCardBeforeAfterBeneathControls &&
+        !v.ApplyEnabledWithoutPreviewOrSkipsCurrentRevisionCheck &&
+        !v.CancelChangesContentOrRailSelection &&
+        !v.ImportRejectsOrBypassesSharedFlowOrFormats &&
+        !v.MappingPageSourceColumnsNotLeftOrMappingsNotRightOrIncomplete &&
+        !v.FirstRowHeadingsOrDelimiterOptionsMissingOrBelowPreview &&
+        !v.NativeImportDropsStructuredObjectsOrUnknownCompatibleFields &&
+        !v.SimplifiedImportDoesNotIdentifyUnsupportedFormattingOrAssets &&
+        !v.CreateCardsOmitsValidCountOrDestinationSet &&
+        !v.InvalidRowsNotInspectable &&
+        !v.IncludeValidRowsOnlyImplicitOrOmitsPerRowOutcomes &&
+        !v.ExportOmitsAllSelectedScopeOrExplicitFormat &&
+        !v.NativeJsonDropsStructuredSidesOrObjectRelationships &&
+        !v.CsvTsvExportsWithoutLossPreviewOrAcceptance &&
+        !v.FlattenOmitsEditabilityLossPreviewOrPngPairZip &&
+        !v.FilenamesNotZeroPaddedOrOutOfMembershipOrSideOrder &&
+        !v.ManifestOmitsOrderFilenamesSetIdCardIdsSideOrCapturedRevisions &&
+        !v.PersonalReviewEvidenceIncludedOrExportHistoryNotSeparate &&
+        !v.RetryChangesOperationIdentityOrSkipsPartialReconciliation &&
+        !v.RetryDuplicatesConfirmedCards &&
+        !v.TrashMissingCardsOrSetsView &&
+        !v.TrashRowsOmitLabelDeletionTimeOrAffectedMemberships &&
+        !v.RestoreChangesIdentityOrLacksMissingSetDestination &&
+        !v.ContentSaveFlushesReviewRecordsOrLeavesEditsUnflushed &&
+        !v.FailedSaveLosesSideOrReplacesPreviousValidRevision &&
+        !v.InterruptionRecoveryOmitsExactCardOrSharedComparison &&
+        !v.RestoredDraftAttachesToNextVirtualisedRailRow;
 
     private async Task<string> McpConnectorsAsync()
     {

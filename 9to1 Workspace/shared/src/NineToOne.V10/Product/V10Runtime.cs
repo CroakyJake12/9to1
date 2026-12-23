@@ -310,6 +310,7 @@ public sealed class V10Runtime
         DecksRating = new DecksRatingService();
         DecksEditor = new DecksEditorService();
         DecksProperties = new DecksPropertiesService();
+        DecksBulk = new DecksBulkService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -584,6 +585,7 @@ public sealed class V10Runtime
     public IDecksRatingService DecksRating { get; }
     public IDecksEditorService DecksEditor { get; }
     public IDecksPropertiesService DecksProperties { get; }
+    public IDecksBulkService DecksBulk { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
