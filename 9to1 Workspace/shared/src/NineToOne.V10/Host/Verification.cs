@@ -277,6 +277,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.canvas-output-continuity", CanvasOutputContinuityAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-architecture-workspace", FlowArchitectureWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-outline-toolbar-new", FlowOutlineToolbarNewAsync).ConfigureAwait(false);
+        await Add(checks, "dev.flow-reading-insertion", FlowReadingInsertionAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -45399,6 +45400,107 @@ public sealed class VerificationRunner
             "Incomplete Document group, wrong indent, invalid state, blank anchor/tooltips/names/panel/draft or disabled outline/toolbar/new/existing-work safeguards were treated as valid");
 
         return "Flow outline and document entries: the sidebar header shows Flow outline and an Add button with a plus icon; heading and source-section rows appear in reading order with content-type icon and name, and the current location has a rounded accent selection; nested headings have a disclosure chevron with a 16-unit indent per level; selecting a row scrolls to its stable anchor and focuses the content without changing it; the Document group contains Sources, History and Find in Flow, opening the dependency inspector, this Flow's versions and the shared current-document search bar respectively. Authoring toolbar: Insert, Undo and Redo sit on the left above the reading column with the current Flow · Editing/Flow · Reading state toward the right followed by the linked-content Sources panel button; text editing exposes shared inline formatting controls; Insert uses the saved caret or selected block boundary; Undo/Redo name the next composition operation in tooltips; Sources toggles the existing inspector with a pressed state. New/existing work: New Flow uses the shared creation dialog with name and Files destination; Blank creates an empty document with title field and first editable paragraph; templates prepopulate structured content/declared references through the shared workflow; Open restores the same Flow, page anchor, selection, panel and draft; renaming does not rename sources; a missing referenced source never prevents opening the rest of an otherwise accessible Flow. Validation certified\";";
+    }
+
+    private async Task<string> FlowReadingInsertionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FlowInsertionView> FlowAsync(FlowInsertionRequest request) =>
+            await rt.FlowInsertion.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await FlowAsync(new FlowInsertionRequest("ReadingAndInsertion",
+            DocumentId: "flow-doc-1", CurrentMode: "View",
+            ReadingAnchor: "anchor-para-4", ReadingIdentity: "flow-doc-1",
+            ReadingSources: "workbook-1, canvas-page-2",
+            ViewRemovesInsertionGripsResizeHandlesAndTextEditControlsWhilePreservingIdentityReadingPositionAndSources: true,
+            ViewRemovesOutlineFindCommentsSourceInspectionOpenOriginalOrAgent: true,
+            ViewRetainsOutlineFindPermittedCommentsSourceInspectionOpenOriginalAndContextualAgent: true,
+            EditRestoresAuthoringControlsAtSameAnchorWhenAccessAllows: true,
+            EditLosesAnchorOrIgnoresAccess: true,
+            ViewIsNormalReaderStateNotSeparateFocusModeOrNewExportedFile: true,
+            ViewIsFocusModeOrCreatesExportedFile: true,
+            ReadOnlyRecipientOpensInViewAndCannotEnterEditViaShortcutOrHiddenSourceControl: true,
+            ReadOnlyEntersEditViaShortcutOrHiddenControl: true,
+            ViewChangesFlowIdentityOrReadingPositionOrSources: true,
+            OwnedContentAndSourceInsertionSectionDeclared: true,
+            InsertionPosition: "after:block-3",
+            CatalogueTabs: ["Authored content", "Reference a source"],
+            AuthoredItems: ["Paragraph", "Heading", "List", "Table", "Image", "Equation",
+                "Expression graph", "Shape", "Supported media"],
+            InsertionAffordanceAppearsBetweenBlocksOnHoverOrFocusWithPlusIconAndInsertHereLabel: true,
+            InsertionAffordanceMissingIconOrAccessibleLabel: true,
+            ActivatingOpensSameInsertCatalogueAsToolbarRetainingPosition: true,
+            InsertionPositionLostOrDifferentCatalogue: true,
+            CatalogueHasAuthoredContentAndReferenceASourceTabs: true,
+            AuthoredContentIncludesRequiredItems: true,
+            AuthoredContentMissingRequiredItems: true,
+            ReferenceASourceOpensWorkSourcePicker: true,
+            ReferenceASourceOpensDifferentPicker: true,
+            SwitchingTabsChangesOnlyInsertionDraftAndCreatesNoObject: true,
+            SwitchingTabsCreatesObject: true)).ConfigureAwait(false);
+        Expect(all.ViewRemovesInsertionGripsResizeHandlesAndTextEditControlsWhilePreservingIdentityReadingPositionAndSources &&
+               !all.ViewRemovesOutlineFindCommentsSourceInspectionOpenOriginalOrAgent &&
+               all.ViewRetainsOutlineFindPermittedCommentsSourceInspectionOpenOriginalAndContextualAgent &&
+               all.EditRestoresAuthoringControlsAtSameAnchorWhenAccessAllows &&
+               !all.EditLosesAnchorOrIgnoresAccess &&
+               all.ViewIsNormalReaderStateNotSeparateFocusModeOrNewExportedFile &&
+               !all.ViewIsFocusModeOrCreatesExportedFile &&
+               all.ReadOnlyRecipientOpensInViewAndCannotEnterEditViaShortcutOrHiddenSourceControl &&
+               !all.ReadOnlyEntersEditViaShortcutOrHiddenControl &&
+               !all.ViewChangesFlowIdentityOrReadingPositionOrSources &&
+               all.OwnedContentAndSourceInsertionSectionPresent &&
+               all.InsertionAffordanceAppearsBetweenBlocksOnHoverOrFocusWithPlusIconAndInsertHereLabel &&
+               !all.InsertionAffordanceMissingIconOrAccessibleLabel &&
+               all.ActivatingOpensSameInsertCatalogueAsToolbarRetainingPosition &&
+               !all.InsertionPositionLostOrDifferentCatalogue &&
+               all.CatalogueHasAuthoredContentAndReferenceASourceTabs &&
+               all.CatalogueTabs.SequenceEqual(
+                   ["Authored content", "Reference a source"], StringComparer.Ordinal) &&
+               all.AuthoredContentIncludesRequiredItems &&
+               all.AuthoredItems.SequenceEqual(
+                   ["Paragraph", "Heading", "List", "Table", "Image", "Equation",
+                    "Expression graph", "Shape", "Supported media"], StringComparer.Ordinal) &&
+               !all.AuthoredContentMissingRequiredItems &&
+               all.ReferenceASourceOpensWorkSourcePicker &&
+               !all.ReferenceASourceOpensDifferentPicker &&
+               all.SwitchingTabsChangesOnlyInsertionDraftAndCreatesNoObject &&
+               !all.SwitchingTabsCreatesObject,
+            "Flow reading/insertion did not satisfy View removal/preservation behavior, retained reading functions, identical-anchor Edit restoration, normal reader state, read-only Edit lockout, identity/position/source stability, insertion section declaration, inter-block Insert affordance/accessibility, same catalogue/position, tab structure, authored item list, source picker or draft-only tab switching");
+
+        var wrong = await FlowAsync(new FlowInsertionRequest("ReadingAndInsertion",
+            CurrentMode: "Focus", ReadingAnchor: "", ReadingIdentity: "",
+            ReadingSources: "",
+            ViewRemovesInsertionGripsResizeHandlesAndTextEditControlsWhilePreservingIdentityReadingPositionAndSources: true,
+            ViewRetainsOutlineFindPermittedCommentsSourceInspectionOpenOriginalAndContextualAgent: false,
+            EditRestoresAuthoringControlsAtSameAnchorWhenAccessAllows: false,
+            ViewIsNormalReaderStateNotSeparateFocusModeOrNewExportedFile: false,
+            ReadOnlyRecipientOpensInViewAndCannotEnterEditViaShortcutOrHiddenSourceControl: false,
+            OwnedContentAndSourceInsertionSectionDeclared: false,
+            InsertionPosition: "", CatalogueTabs: ["Authored content"],
+            AuthoredItems: ["Paragraph"],
+            InsertionAffordanceAppearsBetweenBlocksOnHoverOrFocusWithPlusIconAndInsertHereLabel: false,
+            ActivatingOpensSameInsertCatalogueAsToolbarRetainingPosition: true,
+            CatalogueHasAuthoredContentAndReferenceASourceTabs: true,
+            AuthoredContentIncludesRequiredItems: true,
+            ReferenceASourceOpensWorkSourcePicker: false,
+            SwitchingTabsChangesOnlyInsertionDraftAndCreatesNoObject: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.ViewRemovesInsertionGripsResizeHandlesAndTextEditControlsWhilePreservingIdentityReadingPositionAndSources &&
+               !wrong.ViewRetainsOutlineFindPermittedCommentsSourceInspectionOpenOriginalAndContextualAgent &&
+               !wrong.EditRestoresAuthoringControlsAtSameAnchorWhenAccessAllows &&
+               !wrong.ViewIsNormalReaderStateNotSeparateFocusModeOrNewExportedFile &&
+               !wrong.ReadOnlyRecipientOpensInViewAndCannotEnterEditViaShortcutOrHiddenSourceControl &&
+               !wrong.OwnedContentAndSourceInsertionSectionPresent &&
+               !wrong.InsertionAffordanceAppearsBetweenBlocksOnHoverOrFocusWithPlusIconAndInsertHereLabel &&
+               !wrong.ActivatingOpensSameInsertCatalogueAsToolbarRetainingPosition &&
+               !wrong.CatalogueHasAuthoredContentAndReferenceASourceTabs &&
+               !wrong.AuthoredContentIncludesRequiredItems &&
+               !wrong.ReferenceASourceOpensWorkSourcePicker &&
+               !wrong.SwitchingTabsChangesOnlyInsertionDraftAndCreatesNoObject,
+            "Focus mode, blank reading/position strings, incomplete tab/item lists or disabled reading/insertion safeguards were treated as valid");
+
+        return "Flow reading mode: selecting View removes insertion grips, resize handles and text-edit controls while preserving the same Flow identity, reading position and sources; View retains outline navigation, Find, permitted comments, source inspection, Open original and the Contextual Agent; selecting Edit restores authoring controls at the same anchor when access allows; View is the normal reader state, not a separate Focus mode or new exported file; a read-only recipient opens in View and cannot enter Edit through a shortcut or hidden source control. The Owned content and source insertion section is declared. Insertion boundary: an Insert here affordance with a plus icon and accessible label appears between blocks on hover or keyboard focus; activating it opens the same Insert catalogue as the toolbar with the insertion position retained; the catalogue has Authored content and Reference a source tabs; Authored content includes paragraphs, headings, lists, a table, image, equation, expression graph, shape and supported media; Reference a source opens Work's source picker; switching tabs changes only the insertion draft and creates no object. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

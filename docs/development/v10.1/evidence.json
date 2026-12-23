@@ -2061,6 +2061,11 @@
       "V10-REQ-01915",
       "V10-REQ-01916",
       "V10-REQ-01917"
+    ],
+    "dev.flow-reading-insertion": [
+      "V10-REQ-01918",
+      "V10-REQ-01919",
+      "V10-REQ-01920"
     ]
   },
   "product_checks": [
