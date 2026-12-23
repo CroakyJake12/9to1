@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-23T07:00:08.911417+00:00",
+  "generated_at": "2026-12-23T07:15:40.942914+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 1518,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1449,
+      "NOT_STARTED": 1515,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1452,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
@@ -26,7 +26,7 @@
       "F-INTEL": 28,
       "F-PLAT": 103,
       "F-DEV": 654,
-      "F-IFACE": 14,
+      "F-IFACE": 17,
       "GOVERNANCE": 33
     },
     "product_host_ui_workflow_verified_requirements": [
@@ -44,9 +44,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 240,
+      "passed": 241,
       "failed": 0,
-      "total": 240,
+      "total": 241,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -2707,11 +2707,13 @@
       "foundation_runtime_verified_requirements": [
         "V10-REQ-01860",
         "V10-REQ-01861",
-        "V10-REQ-01867"
+        "V10-REQ-01867",
+        "V10-REQ-01873"
       ],
-      "remaining_requirement_count": 4,
+      "remaining_requirement_count": 3,
       "evidence_checks": [
         "dev.canvas-find-settings",
+        "dev.canvas-pen-capture",
         "dev.canvas-shell-top-controls"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -2732,11 +2734,13 @@
       "status": "IN_PROGRESS",
       "covered_requirement_count": 7,
       "foundation_runtime_verified_requirements": [
-        "V10-REQ-01869"
+        "V10-REQ-01869",
+        "V10-REQ-01875"
       ],
-      "remaining_requirement_count": 6,
+      "remaining_requirement_count": 5,
       "evidence_checks": [
-        "dev.canvas-document-viewport"
+        "dev.canvas-document-viewport",
+        "dev.canvas-pen-capture"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
@@ -2810,12 +2814,14 @@
         "V10-REQ-01865",
         "V10-REQ-01866",
         "V10-REQ-01868",
-        "V10-REQ-01870"
+        "V10-REQ-01870",
+        "V10-REQ-01874"
       ],
-      "remaining_requirement_count": 11,
+      "remaining_requirement_count": 10,
       "evidence_checks": [
         "dev.canvas-document-viewport",
         "dev.canvas-find-settings",
+        "dev.canvas-pen-capture",
         "dev.canvas-shell-top-controls",
         "dev.canvas-tools-options-ownership",
         "dev.present-output-accessibility"
@@ -31210,9 +31216,11 @@
       "owning_capability": "CAP-CANVAS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.canvas-pen-capture"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01874",
@@ -31221,9 +31229,11 @@
       "owning_capability": "CAP-CANVAS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.canvas-pen-capture"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01875",
@@ -31232,9 +31242,11 @@
       "owning_capability": "CAP-CANVAS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.canvas-pen-capture"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01876",

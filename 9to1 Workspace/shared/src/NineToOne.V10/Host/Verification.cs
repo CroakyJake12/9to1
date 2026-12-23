@@ -262,6 +262,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.canvas-tools-options-ownership", CanvasToolsOptionsOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-find-settings", CanvasFindSettingsAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-document-viewport", CanvasDocumentViewportAsync).ConfigureAwait(false);
+        await Add(checks, "dev.canvas-pen-capture", CanvasPenCaptureAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -43368,6 +43369,103 @@ public sealed class VerificationRunner
             "Incomplete modes, same current/proposed mode, zero spacing/blank dimensions/page labels, invalid mapping/scope/snap candidate, empty page/owned/reference lists or disabled conversion/page/viewport/background safeguards were treated as valid");
 
         return "Canvas Infinite/Paged conversion and page navigation: Mode offers Infinite and Paged; choosing a different mode opens a conversion preview showing existing content, proposed page boundaries and crossing objects; Paged provides named paper sizes, custom dimensions, orientation and page spacing; the preview offers Keep positions or Map into pages with the resulting extent shown; Apply commits the reviewed structural change while Cancel leaves the original mode/positions; content outside proposed pages remains identified/recoverable and conversion never crops, deletes or moves distant objects without reviewed mapping. In Paged mode the document-mode indicator opens a Pages popover with thumbnails, page numbers and names; selecting a page pans to it without moving objects; New page appends using the current size/background; its menu offers Insert before, Insert after, Duplicate page, Rename and Delete page; deletion identifies owned contents/reference placements and uses recoverable history; reordering preserves content membership and stable page identity; Page Settings distinguishes This page from All pages before changing background or dimensions. Pan moves the viewport without editing objects even when starting over one, Space-drag outside text input and middle-button drag temporarily pan and restore the prior tool, lower-right controls provide minus/actual percentage/plus/Fit drawing, Fit drawing frames visible content including offscreen objects while Fit selection uses selection bounds, wheel/trackpad pans and configured modified wheel/pinch zooms around its focal point, empty-canvas Fit returns a stable origin and zoom never changes stored stroke width or object dimensions. Grid visibility and snapping are independent toggles; visible snap candidates identify grid, guide, object edge or centre; Alt temporarily bypasses snapping with a visible override indicator; rulers/guides use document coordinates and adding a guide requires explicit ruler drag or numeric Add guide; authored ruled/dotted/coloured backgrounds belong to the document and export while personal alignment grids export only when explicitly requested; changing 9UI appearance leaves authored background, text, media, shapes and ink colours unchanged. Validation certified\";";
+    }
+
+    private async Task<string> CanvasPenCaptureAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CanvasPenView> PenAsync(CanvasPenRequest request) =>
+            await rt.CanvasPen.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await PenAsync(new CanvasPenRequest("PenCapture",
+            DocumentId: "canvas-doc-1", ActivePreset: "Ink pen",
+            WidthValue: "4 px", OpacityValue: "100%", ColourValue: "#1F6FEB",
+            ColourSwatches: ["#1F6FEB", "#D93025", "#188038", "#202124"],
+            OptionsHostShowsPresetNameChevronWidthSliderNumericWidthSwatchesMoreColours: true,
+            SelectingSwatchSetsLiteralAuthoredColourForSubsequentStrokes: true,
+            MoreColoursOpensSharedPickerWithAlphaRecentColoursAndTypedValue: true,
+            WidthAndOpacityShowUnitsAndRejectInvalidValues: true,
+            InvalidWidthValue: "-2 px",
+            ValidationReason: "Width must be a positive value with units",
+            ControlsUpdateFutureStrokesAndApplyingToExistingRequiresLabelledApplyToSelectedStrokes: true,
+            ChangingPresetDoesNotRecolourOrReshapeEarlierWork: true,
+            ControlsRetroactivelyChangeExistingStrokes: true,
+            PresetChangeRecoloursOrReshapesEarlierWork: true,
+            InvalidWidthOrOpacityAccepted: true,
+            SwatchUsesThemeTokenNotLiteralAuthoredColour: true,
+            InputPolicy: "Pen", Pressure: 0.6, Tilt: 30,
+            PressBeginsStructuredStrokeWithCapturedPropertiesAndInputPolicy: true,
+            SamplesTransformToDocumentCoordinatesAndRetainAvailablePressureAndTilt: true,
+            PointerCaptureKeepsGestureCoherentAcrossBoundary: true,
+            ReleaseCommitsOneStrokeAndOneUndoStep: true,
+            CancellationDiscardsUncommittedStrokeWithoutJoiningLastSampleToNextGesture: true,
+            ChangingPresetWithAnotherInputDuringStrokeAffectsOnlyNextStroke: true,
+            HighFrequencyRenderingSeparateFromDurableStrokeModel: true,
+            CancelledStrokeJoinsLastSampleToNextGesture: true,
+            PresetChangeDuringStrokeAltersActiveStroke: true,
+            ReleaseCommitsMultipleStrokesOrUndoSteps: true,
+            HighFrequencyRenderingMutatesDurableStrokeModel: true)).ConfigureAwait(false);
+        Expect(all.PenPresetsAndInputSectionPresent &&
+               all.OptionsHostShowsPresetNameChevronWidthSliderNumericWidthSwatchesMoreColours &&
+               all.ColourSwatches.SequenceEqual(
+                   ["#1F6FEB", "#D93025", "#188038", "#202124"], StringComparer.Ordinal) &&
+               all.SelectingSwatchSetsLiteralAuthoredColourForSubsequentStrokes &&
+               all.MoreColoursOpensSharedPickerWithAlphaRecentColoursAndTypedValue &&
+               all.WidthAndOpacityShowUnitsAndRejectInvalidValues &&
+               !all.InvalidWidthOrOpacityAccepted &&
+               !all.SwatchUsesThemeTokenNotLiteralAuthoredColour &&
+               all.ControlsUpdateFutureStrokesAndApplyingToExistingRequiresLabelledApplyToSelectedStrokes &&
+               !all.ControlsRetroactivelyChangeExistingStrokes &&
+               all.ChangingPresetDoesNotRecolourOrReshapeEarlierWork &&
+               !all.PresetChangeRecoloursOrReshapesEarlierWork &&
+               all.PressBeginsStructuredStrokeWithCapturedPropertiesAndInputPolicy &&
+               all.SamplesTransformToDocumentCoordinatesAndRetainAvailablePressureAndTilt &&
+               all.PointerCaptureKeepsGestureCoherentAcrossBoundary &&
+               all.ReleaseCommitsOneStrokeAndOneUndoStep &&
+               !all.ReleaseCommitsMultipleStrokesOrUndoSteps &&
+               all.CancellationDiscardsUncommittedStrokeWithoutJoiningLastSampleToNextGesture &&
+               !all.CancelledStrokeJoinsLastSampleToNextGesture &&
+               all.ChangingPresetWithAnotherInputDuringStrokeAffectsOnlyNextStroke &&
+               !all.PresetChangeDuringStrokeAltersActiveStroke &&
+               all.HighFrequencyRenderingSeparateFromDurableStrokeModel &&
+               !all.HighFrequencyRenderingMutatesDurableStrokeModel,
+            "Canvas Pen options/capture did not satisfy preset/chevron/width/opacity/swatch/More-colours host, literal authored colour, shared colour picker, unit validation, future-stroke-only updates with Apply to selected strokes, preset non-retroactivity, structured stroke capture/coordinate transform/pressure/tilt/pointer capture, single release commit/undo, cancellation non-joining, next-stroke-only preset changes or rendering/stroke-model separation");
+
+        var wrong = await PenAsync(new CanvasPenRequest("PenCapture",
+            ActivePreset: "", WidthValue: "", OpacityValue: "", ColourValue: "",
+            ColourSwatches: [], InvalidWidthValue: "", ValidationReason: "",
+            OptionsHostShowsPresetNameChevronWidthSliderNumericWidthSwatchesMoreColours: true,
+            SelectingSwatchSetsLiteralAuthoredColourForSubsequentStrokes: true,
+            MoreColoursOpensSharedPickerWithAlphaRecentColoursAndTypedValue: false,
+            WidthAndOpacityShowUnitsAndRejectInvalidValues: true,
+            ControlsUpdateFutureStrokesAndApplyingToExistingRequiresLabelledApplyToSelectedStrokes: false,
+            ChangingPresetDoesNotRecolourOrReshapeEarlierWork: false,
+            InputPolicy: "", Pressure: 2.5, Tilt: 400,
+            PressBeginsStructuredStrokeWithCapturedPropertiesAndInputPolicy: true,
+            SamplesTransformToDocumentCoordinatesAndRetainAvailablePressureAndTilt: true,
+            PointerCaptureKeepsGestureCoherentAcrossBoundary: false,
+            ReleaseCommitsOneStrokeAndOneUndoStep: false,
+            CancellationDiscardsUncommittedStrokeWithoutJoiningLastSampleToNextGesture: false,
+            ChangingPresetWithAnotherInputDuringStrokeAffectsOnlyNextStroke: false,
+            HighFrequencyRenderingSeparateFromDurableStrokeModel: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.OptionsHostShowsPresetNameChevronWidthSliderNumericWidthSwatchesMoreColours &&
+               !wrong.SelectingSwatchSetsLiteralAuthoredColourForSubsequentStrokes &&
+               !wrong.MoreColoursOpensSharedPickerWithAlphaRecentColoursAndTypedValue &&
+               !wrong.WidthAndOpacityShowUnitsAndRejectInvalidValues &&
+               !wrong.ControlsUpdateFutureStrokesAndApplyingToExistingRequiresLabelledApplyToSelectedStrokes &&
+               !wrong.ChangingPresetDoesNotRecolourOrReshapeEarlierWork &&
+               !wrong.PressBeginsStructuredStrokeWithCapturedPropertiesAndInputPolicy &&
+               !wrong.SamplesTransformToDocumentCoordinatesAndRetainAvailablePressureAndTilt &&
+               !wrong.PointerCaptureKeepsGestureCoherentAcrossBoundary &&
+               !wrong.ReleaseCommitsOneStrokeAndOneUndoStep &&
+               !wrong.CancellationDiscardsUncommittedStrokeWithoutJoiningLastSampleToNextGesture &&
+               !wrong.ChangingPresetWithAnotherInputDuringStrokeAffectsOnlyNextStroke &&
+               !wrong.HighFrequencyRenderingSeparateFromDurableStrokeModel,
+            "Blank preset/width/opacity/colour/policy/validation strings, empty swatch list, out-of-range pressure/tilt or disabled options/capture safeguards were treated as valid");
+
+        return "Canvas Pen, presets and input: with Pen active the options host shows the current preset name and chevron, width slider and numeric width, colour swatches and More colours; selecting a swatch sets the literal authored colour for subsequent strokes; More colours opens the shared picker with alpha, recent colours and typed value; width and opacity show units and reject invalid values; these controls update future strokes while applying to existing strokes requires the separately labelled Apply to selected strokes command; changing the active preset never recolours or reshapes earlier work. Pen press begins one structured stroke with captured preset, colour, width, opacity and input policy; samples transform to document coordinates retaining available pressure/tilt; pointer capture keeps the gesture coherent across the surface boundary; release commits one stroke and one undo step; cancellation discards the uncommitted stroke without joining its last sample to the next gesture; preset/input changes while drawing affect only the next stroke; high-frequency rendering remains separate from the durable stroke model. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

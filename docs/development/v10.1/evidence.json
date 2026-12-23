@@ -1986,6 +1986,11 @@
       "V10-REQ-01870",
       "V10-REQ-01871",
       "V10-REQ-01872"
+    ],
+    "dev.canvas-pen-capture": [
+      "V10-REQ-01873",
+      "V10-REQ-01874",
+      "V10-REQ-01875"
     ]
   },
   "product_checks": [
