@@ -82,6 +82,12 @@
                   <Input id="games-canonical-property-value" Type="Text" AccessibleName="Value for the selected exposed property" PlaceholderText="225, true or text" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
                   <Button id="games-canonical-set-property" Column="1" Content="Set value" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected exposed C# property to this value" />
                 </Container>
+                <Text Text="Import asset" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-asset-title" />
+                <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8" id="games-auto-58">
+                  <Input id="games-canonical-asset-path" Type="Text" AccessibleName="Path to an asset file to import" PlaceholderText="/path/to/texture.png" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-choose-asset" Column="1" Content="Choose file…" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Choose an asset file to import" />
+                  <Button id="games-canonical-import-asset" Column="2" Content="Import asset" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Import the asset file into the canonical project" />
+                </Container>
                 <Text id="games-canonical-csharp" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
                 <Container Type="Wrap" CellGap="8" id="games-auto-56">
                   <Button id="games-canonical-add-entity" Content="Add entity" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add an entity to the main scene of the canonical UE6 project" />

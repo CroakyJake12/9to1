@@ -300,3 +300,30 @@ Builds: `Haven.Desktop` Release 0 errors; `GamesCanonicalAcceptance` Release 0 e
 TIB CLI acceptance pass; `py_compile` passes. Latest commit contains the listing, property editor and
 evidence. Still blocked: P0 UE6 editor build (dedicated host with ≥300 GB free and enough RAM); then
 load the bridge in UE6 and verify real editor/Play.
+
+## 9. 23 December (fourth pass) — QA checks for asset import and refusals
+
+The earlier §8 item 6 negative checks were exercised by the lead and passed; QA should repeat.
+
+1. In the canonical panel, type a local asset path (or use **Choose file…** where the native picker is
+   available) and click **Import asset**. Expect the panel to show assets 1, a new asset row in
+   `project.9to1game` with matching sha256, the file copied to `assets/`, the original retained, the staging
+   map to gain an `asset` row, and `materialized=false`. No engine file or C# execution.
+   Lead evidence: `evidence/canonical-asset-import.png`.
+2. Attach a C# component, select a numeric property and enter `[1]` (or `{}`), click **Set value**. Expect
+   "Exposed properties accept only a string, number or boolean. For text containing JSON punctuation, wrap
+   it in quotes." and no change to the scene or staging digest.
+   Lead evidence: `evidence/canonical-invalid-property-refused.png`.
+3. Put a disposable malformed v2 project under the managed Games folder (e.g.
+   `Broken Canonical/project.9to1game` with only schema, version 2 and name), relaunch the same profile.
+   Expect the list to show `Broken Canonical · unreadable: …GUID…` beside valid projects; the valid panel
+   reopens; selecting the unreadable item shows its error without crashing or replacing the valid panel.
+   Lead evidence: `evidence/canonical-malformed-v2-listed.png`,
+   `evidence/canonical-malformed-v2-selected.png`. Remove the test folder afterwards.
+4. Recheck 0-byte or oversized asset refusal (store limit 64 MiB) and invalid input path; not yet exercised
+   in the UI.
+5. Existing legacy Godot creation, property editing and TIB boundary check must still pass.
+
+Build: `Haven.Desktop` Release 0 errors, 1 pre-existing warning. Commit contains the asset-import action
+and evidence. Still blocked: no UE6 editor binary; UE6 Play/Steps 12–14 not delivered; authored CUI HUD
+button/runtime connection not implemented.

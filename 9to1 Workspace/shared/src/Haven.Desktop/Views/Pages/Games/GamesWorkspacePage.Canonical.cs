@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Platform.Storage;
 using Haven.Application.Games;
 using Haven.Infrastructure.Games;
 
@@ -51,6 +52,7 @@ internal sealed partial class GamesWorkspacePage
         Mount("canonical-projects", new ListBox());
         Mount("canonical-properties", new ListBox());
         Mount("canonical-property-value", new TextBox());
+        Mount("canonical-asset-path", new TextBox());
         Select("canonical-projects").SelectionChanged += async (_, _) =>
         {
             if (_presentingCanonical || _disposed || _retiring) return;
@@ -68,6 +70,8 @@ internal sealed partial class GamesWorkspacePage
             ("canonical-attach", "attach-csharp"),
             ("canonical-stage-again", "stage"),
             ("canonical-set-property", "set-property"),
+            ("canonical-choose-asset", "choose-asset"),
+            ("canonical-import-asset", "import-asset"),
             ("canonical-check-tib", "check-tib"),
             ("canonical-close", "close")
         })
@@ -78,6 +82,7 @@ internal sealed partial class GamesWorkspacePage
             {
                 if (action == "close") await CloseCanonicalProjectAsync();
                 else if (action == "check-tib") CheckCanonicalTib();
+                else if (action == "choose-asset") await ChooseCanonicalAssetAsync();
                 else await ActCanonicalAsync(action);
             };
         }
@@ -268,6 +273,7 @@ internal sealed partial class GamesWorkspacePage
         _canonicalSelectedProperty = null;
         _canonicalPropertyShown = null;
         _canonicalNotice = "";
+        Input("canonical-asset-path").Text = "";
         _canonicalEntityCount = 0;
         _canonicalComponentCount = 0;
         await RememberCanonicalAsync(null, _lifetime.Token);
@@ -295,6 +301,7 @@ internal sealed partial class GamesWorkspacePage
         _canonicalProperties = [];
         _canonicalSelectedProperty = null;
         _canonicalPropertyShown = null;
+        Input("canonical-asset-path").Text = "";
         _canonicalNotice = "Created the canonical .9to1game project and staged " + stage.Map.Length +
             " items. No UE6 editor binary is built, so the project cannot open in the editor or Play yet.";
         AddCanonicalListing(_canonicalListings, new GamesCanonicalProjectListing(root, project.Name, project.Id, true, null));
@@ -308,6 +315,41 @@ internal sealed partial class GamesWorkspacePage
         Label("status", "Created the UE6 canonical project " + name + " in " + root +
             ". It is staged as derived data only; no editor opened and Play is unavailable.");
         return project;
+    }
+
+    private async Task ChooseCanonicalAssetAsync()
+    {
+        if (_busy || _retiring || _disposed || _canonicalProjectRoot is null) return;
+        try
+        {
+            var picker = Picker();
+            if (!picker.CanOpen)
+                throw new NotSupportedException("The native file picker is unavailable. Type the asset file path in the Import asset field.");
+            var picked = await picker.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Choose an asset to import into " + (_canonicalProject?.Name ?? "the canonical project"),
+                AllowMultiple = false
+            });
+            try
+            {
+                if (picked.Count != 1) return;
+                var path = picked[0].TryGetLocalPath()
+                    ?? throw new InvalidDataException("Choose a local asset file. A cloud-only or remote file was not selected.");
+                if (string.IsNullOrWhiteSpace(path)) throw new InvalidDataException("Choose a local asset file.");
+                Input("canonical-asset-path").Text = path;
+                _canonicalNotice = "Selected " + Path.GetFileName(path) + " to import. Choose Import asset to copy it into the project.";
+                Label("status", _canonicalNotice);
+                Present();
+            }
+            finally { foreach (var file in picked) file.Dispose(); }
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or NotSupportedException
+            or UnauthorizedAccessException or OperationCanceledException)
+        {
+            _canonicalNotice = error.Message;
+            Label("status", _canonicalNotice);
+            Present();
+        }
     }
 
     private async Task ActCanonicalAsync(string action)
@@ -365,6 +407,19 @@ internal sealed partial class GamesWorkspacePage
                     selected.Key, value, token);
                 message = "Set " + selected.EntityName + " · " + selected.ComponentName + "." + selected.Key +
                     " to " + CanonicalScalarText(value) + ".";
+            }
+            else if (action == "import-asset")
+            {
+                var assetPath = Input("canonical-asset-path").Text?.Trim() ?? "";
+                if (assetPath.Length == 0)
+                    throw new GamesCanonicalException("Choose an asset file or type its path in the Import asset field, then choose Import asset.");
+                var name = Path.GetFileNameWithoutExtension(assetPath);
+                if (string.IsNullOrWhiteSpace(name)) name = "Asset";
+                var asset = await _canonicalStore.ImportAssetAsync(root, assetPath, name,
+                    CanonicalAssetKind(assetPath), token);
+                message = "Imported " + asset.Name + " (" + asset.Kind + ") as " + asset.Path +
+                    " with sha256 " + ShortDigest(asset.Sha256) + ". The original file was retained.";
+                Input("canonical-asset-path").Text = "";
             }
             else
             {
@@ -464,8 +519,11 @@ internal sealed partial class GamesWorkspacePage
                 Enabled("canonical-attach", false);
                 Enabled("canonical-stage-again", false);
                 Enabled("canonical-set-property", false);
+                Enabled("canonical-choose-asset", false);
+                Enabled("canonical-import-asset", false);
                 Enabled("canonical-check-tib", false);
                 Enabled("canonical-close", false);
+                Input("canonical-asset-path").IsReadOnly = true;
                 return;
             }
             var project = _canonicalProject!;
@@ -473,7 +531,8 @@ internal sealed partial class GamesWorkspacePage
             Label("canonical-path", _canonicalProjectRoot!);
             Label("canonical-scenes", "Scenes " + project.Scenes.Length + " (" +
                 string.Join(", ", project.Scenes.Select(scene => scene.Name + " · " + scene.Dimension)) +
-                ") · entities " + _canonicalEntityCount + " · C# components " + _canonicalComponentCount);
+                ") · entities " + _canonicalEntityCount + " · C# components " + _canonicalComponentCount +
+                " · assets " + project.Assets.Length);
             Label("canonical-stage", _canonicalStage is { } stage
                 ? "Staging " + stage.Map.Length + " items · digest " + ShortDigest(stage.CanonicalDigest) +
                   " · materialized false · no UE6 editor object exists"
@@ -499,11 +558,23 @@ internal sealed partial class GamesWorkspacePage
             Enabled("canonical-attach", ready);
             Enabled("canonical-stage-again", ready);
             Enabled("canonical-set-property", ready && _canonicalSelectedProperty is not null);
+            Enabled("canonical-choose-asset", ready);
+            Enabled("canonical-import-asset", ready);
+            Input("canonical-asset-path").IsReadOnly = !ready;
             Enabled("canonical-check-tib", ready);
             Enabled("canonical-close", ready);
         }
         finally { _presentingCanonical = false; }
     }
+
+    private static string CanonicalAssetKind(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp" or ".tga" or ".gif" or ".tif" or ".tiff" or ".hdr" or ".exr" => "texture",
+        ".glb" or ".gltf" or ".fbx" or ".obj" or ".dae" or ".usd" or ".usdz" => "mesh",
+        ".wav" or ".mp3" or ".ogg" or ".flac" or ".aiff" or ".m4a" => "audio",
+        ".mat" or ".mtl" => "material",
+        _ => "asset"
+    };
 
     private static string CanonicalScalarText(JsonElement value) => value.ValueKind switch
     {

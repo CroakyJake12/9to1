@@ -300,3 +300,66 @@ Private Xvfb `:92`, fresh profile then the same profile for relaunch checks, wit
 - The property editor edits the canonical record and the C# source starter is not regenerated on later
   property changes; there is no C# compile or runtime. No UE6 editor object exists.
 - No Play/Stop, Scene editor view of `.scene`, or engine-consumed staging.
+
+## 23 December (third pass) — asset import and refusal paths in the UI
+
+### Asset import action
+
+The canonical panel now has an **Import asset** section with a path field, **Choose file…** and
+**Import asset**. **Import asset** validates the path, copies the file into `assets/<slug><ext>` through
+`ImportAssetAsync`, records the content hash/kind in `project.9to1game`, restages and refreshes the panel.
+Kind is inferred from the extension: png/jpg/webp/bmp/tga/gif/tif/hdr/exr → texture; glb/gltf/fbx/obj/dae/usd/
+usdz → mesh; wav/mp3/ogg/flac/aiff/m4a → audio; mat/mtl → material; otherwise asset. The original source
+file is retained. **Choose file…** uses the native picker when `CanOpen` and fills the path field; it is not
+required.
+
+Real rebuilt product on fresh Xvfb `:91` (profile `/tmp/opencode/games-profile11`): created **Import Slice**,
+typed `/tmp/opencode/asset-fixture.png`, clicked **Import asset**. Observed:
+
+```text
+Imported asset-fixture (texture) as assets/asset-fixture.png with sha256 02cbe4457af9. The original file was retained. Staged 3 items; materialized=false (no engine object).
+Scenes 1 (Main · 2d) · entities 1 · C# components 0 · assets 1
+Staging 3 items · digest 27682b984278 · materialized false · no UE6 editor object exists
+```
+
+Project asset record: `id c9777eff5bfb4d98baddd21f024b658a`, `kind texture`,
+`path assets/asset-fixture.png`, `sha256 02cbe4457af958451f129b1f843af8736bf14318b15b27f6826aa1c7b27d16b7`.
+The file hash on disk equals the recorded hash; the original `/tmp/opencode/asset-fixture.png` remained.
+Staging map kinds were `[asset, entity, scene]`. No `.godot`, `.tscn`, `.uproject` or engine file existed.
+Evidence: `evidence/canonical-asset-import.png`.
+
+### Invalid property value refusal
+
+With a C# component attached, selected `Root · Spinner.RotationSpeedDegreesPerSecond`, entered `[1]` and
+clicked **Set value**. Observed:
+
+```text
+Exposed properties accept only a string, number or boolean. For text containing JSON punctuation, wrap it in quotes.
+```
+
+The scene stayed `{"Enabled": true, "Label": "Orbit", "RotationSpeedDegreesPerSecond": 180}` and the staging
+digest stayed `5ac3b86b8ea4374394fb55d9ba107af335505dc60bc35b6fe8444dfb2f435988` (`map=4`).
+No file was written. Evidence: `evidence/canonical-invalid-property-refused.png`.
+
+### Malformed v2 project listing and selection
+
+Created a disposable folder `Games/Broken Canonical/project.9to1game` containing only
+`{"schema":"9to1.game-project","version":2,"name":"Broken Canonical"}`, then relaunched the same profile.
+Observed the list:
+
+```text
+Broken Canonical · unreadable: The project identity must be a canonical 32-character GUID.
+Import Slice · /tmp/opencode/games-home11/Documents/9to1/Games/Import Slice
+```
+
+The valid **Import Slice** panel reopened automatically. Selecting **Broken Canonical** showed the same error
+in the status bar and panel notice; the process stayed alive, the valid panel remained open and the scene was
+unchanged. Evidence: `evidence/canonical-malformed-v2-listed.png`,
+`evidence/canonical-malformed-v2-selected.png`. The broken folder was disposable test data under
+`/tmp/opencode/games-home11` and is not part of any repository fixture.
+
+### Still not done
+
+No native-picker import was exercised (the typed path was used); no C# compilation/execution, authored CUI HUD
+button with a runtime connection, Scene editor view of `.scene`, engine-consumed staging or UE6 Play/Stop.
+No UE6 editor exists; the engine slice remains blocked on a dedicated build host with ≥300 GB free.

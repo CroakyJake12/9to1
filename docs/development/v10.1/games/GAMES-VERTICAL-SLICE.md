@@ -255,3 +255,23 @@ product stored 225.
 Still not delivered: UE6 editor/engine entity, C# compilation/execution, authored CUI HUD button and
 runtime connection, Play/Stop, asset import in UI, canonical project search/rename and an engine consumer
 of staging. P0 UE6 editor build remains the gate.
+
+## 8. 23 December (fourth pass) — asset import and refusal paths
+
+The UI now has a verified canonical asset import and both previously unexercised refusal paths.
+
+| # | Step | Now |
+| --- | --- | --- |
+| 4 | Import an asset | **Verified in the UI**: imported `/tmp/opencode/asset-fixture.png` via the panel's **Import asset**. Project recorded `assets/asset-fixture.png`, kind `texture`, sha256 `02cbe4457a…b7`; file hash matched; panel showed `assets 1`; staging map gained an `asset` row. Original file retained; no engine import. |
+| 7 | Modify an exposed property | Verified earlier (`180 → 225`) and **invalid `[1]` refused**: error explains scalar-only values; scene stayed 180 and digest stayed `5ac3b86b8ea4`. |
+| 2/11 | Listing/relaunch | Malformed v2 `Broken Canonical` was listed as unreadable, did not crash or replace the valid panel, and selecting it showed its error. |
+
+Evidence: `evidence/canonical-asset-import.png`,
+`evidence/canonical-invalid-property-refused.png`,
+`evidence/canonical-malformed-v2-listed.png`,
+`evidence/canonical-malformed-v2-selected.png`,
+`evidence/canonical-ui-asset-and-refusals.txt`.
+
+Still not delivered: authored CUI HUD button and runtime connection, C# compilation/execution, engine asset
+import, Scene editor view of `.scene`, and UE6 Play/Stop (blocked: no editor binary). P0 UE6 build remains
+the engine gate.
