@@ -449,3 +449,32 @@ above Exposed C# properties. `scene-graph <projectRoot>` prints the same main-sc
 - Limits: main-scene entity position only; rotation/scale editing not added. 9to1 canonical file editing
   and data preview only — no UE6 editor, engine Scene Graph object, viewport/render, Play/Stop, Verse/TIB
   bridge or packaging. UE6 build remains gated on a dedicated host with RAM/swap headroom.
+
+## 23 December — canonical rotation and scale editing
+
+- Store/interface: `SetEntityRotationAsync` and `SetEntityScaleAsync` (same signature as
+  `SetEntityPositionAsync`). They share an atomic `.scene` helper, validate finite X/Y/Z within
+  ±1,000,000, preserve the other transform vectors, return the updated entity and are no-ops when
+  unchanged. Error text names the field: `Transform rotation/scale X, Y and Z must be finite numbers
+  within ±1000000.`
+- CLI: `set-rotation` and `set-scale <projectRoot> <scenePath> <entityId> <x> <y> <z>` print
+  `entity <id> <name> rot=x,y,z` / `scale=x,y,z`. Verified on `Position Ed`: rotation [0,90,15] and
+  scale [2,0.5,3] were written while position [2,-1.5,3] was preserved; NaN/2000000 were refused.
+- Canonical panel: the section is now **Entity transform** with Position / Rotation / Scale rows (X/Y/Z
+  inputs and Set position / Set rotation / Set scale buttons) and a note showing the selected entity's
+  full position, rotation and scale. Selecting fills all nine inputs; each button writes only its vector
+  to the canonical `.scene`, restages and refreshes the list, inputs and note.
+- Real UI verified on `Position UI`: selected Child (pos 2/1/0, rot 0/0/0, scale 1/1/1); Set rotation
+  with Y=90 Z=15 wrote rotation [0,90,15] preserving position/scale; Set scale with 2/0.5/3 wrote
+  scale [2,0.5,3] preserving position/rotation; Rotation X=NaN was refused with the rotation error
+  and left the `.scene`, preview and digest unchanged (process alive). Final verify digest
+  `fcce5cbac84a…`; scene JSON has Child position [2,1,0], rotation [0,90,15], scale [2,0.5,3].
+- The scene preview still maps position only (rotation/scale are canonical data shown in the list/note,
+  not rendered transforms). Evidence: `evidence/canonical-transform-editor-selected.png`,
+  `evidence/canonical-transform-editor-rotation-set.png`,
+  `evidence/canonical-transform-editor-scale-set.png`,
+  `evidence/canonical-transform-editor-invalid-rotation.png`,
+  `evidence/canonical-entity-transform-edit.txt`.
+- Limits: main-scene entity transforms only; 9to1 canonical editing/data preview only — no UE6 editor,
+  engine Scene Graph runtime object, viewport/render, Play/Stop, Verse/TIB bridge or packaging. UE6 build
+  remains gated on a dedicated host with RAM/swap headroom.

@@ -755,3 +755,43 @@ transform rotation/scale must remain untouched.
 Lead evidence: `evidence/canonical-position-editor-selected.png`,
 `evidence/canonical-position-editor-moved.png`, `evidence/canonical-position-editor-invalid.png`,
 `evidence/canonical-entity-position-edit.txt`; docs `CANONICAL-PROJECT-FORMAT.md`.
+
+
+## 19. 23 December (fourteenth pass) — QA checks for canonical rotation and scale editing
+
+Lead-verified on the rebuilt Release product; QA should repeat independently.
+
+### CLI checks
+
+```bash
+CLI=tools/games/canonical/bin/Release/net10.0/GamesCanonicalAcceptance.dll
+dotnet "$CLI" set-rotation "$ROOT" scenes/main.scene <entityId> 0 90 15
+dotnet "$CLI" set-scale    "$ROOT" scenes/main.scene <entityId> 2 0.5 3
+```
+
+Expect `entity <id> <name> rot=0,90,15` and `scale=2,0.5,3`; the `.scene` transform must contain
+position unchanged, rotation `[0,90,15]` and scale `[2,0.5,3]`. `verify`/`scene-graph` must restage and
+keep the position unchanged. Invalid values:
+
+- `set-rotation ... NaN 0 0` → `ERROR: Transform rotation X, Y and Z must be finite numbers within ±1000000.`
+- `set-scale ... 2000000 1 1` → `ERROR: Transform scale X, Y and Z must be finite numbers within ±1000000.`
+
+### UI checks
+
+1. Open a project with Root and Child; select Child. Expect **Entity transform** with Position /
+   Rotation / Scale rows filled from the canonical transform and the note showing all three vectors.
+2. Set Rotation Y=90, Z=15 and click **Set rotation**. Expect `.scene` rotation `[0,90,15]`, position
+   and scale unchanged; inputs/note update; preview mapping unchanged (it maps position only).
+3. Set Scale X=2, Y=0.5, Z=3 and click **Set scale**. Expect `.scene` scale `[2,0.5,3]`, position and
+   rotation unchanged; list/inputs/note update; digest changes.
+4. Enter `NaN` in Rotation X and click **Set rotation**. Expect `Entity transform rotation X, Y and Z
+   must be finite numbers within ±1000000.` and no `.scene`, digest or preview change; process alive.
+5. Recheck §11–§18. Still not delivered: rotation/scale rendering in the preview, UE6 editor/Play/Stop,
+   engine Scene Graph runtime/render, Verse/TIB bridge, packaging. UE6 build remains gated on a dedicated
+   host with RAM/swap headroom; no Setup/UBT was started.
+
+Lead evidence: `evidence/canonical-transform-editor-selected.png`,
+`evidence/canonical-transform-editor-rotation-set.png`,
+`evidence/canonical-transform-editor-scale-set.png`,
+`evidence/canonical-transform-editor-invalid-rotation.png`,
+`evidence/canonical-entity-transform-edit.txt`; docs `CANONICAL-PROJECT-FORMAT.md`.

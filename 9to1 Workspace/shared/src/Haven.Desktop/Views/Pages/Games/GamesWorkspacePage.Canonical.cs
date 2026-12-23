@@ -36,10 +36,16 @@ internal sealed partial class GamesWorkspacePage
         string? ParentName,
         double X,
         double Y,
-        double Z)
+        double Z,
+        double RotationX,
+        double RotationY,
+        double RotationZ,
+        double ScaleX,
+        double ScaleY,
+        double ScaleZ)
     {
         public override string ToString() => Name + (ParentName is null ? " · root" : " · child of " + ParentName) +
-            " · x " + FormatPreviewNumber(X) + " y " + FormatPreviewNumber(Y) + " z " + FormatPreviewNumber(Z);
+            " · pos x " + FormatPreviewNumber(X) + " y " + FormatPreviewNumber(Y) + " z " + FormatPreviewNumber(Z);
     }
 
     private readonly IGamesCanonicalProjectStore _canonicalStore = new GamesCanonicalProjectStore();
@@ -105,9 +111,9 @@ internal sealed partial class GamesWorkspacePage
         Mount("canonical-properties", new ListBox());
         Mount("canonical-property-value", new TextBox());
         Mount("canonical-entities", new ListBox());
-        Mount("canonical-position-x", new TextBox());
-        Mount("canonical-position-y", new TextBox());
-        Mount("canonical-position-z", new TextBox());
+        foreach (var axis in new[] { "position", "rotation", "scale" })
+            foreach (var component in new[] { "x", "y", "z" })
+                Mount("canonical-" + axis + "-" + component, new TextBox());
         Mount("canonical-transform-note", new TextBlock());
         Mount("canonical-asset-path", new TextBox());
         Select("canonical-projects").SelectionChanged += async (_, _) =>
@@ -134,6 +140,8 @@ internal sealed partial class GamesWorkspacePage
             ("canonical-stage-again", "stage"),
             ("canonical-set-property", "set-property"),
             ("canonical-set-position", "set-position"),
+            ("canonical-set-rotation", "set-rotation"),
+            ("canonical-set-scale", "set-scale"),
             ("canonical-choose-asset", "choose-asset"),
             ("canonical-import-asset", "import-asset"),
             ("canonical-add-hud", "add-hud-button"),
@@ -325,7 +333,9 @@ internal sealed partial class GamesWorkspacePage
         _canonicalEntities = previewScene is null ? [] : previewScene.Entities.Select(entity =>
             new CanonicalEntityChoice(previewScenePath, entity.Id, entity.Name,
                 entity.Parent is null ? null : previewScene.Entities.FirstOrDefault(item => item.Id == entity.Parent)?.Name,
-                entity.Transform.Position[0], entity.Transform.Position[1], entity.Transform.Position[2])).ToList();
+                entity.Transform.Position[0], entity.Transform.Position[1], entity.Transform.Position[2],
+                entity.Transform.Rotation[0], entity.Transform.Rotation[1], entity.Transform.Rotation[2],
+                entity.Transform.Scale[0], entity.Transform.Scale[1], entity.Transform.Scale[2])).ToList();
         if (_canonicalSelectedEntity is { } selectedEntity)
             _canonicalSelectedEntity = _canonicalEntities.FirstOrDefault(choice =>
                 choice.EntityId == selectedEntity.EntityId && choice.ScenePath == selectedEntity.ScenePath);
@@ -536,6 +546,34 @@ internal sealed partial class GamesWorkspacePage
                     FormatPreviewNumber(moved.Transform.Position[0]) + " y " + FormatPreviewNumber(moved.Transform.Position[1]) +
                     " z " + FormatPreviewNumber(moved.Transform.Position[2]) + ".";
             }
+            else if (action == "set-rotation")
+            {
+                var selected = _canonicalSelectedEntity
+                    ?? throw new GamesCanonicalException("Choose an entity in the main scene, enter its rotation X, Y and Z, then Set rotation.");
+                if (!TryParsePreviewPosition(Input("canonical-rotation-x").Text, out var rotationX)
+                    || !TryParsePreviewPosition(Input("canonical-rotation-y").Text, out var rotationY)
+                    || !TryParsePreviewPosition(Input("canonical-rotation-z").Text, out var rotationZ))
+                    throw new GamesCanonicalException("Entity transform rotation X, Y and Z must be finite numbers within ±1000000.");
+                var rotated = await _canonicalStore.SetEntityRotationAsync(root, selected.ScenePath, selected.EntityId,
+                    rotationX, rotationY, rotationZ, token);
+                message = "Set rotation of " + rotated.Name + " in " + selected.ScenePath + " to x " +
+                    FormatPreviewNumber(rotated.Transform.Rotation[0]) + " y " + FormatPreviewNumber(rotated.Transform.Rotation[1]) +
+                    " z " + FormatPreviewNumber(rotated.Transform.Rotation[2]) + ".";
+            }
+            else if (action == "set-scale")
+            {
+                var selected = _canonicalSelectedEntity
+                    ?? throw new GamesCanonicalException("Choose an entity in the main scene, enter its scale X, Y and Z, then Set scale.");
+                if (!TryParsePreviewPosition(Input("canonical-scale-x").Text, out var scaleX)
+                    || !TryParsePreviewPosition(Input("canonical-scale-y").Text, out var scaleY)
+                    || !TryParsePreviewPosition(Input("canonical-scale-z").Text, out var scaleZ))
+                    throw new GamesCanonicalException("Entity transform scale X, Y and Z must be finite numbers within ±1000000.");
+                var scaled = await _canonicalStore.SetEntityScaleAsync(root, selected.ScenePath, selected.EntityId,
+                    scaleX, scaleY, scaleZ, token);
+                message = "Set scale of " + scaled.Name + " in " + selected.ScenePath + " to x " +
+                    FormatPreviewNumber(scaled.Transform.Scale[0]) + " y " + FormatPreviewNumber(scaled.Transform.Scale[1]) +
+                    " z " + FormatPreviewNumber(scaled.Transform.Scale[2]) + ".";
+            }
             else if (action == "import-asset")
             {
                 var assetPath = Input("canonical-asset-path").Text?.Trim() ?? "";
@@ -601,11 +639,20 @@ internal sealed partial class GamesWorkspacePage
             Input("canonical-position-x").Text = FormatPreviewNumber(selected.X);
             Input("canonical-position-y").Text = FormatPreviewNumber(selected.Y);
             Input("canonical-position-z").Text = FormatPreviewNumber(selected.Z);
+            Input("canonical-rotation-x").Text = FormatPreviewNumber(selected.RotationX);
+            Input("canonical-rotation-y").Text = FormatPreviewNumber(selected.RotationY);
+            Input("canonical-rotation-z").Text = FormatPreviewNumber(selected.RotationZ);
+            Input("canonical-scale-x").Text = FormatPreviewNumber(selected.ScaleX);
+            Input("canonical-scale-y").Text = FormatPreviewNumber(selected.ScaleY);
+            Input("canonical-scale-z").Text = FormatPreviewNumber(selected.ScaleZ);
             _canonicalEntityShown = selected;
         }
         else _canonicalEntityShown = null;
-        Enabled("canonical-set-position", _initialized && !_busy && !_retiring && !_disposed
-            && _canonicalProjectRoot is not null && _canonicalSelectedEntity is not null);
+        var canEdit = _initialized && !_busy && !_retiring && !_disposed
+            && _canonicalProjectRoot is not null && _canonicalSelectedEntity is not null;
+        Enabled("canonical-set-position", canEdit);
+        Enabled("canonical-set-rotation", canEdit);
+        Enabled("canonical-set-scale", canEdit);
     }
 
     private static bool TryParsePreviewPosition(string? text, out double value) =>
@@ -1109,13 +1156,15 @@ internal sealed partial class GamesWorkspacePage
                 var entityList = Select("canonical-entities");
                 if (!ReferenceEquals(entityList.ItemsSource, _canonicalEntities)) entityList.ItemsSource = _canonicalEntities;
                 if (entityList.SelectedItem is not null) entityList.SelectedItem = null;
-                Input("canonical-position-x").Text = "";
-                Input("canonical-position-y").Text = "";
-                Input("canonical-position-z").Text = "";
-                Input("canonical-position-x").IsReadOnly = true;
-                Input("canonical-position-y").IsReadOnly = true;
-                Input("canonical-position-z").IsReadOnly = true;
+                foreach (var axis in new[] { "position", "rotation", "scale" })
+                    foreach (var component in new[] { "x", "y", "z" })
+                    {
+                        Input("canonical-" + axis + "-" + component).Text = "";
+                        Input("canonical-" + axis + "-" + component).IsReadOnly = true;
+                    }
                 Enabled("canonical-set-position", false);
+                Enabled("canonical-set-rotation", false);
+                Enabled("canonical-set-scale", false);
                 ShowCanonicalHudPreview(false);
                 Enabled("canonical-add-entity", false);
                 Enabled("canonical-attach", false);
@@ -1165,21 +1214,39 @@ internal sealed partial class GamesWorkspacePage
                 canonicalEntityList.SelectedItem = _canonicalSelectedEntity;
             if (!ReferenceEquals(_canonicalSelectedEntity, _canonicalEntityShown))
             {
-                Input("canonical-position-x").Text = _canonicalSelectedEntity is { } chosenEntity ? FormatPreviewNumber(chosenEntity.X) : "";
-                Input("canonical-position-y").Text = _canonicalSelectedEntity is { } chosenEntityY ? FormatPreviewNumber(chosenEntityY.Y) : "";
-                Input("canonical-position-z").Text = _canonicalSelectedEntity is { } chosenEntityZ ? FormatPreviewNumber(chosenEntityZ.Z) : "";
+                if (_canonicalSelectedEntity is { } chosenEntity)
+                {
+                    Input("canonical-position-x").Text = FormatPreviewNumber(chosenEntity.X);
+                    Input("canonical-position-y").Text = FormatPreviewNumber(chosenEntity.Y);
+                    Input("canonical-position-z").Text = FormatPreviewNumber(chosenEntity.Z);
+                    Input("canonical-rotation-x").Text = FormatPreviewNumber(chosenEntity.RotationX);
+                    Input("canonical-rotation-y").Text = FormatPreviewNumber(chosenEntity.RotationY);
+                    Input("canonical-rotation-z").Text = FormatPreviewNumber(chosenEntity.RotationZ);
+                    Input("canonical-scale-x").Text = FormatPreviewNumber(chosenEntity.ScaleX);
+                    Input("canonical-scale-y").Text = FormatPreviewNumber(chosenEntity.ScaleY);
+                    Input("canonical-scale-z").Text = FormatPreviewNumber(chosenEntity.ScaleZ);
+                }
+                else
+                {
+                    foreach (var axis in new[] { "position", "rotation", "scale" })
+                        foreach (var component in new[] { "x", "y", "z" })
+                            Input("canonical-" + axis + "-" + component).Text = "";
+                }
                 _canonicalEntityShown = _canonicalSelectedEntity;
             }
-            Input("canonical-position-x").IsReadOnly = !ready;
-            Input("canonical-position-y").IsReadOnly = !ready;
-            Input("canonical-position-z").IsReadOnly = !ready;
+            foreach (var axis in new[] { "position", "rotation", "scale" })
+                foreach (var component in new[] { "x", "y", "z" })
+                    Input("canonical-" + axis + "-" + component).IsReadOnly = !ready;
             Label("canonical-transform-note", _canonicalSelectedEntity is { } chosen
-                ? "Editing " + chosen.Name + " in " + chosen.ScenePath + " at x " + FormatPreviewNumber(chosen.X) +
-                  " y " + FormatPreviewNumber(chosen.Y) + " z " + FormatPreviewNumber(chosen.Z) +
-                  ". Set position writes only the canonical .scene file; materialized=false and no UE6 object exists."
+                ? "Editing " + chosen.Name + " in " + chosen.ScenePath + ": position x " +
+                  FormatPreviewNumber(chosen.X) + " y " + FormatPreviewNumber(chosen.Y) + " z " + FormatPreviewNumber(chosen.Z) +
+                  " · rotation x " + FormatPreviewNumber(chosen.RotationX) + " y " + FormatPreviewNumber(chosen.RotationY) +
+                  " z " + FormatPreviewNumber(chosen.RotationZ) + " · scale x " + FormatPreviewNumber(chosen.ScaleX) +
+                  " y " + FormatPreviewNumber(chosen.ScaleY) + " z " + FormatPreviewNumber(chosen.ScaleZ) +
+                  ". Position/rotation/scale buttons write only the canonical .scene file; materialized=false and no UE6 object exists."
                 : _canonicalEntities.Count == 0
                     ? "No entities in the main scene. Add entity creates one."
-                    : "Choose an entity to edit its canonical position X, Y and Z. The scene preview updates from the .scene file.");
+                    : "Choose an entity to edit its canonical position, rotation and scale. The scene preview maps position from the .scene file.");
             if (_canonicalSelectedProperty is not null &&
                 !_canonicalProperties.Any(choice => ReferenceEquals(choice, _canonicalSelectedProperty)))
                 _canonicalSelectedProperty = null;
@@ -1220,6 +1287,8 @@ internal sealed partial class GamesWorkspacePage
             Enabled("canonical-stage-again", ready);
             Enabled("canonical-set-property", ready && _canonicalSelectedProperty is not null);
             Enabled("canonical-set-position", ready && _canonicalSelectedEntity is not null);
+            Enabled("canonical-set-rotation", ready && _canonicalSelectedEntity is not null);
+            Enabled("canonical-set-scale", ready && _canonicalSelectedEntity is not null);
             Enabled("canonical-choose-asset", ready);
             Enabled("canonical-import-asset", ready);
             Input("canonical-asset-path").IsReadOnly = !ready;

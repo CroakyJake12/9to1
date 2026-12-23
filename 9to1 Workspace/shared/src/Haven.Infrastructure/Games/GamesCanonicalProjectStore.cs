@@ -190,12 +190,36 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
     /// scene file and writes the scene atomically. Values must be finite within
     /// ±1,000,000 like every transform read; no engine object, viewport or
     /// Play state is touched.</summary>
-    public async Task<GamesCanonicalEntity> SetEntityPositionAsync(string projectRoot, string scenePath, string entityId,
-        double x, double y, double z, CancellationToken token)
+    public Task<GamesCanonicalEntity> SetEntityPositionAsync(string projectRoot, string scenePath, string entityId,
+        double x, double y, double z, CancellationToken token) =>
+        SetEntityTransformVectorAsync(projectRoot, scenePath, entityId, x, y, z, "position",
+            (transform, vector) => transform with { Position = vector }, token);
+
+    /// <summary>Edits one entity's canonical transform rotation (X, Y, Z) in its
+    /// scene file and writes the scene atomically. Values must be finite within
+    /// ±1,000,000; position and scale are preserved. No engine object, viewport
+    /// or Play state is touched.</summary>
+    public Task<GamesCanonicalEntity> SetEntityRotationAsync(string projectRoot, string scenePath, string entityId,
+        double x, double y, double z, CancellationToken token) =>
+        SetEntityTransformVectorAsync(projectRoot, scenePath, entityId, x, y, z, "rotation",
+            (transform, vector) => transform with { Rotation = vector }, token);
+
+    /// <summary>Edits one entity's canonical transform scale (X, Y, Z) in its
+    /// scene file and writes the scene atomically. Values must be finite within
+    /// ±1,000,000; position and rotation are preserved. No engine object,
+    /// viewport or Play state is touched.</summary>
+    public Task<GamesCanonicalEntity> SetEntityScaleAsync(string projectRoot, string scenePath, string entityId,
+        double x, double y, double z, CancellationToken token) =>
+        SetEntityTransformVectorAsync(projectRoot, scenePath, entityId, x, y, z, "scale",
+            (transform, vector) => transform with { Scale = vector }, token);
+
+    private async Task<GamesCanonicalEntity> SetEntityTransformVectorAsync(string projectRoot, string scenePath,
+        string entityId, double x, double y, double z, string field,
+        Func<GamesCanonicalTransform, double[], GamesCanonicalTransform> update, CancellationToken token)
     {
         if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(z)
             || Math.Abs(x) > 1_000_000d || Math.Abs(y) > 1_000_000d || Math.Abs(z) > 1_000_000d)
-            throw new GamesCanonicalException("Transform position X, Y and Z must be finite numbers within ±1000000.");
+            throw new GamesCanonicalException("Transform " + field + " X, Y and Z must be finite numbers within ±1000000.");
         var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
         var relative = ValidateScenePath(scenePath);
         var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
@@ -204,13 +228,15 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
         var scene = await OpenSceneAsync(root, relative, token).ConfigureAwait(false);
         var entity = scene.Entities.FirstOrDefault(item => item.Id == entityId)
             ?? throw new GamesCanonicalException("The entity " + entityId + " does not exist in " + relative + ".");
-        if (entity.Transform.Position.Length == 3 && entity.Transform.Position[0] == x
-            && entity.Transform.Position[1] == y && entity.Transform.Position[2] == z)
-            return entity;
-        var updated = entity with
+        var current = field switch
         {
-            Transform = entity.Transform with { Position = [x, y, z] }
+            "position" => entity.Transform.Position,
+            "rotation" => entity.Transform.Rotation,
+            _ => entity.Transform.Scale
         };
+        if (current.Length == 3 && current[0] == x && current[1] == y && current[2] == z)
+            return entity;
+        var updated = entity with { Transform = update(entity.Transform, [x, y, z]) };
         var updatedScene = scene with
         {
             Entities = scene.Entities.Select(item => item.Id == entityId ? updated : item).ToArray()

@@ -80,13 +80,28 @@
                 <Container Type="Overlay" MinHeight="220" HorizontalAlignment="Stretch" Background="{Resource CuiPanelBrush}"
                            CornerRadius="8" ClipToBounds="True" id="games-canonical-scene-preview" />
                 <Text id="games-canonical-preview-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Text Text="Entity transform position" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-transform-title" />
-                <Input id="games-canonical-entities" Type="List" AccessibleName="Entities in the main scene; choose one to edit its transform position" MinHeight="44" MaxHeight="110" FontSize="12" />
-                <Container Type="Grid" ColumnSizes="1fr 1fr 1fr Auto" CellGap="8" id="games-canonical-position-row">
-                  <Input id="games-canonical-position-x" Type="Text" AccessibleName="Entity transform position X" PlaceholderText="X" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
-                  <Input id="games-canonical-position-y" Column="1" Type="Text" AccessibleName="Entity transform position Y" PlaceholderText="Y" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
-                  <Input id="games-canonical-position-z" Column="2" Type="Text" AccessibleName="Entity transform position Z" PlaceholderText="Z" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
-                  <Button id="games-canonical-set-position" Column="3" Content="Set position" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected entity's canonical transform position X, Y and Z" />
+                <Text Text="Entity transform" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-transform-title" />
+                <Input id="games-canonical-entities" Type="List" AccessibleName="Entities in the main scene; choose one to edit its transform position, rotation and scale" MinHeight="44" MaxHeight="110" FontSize="12" />
+                <Container Type="Grid" ColumnSizes="Auto 1fr 1fr 1fr Auto" CellGap="8" id="games-canonical-position-row">
+                  <Text Text="Position" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Input id="games-canonical-position-x" Column="1" Type="Text" AccessibleName="Entity transform position X" PlaceholderText="X" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Input id="games-canonical-position-y" Column="2" Type="Text" AccessibleName="Entity transform position Y" PlaceholderText="Y" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Input id="games-canonical-position-z" Column="3" Type="Text" AccessibleName="Entity transform position Z" PlaceholderText="Z" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-set-position" Column="4" Content="Set position" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected entity's canonical transform position X, Y and Z" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="Auto 1fr 1fr 1fr Auto" CellGap="8" id="games-canonical-rotation-row">
+                  <Text Text="Rotation" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Input id="games-canonical-rotation-x" Column="1" Type="Text" AccessibleName="Entity transform rotation X" PlaceholderText="X" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Input id="games-canonical-rotation-y" Column="2" Type="Text" AccessibleName="Entity transform rotation Y" PlaceholderText="Y" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Input id="games-canonical-rotation-z" Column="3" Type="Text" AccessibleName="Entity transform rotation Z" PlaceholderText="Z" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-set-rotation" Column="4" Content="Set rotation" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected entity's canonical transform rotation X, Y and Z" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="Auto 1fr 1fr 1fr Auto" CellGap="8" id="games-canonical-scale-row">
+                  <Text Text="Scale" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Input id="games-canonical-scale-x" Column="1" Type="Text" AccessibleName="Entity transform scale X" PlaceholderText="X" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Input id="games-canonical-scale-y" Column="2" Type="Text" AccessibleName="Entity transform scale Y" PlaceholderText="Y" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Input id="games-canonical-scale-z" Column="3" Type="Text" AccessibleName="Entity transform scale Z" PlaceholderText="Z" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-set-scale" Column="4" Content="Set scale" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected entity's canonical transform scale X, Y and Z" />
                 </Container>
                 <Text id="games-canonical-transform-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Text Text="Exposed C# properties" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-properties-title" />

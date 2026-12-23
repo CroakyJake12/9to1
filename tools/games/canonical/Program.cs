@@ -75,6 +75,26 @@ internal static class Program
                         string.Join(",", movedEntity.Transform.Position.Select(value =>
                             value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))));
                     return 0;
+                case "set-rotation":
+                    Require(args, 7, "set-rotation <projectRoot> <scenePath> <entityId> <x> <y> <z>");
+                    if (!TryVector(args, out var rotationX, out var rotationY, out var rotationZ))
+                        throw new GamesCanonicalException("Entity rotation X, Y and Z must be numbers.");
+                    var rotatedEntity = await store.SetEntityRotationAsync(args[1], args[2], args[3],
+                        rotationX, rotationY, rotationZ, token);
+                    Console.WriteLine("entity " + rotatedEntity.Id + " " + rotatedEntity.Name + " rot=" +
+                        string.Join(",", rotatedEntity.Transform.Rotation.Select(value =>
+                            value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))));
+                    return 0;
+                case "set-scale":
+                    Require(args, 7, "set-scale <projectRoot> <scenePath> <entityId> <x> <y> <z>");
+                    if (!TryVector(args, out var scaleX, out var scaleY, out var scaleZ))
+                        throw new GamesCanonicalException("Entity scale X, Y and Z must be numbers.");
+                    var scaledEntity = await store.SetEntityScaleAsync(args[1], args[2], args[3],
+                        scaleX, scaleY, scaleZ, token);
+                    Console.WriteLine("entity " + scaledEntity.Id + " " + scaledEntity.Name + " scale=" +
+                        string.Join(",", scaledEntity.Transform.Scale.Select(value =>
+                            value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))));
+                    return 0;
                 case "import-asset":
                     Require(args, 5, "import-asset <projectRoot> <sourceFile> <name> <kind>");
                     var asset = await store.ImportAssetAsync(args[1], args[2], args[3], args[4], token);
@@ -467,6 +487,14 @@ internal static class Program
             " bridgeQualified=false dispatched=0 scope=contract-fail-closed-not-verse-runtime");
     }
 
+    private static bool TryVector(string[] args, out double x, out double y, out double z)
+    {
+        x = y = z = 0;
+        return double.TryParse(args[4], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out x)
+            && double.TryParse(args[5], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out y)
+            && double.TryParse(args[6], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out z);
+    }
+
     private static GamesCanonicalComponent? FindComponent(GamesCanonicalScene scene, string componentId) =>
         scene.Entities.SelectMany(entity => entity.Components).FirstOrDefault(component => component.Id == componentId);
 
@@ -490,6 +518,8 @@ internal static class Program
               attach-csharp <projectRoot> <scenePath> <entityId> <name> <scriptPath> <property=value>...
               set-property <projectRoot> <scenePath> <entityId> <componentId> <key> <value>
               set-position <projectRoot> <scenePath> <entityId> <x> <y> <z>
+              set-rotation <projectRoot> <scenePath> <entityId> <x> <y> <z>
+              set-scale <projectRoot> <scenePath> <entityId> <x> <y> <z>
               import-asset <projectRoot> <sourceFile> <name> <kind>
               show <projectRoot>
               stage <projectRoot>

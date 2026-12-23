@@ -394,3 +394,15 @@ The 9to1 side now edits entity transform positions in canonical `.scene` files a
 scene preview and staging. Rotation/scale editing is not added yet. The full UE6 objective still requires
 the real UE6 editor, Play/Stop, engine Scene Graph runtime/render, Verse/TIB-qualified bridge and
 packaging.
+
+
+## 18. 23 December (fourteenth pass) — canonical rotation and scale editing
+
+| # | Step | Now |
+| --- | --- | --- |
+| 5 edit | Full transform editing | Store/CLI: `SetEntityRotationAsync`/`set-rotation` and `SetEntityScaleAsync`/`set-scale` validate finite ±1,000,000, atomically write only their vector to the canonical `.scene` and preserve the other vectors. UI: **Entity transform** shows Position / Rotation / Scale rows with Set buttons and a note with all vectors. Verified on `Position UI`: Child pos 2/1/0, rot 0/0/0, scale 1/1/1 -> Set rotation Y=90 Z=15 -> rot [0,90,15]; Set scale 2/0.5/3 -> scale [2,0.5,3]; position/rotation preserved; digest restaged (`fcce5cbac84a…`); `NaN` rotation refused with file/digest/preview unchanged. |
+| 6/7 | Scene editor / engine render | **Still blocked**: 9to1 canonical editing + data preview only; the preview maps position only (not rotation/scale rendering). No UE6 editor, engine Scene Graph runtime object, viewport/render, Play/Stop, Verse/TIB bridge or packaging. UE6 build remains gated on a dedicated host with RAM/swap headroom. |
+
+The 9to1 side now edits full canonical transform position, rotation and scale with validation,
+atomic `.scene` writes and UI refresh. The full UE6 objective still requires the real UE6 editor,
+Play/Stop, engine Scene Graph runtime/render, Verse/TIB-qualified bridge and packaging.

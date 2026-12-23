@@ -213,6 +213,12 @@ public interface IGamesCanonicalProjectStore
     Task<GamesCanonicalEntity> SetEntityPositionAsync(string projectRoot, string scenePath, string entityId,
         double x, double y, double z, CancellationToken token);
 
+    Task<GamesCanonicalEntity> SetEntityRotationAsync(string projectRoot, string scenePath, string entityId,
+        double x, double y, double z, CancellationToken token);
+
+    Task<GamesCanonicalEntity> SetEntityScaleAsync(string projectRoot, string scenePath, string entityId,
+        double x, double y, double z, CancellationToken token);
+
     Task<GamesCanonicalAssetRef> ImportAssetAsync(string projectRoot, string sourceFile, string name,
         string kind, CancellationToken token);
 
