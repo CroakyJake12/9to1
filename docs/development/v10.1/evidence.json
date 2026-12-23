@@ -1975,6 +1975,11 @@
       "V10-REQ-01863",
       "V10-REQ-01864",
       "V10-REQ-01865"
+    ],
+    "dev.canvas-find-settings": [
+      "V10-REQ-01866",
+      "V10-REQ-01867",
+      "V10-REQ-01868"
     ]
   },
   "product_checks": [

@@ -260,6 +260,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-output-accessibility", PresentOutputAccessibilityAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-shell-top-controls", CanvasShellTopControlsAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-tools-options-ownership", CanvasToolsOptionsOwnershipAsync).ConfigureAwait(false);
+        await Add(checks, "dev.canvas-find-settings", CanvasFindSettingsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -43095,6 +43096,95 @@ public sealed class VerificationRunner
             "Invalid active tool, incomplete order/icons, wrong options host, blank draft/conversation/title/object/source/payload or disabled tool/options/ownership safeguards were treated as valid");
 
         return "Canvas primary tool order and shared options host: the bottom toolbar contains Select, Pan, Pen, Eraser, Insert, Tools and AI in that order with pointer/hand/pen/eraser/plus/wrench/sparkle icons; only the active tool expands its text label while every tool stays named for assistive technology and hover; selecting a tool ends or cancels an unfinished gesture before changing mode; reselecting Pen opens Pen presets and reselecting another tool focuses its existing options; toolbar buttons never reorder when dragged; tool selection is personal workspace state and creates no document revision. Pen settings, selection controls, insertion choices and the Canvas Contextual Agent share the same options host immediately above the bottom toolbar; choosing AI replaces tool controls with the composer while switching to Pen hides it and retains the draft/conversation; a running hidden session exposes a sparkle indicator beside AI that reopens the same session; deeper options use one bounded popover/inspector associated with the opener with title and close button; clicking outside or Escape dismisses temporary menus without drawing or selecting behind them. Canvas owns object position/size/rotation/layer membership/supported presentation overrides, the shared engine owns editable text/path/table semantics and separately linked source apps retain original content; Enter opens the supported inner editor and Escape returns outward in reverse order; undo/clipboard first reach the active inner editor then canvas when canvas owns focus; renderer failures retain the typed object and saved payload in a selectable placeholder with Retry/Open original. Validation certified\";";
+    }
+
+    private async Task<string> CanvasFindSettingsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CanvasSettingsView> SettingsAsync(CanvasSettingsRequest request) =>
+            await rt.CanvasSettings.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await SettingsAsync(new CanvasSettingsRequest("FindAndSettings",
+            DocumentId: "canvas-doc-1", SearchQuery: "blue rectangle",
+            MatchedObjectId: "shape-3", EligibleTextRange: "chars 4-12",
+            PreviousTool: "Pen", PreviousSelection: "shape-2",
+            FindBarOpensBelowFloatingTopControlsAlignedUpperLeftNotBelowBottomToolsOrReplacingOptionsHost: true,
+            FindOpensBelowBottomToolsOrReplacesOptionsHost: true,
+            ResultNavigationRevealsMatchedObjectStableIdentityAndEligibleTextRangeRetainingPreviousToolAndRecoverableSelection: true,
+            ResultNavigationClearsPreviousToolOrSelection: true,
+            CloseOrEscapeRestoresEarlierToolContextWithoutCreatingStrokeOrMovingObject: true,
+            ClosingFindCreatesStrokeOrMovesObject: true,
+            FindOverflowItems: ["Search Work", "Ask AI"],
+            FindOverflowExposesSearchWorkAndSeparateAskAiModeThroughSharedSearchWorkflow: true,
+            FindOverflowMergesAskAiIntoSearchWorkMode: true,
+            ModeSetting: "Infinite", PageSizeSetting: "A4",
+            OrientationSetting: "Portrait", BackgroundChoice: "Ruled paper",
+            PatternChoice: "Ruled", PatternSpacing: "24 px",
+            PanelOpensCompactGroupedPanelAnchoredToTopRightButton: true,
+            DocumentGroupContainsModePageSizeOrientationBackgroundPatternPatternSpacing: true,
+            PersonalInputGroupContainsSmartPenSnappingGridGuidesStylusTouchAndGesturePreferences: true,
+            PanelLabelsWhichSettingsTravelWithDocumentAndWhichBelongToUserOrDevice: true,
+            SelectingAuthoredBackgroundPreviewsCurrentDocumentOrPageAndCommitsThroughExplicitApply: true,
+            BackgroundAppliesWithoutApply: true,
+            InvalidSizeSpacingOrColourEntriesRemainEditableWithReasonPreservingLastValidDocumentState: true,
+            InvalidEntryReason: "Pattern spacing must be a finite positive value",
+            InvalidEntryCoercedToDocumentState: true,
+            DocumentSettingsPagesAndNavigationSectionDeclared: true)).ConfigureAwait(false);
+        Expect(all.FindBarOpensBelowFloatingTopControlsAlignedUpperLeftNotBelowBottomToolsOrReplacingOptionsHost &&
+               !all.FindOpensBelowBottomToolsOrReplacesOptionsHost &&
+               all.ResultNavigationRevealsMatchedObjectStableIdentityAndEligibleTextRangeRetainingPreviousToolAndRecoverableSelection &&
+               !all.ResultNavigationClearsPreviousToolOrSelection &&
+               all.CloseOrEscapeRestoresEarlierToolContextWithoutCreatingStrokeOrMovingObject &&
+               !all.ClosingFindCreatesStrokeOrMovesObject &&
+               all.FindOverflowExposesSearchWorkAndSeparateAskAiModeThroughSharedSearchWorkflow &&
+               all.FindOverflowItems.SequenceEqual(["Search Work", "Ask AI"], StringComparer.Ordinal) &&
+               !all.FindOverflowMergesAskAiIntoSearchWorkMode &&
+               all.DocumentSettingsPagesAndNavigationSectionPresent &&
+               all.DocumentSettingsPagesAndNavigationHeading == "Document settings, pages and navigation" &&
+               all.PanelOpensCompactGroupedPanelAnchoredToTopRightButton &&
+               all.DocumentGroupContainsModePageSizeOrientationBackgroundPatternPatternSpacing &&
+               all.PersonalInputGroupContainsSmartPenSnappingGridGuidesStylusTouchAndGesturePreferences &&
+               all.PanelLabelsWhichSettingsTravelWithDocumentAndWhichBelongToUserOrDevice &&
+               all.SelectingAuthoredBackgroundPreviewsCurrentDocumentOrPageAndCommitsThroughExplicitApply &&
+               !all.BackgroundAppliesWithoutApply &&
+               all.InvalidSizeSpacingOrColourEntriesRemainEditableWithReasonPreservingLastValidDocumentState &&
+               !all.InvalidEntryCoercedToDocumentState,
+            "Canvas Find/settings did not satisfy shared Find placement below floating top controls, non-replacement of the options host, result identity/range reveal retaining tool/selection, Close/Escape restoration without stroke/move, Search Work + separate Ask AI overflow, top-right anchored grouped settings panel, document/personal groups with ownership labels, explicit-Apply background preview or invalid-entry reason with preserved valid state");
+
+        var wrong = await SettingsAsync(new CanvasSettingsRequest("FindAndSettings",
+            SearchQuery: "", MatchedObjectId: "", EligibleTextRange: "",
+            PreviousTool: "", PreviousSelection: "",
+            FindBarOpensBelowFloatingTopControlsAlignedUpperLeftNotBelowBottomToolsOrReplacingOptionsHost: false,
+            ResultNavigationRevealsMatchedObjectStableIdentityAndEligibleTextRangeRetainingPreviousToolAndRecoverableSelection: true,
+            CloseOrEscapeRestoresEarlierToolContextWithoutCreatingStrokeOrMovingObject: true,
+            FindOverflowItems: ["Search Work"],
+            FindOverflowExposesSearchWorkAndSeparateAskAiModeThroughSharedSearchWorkflow: true,
+            ModeSetting: "", PageSizeSetting: "", OrientationSetting: "",
+            BackgroundChoice: "", PatternChoice: "", PatternSpacing: "",
+            PanelOpensCompactGroupedPanelAnchoredToTopRightButton: false,
+            DocumentGroupContainsModePageSizeOrientationBackgroundPatternPatternSpacing: true,
+            PersonalInputGroupContainsSmartPenSnappingGridGuidesStylusTouchAndGesturePreferences: false,
+            PanelLabelsWhichSettingsTravelWithDocumentAndWhichBelongToUserOrDevice: false,
+            SelectingAuthoredBackgroundPreviewsCurrentDocumentOrPageAndCommitsThroughExplicitApply: true,
+            InvalidSizeSpacingOrColourEntriesRemainEditableWithReasonPreservingLastValidDocumentState: true,
+            InvalidEntryReason: "   ",
+            DocumentSettingsPagesAndNavigationSectionDeclared: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.FindBarOpensBelowFloatingTopControlsAlignedUpperLeftNotBelowBottomToolsOrReplacingOptionsHost &&
+               !wrong.ResultNavigationRevealsMatchedObjectStableIdentityAndEligibleTextRangeRetainingPreviousToolAndRecoverableSelection &&
+               !wrong.CloseOrEscapeRestoresEarlierToolContextWithoutCreatingStrokeOrMovingObject &&
+               !wrong.FindOverflowExposesSearchWorkAndSeparateAskAiModeThroughSharedSearchWorkflow &&
+               !wrong.PanelOpensCompactGroupedPanelAnchoredToTopRightButton &&
+               !wrong.DocumentGroupContainsModePageSizeOrientationBackgroundPatternPatternSpacing &&
+               !wrong.PersonalInputGroupContainsSmartPenSnappingGridGuidesStylusTouchAndGesturePreferences &&
+               !wrong.PanelLabelsWhichSettingsTravelWithDocumentAndWhichBelongToUserOrDevice &&
+               !wrong.SelectingAuthoredBackgroundPreviewsCurrentDocumentOrPageAndCommitsThroughExplicitApply &&
+               !wrong.InvalidSizeSpacingOrColourEntriesRemainEditableWithReasonPreservingLastValidDocumentState &&
+               !wrong.DocumentSettingsPagesAndNavigationSectionPresent,
+            "Blank Find/result/tool/settings fields, incomplete overflow, missing Ask AI, missing panel grouping/ownership labels/explicit Apply/reason or disabled section declaration were treated as valid");
+
+        return "Canvas Find placement and settings: Find from the Canvas menu or Ctrl/Cmd+F opens the shared Find bar directly below the floating top document controls aligned to the upper-left drawing area, never beneath the bottom tools or replacing their single options host; result navigation reveals the matched object's stable identity and eligible text range while retaining the previous tool and recoverable selection; Close/Escape restores the earlier tool context without creating a stroke or moving an object; Find overflow exposes Search Work and its separate Ask AI mode through the shared search workflow. The 'Document settings, pages and navigation' section is declared. Canvas settings opens a compact grouped panel anchored to the top-right button; Document contains Mode, Page size/Orientation where applicable, Background, Pattern and Pattern spacing; Personal input contains Smart Pen, Snapping, Grid and guides, Stylus and touch and gesture preferences; the panel labels which settings travel with the document and which belong to the user/device; selecting an authored background previews the current document/page and commits through explicit Apply; invalid size/spacing/colour entries remain editable with a reason while preserving the last valid document state. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
