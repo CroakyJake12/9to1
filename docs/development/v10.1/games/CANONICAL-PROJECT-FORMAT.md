@@ -158,9 +158,10 @@ process exited and a new process read the scene.
 
 ## What remains
 
-- The store is not wired into the Games product UI or into `GamesService`; today's New Game dialog
-  still uses the legacy Godot scaffold. Wiring is the next product-integration step and must keep the
-  existing legacy project access intact.
+- The store is now wired into the Games product UI for UE6 canonical project creation, entity add,
+  C# component attach and staging (23 December, see "Product UI wiring" below). It is **not** wired into
+  `GamesService` or the V10 runtime; those remain platform-owned. The legacy Godot project path is
+  unchanged and remains available for compatible existing projects.
 - No engine consumes `stage.json` yet. The UE6 editor-bridge plugin (see
   `Source/Unreal/GamesEditorBridge` and `UE6-EDITOR-BRIDGE.md`) currently implements only
   status/Play/Pause/Resume/Stop/save; it does not read this stage, create Scene Graph entities or
@@ -169,3 +170,69 @@ process exited and a new process read the scene.
   conflict detection are not implemented. The stable scene id and main-scene-by-id are implemented.
 - UI assets (`ui` list, CUI components) are modelled and validated but not authored by this codec; the
   shared CUI editor remains their authoring owner.
+
+## 23 December — product UI wiring (disposable project)
+
+The canonical store is now wired into the Games **New game** dialog and a **UE6 canonical project**
+panel in the Projects view:
+
+- The engine entry **Unreal Engine 6 — canonical only (editor not built)** is selected by default;
+  **Create game** is enabled for the canonical path. Help and notice say plainly that only canonical
+  data is created and staged, and that the project cannot open in an editor or Play while no UE6 editor
+  binary exists.
+- `CreateCanonicalProjectFromDialogAsync` validates the name/destination, calls the canonical store to
+  create the project and stage it, then shows the canonical panel. It never calls the Godot scaffold.
+- The panel shows project name/id, path, scene/entity/C# component counts, staging map size, canonical
+  digest and `materialized false`. Its buttons call the same store:
+  - **Add entity** adds an entity to the main scene, restages and refreshes counts;
+  - **Attach C# component** creates `scripts/Spinner*.cs` with three scalar exposed properties on the
+    first non-empty entity, restages and refreshes counts;
+  - **Stage again** regenerates the derived GFA map and digest;
+  - **Close** hides the panel and keeps the files on disk. Nothing is deleted.
+- The legacy Godot option remains for compatible existing projects. The empty Saved projects list does
+  not show the empty-state card while a canonical panel is open.
+- Changes: `GamesWorkspace.cui`, `GamesWorkspacePage.cs`, `GameEngineCapability.CanCreateCanonicalProject`
+  in `GameEngineFoundation.cs`, `GamesWorkspacePage.ProjectCreation.cs` and the new partial
+  `GamesWorkspacePage.Canonical.cs`.
+
+### Real product interaction — observed 23 December
+
+Private Xvfb `:94`, fresh HOME `/tmp/opencode/games-home9`, data `/tmp/opencode/games-profile9`,
+`NINE_TO_ONE_UE6_ROOT` set to the pinned UE6 checkout, rebuilt Release product:
+
+1. Continue locally → Apps → Games → New game project. Observed **Engine: Unreal Engine 6 — canonical
+   only (editor not built)**, **Create game** enabled, notice "Canonical project only. No UE6 editor
+   binary is built, so it cannot open in the editor or Play yet." (`evidence/canonical-dialog.png`).
+2. Typed `Canonical Slice` and pressed Return. Observed the canonical panel with project id, path,
+   `Scenes 1 (Main · 2d) · entities 1 · C# components 0`, `Staging 2 items · digest 946ce7a0cc39 ·
+   materialized false · no UE6 editor object exists` (`evidence/canonical-ui-created.png`). On disk:
+   only `project.9to1game` v2, `scenes/main.scene`, `.9to1/staging/ue6/stage.json` and `mapping.json`.
+3. Clicked **Add entity**, **Attach C# component**, **Stage again**. Observed the panel update to
+   `entities 2 · C# components 1`, `Staging 4 items · digest e4893c6594b2`, and the notice
+   "Regenerated the derived GFA staging from canonical files. Staged 4 items; materialized=false (no
+   engine object)." (`evidence/canonical-ui-entity-component-staged.png`). On disk: `scenes/main.scene`
+   now has `Root` with the `Spinner` C# component (`scripts/Spinner.cs`, three scalar properties) and
+   `Entity 2`; the stage map has 4 rows: `scene`, two `entity` rows and one `component` row, all
+   `materialized:false`. No `.godot`, `.tscn`, `.uproject` or engine file existed.
+4. Clicked **Close**. Observed the panel hide and the status say the files remain
+   (`evidence/canonical-ui-closed.png`). No files were deleted.
+
+Two real defects were found by the interaction and fixed before the passing run:
+
+- CUI `<Text>` elements are plain text until mounted: the first run threw
+  `KeyNotFoundException: The given key 'canonical-name' was not present in the dictionary` and the
+  window closed. `MountCanonicalControls` now mounts the five text controls as `TextBlock`s.
+- The first successful create then reported "The calling thread cannot access this object because a
+  different thread owns it." because the UI awaits used `ConfigureAwait(false)`. Those await
+  continuations now resume on the UI thread; the rebuilt product shows no cross-thread error.
+
+### Still not delivered by this UI wiring
+
+- No UE6 editor open, no Scene editor view of a v2 `.scene`, no viewport/rendering, no C# compilation
+  or execution, no Play/Stop, no asset import from the UI and no packaging. The panel is a canonical
+  project/staging surface, not a fake engine editor.
+- No project listing/opening across relaunch or preferences for canonical projects: closing the app
+  leaves files on disk, but the panel is not restored automatically on next launch. That needs a
+  canonical project picker/scan and is the next product step.
+- The C# starter script is not compiled; the TIB contract (`CSHARP-HOST-TIB-CONTRACT.md`) is not wired
+  to the panel or to Play. It is an independent fail-closed contract.

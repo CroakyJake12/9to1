@@ -165,3 +165,58 @@ status bar showed the short refusal and the dialog notice kept the full measured
 was created under `<fresh HOME>/Documents/9to1/Games`. Evidence: `evidence/ue6-enter-guard.png`.
 This closes the previously unverified Enter path for the gating change; it does not change the UE6
 milestone status.
+
+## 6. 23 December (second pass) — canonical codec wired into the Games UI; C# host contract
+
+The UE6 editor position is unchanged: **no editor binary; UE6 Play/editor steps remain blocked.** The
+canonical project/staging codec and a fail-closed C# host contract are now usable on the 9to1 side.
+
+### 6.1 What the UI now actually does
+
+- New game defaults to **Unreal Engine 6 — canonical only (editor not built)** and **Create game** is
+  enabled for the canonical path. It creates `project.9to1game` v2, `scenes/main.scene`, stages
+  `.9to1/staging/ue6/stage.json` + `mapping.json` and shows a **UE6 canonical project** panel in the
+  Projects view. It does not call the Godot scaffold.
+- The panel's **Add entity**, **Attach C# component**, **Stage again** and **Close** actions are wired
+  to the canonical store. In the real rebuilt product on fresh Xvfb `:94`: created `Canonical Slice`;
+  added `Entity 2`; attached `Spinner` (`scripts/Spinner.cs`, three scalar properties) to `Root`;
+  restaged to 4 map rows (scene, 2 entities, 1 component); closed the panel without deleting files.
+  Only the canonical and derived files existed; no `.godot`, `.tscn`, `.uproject` or engine file.
+- Evidence: `evidence/canonical-dialog.png`, `evidence/canonical-ui-created.png`,
+  `evidence/canonical-ui-entity-component-staged.png`, `evidence/canonical-ui-closed.png`.
+- The interaction found and fixed two real defects: missing `TextBlock` mounts for the canonical text
+  controls (`KeyNotFoundException` closed the window), and cross-thread UI updates caused by
+  `ConfigureAwait(false)` in the page's awaits. The final run had no crash and no cross-thread notice.
+
+### 6.2 C# gameplay host contract — TIB-01..06 fail-closed
+
+- New `GamesCsharpHostContract.cs`: versioned interop manifest; declared-symbol check; attempt-local
+  handles; engine-write refusal; deferred-effect records (Abort → Discarded; unconfirmed Commit →
+  Uncertain; nothing dispatched); all six TIB-06 refusal codes.
+- Production bridge is `UnsupportedGameEngineTransactionalBridge`; `BridgeQualified=false`; manifest is
+  intentionally empty. `tib` acceptance exercised every refusal code:
+  `TIB_ACCEPTANCE=PASS codes=UnclassifiedSymbol,IllegalPhase,EscapedHandle,UnqualifiedWrite,DeferredEffectUncertain,ToolchainIncompatible bridgeQualified=false dispatched=0 scope=contract-fail-closed-not-verse-runtime`.
+- Evidence: `evidence/tib-01-06-fail-closed.txt`; details: `CSHARP-HOST-TIB-CONTRACT.md`.
+
+### 6.3 Milestone steps — updated truth
+
+| # | Step | Now |
+| --- | --- | --- |
+| 1 | Launch Games from Home | Apps → Games observed in the real product; no separate Games Home destination. |
+| 2 | Create a project | **UE6 canonical project created through the real New game dialog** (name/destination validation, canonical files, staging). It is not opened in an editor. |
+| 3 | Create a scene | A main scene is created with the project; adding another scene is CLI-only, not in the UI. |
+| 4 | Import an asset | CLI-only in the canonical store; not wired to the UI. |
+| 5 | Create and manipulate an entity | **Add entity** works in the UI on the canonical model; no viewport/gizmo manipulation and no UE6 entity. |
+| 6 | Attach a C# component | **Attach C# component** writes canonical component data and a C# source starter; it is not compiled, instantiated or run on UE6. |
+| 7 | Modify an exposed property | CLI-only; the UI shows the properties but has no property editor yet. |
+| 8 | Create a CUI button | The panel buttons are 9to1 UI, not an authored CUI HUD button for the project. Not done. |
+| 9 | Connect the button to runtime behaviour | Not done; the TIB contract has no real runtime. |
+| 10 | Save the project | Confirmed on disk for the canonical project and each UI action. |
+| 11 | Close and reopen | Panel Close keeps files; CLI reopen verified. The app does not restore/list canonical projects on relaunch. |
+| 12 | Enter Play mode | **Blocked** (no UE6 editor). |
+| 13 | Observe expected behaviour | **Blocked** (no UE6 runtime). |
+| 14 | Stop and return to preserved state | **Blocked** (no UE6 runtime). |
+
+The C# contract is not wired into the panel or Play; it is a testable fail-closed boundary. The next
+UI step is canonical project discovery/listing and a property editor; the next engine step is still the
+P0 UE6 editor build.

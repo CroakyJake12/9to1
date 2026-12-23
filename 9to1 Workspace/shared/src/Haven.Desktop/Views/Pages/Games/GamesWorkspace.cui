@@ -60,6 +60,22 @@
               <!-- A refusal or an unavailable native picker is reported beside the project actions. -->
               <Text id="games-project-notice" Text="{Binding Games.ProjectNotice}" IsVisible="{Binding Games.ProjectNoticeVisible}"
                     TextWrapping="Wrap" FontSize="12" FontWeight="600" AccessibleName="Project action status" />
+              <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Games.CanonicalProject}" Padding="16 14"
+                         MaxWidth="900" HorizontalAlignment="Stretch" Background="{Resource CuiPanelBrush}"
+                         CornerRadius="{Resource CuiCardRadius}" id="games-canonical-panel">
+                <Text Text="UE6 canonical project" FontSize="16" FontRole="SectionTitle" id="games-canonical-title" />
+                <Text id="games-canonical-name" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+                <Text id="games-canonical-path" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="games-canonical-scenes" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="games-canonical-stage" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="games-canonical-notice" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Container Type="Wrap" CellGap="8" id="games-auto-56">
+                  <Button id="games-canonical-add-entity" Content="Add entity" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add an entity to the main scene of the canonical UE6 project" />
+                  <Button id="games-canonical-attach" Content="Attach C# component" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Attach a C# source component to an entity in the canonical UE6 project" />
+                  <Button id="games-canonical-stage-again" Content="Stage again" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Regenerate the derived GFA staging from canonical project files" />
+                  <Button id="games-canonical-close" Content="Close" MinHeight="32" Padding="12 6" FontWeight="600" Chromeless="True" AccessibleName="Close the canonical UE6 project panel; files stay on disk" />
+                </Container>
+              </Container>
             </Container>
 
             <!-- SCENE EDITOR -->

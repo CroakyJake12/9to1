@@ -207,3 +207,63 @@ The thrown message shown outside the dialog is now the short sentence "Creating 
 Engine 6 is not available in this build. The reason is shown in the New game dialog." The full detail
 stays in the dialog's own notice. QA must repeat this independently and then run T-G5/T-G4 for the
 legacy creation. This is still UE6 **gating** evidence, not UE6 editor creation.
+
+## 7. 23 December (second pass) — QA checks for the new UI wiring and TIB contract
+
+UE6 editor and Play remain blocked; no UE6 parity is claimed. Run on a fresh profile and a FREE display.
+
+### 7.1 TIB contract acceptance
+
+```bash
+export DOTNET_ROOT=$HOME/.dotnet10 PATH=$HOME/.dotnet10:$PATH
+python3 -m py_compile tools/games/canonical/acceptance.py tools/games/ue6-bridge/acceptance.py
+dotnet tools/games/canonical/bin/Release/net10.0/GamesCanonicalAcceptance.dll tib
+```
+
+Expected last line: `TIB_ACCEPTANCE=PASS codes=UnclassifiedSymbol,IllegalPhase,EscapedHandle,
+UnqualifiedWrite,DeferredEffectUncertain,ToolchainIncompatible bridgeQualified=false dispatched=0
+scope=contract-fail-closed-not-verse-runtime`. This proves refusals and no advertising; it does not
+prove UE6/Verse C# execution, AutoRTFM or real commit/abort/retry.
+
+### 7.2 Canonical UI wiring — real product steps
+
+Use a fresh disposable profile on a free display (e.g. `:94`) with the rebuilt Release product and
+`NINE_TO_ONE_UE6_ROOT` set to the pinned checkout. Do not use `qa`/`oracle` shared displays.
+
+1. Continue locally → Apps → Games → New game project. Expect **Engine: Unreal Engine 6 — canonical
+   only (editor not built)**, **Create game enabled**, notice that opening the editor and Play are
+   unavailable. (Evidence: `evidence/canonical-dialog.png`.)
+2. Type a unique name and press Enter. Expect the **UE6 canonical project** panel with project id,
+   path, `Scenes 1 (Main · <dim>) · entities 1 · C# components 0`, `Staging 2 items · digest … ·
+   materialized false · no UE6 editor object exists`. On disk expect only `project.9to1game` (schema
+   `9to1.game-project` v2), `scenes/main.scene`, `.9to1/staging/ue6/stage.json` and `mapping.json`;
+   no `project.godot`, `.tscn`, `.uproject` or engine file. (`evidence/canonical-ui-created.png`.)
+3. Click **Add entity** → `entities 2`. Click **Attach C# component** → `C# components 1`, and
+   `scripts/Spinner.cs` exists with `RotationSpeedDegreesPerSecond = 180`, `Label = "Orbit"`,
+   `Enabled = true`. Click **Stage again** → `Staging 4 items` and digest changes; the stage map has
+   scene + 2 entity + 1 component rows, all `materialized:false`.
+   (`evidence/canonical-ui-entity-component-staged.png`.)
+4. Click **Close** → panel hides; status says files remain; files are still on disk.
+   (`evidence/canonical-ui-closed.png`.) No deletion, no engine launch.
+5. Negative checks: a name that already exists must be refused and leave the first project unchanged;
+   switching to the legacy Godot option and creating a project must still write its own legacy project
+   files and must not create canonical files; no canonical files may be created under `Games` when the
+   user cancels the dialog.
+6. Restart the app on the same profile: the canonical panel is **not** restored automatically yet.
+   Record that as a known gap, not a failure of the engine bridge.
+
+### 7.3 Builds and commits
+
+- `Haven.Desktop` Release: 0 errors, 1 pre-existing warning (after the new UI and TIB additions).
+- `GamesCanonicalAcceptance` Release: 0 errors, 1 pre-existing warning.
+- `py_compile` passed for both acceptance drivers and the plugin modules.
+- Commits on `games/unreal-20261222`: the latest commit contains the TIB contract, UI wiring, new
+  evidence and docs. See `git log --oneline -3` in the worktree.
+
+### 7.4 Still blocked / next dependency
+
+P0 UE6 editor build remains the gate: **≥300 GB free disk and enough RAM** (the pinned source still has
+~219.98 GB of git dependencies outstanding; this machine had 274 GB free and 20 GB available RAM).
+Do not start Setup.sh/UBT on the shared machine. Once an editor exists: load `GamesEditorBridge`,
+verify real `status → play → pause → resume → save → stop`, then wire the canonical project discovery
+and property editor, C# hosting and the 14-step UE6 acceptance.

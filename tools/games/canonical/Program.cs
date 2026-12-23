@@ -68,6 +68,9 @@ internal static class Program
                     var asset = await store.ImportAssetAsync(args[1], args[2], args[3], args[4], token);
                     Console.WriteLine("asset " + asset.Id + " " + asset.Path + " sha256=" + asset.Sha256);
                     return 0;
+                case "tib":
+                    RunTibAcceptance();
+                    return 0;
                 case "bridge":
                     Require(args, 3, "bridge <handshakeFile> <command> [jsonArgs]");
                     await using (var client = new Ue6EditorBridgeClient())
@@ -148,6 +151,89 @@ internal static class Program
         if (args.Length < count) throw new GamesCanonicalException("Usage: " + usage);
     }
 
+    private static void RunTibAcceptance()
+    {
+        var seen = new HashSet<GamesInteropErrorCode>();
+        static GamesInteropErrorCode Expect(Action action)
+        {
+            try { action(); }
+            catch (GamesInteropException error)
+            {
+                Console.WriteLine("refused code=" + error.Code + " :: " + error.Message);
+                return error.Code;
+            }
+            throw new GamesCanonicalException("The fail-closed TIB contract unexpectedly allowed an operation.");
+        }
+
+        try
+        {
+            _ = new GamesInteropManifest(2, "9to1 Games", Array.Empty<GamesInteropEntry>());
+            throw new GamesCanonicalException("A wrong interop manifest version was accepted.");
+        }
+        catch (GamesInteropException error) when (error.Code == GamesInteropErrorCode.ToolchainIncompatible)
+        {
+            seen.Add(error.Code);
+            Console.WriteLine("refused code=" + error.Code + " :: wrong manifest version");
+        }
+
+        var manifest = new GamesInteropManifest(1, "9to1 Games",
+        [
+            new("scene.transform.read", "9to1 Games", "snapshot-read",
+                GameTransactionOperationClass.DeterministicPureOrSnapshotRead,
+                [GamesTransactionPhase.InsideAttempt, GamesTransactionPhase.AfterCommit], true),
+            new("entity.transform.write", "9to1 Games", "engine-bridge",
+                GameTransactionOperationClass.ReversibleAttemptLocalOrEngineOwnedWrite,
+                [GamesTransactionPhase.InsideAttempt], true),
+            new("audio.play", "9to1 Wave", "post-commit-route",
+                GameTransactionOperationClass.NonRollbackableDeferredOrProhibited,
+                [GamesTransactionPhase.InsideAttempt, GamesTransactionPhase.AfterCommit], true),
+            new("unverified.write", "9to1 Games", "engine-bridge",
+                GameTransactionOperationClass.ReversibleAttemptLocalOrEngineOwnedWrite,
+                [GamesTransactionPhase.InsideAttempt], false)
+        ]);
+        var host = new GamesCsharpHostContract(manifest, new UnsupportedGameEngineTransactionalBridge());
+        Console.WriteLine("bridgeQualified=" + host.BridgeQualified.ToString().ToLowerInvariant() + " :: " + host.BridgeState);
+        if (host.BridgeQualified) throw new GamesCanonicalException("The unsupported bridge was reported as qualified.");
+
+        var attempt = host.BeginAttempt("csharp gameplay attempt");
+        attempt.Call("scene.transform.read", GamesTransactionPhase.InsideAttempt);
+        Console.WriteLine("allowed pure snapshot read inside attempt");
+        seen.Add(Expect(() => attempt.Call("not.declared", GamesTransactionPhase.InsideAttempt)));
+        seen.Add(Expect(() => attempt.Call("scene.transform.read", GamesTransactionPhase.OutermostCommit)));
+        seen.Add(Expect(() => attempt.Call("unverified.write", GamesTransactionPhase.InsideAttempt)));
+        seen.Add(Expect(() => attempt.Call("entity.transform.write", GamesTransactionPhase.InsideAttempt)));
+        seen.Add(Expect(() => attempt.Call("audio.play", GamesTransactionPhase.InsideAttempt)));
+
+        var handle = attempt.CreateHandle("native-object-1");
+        attempt.RequireHandle(handle);
+        var discarded = attempt.DeferEffect("Wave", "play click", "click-1");
+        attempt.Abort();
+        seen.Add(Expect(() => attempt.RequireHandle(handle)));
+        if (discarded.Status != GamesDeferredStatus.Discarded)
+            throw new GamesCanonicalException("Abort did not discard the pending deferred effect.");
+        Console.WriteLine("aborted effect status=" + discarded.Status + " dispatched=" + (discarded.Status == GamesDeferredStatus.Dispatched).ToString().ToLowerInvariant());
+
+        var second = host.BeginAttempt("csharp gameplay attempt 2");
+        var uncertain = second.DeferEffect("Wave", "play click", "click-2");
+        seen.Add(Expect(second.Commit));
+        if (uncertain.Status != GamesDeferredStatus.Uncertain)
+            throw new GamesCanonicalException("An unconfirmed commit left the deferred effect in " + uncertain.Status + ".");
+        Console.WriteLine("unconfirmed commit effect status=" + uncertain.Status + " dispatched=" + (uncertain.Status == GamesDeferredStatus.Dispatched).ToString().ToLowerInvariant());
+        if (discarded.Status == GamesDeferredStatus.Dispatched || uncertain.Status == GamesDeferredStatus.Dispatched)
+            throw new GamesCanonicalException("An unqualified bridge dispatched a deferred effect.");
+
+        var required = new HashSet<GamesInteropErrorCode>
+        {
+            GamesInteropErrorCode.UnclassifiedSymbol, GamesInteropErrorCode.IllegalPhase,
+            GamesInteropErrorCode.EscapedHandle, GamesInteropErrorCode.UnqualifiedWrite,
+            GamesInteropErrorCode.DeferredEffectUncertain, GamesInteropErrorCode.ToolchainIncompatible
+        };
+        if (!required.IsSubsetOf(seen))
+            throw new GamesCanonicalException("Not all TIB-06 refusal codes were exercised.");
+        Console.WriteLine("TIB_ACCEPTANCE=PASS codes=" + string.Join(",", required.OrderBy(code => code)) +
+            " bridgeQualified=false dispatched=0 scope=contract-fail-closed-not-verse-runtime");
+    }
+
     private static JsonElement Scalar(string raw)
     {
         JsonElement value;
@@ -172,6 +258,7 @@ internal static class Program
               stage <projectRoot>
               verify <projectRoot>
               bridge <handshakeFile> <command> [jsonArgs]
+              tib
             """);
     }
 }

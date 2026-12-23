@@ -150,6 +150,11 @@ public sealed record GameEngineCapability(
     /// projects on this engine in this build. An engine binary alone does not
     /// make the authoring workflow available.</summary>
     public bool CanAuthorProjects { get; init; }
+
+    /// <summary>True when the engine-independent canonical .9to1game/.scene
+    /// project can be created and staged in this build. This does not allow the
+    /// project to open in an engine editor, render or Play.</summary>
+    public bool CanCreateCanonicalProject { get; init; }
 }
 
 public interface IGameEngineCatalog
@@ -211,6 +216,9 @@ public sealed class DefaultGameEngineCatalog : IGameEngineCatalog
                 UnsupportedBridge)
             {
                 LegacyCompatibilityOnly = false,
+                // The engine-independent canonical project can be created and staged
+                // without a UE6 editor. The engine still cannot open it or Play it.
+                CanCreateCanonicalProject = true,
                 CanAuthorProjects = authoring
             }
         ];

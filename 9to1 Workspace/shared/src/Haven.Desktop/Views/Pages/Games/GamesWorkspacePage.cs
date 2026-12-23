@@ -171,6 +171,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         MountAuthoringControls();
         MountSceneCreationControls();
         MountNewProjectControls();
+        MountCanonicalControls();
         MountGraphControls();
         MountProjectTaskControls();
         _loader.SetBindingContext(_bindings);
@@ -1355,7 +1356,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         Select("recent").SelectedItem = projects.FirstOrDefault(x => x.Root == selected) ?? projects.FirstOrDefault();
         _bindings.Set("Games.HasProjectChoices", projects.Length > 0);
         _bindings.Set("Games.MultipleProjectChoices", projects.Length > 1);
-        _bindings.Set("Games.EmptyProjects", projects.Length == 0);
+        // A canonical UE6 project is not a legacy project choice, but it is a
+        // saved project in the view: do not also show the empty-state card.
+        _bindings.Set("Games.EmptyProjects", projects.Length == 0 && _canonicalProjectRoot is null);
         Label("empty-title", query.Length == 0 ? "Create or open a project" : "No matching projects");
         Label("empty-description", query.Length == 0
             ? "Name your game and choose where it lives. Games creates the project folder, main scene, starter C# script and starter CUI HUD for you — or open an existing project to edit its scenes, assets, gameplay and UI."
@@ -1443,6 +1446,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.SettingsView", !pictureDocument && destination == "settings");
         _bindings.Set("Games.ContentsCreate", _showContentsCreate);
         PresentNewProject();
+        PresentCanonical();
         _bindings.Set("Games.HudAttachReview", _pendingHudReview is not null);
         Enabled("hud-attach-apply", _pendingHudReview is not null && !_busy);
         Enabled("hud-attach-cancel", _pendingHudReview is not null && !_busy);
