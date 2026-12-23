@@ -1950,6 +1950,11 @@
       "V10-REQ-01848",
       "V10-REQ-01849",
       "V10-REQ-01850"
+    ],
+    "dev.present-variant-compare-merge": [
+      "V10-REQ-01851",
+      "V10-REQ-01852",
+      "V10-REQ-01853"
     ]
   },
   "product_checks": [

@@ -255,6 +255,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-playback-layout", PresentPlaybackLayoutAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-playback-controls", PresentPlaybackControlsAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-variants-recovery", PresentVariantsRecoveryAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-variant-compare-merge", PresentVariantCompareMergeAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -42428,6 +42429,175 @@ public sealed class VerificationRunner
             "Missing session ink/choices/target/permission/last slide, incomplete branch/overflow lists, same active/inspected branch or disabled end/recovery/variant safeguards were treated as valid");
 
         return "Present end, return and recovery: End presentation stops this session's future events, detaches its audience output and restores the captured authoring view; when session ink exists a compact choice offers Save ink, Discard session ink and Return to presentation, with Save using the identified slide targets and current permissions; Escape first closes a chooser or cancels a stroke before invoking End; an interrupted audience process retains enough metadata to offer Resume from the last confirmed slide or End session, and resuming never replays acknowledged external effects or restarts a completed timer. Variant navigation: the title's variant label and View > Variants open the variant workspace; the left list shows Main and named branches with revision/state, with an active-editing marker distinct from the inspected row; clicking a branch opens that variant without merging; its overflow menu contains Open, Compare into, Duplicate variant, Rename and Archive; Duplicate records ancestry, Rename keeps identity, Archive removes a branch from the default active list while preserving recoverable history, Main is never archivable and Back to editor returns to the active variant. Validation certified\";";
+    }
+
+    private async Task<string> PresentVariantCompareMergeAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentVariantCompareView> CompareAsync(PresentVariantCompareRequest request) =>
+            await rt.PresentVariantCompare.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await CompareAsync(new PresentVariantCompareRequest("CompareAndMerge",
+            PresentationId: "present-deck-1",
+            CommonBase: "Main · rev 12",
+            BringChangesFrom: "Draft B · rev 4", Into: "Main · rev 12",
+            BringChangesFromAndIntoAreSeparateLabelledSelectorsForSourceAndTargetVariantsAndRevisions: true,
+            CompareCreatesReadOnlyThreeWayUsingCommonBaseNamedBesideSelectors: true,
+            CentreHasSideBySideTargetAndSourcePreviewsRightHasChangeList: true,
+            DisabledExplanation: "Missing common base ancestry for this pair",
+            MissingAncestryOrUnavailableRevisionsDisableCompareWithExplanation: true,
+            CompareEnablesWithoutAncestryOrWithUnavailableRevisions: true,
+            OpeningBranchOrInspectingDifferenceDoesNotSelectItForMerge: true,
+            OpeningBranchOrInspectingSelectsForMerge: true,
+            DraggingPreviewOrBranchRowOntoAnotherHasNoMergeEffect: true,
+            DraggingPreviewOrBranchRowTriggersMerge: true,
+            AffectedItem: "slide-3 / Chart object",
+            PropertyDescription: "Colour changed from #1F6FEB to #D93025",
+            DeletedPlaceholderLabel: "Deleted on slide 3 — archived object",
+            DifferenceKinds: ["Slide order", "Objects", "Text", "Styling", "Notes",
+                "Actions", "Source references"],
+            RowsShowAffectedItemPropertyDescriptionAndSeparateInclusionCheckbox: true,
+            ClickingRowInspectsChangeAndAlignsPreviews: true,
+            ClickingCheckboxIncludesOrExcludesCandidate: true,
+            RowClickTogglesInclusion: true,
+            CheckboxClickInspectsOrNavigates: true,
+            PreviousNextChangeNavigateWithoutAlteringInclusion: true,
+            PreviousNextAltersInclusion: true,
+            DifferencesIncludeSlideOrderObjectsTextStylingNotesActionsAndSourceReferences: true,
+            DeletedObjectsUseLabelledHistoricalPlaceholders: true,
+            DeletedObjectOmittedOrUnlabelled: true,
+            ExcludedFieldsRemainUnchangedInCandidate: true,
+            ColourAndPositionDifferencesUseAuthoredValuesIndependentOfTheme: true,
+            ColourOrPositionUsesThemeInsteadOfAuthored: true,
+            ConflictBaseValue: "Original title",
+            ConflictSourceValue: "Draft B title",
+            ConflictTargetValue: "Main title",
+            ResolutionChoices: ["Keep target", "Take source", "Manual resolution"],
+            SelectedResolution: "Keep target",
+            ConflictExpandsBaseSourceTargetValuesWithKeepTargetTakeSourceManualResolution: true,
+            UnresolvedBadgeRemainsUntilChosenResolutionValid: true,
+            UnresolvedBadgeClearsBeforeValidResolution: true,
+            ManualResolutionOpensTemporaryEditableCandidateWithApplyCancelWithoutEditingBranches: true,
+            ManualResolutionEditsBranchesDirectly: true,
+            ManualCandidate: "Merged title",
+            ApplyResolutionCommitsCandidate: true,
+            ManualResolutionCommitsWithoutApply: true,
+            CancelManualResolutionDiscardsCandidateWithoutEditingBranches: true,
+            DistinctConflictExplanations: ["Deleted versus edited", "Incompatible ordering",
+                "Changed graph target"],
+            DeletedVersusEditedIncompatibleOrderingChangedGraphTargetsHaveDistinctExplanations: true,
+            KeyboardSpaceTogglesInclusionEnterInspects: true,
+            SpaceInspectsInsteadOfTogglingInclusion: true,
+            EnterTogglesInclusionInsteadOfInspect: true,
+            TouchRetainsSeparateRowAndCheckboxTargets: true,
+            BranchRevisionChangeMarksCandidateStaleAndPreservesSelectionIntentForRefresh: true,
+            BranchRevisionChangeDiscardsSelectionIntent: true,
+            StaleReason: "Branch revision changed to rev 5")).ConfigureAwait(false);
+        Expect(all.BringChangesFromAndIntoAreSeparateLabelledSelectorsForSourceAndTargetVariantsAndRevisions &&
+               all.CompareCreatesReadOnlyThreeWayUsingCommonBaseNamedBesideSelectors &&
+               all.CentreHasSideBySideTargetAndSourcePreviewsRightHasChangeList &&
+               all.MissingAncestryOrUnavailableRevisionsDisableCompareWithExplanation &&
+               !all.CompareEnablesWithoutAncestryOrWithUnavailableRevisions &&
+               all.OpeningBranchOrInspectingDifferenceDoesNotSelectItForMerge &&
+               !all.OpeningBranchOrInspectingSelectsForMerge &&
+               all.DraggingPreviewOrBranchRowOntoAnotherHasNoMergeEffect &&
+               !all.DraggingPreviewOrBranchRowTriggersMerge &&
+               all.RowsShowAffectedItemPropertyDescriptionAndSeparateInclusionCheckbox &&
+               all.ClickingRowInspectsChangeAndAlignsPreviews &&
+               all.ClickingCheckboxIncludesOrExcludesCandidate &&
+               !all.RowClickTogglesInclusion && !all.CheckboxClickInspectsOrNavigates &&
+               all.PreviousNextChangeNavigateWithoutAlteringInclusion &&
+               !all.PreviousNextAltersInclusion &&
+               all.DifferencesIncludeSlideOrderObjectsTextStylingNotesActionsAndSourceReferences &&
+               all.DifferenceKinds.SequenceEqual(
+                   ["Slide order", "Objects", "Text", "Styling", "Notes", "Actions",
+                    "Source references"], StringComparer.Ordinal) &&
+               all.DeletedObjectsUseLabelledHistoricalPlaceholders &&
+               !all.DeletedObjectOmittedOrUnlabelled &&
+               all.ExcludedFieldsRemainUnchangedInCandidate &&
+               all.ColourAndPositionDifferencesUseAuthoredValuesIndependentOfTheme &&
+               !all.ColourOrPositionUsesThemeInsteadOfAuthored &&
+               all.ConflictExpandsBaseSourceTargetValuesWithKeepTargetTakeSourceManualResolution &&
+               all.ResolutionChoices.SequenceEqual(
+                   ["Keep target", "Take source", "Manual resolution"], StringComparer.Ordinal) &&
+               all.UnresolvedBadgeRemainsUntilChosenResolutionValid &&
+               !all.UnresolvedBadgeClearsBeforeValidResolution &&
+               all.ManualResolutionOpensTemporaryEditableCandidateWithApplyCancelWithoutEditingBranches &&
+               !all.ManualResolutionEditsBranchesDirectly &&
+               all.ApplyResolutionCommitsCandidate && !all.ManualResolutionCommitsWithoutApply &&
+               all.CancelManualResolutionDiscardsCandidateWithoutEditingBranches &&
+               all.DistinctConflictExplanations.SequenceEqual(
+                   ["Deleted versus edited", "Incompatible ordering", "Changed graph target"],
+                   StringComparer.Ordinal) &&
+               all.DeletedVersusEditedIncompatibleOrderingChangedGraphTargetsHaveDistinctExplanations &&
+               all.KeyboardSpaceTogglesInclusionEnterInspects &&
+               !all.SpaceInspectsInsteadOfTogglingInclusion &&
+               !all.EnterTogglesInclusionInsteadOfInspect &&
+               all.TouchRetainsSeparateRowAndCheckboxTargets &&
+               all.BranchRevisionChangeMarksCandidateStaleAndPreservesSelectionIntentForRefresh &&
+               !all.BranchRevisionChangeDiscardsSelectionIntent,
+            "Present variant compare/merge did not satisfy Bring changes from/Into selectors, read-only three-way common base, previews/change list, missing ancestry disable/explanation, non-selecting/non-merging branch/preview interactions, row inspect/checkbox include separation, Previous/Next navigation, difference categories, historical placeholders, excluded-field stability, authored colour/position, Base/Source/Target resolution values, unresolved badge, temporary manual candidate/Apply/Cancel, distinct conflict explanations, Space/Enter keyboard roles, touch targets or stale preservation");
+
+        var wrong = await CompareAsync(new PresentVariantCompareRequest("CompareAndMerge",
+            CommonBase: "", BringChangesFrom: "Draft B · rev 4", Into: "Draft B · rev 4",
+            BringChangesFromAndIntoAreSeparateLabelledSelectorsForSourceAndTargetVariantsAndRevisions: true,
+            CompareCreatesReadOnlyThreeWayUsingCommonBaseNamedBesideSelectors: true,
+            CentreHasSideBySideTargetAndSourcePreviewsRightHasChangeList: false,
+            DisabledExplanation: "   ",
+            MissingAncestryOrUnavailableRevisionsDisableCompareWithExplanation: true,
+            OpeningBranchOrInspectingDifferenceDoesNotSelectItForMerge: false,
+            DraggingPreviewOrBranchRowOntoAnotherHasNoMergeEffect: false,
+            AffectedItem: "", PropertyDescription: "",
+            DeletedPlaceholderLabel: "",
+            DifferenceKinds: ["Objects", "Text"],
+            RowsShowAffectedItemPropertyDescriptionAndSeparateInclusionCheckbox: true,
+            ClickingRowInspectsChangeAndAlignsPreviews: false,
+            ClickingCheckboxIncludesOrExcludesCandidate: false,
+            PreviousNextChangeNavigateWithoutAlteringInclusion: false,
+            DifferencesIncludeSlideOrderObjectsTextStylingNotesActionsAndSourceReferences: true,
+            DeletedObjectsUseLabelledHistoricalPlaceholders: true,
+            ExcludedFieldsRemainUnchangedInCandidate: false,
+            ColourAndPositionDifferencesUseAuthoredValuesIndependentOfTheme: false,
+            ConflictBaseValue: "", ConflictSourceValue: "", ConflictTargetValue: "",
+            ResolutionChoices: ["Keep target", "Take source"], SelectedResolution: "Invalid",
+            ConflictExpandsBaseSourceTargetValuesWithKeepTargetTakeSourceManualResolution: true,
+            UnresolvedBadgeRemainsUntilChosenResolutionValid: true,
+            ManualResolutionOpensTemporaryEditableCandidateWithApplyCancelWithoutEditingBranches: false,
+            ManualCandidate: "", ApplyResolutionCommitsCandidate: true,
+            CancelManualResolutionDiscardsCandidateWithoutEditingBranches: false,
+            DistinctConflictExplanations: ["Deleted versus edited"],
+            DeletedVersusEditedIncompatibleOrderingChangedGraphTargetsHaveDistinctExplanations: true,
+            KeyboardSpaceTogglesInclusionEnterInspects: false,
+            TouchRetainsSeparateRowAndCheckboxTargets: false,
+            BranchRevisionChangeMarksCandidateStaleAndPreservesSelectionIntentForRefresh: true,
+            StaleReason: "   ")).ConfigureAwait(false);
+        Expect(!wrong.BringChangesFromAndIntoAreSeparateLabelledSelectorsForSourceAndTargetVariantsAndRevisions &&
+               !wrong.CompareCreatesReadOnlyThreeWayUsingCommonBaseNamedBesideSelectors &&
+               !wrong.CentreHasSideBySideTargetAndSourcePreviewsRightHasChangeList &&
+               !wrong.MissingAncestryOrUnavailableRevisionsDisableCompareWithExplanation &&
+               !wrong.OpeningBranchOrInspectingDifferenceDoesNotSelectItForMerge &&
+               !wrong.DraggingPreviewOrBranchRowOntoAnotherHasNoMergeEffect &&
+               !wrong.RowsShowAffectedItemPropertyDescriptionAndSeparateInclusionCheckbox &&
+               !wrong.ClickingRowInspectsChangeAndAlignsPreviews &&
+               !wrong.ClickingCheckboxIncludesOrExcludesCandidate &&
+               !wrong.PreviousNextChangeNavigateWithoutAlteringInclusion &&
+               !wrong.DifferencesIncludeSlideOrderObjectsTextStylingNotesActionsAndSourceReferences &&
+               !wrong.DeletedObjectsUseLabelledHistoricalPlaceholders &&
+               !wrong.ExcludedFieldsRemainUnchangedInCandidate &&
+               !wrong.ColourAndPositionDifferencesUseAuthoredValuesIndependentOfTheme &&
+               !wrong.ConflictExpandsBaseSourceTargetValuesWithKeepTargetTakeSourceManualResolution &&
+               !wrong.UnresolvedBadgeRemainsUntilChosenResolutionValid &&
+               !wrong.ManualResolutionOpensTemporaryEditableCandidateWithApplyCancelWithoutEditingBranches &&
+               !wrong.ApplyResolutionCommitsCandidate &&
+               !wrong.CancelManualResolutionDiscardsCandidateWithoutEditingBranches &&
+               !wrong.DeletedVersusEditedIncompatibleOrderingChangedGraphTargetsHaveDistinctExplanations &&
+               !wrong.KeyboardSpaceTogglesInclusionEnterInspects &&
+               !wrong.TouchRetainsSeparateRowAndCheckboxTargets &&
+               !wrong.BranchRevisionChangeMarksCandidateStaleAndPreservesSelectionIntentForRefresh,
+            "Missing base/from-into distinction, incomplete difference/category/explanation/resolution lists, invalid selected resolution, blank labels/reasons or disabled compare/merge safeguards were treated as valid");
+
+        return "Present variant compare setup and merge review: above the comparison area, Bring changes from and Into are separate labelled selectors for source and target variants and revisions; Compare creates a read-only three-way comparison using the named common base, with side-by-side Target/Source previews in the centre and the change list at the right; missing ancestry or unavailable revisions disable Compare with an explanation; opening a branch or inspecting a difference does not select it for merge and dragging previews or branch rows onto another has no merge effect. Each difference row shows the affected slide/object, a concise property description and a separate inclusion checkbox; clicking the row inspects and aligns previews while the checkbox includes/excludes without navigation, and Previous/Next change navigation leaves inclusion unchanged; all difference kinds are covered, deleted objects show labelled historical placeholders, excluded fields stay unchanged and colour/position differences use authored values independent of theme. Conflicts expand Base/Source/Target values with Keep target, Take source and Manual resolution; the unresolved badge remains until a valid resolution, manual resolution uses a temporary editable candidate with Apply resolution/Cancel without editing either branch, distinct conflict types keep their explanations, Space toggles inclusion and Enter inspects with separate touch targets, and a branch revision change marks the candidate Stale while preserving selection intent for refresh. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

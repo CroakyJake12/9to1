@@ -271,6 +271,7 @@ public sealed class V10Runtime
         PresentPlayback = new PresentPlaybackService();
         PresentPlaybackControls = new PresentPlaybackControlsService();
         PresentVariants = new PresentVariantsService();
+        PresentVariantCompare = new PresentVariantCompareService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -506,6 +507,7 @@ public sealed class V10Runtime
     public IPresentPlaybackService PresentPlayback { get; }
     public IPresentPlaybackControlsService PresentPlaybackControls { get; }
     public IPresentVariantsService PresentVariants { get; }
+    public IPresentVariantCompareService PresentVariantCompare { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-23T04:49:08.909491+00:00",
+  "generated_at": "2026-12-23T05:06:49.697938+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 1540,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1427,
+      "NOT_STARTED": 1537,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1430,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
@@ -21,7 +21,7 @@
       "BLOCKED_OWNER_DECISION": 4
     },
     "foundation_runtime_status_requirements_by_foundation": {
-      "F-INFO": 507,
+      "F-INFO": 510,
       "F-TRUST": 102,
       "F-INTEL": 28,
       "F-PLAT": 103,
@@ -43,9 +43,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 233,
+      "passed": 234,
       "failed": 0,
-      "total": 233,
+      "total": 234,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -2333,15 +2333,17 @@
         "V10-REQ-01818",
         "V10-REQ-01829",
         "V10-REQ-01832",
-        "V10-REQ-01841"
+        "V10-REQ-01841",
+        "V10-REQ-01851"
       ],
-      "remaining_requirement_count": 1,
+      "remaining_requirement_count": 0,
       "evidence_checks": [
         "dev.present-actions-workspace-catalogue",
         "dev.present-architecture-controls",
         "dev.present-insert-connections",
         "dev.present-playback-layout",
-        "dev.present-transition-timing-preview-apply"
+        "dev.present-transition-timing-preview-apply",
+        "dev.present-variant-compare-merge"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
@@ -2417,9 +2419,10 @@
         "V10-REQ-01846",
         "V10-REQ-01847",
         "V10-REQ-01848",
-        "V10-REQ-01850"
+        "V10-REQ-01850",
+        "V10-REQ-01853"
       ],
-      "remaining_requirement_count": 3,
+      "remaining_requirement_count": 2,
       "evidence_checks": [
         "dev.present-actions-inspector-diagnostics-preview",
         "dev.present-actions-nodes-connections",
@@ -2433,6 +2436,7 @@
         "dev.present-slides-rail",
         "dev.present-transition-timing-preview-apply",
         "dev.present-transitions-actions",
+        "dev.present-variant-compare-merge",
         "dev.present-variants-recovery"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -2468,9 +2472,10 @@
         "V10-REQ-01828",
         "V10-REQ-01837",
         "V10-REQ-01838",
-        "V10-REQ-01845"
+        "V10-REQ-01845",
+        "V10-REQ-01852"
       ],
-      "remaining_requirement_count": 3,
+      "remaining_requirement_count": 2,
       "evidence_checks": [
         "dev.present-actions-inspector-diagnostics-preview",
         "dev.present-architecture-controls",
@@ -2482,6 +2487,7 @@
         "dev.present-playback-controls",
         "dev.present-properties-statistics",
         "dev.present-transitions-actions",
+        "dev.present-variant-compare-merge",
         "dev.write-reading-output"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -30875,9 +30881,11 @@
       "owning_capability": "CAP-PRESENT",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.present-variant-compare-merge"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01852",
@@ -30886,9 +30894,11 @@
       "owning_capability": "CAP-PRESENT",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.present-variant-compare-merge"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01853",
@@ -30897,9 +30907,11 @@
       "owning_capability": "CAP-PRESENT",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.present-variant-compare-merge"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01854",
