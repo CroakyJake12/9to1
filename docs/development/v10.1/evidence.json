@@ -1928,6 +1928,11 @@
     "dev.present-actions-nodes-connections": [
       "V10-REQ-01835",
       "V10-REQ-01836"
+    ],
+    "dev.present-actions-inspector-diagnostics-preview": [
+      "V10-REQ-01837",
+      "V10-REQ-01838",
+      "V10-REQ-01839"
     ]
   },
   "product_checks": [

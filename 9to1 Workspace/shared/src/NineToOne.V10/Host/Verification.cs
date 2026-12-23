@@ -251,6 +251,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-transition-timing-preview-apply", PresentTransitionTimingPreviewApplyAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-actions-workspace-catalogue", PresentActionsWorkspaceCatalogueAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-actions-nodes-connections", PresentActionsNodesConnectionsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-actions-inspector-diagnostics-preview", PresentActionsInspectorDiagnosticsPreviewAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -41804,6 +41805,182 @@ public sealed class VerificationRunner
             "Missing node header/icon or selected-node membership, incomplete node/edge context menus, blank connection endpoints/type/explanation or disabled node/edge/retarget/Ctrl-click/keyboard safeguards were treated as valid");
 
         return "Present Actions nodes and selection: each node places its name and type icon in a draggable header with typed input ports on the left and output ports on the right; the selected node has an accent outline and the inspector shows that exact node's targets and parameters; click selects, double-click/Enter focus editable parameters, Shift-click extends selection and blank-space click clears it; node context offers Duplicate, Delete, Properties and Reveal target; Duplicate creates new node identities and remaps internal links within the duplicated set; Delete previews affected connections and removes only selected nodes and attached edges. Connecting: dragging from a port shows a candidate edge and highlights compatible destinations; release on a compatible port commits one edge, while release elsewhere or Escape cancels; incompatible types, directions and unbounded self-triggering cycles are rejected with a visible explanation; retargeting keeps the original edge until a valid replacement commits; edges provide Disconnect in their context menu and through Ctrl-click when graph editing owns focus; keyboard Connect chooses source node, source port, destination node and destination port in labelled fields with the same validation and without a drag gesture. Validation certified\";";
+    }
+
+    private async Task<string> PresentActionsInspectorDiagnosticsPreviewAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentActionsInspectorView> InspectAsync(PresentActionsInspectorRequest request) =>
+            await rt.PresentActionsInspector.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await InspectAsync(new PresentActionsInspectorRequest("InspectPreview",
+            PresentationId: "present-deck-1", NodeId: "node-2",
+            NodeName: "Crossfade", NodeType: "Crossfade",
+            InspectorStartsWithNameAndTypeThenTargetSelectorsAndTypeSpecificFields: true,
+            TargetName: "Title text", SourceSlide: "slide-2",
+            StableReference: "obj:title-text-42",
+            TargetsShowNamesSourceSlideStableReferencesRevealReplace: true,
+            MissingTargetRemainsNamedUnresolvedReference: true,
+            MissingTargetName: "Linked chart (missing)",
+            CrossfadeCurrentSlide: "slide-2", CrossfadeNextSlide: "slide-3",
+            CrossfadeDuration: "0.5 s", CrossfadeEasing: "Ease out",
+            CrossfadeShowsCurrentOutNextInDurationEasing: true,
+            SequenceOutputs: ["Completion", "Cancellation", "Error"],
+            SequenceShowsOrderedChildStepsAndCompletionCancellationErrorOutputs: true,
+            EditedField: "Duration", EnteredFieldValue: "0.6 s", LastValidValue: "0.5 s",
+            EnterCommitsValidFieldToCapturedNode: true,
+            EscapeRestoresLastValidValue: true,
+            NewlySelectedNodeId: "node-5",
+            ChoosingAnotherNodeDoesNotRedirectUnfinishedEdit: true,
+            ChoosingAnotherNodeRedirectsUnfinishedFieldEdit: true,
+            EnterCommitsToNewlySelectedNode: true,
+            MissingTargetHiddenOrDropped: true,
+            ValidatesRequiredInputsReachableTriggersMissingReferencesIncompatibleTypesUnboundedCyclesBeforePreview: true,
+            DiagnosticNodeName: "Wait", DiagnosticKind: "Missing reference",
+            DiagnosticListBeneathGraphNamesAffectedNodesAndProvidesReveal: true,
+            RepeatRequiresExplicitBoundOrInterruptibleSupportedEventSource: true,
+            AccidentalRecursiveActivationStopsWithTypedDiagnostic: true,
+            RecursiveDiagnostic: "Recursive activation stopped: unbounded event cycle",
+            OneNavigationRequestProducesOneSlideAdvancementDespiteConvergingPaths: true,
+            RuntimeEnforcesEventAndDurationBudgetsAndShowsActualLimitReached: true,
+            EventBudget: 50, EventLimitReached: 50,
+            StoredPropertiesTransientTimersAndPreviewReceiptsSeparateRecords: true,
+            UnboundedRepeatRunsWithoutBoundOrInterruptibleSource: true,
+            ConvergingCompletionPathsAdvanceMultipleSlides: true,
+            BudgetsNotEnforcedOrLimitHidden: true,
+            StoredGraphPropertiesMixedWithTransientTimersOrPreviewReceipts: true,
+            StartingEvent: "Slide entry", PreviewScope: "slide-2",
+            PreviewDraftRevision: "rev 7",
+            PreviewShowsStartingEventScopeAndDraftRevisionBeforeStartingOneRun: true,
+            PreviewIsRunning: true, PreviewRunningReplacesPreviewWithStop: true,
+            ResetAppearsAfterRunRestoresTemporaryStartingState: true,
+            LogEntries: ["Slide entry · 0 ms · node-2",
+                "Wait · completed · 120 ms · node-2",
+                "Change property · failed · 200 ms · node-4"],
+            LogShowsActualEventsCompletionFailuresWithElapsedTimeAndTargetIdentity: true,
+            SelectingLogEntryInspectsWithoutReplaying: true,
+            PreviewIsolatedFromLiveAudienceAndNoMessagesPublishingOrUnrelatedExternalMutations: true,
+            FailedActionRetainsDiagnosticAndRequiresExplicitRetryOfIdentifiedRun: true,
+            FailedDiagnostic: "Property target unavailable", FailedRunId: "run-3",
+            GraphOrStageFocusOwnsShortcut: true,
+            SpaceTogglesPreviewOnlyWhenGraphOrStageFocusOwnsShortcut: true,
+            SelectingLogEntryReplaysAction: true,
+            PreviewSendsMessagesPublishesOrMutatesExternal: true,
+            FailedActionAutoRetriesOrHidesDiagnostic: true,
+            SpaceTogglesPreviewOutsideGraphOrStageFocus: true)).ConfigureAwait(false);
+        Expect(all.InspectorStartsWithNameAndTypeThenTargetSelectorsAndTypeSpecificFields &&
+               all.TargetsShowNamesSourceSlideStableReferencesRevealReplace &&
+               all.MissingTargetRemainsNamedUnresolvedReference &&
+               !all.MissingTargetHiddenOrDropped &&
+               all.CrossfadeShowsCurrentOutNextInDurationEasing &&
+               all.CrossfadeCurrentSlide == "slide-2" && all.CrossfadeNextSlide == "slide-3" &&
+               all.SequenceShowsOrderedChildStepsAndCompletionCancellationErrorOutputs &&
+               all.SequenceOutputs.SequenceEqual(
+                   ["Completion", "Cancellation", "Error"], StringComparer.Ordinal) &&
+               all.EnterCommitsValidFieldToCapturedNode &&
+               all.EscapeRestoresLastValidValue &&
+               all.ChoosingAnotherNodeDoesNotRedirectUnfinishedEdit &&
+               !all.ChoosingAnotherNodeRedirectsUnfinishedFieldEdit &&
+               !all.EnterCommitsToNewlySelectedNode &&
+               all.ValidatesRequiredInputsReachableTriggersMissingReferencesIncompatibleTypesUnboundedCyclesBeforePreview &&
+               all.DiagnosticListBeneathGraphNamesAffectedNodesAndProvidesReveal &&
+               all.RepeatRequiresExplicitBoundOrInterruptibleSupportedEventSource &&
+               all.AccidentalRecursiveActivationStopsWithTypedDiagnostic &&
+               !all.UnboundedRepeatRunsWithoutBoundOrInterruptibleSource &&
+               all.OneNavigationRequestProducesOneSlideAdvancementDespiteConvergingPaths &&
+               !all.ConvergingCompletionPathsAdvanceMultipleSlides &&
+               all.RuntimeEnforcesEventAndDurationBudgetsAndShowsActualLimitReached &&
+               all.EventBudget == 50 && all.EventLimitReached == 50 &&
+               !all.BudgetsNotEnforcedOrLimitHidden &&
+               all.StoredPropertiesTransientTimersAndPreviewReceiptsSeparateRecords &&
+               !all.StoredGraphPropertiesMixedWithTransientTimersOrPreviewReceipts &&
+               all.PreviewShowsStartingEventScopeAndDraftRevisionBeforeStartingOneRun &&
+               all.PreviewRunningReplacesPreviewWithStop &&
+               !all.ResetAppearsAfterRunRestoresTemporaryStartingState &&
+               all.LogShowsActualEventsCompletionFailuresWithElapsedTimeAndTargetIdentity &&
+               all.SelectingLogEntryInspectsWithoutReplaying &&
+               !all.SelectingLogEntryReplaysAction &&
+               all.PreviewIsolatedFromLiveAudienceAndNoMessagesPublishingOrUnrelatedExternalMutations &&
+               !all.PreviewSendsMessagesPublishesOrMutatesExternal &&
+               all.FailedActionRetainsDiagnosticAndRequiresExplicitRetryOfIdentifiedRun &&
+               !all.FailedActionAutoRetriesOrHidesDiagnostic &&
+               all.SpaceTogglesPreviewOnlyWhenGraphOrStageFocusOwnsShortcut &&
+               !all.SpaceTogglesPreviewOutsideGraphOrStageFocus,
+            "Present Actions inspector/diagnostics/preview did not satisfy name/type-first inspector, target names/source/stable refs/Reveal/Replace, named unresolved targets, Crossfade fields, Sequence outputs, Enter/Escape semantics with captured node, diagnostic validation/reveal/typed cycle stop, repeat bounds, single advancement on convergence, budget enforcement, separate property/timer/receipt records, preview starting event/scope/revision, Stop replacement, log elapsed/target identity/inspect-without-replay, preview isolation or failed-run diagnostic/retry and focus-scoped Space");
+
+        var reset = await InspectAsync(new PresentActionsInspectorRequest("InspectPreview",
+            PreviewIsRunning: false, PreviewRunningReplacesPreviewWithStop: true,
+            ResetAppearsAfterRunRestoresTemporaryStartingState: true))
+            .ConfigureAwait(false);
+        Expect(!reset.PreviewRunningReplacesPreviewWithStop &&
+               reset.ResetAppearsAfterRunRestoresTemporaryStartingState,
+            "Reset did not appear after a completed run or Stop replacement was shown while not running");
+
+        var wrong = await InspectAsync(new PresentActionsInspectorRequest("InspectPreview",
+            NodeName: "", NodeType: "",
+            InspectorStartsWithNameAndTypeThenTargetSelectorsAndTypeSpecificFields: true,
+            TargetName: "", SourceSlide: "", StableReference: "",
+            TargetsShowNamesSourceSlideStableReferencesRevealReplace: true,
+            MissingTargetRemainsNamedUnresolvedReference: true, MissingTargetName: "",
+            CrossfadeCurrentSlide: "slide-2", CrossfadeNextSlide: "slide-2",
+            CrossfadeDuration: "", CrossfadeEasing: "",
+            CrossfadeShowsCurrentOutNextInDurationEasing: true,
+            SequenceOutputs: ["Completion", "Error"],
+            SequenceShowsOrderedChildStepsAndCompletionCancellationErrorOutputs: true,
+            EditedField: "", EnteredFieldValue: "", LastValidValue: "",
+            EnterCommitsValidFieldToCapturedNode: true,
+            EscapeRestoresLastValidValue: true,
+            ChoosingAnotherNodeDoesNotRedirectUnfinishedEdit: false,
+            ValidatesRequiredInputsReachableTriggersMissingReferencesIncompatibleTypesUnboundedCyclesBeforePreview: false,
+            DiagnosticNodeName: "", DiagnosticKind: "",
+            DiagnosticListBeneathGraphNamesAffectedNodesAndProvidesReveal: true,
+            RepeatRequiresExplicitBoundOrInterruptibleSupportedEventSource: false,
+            AccidentalRecursiveActivationStopsWithTypedDiagnostic: true,
+            RecursiveDiagnostic: "   ",
+            OneNavigationRequestProducesOneSlideAdvancementDespiteConvergingPaths: false,
+            RuntimeEnforcesEventAndDurationBudgetsAndShowsActualLimitReached: true,
+            EventBudget: 0, EventLimitReached: 5,
+            StoredPropertiesTransientTimersAndPreviewReceiptsSeparateRecords: false,
+            StartingEvent: "", PreviewScope: "", PreviewDraftRevision: "",
+            PreviewShowsStartingEventScopeAndDraftRevisionBeforeStartingOneRun: true,
+            PreviewIsRunning: false, PreviewRunningReplacesPreviewWithStop: true,
+            ResetAppearsAfterRunRestoresTemporaryStartingState: false,
+            LogEntries: ["Failed"],
+            LogShowsActualEventsCompletionFailuresWithElapsedTimeAndTargetIdentity: true,
+            SelectingLogEntryInspectsWithoutReplaying: false,
+            PreviewIsolatedFromLiveAudienceAndNoMessagesPublishingOrUnrelatedExternalMutations: false,
+            FailedActionRetainsDiagnosticAndRequiresExplicitRetryOfIdentifiedRun: true,
+            FailedDiagnostic: "", FailedRunId: "",
+            GraphOrStageFocusOwnsShortcut: false,
+            SpaceTogglesPreviewOnlyWhenGraphOrStageFocusOwnsShortcut: true))
+            .ConfigureAwait(false);
+        Expect(!wrong.InspectorStartsWithNameAndTypeThenTargetSelectorsAndTypeSpecificFields &&
+               !wrong.TargetsShowNamesSourceSlideStableReferencesRevealReplace &&
+               !wrong.MissingTargetRemainsNamedUnresolvedReference &&
+               !wrong.CrossfadeShowsCurrentOutNextInDurationEasing &&
+               !wrong.SequenceShowsOrderedChildStepsAndCompletionCancellationErrorOutputs &&
+               !wrong.EnterCommitsValidFieldToCapturedNode &&
+               !wrong.EscapeRestoresLastValidValue &&
+               !wrong.ChoosingAnotherNodeDoesNotRedirectUnfinishedEdit &&
+               !wrong.ValidatesRequiredInputsReachableTriggersMissingReferencesIncompatibleTypesUnboundedCyclesBeforePreview &&
+               !wrong.DiagnosticListBeneathGraphNamesAffectedNodesAndProvidesReveal &&
+               !wrong.RepeatRequiresExplicitBoundOrInterruptibleSupportedEventSource &&
+               !wrong.AccidentalRecursiveActivationStopsWithTypedDiagnostic &&
+               !wrong.OneNavigationRequestProducesOneSlideAdvancementDespiteConvergingPaths &&
+               !wrong.RuntimeEnforcesEventAndDurationBudgetsAndShowsActualLimitReached &&
+               !wrong.StoredPropertiesTransientTimersAndPreviewReceiptsSeparateRecords &&
+               !wrong.PreviewShowsStartingEventScopeAndDraftRevisionBeforeStartingOneRun &&
+               !wrong.PreviewRunningReplacesPreviewWithStop &&
+               !wrong.ResetAppearsAfterRunRestoresTemporaryStartingState &&
+               !wrong.LogShowsActualEventsCompletionFailuresWithElapsedTimeAndTargetIdentity &&
+               !wrong.SelectingLogEntryInspectsWithoutReplaying &&
+               !wrong.PreviewIsolatedFromLiveAudienceAndNoMessagesPublishingOrUnrelatedExternalMutations &&
+               !wrong.FailedActionRetainsDiagnosticAndRequiresExplicitRetryOfIdentifiedRun &&
+               !wrong.SpaceTogglesPreviewOnlyWhenGraphOrStageFocusOwnsShortcut,
+            "Blank inspector/target/crossfade/sequence/edit/diagnostic/preview/log/failure fields, invalid budgets or disabled inspector/scheduling/preview safeguards were treated as valid");
+
+        return "Present Actions inspector, scheduling diagnostics and preview: the node inspector begins with name/type then target selectors and type-specific fields; slide/object targets show names, source slide and stable references with Reveal/Replace; missing targets remain named unresolved references; Crossfade shows Current slide Out, Next slide In, Duration and Easing; Sequence shows ordered child steps and Completion/Cancellation/Error outputs; Enter commits valid fields to the captured node, Escape restores the last valid value and selecting another node never redirects an unfinished edit. The graph validates required inputs, reachable triggers, missing references, incompatible types and unbounded event cycles before preview/playback; diagnostics beneath the graph name affected nodes and offer Reveal; repeat requires an explicit bound or interruptible supported event source and recursive activation stops with a typed diagnostic; converging completion paths still produce one slide advancement per navigation request; runtime budgets are enforced with the actual limit shown and stored properties, transient timers and preview receipts stay separate records. Preview shows starting event, scope and draft revision before one run, replaces Preview with Stop while running and offers Reset after a run; the log records actual events/completions/failures with elapsed time and target identity, selecting entries inspects without replay, previews are isolated from audience/external mutations, failed actions retain diagnostics and require explicit retry of the identified run, and Space toggles preview only when graph or stage focus owns the shortcut. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
