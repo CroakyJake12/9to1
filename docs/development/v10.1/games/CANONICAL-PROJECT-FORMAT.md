@@ -525,3 +525,31 @@ above Exposed C# properties. `scene-graph <projectRoot>` prints the same main-sc
   `evidence/canonical-scene-preview-3d-wrap-yaw.txt`.
 - Limits: 9to1 data preview only; not UE6 viewport/material/lighting/camera render, engine Scene Graph
   runtime object, editor or Play session. UE6 build remains gated on a dedicated host with RAM/swap headroom.
+
+## 23 December — multi-scene selection, preview and editing
+
+- Panel scene selector **Scene** (`games-canonical-scene-select`) lists every project scene as
+  `Name · dimension · entities`; Main is the default. Switching updates the scene preview, preview note
+  and **Entity transform** list for the selected scene without writing canonical files.
+- Add entity and Attach C# target the selected scene (Attach C# refuses an empty scene clearly).
+  Exposed C# property choices carry `ScenePath`, so Set value writes the property's own scene.
+- CLI `scenes <projectRoot>` prints `SCENES count/main` and one `SCENE id/name/dimension/entities/path`
+  line (`main=true` on the main scene). `set-position`/`set-rotation`/`set-scale` already accept any
+  scene path.
+- Real UI verified on disposable `Multi Scene` (Main + Hangar, 4 entities, digest `5bda75a8a2e5…`):
+  - Main preview showed Root + MainChild at (1,1,0); switching selector to Hangar showed Root +
+    HangarChild at (0,0,0) shared 1/2, 2/2 with rotation 45°/scale 1.5/0.5/1 and the Hangar note.
+  - Editing HangarChild position to [2,1,0], rotation Z to 90 and scale Y to 1.5 updated only
+    `scenes/hangar.scene` (position [2,1,0], rotation [0,0,90], scale [1.5,1.5,1]); `scenes/main.scene`
+    stayed unchanged; preview refreshed to top-right vertical thick marker; switching back to Main showed
+    MainChild unchanged at (1,1,0).
+  - Final `verify`: scenes=2 sceneEntities=4 map=6 digest `38e7b3585a36…`.
+- Evidence: `evidence/canonical-multiscene-main-preview.png`,
+  `evidence/canonical-multiscene-hangar-preview.png`,
+  `evidence/canonical-multiscene-hangar-position-set.png`,
+  `evidence/canonical-multiscene-hangar-rotation-scale.png`,
+  `evidence/canonical-multiscene-switched-back-main.png`,
+  `evidence/canonical-multiscene-editing.txt`.
+- Limits: 9to1 canonical multi-scene editing/data preview only; no UE6 editor, engine Scene Graph runtime
+  object, viewport/render, Play/Stop, Verse/TIB bridge or packaging. UE6 build remains gated on a dedicated
+  host with RAM/swap headroom.

@@ -883,3 +883,38 @@ Lead evidence: `evidence/canonical-preview-3d-edit-initial.png`,
 `evidence/canonical-preview-3d-edit-rotation-y0.png`,
 `evidence/canonical-preview-3d-edit-scale-xz.png`,
 `evidence/canonical-scene-preview-3d-ui-edit-refresh.txt`.
+
+
+## 23. 23 December (eighteenth pass) — QA checks for multi-scene selection and editing
+
+Lead-verified on the rebuilt Release product; QA should repeat independently.
+
+### CLI checks
+
+- `dotnet ... scenes "<projectRoot>"` prints `SCENES count=N main=<id>` plus one `SCENE id= name= dimension=
+  entities= path=` line per scene (`main=true` on the main scene).
+- `set-position`/`set-rotation`/`set-scale <root> scenes/hangar.scene <id> ...` writes only that scene;
+  `verify` should report `scenes=2 sceneEntities=...` and a changed digest.
+
+### UI checks
+
+1. Create a 2-scene project (Main + Hangar) with a child entity and distinct transforms in each. Open it:
+   **Scene** selector must show `Main · 2d · …` or `3d`, and the preview/entity list must show Main's
+   entities only. Open the selector and choose Hangar (mouse item or keyboard Down+Enter): selector,
+   preview, preview note and Entity transform list must switch to Hangar.
+2. Select a Hangar entity, change Position/Rotation/Scale and click the Set buttons: only
+   `scenes/hangar.scene` must change; `scenes/main.scene` must be byte-identical; preview must refresh
+   from the Hangar scene; status should name `scenes/hangar.scene`.
+3. Switch back to Main: Main preview/entities must be unchanged by the Hangar edits. Add entity/Attach C#
+   must operate on the currently selected scene; Exposed C# Set value must write the scene where the
+   property lives.
+4. Recheck §11–§22. Still not delivered: UE6 editor/Play/Stop, engine Scene Graph runtime/render,
+   Verse/TIB bridge, packaging. UE6 build remains gated on a dedicated host with RAM/swap headroom; no
+   Setup/UBT was started.
+
+Lead evidence: `evidence/canonical-multiscene-main-preview.png`,
+`evidence/canonical-multiscene-hangar-preview.png`,
+`evidence/canonical-multiscene-hangar-position-set.png`,
+`evidence/canonical-multiscene-hangar-rotation-scale.png`,
+`evidence/canonical-multiscene-switched-back-main.png`,
+`evidence/canonical-multiscene-editing.txt`; docs `CANONICAL-PROJECT-FORMAT.md`.

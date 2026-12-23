@@ -40,6 +40,18 @@ internal static class Program
                     var scene = await store.AddSceneAsync(args[1], args[2], args[3], token);
                     Console.WriteLine("scene " + scene.Id + " " + scene.Path + " " + scene.Dimension);
                     return 0;
+                case "scenes":
+                    Require(args, 2, "scenes <projectRoot>");
+                    var scenesProject = await store.OpenProjectAsync(args[1], token);
+                    Console.WriteLine("SCENES count=" + scenesProject.Scenes.Length + " main=" + (scenesProject.MainScene ?? "-"));
+                    foreach (var listedScene in scenesProject.Scenes)
+                    {
+                        var openedScene = await store.OpenSceneAsync(args[1], listedScene.Path, token);
+                        Console.WriteLine("SCENE id=" + listedScene.Id + " name=" + listedScene.Name + " dimension=" +
+                            listedScene.Dimension + " entities=" + openedScene.Entities.Length + " path=" + listedScene.Path +
+                            (listedScene.Id == scenesProject.MainScene ? " main=true" : ""));
+                    }
+                    return 0;
                 case "add-entity":
                     Require(args, 4, "add-entity <projectRoot> <scenePath> <name> [parentEntityId]");
                     var entity = await store.AddEntityAsync(args[1], args[2], args[3], args.Length > 4 ? args[4] : null, token);
@@ -514,6 +526,7 @@ internal static class Program
             Usage: GamesCanonicalAcceptance <command> ...
               create <parent> <name> <2d|3d> [engineRevision]
               add-scene <projectRoot> <name> <2d|3d>
+              scenes <projectRoot>
               add-entity <projectRoot> <scenePath> <name> [parentEntityId]
               attach-csharp <projectRoot> <scenePath> <entityId> <name> <scriptPath> <property=value>...
               set-property <projectRoot> <scenePath> <entityId> <componentId> <key> <value>

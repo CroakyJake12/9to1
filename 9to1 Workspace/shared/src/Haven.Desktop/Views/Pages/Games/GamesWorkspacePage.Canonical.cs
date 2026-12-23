@@ -19,6 +19,7 @@ namespace Haven.Desktop.Views.Pages.Games;
 internal sealed partial class GamesWorkspacePage
 {
     private sealed record CanonicalPropertyChoice(
+        string ScenePath,
         string EntityId,
         string EntityName,
         string ComponentId,
@@ -46,6 +47,16 @@ internal sealed partial class GamesWorkspacePage
     {
         public override string ToString() => Name + (ParentName is null ? " · root" : " · child of " + ParentName) +
             " · pos x " + FormatPreviewNumber(X) + " y " + FormatPreviewNumber(Y) + " z " + FormatPreviewNumber(Z);
+    }
+
+    private sealed record CanonicalSceneChoice(
+        string Id,
+        string Name,
+        string Path,
+        string Dimension,
+        GamesCanonicalScene Scene)
+    {
+        public override string ToString() => Name + " · " + Dimension + " · " + Scene.Entities.Length + " entities";
     }
 
     private readonly IGamesCanonicalProjectStore _canonicalStore = new GamesCanonicalProjectStore();
@@ -87,6 +98,8 @@ internal sealed partial class GamesWorkspacePage
     private List<CanonicalPropertyChoice> _canonicalProperties = [];
     private CanonicalPropertyChoice? _canonicalSelectedProperty;
     private CanonicalPropertyChoice? _canonicalPropertyShown;
+    private List<CanonicalSceneChoice> _canonicalSceneChoices = [];
+    private string? _canonicalSelectedSceneId;
     private List<CanonicalEntityChoice> _canonicalEntities = [];
     private CanonicalEntityChoice? _canonicalSelectedEntity;
     private CanonicalEntityChoice? _canonicalEntityShown;
@@ -108,6 +121,7 @@ internal sealed partial class GamesWorkspacePage
         if (!string.IsNullOrWhiteSpace(_dataDirectory))
             _canonicalCsharpStateStore = new GamesCsharpStateStore(Path.Combine(_dataDirectory, "Games", "RuntimeState"));
         Mount("canonical-projects", new ListBox());
+        Mount("canonical-scene-select", new ComboBox());
         Mount("canonical-properties", new ListBox());
         Mount("canonical-property-value", new TextBox());
         Mount("canonical-entities", new ListBox());
@@ -132,6 +146,16 @@ internal sealed partial class GamesWorkspacePage
             if (_presentingCanonical || _disposed) return;
             SelectCanonicalEntity();
             Present();
+        };
+        Select("canonical-scene-select").SelectionChanged += (_, _) =>
+        {
+            if (_presentingCanonical || _disposed || _retiring) return;
+            if (Select("canonical-scene-select").SelectedItem is CanonicalSceneChoice choice)
+            {
+                _canonicalSelectedSceneId = choice.Id;
+                ApplyCanonicalSceneChoice(choice);
+                Present();
+            }
         };
         foreach (var (key, action) in new[]
         {
@@ -298,18 +322,11 @@ internal sealed partial class GamesWorkspacePage
         var entities = 0;
         var components = 0;
         var properties = new List<CanonicalPropertyChoice>();
-        GamesCanonicalScene? previewScene = null;
-        var previewSceneName = "";
-        var previewScenePath = "";
+        var sceneChoices = new List<CanonicalSceneChoice>();
         foreach (var sceneRef in project.Scenes)
         {
             var scene = await _canonicalStore.OpenSceneAsync(root, sceneRef.Path, token);
-            if (string.Equals(sceneRef.Id, project.MainScene, StringComparison.Ordinal))
-            {
-                previewScene = scene;
-                previewSceneName = sceneRef.Name;
-                previewScenePath = sceneRef.Path;
-            }
+            sceneChoices.Add(new CanonicalSceneChoice(sceneRef.Id, sceneRef.Name, sceneRef.Path, sceneRef.Dimension, scene));
             entities += scene.Entities.Length;
             foreach (var entity in scene.Entities)
                 foreach (var component in entity.Components)
@@ -317,25 +334,27 @@ internal sealed partial class GamesWorkspacePage
                     if (string.Equals(component.Type, "csharp", StringComparison.Ordinal)) components++;
                     if (component.Properties is null) continue;
                     foreach (var (key, value) in component.Properties)
-                        properties.Add(new CanonicalPropertyChoice(entity.Id, entity.Name, component.Id,
+                        properties.Add(new CanonicalPropertyChoice(sceneRef.Path, entity.Id, entity.Name, component.Id,
                             component.Name, key, value.Clone()));
                 }
         }
         _canonicalProject = project;
         _canonicalEntityCount = entities;
         _canonicalComponentCount = components;
-        _canonicalPreviewScene = previewScene;
-        _canonicalPreviewSceneName = previewScene is null ? "" : previewSceneName;
+        var selectedScene = sceneChoices.FirstOrDefault(choice => choice.Id == _canonicalSelectedSceneId)
+            ?? sceneChoices.FirstOrDefault(choice => choice.Id == project.MainScene)
+            ?? sceneChoices.FirstOrDefault();
+        _canonicalSceneChoices = sceneChoices;
+        _canonicalSelectedSceneId = selectedScene?.Id;
+        _canonicalPreviewScene = selectedScene?.Scene;
+        _canonicalPreviewSceneName = selectedScene?.Name ?? "";
         _canonicalProperties = properties;
         if (_canonicalSelectedProperty is { } selected)
             _canonicalSelectedProperty = _canonicalProperties.FirstOrDefault(choice =>
-                choice.EntityId == selected.EntityId && choice.ComponentId == selected.ComponentId && choice.Key == selected.Key);
-        _canonicalEntities = previewScene is null ? [] : previewScene.Entities.Select(entity =>
-            new CanonicalEntityChoice(previewScenePath, entity.Id, entity.Name,
-                entity.Parent is null ? null : previewScene.Entities.FirstOrDefault(item => item.Id == entity.Parent)?.Name,
-                entity.Transform.Position[0], entity.Transform.Position[1], entity.Transform.Position[2],
-                entity.Transform.Rotation[0], entity.Transform.Rotation[1], entity.Transform.Rotation[2],
-                entity.Transform.Scale[0], entity.Transform.Scale[1], entity.Transform.Scale[2])).ToList();
+                choice.ScenePath == selected.ScenePath && choice.EntityId == selected.EntityId
+                && choice.ComponentId == selected.ComponentId && choice.Key == selected.Key);
+        _canonicalEntities = selectedScene is null ? [] :
+            BuildCanonicalEntityChoices(selectedScene.Path, selectedScene.Scene);
         if (_canonicalSelectedEntity is { } selectedEntity)
             _canonicalSelectedEntity = _canonicalEntities.FirstOrDefault(choice =>
                 choice.EntityId == selectedEntity.EntityId && choice.ScenePath == selectedEntity.ScenePath);
@@ -349,6 +368,23 @@ internal sealed partial class GamesWorkspacePage
             _canonicalHudButtons = [];
             _canonicalHudError = error.Message;
         }
+    }
+
+    private static List<CanonicalEntityChoice> BuildCanonicalEntityChoices(string scenePath, GamesCanonicalScene scene) =>
+        scene.Entities.Select(entity => new CanonicalEntityChoice(scenePath, entity.Id, entity.Name,
+            entity.Parent is null ? null : scene.Entities.FirstOrDefault(item => item.Id == entity.Parent)?.Name,
+            entity.Transform.Position[0], entity.Transform.Position[1], entity.Transform.Position[2],
+            entity.Transform.Rotation[0], entity.Transform.Rotation[1], entity.Transform.Rotation[2],
+            entity.Transform.Scale[0], entity.Transform.Scale[1], entity.Transform.Scale[2])).ToList();
+
+    private void ApplyCanonicalSceneChoice(CanonicalSceneChoice choice)
+    {
+        _canonicalPreviewScene = choice.Scene;
+        _canonicalPreviewSceneName = choice.Name;
+        _canonicalEntities = BuildCanonicalEntityChoices(choice.Path, choice.Scene);
+        if (_canonicalSelectedEntity is { } selected)
+            _canonicalSelectedEntity = _canonicalEntities.FirstOrDefault(entity =>
+                entity.EntityId == selected.EntityId && entity.ScenePath == selected.ScenePath);
     }
 
     private async Task RememberCanonicalAsync(string? root, CancellationToken token)
@@ -380,6 +416,8 @@ internal sealed partial class GamesWorkspacePage
         _canonicalProperties = [];
         _canonicalPreviewScene = null;
         _canonicalPreviewSceneName = "";
+        _canonicalSceneChoices = [];
+        _canonicalSelectedSceneId = null;
         _canonicalEntities = [];
         _canonicalSelectedEntity = null;
         _canonicalEntityShown = null;
@@ -416,6 +454,8 @@ internal sealed partial class GamesWorkspacePage
         _canonicalComponentCount = 0;
         _canonicalPreviewScene = null;
         _canonicalPreviewSceneName = "";
+        _canonicalSceneChoices = [];
+        _canonicalSelectedSceneId = null;
         _canonicalEntities = [];
         _canonicalSelectedEntity = null;
         _canonicalEntityShown = null;
@@ -488,7 +528,8 @@ internal sealed partial class GamesWorkspacePage
             var project = await _canonicalStore.OpenProjectAsync(root, token);
             if (project.MainScene is null)
                 throw new GamesCanonicalException("This canonical project has no main scene.");
-            var sceneRef = project.Scenes.FirstOrDefault(scene => scene.Id == project.MainScene)
+            var sceneRef = project.Scenes.FirstOrDefault(scene => scene.Id == _canonicalSelectedSceneId)
+                ?? project.Scenes.FirstOrDefault(scene => scene.Id == project.MainScene)
                 ?? throw new GamesCanonicalException("The main scene is missing from this project.");
             string message;
             if (action == "add-entity")
@@ -504,6 +545,8 @@ internal sealed partial class GamesWorkspacePage
             else if (action == "attach-csharp")
             {
                 var scene = await _canonicalStore.OpenSceneAsync(root, sceneRef.Path, token);
+                if (scene.Entities.Length == 0)
+                    throw new GamesCanonicalException("Add an entity to " + sceneRef.Name + " before attaching a C# component.");
                 var entity = scene.Entities.FirstOrDefault(item => string.Equals(item.Name, "Player", StringComparison.Ordinal))
                     ?? scene.Entities[0];
                 var index = 1;
@@ -527,15 +570,15 @@ internal sealed partial class GamesWorkspacePage
                 var selected = _canonicalSelectedProperty
                     ?? throw new GamesCanonicalException("Choose an exposed C# property to edit, then set its value.");
                 var value = ParseCanonicalScalar(Input("canonical-property-value").Text);
-                await _canonicalStore.SetPropertyAsync(root, sceneRef.Path, selected.EntityId, selected.ComponentId,
+                await _canonicalStore.SetPropertyAsync(root, selected.ScenePath, selected.EntityId, selected.ComponentId,
                     selected.Key, value, token);
-                message = "Set " + selected.EntityName + " · " + selected.ComponentName + "." + selected.Key +
+                message = "Set " + selected.EntityName + " in " + selected.ScenePath + " · " + selected.ComponentName + "." + selected.Key +
                     " to " + CanonicalScalarText(value) + ".";
             }
             else if (action == "set-position")
             {
                 var selected = _canonicalSelectedEntity
-                    ?? throw new GamesCanonicalException("Choose an entity in the main scene, enter its X, Y and Z position, then Set position.");
+                    ?? throw new GamesCanonicalException("Choose an entity in the selected scene, enter its X, Y and Z position, then Set position.");
                 if (!TryParsePreviewPosition(Input("canonical-position-x").Text, out var positionX)
                     || !TryParsePreviewPosition(Input("canonical-position-y").Text, out var positionY)
                     || !TryParsePreviewPosition(Input("canonical-position-z").Text, out var positionZ))
@@ -549,7 +592,7 @@ internal sealed partial class GamesWorkspacePage
             else if (action == "set-rotation")
             {
                 var selected = _canonicalSelectedEntity
-                    ?? throw new GamesCanonicalException("Choose an entity in the main scene, enter its rotation X, Y and Z, then Set rotation.");
+                    ?? throw new GamesCanonicalException("Choose an entity in the selected scene, enter its rotation X, Y and Z, then Set rotation.");
                 if (!TryParsePreviewPosition(Input("canonical-rotation-x").Text, out var rotationX)
                     || !TryParsePreviewPosition(Input("canonical-rotation-y").Text, out var rotationY)
                     || !TryParsePreviewPosition(Input("canonical-rotation-z").Text, out var rotationZ))
@@ -563,7 +606,7 @@ internal sealed partial class GamesWorkspacePage
             else if (action == "set-scale")
             {
                 var selected = _canonicalSelectedEntity
-                    ?? throw new GamesCanonicalException("Choose an entity in the main scene, enter its scale X, Y and Z, then Set scale.");
+                    ?? throw new GamesCanonicalException("Choose an entity in the selected scene, enter its scale X, Y and Z, then Set scale.");
                 if (!TryParsePreviewPosition(Input("canonical-scale-x").Text, out var scaleX)
                     || !TryParsePreviewPosition(Input("canonical-scale-y").Text, out var scaleY)
                     || !TryParsePreviewPosition(Input("canonical-scale-z").Text, out var scaleZ))
@@ -1190,6 +1233,12 @@ internal sealed partial class GamesWorkspacePage
                 Label("canonical-transform-note", "");
                 _canonicalScenePreviewShown = null;
                 _canonicalScenePreviewShownName = null;
+                _canonicalSceneChoices = [];
+                _canonicalSelectedSceneId = null;
+                var sceneSelect = Select("canonical-scene-select");
+                if (!ReferenceEquals(sceneSelect.ItemsSource, _canonicalSceneChoices)) sceneSelect.ItemsSource = _canonicalSceneChoices;
+                if (sceneSelect.SelectedItem is not null) sceneSelect.SelectedItem = null;
+                Enabled("canonical-scene-select", false);
                 _canonicalEntities = [];
                 _canonicalSelectedEntity = null;
                 _canonicalEntityShown = null;
@@ -1232,6 +1281,13 @@ internal sealed partial class GamesWorkspacePage
                   " · materialized false · no UE6 editor object exists"
                 : "Staging has not been written.");
             Label("canonical-notice", _canonicalNotice);
+            var canonicalSceneSelect = Select("canonical-scene-select");
+            if (!ReferenceEquals(canonicalSceneSelect.ItemsSource, _canonicalSceneChoices))
+                canonicalSceneSelect.ItemsSource = _canonicalSceneChoices;
+            var selectedSceneChoice = _canonicalSceneChoices.FirstOrDefault(choice => choice.Id == _canonicalSelectedSceneId);
+            if (!ReferenceEquals(canonicalSceneSelect.SelectedItem, selectedSceneChoice))
+                canonicalSceneSelect.SelectedItem = selectedSceneChoice;
+            Enabled("canonical-scene-select", ready);
             if (!ReferenceEquals(_canonicalPreviewScene, _canonicalScenePreviewShown)
                 || !string.Equals(_canonicalPreviewSceneName, _canonicalScenePreviewShownName, StringComparison.Ordinal))
             {

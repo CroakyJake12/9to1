@@ -76,6 +76,10 @@
                 <Text id="games-canonical-scenes" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Text id="games-canonical-stage" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Text id="games-canonical-notice" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="8" id="games-canonical-scene-row">
+                  <Text Text="Scene" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Input id="games-canonical-scene-select" Column="1" Type="Select" AccessibleName="Canonical scene to preview and edit" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                </Container>
                 <Text Text="Scene graph preview — 9to1 data preview, not UE6 rendering" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-preview-title" />
                 <Container Type="Overlay" MinHeight="220" HorizontalAlignment="Stretch" Background="{Resource CuiPanelBrush}"
                            CornerRadius="8" ClipToBounds="True" id="games-canonical-scene-preview" />

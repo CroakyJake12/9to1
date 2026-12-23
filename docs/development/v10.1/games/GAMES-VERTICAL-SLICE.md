@@ -447,3 +447,15 @@ bridge and packaging.
 - UE6 readiness rechecked: no `UnrealEditor` binary (only EpicClang, UnrealBuildAccelerator, WhyInclude);
   disk 315 GB free; RAM 22 GiB available but swap 3.9/4 GiB used and other workers active. No Setup/UBT
   started; build/launch/Play remains gated on a dedicated host with RAM/swap headroom.
+
+
+## 22. 23 December (eighteenth pass) — multi-scene selection, preview and editing
+
+| # | Step | Now |
+| --- | --- | --- |
+| 5 edit | Multi-scene editing | Panel **Scene** selector switches preview, note and Entity transform list among all project scenes (Main default); Add entity/Attach C# target the selected scene; C# property details carry ScenePath so Set value writes the right scene. CLI `scenes` lists scenes. Real UI verified on `Multi Scene` (Main + Hangar): switched to Hangar, edited HangarChild to position [2,1,0], rotation [0,0,90], scale [1.5,1.5,1]; only `scenes/hangar.scene` changed, `scenes/main.scene` unchanged, preview refreshed from 45°/1.5×0.5 to vertical/thicker; switching back showed Main unchanged. Verify digest `38e7b3585a36…`. |
+| 6/7 | Scene editor / engine render | **Still blocked**: 9to1 canonical multi-scene editing + data preview only; no UE6 editor, engine Scene Graph runtime object, viewport/render, Play/Stop, Verse/TIB bridge or packaging. UE6 build remains gated on a dedicated host with RAM/swap headroom. |
+
+The 9to1 side now previews and edits entities/transforms in any canonical scene independently.
+The full UE6 objective still requires the real UE6 editor, Play/Stop, engine Scene Graph runtime/render,
+Verse/TIB-qualified bridge and packaging.

@@ -1,0 +1,54 @@
+Multi-scene selection, preview and transform editing in the canonical panel (9to1-side)
+Recorded 2026-12-23 on the rebuilt Release product (Haven.Desktop + GamesCanonicalAcceptance 0 errors).
+
+Changes:
+- Panel scene selector "Scene" (games-canonical-scene-select, ComboBox) lists every project scene
+  ("Name · dimension · entities"); selection switches the preview, preview note and Entity transform list
+  to that scene without changing canonical files. Main is the default when no scene is selected.
+- Add entity / Attach C# component now target the selected scene. Exposed C# properties carry ScenePath and
+  Set value writes that property's own scene. Attach C# refuses an empty scene clearly.
+- CLI new `scenes <projectRoot>` prints SCENES count/main and SCENE id/name/dimension/entities/path[/main=true].
+- Transform edit buttons and scene preview already use the selected scene's entity ScenePath.
+
+Disposable fixture: /tmp/opencode/games-home21/Documents/9to1/Games/Multi Scene
+(project Multi Scene d0491cec8cb248ceb66d3ba2c3f513f1; 2 scenes Main scenes/main.scene and Hangar
+scenes/hangar.scene; 4 entities total). Created with CLI create/add-scene/add-entity and set-position/
+set-rotation/set-scale:
+- Main: Root (0,0,0) + MainChild (1,1,0; rotation 0,0,0; scale 1,1,1)
+- Hangar: Root (0,0,0) + HangarChild initially (0,0,0; rotation 0,0,45; scale 1.5,0.5,1)
+CLI: SCENES count=2 main=518bce48478147c3bdb1365bcaeadfe2; Main 2 entities; Hangar id=79405657... 2 entities;
+verify ok scenes=2 sceneEntities=4 map=6 digest 5bda75a8a2e5...
+
+Real rebuilt product UI on Xvfb :88, profile games-profile21:
+1. Opened Multi Scene (evidence/canonical-multiscene-main-preview.png):
+   - Scene selector showed "Main · 2d · 2 entities"; preview showed Root and MainChild at (1,1,0); Entity list
+     showed Root / MainChild; project header Scenes 2, entities 4.
+2. Opened selector dropdown and switched to Hangar via keyboard Down+Return (evidence/canonical-multiscene-hangar-preview.png;
+   mouse selection was also later verified switching back to Main):
+   - Selector showed "Hangar · 2d · 2 entities"; preview switched to Hangar: Root and HangarChild both at
+     (0,0,0) shared 1/2 and 2/2 (amber), HangarChild marker rotated 45° and scale 1.5/0.5 (wide thin);
+     note read "Hangar · 2d · 2 entities · 1 parent link · positions mapped X/Y · marker rotation Z / scale X,Y ·
+     2 entities share 1 transform position and are offset side by side (marked shared N/M) ...".
+   - Entity list switched to Root and HangarChild (child of Root, pos 0,0,0).
+3. Selected HangarChild, changed Position X=2 Y=1 and clicked Set position (evidence/canonical-multiscene-hangar-position-set.png):
+   - Status: "Moved HangarChild in scenes/hangar.scene to x 2 y 1 z 0. Staged 6 items; materialized=false (no engine object)."
+   - scenes/hangar.scene on disk: HangarChild position [2,1,0], rotation [0,0,45], scale [1.5,0.5,1]; Root unchanged.
+   - scenes/main.scene was unchanged (MainChild [1,1,0]).
+   - Preview refreshed: HangarChild moved to top-right; shared-position amber/note disappeared; box text
+     showed x2 y1 z0, r 0 0 45, s 1.5 0.5 1. Process alive.
+4. Changed Rotation Z 45→90 and clicked Set rotation; changed Scale Y 0.5→1.5 and clicked Set scale
+   (evidence/canonical-multiscene-hangar-rotation-scale.png):
+   - Status: "Set scale of HangarChild in scenes/hangar.scene to x 1.5 y 1.5 z 1. Staged 6 items; materialized=false..."
+   - scenes/hangar.scene: HangarChild position [2,1,0], rotation [0,0,90], scale [1.5,1.5,1]; Root unchanged.
+   - scenes/main.scene stayed Root [0,0,0] / MainChild [1,1,0] (rotation/scale defaults).
+   - Preview refreshed: HangarChild marker vertical (Z 90) and shorter/thicker (X/Y 1.5/1.5); box text
+     r 0 0 90 · s 1.5 1.5 1; note showed position/rotation/scale; process alive.
+5. Switched selector back to Main by mouse (evidence/canonical-multiscene-switched-back-main.png):
+   selector "Main · 2d · 2 entities"; preview showed MainChild at (1,1,0) with default horizontal marker;
+   MainChild edits did not affect Hangar.
+Final CLI: SCENES count=2; verify ok project=Multi Scene scenes=2 sceneEntities=4 map=6 digest
+38e7b3585a36879843c63e9b93e60ed1f35d0a480b5b7df818f3dea187c398f0.
+
+Limits: 9to1 canonical multi-scene editing + data preview only; no UE6 editor, engine Scene Graph runtime
+object, viewport/render, Play/Stop, Verse/TIB bridge or packaging. UE6 build remains gated on a dedicated
+host with RAM/swap headroom.
