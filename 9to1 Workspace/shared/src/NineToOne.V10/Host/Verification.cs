@@ -247,6 +247,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-insert-connections", PresentInsertConnectionsAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-data-interop", PresentDataInteropAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-equations-graphs-ink", PresentEquationsGraphsInkAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-transitions-actions", PresentTransitionsActionsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -41289,6 +41290,112 @@ public sealed class VerificationRunner
             "Missing insertion point, Graph/Chart distinction, incomplete pen controls or disabled ink/annotation safeguards were treated as valid");
 
         return "Present equations, graphs and authored ink: Equation and Graph open the shared semantic editor at the captured slide insertion point; Graph creates an expression graph while Chart continues to require a Data source; valid Insert places one editable object, invalid input retains its draft and Cancel leaves the slide unchanged. Ink arms a bounded drawing region where click uses the default size and drag sets bounds; the selected region shows Draw, Resize region and Properties; Draw enters the shared pen editor with Pen, Highlighter, Eraser, stroke width, colour and Done drawing above the region; each completed stroke remains structured and undoable; Done or Escape returns to the region's outer selection without flattening the drawing; authored ink remains separate from transient presenter-session annotations until those annotations are explicitly saved to a slide. Validation certified\";";
+    }
+
+    private async Task<string> PresentTransitionsActionsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentTransitionsView> TransAsync(PresentTransitionsRequest request) =>
+            await rt.PresentTransitions.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await TransAsync(new PresentTransitionsRequest("Transitions",
+            PresentationId: "present-deck-1",
+            SourceSlideId: "slide-2", DestinationSlideId: "slide-3",
+            InspectorTitle: "Transitions", HasCloseX: true,
+            OpensFromViewTransitionsOrActions: true,
+            IdentifiesSourceAndDestinationSlides: true,
+            PresetGallery: ["None", "Fade", "Push"], SelectedPreset: "Fade",
+            SelectedPresetHasAccentTreatmentAndCheckmark: true,
+            PresetRowRepeatsChosenNameBesidePreview: true,
+            Duration: "0.5 s", Easing: "Ease out", Advance: "On click",
+            DurationEasingAdvanceShownAsLabelledFields: true,
+            SlideRemainsVisibleAndAspectCorrectBesideInspector: true,
+            ClosingRetainsCommittedSettingsAndReturnsFocusToOpener: true,
+            ChoosingPresetUpdatesOnlyOwnedNodesAndProperties: true,
+            PreservesValidExtensionNodesOutsideBoundary: true,
+            NoneRemovesVisualEffectRetainsNavigationAndCompatibleExternal: true,
+            LowerSectionStatesBuiltWithActionsAndProvidesOpenInActions: true,
+            OpenInActionsRevealsAndSelectsSameGeneratedNodes: true,
+            ReturningThroughOpenTransitionsRetainsSameGraphAndSelection: true,
+            StructureCannotBeRepresentedSimply: false,
+            AdvancedStructureShowsCustomAdvanced: true,
+            ChoosingPresetDeletesExtensionNodes: true,
+            NoneRemovesNavigationRequest: true,
+            OpenInActionsReplacesOrDuplicatesNodes: true)).ConfigureAwait(false);
+        Expect(all.InspectorOpensRightWithTitleAndCloseX &&
+               all.InspectorTitle == "Transitions" &&
+               all.OpensFromViewTransitionsOrActions &&
+               all.IdentifiesSourceAndDestinationSlides &&
+               all.SourceSlideId == "slide-2" && all.DestinationSlideId == "slide-3" &&
+               all.GalleryStartsNoneFadePush &&
+               all.PresetGallery.SequenceEqual(["None", "Fade", "Push"], StringComparer.Ordinal) &&
+               all.SelectedPreset == "Fade" && all.SelectedPresetHasAccentAndCheckmark &&
+               all.PresetRowRepeatsChosenNameBesidePreview &&
+               all.PresetPreviewRowLabel == "Fade · Preview" &&
+               all.DurationEasingAdvanceShownAsLabelledFields &&
+               all.Duration == "0.5 s" && all.Easing == "Ease out" && all.Advance == "On click" &&
+               all.SlideRemainsVisibleAndAspectCorrectBesideInspector &&
+               all.ClosingRetainsCommittedSettingsAndReturnsFocusToOpener &&
+               all.ChoosingPresetUpdatesOnlyOwnedNodesAndProperties &&
+               all.PreservesValidExtensionNodesOutsideBoundary &&
+               !all.ChoosingPresetDeletesExtensionNodes &&
+               all.NoneRemovesVisualEffectRetainsNavigationAndCompatibleExternal &&
+               !all.NoneRemovesNavigationRequest &&
+               all.LowerSectionStatesBuiltWithActionsAndProvidesOpenInActions &&
+               all.ActionsLowerSectionLabel == "Built with Actions" &&
+               all.OpenInActionsRevealsAndSelectsSameGeneratedNodes &&
+               !all.OpenInActionsReplacesOrDuplicatesNodes &&
+               all.ReturningThroughOpenTransitionsRetainsSameGraphAndSelection &&
+               !all.AdvancedStructureShowsCustomAdvanced,
+            "Present transitions sidebar/Actions graph did not satisfy right-hand Transitions inspector with X/source-destination/gallery None/Fade/Push/checkmark/preset+Preview row/Duration-Easing-Advance/slide visibility/close focus return, transition-owned node updates preserving extensions, None retaining navigation/external sequence, Built with Actions/Open in Actions same nodes, return context or simple-structure handling");
+
+        var advanced = await TransAsync(new PresentTransitionsRequest("Transitions",
+            StructureCannotBeRepresentedSimply: true,
+            AdvancedStructureShowsCustomAdvanced: true)).ConfigureAwait(false);
+        Expect(advanced.AdvancedStructureShowsCustomAdvanced &&
+               advanced.AdvancedStructureLabel == "Custom/Advanced",
+            "Advanced transition structure that cannot be represented simply did not show Custom/Advanced");
+
+        var wrong = await TransAsync(new PresentTransitionsRequest("Transitions",
+            SourceSlideId: "", DestinationSlideId: "slide-2",
+            InspectorTitle: "Transition", HasCloseX: false,
+            OpensFromViewTransitionsOrActions: true,
+            IdentifiesSourceAndDestinationSlides: true,
+            PresetGallery: ["Fade", "Push"], SelectedPreset: "Wipe",
+            SelectedPresetHasAccentTreatmentAndCheckmark: true,
+            PresetRowRepeatsChosenNameBesidePreview: false,
+            Duration: "", Easing: "", Advance: "",
+            DurationEasingAdvanceShownAsLabelledFields: true,
+            SlideRemainsVisibleAndAspectCorrectBesideInspector: false,
+            ClosingRetainsCommittedSettingsAndReturnsFocusToOpener: false,
+            ChoosingPresetUpdatesOnlyOwnedNodesAndProperties: false,
+            PreservesValidExtensionNodesOutsideBoundary: false,
+            NoneRemovesVisualEffectRetainsNavigationAndCompatibleExternal: false,
+            LowerSectionStatesBuiltWithActionsAndProvidesOpenInActions: false,
+            OpenInActionsRevealsAndSelectsSameGeneratedNodes: false,
+            ReturningThroughOpenTransitionsRetainsSameGraphAndSelection: false,
+            StructureCannotBeRepresentedSimply: false,
+            AdvancedStructureShowsCustomAdvanced: true))
+            .ConfigureAwait(false);
+        Expect(!wrong.InspectorOpensRightWithTitleAndCloseX &&
+               !wrong.IdentifiesSourceAndDestinationSlides &&
+               !wrong.GalleryStartsNoneFadePush &&
+               !wrong.SelectedPresetHasAccentAndCheckmark &&
+               !wrong.PresetRowRepeatsChosenNameBesidePreview &&
+               !wrong.DurationEasingAdvanceShownAsLabelledFields &&
+               !wrong.SlideRemainsVisibleAndAspectCorrectBesideInspector &&
+               !wrong.ClosingRetainsCommittedSettingsAndReturnsFocusToOpener &&
+               !wrong.ChoosingPresetUpdatesOnlyOwnedNodesAndProperties &&
+               !wrong.PreservesValidExtensionNodesOutsideBoundary &&
+               !wrong.NoneRemovesVisualEffectRetainsNavigationAndCompatibleExternal &&
+               !wrong.LowerSectionStatesBuiltWithActionsAndProvidesOpenInActions &&
+               !wrong.OpenInActionsRevealsAndSelectsSameGeneratedNodes &&
+               !wrong.ReturningThroughOpenTransitionsRetainsSameGraphAndSelection &&
+               !wrong.AdvancedStructureShowsCustomAdvanced,
+            "Wrong inspector title/no X, missing source/same destination slides, incomplete gallery/absent preset checkmark/blank fields/disabled sidebar-Actions safeguards or mismatched advanced label were treated as valid");
+
+        return "Present transitions: View > Transitions or Transitions within Actions opens a right-hand inspector titled Transitions with an X close button, identifies source and destination slides, shows a gallery starting None/Fade/Push with accent/checkmark on the selected preset, repeats the chosen name beside Preview, and provides labelled Duration seconds, Easing and Advance fields while the slide remains visible and aspect-correct; closing retains committed settings and returns focus to the opener. Transitions is the simple editor for a marked region of the presentation's existing Actions graph: choosing a preset updates only transition-owned nodes/properties preserving valid extension nodes outside its boundary; None removes the visual effect while retaining the navigation request and compatible external sequence; the lower section states Built with Actions with Open in Actions revealing/selecting the same generated nodes; returning through Open Transitions retains the same graph/selection context; structures that cannot be represented simply show Custom/Advanced. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

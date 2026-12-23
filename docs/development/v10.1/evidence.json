@@ -1909,6 +1909,11 @@
     ],
     "dev.present-equations-graphs-ink": [
       "V10-REQ-01825"
+    ],
+    "dev.present-transitions-actions": [
+      "V10-REQ-01826",
+      "V10-REQ-01827",
+      "V10-REQ-01828"
     ]
   },
   "product_checks": [

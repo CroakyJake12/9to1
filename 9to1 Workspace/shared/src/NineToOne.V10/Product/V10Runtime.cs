@@ -263,6 +263,7 @@ public sealed class V10Runtime
         PresentInsert = new PresentInsertService();
         PresentData = new PresentDataService();
         PresentSemanticInk = new PresentSemanticInkService();
+        PresentTransitions = new PresentTransitionsService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -490,6 +491,7 @@ public sealed class V10Runtime
     public IPresentInsertService PresentInsert { get; }
     public IPresentDataService PresentData { get; }
     public IPresentSemanticInkService PresentSemanticInk { get; }
+    public IPresentTransitionsService PresentTransitions { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
