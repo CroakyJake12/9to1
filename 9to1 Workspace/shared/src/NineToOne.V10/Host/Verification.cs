@@ -265,6 +265,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.canvas-pen-capture", CanvasPenCaptureAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-pen-presets-editing", CanvasPenPresetsEditingAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-smoothing-stylus", CanvasSmoothingStylusAsync).ConfigureAwait(false);
+        await Add(checks, "dev.canvas-erase-recovery", CanvasEraseRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -43774,6 +43775,144 @@ public sealed class VerificationRunner
             "Invalid smoothing option/missing descriptions, incomplete input-mode list, disabled preview/Smart Pen/failure/recognition/device/two-finger/tool-restore/palm/unsupported/fallback/stroke-leak safeguards or missing Erasing section were treated as valid");
 
         return "Canvas smoothing and Smart Pen: Smoothing offers Off, Balanced and Strong with concise shape-correction and input-delay descriptions; the preview pad demonstrates the setting without touching the drawing; Smart Pen applies bounded cleanup to future handwriting while preserving editable ink and pre-adjustment data for undo; failed adjustments keep the original stroke and show the failed operation; neither smoothing nor Smart Pen silently converts handwriting into typed text; explicit recognition shows its proposed replacement beside the original and retains the original until accepted. Stylus, touch and palm handling: input modes offer Pen draws and touch navigates, Pen and single-touch draw and Mouse or touch drawing limited by actual device support; two-finger navigation remains available without creating ink; supported barrel-button or stylus-eraser events temporarily select the configured tool and restore Pen afterwards; palm rejection excludes identified palm contact during an active pen gesture with unsupported capabilities clearly stated; mouse drawing uses a fixed-width fallback; opening an on-screen control, focusing an input field or cancelling capture never leaves an active stroke attached to the next pointer event. The Erasing section is declared. Validation certified\";";
+    }
+
+    private async Task<string> CanvasEraseRecoveryAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CanvasEraseView> EraseAsync(CanvasEraseRequest request) =>
+            await rt.CanvasErase.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await EraseAsync(new CanvasEraseRequest("EraserModesAndRecovery",
+            DocumentId: "canvas-doc-1", EraserMode: "Natural Eraser",
+            EraserModes: ["Natural Eraser", "Quick Eraser"],
+            NaturalScope: "Segment", NaturalScopes: ["Segment", "Whole stroke"],
+            EraserWidth: "18 px",
+            EraserOpensOptionsWithNaturalEraserAndQuickEraser: true,
+            NaturalEraserShowsSegmentWholeStrokeAndWidthPreviewingSweptRegion: true,
+            QuickEraserShowsWholeTargetAndHighlightsTopmostEligibleInkBeforeSingleClickTapDeletes: true,
+            QuickModeDoesNotExposeMisleadingSegmentControl: true,
+            QuickModeExposesSegmentControl: true,
+            ReturningToNaturalRestoresPreviousChoiceAndWidth: true,
+            SegmentAppliesOnlyToEditableInkGeometry: true,
+            NeitherEraserErasesImagePixelsTableCellsTextCharactersOrSourceLinkedContent: true,
+            EraserErasesImagePixelsTableCellsTextOrSourceLinked: true,
+            UnsupportedSegmentShowsReasonNotSilentWholeDeletion: true,
+            SegmentEscalatesToWholeObjectDeletion: true,
+            UnsupportedSegmentReason: "This content does not support segment erasing",
+            LockedAndHiddenObjectsIneligibleWithStatusInLayers: true,
+            LockedOrHiddenObjectsEligibleForErasing: true,
+            NaturalGestureCapturesInitialTargetRevisionsPreviewsAffectedPortionsCommitsOneUndoableErasureOnRelease: true,
+            EscapeOrPointerCancellationRestoresEntireOriginalSweep: true,
+            EscapeOrCancellationLeavesPartialSweep: true,
+            ResultingInkFragmentsRemainEditableRetainingProvenanceToOriginalStroke: true,
+            FragmentsLoseProvenanceOrEditability: true,
+            QuickPressRemovesOneHighlightedEligibleTargetAndMovementAfterPressNotBatchErase: true,
+            QuickMovementBecomesBatchErase: true,
+            RightClickOpensChooseOverlappingTargetAndEraserSettingsWithoutDeleting: true,
+            RightClickDeletesTarget: true,
+            OverlappingTargets: ["Title text · Text · 2", "Ink stroke 4 · Ink · 1 · locked"],
+            TargetChooserListsOverlappingObjectsByNameTypeStackingAndIdentifiesLockedOrHidden: true,
+            TargetChooserOmitsLockedOrHiddenIdentification: true,
+            UndoRestoresOriginalStrokesIdentitiesMembershipStackingOrder: true,
+            UndoLosesStrokesIdentitiesMembershipOrStacking: true,
+            TargetChangeDuringPendingSweepRevalidatesAndIdentifiesConflictWithoutOldGeometryCut: true,
+            PendingSweepCutsWithStaleGeometry: true,
+            KeyboardLayersDeleteHasSameRecoverySemantics: true,
+            KeyboardDeleteLacksRecoverySemantics: true,
+            TouchShowsCurrentEraserModeAndRadiusWithExplicitWholeStrokeAndSegmentControls: true,
+            TouchOmitsModeRadiusOrExplicitControls: true,
+            DeviceWithoutPhysicalEraserRetainsCompleteToolbarWorkflow: true,
+            PhysicalEraserRequiredForToolbarWorkflow: true)).ConfigureAwait(false);
+        Expect(all.EraserOpensOptionsWithNaturalEraserAndQuickEraser &&
+               all.NaturalEraserShowsSegmentWholeStrokeAndWidthPreviewingSweptRegion &&
+               all.QuickEraserShowsWholeTargetAndHighlightsTopmostEligibleInkBeforeSingleClickTapDeletes &&
+               all.QuickModeDoesNotExposeMisleadingSegmentControl &&
+               !all.QuickModeExposesSegmentControl &&
+               all.ReturningToNaturalRestoresPreviousChoiceAndWidth &&
+               all.SegmentAppliesOnlyToEditableInkGeometry &&
+               all.NeitherEraserErasesImagePixelsTableCellsTextCharactersOrSourceLinkedContent &&
+               !all.EraserErasesImagePixelsTableCellsTextOrSourceLinked &&
+               all.UnsupportedSegmentShowsReasonNotSilentWholeDeletion &&
+               !all.SegmentEscalatesToWholeObjectDeletion &&
+               all.LockedAndHiddenObjectsIneligibleWithStatusInLayers &&
+               !all.LockedOrHiddenObjectsEligibleForErasing &&
+               all.NaturalGestureCapturesInitialTargetRevisionsPreviewsAffectedPortionsCommitsOneUndoableErasureOnRelease &&
+               all.EscapeOrPointerCancellationRestoresEntireOriginalSweep &&
+               !all.EscapeOrCancellationLeavesPartialSweep &&
+               all.ResultingInkFragmentsRemainEditableRetainingProvenanceToOriginalStroke &&
+               !all.FragmentsLoseProvenanceOrEditability &&
+               all.QuickPressRemovesOneHighlightedEligibleTargetAndMovementAfterPressNotBatchErase &&
+               !all.QuickMovementBecomesBatchErase &&
+               all.RightClickOpensChooseOverlappingTargetAndEraserSettingsWithoutDeleting &&
+               !all.RightClickDeletesTarget &&
+               all.TargetChooserListsOverlappingObjectsByNameTypeStackingAndIdentifiesLockedOrHidden &&
+               !all.TargetChooserOmitsLockedOrHiddenIdentification &&
+               all.OverlappingTargets.SequenceEqual(
+                   ["Title text · Text · 2", "Ink stroke 4 · Ink · 1 · locked"], StringComparer.Ordinal) &&
+               all.UndoRestoresOriginalStrokesIdentitiesMembershipStackingOrder &&
+               !all.UndoLosesStrokesIdentitiesMembershipOrStacking &&
+               all.TargetChangeDuringPendingSweepRevalidatesAndIdentifiesConflictWithoutOldGeometryCut &&
+               !all.PendingSweepCutsWithStaleGeometry &&
+               all.KeyboardLayersDeleteHasSameRecoverySemantics &&
+               !all.KeyboardDeleteLacksRecoverySemantics &&
+               all.TouchShowsCurrentEraserModeAndRadiusWithExplicitWholeStrokeAndSegmentControls &&
+               !all.TouchOmitsModeRadiusOrExplicitControls &&
+               all.DeviceWithoutPhysicalEraserRetainsCompleteToolbarWorkflow &&
+               !all.PhysicalEraserRequiredForToolbarWorkflow,
+            "Canvas eraser did not satisfy Natural/Quick modes, Segment/Whole-stroke widths and preview, Quick whole-target/highlight/no Segment control, Natural restore, editable-ink-only scope, non-erasure of other content, unsupported-segment reason, locked/hidden ineligibility, natural sweep commit/restore, fragment editability/provenance, Quick one-target movement, right-click chooser/locked-hidden list, undo restoration, stale-sweep revalidation, keyboard Layers Delete semantics, touch mode/radius/controls or physical-eraser-free toolbar workflow");
+
+        var wrong = await EraseAsync(new CanvasEraseRequest("EraserModesAndRecovery",
+            EraserMode: "Spray", EraserModes: ["Natural Eraser"],
+            NaturalScope: "Point", NaturalScopes: ["Segment"],
+            EraserWidth: "",
+            EraserOpensOptionsWithNaturalEraserAndQuickEraser: true,
+            NaturalEraserShowsSegmentWholeStrokeAndWidthPreviewingSweptRegion: true,
+            QuickEraserShowsWholeTargetAndHighlightsTopmostEligibleInkBeforeSingleClickTapDeletes: false,
+            QuickModeDoesNotExposeMisleadingSegmentControl: false,
+            ReturningToNaturalRestoresPreviousChoiceAndWidth: false,
+            SegmentAppliesOnlyToEditableInkGeometry: false,
+            NeitherEraserErasesImagePixelsTableCellsTextCharactersOrSourceLinkedContent: false,
+            UnsupportedSegmentShowsReasonNotSilentWholeDeletion: true,
+            UnsupportedSegmentReason: "   ",
+            LockedAndHiddenObjectsIneligibleWithStatusInLayers: false,
+            NaturalGestureCapturesInitialTargetRevisionsPreviewsAffectedPortionsCommitsOneUndoableErasureOnRelease: false,
+            EscapeOrPointerCancellationRestoresEntireOriginalSweep: false,
+            ResultingInkFragmentsRemainEditableRetainingProvenanceToOriginalStroke: false,
+            QuickPressRemovesOneHighlightedEligibleTargetAndMovementAfterPressNotBatchErase: false,
+            RightClickOpensChooseOverlappingTargetAndEraserSettingsWithoutDeleting: false,
+            OverlappingTargets: [],
+            TargetChooserListsOverlappingObjectsByNameTypeStackingAndIdentifiesLockedOrHidden: true,
+            UndoRestoresOriginalStrokesIdentitiesMembershipStackingOrder: false,
+            TargetChangeDuringPendingSweepRevalidatesAndIdentifiesConflictWithoutOldGeometryCut: false,
+            KeyboardLayersDeleteHasSameRecoverySemantics: false,
+            TouchShowsCurrentEraserModeAndRadiusWithExplicitWholeStrokeAndSegmentControls: false,
+            DeviceWithoutPhysicalEraserRetainsCompleteToolbarWorkflow: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.EraserOpensOptionsWithNaturalEraserAndQuickEraser &&
+               !wrong.NaturalEraserShowsSegmentWholeStrokeAndWidthPreviewingSweptRegion &&
+               !wrong.QuickEraserShowsWholeTargetAndHighlightsTopmostEligibleInkBeforeSingleClickTapDeletes &&
+               !wrong.QuickModeDoesNotExposeMisleadingSegmentControl &&
+               !wrong.ReturningToNaturalRestoresPreviousChoiceAndWidth &&
+               !wrong.SegmentAppliesOnlyToEditableInkGeometry &&
+               !wrong.NeitherEraserErasesImagePixelsTableCellsTextCharactersOrSourceLinkedContent &&
+               !wrong.UnsupportedSegmentShowsReasonNotSilentWholeDeletion &&
+               !wrong.LockedAndHiddenObjectsIneligibleWithStatusInLayers &&
+               !wrong.NaturalGestureCapturesInitialTargetRevisionsPreviewsAffectedPortionsCommitsOneUndoableErasureOnRelease &&
+               !wrong.EscapeOrPointerCancellationRestoresEntireOriginalSweep &&
+               !wrong.ResultingInkFragmentsRemainEditableRetainingProvenanceToOriginalStroke &&
+               !wrong.QuickPressRemovesOneHighlightedEligibleTargetAndMovementAfterPressNotBatchErase &&
+               !wrong.RightClickOpensChooseOverlappingTargetAndEraserSettingsWithoutDeleting &&
+               !wrong.TargetChooserListsOverlappingObjectsByNameTypeStackingAndIdentifiesLockedOrHidden &&
+               !wrong.UndoRestoresOriginalStrokesIdentitiesMembershipStackingOrder &&
+               !wrong.TargetChangeDuringPendingSweepRevalidatesAndIdentifiesConflictWithoutOldGeometryCut &&
+               !wrong.KeyboardLayersDeleteHasSameRecoverySemantics &&
+               !wrong.TouchShowsCurrentEraserModeAndRadiusWithExplicitWholeStrokeAndSegmentControls &&
+               !wrong.DeviceWithoutPhysicalEraserRetainsCompleteToolbarWorkflow,
+            "Invalid eraser mode/scope/width, incomplete mode/scope/target lists or disabled eraser/gesture/recovery/alternative safeguards were treated as valid");
+
+        return "Canvas eraser modes and scope: Eraser options offer Natural Eraser and Quick Eraser; Natural shows Segment and Whole stroke choices with an eraser-width field previewing the swept region over editable ink; Quick shows Whole target and highlights the topmost eligible ink stroke/drawing path before a single click/tap deletes it, never exposing a misleading Segment control and restoring Natural's previous choice/width when returning; Segment applies only to editable ink geometry; neither eraser erases image pixels, table cells, text characters or source-linked content; unsupported Segment operations show a reason without silently deleting whole objects; locked/hidden objects remain ineligible with status discoverable through Layers. Gestures and recovery: Natural gestures capture initial target revisions, preview affected portions and commit one undoable erasure on release; Escape or pointer cancellation restores the entire original sweep; resulting fragments stay editable with provenance; Quick press removes one highlighted eligible target and later movement does not become batch erase; right-click opens Choose overlapping target and eraser settings without deleting, with chooser entries by name/type/stacking order including locked/hidden identification. Undo restores original strokes, identities, membership and stacking order; target changes during a pending sweep revalidate and identify conflicts instead of cutting stale geometry; keyboard users can select eligible strokes/objects from Layers and invoke Delete with the same recovery semantics; touch shows current eraser mode/radius with explicit whole-stroke/segment controls; devices without physical eraser input retain the complete toolbar workflow. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

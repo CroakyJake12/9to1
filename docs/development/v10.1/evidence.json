@@ -2002,6 +2002,11 @@
       "V10-REQ-01880",
       "V10-REQ-01881",
       "V10-REQ-01882"
+    ],
+    "dev.canvas-erase-recovery": [
+      "V10-REQ-01883",
+      "V10-REQ-01884",
+      "V10-REQ-01885"
     ]
   },
   "product_checks": [
