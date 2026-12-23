@@ -854,3 +854,32 @@ Lead evidence: `evidence/canonical-preview-3d-wrap-yawed-initial.png`,
 `evidence/canonical-preview-3d-yaw-zero.png`,
 `evidence/canonical-preview-3d-scale-xz.png`,
 `evidence/canonical-scene-preview-3d-wrap-yaw.txt`; docs `CANONICAL-PROJECT-FORMAT.md`.
+
+
+## 22. 23 December (seventeenth pass) — re-verification of 3D UI edit refresh and UE6 gate
+
+Lead re-verified the 3D marker refresh directly from **UI edits** (not just re-opening the initial scene) on
+`Three D Wrap`, profile `games-profile21`:
+
+1. Initial Yawed rotation [10,60,20], scale [2,1,0.5]: wide thin marker rotated 60°; box text
+   `x 4 y 0 z 2 · r 10 60 20 · s 2 1 0.5`.
+2. Selected Yawed, changed Rotation Y 60→0, clicked **Set rotation**: immediate `.scene` read gave
+   rotation [10,0,20], scale [2,1,0.5] unchanged; preview marker refreshed to horizontal thin; box text
+   `r 10 0 20 · s 2 1 0.5`; inputs/note updated (`rotation x 10 y 0 z 20`).
+3. Changed Scale X 2→1 and Z 0.5→1.5, clicked **Set scale**: immediate `.scene` read gave scale
+   [1,1,1.5], rotation [10,0,20] and position [4,0,2] preserved; preview marker refreshed to
+   shorter/thicker horizontal; box text `r 10 0 20 · s 1 1 1.5`; inputs/note updated
+   (`scale x 1 y 1 z 1.5`); Shared1..5 wrapping and Root unchanged; process alive.
+4. Final `verify`: `verify=ok project=Three D Wrap scenes=1 sceneEntities=7 assets=0 map=8 digest
+   9b0611858d7ccc943c8a228fee855bc3c4a204e31984aabc8a8d5e354ab92649`.
+
+UE6 build readiness rechecked: the pinned checkout still has only `EpicClang`,
+`UnrealBuildAccelerator`, `WhyInclude` under `Engine/Binaries/Linux` (no `UnrealEditor`). Disk is 315 GB
+free, but memory is 31 GiB total / 22 GiB available with swap 3.9 GiB of 4 GiB used and other workers
+active. No dedicated RAM/swap headroom; no UE6 Setup/UBT was started. Editor build/launch/Play/Stop remains
+gated on a dedicated host.
+
+Lead evidence: `evidence/canonical-preview-3d-edit-initial.png`,
+`evidence/canonical-preview-3d-edit-rotation-y0.png`,
+`evidence/canonical-preview-3d-edit-scale-xz.png`,
+`evidence/canonical-scene-preview-3d-ui-edit-refresh.txt`.

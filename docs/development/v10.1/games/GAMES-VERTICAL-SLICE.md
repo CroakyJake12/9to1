@@ -431,3 +431,19 @@ The 9to1 scene preview now reflects both 2D (Z rotation / X-Y scale) and 3D (Y y
 canonical rotation/scale changes and wraps large shared groups in both dimensions. The full UE6 objective
 still requires the real UE6 editor, Play/Stop, engine Scene Graph runtime/render, Verse/TIB-qualified
 bridge and packaging.
+
+
+## 21. 23 December (seventeenth pass) — 3D UI edit refresh re-verified; UE6 gate rechecked
+
+- In the real UI on `Three D Wrap`, selected Yawed, changed Rotation Y 60→0 and clicked Set rotation:
+  `.scene` read immediately showed rotation [10,0,20] with scale [2,1,0.5] preserved and the preview marker
+  refreshed from 60° diagonal to horizontal thin. Then changed Scale X/Z 2/0.5→1/1.5 and clicked Set scale:
+  `.scene` read showed scale [1,1,1.5] with rotation/position preserved and the marker refreshed to
+  shorter/thicker horizontal; Shared1..5 wrapping and Root unchanged. Evidence:
+  `evidence/canonical-preview-3d-edit-initial.png`,
+  `evidence/canonical-preview-3d-edit-rotation-y0.png`,
+  `evidence/canonical-preview-3d-edit-scale-xz.png`,
+  `evidence/canonical-scene-preview-3d-ui-edit-refresh.txt`.
+- UE6 readiness rechecked: no `UnrealEditor` binary (only EpicClang, UnrealBuildAccelerator, WhyInclude);
+  disk 315 GB free; RAM 22 GiB available but swap 3.9/4 GiB used and other workers active. No Setup/UBT
+  started; build/launch/Play remains gated on a dedicated host with RAM/swap headroom.
