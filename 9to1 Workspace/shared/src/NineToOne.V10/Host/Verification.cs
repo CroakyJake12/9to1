@@ -278,6 +278,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.flow-architecture-workspace", FlowArchitectureWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-outline-toolbar-new", FlowOutlineToolbarNewAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-reading-insertion", FlowReadingInsertionAsync).ConfigureAwait(false);
+        await Add(checks, "dev.flow-source-reference-blocks", FlowSourceReferenceBlocksAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -45501,6 +45502,147 @@ public sealed class VerificationRunner
             "Focus mode, blank reading/position strings, incomplete tab/item lists or disabled reading/insertion safeguards were treated as valid");
 
         return "Flow reading mode: selecting View removes insertion grips, resize handles and text-edit controls while preserving the same Flow identity, reading position and sources; View retains outline navigation, Find, permitted comments, source inspection, Open original and the Contextual Agent; selecting Edit restores authoring controls at the same anchor when access allows; View is the normal reader state, not a separate Focus mode or new exported file; a read-only recipient opens in View and cannot enter Edit through a shortcut or hidden source control. The Owned content and source insertion section is declared. Insertion boundary: an Insert here affordance with a plus icon and accessible label appears between blocks on hover or keyboard focus; activating it opens the same Insert catalogue as the toolbar with the insertion position retained; the catalogue has Authored content and Reference a source tabs; Authored content includes paragraphs, headings, lists, a table, image, equation, expression graph, shape and supported media; Reference a source opens Work's source picker; switching tabs changes only the insertion draft and creates no object. Validation certified\";";
+    }
+
+    private async Task<string> FlowSourceReferenceBlocksAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FlowReferenceView> FlowAsync(FlowReferenceRequest request) =>
+            await rt.FlowReference.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await FlowAsync(new FlowReferenceRequest("SourceReferenceBlocks",
+            DocumentId: "flow-doc-1",
+            AuthorisedOriginals: ["Write · Quarterly plan · Files / Plans",
+                "Data · Sales workbook · Data / Sales",
+                "Canvas · Launch board · Canvas / Launch"],
+            SelectedSource: "Write",
+            WriteSections: ["Overview", "Risks"],
+            DataItems: ["Tables", "Ranges", "Charts", "Metrics"],
+            CanvasItems: ["Pages", "Named regions", "Selected objects"],
+            PreviewRegion: "Risks section", PreviewDimensions: "800 × 420",
+            PreviewAccess: "Authorised read", PreviewRevision: "rev 12",
+            FallbackOptions: ["Open original", "Static snapshot"],
+            ReferencePolicies: ["Live", "Pinned"], SelectedPolicy: "Live",
+            SourcePickerListsAuthorisedOriginalsByAppTitleAndLocation: true,
+            SourcePickerIncludesUnauthorisedOriginal: true,
+            SelectingWriteExposesSectionsDataExposesTablesRangesChartsMetricsCanvasExposesPagesNamedRegionsSelectedObjects: true,
+            PreviewIdentifiesRegionDimensionsAccessAndRevision: true,
+            PreviewOmitsRegionDimensionsAccessOrRevision: true,
+            IndependentRuntimeWithoutInlineRepresentationOffersOpenOriginalOrExplicitSupportedStaticSnapshot: true,
+            IndependentRuntimeSilentlyDowngradedWithoutExplicitChoice: true,
+            AddReferenceCommitsOnePlacementAtCapturedBoundaryAfterSelectingLiveOrPinned: true,
+            AddReferenceCommitsMultiplePlacementsOrAtWrongBoundary: true,
+            CancelClosesPickerAndRestoresBoundary: true,
+            CancelLeavesPickerOpenOrMutatesBoundary: true,
+            OwningAppIcon: "write", OriginalName: "Quarterly plan",
+            SectionName: "Risks",
+            RendersMeaningfulDocumentContentInlineViaSharedEngineAndOwnerAdapter: true,
+            InlineReferenceReducedToFileTile: true,
+            SourceLabelAboveShowsOwningAppIconOriginalNameSectionAndLivePinnedIndicator: true,
+            SourceLabelMissingAppIconNameSectionOrPolicyIndicator: true,
+            NotReducedToFileTileWhenInlineRenderingSupported: true,
+            OrdinaryTextImagesGraphsDoNotReceiveOwnVerticalScrollContainers: true,
+            OrdinaryContentGetsOwnVerticalScrollContainer: true,
+            LongTableMayExposeHorizontalScrollingInEditorRetainingMainVerticalScrollAndClearExportPolicy: true,
+            LongTableBreaksMainVerticalReadingScrollOrHidesExportPolicy: true,
+            NewParagraphsAndHeadingsPlaceCaretInInsertedContent: true,
+            NewParagraphOrHeadingDoesNotFocusInsertedContent: true,
+            TableEquationOrExpressionGraphUsesSharedTypedEditor: true,
+            TableEquationOrGraphBypassesSharedTypedEditor: true,
+            ImageOrMediaInsertionWaitsForSelectedAssetAndShowsExplicitUploadPreparationState: true,
+            ImageMediaInsertsBeforeAssetSelectedOrHidesPreparationState: true,
+            SelectedBlock: "paragraph-4", UploadState: "Preparing image…",
+            SelectedBlockHasLeftGripAndCompactUpperRightOverflowNeitherChangesContentUntilActivated: true,
+            SelectedBlockGripOrOverflowChangesContentWithoutActivation: true,
+            EditingOwnedContentSavesToFlowAndUsesFlowUndo: true,
+            OwnedEditCreatesSeparateFilePerBlock: true,
+            DoesNotCreateSeparateFileForEveryParagraphOrGraphic: true)).ConfigureAwait(false);
+        Expect(all.SourcePickerListsAuthorisedOriginalsByAppTitleAndLocation &&
+               !all.SourcePickerIncludesUnauthorisedOriginal &&
+               all.SelectingWriteExposesSectionsDataExposesTablesRangesChartsMetricsCanvasExposesPagesNamedRegionsSelectedObjects &&
+               all.WriteSections.SequenceEqual(["Overview", "Risks"], StringComparer.Ordinal) &&
+               all.DataItems.SequenceEqual(["Tables", "Ranges", "Charts", "Metrics"], StringComparer.Ordinal) &&
+               all.CanvasItems.SequenceEqual(
+                   ["Pages", "Named regions", "Selected objects"], StringComparer.Ordinal) &&
+               all.PreviewIdentifiesRegionDimensionsAccessAndRevision &&
+               !all.PreviewOmitsRegionDimensionsAccessOrRevision &&
+               all.IndependentRuntimeWithoutInlineRepresentationOffersOpenOriginalOrExplicitSupportedStaticSnapshot &&
+               all.FallbackOptions.SequenceEqual(["Open original", "Static snapshot"], StringComparer.Ordinal) &&
+               !all.IndependentRuntimeSilentlyDowngradedWithoutExplicitChoice &&
+               all.AddReferenceCommitsOnePlacementAtCapturedBoundaryAfterSelectingLiveOrPinned &&
+               all.ReferencePolicies.SequenceEqual(["Live", "Pinned"], StringComparer.Ordinal) &&
+               !all.AddReferenceCommitsMultiplePlacementsOrAtWrongBoundary &&
+               all.CancelClosesPickerAndRestoresBoundary &&
+               !all.CancelLeavesPickerOpenOrMutatesBoundary &&
+               all.RendersMeaningfulDocumentContentInlineViaSharedEngineAndOwnerAdapter &&
+               !all.InlineReferenceReducedToFileTile &&
+               all.SourceLabelAboveShowsOwningAppIconOriginalNameSectionAndLivePinnedIndicator &&
+               !all.SourceLabelMissingAppIconNameSectionOrPolicyIndicator &&
+               all.NotReducedToFileTileWhenInlineRenderingSupported &&
+               all.OrdinaryTextImagesGraphsDoNotReceiveOwnVerticalScrollContainers &&
+               !all.OrdinaryContentGetsOwnVerticalScrollContainer &&
+               all.LongTableMayExposeHorizontalScrollingInEditorRetainingMainVerticalScrollAndClearExportPolicy &&
+               !all.LongTableBreaksMainVerticalReadingScrollOrHidesExportPolicy &&
+               all.NewParagraphsAndHeadingsPlaceCaretInInsertedContent &&
+               !all.NewParagraphOrHeadingDoesNotFocusInsertedContent &&
+               all.TableEquationOrExpressionGraphUsesSharedTypedEditor &&
+               !all.TableEquationOrGraphBypassesSharedTypedEditor &&
+               all.ImageOrMediaInsertionWaitsForSelectedAssetAndShowsExplicitUploadPreparationState &&
+               !all.ImageMediaInsertsBeforeAssetSelectedOrHidesPreparationState &&
+               all.SelectedBlockHasLeftGripAndCompactUpperRightOverflowNeitherChangesContentUntilActivated &&
+               !all.SelectedBlockGripOrOverflowChangesContentWithoutActivation &&
+               all.EditingOwnedContentSavesToFlowAndUsesFlowUndo &&
+               !all.OwnedEditCreatesSeparateFilePerBlock &&
+               all.DoesNotCreateSeparateFileForEveryParagraphOrGraphic,
+            "Flow source/reference/blocks did not satisfy authorised-original picker, Write/Data/Canvas source item sets, preview region/dimensions/access/revision, explicit Open original/static fallback, Live/Pinned single captured-boundary placement, Cancel restore, inline shared-engine/owner-adapter rendering, source label details, no file-tile downgrade, ordinary-content scroll rules, long-table horizontal scroll/export policy, caret focus, shared typed editors, upload preparation, block grip/overflow activation rules or Flow-owned save/undo without per-block files");
+
+        var wrong = await FlowAsync(new FlowReferenceRequest("SourceReferenceBlocks",
+            AuthorisedOriginals: [], SelectedSource: "",
+            WriteSections: ["Overview"], DataItems: ["Tables"],
+            CanvasItems: ["Pages"],
+            PreviewRegion: "", PreviewDimensions: "", PreviewAccess: "", PreviewRevision: "",
+            FallbackOptions: [], ReferencePolicies: ["Pinned"], SelectedPolicy: "Auto",
+            SourcePickerListsAuthorisedOriginalsByAppTitleAndLocation: true,
+            SelectingWriteExposesSectionsDataExposesTablesRangesChartsMetricsCanvasExposesPagesNamedRegionsSelectedObjects: false,
+            PreviewIdentifiesRegionDimensionsAccessAndRevision: true,
+            IndependentRuntimeWithoutInlineRepresentationOffersOpenOriginalOrExplicitSupportedStaticSnapshot: true,
+            AddReferenceCommitsOnePlacementAtCapturedBoundaryAfterSelectingLiveOrPinned: true,
+            CancelClosesPickerAndRestoresBoundary: false,
+            OwningAppIcon: "", OriginalName: "", SectionName: "",
+            RendersMeaningfulDocumentContentInlineViaSharedEngineAndOwnerAdapter: false,
+            SourceLabelAboveShowsOwningAppIconOriginalNameSectionAndLivePinnedIndicator: true,
+            NotReducedToFileTileWhenInlineRenderingSupported: false,
+            OrdinaryTextImagesGraphsDoNotReceiveOwnVerticalScrollContainers: false,
+            LongTableMayExposeHorizontalScrollingInEditorRetainingMainVerticalScrollAndClearExportPolicy: false,
+            NewParagraphsAndHeadingsPlaceCaretInInsertedContent: false,
+            TableEquationOrExpressionGraphUsesSharedTypedEditor: false,
+            ImageOrMediaInsertionWaitsForSelectedAssetAndShowsExplicitUploadPreparationState: true,
+            SelectedBlock: "", UploadState: "",
+            SelectedBlockHasLeftGripAndCompactUpperRightOverflowNeitherChangesContentUntilActivated: true,
+            EditingOwnedContentSavesToFlowAndUsesFlowUndo: false,
+            DoesNotCreateSeparateFileForEveryParagraphOrGraphic: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.SourcePickerListsAuthorisedOriginalsByAppTitleAndLocation &&
+               !wrong.SelectingWriteExposesSectionsDataExposesTablesRangesChartsMetricsCanvasExposesPagesNamedRegionsSelectedObjects &&
+               !wrong.PreviewIdentifiesRegionDimensionsAccessAndRevision &&
+               !wrong.IndependentRuntimeWithoutInlineRepresentationOffersOpenOriginalOrExplicitSupportedStaticSnapshot &&
+               !wrong.AddReferenceCommitsOnePlacementAtCapturedBoundaryAfterSelectingLiveOrPinned &&
+               !wrong.CancelClosesPickerAndRestoresBoundary &&
+               !wrong.RendersMeaningfulDocumentContentInlineViaSharedEngineAndOwnerAdapter &&
+               !wrong.SourceLabelAboveShowsOwningAppIconOriginalNameSectionAndLivePinnedIndicator &&
+               !wrong.NotReducedToFileTileWhenInlineRenderingSupported &&
+               !wrong.OrdinaryTextImagesGraphsDoNotReceiveOwnVerticalScrollContainers &&
+               !wrong.LongTableMayExposeHorizontalScrollingInEditorRetainingMainVerticalScrollAndClearExportPolicy &&
+               !wrong.NewParagraphsAndHeadingsPlaceCaretInInsertedContent &&
+               !wrong.TableEquationOrExpressionGraphUsesSharedTypedEditor &&
+               !wrong.ImageOrMediaInsertionWaitsForSelectedAssetAndShowsExplicitUploadPreparationState &&
+               !wrong.SelectedBlockHasLeftGripAndCompactUpperRightOverflowNeitherChangesContentUntilActivated &&
+               !wrong.EditingOwnedContentSavesToFlowAndUsesFlowUndo &&
+               !wrong.DoesNotCreateSeparateFileForEveryParagraphOrGraphic,
+            "Empty original/source/section/region/dimension/access/revision/fallback lists, invalid policy, blank icon/name/block/upload text or disabled source/reference/block safeguards were treated as valid");
+
+        return "Flow source section selection: the source picker lists authorised originals by app, title and location; selecting Write exposes document sections, Data exposes declared tables/ranges/charts/metrics and Canvas exposes pages/named regions/selected objects that can render inline; the preview identifies selected region, dimensions, access and revision; sources requiring an independent runtime without inline representation offer Open original or an explicit supported static snapshot; Add reference commits one placement at the captured boundary after selecting Live or Pinned; Cancel closes the picker and restores the boundary. Rendering references inline: a referenced section renders as meaningful document content inside the reading sequence using the shared engine and owner adapter, with a small source label directly above containing the owning app icon, original name, section and Live/Pinned indicator; supported inline content is not reduced to a file tile; ordinary text/images/graphs do not receive their own vertical scroll containers, while long tables may expose horizontal scrolling in the editor while retaining the main vertical reading scroll and a clear export policy. Authored blocks: new paragraphs/headings place the caret in the inserted content; tables/equations/expression graphs use their shared typed editors; image/media insertion waits for the selected asset with an explicit upload/preparation state; a selected block has a left grip and compact upper-right overflow that change nothing until activated; owned-content edits save to the Flow using Flow's undo and never create separate files per paragraph or graphic. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

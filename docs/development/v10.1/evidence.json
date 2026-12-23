@@ -2066,6 +2066,11 @@
       "V10-REQ-01918",
       "V10-REQ-01919",
       "V10-REQ-01920"
+    ],
+    "dev.flow-source-reference-blocks": [
+      "V10-REQ-01921",
+      "V10-REQ-01922",
+      "V10-REQ-01923"
     ]
   },
   "product_checks": [
