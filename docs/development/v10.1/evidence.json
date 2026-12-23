@@ -2056,6 +2056,11 @@
       "V10-REQ-01912",
       "V10-REQ-01913",
       "V10-REQ-01914"
+    ],
+    "dev.flow-outline-toolbar-new": [
+      "V10-REQ-01915",
+      "V10-REQ-01916",
+      "V10-REQ-01917"
     ]
   },
   "product_checks": [

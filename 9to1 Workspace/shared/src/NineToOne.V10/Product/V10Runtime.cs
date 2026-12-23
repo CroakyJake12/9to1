@@ -292,6 +292,7 @@ public sealed class V10Runtime
         CanvasColourFill = new CanvasColourFillService();
         CanvasOutputContinuity = new CanvasOutputContinuityService();
         FlowWorkspace = new FlowWorkspaceService();
+        FlowOutline = new FlowOutlineService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -548,6 +549,7 @@ public sealed class V10Runtime
     public ICanvasColourFillService CanvasColourFill { get; }
     public ICanvasOutputContinuityService CanvasOutputContinuity { get; }
     public IFlowWorkspaceService FlowWorkspace { get; }
+    public IFlowOutlineService FlowOutline { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

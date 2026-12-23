@@ -276,6 +276,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.canvas-colour-fill-output", CanvasColourFillOutputAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-output-continuity", CanvasOutputContinuityAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-architecture-workspace", FlowArchitectureWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "dev.flow-outline-toolbar-new", FlowOutlineToolbarNewAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -45260,6 +45261,144 @@ public sealed class VerificationRunner
             "Blank title/destination/scope/saving/mode strings, duplicate anchors, wrong outline/inspector/reading/margin units, incomplete menu or disabled composition/header/workspace safeguards were treated as valid");
 
         return "Flow architecture and workspace: Flow composes owned content and authorised source sections into one continuous reading document and has its own title, destination, composition history and sharing scope; native paragraphs, headings, tables and supported objects use Work's shared engine while referenced Data, Write, Canvas, image and media content retain their original owners; two sections of one original are two placements of that original; the standalone Binder workflow is retired with recoverable preservation and reviewed conversion of existing content. On desktop the app header places the Flow icon, document name and saving state on the left and the Edit/View selector, Share and collaboration controls on the right; below, the outline occupies 256 units left, the document fills the remaining central width and the active inspector occupies 320 units right; the central document is a single vertical reading column with an 820-unit default maximum width and 24-unit outer margins, with wide source tables allowed a declared full-width placement; the shared contextual-agent bar sits below the reading area without covering its last paragraph; the Flow icon and chevron open New, Open, Import, Save, Save a copy, Export, Print, Version history and Document tools while the title uses inline rename; Document tools inherits the complete located shared menu. Validation certified\";";
+    }
+
+    private async Task<string> FlowOutlineToolbarNewAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FlowOutlineView> FlowAsync(FlowOutlineRequest request) =>
+            await rt.FlowOutline.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await FlowAsync(new FlowOutlineRequest("OutlineToolbarNew",
+            DocumentId: "flow-doc-1",
+            DocumentGroupEntries: ["Sources", "History", "Find in Flow"],
+            HeadingIcon: "heading", SourceSectionIcon: "source",
+            IndentPerLevel: 16, StableAnchor: "anchor-h1",
+            HeaderShowsFlowOutlineAndAddButtonWithPlusIcon: true,
+            HeadingAndSourceRowsAppearInReadingOrderWithContentTypeIconAndNameAndRoundedAccentForCurrentLocation: true,
+            NestedHeadingHasDisclosureChevronAnd16UnitIndentPerLevel: true,
+            SelectingRowScrollsToStableAnchorAndFocusesContentWithoutChangingIt: true,
+            SelectingRowChangesContent: true,
+            NestedHeadingIndentVariesFrom16Units: true,
+            DocumentGroupContainsSourcesHistoryAndFindInFlow: true,
+            DocumentGroupMissingEntries: true,
+            SourcesOpensDependencyInspectorHistoryOpensFlowVersionsFindOpensSharedCurrentDocumentSearch: true,
+            SourcesHistoryOrFindOpensUnrelatedSurface: true,
+            CurrentState: "Flow · Editing",
+            NextUndoTooltip: "Undo Formatting",
+            NextRedoTooltip: "Redo Insert paragraph",
+            ToolbarPlacesInsertUndoRedoLeftAndCurrentStateRight: true,
+            ToolbarOrderSwappedOrStateMissing: true,
+            CurrentStateIsFlowEditingOrFlowReadingFollowedBySourcesPanelButtonWithLinkedContentIcon: true,
+            StateOutsideFlowEditingOrReadingOrSourcesIconMissing: true,
+            TextEditingExposesSharedInlineFormattingControlsInAppToolbar: true,
+            InsertUsesSavedCaretOrSelectedBlockInsertionBoundary: true,
+            InsertIgnoresCaretOrBoundary: true,
+            UndoRedoReferToCompositionOperationsAndTooltipNamesNextOperation: true,
+            TooltipOmitsNextOperation: true,
+            SourcesButtonTogglesExistingInspectorAndShowsPressedStateWhileOpen: true,
+            SourcesOpensNewInspectorOrHidesPressedState: true,
+            NewFlowName: "Q3 Plan", Destination: "Files / Projects",
+            TemplateName: "Project brief",
+            CurrentPageAnchor: "anchor-page-2",
+            DocumentName: "Quarterly briefing", OpenPanel: "Sources",
+            Draft: "Unfinished paragraph",
+            NewFlowUsesSharedCreationDialogWithNameAndFilesDestination: true,
+            NewFlowBypassesSharedDialogOrDestination: true,
+            BlankCreatesEmptyDocumentWithTitleFieldAndFirstEditableParagraph: true,
+            BlankMissingTitleOrFirstParagraph: true,
+            TemplatesMayPrepopulateStructuredContentAndDeclaredReferencesUsingSharedWorkflow: true,
+            TemplateBypassesSharedWorkflowOrUndeclaredReferences: true,
+            OpenRestoresSameFlowCurrentPageAnchorSelectionPanelAndDraft: true,
+            OpenLosesAnchorSelectionPanelOrDraft: true,
+            RenamingDocumentDoesNotRenameSources: true,
+            RenameDocumentRenamesSources: true,
+            MissingReferencedSourceNeverPreventsOpeningRestAccessibleFlow: true,
+            MissingSourceBlocksOpeningRestFlow: true)).ConfigureAwait(false);
+        Expect(all.HeaderShowsFlowOutlineAndAddButtonWithPlusIcon &&
+               all.HeadingAndSourceRowsAppearInReadingOrderWithContentTypeIconAndNameAndRoundedAccentForCurrentLocation &&
+               all.NestedHeadingHasDisclosureChevronAnd16UnitIndentPerLevel &&
+               !all.NestedHeadingIndentVariesFrom16Units &&
+               all.SelectingRowScrollsToStableAnchorAndFocusesContentWithoutChangingIt &&
+               !all.SelectingRowChangesContent &&
+               all.DocumentGroupContainsSourcesHistoryAndFindInFlow &&
+               all.DocumentGroupEntries.SequenceEqual(
+                   ["Sources", "History", "Find in Flow"], StringComparer.Ordinal) &&
+               !all.DocumentGroupMissingEntries &&
+               all.SourcesOpensDependencyInspectorHistoryOpensFlowVersionsFindOpensSharedCurrentDocumentSearch &&
+               !all.SourcesHistoryOrFindOpensUnrelatedSurface &&
+               all.ToolbarPlacesInsertUndoRedoLeftAndCurrentStateRight &&
+               !all.ToolbarOrderSwappedOrStateMissing &&
+               all.CurrentStateIsFlowEditingOrFlowReadingFollowedBySourcesPanelButtonWithLinkedContentIcon &&
+               !all.StateOutsideFlowEditingOrReadingOrSourcesIconMissing &&
+               all.TextEditingExposesSharedInlineFormattingControlsInAppToolbar &&
+               all.InsertUsesSavedCaretOrSelectedBlockInsertionBoundary &&
+               !all.InsertIgnoresCaretOrBoundary &&
+               all.UndoRedoReferToCompositionOperationsAndTooltipNamesNextOperation &&
+               !all.TooltipOmitsNextOperation &&
+               all.SourcesButtonTogglesExistingInspectorAndShowsPressedStateWhileOpen &&
+               !all.SourcesOpensNewInspectorOrHidesPressedState &&
+               all.NewFlowUsesSharedCreationDialogWithNameAndFilesDestination &&
+               !all.NewFlowBypassesSharedDialogOrDestination &&
+               all.BlankCreatesEmptyDocumentWithTitleFieldAndFirstEditableParagraph &&
+               !all.BlankMissingTitleOrFirstParagraph &&
+               all.TemplatesMayPrepopulateStructuredContentAndDeclaredReferencesUsingSharedWorkflow &&
+               !all.TemplateBypassesSharedWorkflowOrUndeclaredReferences &&
+               all.OpenRestoresSameFlowCurrentPageAnchorSelectionPanelAndDraft &&
+               !all.OpenLosesAnchorSelectionPanelOrDraft &&
+               all.RenamingDocumentDoesNotRenameSources &&
+               !all.RenameDocumentRenamesSources &&
+               all.MissingReferencedSourceNeverPreventsOpeningRestAccessibleFlow &&
+               !all.MissingSourceBlocksOpeningRestFlow,
+            "Flow outline/toolbar/new did not satisfy Flow outline/Add button, reading-order rows/icons/current accent, 16-unit nested indent/chevron, anchor scroll/focus without change, Sources-History-Find group/actions, Insert-Undo-Redo-left/state-right, Flow Editing/Reading-state/Sources icon, inline formatting, caret/block insert boundary, tooltip next operation, pressed Sources toggle, shared New dialog, Blank structure, template workflow, Open restoration, rename isolation or missing-source resilience");
+
+        var wrong = await FlowAsync(new FlowOutlineRequest("OutlineToolbarNew",
+            DocumentGroupEntries: ["Sources"], HeadingIcon: "", SourceSectionIcon: "",
+            IndentPerLevel: 12, StableAnchor: "",
+            HeaderShowsFlowOutlineAndAddButtonWithPlusIcon: false,
+            HeadingAndSourceRowsAppearInReadingOrderWithContentTypeIconAndNameAndRoundedAccentForCurrentLocation: false,
+            NestedHeadingHasDisclosureChevronAnd16UnitIndentPerLevel: true,
+            SelectingRowScrollsToStableAnchorAndFocusesContentWithoutChangingIt: true,
+            DocumentGroupContainsSourcesHistoryAndFindInFlow: true,
+            SourcesOpensDependencyInspectorHistoryOpensFlowVersionsFindOpensSharedCurrentDocumentSearch: false,
+            CurrentState: "Flow · On", NextUndoTooltip: "", NextRedoTooltip: "",
+            ToolbarPlacesInsertUndoRedoLeftAndCurrentStateRight: false,
+            CurrentStateIsFlowEditingOrFlowReadingFollowedBySourcesPanelButtonWithLinkedContentIcon: true,
+            TextEditingExposesSharedInlineFormattingControlsInAppToolbar: false,
+            InsertUsesSavedCaretOrSelectedBlockInsertionBoundary: false,
+            UndoRedoReferToCompositionOperationsAndTooltipNamesNextOperation: true,
+            SourcesButtonTogglesExistingInspectorAndShowsPressedStateWhileOpen: false,
+            NewFlowName: "", Destination: "", TemplateName: "",
+            CurrentPageAnchor: "", DocumentName: "", OpenPanel: "", Draft: "",
+            NewFlowUsesSharedCreationDialogWithNameAndFilesDestination: true,
+            BlankCreatesEmptyDocumentWithTitleFieldAndFirstEditableParagraph: false,
+            TemplatesMayPrepopulateStructuredContentAndDeclaredReferencesUsingSharedWorkflow: true,
+            OpenRestoresSameFlowCurrentPageAnchorSelectionPanelAndDraft: true,
+            RenamingDocumentDoesNotRenameSources: false,
+            MissingReferencedSourceNeverPreventsOpeningRestAccessibleFlow: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.HeaderShowsFlowOutlineAndAddButtonWithPlusIcon &&
+               !wrong.HeadingAndSourceRowsAppearInReadingOrderWithContentTypeIconAndNameAndRoundedAccentForCurrentLocation &&
+               !wrong.NestedHeadingHasDisclosureChevronAnd16UnitIndentPerLevel &&
+               !wrong.SelectingRowScrollsToStableAnchorAndFocusesContentWithoutChangingIt &&
+               !wrong.DocumentGroupContainsSourcesHistoryAndFindInFlow &&
+               !wrong.SourcesOpensDependencyInspectorHistoryOpensFlowVersionsFindOpensSharedCurrentDocumentSearch &&
+               !wrong.ToolbarPlacesInsertUndoRedoLeftAndCurrentStateRight &&
+               !wrong.CurrentStateIsFlowEditingOrFlowReadingFollowedBySourcesPanelButtonWithLinkedContentIcon &&
+               !wrong.TextEditingExposesSharedInlineFormattingControlsInAppToolbar &&
+               !wrong.InsertUsesSavedCaretOrSelectedBlockInsertionBoundary &&
+               !wrong.UndoRedoReferToCompositionOperationsAndTooltipNamesNextOperation &&
+               !wrong.SourcesButtonTogglesExistingInspectorAndShowsPressedStateWhileOpen &&
+               !wrong.NewFlowUsesSharedCreationDialogWithNameAndFilesDestination &&
+               !wrong.BlankCreatesEmptyDocumentWithTitleFieldAndFirstEditableParagraph &&
+               !wrong.TemplatesMayPrepopulateStructuredContentAndDeclaredReferencesUsingSharedWorkflow &&
+               !wrong.OpenRestoresSameFlowCurrentPageAnchorSelectionPanelAndDraft &&
+               !wrong.RenamingDocumentDoesNotRenameSources &&
+               !wrong.MissingReferencedSourceNeverPreventsOpeningRestAccessibleFlow,
+            "Incomplete Document group, wrong indent, invalid state, blank anchor/tooltips/names/panel/draft or disabled outline/toolbar/new/existing-work safeguards were treated as valid");
+
+        return "Flow outline and document entries: the sidebar header shows Flow outline and an Add button with a plus icon; heading and source-section rows appear in reading order with content-type icon and name, and the current location has a rounded accent selection; nested headings have a disclosure chevron with a 16-unit indent per level; selecting a row scrolls to its stable anchor and focuses the content without changing it; the Document group contains Sources, History and Find in Flow, opening the dependency inspector, this Flow's versions and the shared current-document search bar respectively. Authoring toolbar: Insert, Undo and Redo sit on the left above the reading column with the current Flow · Editing/Flow · Reading state toward the right followed by the linked-content Sources panel button; text editing exposes shared inline formatting controls; Insert uses the saved caret or selected block boundary; Undo/Redo name the next composition operation in tooltips; Sources toggles the existing inspector with a pressed state. New/existing work: New Flow uses the shared creation dialog with name and Files destination; Blank creates an empty document with title field and first editable paragraph; templates prepopulate structured content/declared references through the shared workflow; Open restores the same Flow, page anchor, selection, panel and draft; renaming does not rename sources; a missing referenced source never prevents opening the rest of an otherwise accessible Flow. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
