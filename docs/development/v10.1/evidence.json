@@ -2123,6 +2123,11 @@
     "dev.decks-search-filtering": [
       "V10-REQ-01955",
       "V10-REQ-01956"
+    ],
+    "dev.decks-grouping-review-session": [
+      "V10-REQ-01957",
+      "V10-REQ-01958",
+      "V10-REQ-01959"
     ]
   },
   "product_checks": [

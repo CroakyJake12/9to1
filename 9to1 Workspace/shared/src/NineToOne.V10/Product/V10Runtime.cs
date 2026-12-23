@@ -305,6 +305,7 @@ public sealed class V10Runtime
         DecksContentReview = new DecksContentReviewService();
         DecksCollection = new DecksCollectionService();
         DecksSearch = new DecksSearchService();
+        DecksSession = new DecksSessionService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -574,6 +575,7 @@ public sealed class V10Runtime
     public IDecksContentReviewService DecksContentReview { get; }
     public IDecksCollectionService DecksCollection { get; }
     public IDecksSearchService DecksSearch { get; }
+    public IDecksSessionService DecksSession { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

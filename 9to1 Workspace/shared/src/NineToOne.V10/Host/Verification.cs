@@ -289,6 +289,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.decks-content-review-modes", DecksContentReviewModesAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-collection-management", DecksCollectionManagementAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-search-filtering", DecksSearchFilteringAsync).ConfigureAwait(false);
+        await Add(checks, "dev.decks-grouping-review-session", DecksGroupingReviewSessionAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -46913,6 +46914,161 @@ public sealed class VerificationRunner
 
         return "Decks search and filtering: Search sets expands into a labelled field in the collection action row and searches set names and permitted metadata; within a set a floating rounded search bar sits above the review stack spanning the readable width with a search icon at the left, clear button at the field's right and an All cards dropdown at the far right offering All cards, Not reviewed, Revisit, Developing, Confident and Due for review; exact search and the shared AI search control use the same permitted scope and open results at the actual card and side. The Search, grouping and session preparation section is declared. Validation certified\";";
     }
+
+    private async Task<string> DecksGroupingReviewSessionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<DecksSessionView> SessionAsync(DecksSessionRequest request) =>
+            await rt.DecksSession.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await SessionAsync(new DecksSessionRequest("GroupingReviewSession",
+            SetId: "deck-set-1", SelectedScope: "Subject: Biology",
+            CurrentCardId: "card-3", CurrentCardEligibleAfterChange: true,
+            NextEligibleCardId: "card-4", CustomViewName: "Exam focus",
+            CustomGroups: ["Revisit", "Developing", "Confident"],
+            SelectingSubjectOrTopicRowUpdatesMainScopeWithoutChangingMemberships: true,
+            SelectingRowChangesMemberships: true,
+            CustomOpensSmallDialogWithNameGroupingFieldOrderedGroupsSaveViewCancel: true,
+            CustomDialogMissingFieldsSaveOrCancel: true,
+            CardSetOrganisationManagesMembershipSeparately: true,
+            SetOrganisationMutatesViewPreferencesOrGroupingMutatesMembership: true,
+            GroupingFilterOrientationSortingArePersonalPreferences: true,
+            ViewPreferenceChangesDocumentMembershipOrSharedOrder: true,
+            AfterChangeCardStaysSelectedIfEligibleOtherwiseNamesNextAndExplainsOutsideView: true,
+            AfterChangeSelectionLosesEligibilityOrHidesNextCardExplanation: true,
+            CardScope: "All cards", OrderOptions: ["Set order", "Shuffle"],
+            Order: "Shuffle", EligibleSummary: "12 eligible cards",
+            CapturedCardIds: ["card-1", "card-2", "card-3"],
+            CapturedRevisions: [4, 4, 3],
+            ActiveLearningPolicy: "Spaced repetition", DuePolicyState: "Scheduled",
+            ReviewOpensCompactPreparationPanelAboveStackWithScopeOrderAndEligibleSummary: true,
+            ReviewPanelMissingScopeOrderOrSummary: true,
+            CardScopeInheritsChosenFilterAndOrderOffersSetOrderAndShuffle: true,
+            CardScopeIgnoresChosenFilterOrOrderMissingShuffle: true,
+            StartReviewCapturesEligibleCardIdsAndCurrentRevisionsInResumableSession: true,
+            StartReviewDropsRevisionsOrNotResumable: true,
+            ShuffleFixesSequenceForSessionAndReconnectOrBackDoesNotReshuffle: true,
+            ReconnectOrBackReshufflesFixedSequence: true,
+            DueForReviewUsesIdentifiedPolicyOrExplainsNotScheduledWhileLeavingAllCardsAvailable: true,
+            DueForReviewRunsWithoutPolicyOrBlocksAllCards: true,
+            ReviewedThisSession: 2, RemainingCandidates: 10,
+            CurrentPosition: "3 of 12", SharedEditArriving: true,
+            CardUpdatedNotice: "Card updated",
+            RemovedOrInaccessibleCard: "card-5",
+            SessionHeaderSeparatesReviewedRemainingAndCurrentPosition: true,
+            SessionHeaderMergesReviewedRemainingOrPosition: true,
+            OnlyExplicitRetainedRatingsContributeToReviewedCounts: true,
+            FlipsOrReadingOrScrollingOrEditingOrDiscussionCountAsReviewed: true,
+            FlipsReadingTimeScrollingEditingAndDiscussionCreateNoProficiencyEvidence: true,
+            SharedEditWhileAnswerVisibleAddsCardUpdatedNoticeBelowTitle: true,
+            SharedEditHidesNoticeOrChangesContentWithoutReviewLatest: true,
+            ReviewLatestReloadsCardOnFrontAndResetsRatingEligibilityForThatRevision: true,
+            ReviewLatestKeepsAnswerVisibleOrOldRatingEligibility: true,
+            RemovedOrInaccessibleCardsProduceNamedSkipWithoutSilentlySubstitutingAnotherCard: true,
+            RemovedCardSilentlySubstitutesOrLosesSkipState: true)).ConfigureAwait(false);
+        Expect(all.SelectingSubjectOrTopicRowUpdatesMainScopeWithoutChangingMemberships &&
+               !all.SelectingRowChangesMemberships &&
+               all.AfterChangeCardStaysSelectedIfEligibleOtherwiseNamesNextAndExplainsOutsideView &&
+               !all.AfterChangeSelectionLosesEligibilityOrHidesNextCardExplanation &&
+               all.CustomOpensSmallDialogWithNameGroupingFieldOrderedGroupsSaveViewCancel &&
+               all.CustomGroups.SequenceEqual(
+                   ["Revisit", "Developing", "Confident"], StringComparer.Ordinal) &&
+               !all.CustomDialogMissingFieldsSaveOrCancel &&
+               all.CardSetOrganisationManagesMembershipSeparately &&
+               !all.SetOrganisationMutatesViewPreferencesOrGroupingMutatesMembership &&
+               all.GroupingFilterOrientationSortingArePersonalPreferences &&
+               !all.ViewPreferenceChangesDocumentMembershipOrSharedOrder &&
+               all.ReviewOpensCompactPreparationPanelAboveStackWithScopeOrderAndEligibleSummary &&
+               !all.ReviewPanelMissingScopeOrderOrSummary &&
+               all.CardScopeInheritsChosenFilterAndOrderOffersSetOrderAndShuffle &&
+               all.OrderOptions.SequenceEqual(["Set order", "Shuffle"], StringComparer.Ordinal) &&
+               !all.CardScopeIgnoresChosenFilterOrOrderMissingShuffle &&
+               all.StartReviewCapturesEligibleCardIdsAndCurrentRevisionsInResumableSession &&
+               all.CapturedCardIds.SequenceEqual(["card-1", "card-2", "card-3"], StringComparer.Ordinal) &&
+               all.CapturedRevisions.SequenceEqual([4, 4, 3]) &&
+               !all.StartReviewDropsRevisionsOrNotResumable &&
+               all.ShuffleFixesSequenceForSessionAndReconnectOrBackDoesNotReshuffle &&
+               !all.ReconnectOrBackReshufflesFixedSequence &&
+               all.DueForReviewUsesIdentifiedPolicyOrExplainsNotScheduledWhileLeavingAllCardsAvailable &&
+               !all.DueForReviewRunsWithoutPolicyOrBlocksAllCards &&
+               all.SessionHeaderSeparatesReviewedRemainingAndCurrentPosition &&
+               !all.SessionHeaderMergesReviewedRemainingOrPosition &&
+               all.OnlyExplicitRetainedRatingsContributeToReviewedCounts &&
+               !all.FlipsOrReadingOrScrollingOrEditingOrDiscussionCountAsReviewed &&
+               all.FlipsReadingTimeScrollingEditingAndDiscussionCreateNoProficiencyEvidence &&
+               all.SharedEditWhileAnswerVisibleAddsCardUpdatedNoticeBelowTitle &&
+               !all.SharedEditHidesNoticeOrChangesContentWithoutReviewLatest &&
+               all.ReviewLatestReloadsCardOnFrontAndResetsRatingEligibilityForThatRevision &&
+               !all.ReviewLatestKeepsAnswerVisibleOrOldRatingEligibility &&
+               all.RemovedOrInaccessibleCardsProduceNamedSkipWithoutSilentlySubstitutingAnotherCard &&
+               !all.RemovedCardSilentlySubstitutesOrLosesSkipState,
+            "Decks grouping/review/session did not satisfy scope-without-membership change, custom-view dialog/groups/Save/Cancel, separate Set-organisation membership, personal view preferences, eligible-current-or-next-card explanation, preparation panel/scope/order/summary, filter-inheriting order and Shuffle options, captured CardIDs+revisions resumable session, fixed shuffled sequence across reconnect/back, identified-or-Not scheduled due policy, separated reviewed/remaining/position counts, explicit-ratings-only progress, Card updated notice/Review latest reload/reset rating eligibility or named skip for removed cards");
+
+        var wrong = await SessionAsync(new DecksSessionRequest("GroupingReviewSession",
+            SelectedScope: "", CurrentCardId: "",
+            CurrentCardEligibleAfterChange: false, NextEligibleCardId: "",
+            CustomViewName: "", CustomGroups: [],
+            SelectingSubjectOrTopicRowUpdatesMainScopeWithoutChangingMemberships: false,
+            CustomOpensSmallDialogWithNameGroupingFieldOrderedGroupsSaveViewCancel: true,
+            CardSetOrganisationManagesMembershipSeparately: false,
+            GroupingFilterOrientationSortingArePersonalPreferences: false,
+            AfterChangeCardStaysSelectedIfEligibleOtherwiseNamesNextAndExplainsOutsideView: true,
+            CardScope: "", OrderOptions: ["Set order"], Order: "Random",
+            EligibleSummary: "",
+            ReviewOpensCompactPreparationPanelAboveStackWithScopeOrderAndEligibleSummary: true,
+            CardScopeInheritsChosenFilterAndOrderOffersSetOrderAndShuffle: true,
+            StartReviewCapturesEligibleCardIdsAndCurrentRevisionsInResumableSession: true,
+            CapturedCardIds: ["card-1", "card-2"], CapturedRevisions: [4],
+            ShuffleFixesSequenceForSessionAndReconnectOrBackDoesNotReshuffle: false,
+            ActiveLearningPolicy: "", DuePolicyState: "",
+            DueForReviewUsesIdentifiedPolicyOrExplainsNotScheduledWhileLeavingAllCardsAvailable: true,
+            CurrentPosition: "",
+            SessionHeaderSeparatesReviewedRemainingAndCurrentPosition: false,
+            OnlyExplicitRetainedRatingsContributeToReviewedCounts: false,
+            FlipsReadingTimeScrollingEditingAndDiscussionCreateNoProficiencyEvidence: false,
+            CardUpdatedNotice: "",
+            SharedEditWhileAnswerVisibleAddsCardUpdatedNoticeBelowTitle: true,
+            ReviewLatestReloadsCardOnFrontAndResetsRatingEligibilityForThatRevision: false,
+            RemovedOrInaccessibleCard: "",
+            RemovedOrInaccessibleCardsProduceNamedSkipWithoutSilentlySubstitutingAnotherCard: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong),
+            "Blank scope/card/view/order/summary/position/notice/removed strings, incomplete group/order list, mismatched captured revisions, invalid order or disabled grouping/session safeguards were treated as valid");
+        // Direct checks for clarity.
+        Expect(!wrong.SelectingSubjectOrTopicRowUpdatesMainScopeWithoutChangingMemberships &&
+               !wrong.AfterChangeCardStaysSelectedIfEligibleOtherwiseNamesNextAndExplainsOutsideView &&
+               !wrong.CustomOpensSmallDialogWithNameGroupingFieldOrderedGroupsSaveViewCancel &&
+               !wrong.CardSetOrganisationManagesMembershipSeparately &&
+               !wrong.GroupingFilterOrientationSortingArePersonalPreferences &&
+               !wrong.ReviewOpensCompactPreparationPanelAboveStackWithScopeOrderAndEligibleSummary &&
+               !wrong.CardScopeInheritsChosenFilterAndOrderOffersSetOrderAndShuffle &&
+               !wrong.StartReviewCapturesEligibleCardIdsAndCurrentRevisionsInResumableSession &&
+               !wrong.ShuffleFixesSequenceForSessionAndReconnectOrBackDoesNotReshuffle &&
+               !wrong.DueForReviewUsesIdentifiedPolicyOrExplainsNotScheduledWhileLeavingAllCardsAvailable &&
+               !wrong.SessionHeaderSeparatesReviewedRemainingAndCurrentPosition &&
+               !wrong.OnlyExplicitRetainedRatingsContributeToReviewedCounts &&
+               !wrong.FlipsReadingTimeScrollingEditingAndDiscussionCreateNoProficiencyEvidence &&
+               !wrong.SharedEditWhileAnswerVisibleAddsCardUpdatedNoticeBelowTitle &&
+               !wrong.ReviewLatestReloadsCardOnFrontAndResetsRatingEligibilityForThatRevision &&
+               !wrong.RemovedOrInaccessibleCardsProduceNamedSkipWithoutSilentlySubstitutingAnotherCard,
+            "Disabled grouping/review/session safeguards were treated as valid");
+
+        return "Decks grouping: selecting a subject/topic row updates the main scope without changing memberships, Custom opens a small dialog with name/grouping/ordered groups/Save view/Cancel, a card's Set organisation property manages actual membership separately, and grouping/filter/orientation/sorting are personal preferences; after a change the current CardID stays selected if eligible, otherwise the interface names the next eligible card and explains that the previous card is outside the view. Review preparation: Review opens a compact panel above the stack with Card scope, Order and eligible-card summary; scope inherits the chosen filter and Order offers Set order and Shuffle; Start review captures eligible CardIDs and current revisions in a resumable session; Shuffle fixes the resulting sequence for that session and reconnecting/navigating back does not reshuffle it; Due for review uses an identified active policy or explains Not scheduled while leaving All cards available. Progress and changed content: the session header separates reviewed this session, remaining candidates and current position; only explicit retained ratings contribute to reviewed counts, while flips, reading time, scrolling, editing and discussion create no proficiency evidence; a shared edit arriving while the answer is visible adds a Card updated notice below the title; Review latest reloads the card on Front and resets rating eligibility for that revision; removed or newly inaccessible cards produce a named skip state without silently substituting another card. Validation certified\";";
+    }
+
+    private static bool all0(DecksSessionView v) =>
+        !v.SelectingSubjectOrTopicRowUpdatesMainScopeWithoutChangingMemberships &&
+        !v.CustomOpensSmallDialogWithNameGroupingFieldOrderedGroupsSaveViewCancel &&
+        !v.CardSetOrganisationManagesMembershipSeparately &&
+        !v.ReviewOpensCompactPreparationPanelAboveStackWithScopeOrderAndEligibleSummary &&
+        !v.CardScopeInheritsChosenFilterAndOrderOffersSetOrderAndShuffle &&
+        !v.StartReviewCapturesEligibleCardIdsAndCurrentRevisionsInResumableSession &&
+        !v.DueForReviewUsesIdentifiedPolicyOrExplainsNotScheduledWhileLeavingAllCardsAvailable &&
+        !v.SessionHeaderSeparatesReviewedRemainingAndCurrentPosition &&
+        !v.SharedEditWhileAnswerVisibleAddsCardUpdatedNoticeBelowTitle &&
+        !v.ReviewLatestReloadsCardOnFrontAndResetsRatingEligibilityForThatRevision &&
+        !v.RemovedOrInaccessibleCardsProduceNamedSkipWithoutSilentlySubstitutingAnotherCard;
 
     private async Task<string> McpConnectorsAsync()
     {
