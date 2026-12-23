@@ -553,3 +553,38 @@ above Exposed C# properties. `scene-graph <projectRoot>` prints the same main-sc
 - Limits: 9to1 canonical multi-scene editing/data preview only; no UE6 editor, engine Scene Graph runtime
   object, viewport/render, Play/Stop, Verse/TIB bridge or packaging. UE6 build remains gated on a dedicated
   host with RAM/swap headroom.
+
+## 23 December — canonical Scene Tree rename and reparent
+
+- Store/interface:
+  - `SetEntityNameAsync(projectRoot, scenePath, entityId, newName, token)` validates 1..80-char names,
+    refuses unsafe characters and duplicate names in the same scene (case-insensitive), writes the scene
+    atomically, preserves the stable id/parent/transform/components, and is a no-op when unchanged.
+  - `SetEntityParentAsync(projectRoot, scenePath, entityId, parentEntityId?, token)` reparents within one
+    scene (null = scene root), preserving id/name/transform/components. Refuses unknown parent ids
+    (including ids from another scene), self-parenting, and cycles by walking the parent chain. Atomic
+    scene write; other scenes untouched.
+  - `ValidateScene` now enforces unique entity names per scene (case-insensitive) in addition to ids.
+- CLI: `entities <root> <scenePath>` prints `ENTITY id= name= parent= components=`; `rename-entity` and
+  `reparent-entity <root> <scenePath> <entityId> <parentId|->` perform the operations. Verified on
+  `Tree Ops`: rename B→Named B preserved id/parent, reparent C under Named B wrote only main scene; cycle,
+  self-parent, duplicate name and cross-scene parent were refused; Other scene stayed unchanged.
+- Canonical panel: new **Entity hierarchy** section under Entity transform with a name field +
+  **Rename entity**, a parent selector (No parent + scene entities) + **Set parent**, and a note showing
+  selected id/name/parent name+id and that both actions write only the canonical `.scene` file
+  (materialized=false, no UE6 object). Name input and parent selector populate on entity selection; list,
+  note and preview refresh after each action.
+- Real UI verified on disposable `Tree UI` (Main + Other): renamed B to Named B (id d18bddf6… preserved,
+  Spinner component/properties and transform preserved), reparented C under Named B (C id 3aa841cf…
+  preserved; preview/list updated), cycle A-under-Named-B refused with `Reparenting A under Named B would
+  create a cycle in the scene hierarchy.`, duplicate rename C→A refused with `An entity named A already
+  exists in scenes/main.scene.`, both leaving the scene unchanged; closed and reopened the project with
+  edits persisted; Other scene unchanged. Final verify digest
+  `f271ef510816e3aa271ffb3523e7a94e50ee8e99a41e71d86f46f8c48502c59f`.
+- Evidence: `evidence/canonical-tree-b-selected.png`, `canonical-tree-renamed.png`,
+  `canonical-tree-c-parent-chosen.png`, `canonical-tree-reparented.png`,
+  `canonical-tree-cycle-rejected.png`, `canonical-tree-duplicate-name-rejected.png`,
+  `canonical-tree-closed.png`, `canonical-tree-reopened.png`,
+  `evidence/canonical-tree-rename-reparent.txt`.
+- This is a 9to1 canonical data workflow only — not UE6 editor/Scene Graph runtime/render, Play/Stop,
+  Verse/TIB bridge or packaging. UE6 build remains gated on dedicated host RAM/swap headroom.

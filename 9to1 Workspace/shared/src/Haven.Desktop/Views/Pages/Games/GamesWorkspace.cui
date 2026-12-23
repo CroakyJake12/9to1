@@ -108,6 +108,16 @@
                   <Button id="games-canonical-set-scale" Column="4" Content="Set scale" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected entity's canonical transform scale X, Y and Z" />
                 </Container>
                 <Text id="games-canonical-transform-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="Entity hierarchy" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-hierarchy-title" />
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-canonical-rename-row">
+                  <Input id="games-canonical-entity-name" Type="Text" AccessibleName="New name for the selected entity" PlaceholderText="New entity name" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-rename-entity" Column="1" Content="Rename entity" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Rename the selected entity without changing its canonical id" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-canonical-reparent-row">
+                  <Input id="games-canonical-entity-parent" Type="Select" AccessibleName="Parent for the selected entity in this scene" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-reparent-entity" Column="1" Content="Set parent" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected entity's parent within this scene" />
+                </Container>
+                <Text id="games-canonical-hierarchy-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Text Text="Exposed C# properties" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-properties-title" />
                 <Input id="games-canonical-properties" Type="List" AccessibleName="Exposed C# component properties; choose one to edit" MinHeight="44" MaxHeight="110" FontSize="12" />
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-auto-57">

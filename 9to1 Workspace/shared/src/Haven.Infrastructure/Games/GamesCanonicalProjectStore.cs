@@ -186,6 +186,81 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
         return entity;
     }
 
+    /// <summary>Renames one entity in its scene file while keeping its stable
+    /// canonical entity id, parent, transform and components unchanged. Names are
+    /// validated (1..80 chars, unsafe characters refused) and must be unique in
+    /// the scene (case-insensitive). Writes atomically; other scenes are untouched.</summary>
+    public async Task<GamesCanonicalEntity> SetEntityNameAsync(string projectRoot, string scenePath, string entityId,
+        string newName, CancellationToken token)
+    {
+        var name = newName?.Trim() ?? "";
+        ValidateName(name);
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var relative = ValidateScenePath(scenePath);
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        if (project.Scenes.All(scene => scene.Path != relative))
+            throw new GamesCanonicalException("The scene " + relative + " is not part of this project.");
+        var scene = await OpenSceneAsync(root, relative, token).ConfigureAwait(false);
+        var entity = scene.Entities.FirstOrDefault(item => item.Id == entityId)
+            ?? throw new GamesCanonicalException("The entity " + entityId + " does not exist in " + relative + ".");
+        if (scene.Entities.Any(item => item.Id != entityId
+            && string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new GamesCanonicalException("An entity named " + name + " already exists in " + relative + ".");
+        if (string.Equals(entity.Name, name, StringComparison.Ordinal)) return entity;
+        var updated = entity with { Name = name };
+        var updatedScene = scene with
+        {
+            Entities = scene.Entities.Select(item => item.Id == entityId ? updated : item).ToArray()
+        };
+        ValidateScene(updatedScene);
+        await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updatedScene), token).ConfigureAwait(false);
+        return updated;
+    }
+
+    /// <summary>Changes one entity's parent within the same scene (null makes it a
+    /// scene root) while keeping its stable id, name, transform and all components.
+    /// An unknown parent (including an entity from another scene), self-parenting
+    /// or a cycle (an entity under one of its descendants) is refused. Writes the
+    /// scene atomically; other scenes are untouched.</summary>
+    public async Task<GamesCanonicalEntity> SetEntityParentAsync(string projectRoot, string scenePath, string entityId,
+        string? parentEntityId, CancellationToken token)
+    {
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var relative = ValidateScenePath(scenePath);
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        if (project.Scenes.All(scene => scene.Path != relative))
+            throw new GamesCanonicalException("The scene " + relative + " is not part of this project.");
+        var scene = await OpenSceneAsync(root, relative, token).ConfigureAwait(false);
+        var entity = scene.Entities.FirstOrDefault(item => item.Id == entityId)
+            ?? throw new GamesCanonicalException("The entity " + entityId + " does not exist in " + relative + ".");
+        if (parentEntityId is not null)
+        {
+            if (string.Equals(parentEntityId, entityId, StringComparison.Ordinal))
+                throw new GamesCanonicalException("Entity " + entity.Name + " cannot be its own parent.");
+            var parent = scene.Entities.FirstOrDefault(item => item.Id == parentEntityId)
+                ?? throw new GamesCanonicalException("The parent entity " + parentEntityId +
+                    " does not exist in " + relative + ". Parents must be in the same scene.");
+            var cursor = parent;
+            while (cursor is not null)
+            {
+                if (string.Equals(cursor.Id, entityId, StringComparison.Ordinal))
+                    throw new GamesCanonicalException("Reparenting " + entity.Name + " under " + parent.Name +
+                        " would create a cycle in the scene hierarchy.");
+                cursor = cursor.Parent is null ? null :
+                    scene.Entities.FirstOrDefault(item => item.Id == cursor.Parent);
+            }
+        }
+        if (string.Equals(entity.Parent, parentEntityId, StringComparison.Ordinal)) return entity;
+        var updated = entity with { Parent = parentEntityId };
+        var updatedScene = scene with
+        {
+            Entities = scene.Entities.Select(item => item.Id == entityId ? updated : item).ToArray()
+        };
+        ValidateScene(updatedScene);
+        await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updatedScene), token).ConfigureAwait(false);
+        return updated;
+    }
+
     /// <summary>Edits one entity's canonical transform position (X, Y, Z) in its
     /// scene file and writes the scene atomically. Values must be finite within
     /// ±1,000,000 like every transform read; no engine object, viewport or
@@ -843,6 +918,7 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
         if (scene.Entities.Length > GamesCanonicalFormat.MaximumEntities)
             throw new GamesCanonicalException("The scene exceeds the " + GamesCanonicalFormat.MaximumEntities + " entity limit.");
         var entityIds = new HashSet<string>(StringComparer.Ordinal);
+        var entityNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var componentIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entity in scene.Entities)
         {
@@ -850,6 +926,7 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
             CanonicalId(entity.Id, "entity identity");
             ValidateName(entity.Name);
             if (!entityIds.Add(entity.Id)) throw new GamesCanonicalException("Two entities share the identity " + entity.Id + ".");
+            if (!entityNames.Add(entity.Name)) throw new GamesCanonicalException("Two entities share the name " + entity.Name + ".");
             ValidateTransform(entity.Transform);
             if (entity.Components is null)
                 throw new GamesCanonicalException("Entity " + entity.Name + " is missing its component list.");

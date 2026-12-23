@@ -459,3 +459,15 @@ bridge and packaging.
 The 9to1 side now previews and edits entities/transforms in any canonical scene independently.
 The full UE6 objective still requires the real UE6 editor, Play/Stop, engine Scene Graph runtime/render,
 Verse/TIB-qualified bridge and packaging.
+
+
+## 23. 23 December (nineteenth pass) — canonical Scene Tree rename and reparent
+
+| # | Step | Now |
+| --- | --- | --- |
+| 5 tree | Rename/reparent with stable IDs | Store `SetEntityNameAsync`/`SetEntityParentAsync` validate names (unique in scene), same-scene parents, self-parent and cycles, atomically write only the scene and preserve id/parent/transform/components. CLI `entities`/`rename-entity`/`reparent-entity`; panel **Entity hierarchy** name field + Rename entity, parent selector + Set parent, note with id/parent. Real UI verified on `Tree UI`: B→Named B (id d18bddf6… preserved, Spinner component + transform preserved), C reparented under Named B (id 3aa841cf… preserved), cycle and duplicate-name attempts refused with precise messages and file unchanged, close/reopen persisted state, Other scene unchanged. Final verify digest `f271ef510816…`. |
+| 6/7 | Scene editor / engine render | **Still blocked**: canonical data workflow only; no UE6 editor, engine Scene Graph runtime object, viewport/render, Play/Stop, Verse/TIB bridge or packaging. UE6 build remains gated on a dedicated host with RAM/swap headroom. |
+
+The 9to1 side now supports canonical Scene Tree rename/reparent with stable IDs and validation. The full
+UE6 objective still requires the real UE6 editor, Play/Stop, engine Scene Graph runtime/render,
+Verse/TIB-qualified bridge and packaging.

@@ -918,3 +918,47 @@ Lead evidence: `evidence/canonical-multiscene-main-preview.png`,
 `evidence/canonical-multiscene-hangar-rotation-scale.png`,
 `evidence/canonical-multiscene-switched-back-main.png`,
 `evidence/canonical-multiscene-editing.txt`; docs `CANONICAL-PROJECT-FORMAT.md`.
+
+
+## 24. 23 December (nineteenth pass) — QA checks for canonical Scene Tree rename/reparent
+
+Lead-verified on the rebuilt Release product; QA should repeat independently.
+
+### CLI checks
+
+- `entities <root> <scenePath>` prints `ENTITY id= name= parent= components=` for each entity.
+- `rename-entity <root> <scenePath> <entityId> <newName>` -> `entity <id> name="<newName>" parent=<id|->`.
+- `reparent-entity <root> <scenePath> <entityId> <parentId|->` -> `entity <id> <name> parent=<id|->`.
+- On a hierarchy Root <- A <- B, plus C under Root, and a second scene Other:
+  - rename B and reparent C under Named B: ids unchanged; transforms/components preserved; only main scene
+    changes; verify digest changes.
+  - reject cycle A under Named B: `ERROR: Reparenting A under Named B would create a cycle in the scene hierarchy.`
+  - reject self-parent: `ERROR: Entity A cannot be its own parent.`
+  - reject duplicate rename C -> A: `ERROR: An entity named A already exists in scenes/main.scene.`
+  - reject cross-scene parent id: `ERROR: The parent entity <id> does not exist in scenes/main.scene. Parents
+    must be in the same scene.`
+  - reparent A to `-` makes it a scene root; Other scene stays unchanged.
+
+### UI checks
+
+1. Open a project with the hierarchy above. Select B in **Entity transform**: **Entity hierarchy** name
+   field and parent selector must populate from B; note must show B's id, parent name+id and that actions
+   write only the canonical `.scene`.
+2. Rename B to `Named B` and click **Rename entity**. Expect status naming the stable id and
+   `materialized=false (no engine object)`; entity id, parent, Spinner component properties and transform
+   remain; preview/list update to Named B.
+3. Select C, choose Named B in the parent selector, click **Set parent**. Expect C's parent id changes to
+   Named B's id; preview connector/list update; all other data preserved.
+4. Select A, choose Named B as parent, click **Set parent** → `Reparenting A under Named B would create a
+   cycle in the scene hierarchy.` File unchanged. Select C, type A in name field, click **Rename entity** →
+   `An entity named A already exists in scenes/main.scene.` File unchanged.
+5. Click **Close**, reopen the project from the list; renamed/reparented state must persist; second scene
+   must be unchanged. Recheck §11–§23. Still not delivered: UE6 editor/Play/Stop, engine Scene Graph
+   runtime/render, Verse/TIB bridge, packaging. UE6 build remains gated on a dedicated host with RAM/swap
+   headroom; no Setup/UBT was started.
+
+Lead evidence: `evidence/canonical-tree-b-selected.png`, `canonical-tree-renamed.png`,
+`canonical-tree-c-parent-chosen.png`, `canonical-tree-reparented.png`,
+`canonical-tree-cycle-rejected.png`, `canonical-tree-duplicate-name-rejected.png`,
+`canonical-tree-closed.png`, `canonical-tree-reopened.png`,
+`evidence/canonical-tree-rename-reparent.txt`; docs `CANONICAL-PROJECT-FORMAT.md`.

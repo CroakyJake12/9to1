@@ -34,6 +34,7 @@ internal sealed partial class GamesWorkspacePage
         string ScenePath,
         string EntityId,
         string Name,
+        string? ParentId,
         string? ParentName,
         double X,
         double Y,
@@ -47,6 +48,11 @@ internal sealed partial class GamesWorkspacePage
     {
         public override string ToString() => Name + (ParentName is null ? " · root" : " · child of " + ParentName) +
             " · pos x " + FormatPreviewNumber(X) + " y " + FormatPreviewNumber(Y) + " z " + FormatPreviewNumber(Z);
+    }
+
+    private sealed record CanonicalParentChoice(string? ParentId, string Name)
+    {
+        public override string ToString() => Name;
     }
 
     private sealed record CanonicalSceneChoice(
@@ -103,6 +109,7 @@ internal sealed partial class GamesWorkspacePage
     private List<CanonicalEntityChoice> _canonicalEntities = [];
     private CanonicalEntityChoice? _canonicalSelectedEntity;
     private CanonicalEntityChoice? _canonicalEntityShown;
+    private List<CanonicalParentChoice> _canonicalParentChoices = [];
     private bool _presentingCanonical;
 
     private void MountCanonicalControls()
@@ -129,6 +136,9 @@ internal sealed partial class GamesWorkspacePage
             foreach (var component in new[] { "x", "y", "z" })
                 Mount("canonical-" + axis + "-" + component, new TextBox());
         Mount("canonical-transform-note", new TextBlock());
+        Mount("canonical-entity-name", new TextBox());
+        Mount("canonical-entity-parent", new ComboBox());
+        Mount("canonical-hierarchy-note", new TextBlock());
         Mount("canonical-asset-path", new TextBox());
         Select("canonical-projects").SelectionChanged += async (_, _) =>
         {
@@ -166,6 +176,8 @@ internal sealed partial class GamesWorkspacePage
             ("canonical-set-position", "set-position"),
             ("canonical-set-rotation", "set-rotation"),
             ("canonical-set-scale", "set-scale"),
+            ("canonical-rename-entity", "rename-entity"),
+            ("canonical-reparent-entity", "reparent-entity"),
             ("canonical-choose-asset", "choose-asset"),
             ("canonical-import-asset", "import-asset"),
             ("canonical-add-hud", "add-hud-button"),
@@ -355,6 +367,7 @@ internal sealed partial class GamesWorkspacePage
                 && choice.ComponentId == selected.ComponentId && choice.Key == selected.Key);
         _canonicalEntities = selectedScene is null ? [] :
             BuildCanonicalEntityChoices(selectedScene.Path, selectedScene.Scene);
+        _canonicalParentChoices = BuildCanonicalParentChoices();
         if (_canonicalSelectedEntity is { } selectedEntity)
             _canonicalSelectedEntity = _canonicalEntities.FirstOrDefault(choice =>
                 choice.EntityId == selectedEntity.EntityId && choice.ScenePath == selectedEntity.ScenePath);
@@ -372,16 +385,26 @@ internal sealed partial class GamesWorkspacePage
 
     private static List<CanonicalEntityChoice> BuildCanonicalEntityChoices(string scenePath, GamesCanonicalScene scene) =>
         scene.Entities.Select(entity => new CanonicalEntityChoice(scenePath, entity.Id, entity.Name,
+            entity.Parent,
             entity.Parent is null ? null : scene.Entities.FirstOrDefault(item => item.Id == entity.Parent)?.Name,
             entity.Transform.Position[0], entity.Transform.Position[1], entity.Transform.Position[2],
             entity.Transform.Rotation[0], entity.Transform.Rotation[1], entity.Transform.Rotation[2],
             entity.Transform.Scale[0], entity.Transform.Scale[1], entity.Transform.Scale[2])).ToList();
+
+    private List<CanonicalParentChoice> BuildCanonicalParentChoices()
+    {
+        var choices = new List<CanonicalParentChoice> { new(null, "No parent (scene root)") };
+        foreach (var entity in _canonicalEntities)
+            choices.Add(new CanonicalParentChoice(entity.EntityId, entity.Name));
+        return choices;
+    }
 
     private void ApplyCanonicalSceneChoice(CanonicalSceneChoice choice)
     {
         _canonicalPreviewScene = choice.Scene;
         _canonicalPreviewSceneName = choice.Name;
         _canonicalEntities = BuildCanonicalEntityChoices(choice.Path, choice.Scene);
+        _canonicalParentChoices = BuildCanonicalParentChoices();
         if (_canonicalSelectedEntity is { } selected)
             _canonicalSelectedEntity = _canonicalEntities.FirstOrDefault(entity =>
                 entity.EntityId == selected.EntityId && entity.ScenePath == selected.ScenePath);
@@ -421,6 +444,7 @@ internal sealed partial class GamesWorkspacePage
         _canonicalEntities = [];
         _canonicalSelectedEntity = null;
         _canonicalEntityShown = null;
+        _canonicalParentChoices = [];
         _canonicalHudButtons = [];
         _canonicalHudError = null;
         ClearCanonicalHudRender();
@@ -617,6 +641,28 @@ internal sealed partial class GamesWorkspacePage
                     FormatPreviewNumber(scaled.Transform.Scale[0]) + " y " + FormatPreviewNumber(scaled.Transform.Scale[1]) +
                     " z " + FormatPreviewNumber(scaled.Transform.Scale[2]) + ".";
             }
+            else if (action == "rename-entity")
+            {
+                var selected = _canonicalSelectedEntity
+                    ?? throw new GamesCanonicalException("Choose an entity in the selected scene, enter a new name, then Rename entity.");
+                var requestedName = Input("canonical-entity-name").Text?.Trim() ?? "";
+                var renamed = await _canonicalStore.SetEntityNameAsync(root, selected.ScenePath, selected.EntityId,
+                    requestedName, token);
+                message = "Renamed entity " + selected.EntityId + " in " + selected.ScenePath + " from \"" +
+                    selected.Name + "\" to \"" + renamed.Name + "\". The canonical id and all other entity data were preserved.";
+            }
+            else if (action == "reparent-entity")
+            {
+                var selected = _canonicalSelectedEntity
+                    ?? throw new GamesCanonicalException("Choose an entity in the selected scene, choose its parent, then Set parent.");
+                var parentChoice = Select("canonical-entity-parent").SelectedItem as CanonicalParentChoice
+                    ?? throw new GamesCanonicalException("Choose a parent entity or No parent (scene root), then Set parent.");
+                var reparented = await _canonicalStore.SetEntityParentAsync(root, selected.ScenePath, selected.EntityId,
+                    parentChoice.ParentId, token);
+                message = "Set parent of " + reparented.Name + " (id " + reparented.Id + ") in " + selected.ScenePath +
+                    " to " + (parentChoice.ParentId is null ? "no parent (scene root)" :
+                        parentChoice.Name + " (id " + parentChoice.ParentId + ")") + ".";
+            }
             else if (action == "import-asset")
             {
                 var assetPath = Input("canonical-asset-path").Text?.Trim() ?? "";
@@ -688,6 +734,12 @@ internal sealed partial class GamesWorkspacePage
             Input("canonical-scale-x").Text = FormatPreviewNumber(selected.ScaleX);
             Input("canonical-scale-y").Text = FormatPreviewNumber(selected.ScaleY);
             Input("canonical-scale-z").Text = FormatPreviewNumber(selected.ScaleZ);
+            Input("canonical-entity-name").Text = selected.Name;
+            var parentSelect = Select("canonical-entity-parent");
+            if (!ReferenceEquals(parentSelect.ItemsSource, _canonicalParentChoices))
+                parentSelect.ItemsSource = _canonicalParentChoices;
+            parentSelect.SelectedItem = _canonicalParentChoices.FirstOrDefault(choice => choice.ParentId == selected.ParentId)
+                ?? _canonicalParentChoices.FirstOrDefault();
             _canonicalEntityShown = selected;
         }
         else _canonicalEntityShown = null;
@@ -696,6 +748,9 @@ internal sealed partial class GamesWorkspacePage
         Enabled("canonical-set-position", canEdit);
         Enabled("canonical-set-rotation", canEdit);
         Enabled("canonical-set-scale", canEdit);
+        Enabled("canonical-rename-entity", canEdit);
+        Enabled("canonical-reparent-entity", canEdit);
+        Enabled("canonical-entity-parent", canEdit);
     }
 
     private static bool TryParsePreviewPosition(string? text, out double value) =>
@@ -1254,6 +1309,15 @@ internal sealed partial class GamesWorkspacePage
                 Enabled("canonical-set-position", false);
                 Enabled("canonical-set-rotation", false);
                 Enabled("canonical-set-scale", false);
+                Enabled("canonical-rename-entity", false);
+                Enabled("canonical-reparent-entity", false);
+                Enabled("canonical-entity-parent", false);
+                Input("canonical-entity-name").Text = "";
+                Input("canonical-entity-name").IsReadOnly = true;
+                var hierarchyParent = Select("canonical-entity-parent");
+                if (!ReferenceEquals(hierarchyParent.ItemsSource, _canonicalParentChoices)) hierarchyParent.ItemsSource = _canonicalParentChoices;
+                if (hierarchyParent.SelectedItem is not null) hierarchyParent.SelectedItem = null;
+                Label("canonical-hierarchy-note", "");
                 ShowCanonicalHudPreview(false);
                 Enabled("canonical-add-entity", false);
                 Enabled("canonical-attach", false);
@@ -1308,6 +1372,9 @@ internal sealed partial class GamesWorkspacePage
             }
             if (!ReferenceEquals(canonicalEntityList.SelectedItem, _canonicalSelectedEntity))
                 canonicalEntityList.SelectedItem = _canonicalSelectedEntity;
+            var hierarchySelect = Select("canonical-entity-parent");
+            if (!ReferenceEquals(hierarchySelect.ItemsSource, _canonicalParentChoices))
+                hierarchySelect.ItemsSource = _canonicalParentChoices;
             if (!ReferenceEquals(_canonicalSelectedEntity, _canonicalEntityShown))
             {
                 if (_canonicalSelectedEntity is { } chosenEntity)
@@ -1321,18 +1388,33 @@ internal sealed partial class GamesWorkspacePage
                     Input("canonical-scale-x").Text = FormatPreviewNumber(chosenEntity.ScaleX);
                     Input("canonical-scale-y").Text = FormatPreviewNumber(chosenEntity.ScaleY);
                     Input("canonical-scale-z").Text = FormatPreviewNumber(chosenEntity.ScaleZ);
+                    Input("canonical-entity-name").Text = chosenEntity.Name;
+                    hierarchySelect.SelectedItem = _canonicalParentChoices.FirstOrDefault(choice => choice.ParentId == chosenEntity.ParentId)
+                        ?? _canonicalParentChoices.FirstOrDefault();
                 }
                 else
                 {
                     foreach (var axis in new[] { "position", "rotation", "scale" })
                         foreach (var component in new[] { "x", "y", "z" })
                             Input("canonical-" + axis + "-" + component).Text = "";
+                    Input("canonical-entity-name").Text = "";
+                    hierarchySelect.SelectedItem = null;
                 }
                 _canonicalEntityShown = _canonicalSelectedEntity;
             }
             foreach (var axis in new[] { "position", "rotation", "scale" })
                 foreach (var component in new[] { "x", "y", "z" })
                     Input("canonical-" + axis + "-" + component).IsReadOnly = !ready;
+            Input("canonical-entity-name").IsReadOnly = !ready;
+            Label("canonical-hierarchy-note", _canonicalSelectedEntity is { } hierarchyChosen
+                ? "Selected " + hierarchyChosen.Name + " · id " + hierarchyChosen.EntityId + " · parent " +
+                  (hierarchyChosen.ParentId is null ? "none (scene root)" :
+                      hierarchyChosen.ParentName + " (id " + hierarchyChosen.ParentId + ")") +
+                  ". Rename keeps this canonical id; Set parent only within " + hierarchyChosen.ScenePath +
+                  "; both write only the canonical .scene file; materialized=false and no UE6 object exists."
+                : _canonicalEntities.Count == 0
+                    ? "No entities in this scene. Add entity creates one."
+                    : "Choose an entity to rename it or change its parent within this scene. Canonical ids stay stable.");
             Label("canonical-transform-note", _canonicalSelectedEntity is { } chosen
                 ? "Editing " + chosen.Name + " in " + chosen.ScenePath + ": position x " +
                   FormatPreviewNumber(chosen.X) + " y " + FormatPreviewNumber(chosen.Y) + " z " + FormatPreviewNumber(chosen.Z) +
@@ -1385,6 +1467,9 @@ internal sealed partial class GamesWorkspacePage
             Enabled("canonical-set-position", ready && _canonicalSelectedEntity is not null);
             Enabled("canonical-set-rotation", ready && _canonicalSelectedEntity is not null);
             Enabled("canonical-set-scale", ready && _canonicalSelectedEntity is not null);
+            Enabled("canonical-rename-entity", ready && _canonicalSelectedEntity is not null);
+            Enabled("canonical-reparent-entity", ready && _canonicalSelectedEntity is not null);
+            Enabled("canonical-entity-parent", ready && _canonicalSelectedEntity is not null);
             Enabled("canonical-choose-asset", ready);
             Enabled("canonical-import-asset", ready);
             Input("canonical-asset-path").IsReadOnly = !ready;

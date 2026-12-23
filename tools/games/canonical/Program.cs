@@ -75,6 +75,31 @@ internal static class Program
                     await store.SetPropertyAsync(args[1], args[2], args[3], args[4], args[5], Scalar(args[6]), token);
                     Console.WriteLine("property " + args[5] + " set");
                     return 0;
+                case "entities":
+                    Require(args, 3, "entities <projectRoot> <scenePath>");
+                    var listedProject = await store.OpenProjectAsync(args[1], token);
+                    var listedScenePath = args[2].Replace('\\', '/');
+                    if (listedProject.Scenes.All(scene => scene.Path != listedScenePath))
+                        throw new GamesCanonicalException("The scene " + listedScenePath + " is not part of this project.");
+                    var entityScene = await store.OpenSceneAsync(args[1], listedScenePath, token);
+                    Console.WriteLine("ENTITIES scene=" + listedScenePath + " name=" + entityScene.Name + " count=" + entityScene.Entities.Length);
+                    foreach (var listedEntity in entityScene.Entities)
+                        Console.WriteLine("ENTITY id=" + listedEntity.Id + " name=\"" + listedEntity.Name + "\" parent=" +
+                            (listedEntity.Parent ?? "-") + " components=" + listedEntity.Components.Length);
+                    return 0;
+                case "rename-entity":
+                    Require(args, 5, "rename-entity <projectRoot> <scenePath> <entityId> <newName>");
+                    var renamedEntity = await store.SetEntityNameAsync(args[1], args[2], args[3], args[4], token);
+                    Console.WriteLine("entity " + renamedEntity.Id + " name=\"" + renamedEntity.Name + "\" parent=" +
+                        (renamedEntity.Parent ?? "-"));
+                    return 0;
+                case "reparent-entity":
+                    Require(args, 5, "reparent-entity <projectRoot> <scenePath> <entityId> <parentEntityId|->");
+                    var reparentedEntity = await store.SetEntityParentAsync(args[1], args[2], args[3],
+                        args[4] == "-" ? null : args[4], token);
+                    Console.WriteLine("entity " + reparentedEntity.Id + " " + reparentedEntity.Name + " parent=" +
+                        (reparentedEntity.Parent ?? "-"));
+                    return 0;
                 case "set-position":
                     Require(args, 7, "set-position <projectRoot> <scenePath> <entityId> <x> <y> <z>");
                     if (!double.TryParse(args[4], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var positionX)
@@ -530,6 +555,9 @@ internal static class Program
               add-entity <projectRoot> <scenePath> <name> [parentEntityId]
               attach-csharp <projectRoot> <scenePath> <entityId> <name> <scriptPath> <property=value>...
               set-property <projectRoot> <scenePath> <entityId> <componentId> <key> <value>
+              entities <projectRoot> <scenePath>
+              rename-entity <projectRoot> <scenePath> <entityId> <newName>
+              reparent-entity <projectRoot> <scenePath> <entityId> <parentEntityId|->
               set-position <projectRoot> <scenePath> <entityId> <x> <y> <z>
               set-rotation <projectRoot> <scenePath> <entityId> <x> <y> <z>
               set-scale <projectRoot> <scenePath> <entityId> <x> <y> <z>

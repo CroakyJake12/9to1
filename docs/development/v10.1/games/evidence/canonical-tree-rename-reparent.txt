@@ -1,0 +1,78 @@
+Canonical Scene Tree: rename and reparent selected entity with stable IDs (9to1 canonical workflow)
+Recorded 2026-12-23 on the rebuilt Release product (Haven.Desktop + GamesCanonicalAcceptance 0 errors).
+
+Implementation:
+- Store: SetEntityNameAsync(projectRoot, scenePath, entityId, newName, token) validates 1..80 char names,
+  refuses unsafe characters and duplicate names in the same scene (case-insensitive), writes only the
+  scene atomically, preserves the entity id/parent/transform/components and returns the updated entity.
+- Store: SetEntityParentAsync(projectRoot, scenePath, entityId, parentEntityId?, token) reparents within
+  the same scene (null = scene root), preserving id/name/transform/components. Refuses unknown parent ids
+  (including entities from another scene), self-parenting, and any parent that would create a cycle by
+  walking the parent chain. Writes atomically; other scenes untouched.
+- ValidateScene now requires unique entity names per scene (case-insensitive) in addition to unique ids.
+- CLI: entities <root> <scenePath> prints ENTITY id= name= parent= components=;
+  rename-entity <root> <scenePath> <entityId> <newName>; reparent-entity <root> <scenePath> <entityId> <parentId|->.
+- Panel: Entity hierarchy section under Entity transform: name field + Rename entity, parent Selector
+  (No parent (scene root), then all scene entities) + Set parent, and a note showing selected entity id,
+  name, parent name+id, scene path, and that both actions write only the canonical .scene file,
+  materialized=false and no UE6 object exists. Controls use shared CUI inputs/buttons and canonical store APIs.
+
+CLI verification on disposable Tree Ops (scenes Main+Other):
+- before: Root(id 82368dfe...) <- A(id bc9f3c2e...) <- B(id 0c38c533...) and C(id e99c4fdd...) under Root.
+- rename-entity ... B "Named B" -> entity 0c38c533... name="Named B" parent=bc9f3c2e...
+- reparent-entity ... C 0c38c533... -> entity e99c4fdd... C parent=0c38c533...
+- reject cycle A under Named B -> ERROR: Reparenting A under Named B would create a cycle in the scene hierarchy.
+- reject self A under A -> ERROR: Entity A cannot be its own parent.
+- reject duplicate rename C -> A -> ERROR: An entity named A already exists in scenes/main.scene.
+- reject cross-scene parent (OtherChild id 01de7b87...) -> ERROR: The parent entity 01de7b87... does not
+  exist in scenes/main.scene. Parents must be in the same scene.
+- reparent-entity A under - -> entity bc9f3c2e... A parent=-
+- Other scene unchanged (Root + OtherChild); verify scenes=2 sceneEntities=6 map=8 digest 19dc3170...
+
+UI fixture Tree UI (2 scenes Main scenes/main.scene + Other scenes/other.scene; 4 main entities, 6 total):
+- Main: Root f3bb2020aa7848f89a00230e43d1130f (root), A ffbaaddfd13d4203bdf26243289faf6c (child Root),
+  B d18bddf6802546d589762f65ccc83c6d (child A; Spinner csharp component with RotationSpeedDegreesPerSecond=180,
+  Label=Orbit, Enabled=true; transform pos [2,1,0], rot [0,0,30], scale [1.5,0.5,1]),
+  C 3aa841cf05f74735854dea9d6a64de14 (child Root; pos [3,0,0]).
+- Other: Root 69b079a62f484d2189b8b2c43c574c4c, OtherChild 2639e601d70b4a06bbf7073dd1e816a9.
+- Initial verify digest ac296464fd05a4ceebaebfe28980f23954596177505ba0eb28be7e956c843101 (map 9).
+
+Real rebuilt product UI on Xvfb :88, profile games-profile21:
+1. Opened Tree UI; Main preview showed Root->A->B (Spinner:csharp) and C under Root; Entity hierarchy note for
+   selected B showed id d18bddf6... parent A (id ffbaaddf...) and that rename keeps id and writes only
+   scenes/main.scene. (evidence/canonical-tree-b-selected.png)
+2. Renamed B -> "Named B" in name field + clicked Rename entity (evidence/canonical-tree-renamed.png):
+   notice/status: "Renamed entity d18bddf6802546d589762f65ccc83c6d in scenes/main.scene from \"B\" to
+   \"Named B\". The canonical id and all other entity data were preserved. Staged 9 items; materialized=false (no engine object)."
+   - scenes/main.scene: id d18bddf6... name "Named B", parent ffbaaddf... unchanged, Spinner component and
+     properties and transform [2,1,0]/[0,0,30]/[1.5,0.5,1] all preserved.
+   - Preview node label and Entity list row updated to Named B; Spinner:csharp still shown.
+3. Selected C; chose parent Named B in Entity hierarchy selector (evidence/canonical-tree-c-parent-chosen.png),
+   clicked Set parent (evidence/canonical-tree-reparented.png):
+   - scenes/main.scene: C id 3aa841cf... parent d18bddf6802546d589762f65ccc83c6d ("Named B"); transform and
+     all other entities preserved. Preview refreshed showing Named B->C connector and list row
+     "C · child of Named B · pos x 3 y 0 z 0".
+4. Rejection — cycle: selected A, chose parent Named B, clicked Set parent. Panel notice/status:
+   "Reparenting A under Named B would create a cycle in the scene hierarchy."
+   scenes/main.scene unchanged (A parent still Root id f3bb2020...). (evidence/canonical-tree-cycle-rejected.png)
+5. Rejection — duplicate name: selected C, typed name A, clicked Rename entity. Panel notice/status:
+   "An entity named A already exists in scenes/main.scene."
+   scenes/main.scene unchanged (C still C, parent Named B). (evidence/canonical-tree-duplicate-name-rejected.png)
+6. Closed the canonical project with panel Close (evidence/canonical-tree-closed.png); reopened Tree UI from
+   the canonical project list (evidence/canonical-tree-reopened.png):
+   - Preview and list reopened with Named B (Spinner:csharp) under A, C child of Named B; no data loss.
+7. Final CLI receipts:
+   ENTITIES scenes/main.scene count=4:
+     Root id f3bb2020... parent - components=0
+     A id ffbaaddf... parent f3bb2020... components=0
+     Named B id d18bddf6... parent ffbaaddf... components=1
+     C id 3aa841cf... parent d18bddf6... components=0
+   ENTITIES scenes/other.scene count=2: Root id 69b079a6..., OtherChild id 2639e601... unchanged.
+   scenes/main.scene JSON: Named B Spinner properties {RotationSpeedDegreesPerSecond:180, Label:"Orbit", Enabled:true}
+   and transform pos [2,1,0]/rot [0,0,30]/scale [1.5,0.5,1]; C parent d18bddf6...
+   verify=ok project=Tree UI scenes=2 sceneEntities=6 assets=0 map=9
+   digest=f271ef510816e3aa271ffb3523e7a94e50ee8e99a41e71d86f46f8c48502c59f
+
+Scope: canonical data workflow (9to1 panel + store/local .scene) only. No UE6 editor, engine Scene Graph
+runtime object, viewport/render, Play/Stop, Verse/TIB bridge or packaging. UE6 build remains gated on a
+dedicated host with RAM/swap headroom; no Setup/UBT started.
