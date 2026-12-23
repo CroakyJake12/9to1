@@ -157,3 +157,29 @@ real message was sent and no real automation or device action was run.
   action and the execute button target was already executed). Event/automation/
   device handlers write canonical resource-effect state in the disposable
   profile because no specialised Calendar/Automation/Device product owner exists.
+
+## Device-action approved execution verified (2026-12-23)
+
+- Created fresh `act-device-1` as `device-action` for `device-service`
+  (authority `edit`, task `task-act-device-1`, conversation
+  `conv-act-device-1`, target `device:synthetic-device-2`, proposed effect
+  “Run synthetic device action”, revision `rev-1`, no shared policy).
+- Guardian returned `review-required` with exact approval
+  `approval-90c82c4115a34dc18a064a8f4504abce`; approved the exact request,
+  re-reviewed to `authorised`, then clicked **Execute action**.
+- Canonical `OperationRuntime` committed receipt
+  `operation-3094a06f6c964efa85c7038c2442dc12`; result `synthetic-device-2@2`;
+  canonical destination resource metadata recorded
+  `{'act01.kind':'device-action','act01.effect':'Run synthetic device action'}`
+  at revision 2. Audit `operation.committed`,
+  `organisation_action.executed operation-3094a06f6c964efa85c7038c2442dc12`.
+  Evidence: `17-device-action-executed.png`,
+  `trust.organisation-actions.json`, `info.resources.json`,
+  `audit-actions.txt`.
+- All five ACT-01 action kinds now have verified real-UI draft → review →
+  approval/authorisation → canonical OperationRuntime dispatch receipts:
+  file-move (real Files), message-submission (real Thread), event-change,
+  automation-activation and device-action (canonical resource-effect targets,
+  since specialised Calendar/Automation/Device owning services are absent in the
+  disposable profile). Read-only drafting and shared-policy reuse/refusal paths
+  are also recorded above.
