@@ -418,3 +418,16 @@ Play/Stop, engine Scene Graph runtime/render, Verse/TIB-qualified bridge and pac
 The 9to1 scene preview now reflects canonical position, rotation and scale changes as a data preview.
 The full UE6 Games objective still requires the real UE6 editor, Play/Stop, engine Scene Graph
 runtime/render, Verse/TIB-qualified bridge and packaging.
+
+
+## 20. 23 December (sixteenth pass) — 3D marker axes and 3D shared wrapping verified
+
+| # | Step | Now |
+| --- | --- | --- |
+| 5/8 preview | 3D marker + wrapping | Real UI verified on `Three D Wrap` (7 entities, 6 links): Shared1..4 at (0,5,4) wrap in row 1 shared 1/5..4/5 and Shared5 in row 2 shared 5/5 (Y ignored in X/Z mapping); Yawed at (4,0,2) with rotation [10,60,20] and scale [2,1,0.5] drew a wide thin marker rotated 60°, proving 3D marker uses Y yaw and X/Z scale. UI edits Rotation Y 60→0 and Scale X/Z 2/0.5→1/1.5 refreshed the marker and `.scene` while preserving position/rotation; note reports `marker rotation Y / scale X,Z`. |
+| 6/7 | Scene editor / engine render | **Still blocked**: 9to1 data preview only; no UE6 editor binary, Play/Stop, engine Scene Graph runtime object/render, Verse/TIB bridge or packaging. UE6 build remains gated on a dedicated host with RAM/swap headroom. |
+
+The 9to1 scene preview now reflects both 2D (Z rotation / X-Y scale) and 3D (Y yaw / X-Z scale)
+canonical rotation/scale changes and wraps large shared groups in both dimensions. The full UE6 objective
+still requires the real UE6 editor, Play/Stop, engine Scene Graph runtime/render, Verse/TIB-qualified
+bridge and packaging.

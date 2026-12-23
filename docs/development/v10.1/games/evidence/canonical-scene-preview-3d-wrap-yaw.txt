@@ -1,0 +1,44 @@
+3D scene-preview markers (Y yaw / X-Z scale) and 3D shared-position wrapping verified in real UI
+Recorded 2026-12-23 on the rebuilt Release product (Haven.Desktop + GamesCanonicalAcceptance 0 errors).
+
+Disposable fixture: /tmp/opencode/games-home21/Documents/9to1/Games/Three D Wrap
+(project Three D Wrap, 3d, 7 entities, 6 parent links, digest ed32d164e41f2bfafa5340c330a4799112dcf01da3b4a4345a0c9c4533a7e17e).
+Created with CLI create/add-entity/set-position/set-rotation/set-scale:
+- Root (0,0,0; rotation 0,0,0; scale 1,1,1)
+- Shared1..Shared5 all parent Root at position (0,5,4)
+- Yawed parent Root at position (4,0,2), rotation (10,60,20), scale (2,1,0.5)
+CLI scene-graph: SCENE_GRAPH name=Main dimension=3d entities=7 links=6; Root 0,0,0; Shared1..5 0,5,4;
+Yawed 4,0,2. verify=ok ... map=8 digest ed32d164e41f...
+
+Real rebuilt product UI (Xvfb :88, profile games-profile21):
+1. Initial preview (evidence/canonical-preview-3d-wrap-yawed-initial.png):
+   - Shared1..Shared4 at (0,5,4) appear at top-left in row 1 with amber borders/markers and shared 1/5..4/5;
+     Shared5 shared 5/5 appears on row 2 at left. This verifies 3D shared-position wrapping at 4 per row
+     and that Y=5 maps by Z=4 (Y ignored in X/Z mapping).
+   - Root at (0,0,0) appears bottom-left with blue horizontal marker and text r 0 0 0 · s 1 1 1.
+   - Yawed at (4,0,2) appears at right middle with a wide thin marker rotated ~60 degrees (diagonal),
+     proving 3D marker uses Y rotation (yaw) = 60 and X/Z scale = 2/0.5 while ignoring rotation X/Z
+     (10/20) and scale Y (1). Box text: x 4 y 0 z 2; r 10 60 20 · s 2 1 0.5.
+   - Blue parent links connect Root to each child; note:
+     "Main · 3d · 7 entities · 6 parent links · positions mapped X/Z · marker rotation Y / scale X,Z ·
+      5 entities share 1 transform position and wrap side by side at 4 per row (marked shared N/M) into a
+      9to1 canonical data preview. This is not a UE6 render, engine Scene Graph object or Play session."
+2. Selected Yawed in Entity transform (evidence/canonical-preview-3d-wrap-yawed-selected.png): inputs showed
+   Position 4/0/2, Rotation 10/60/20, Scale 2/1/0.5; note showed the full transform.
+3. Changed Rotation Y from 60 to 0 and clicked Set rotation (evidence/canonical-preview-3d-yaw-zero.png):
+   - .scene Yawed rotation became [10,0,20]; position [4,0,2] and scale [2,1,0.5] preserved.
+   - Preview refreshed: Yawed marker became horizontal and thin (Y yaw 0), node text r 10 0 20 · s 2 1 0.5;
+     note updated to rotation x 10 y 0 z 20. Process alive.
+4. Changed Scale X from 2 to 1 and Scale Z from 0.5 to 1.5 and clicked Set scale
+   (evidence/canonical-preview-3d-scale-xz.png):
+   - .scene Yawed scale became [1,1,1.5]; position and rotation preserved.
+   - Preview refreshed: Yawed marker became shorter/thicker horizontal (X scale 1, Z scale 1.5);
+     node text r 10 0 20 · s 1 1 1.5; note updated to scale x 1 y 1 z 1.5.
+   - Shared1..5 wrapping and Root marker remained unchanged; process alive; no UE6 state touched.
+Final CLI: scene-graph Root 0,0,0; Shared1..5 0,5,4; Yawed 4,0,2; verify digest
+9b0611858d7ccc943c8a228fee855bc3c4a204e31984aabc8a8d5e354ab92649 (restaged after edits).
+
+Limits: 3D marker shows Y yaw and X/Z scale (clamped 0.35..2.25); rotation X/Z and
+scale Y are canonical data only in the value line/note. 9to1 data preview only; no UE6 editor, engine Scene
+Graph runtime object, viewport/material/lighting/camera render, Play/Stop, Verse/TIB bridge or packaging.
+No UE6 editor binary; build remains gated on a dedicated host with RAM/swap headroom; no Setup/UBT started.

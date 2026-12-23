@@ -502,3 +502,26 @@ above Exposed C# properties. `scene-graph <projectRoot>` prints the same main-sc
 - Limits: markers are illustrative 2D indicators, not a UE6 viewport/material/lighting/camera render,
   engine Scene Graph runtime object, editor or Play session. UE6 build remains gated on a dedicated host
   with RAM/swap headroom.
+
+## 23 December — 3D marker axes and 3D shared-position wrapping verified
+
+- 3D scene preview markers use **Y rotation (yaw) and X/Z scale** (clamped 0.35..2.25); 3D position maps
+  X horizontally and Z vertically, ignoring Y. Rotation X/Z and scale Y remain canonical data in the value
+  line/note only.
+- Real UI verified on disposable `Three D Wrap` (profile `games-profile21`, 3d, 7 entities, 6 parent links,
+  digest `ed32d164e41f…`):
+  - Root at (0,0,0) with blue horizontal marker.
+  - Shared1..Shared5 all at (0,5,4) data-wrapped at 4 per row: Shared1..4 on row 1 (shared 1/5..4/5,
+    amber) and Shared5 on row 2 (shared 5/5), proving 3D shared wrapping and Y ignored in X/Z mapping.
+  - Yawed at (4,0,2), rotation [10,60,20], scale [2,1,0.5] drew a wide thin marker rotated about 60°,
+    proving 3D marker uses Y yaw and X/Z scale (ignoring rotation X/Z 10/20 and scale Y 1).
+- UI refresh verified: changing Rotation Y 60→0 and clicking Set rotation wrote `[10,0,20]` and refreshed the
+  marker to horizontal thin; changing Scale X/Z 2/0.5→1/1.5 and clicking Set scale wrote `[1,1,1.5]` and
+  refreshed the marker to shorter/thicker horizontal while preserving position/rotation.
+- Evidence: `evidence/canonical-preview-3d-wrap-yawed-initial.png`,
+  `evidence/canonical-preview-3d-wrap-yawed-selected.png`,
+  `evidence/canonical-preview-3d-yaw-zero.png`,
+  `evidence/canonical-preview-3d-scale-xz.png`,
+  `evidence/canonical-scene-preview-3d-wrap-yaw.txt`.
+- Limits: 9to1 data preview only; not UE6 viewport/material/lighting/camera render, engine Scene Graph
+  runtime object, editor or Play session. UE6 build remains gated on a dedicated host with RAM/swap headroom.

@@ -823,3 +823,34 @@ Lead evidence: `evidence/canonical-preview-marker-rot15-scale2x05.png`,
 `evidence/canonical-preview-marker-rot90.png`,
 `evidence/canonical-preview-marker-scale15.png`,
 `evidence/canonical-scene-preview-rotation-scale.txt`; docs `CANONICAL-PROJECT-FORMAT.md`.
+
+
+## 21. 23 December (sixteenth pass) — QA checks for 3D marker axes and 3D shared wrapping
+
+Lead-verified on the rebuilt Release product; QA should repeat independently.
+
+Create a disposable 3D project with Root at (0,0,0); five children Shared1..Shared5 at (0,5,4); and child
+Yawed at (4,0,2) with rotation [10,60,20] and scale [2,1,0.5]. `scene-graph` should report dimension=3d
+entities=7 links=6 and those positions. In the UI:
+
+1. Shared1..Shared4 must appear in row 1 (amber, shared 1/5..4/5); Shared5 must appear in row 2
+   (shared 5/5), proving 3D shared-position wrapping at 4 per row. They must appear at the top (Z=4),
+   not offset by Y=5.
+2. Yawed must appear at right/middle with a wide thin marker rotated about 60° — the 3D marker uses
+   **Y yaw rotation and X/Z scale**, ignoring rotation X/Z and scale Y. Its box text must show
+   `x 4 y 0 z 2` and `r 10 60 20 · s 2 1 0.5`.
+3. The note must include `positions mapped X/Z · marker rotation Y / scale X,Z · 5 entities share 1
+   transform position and wrap side by side at 4 per row (marked shared N/M)`.
+4. Select Yawed; change Rotation Y 60→0 and click **Set rotation**: `.scene` rotation becomes
+   [10,0,20] and the marker refreshes to horizontal thin. Change Scale X/Z 2/0.5→1/1.5 and click
+   **Set scale**: `.scene` scale becomes [1,1,1.5] and the marker refreshes shorter/thicker horizontal;
+   position/rotation preserved. Root and Shared1..5 remain unchanged; process alive.
+5. Recheck §11–§20. Still not delivered: UE6 editor/Play/Stop, engine Scene Graph runtime/render,
+   material/lighting/camera rendering, Verse/TIB bridge, packaging. UE6 build remains gated on a
+   dedicated host with RAM/swap headroom; no Setup/UBT was started.
+
+Lead evidence: `evidence/canonical-preview-3d-wrap-yawed-initial.png`,
+`evidence/canonical-preview-3d-wrap-yawed-selected.png`,
+`evidence/canonical-preview-3d-yaw-zero.png`,
+`evidence/canonical-preview-3d-scale-xz.png`,
+`evidence/canonical-scene-preview-3d-wrap-yaw.txt`; docs `CANONICAL-PROJECT-FORMAT.md`.
