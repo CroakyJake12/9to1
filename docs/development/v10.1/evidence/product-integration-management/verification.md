@@ -117,3 +117,51 @@ fix.
   readiness, and MCP registry/config/connect/capability snapshots/reconnect
   remain unverified in the real UI.
 - R-0025 stays **ACKNOWLEDGED** pending those flows.
+
+## MCP connector registry verified (2026-12-23)
+
+Synthetic MCP configuration was exercised in the real Integrations panel:
+
+- **Add server** `mcp-1` “Synthetic MCP”, role `Client`, transport `stdio`,
+  process command `synthetic-mcp`, credential reference
+  `credential:synthetic-mcp-1`, owner “Synthetic”, authorised scope `tools.read`,
+  trust `trusted`. Canonical `intel.mcp-connectors.json` recorded the server
+  configuration separate from model providers and connection state `Stopped`.
+  Audit `mcp_connector.server_added`.
+- **List servers** showed the 1 configured server with its stopped connection
+  state. **Open server** loaded the persisted configuration.
+- **Save configuration** set `configSaved = true`; connection remained `Stopped`.
+  Audit `mcp_connector.configuration_saved`.
+- **Connect** produced connection state `Ready`, negotiated protocol
+  `2025-06-18`, snapshot revision `1`, capability
+  `mcp-1:tool:synthetic.tool` type `tool`, enabled `true`, ready `true`, and a
+  `Connecting -> Ready` event “Transport and capability discovery succeeded.”
+  Audit `mcp_connector.connected Ready:1`.
+- **Toggle capability** with `false` on `mcp-1:tool:synthetic.tool` disabled it:
+  canonical capability `enabled = false`, `ready = false`, connection remained
+  `Ready`. Audit `mcp_connector.capability_disabled`.
+- **Reconnect and revalidate** produced snapshot revision `2` and event
+  `Reconnecting -> Ready` with detail “Server identity and schemas were
+  revalidated before availability returned; no completed side effects were
+  replayed.” Audit `mcp_connector.reconnected Ready:2`.
+  Evidence: `08-mcp-reconnected-no-replay.png`.
+- **Stop connection** changed state to `Stopped`, retained the capability snapshot
+  (revision 2) and recorded `Ready -> Stopped` with “Synthetic session closed”;
+  message confirmed capability snapshot remains inspectable but unavailable until
+  reconnected. Audit `mcp_connector.connection_stopped`.
+- Product defaults corrected to valid synthetic values (role `Client`, credential
+  `credential:synthetic-mcp-1`, trust `trusted`) after the initial invalid
+  defaults were caught by the real UI.
+- **Controls**: opening the Controls form and pressing Register control caught
+  another invalid default (`category = Data`); canonical requires `Planning`,
+  `Execution`, `Collaboration` or `Review`. Source default corrected to
+  `Review`; Controls flows remain to be verified after rebuild.
+- Evidence: `05-mcp-server-config-defaults.png`,
+  `06-mcp-saved-config-connected.png`, `07-mcp-capability-disabled.png`,
+  `intel.mcp-connectors.json`, `audit-actions.txt`.
+
+## Remaining
+
+- Attach navigation/search/select/close; Controls registration/preset/
+  prerequisites/readiness/pilling/selection/settings after the corrected default;
+  R-0025 remains **ACKNOWLEDGED**.
