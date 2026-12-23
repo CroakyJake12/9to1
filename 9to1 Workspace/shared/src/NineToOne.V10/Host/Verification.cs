@@ -290,6 +290,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.decks-collection-management", DecksCollectionManagementAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-search-filtering", DecksSearchFilteringAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-grouping-review-session", DecksGroupingReviewSessionAsync).ConfigureAwait(false);
+        await Add(checks, "dev.decks-review-stack-ratings", DecksReviewStackAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -47069,6 +47070,265 @@ public sealed class VerificationRunner
         !v.SharedEditWhileAnswerVisibleAddsCardUpdatedNoticeBelowTitle &&
         !v.ReviewLatestReloadsCardOnFrontAndResetsRatingEligibilityForThatRevision &&
         !v.RemovedOrInaccessibleCardsProduceNamedSkipWithoutSilentlySubstitutingAnotherCard;
+
+    private async Task<string> DecksReviewStackAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<DecksReviewStackView> StackAsync(DecksReviewStackRequest request) =>
+            await rt.DecksReviewStack.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var vertical = await StackAsync(new DecksReviewStackRequest("OpenReviewStack",
+            SetId: "deck-set-1", Orientation: "Vertical", ActiveSide: "Front",
+            SequenceId: "sequence-1", SequencePosition: "3 of 12",
+            FocusedCardId: "card-3", PreviousCardId: "", NextCardId: "card-4",
+            FlipButtonLabel: "Flip", FlipButtonIcon: "RotateArrow",
+            PreviousIcon: "UpChevron", NextIcon: "DownChevron",
+            PreviousBoundaryAccessibleName: "Previous card, unavailable at start of sequence",
+            NextBoundaryAccessibleName: "Next card, unavailable at end of sequence",
+            HasPreviousCard: false, HasNextCard: true, SavedSessionSide: null,
+            CurrentReadableCardId: "card-3", ReplacementCardId: "card-4",
+            ReplacementReady: true, KeyboardFocusOwner: "CardSurface",
+            NavigationFocusRegion: "ReviewNavigation",
+            TabOrder: ["Text links", "Media", "Flip", "Navigation", "Ratings"],
+            ReducedMotionAnnouncedSide: "Back", FocusedCardAfterInteraction: "card-4",
+            ReviewStackAndRatingsSectionDeclared: true,
+            SingleLargeReadableCardCentredBeneathHeaderAndSearch: true,
+            PartiallyVisibleShadowedPreviousAndNextNeighbours: true,
+            VerticalNavigationGroupAtCardRight: true,
+            HorizontalNavigationBeneathCardWithLeftRightChevrons: true,
+            ActiveSideFrontOrBackLabelVisible: true,
+            FlipButtonWithRotateArrowBelowContent: true,
+            ClickingNonInteractiveActiveCardPartFlips: true,
+            ClickingNeighbourFocusesCardOnFrontWithoutRating: true,
+            InteractiveControlsConsumeOwnInputAndDoNotFlipParent: true,
+            PreviousNextPreserveSequenceIdentityAndResetVisitedCardToFrontUnlessSaved: true,
+            BoundaryButtonDisabledWithExplanatoryAccessibleName: true,
+            LoadingNeighbourKeepsCurrentCardReadableUntilReplacementReady: true,
+            SpaceFlipsOnlyWhenCardSurfaceOrFlipButtonOwnsFocus: true,
+            UpDownNavigateVerticalStackWhenNavigationRegionFocused: true,
+            LeftRightNavigateHorizontalStackWhenNavigationRegionFocused: true,
+            TabReachesLinksMediaFlipNavigationAndRatingsInVisualOrder: true,
+            TouchTapFlips: true,
+            ScrollThresholdGestureScrollsOrChangesFocusedCardWithoutFlipping: true,
+            ReducedMotionSwapsVisibleSideImmediatelyAndAnnouncesSameFrontBackState: true,
+            SingleLargeCardOffCentreOrNeighboursFullyVisible: true,
+            VerticalNavigationMissingOrPositionOmitted: true,
+            HorizontalNavigationUsesUpDownOrMissingLeftRightChevrons: true,
+            ActiveSideLabelMissingOrFlipButtonUnavailable: true,
+            InteractiveControlFlipsParentOrTextActionChangesCard: true,
+            NeighbourClickRecordsRatingOrOpensBack: true,
+            PreviousNextReshuffleSequenceOrVisitedCardStaysOnBack: true,
+            BoundaryButtonEnabledOrLacksExplanatoryAccessibleName: true,
+            LoadingHidesCurrentCardBeforeReplacementReady: true,
+            SpaceFlipsWhileTypingSelectingTextOrOperatingMedia: true,
+            ArrowKeysUseOppositeAxisOrRunOutsideNavigationRegion: true,
+            TabOrderSkipsOrReordersControls: true,
+            ScrollThresholdGestureAlsoFlips: true,
+            ReducedMotionAnimatesOrAnnouncesDifferentSide: true)).ConfigureAwait(false);
+        Expect(vertical.SectionHeading == "Review stack and ratings" &&
+               vertical.Action == "OpenReviewStack" && vertical.SetId == "deck-set-1" &&
+               vertical.Orientation == "Vertical" && vertical.ActiveSide == "Front" &&
+               vertical.SequenceId == "sequence-1" && vertical.SequencePosition == "3 of 12" &&
+               vertical.FocusedCardId == "card-3" &&
+               vertical.FocusedCardAfterInteraction == "card-4" &&
+               vertical.ReviewStackAndRatingsSectionDeclared &&
+               vertical.SingleLargeReadableCardCentredBeneathHeaderAndSearch &&
+               vertical.PartiallyVisibleShadowedPreviousAndNextNeighbours &&
+               vertical.VerticalNavigationGroupAtCardRightWithPreviousPositionAndNext &&
+               !vertical.HorizontalOrientationMovesArrowsBeneathCardWithLeftRightChevrons &&
+               vertical.ActiveFrontOrBackLabelVisible &&
+               vertical.FlipButtonWithRotateArrowAvailableBelowContent &&
+               vertical.ClickingNonInteractiveActiveCardPartFlips &&
+               vertical.ClickingNeighbourFocusesCardOnFrontWithoutRating &&
+               vertical.InteractiveControlsConsumeOwnInputAndDoNotFlipParent &&
+               vertical.PreviousNextPreserveSequenceIdentityAndResetVisitedCardToFrontUnlessSavedSession &&
+               vertical.VisitedCardSide == "Front" &&
+               vertical.BoundaryButtonDisabledWithExplanatoryAccessibleName &&
+               vertical.PreviousBoundaryDisabled && !vertical.NextBoundaryDisabled &&
+               vertical.LoadingNeighbourKeepsCurrentCardReadableUntilReplacementReady &&
+               vertical.SpaceFlipsOnlyWhenCardSurfaceOrFlipButtonOwnsFocus &&
+               vertical.UpDownNavigateVerticalStackWhenNavigationRegionFocused &&
+               !vertical.LeftRightNavigateHorizontalStackWhenNavigationRegionFocused &&
+               vertical.TabReachesLinksMediaFlipNavigationAndRatingsInVisualOrder &&
+               vertical.TouchTapFlips &&
+               vertical.ScrollThresholdGestureScrollsOrChangesFocusedCardWithoutFlipping &&
+               vertical.ReducedMotionSwapsVisibleSideImmediatelyAndAnnouncesSameFrontBackState &&
+               vertical.VisibleSideAfterReducedMotionFlip == "Back" &&
+               vertical.AnnouncedSideAfterReducedMotionFlip == "Back" &&
+               vertical.TabOrder.SequenceEqual(
+                   ["Text links", "Media", "Flip", "Navigation", "Ratings"], StringComparer.Ordinal) &&
+               noProhibited(vertical),
+            "Vertical review stack did not satisfy section heading, single centred readable card with shadowed neighbours, right-side vertical Previous/position/Next group with up/down chevrons and front/back label, available rotate-arrow Flip, card/neighbour activation without ratings, interactive-control consumption, preserved sequence with front reset unless saved state, disabled boundary with explanatory name, readable-until-ready neighbour loading, focus-owning Space, vertical Up/Down arrows, visual Tab order, touch flip, non-flipping scroll gesture or immediate same-side reduced motion");
+
+        var horizontal = await StackAsync(new DecksReviewStackRequest("OpenReviewStack",
+            SetId: "deck-set-1", Orientation: "Horizontal", ActiveSide: "Back",
+            SequenceId: "sequence-1", SequencePosition: "3 of 12",
+            FocusedCardId: "card-3", PreviousCardId: "card-2", NextCardId: "",
+            FlipButtonLabel: "Flip", FlipButtonIcon: "RotateArrow",
+            PreviousIcon: "LeftChevron", NextIcon: "RightChevron",
+            PreviousBoundaryAccessibleName: "Previous card, available in sequence",
+            NextBoundaryAccessibleName: "Next card, unavailable at end of sequence",
+            HasPreviousCard: true, HasNextCard: false, SavedSessionSide: "Back",
+            CurrentReadableCardId: "card-3", ReplacementCardId: "card-2",
+            ReplacementReady: true, KeyboardFocusOwner: "FlipButton",
+            NavigationFocusRegion: "ReviewNavigation",
+            TabOrder: ["Text links", "Media", "Flip", "Navigation", "Ratings"],
+            ReducedMotionAnnouncedSide: "Front", FocusedCardAfterInteraction: "card-2",
+            ReviewStackAndRatingsSectionDeclared: true,
+            SingleLargeReadableCardCentredBeneathHeaderAndSearch: true,
+            PartiallyVisibleShadowedPreviousAndNextNeighbours: true,
+            VerticalNavigationGroupAtCardRight: true,
+            HorizontalNavigationBeneathCardWithLeftRightChevrons: true,
+            ActiveSideFrontOrBackLabelVisible: true,
+            FlipButtonWithRotateArrowBelowContent: true,
+            ClickingNonInteractiveActiveCardPartFlips: true,
+            ClickingNeighbourFocusesCardOnFrontWithoutRating: true,
+            InteractiveControlsConsumeOwnInputAndDoNotFlipParent: true,
+            PreviousNextPreserveSequenceIdentityAndResetVisitedCardToFrontUnlessSaved: true,
+            BoundaryButtonDisabledWithExplanatoryAccessibleName: true,
+            LoadingNeighbourKeepsCurrentCardReadableUntilReplacementReady: true,
+            SpaceFlipsOnlyWhenCardSurfaceOrFlipButtonOwnsFocus: true,
+            UpDownNavigateVerticalStackWhenNavigationRegionFocused: true,
+            LeftRightNavigateHorizontalStackWhenNavigationRegionFocused: true,
+            TabReachesLinksMediaFlipNavigationAndRatingsInVisualOrder: true,
+            TouchTapFlips: true,
+            ScrollThresholdGestureScrollsOrChangesFocusedCardWithoutFlipping: true,
+            ReducedMotionSwapsVisibleSideImmediatelyAndAnnouncesSameFrontBackState: true,
+            SingleLargeCardOffCentreOrNeighboursFullyVisible: true,
+            VerticalNavigationMissingOrPositionOmitted: true,
+            HorizontalNavigationUsesUpDownOrMissingLeftRightChevrons: true,
+            ActiveSideLabelMissingOrFlipButtonUnavailable: true,
+            InteractiveControlFlipsParentOrTextActionChangesCard: true,
+            NeighbourClickRecordsRatingOrOpensBack: true,
+            PreviousNextReshuffleSequenceOrVisitedCardStaysOnBack: true,
+            BoundaryButtonEnabledOrLacksExplanatoryAccessibleName: true,
+            LoadingHidesCurrentCardBeforeReplacementReady: true,
+            SpaceFlipsWhileTypingSelectingTextOrOperatingMedia: true,
+            ArrowKeysUseOppositeAxisOrRunOutsideNavigationRegion: true,
+            TabOrderSkipsOrReordersControls: true,
+            ScrollThresholdGestureAlsoFlips: true,
+            ReducedMotionAnimatesOrAnnouncesDifferentSide: true)).ConfigureAwait(false);
+        Expect(horizontal.SectionHeading == "Review stack and ratings" &&
+               horizontal.Orientation == "Horizontal" && horizontal.ActiveSide == "Back" &&
+               horizontal.SingleLargeReadableCardCentredBeneathHeaderAndSearch &&
+               horizontal.PartiallyVisibleShadowedPreviousAndNextNeighbours &&
+               !horizontal.VerticalNavigationGroupAtCardRightWithPreviousPositionAndNext &&
+               horizontal.HorizontalOrientationMovesArrowsBeneathCardWithLeftRightChevrons &&
+               horizontal.ActiveFrontOrBackLabelVisible &&
+               horizontal.FlipButtonWithRotateArrowAvailableBelowContent &&
+               horizontal.ClickingNonInteractiveActiveCardPartFlips &&
+               horizontal.ClickingNeighbourFocusesCardOnFrontWithoutRating &&
+               horizontal.InteractiveControlsConsumeOwnInputAndDoNotFlipParent &&
+               horizontal.PreviousNextPreserveSequenceIdentityAndResetVisitedCardToFrontUnlessSavedSession &&
+               horizontal.VisitedCardSide == "Back" &&
+               horizontal.BoundaryButtonDisabledWithExplanatoryAccessibleName &&
+               !horizontal.PreviousBoundaryDisabled && horizontal.NextBoundaryDisabled &&
+               horizontal.LoadingNeighbourKeepsCurrentCardReadableUntilReplacementReady &&
+               horizontal.SpaceFlipsOnlyWhenCardSurfaceOrFlipButtonOwnsFocus &&
+               !horizontal.UpDownNavigateVerticalStackWhenNavigationRegionFocused &&
+               horizontal.LeftRightNavigateHorizontalStackWhenNavigationRegionFocused &&
+               horizontal.TabReachesLinksMediaFlipNavigationAndRatingsInVisualOrder &&
+               horizontal.TouchTapFlips &&
+               horizontal.ScrollThresholdGestureScrollsOrChangesFocusedCardWithoutFlipping &&
+               horizontal.ReducedMotionSwapsVisibleSideImmediatelyAndAnnouncesSameFrontBackState &&
+               horizontal.VisibleSideAfterReducedMotionFlip == "Front" &&
+               horizontal.AnnouncedSideAfterReducedMotionFlip == "Front" &&
+               horizontal.FocusedCardAfterInteraction == "card-2" &&
+               noProhibited(horizontal),
+            "Horizontal review stack did not satisfy bottom left/right navigation arrows, Back side label, disabled end boundary, normal Front reset unless saved-session Back, Flip-owned Space alternative, Left/Right arrow navigation, non-flipping scroll gesture, immediate Front reduced-motion swap/announcement or prohibited-behaviour safeguards");
+
+        var wrong = await StackAsync(new DecksReviewStackRequest("",
+            SetId: "", Orientation: "", ActiveSide: "", SequenceId: "",
+            SequencePosition: "", FocusedCardId: "", PreviousCardId: "",
+            NextCardId: "", FlipButtonLabel: "", FlipButtonIcon: "",
+            PreviousIcon: "", NextIcon: "", PreviousBoundaryAccessibleName: "",
+            NextBoundaryAccessibleName: "", HasPreviousCard: true, HasNextCard: true,
+            SavedSessionSide: "Sideways", CurrentReadableCardId: "",
+            ReplacementCardId: "", ReplacementReady: false, KeyboardFocusOwner: "",
+            NavigationFocusRegion: "", TabOrder: ["Text links"],
+            ReducedMotionAnnouncedSide: "", FocusedCardAfterInteraction: "",
+            ReviewStackAndRatingsSectionDeclared: false,
+            SingleLargeReadableCardCentredBeneathHeaderAndSearch: false,
+            PartiallyVisibleShadowedPreviousAndNextNeighbours: false,
+            VerticalNavigationGroupAtCardRight: false,
+            HorizontalNavigationBeneathCardWithLeftRightChevrons: false,
+            ActiveSideFrontOrBackLabelVisible: false,
+            FlipButtonWithRotateArrowBelowContent: false,
+            ClickingNonInteractiveActiveCardPartFlips: false,
+            ClickingNeighbourFocusesCardOnFrontWithoutRating: false,
+            InteractiveControlsConsumeOwnInputAndDoNotFlipParent: false,
+            PreviousNextPreserveSequenceIdentityAndResetVisitedCardToFrontUnlessSaved: false,
+            BoundaryButtonDisabledWithExplanatoryAccessibleName: false,
+            LoadingNeighbourKeepsCurrentCardReadableUntilReplacementReady: false,
+            SpaceFlipsOnlyWhenCardSurfaceOrFlipButtonOwnsFocus: false,
+            UpDownNavigateVerticalStackWhenNavigationRegionFocused: false,
+            LeftRightNavigateHorizontalStackWhenNavigationRegionFocused: false,
+            TabReachesLinksMediaFlipNavigationAndRatingsInVisualOrder: false,
+            TouchTapFlips: false,
+            ScrollThresholdGestureScrollsOrChangesFocusedCardWithoutFlipping: false,
+            ReducedMotionSwapsVisibleSideImmediatelyAndAnnouncesSameFrontBackState: false,
+            SingleLargeCardOffCentreOrNeighboursFullyVisible: true,
+            VerticalNavigationMissingOrPositionOmitted: true,
+            HorizontalNavigationUsesUpDownOrMissingLeftRightChevrons: true,
+            ActiveSideLabelMissingOrFlipButtonUnavailable: true,
+            InteractiveControlFlipsParentOrTextActionChangesCard: true,
+            NeighbourClickRecordsRatingOrOpensBack: true,
+            PreviousNextReshuffleSequenceOrVisitedCardStaysOnBack: true,
+            BoundaryButtonEnabledOrLacksExplanatoryAccessibleName: true,
+            LoadingHidesCurrentCardBeforeReplacementReady: true,
+            SpaceFlipsWhileTypingSelectingTextOrOperatingMedia: true,
+            ArrowKeysUseOppositeAxisOrRunOutsideNavigationRegion: true,
+            TabOrderSkipsOrReordersControls: true,
+            ScrollThresholdGestureAlsoFlips: true,
+            ReducedMotionAnimatesOrAnnouncesDifferentSide: true)).ConfigureAwait(false);
+        Expect(all0(wrong),
+            "Blank IDs/position/labels/icons/sides, invalid orientation/focus region/Tab order, mismatched sequence/saved-session state, missing side/loading/action validation or disabled composition/Space/navigation/gesture/reduced-motion safeguards were treated as valid");
+        Expect(noProhibited(wrong) && wrong.VisitedCardSide.Length == 0 &&
+               wrong.VisibleSideAfterReducedMotionFlip.Length == 0 &&
+               wrong.AnnouncedSideAfterReducedMotionFlip.Length == 0,
+            "Prohibited off-centre/full-neighbour, missing-navigation, missing-side/flip, parent-flipping interactive controls, rating-on-neighbour, reshuffling/back-facing visited card, enabled/unexplained boundary, hidden-while-loading, typing/media Space, wrong-axis arrows, skipped Tab order, simultaneous scroll-flip or animated/mismatched reduced-motion behaviours were treated as valid");
+
+        return "Decks review stack and ratings: beneath the header/search one large readable card sits centrally with partially visible shadowed previous/next neighbours; a vertical navigation group at the right holds Previous, sequence position and Next, while horizontal moves arrows beneath the card with left/right chevrons; the active side has a visible Front/Back label and a rotate-arrow Flip button remains below content. Clicking the non-interactive card flips it; clicking a neighbour focuses that card on Front without recording a rating; text links, media controls, graph controls and selectable-text context actions consume their own input and do not flip the parent. Previous/Next preserve sequence identity and reset newly visited cards to Front unless restoring saved state; boundary buttons are disabled with explanatory accessible names; loading a neighbour keeps the current card readable until replacement is ready. Space flips only when the card surface or Flip owns focus and never while typing, selecting text or operating media; Up/Down and Left/Right navigate the corresponding stacks from the review navigation region; Tab reaches links, media, Flip, navigation and ratings in visual order; touch taps flip; a scroll-threshold gesture scrolls or changes the focused card without flipping; reduced motion swaps the side immediately and announces the same Front/Back state. Validation certified\";";
+    }
+
+    private static bool all0(DecksReviewStackView v) =>
+        !v.ReviewStackAndRatingsSectionDeclared &&
+        !v.SingleLargeReadableCardCentredBeneathHeaderAndSearch &&
+        !v.PartiallyVisibleShadowedPreviousAndNextNeighbours &&
+        !v.VerticalNavigationGroupAtCardRightWithPreviousPositionAndNext &&
+        !v.HorizontalOrientationMovesArrowsBeneathCardWithLeftRightChevrons &&
+        !v.ActiveFrontOrBackLabelVisible &&
+        !v.FlipButtonWithRotateArrowAvailableBelowContent &&
+        !v.ClickingNonInteractiveActiveCardPartFlips &&
+        !v.ClickingNeighbourFocusesCardOnFrontWithoutRating &&
+        !v.InteractiveControlsConsumeOwnInputAndDoNotFlipParent &&
+        !v.PreviousNextPreserveSequenceIdentityAndResetVisitedCardToFrontUnlessSavedSession &&
+        !v.BoundaryButtonDisabledWithExplanatoryAccessibleName &&
+        !v.LoadingNeighbourKeepsCurrentCardReadableUntilReplacementReady &&
+        !v.SpaceFlipsOnlyWhenCardSurfaceOrFlipButtonOwnsFocus &&
+        !v.UpDownNavigateVerticalStackWhenNavigationRegionFocused &&
+        !v.LeftRightNavigateHorizontalStackWhenNavigationRegionFocused &&
+        !v.TabReachesLinksMediaFlipNavigationAndRatingsInVisualOrder &&
+        !v.TouchTapFlips &&
+        !v.ScrollThresholdGestureScrollsOrChangesFocusedCardWithoutFlipping &&
+        !v.ReducedMotionSwapsVisibleSideImmediatelyAndAnnouncesSameFrontBackState;
+
+    private static bool noProhibited(DecksReviewStackView v) =>
+        !v.SingleLargeCardOffCentreOrNeighboursFullyVisible &&
+        !v.VerticalNavigationMissingOrPositionOmitted &&
+        !v.HorizontalNavigationUsesUpDownOrMissingLeftRightChevrons &&
+        !v.ActiveSideLabelMissingOrFlipButtonUnavailable &&
+        !v.InteractiveControlFlipsParentOrTextActionChangesCard &&
+        !v.NeighbourClickRecordsRatingOrOpensBack &&
+        !v.PreviousNextReshuffleSequenceOrVisitedCardStaysOnBack &&
+        !v.BoundaryButtonEnabledOrLacksExplanatoryAccessibleName &&
+        !v.LoadingHidesCurrentCardBeforeReplacementReady &&
+        !v.SpaceFlipsWhileTypingSelectingTextOrOperatingMedia &&
+        !v.ArrowKeysUseOppositeAxisOrRunOutsideNavigationRegion &&
+        !v.TabOrderSkipsOrReordersControls &&
+        !v.ScrollThresholdGestureAlsoFlips &&
+        !v.ReducedMotionAnimatesOrAnnouncesDifferentSide;
 
     private async Task<string> McpConnectorsAsync()
     {

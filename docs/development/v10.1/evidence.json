@@ -2128,6 +2128,12 @@
       "V10-REQ-01957",
       "V10-REQ-01958",
       "V10-REQ-01959"
+    ],
+    "dev.decks-review-stack-ratings": [
+      "V10-REQ-01960",
+      "V10-REQ-01961",
+      "V10-REQ-01962",
+      "V10-REQ-01963"
     ]
   },
   "product_checks": [
