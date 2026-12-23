@@ -12,7 +12,7 @@
   </Actions>
   <Theme Name="user_preference">
     <Page id="organise-conversation-page" OwnsBackdrop="False">
-      <Container id="organise-conversation-panel" Type="Vertical Stack" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="8" IsVisible="{Binding Organise.PanelOpen}" AccessibleName="Organise embedded conversation">
+      <Container id="organise-conversation-panel" Type="Vertical Stack" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="8" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Organise.PanelOpen}" AccessibleName="Organise embedded conversation">
         <Container id="organise-conversation-heading" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
           <Text id="organise-conversation-title" Text="{Binding Organise.Title}" FontSize="16" FontRole="SectionTitle" VerticalAlignment="Center" TextWrapping="Wrap" />
           <Button id="organise-conversation-close" Column="1" action="organise.close" content="×" Width="30" Height="30" MinWidth="0" MinHeight="30" Padding="2" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10" accessible-name="Close organise conversation" />
