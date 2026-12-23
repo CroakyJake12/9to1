@@ -288,6 +288,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.decks-identity-surfaces", DecksIdentitySurfacesAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-content-review-modes", DecksContentReviewModesAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-collection-management", DecksCollectionManagementAsync).ConfigureAwait(false);
+        await Add(checks, "dev.decks-search-filtering", DecksSearchFilteringAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -46854,6 +46855,63 @@ public sealed class VerificationRunner
             "Blank storage/scope/status/explanation/name/destination/operation/deletion strings, incomplete sidebar/group/panel/segment/menu/duplicate lists, invalid Group-by/duplicate mode or disabled collection/create/menu safeguards were treated as valid");
 
         return "Decks collection and set management: the header places app identity, Your study sets and truthful storage state left with Import and filled Create set plus right; the sidebar begins with Study overview followed by subject/topic or set groups, Difficult topics, Due for review and Your review history, with a labelled Group by control for Set/Subject/Topic/Custom showing its current value. The collection main region starts with scope caption and Review your cards heading; three equal summary panels show Due for review, Reviewed today and In your collection with explanatory text; Your sets has Search sets and grouping at right; set cards show real front-content preview, title, card count, topic/scope and separate Review/Edit set actions; personal Revisit/Developing/Confident/Not reviewed counts are labelled segments with colour supplementary. Empty collection keeps Import/Create set and one explanatory panel; filtered-empty keeps filters and offers Clear filters; due counts without scheduling policy show Not scheduled rather than zero; unavailable review data shows its own status; missing-asset previews keep accessible title/text; fixture/academic/sample data is never shown as live. Create set opens a centred dialog with Name, destination and optional Subject/Default topic stacked below, Cancel before the filled Create set action, required-field validation with inline explanations, one set and initial empty Front/Back card followed by Edit with Front caret, and retained operation state with Check result offered before another creation. The set ellipsis opens Open review, Edit set, Rename, Duplicate set, Export, Set settings and Move to trash in order with destructive actions separated; right-click opens the same menu for that SetID; Duplicate asks name/destination and offers Independent card copies (default) or Reference existing cards with membership explanation, excluding personal review history; deletion explains whether cards remain in other sets before recoverable trash. Validation certified\";";
+    }
+
+    private async Task<string> DecksSearchFilteringAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<DecksSearchView> SearchAsync(DecksSearchRequest request) =>
+            await rt.DecksSearch.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await SearchAsync(new DecksSearchRequest("SearchFiltering",
+            SetId: "deck-set-1", SearchQuery: "mitochondria",
+            SearchSetsExpanded: true,
+            ScopeFilters: ["All cards", "Not reviewed", "Revisit", "Developing",
+                "Confident", "Due for review"],
+            SelectedFilter: "All cards",
+            ResultCardId: "card-1", ResultSide: "Front",
+            SearchSetsExpandsIntoLabelledFieldInCollectionActionRowAndSearchesSetNamesAndPermittedMetadata: true,
+            SearchSetsSearchesUnpermittedMetadataOrUnlabelledField: true,
+            WithinSetFloatingRoundedSearchBarAboveReviewStackWithSearchIconClearAndAllCardsDropdownFarRight: true,
+            SearchBarMissingRoundedShapeSearchIconClearOrDropdown: true,
+            DropdownOffersAllCardsNotReviewedRevisitDevelopingConfidentAndDueForReview: true,
+            FilterDropdownOmitsRequiredFilters: true,
+            ExactSearchAndSharedAiSearchUseSamePermittedScopeAndOpenResultsAtActualCardAndSide: true,
+            AiSearchUsesDifferentScopeOrOpensWrongCardOrSide: true,
+            SearchGroupingAndSessionPreparationSectionDeclared: true)).ConfigureAwait(false);
+        Expect(all.SearchGroupingAndSessionPreparationHeadingPresent &&
+               all.SearchSetsExpandsIntoLabelledFieldInCollectionActionRowAndSearchesSetNamesAndPermittedMetadata &&
+               !all.SearchSetsSearchesUnpermittedMetadataOrUnlabelledField &&
+               all.WithinSetFloatingRoundedSearchBarAboveReviewStackWithSearchIconClearAndAllCardsDropdownFarRight &&
+               !all.SearchBarMissingRoundedShapeSearchIconClearOrDropdown &&
+               all.DropdownOffersAllCardsNotReviewedRevisitDevelopingConfidentAndDueForReview &&
+               all.ScopeFilters.SequenceEqual(
+                   ["All cards", "Not reviewed", "Revisit", "Developing",
+                    "Confident", "Due for review"], StringComparer.Ordinal) &&
+               !all.FilterDropdownOmitsRequiredFilters &&
+               all.ExactSearchAndSharedAiSearchUseSamePermittedScopeAndOpenResultsAtActualCardAndSide &&
+               !all.AiSearchUsesDifferentScopeOrOpensWrongCardOrSide,
+            "Decks search did not satisfy section declaration, labelled expanded collection-row Search sets with permitted metadata, rounded floating within-set bar/icon/clear/dropdown placement, All cards/Not reviewed/Revisit/Developing/Confident/Due for review filters or shared permitted-scope exact/AI result opening at the actual card and side");
+
+        var wrong = await SearchAsync(new DecksSearchRequest("SearchFiltering",
+            SearchQuery: "", SearchSetsExpanded: false,
+            ScopeFilters: ["All cards"], SelectedFilter: "Custom",
+            ResultCardId: "", ResultSide: "",
+            SearchSetsExpandsIntoLabelledFieldInCollectionActionRowAndSearchesSetNamesAndPermittedMetadata: false,
+            WithinSetFloatingRoundedSearchBarAboveReviewStackWithSearchIconClearAndAllCardsDropdownFarRight: false,
+            DropdownOffersAllCardsNotReviewedRevisitDevelopingConfidentAndDueForReview: true,
+            ExactSearchAndSharedAiSearchUseSamePermittedScopeAndOpenResultsAtActualCardAndSide: true,
+            SearchGroupingAndSessionPreparationSectionDeclared: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.SearchGroupingAndSessionPreparationHeadingPresent &&
+               !wrong.SearchSetsExpandsIntoLabelledFieldInCollectionActionRowAndSearchesSetNamesAndPermittedMetadata &&
+               !wrong.WithinSetFloatingRoundedSearchBarAboveReviewStackWithSearchIconClearAndAllCardsDropdownFarRight &&
+               !wrong.DropdownOffersAllCardsNotReviewedRevisitDevelopingConfidentAndDueForReview &&
+               !wrong.ExactSearchAndSharedAiSearchUseSamePermittedScopeAndOpenResultsAtActualCardAndSide,
+            "Blank query/card/side strings, incomplete filter list, invalid selected filter, collapsed/unlabelled Search sets or disabled section/search-bar/filter/AI-equivalence safeguards were treated as valid");
+
+        return "Decks search and filtering: Search sets expands into a labelled field in the collection action row and searches set names and permitted metadata; within a set a floating rounded search bar sits above the review stack spanning the readable width with a search icon at the left, clear button at the field's right and an All cards dropdown at the far right offering All cards, Not reviewed, Revisit, Developing, Confident and Due for review; exact search and the shared AI search control use the same permitted scope and open results at the actual card and side. The Search, grouping and session preparation section is declared. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

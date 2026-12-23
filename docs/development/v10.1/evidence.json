@@ -2119,6 +2119,10 @@
       "V10-REQ-01952",
       "V10-REQ-01953",
       "V10-REQ-01954"
+    ],
+    "dev.decks-search-filtering": [
+      "V10-REQ-01955",
+      "V10-REQ-01956"
     ]
   },
   "product_checks": [
