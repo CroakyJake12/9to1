@@ -1,0 +1,23 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "0.1-preview",
+  "FriendlyName": "9to1 Games Editor Bridge",
+  "Description": "Authenticated local editor-session bridge for 9to1 Games. It runs inside the Unreal Engine 6 editor; it does not build, open or package projects by itself.",
+  "Category": "Editor",
+  "CreatedBy": "9to1",
+  "CreatedByURL": "https://9to1.local/",
+  "DocsURL": "",
+  "MarketplaceURL": "",
+  "SupportURL": "",
+  "EnabledByDefault": false,
+  "CanContainContent": true,
+  "IsBetaVersion": true,
+  "Installed": false,
+  "SupportedPrograms": [ "UnrealEditor" ],
+  "Modules": [],
+  "Plugins": [
+    { "Name": "PythonScriptPlugin", "Enabled": true },
+    { "Name": "EditorScriptingUtilities", "Enabled": true }
+  ]
+}

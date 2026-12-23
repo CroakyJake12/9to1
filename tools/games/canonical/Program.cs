@@ -1,0 +1,177 @@
+using System.Text.Json;
+using Haven.Application.Games;
+using Haven.Infrastructure.Games;
+using Haven.Infrastructure.Games.Unreal;
+
+namespace NineToOne.Games.CanonicalAcceptance;
+
+/// <summary>Operational acceptance driver for the engine-independent canonical project
+/// and scene codec. Every command performs real file operations on a disposable
+/// project; none starts an engine or claims UE6 editor behaviour.</summary>
+internal static class Program
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+    };
+
+    private static async Task<int> Main(string[] args)
+    {
+        try
+        {
+            if (args.Length == 0) { Usage(); return 64; }
+            var store = new GamesCanonicalProjectStore();
+            var token = CancellationToken.None;
+            using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            token = cancel.Token;
+            switch (args[0])
+            {
+                case "create":
+                    Require(args, 4, "create <parent> <name> <dimension> [engineRevision]");
+                    var project = await store.CreateAsync(args[1], args[2], args[3],
+                        args.Length > 4 ? args[4] : GameEngineFoundation.PinnedUe6Revision, token);
+                    Console.WriteLine("created " + project.Name + " (" + project.Id + ") in " + Path.Combine(Path.GetFullPath(args[1]), args[2]));
+                    Console.WriteLine(JsonSerializer.Serialize(project, JsonOptions));
+                    return 0;
+                case "add-scene":
+                    Require(args, 4, "add-scene <projectRoot> <name> <dimension>");
+                    var scene = await store.AddSceneAsync(args[1], args[2], args[3], token);
+                    Console.WriteLine("scene " + scene.Id + " " + scene.Path + " " + scene.Dimension);
+                    return 0;
+                case "add-entity":
+                    Require(args, 4, "add-entity <projectRoot> <scenePath> <name> [parentEntityId]");
+                    var entity = await store.AddEntityAsync(args[1], args[2], args[3], args.Length > 4 ? args[4] : null, token);
+                    Console.WriteLine("entity " + entity.Id + " " + entity.Name + " parent=" + (entity.Parent ?? "null"));
+                    return 0;
+                case "attach-csharp":
+                    Require(args, 7, "attach-csharp <projectRoot> <scenePath> <entityId> <name> <scriptPath> <property=value>...");
+                    var properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+                    for (var index = 6; index < args.Length; index++)
+                    {
+                        var split = args[index].IndexOf('=');
+                        if (split <= 0) throw new GamesCanonicalException("A property must be written name=value: " + args[index]);
+                        properties[args[index][..split]] = Scalar(args[index][(split + 1)..]);
+                    }
+                    var component = await store.AttachCsharpComponentAsync(args[1], args[2], args[3], args[4], args[5], properties, token);
+                    Console.WriteLine("component " + component.Id + " " + component.Name + " script=" + component.Script);
+                    Console.WriteLine(JsonSerializer.Serialize(component, JsonOptions));
+                    return 0;
+                case "set-property":
+                    Require(args, 7, "set-property <projectRoot> <scenePath> <entityId> <componentId> <key> <value>");
+                    await store.SetPropertyAsync(args[1], args[2], args[3], args[4], args[5], Scalar(args[6]), token);
+                    Console.WriteLine("property " + args[5] + " set");
+                    return 0;
+                case "import-asset":
+                    Require(args, 5, "import-asset <projectRoot> <sourceFile> <name> <kind>");
+                    var asset = await store.ImportAssetAsync(args[1], args[2], args[3], args[4], token);
+                    Console.WriteLine("asset " + asset.Id + " " + asset.Path + " sha256=" + asset.Sha256);
+                    return 0;
+                case "bridge":
+                    Require(args, 3, "bridge <handshakeFile> <command> [jsonArgs]");
+                    await using (var client = new Ue6EditorBridgeClient())
+                    {
+                        await client.ConnectAsync(args[1], token);
+                        var welcome = client.Welcome!;
+                        Console.WriteLine("welcome engine=" + welcome.Engine + " version=" + welcome.EngineVersion +
+                            " pid=" + welcome.Pid + " project=" + welcome.Project +
+                            " capabilities=" + string.Join(",", welcome.Capabilities));
+                        IReadOnlyDictionary<string, JsonElement>? bridgeArgs = null;
+                        if (args.Length > 3)
+                        {
+                            bridgeArgs = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(args[3])
+                                ?? throw new GamesCanonicalException("The bridge arguments are empty.");
+                        }
+                        var result = await client.SendAsync(args[2], bridgeArgs, token);
+                        Console.WriteLine(JsonSerializer.Serialize(result, JsonOptions));
+                    }
+                    return 0;
+                case "show":
+                    Require(args, 2, "show <projectRoot>");
+                    var loaded = await store.OpenProjectAsync(args[1], token);
+                    Console.WriteLine(JsonSerializer.Serialize(loaded, JsonOptions));
+                    foreach (var sceneRef in loaded.Scenes)
+                    {
+                        var loadedScene = await store.OpenSceneAsync(args[1], sceneRef.Path, token);
+                        Console.WriteLine("scene " + loadedScene.Id + " " + loadedScene.Name + " " + loadedScene.Dimension +
+                            " entities=" + loadedScene.Entities.Length + " lighting=" + loadedScene.LightingStyle);
+                        foreach (var item in loadedScene.Entities)
+                            foreach (var itemComponent in item.Components)
+                                Console.WriteLine("  " + item.Name + " [" + item.Id + "] " + itemComponent.Type + " " +
+                                    itemComponent.Name + " " + JsonSerializer.Serialize(itemComponent.Properties ?? new Dictionary<string, JsonElement>(), JsonOptions).Replace("\n", " "));
+                    }
+                    return 0;
+                case "stage":
+                    Require(args, 2, "stage <projectRoot>");
+                    var stage = await store.StageAsync(args[1], token);
+                    Console.WriteLine("canonicalDigest=" + stage.CanonicalDigest);
+                    Console.WriteLine("staging=" + Path.Combine(Path.GetFullPath(args[1]), ".9to1", "staging", "ue6"));
+                    Console.WriteLine("map=" + stage.Map.Length + " materialized=" + stage.Materialized.ToString().ToLowerInvariant());
+                    foreach (var entry in stage.Map)
+                        Console.WriteLine(entry.Kind + " " + entry.Path + " -> " + entry.EngineObjectPath + " rev=" + entry.CanonicalRevision);
+                    return 0;
+                case "verify":
+                    Require(args, 2, "verify <projectRoot>");
+                    var verified = await store.OpenProjectAsync(args[1], token);
+                    var stageOne = await store.StageAsync(args[1], token);
+                    var sceneCount = 0;
+                    foreach (var sceneRef in verified.Scenes)
+                    {
+                        var loadedScene = await store.OpenSceneAsync(args[1], sceneRef.Path, token);
+                        sceneCount += loadedScene.Entities.Length;
+                    }
+                    var stagePath = Path.Combine(Path.GetFullPath(args[1]), ".9to1", "staging", "ue6", "stage.json");
+                    var mappingPath = Path.Combine(Path.GetFullPath(args[1]), ".9to1", "staging", "ue6", "mapping.json");
+                    if (!File.Exists(stagePath) || !File.Exists(mappingPath))
+                        throw new GamesCanonicalException("The derived staging files are missing after stage.");
+                    Console.WriteLine("verify=ok project=" + verified.Name + " scenes=" + verified.Scenes.Length +
+                        " sceneEntities=" + sceneCount + " assets=" + verified.Assets.Length + " map=" + stageOne.Map.Length +
+                        " digest=" + stageOne.CanonicalDigest);
+                    return 0;
+                default:
+                    Usage();
+                    return 64;
+            }
+        }
+        catch (Exception error) when (error is GamesCanonicalException or Ue6EditorBridgeException or IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            Console.Error.WriteLine(error is Ue6EditorBridgeException bridge
+                ? "ERROR[" + bridge.Code + "]: " + bridge.Message
+                : "ERROR: " + error.Message);
+            return 1;
+        }
+    }
+
+    private static void Require(string[] args, int count, string usage)
+    {
+        if (args.Length < count) throw new GamesCanonicalException("Usage: " + usage);
+    }
+
+    private static JsonElement Scalar(string raw)
+    {
+        JsonElement value;
+        try { value = JsonSerializer.Deserialize<JsonElement>(raw); }
+        catch (JsonException) { value = JsonSerializer.SerializeToElement(raw); }
+        if (value.ValueKind is not (JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False))
+            throw new GamesCanonicalException("Property values must be a JSON string, number or boolean: " + raw);
+        return value;
+    }
+
+    private static void Usage()
+    {
+        Console.Error.WriteLine("""
+            Usage: GamesCanonicalAcceptance <command> ...
+              create <parent> <name> <2d|3d> [engineRevision]
+              add-scene <projectRoot> <name> <2d|3d>
+              add-entity <projectRoot> <scenePath> <name> [parentEntityId]
+              attach-csharp <projectRoot> <scenePath> <entityId> <name> <scriptPath> <property=value>...
+              set-property <projectRoot> <scenePath> <entityId> <componentId> <key> <value>
+              import-asset <projectRoot> <sourceFile> <name> <kind>
+              show <projectRoot>
+              stage <projectRoot>
+              verify <projectRoot>
+              bridge <handshakeFile> <command> [jsonArgs]
+            """);
+    }
+}

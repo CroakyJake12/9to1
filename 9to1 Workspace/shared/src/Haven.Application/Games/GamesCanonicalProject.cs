@@ -1,0 +1,162 @@
+using System.Text.Json;
+
+namespace Haven.Application.Games;
+
+/// <summary>Version and schema identifiers for the canonical authored games format.
+/// Version 2 is the UE6-project form: the .9to1game file is the sole project
+/// entry and .scene is the sole scene form. Godot native files are never named
+/// here. The existing version 1 manifest remains a legacy-format document owned
+/// by GameProjectManifest and is not reinterpreted by this format.</summary>
+public static class GamesCanonicalFormat
+{
+    public const string ProjectSchema = "9to1.game-project";
+    public const string SceneSchema = "9to1.game-scene";
+    public const string StageSchema = "9to1.game-stage";
+    public const string MappingSchema = "9to1.game-stage-mapping";
+    public const int ProjectVersion = 2;
+    public const int SceneVersion = 1;
+    public const int StageVersion = 1;
+    public const string ProjectFileName = "project.9to1game";
+    public const string SceneExtension = ".scene";
+    public const string ScriptExtension = ".cs";
+    public const string UiExtension = ".cui";
+    public const string EngineKind = "unreal-ue6";
+    public const string EngineAdapter = "unreal-ue6/1";
+    public const string InWorld = "In World";
+    public const string Lit = "Lit";
+    public const int MaximumDocumentBytes = 2 * 1024 * 1024;
+    public const int MaximumScenes = 512;
+    public const int MaximumEntities = 4096;
+    public const int MaximumComponentsPerEntity = 128;
+    public const int MaximumPropertiesPerComponent = 128;
+    public const int MaximumNameCharacters = 80;
+    public const int MaximumIdCharacters = 64;
+    public const int MaximumPropertyValueBytes = 16 * 1024;
+}
+
+/// <summary>A project records exactly the engine revision it was created against
+/// and the registered adapter. Recording it is not a claim that the engine or the
+/// adapter is available or that it has opened this project.</summary>
+public sealed record GamesCanonicalEngine(string Kind, string Revision, string Adapter);
+
+public sealed record GamesCanonicalSceneRef(string Id, string Name, string Path, string Dimension);
+
+public sealed record GamesCanonicalAssetRef(string Id, string Name, string Path, string Kind, string Sha256);
+
+public sealed record GamesCanonicalUiRef(string Id, string Name, string Path);
+
+public sealed record GamesCanonicalTransform(double[] Position, double[] Rotation, double[] Scale);
+
+/// <summary>A component belongs to one entity. <see cref="Type"/> is one of the
+/// registered authoring kinds: "csharp" (Script is a project-relative .cs file;
+/// Properties are exposed scalar properties) or "cui" (Resource is a project-relative
+/// .cui UI asset). Unknown types are refused rather than reinterpreted.</summary>
+public sealed record GamesCanonicalComponent(
+    string Id,
+    string Type,
+    string Name,
+    string? Script,
+    string? Resource,
+    Dictionary<string, JsonElement>? Properties,
+    Dictionary<string, JsonElement>? Metadata);
+
+public sealed record GamesCanonicalEntity(
+    string Id,
+    string Name,
+    string? Parent,
+    GamesCanonicalTransform Transform,
+    GamesCanonicalComponent[] Components,
+    Dictionary<string, JsonElement>? Metadata);
+
+public sealed record GamesCanonicalScene(
+    string Schema,
+    int Version,
+    string Id,
+    string Name,
+    string Dimension,
+    string LightingStyle,
+    GamesCanonicalEntity[] Entities,
+    Dictionary<string, JsonElement>? Metadata);
+
+/// <summary>The canonical project document. MainScene is a stable scene identity,
+/// never a path, so rename/move of a scene file does not break the reference.</summary>
+public sealed record GamesCanonicalProject(
+    string Schema,
+    int Version,
+    string Id,
+    string Name,
+    GamesCanonicalEngine Engine,
+    string? MainScene,
+    GamesCanonicalSceneRef[] Scenes,
+    GamesCanonicalAssetRef[] Assets,
+    GamesCanonicalUiRef[] Ui,
+    Dictionary<string, JsonElement>? Metadata);
+
+/// <summary>One mapping row from a canonical identity to the engine staging key
+/// the editor bridge will use. <see cref="Materialized"/> is false until a real
+/// UE6 editor has created and confirmed the object; this type never implies it.</summary>
+public sealed record GamesCanonicalStageEntry(
+    string CanonicalId,
+    string Kind,
+    string Path,
+    string EngineObjectPath,
+    string CanonicalRevision,
+    bool Materialized);
+
+public sealed record GamesCanonicalStageDocument(
+    string Schema,
+    int Version,
+    string Adapter,
+    string ProjectId,
+    string CanonicalDigest,
+    string EngineRevision,
+    bool Materialized,
+    string Note,
+    GamesCanonicalStageEntry[] Map);
+
+/// <summary>The mapping table as its own derived document. It is regenerated from
+/// canonical state and is never a second project database.</summary>
+public sealed record GamesCanonicalMappingDocument(
+    string Schema,
+    int Version,
+    string ProjectId,
+    string CanonicalDigest,
+    GamesCanonicalStageEntry[] Map);
+
+/// <summary>An operation that the canonical store refuses because the input is
+/// invalid, unsafe or would silently lose or overwrite authored state.</summary>
+public sealed class GamesCanonicalException : Exception
+{
+    public GamesCanonicalException(string message) : base(message) { }
+    public GamesCanonicalException(string message, Exception inner) : base(message, inner) { }
+}
+
+/// <summary>The canonical project/scene operations the engine-independent store
+/// provides. The engine adapter and any UI consume these; no operation in this
+/// interface starts an engine, edits a Godot project or writes an engine-native file.</summary>
+public interface IGamesCanonicalProjectStore
+{
+    Task<GamesCanonicalProject> CreateAsync(string parentDirectory, string name, string dimension,
+        string engineRevision, CancellationToken token);
+
+    Task<GamesCanonicalProject> OpenProjectAsync(string projectRoot, CancellationToken token);
+
+    Task<GamesCanonicalScene> OpenSceneAsync(string projectRoot, string scenePath, CancellationToken token);
+
+    Task<GamesCanonicalSceneRef> AddSceneAsync(string projectRoot, string name, string dimension, CancellationToken token);
+
+    Task<GamesCanonicalEntity> AddEntityAsync(string projectRoot, string scenePath, string name,
+        string? parentEntityId, CancellationToken token);
+
+    Task<GamesCanonicalComponent> AttachCsharpComponentAsync(string projectRoot, string scenePath,
+        string entityId, string name, string scriptPath, IReadOnlyDictionary<string, JsonElement> properties,
+        CancellationToken token);
+
+    Task SetPropertyAsync(string projectRoot, string scenePath, string entityId, string componentId,
+        string key, JsonElement value, CancellationToken token);
+
+    Task<GamesCanonicalAssetRef> ImportAssetAsync(string projectRoot, string sourceFile, string name,
+        string kind, CancellationToken token);
+
+    Task<GamesCanonicalStageDocument> StageAsync(string projectRoot, CancellationToken token);
+}

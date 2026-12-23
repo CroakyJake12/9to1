@@ -107,3 +107,51 @@ verified before P0. Product work that does not depend on the engine can continue
 `.9to1game`/`.scene` codec, GFA staging, graph authoring and the CUI editor surfaces.
 
 The exact dependencies and the machine capacity measurements are in `UE6-ENGINE-QUALIFICATION.md`.
+
+## 5. 23 December update — engine-independent work now implemented
+
+The UE6 editor position is unchanged: no editor binary exists, so **UE6 rows 2–14 remain blocked**.
+This pass did not try to make a UE6 claim. It added and exercised the two engine-independent pieces
+that do not require the editor.
+
+### 5.1 Canonical `.9to1game` / `.scene` codec and GFA staging — P2/P3 partial
+
+- New `GamesCanonicalProject.cs` (Application) + `GamesCanonicalProjectStore.cs` (Infrastructure):
+  version 2 `.9to1game`, `.scene`, entities/components, scalar exposed C# properties, asset import
+  and deterministic GFA staging/mapping.
+- `tools/games/canonical/GamesCanonicalAcceptance.dll` exercised a fresh disposable project:
+  create → add Hangar scene → add Player entity under Root → attach `Spinner` C# component with three
+  exposed properties → change `RotationSpeedDegreesPerSecond` to 225 → import a PNG asset →
+  reopen all → stage → delete `.9to1/staging/ue6` → stage again → verify.
+- Observed (`evidence/canonical-codec-acceptance.txt`):
+  `ACCEPTANCE=PASS … scenes=2 entities=2 components=1 assets=1`,
+  `regenerationByteIdentical True`, and `verify=ok … sceneEntities=3 assets=1 map=7`.
+- The generated `scripts/Spinner.cs` is a plain C# starter; no C# host compiled or ran it.
+  No `project.godot`, `.tscn`, `.uproject` or engine-native file was produced.
+- **Not done:** the codec is not wired into the Games product UI, `GamesService`, or the UE6
+  editor bridge. No engine consumes the staging map. No engine-only reconciliation/conflict flow yet.
+
+### 5.2 UE6 editor bridge — P1 first source slice
+
+- Added a UE6 content plugin `GamesEditorBridge` (Python): per-launch token + `0600` handshake file,
+  loopback-only ephemeral TCP server, bounded JSON-lines framing, Slate game-thread dispatch and a
+  conservative adapter over real `ULevelEditorSubsystem` methods for `status`, `play`, `stop`, `pause`,
+  `resume`, `save`. It does not implement viewport embedding, selection, transactions, Scene Graph
+  authoring, C# hosting, project opening, asset import or packaging; those are refused/not advertised.
+- Added the real 9to1 C# client `Ue6EditorBridgeClient` and a `bridge` command in the acceptance tool.
+- Contract run (`tools/games/ue6-bridge/acceptance.py`) started the real Python server and drove the
+  real C# client against a fixture handler: handshake `0600`, wrong token refused, `status` →
+  `play` → `status` (playing) → `pause` → `status` (paused) → `resume` → `save` → `stop` → `status`
+  (not playing), and an advertised-but-unhandled `selection` command refused with
+  `unsupported_command`. Observed `BRIDGE_ACCEPTANCE=PASS`.
+- **Not done:** the plugin has not been loaded/run inside a UE6 editor; the adapter calls are
+  source-derived and unexecuted. No real UE6 editor/PIE state was observed.
+
+### 5.3 Build
+
+- `Haven.Desktop` Release rebuild after the additions: **0 errors**, 1 pre-existing warning.
+- `GamesCanonicalAcceptance` Release build: **0 errors**, 1 pre-existing warning.
+- Python `py_compile` for the plugin modules: passed.
+- This is still **not** UE6 editor verification. P0 remains the dependency for the 14-step UE6 slice.
+
+The details are in `CANONICAL-PROJECT-FORMAT.md` and `UE6-EDITOR-BRIDGE.md`.

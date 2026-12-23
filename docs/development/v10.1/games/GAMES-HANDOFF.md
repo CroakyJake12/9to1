@@ -128,3 +128,68 @@ Play reaching **Playing · engine** with the staged Godot engine. QA should inde
 
 **Next productive action:** agree the P0 build host/capacity, or work the independent canonical
 `.9to1game`/`.scene` + GFA staging and the shared CUI authoring surfaces that do not require the UE6 editor.
+
+## 6. 23 December continuation — runnable checks for the new independent work
+
+The UE6 editor blocker and the 14-step status are unchanged. Two engine-independent slices were
+added and are committed on this branch; this section is the runnable acceptance for them. None of these
+commands starts Unreal Engine, and none is UE6 editor evidence.
+
+### 6.1 Canonical project/scene codec + GFA staging (P2/P3 partial)
+
+```bash
+export DOTNET_ROOT=$HOME/.dotnet10 PATH=$HOME/.dotnet10:$PATH
+# Already built in the worktree; rebuild if needed:
+dotnet build tools/games/canonical/GamesCanonicalAcceptance.csproj -c Release -m:4
+# Run the full disposable operation driver (creates /tmp/opencode/games-canonical-run):
+python3 tools/games/canonical/acceptance.py
+# or drive it directly with the CLI:
+dotnet tools/games/canonical/bin/Release/net10.0/GamesCanonicalAcceptance.dll --help
+```
+
+Expected: `ACCEPTANCE=PASS … scenes=2 entities=2 components=1 assets=1 …`,
+`regenerationByteIdentical True`, and `verify=ok … sceneEntities=3 assets=1 map=7`. The driver deletes
+and recreates `/tmp/opencode/games-canonical-run`; do not point it at a real project. QA should
+repeat the operations by hand on a different disposable project:
+
+- **T-C1** create a project → `project.9to1game` v2, `scenes/main.scene`, no `project.godot`, `.tscn`,
+  `.uproject` or engine file. **T-C2** add a 2D scene → new `.scene` and project entry. **T-C3** add an
+  entity under Root → parent id recorded. **T-C4** attach a C# component with scalar properties →
+  `scripts/*.cs` generated and properties stored. **T-C5** set a property → new value reopened by a
+  new process. **T-C6** import an asset → hash + asset ref recorded. **T-C7** delete only
+  `.9to1/staging/ue6` and stage again → byte-identical `stage.json`/`mapping.json`; `materialized:false`;
+  no engine object exists. **T-C8** malformed schema/version 3/relative path escape → refused with a
+  message, canonical files untouched.
+- **Not verified/implemented:** the CLI is not the product UI; no UI wiring, engine consumer, engine-only
+  reconciliation or C# runtime compile.
+
+### 6.2 UE6 editor-bridge protocol contract (P1 source; fixture handler)
+
+```bash
+export DOTNET_ROOT=$HOME/.dotnet10 PATH=$HOME/.dotnet10:$PATH
+python3 tools/games/ue6-bridge/acceptance.py
+```
+
+Expected: `BRIDGE_ACCEPTANCE=PASS framing=bounded authentication=token correlation=id
+commands=status/play/pause/resume/save/stop unsupported=refused engine=fixture-not-ue6`. This starts the
+real Python server from the plugin and drives the real C# client. It uses a **protocol fixture handler**,
+not an Unreal editor and not a shipping fallback. **Not verified:** loading `GamesEditorBridge` in any
+UE6 editor, any `LevelEditorSubsystem` call, real Play/Pause/Stop/save or viewport/selection/transaction
+behaviour. The plugin source, enabling steps and limitations are in
+`9to1 Workspace/Games/Source/Unreal/GamesEditorBridge/README.md` and `PROTOCOL.md`.
+
+### 6.3 Current files and build state
+
+- New engine-independent code:
+  `Haven.Application/Games/GamesCanonicalProject.cs`,
+  `Haven.Infrastructure/Games/GamesCanonicalProjectStore.cs`,
+  `Haven.Infrastructure/Games/Unreal/Ue6EditorBridgeClient.cs`.
+- New tools: `tools/games/canonical/` (C# acceptance driver),
+  `tools/games/ue6-bridge/acceptance.py` (bridge contract driver).
+- New UE6 plugin source: `9to1 Workspace/Games/Source/Unreal/GamesEditorBridge/`.
+- New docs/evidence: `CANONICAL-PROJECT-FORMAT.md`, `UE6-EDITOR-BRIDGE.md`,
+  `evidence/canonical-codec-acceptance.txt`, `evidence/ue6-bridge-protocol-acceptance.txt`.
+- Build after the additions: `Haven.Desktop` Release **0 errors**; `GamesCanonicalAcceptance` Release
+  **0 errors**; Python `py_compile` passed.
+- Still outstanding: P0 UE6 editor build, real plugin load/run in UE6, real adapter/Play verification,
+  C# host on UE6, UI wiring of the canonical codec, engine consumer of staging, and all 14 UE6 steps.
