@@ -1906,6 +1906,9 @@
     "dev.present-data-interop": [
       "V10-REQ-01823",
       "V10-REQ-01824"
+    ],
+    "dev.present-equations-graphs-ink": [
+      "V10-REQ-01825"
     ]
   },
   "product_checks": [

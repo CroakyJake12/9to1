@@ -246,6 +246,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-properties-statistics", PresentPropertiesStatisticsAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-insert-connections", PresentInsertConnectionsAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-data-interop", PresentDataInteropAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-equations-graphs-ink", PresentEquationsGraphsInkAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -41191,6 +41192,103 @@ public sealed class VerificationRunner
             "Missing workbook/region/preview, incomplete policy list or invalid policy, blank revision/paste disclosure, missing paste/source menu labels or disabled data/interop safeguards were treated as valid");
 
         return "Present Data charts and natural live links: Chart opens the shared Data source picker with selected workbook, sheet/table/range, chart preview and Live/Pinned revision policy selector; Live explains Follow the latest acknowledged source revision and Pinned reveals its revision picker; saved policy/source badges stay consistent. Insert chart creates one source-linked placement retaining Data as dataset owner; Open original opens that source at the selected region; local presentation changes affect only placement/permitted appearance overrides while dataset edits pass through Data controls/permissions. During active presentations the audience session retains its chosen revision until Refresh sources is deliberately reviewed, and denied/unavailable sources show a bounded placeholder rather than a falsely current chart. Pasting compatible text/shapes/tables/drawings/media from other Work apps preserves editable structure; the paste menu uses Keep source formatting, Match destination styles, Paste plain text and Paste as reference where applicable; explicit Paste as image identifies discarded editable structure before commitment; Paste as reference appears only for supported source relationships; source-linked context menus distinguish Edit original, Open original, Change source policy and Make independent copy; removing a slide placement leaves separately owned source intact; copying into Boards/Write/Canvas/Flow/Decks follows the shared content rules. Validation certified\";";
+    }
+
+    private async Task<string> PresentEquationsGraphsInkAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentSemanticInkView> InkAsync(PresentSemanticInkRequest request) =>
+            await rt.PresentSemanticInk.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await InkAsync(new PresentSemanticInkRequest("EquationsGraphsInk",
+            PresentationId: "present-deck-1", SlideId: "slide-2",
+            CapturedInsertionPoint: "slide-2@300,220",
+            EquationAndGraphOpenSharedSemanticEditorAtCapturedInsertionPoint: true,
+            GraphCreatesExpressionGraph: true,
+            ChartStillRequiresDataSource: true,
+            ExpressionInput: "sin(x)", ExpressionIsValid: true,
+            ValidInsertPlacesOneEditableObject: true,
+            InvalidInputRetainsDraft: true,
+            CancelLeavesSlideUnchanged: true,
+            InvalidInsertPlacesObject: true,
+            CancelMutatesSlide: true,
+            InkArmsBoundedDrawingRegion: true,
+            InkClickUsesDefaultSizeAndDragSetsBounds: true,
+            SelectedRegionShowsDrawResizeRegionAndProperties: true,
+            DrawEntersSharedPenEditorWithControlsAboveRegion: true,
+            PenEditorControls: ["Pen", "Highlighter", "Eraser", "Stroke width", "Colour",
+                "Done drawing"],
+            CompletedStrokeRemainsStructuredAndUndoable: true,
+            DoneOrEscapeReturnsToOuterSelectionWithoutFlattening: true,
+            AuthoredInkSeparateFromTransientPresenterAnnotations: true,
+            PresenterAnnotationsRemainTransientUntilExplicitlySaved: true,
+            StrokeCommitFlattensDrawing: true,
+            DoneOrEscapeFlattensDrawing: true,
+            PresenterAnnotationsAutoSavedWithoutExplicitAction: true)).ConfigureAwait(false);
+        Expect(all.EquationAndGraphOpenSharedSemanticEditorAtCapturedInsertionPoint &&
+               all.CapturedInsertionPoint == "slide-2@300,220" &&
+               all.GraphCreatesExpressionGraph &&
+               all.ChartStillRequiresDataSource &&
+               all.ValidInsertPlacesOneEditableObject &&
+               !all.InvalidInsertPlacesObject &&
+               all.CancelLeavesSlideUnchanged && !all.CancelMutatesSlide &&
+               all.InkArmsBoundedDrawingRegion &&
+               all.InkClickUsesDefaultSizeAndDragSetsBounds &&
+               all.SelectedRegionShowsDrawResizeRegionAndProperties &&
+               all.DrawEntersSharedPenEditorWithControlsAboveRegion &&
+               all.PenEditorControls.SequenceEqual(
+                   ["Pen", "Highlighter", "Eraser", "Stroke width", "Colour", "Done drawing"],
+                   StringComparer.Ordinal) &&
+               all.CompletedStrokeRemainsStructuredAndUndoable &&
+               all.DoneOrEscapeReturnsToOuterSelectionWithoutFlattening &&
+               !all.StrokeCommitFlattensDrawing && !all.DoneOrEscapeFlattensDrawing &&
+               all.AuthoredInkSeparateFromTransientPresenterAnnotations &&
+               all.PresenterAnnotationsRemainTransientUntilExplicitlySaved &&
+               !all.PresenterAnnotationsAutoSavedWithoutExplicitAction,
+            "Present equations/graphs/ink did not satisfy shared semantic editor at captured insertion point, expression Graph vs Data-required Chart, valid one-object insert/cancel-unchanged/no invalid insert, bounded ink region click/drag, region Draw/Resize/Properties, pen editor controls above region, structured undoable strokes, non-flattening Done/Escape or authored-ink/transient-annotation separation");
+
+        var invalid = await InkAsync(new PresentSemanticInkRequest("EquationsGraphsInk",
+            ExpressionInput: "sin(", ExpressionIsValid: false,
+            ValidInsertPlacesOneEditableObject: true,
+            InvalidInputRetainsDraft: false,
+            CancelLeavesSlideUnchanged: false)).ConfigureAwait(false);
+        Expect(!invalid.ValidInsertPlacesOneEditableObject &&
+               !invalid.InvalidInputRetainsDraft,
+            "Invalid expression was treated as a valid insert or did not need a retained draft");
+
+        var wrong = await InkAsync(new PresentSemanticInkRequest("Ink",
+            CapturedInsertionPoint: "",
+            EquationAndGraphOpenSharedSemanticEditorAtCapturedInsertionPoint: true,
+            GraphCreatesExpressionGraph: false,
+            ChartStillRequiresDataSource: false,
+            ValidInsertPlacesOneEditableObject: false,
+            CancelLeavesSlideUnchanged: false,
+            InkArmsBoundedDrawingRegion: false,
+            InkClickUsesDefaultSizeAndDragSetsBounds: false,
+            SelectedRegionShowsDrawResizeRegionAndProperties: false,
+            DrawEntersSharedPenEditorWithControlsAboveRegion: true,
+            PenEditorControls: ["Pen", "Eraser", "Done drawing"],
+            CompletedStrokeRemainsStructuredAndUndoable: false,
+            DoneOrEscapeReturnsToOuterSelectionWithoutFlattening: false,
+            AuthoredInkSeparateFromTransientPresenterAnnotations: false,
+            PresenterAnnotationsRemainTransientUntilExplicitlySaved: true))
+            .ConfigureAwait(false);
+        Expect(!wrong.EquationAndGraphOpenSharedSemanticEditorAtCapturedInsertionPoint &&
+               !wrong.GraphCreatesExpressionGraph &&
+               !wrong.ChartStillRequiresDataSource &&
+               !wrong.CancelLeavesSlideUnchanged &&
+               !wrong.InkArmsBoundedDrawingRegion &&
+               !wrong.InkClickUsesDefaultSizeAndDragSetsBounds &&
+               !wrong.SelectedRegionShowsDrawResizeRegionAndProperties &&
+               !wrong.DrawEntersSharedPenEditorWithControlsAboveRegion &&
+               !wrong.CompletedStrokeRemainsStructuredAndUndoable &&
+               !wrong.DoneOrEscapeReturnsToOuterSelectionWithoutFlattening &&
+               !wrong.AuthoredInkSeparateFromTransientPresenterAnnotations &&
+               !wrong.PresenterAnnotationsRemainTransientUntilExplicitlySaved,
+            "Missing insertion point, Graph/Chart distinction, incomplete pen controls or disabled ink/annotation safeguards were treated as valid");
+
+        return "Present equations, graphs and authored ink: Equation and Graph open the shared semantic editor at the captured slide insertion point; Graph creates an expression graph while Chart continues to require a Data source; valid Insert places one editable object, invalid input retains its draft and Cancel leaves the slide unchanged. Ink arms a bounded drawing region where click uses the default size and drag sets bounds; the selected region shows Draw, Resize region and Properties; Draw enters the shared pen editor with Pen, Highlighter, Eraser, stroke width, colour and Done drawing above the region; each completed stroke remains structured and undoable; Done or Escape returns to the region's outer selection without flattening the drawing; authored ink remains separate from transient presenter-session annotations until those annotations are explicitly saved to a slide. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

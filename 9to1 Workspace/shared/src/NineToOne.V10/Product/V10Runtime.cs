@@ -262,6 +262,7 @@ public sealed class V10Runtime
         PresentProperties = new PresentPropertiesService();
         PresentInsert = new PresentInsertService();
         PresentData = new PresentDataService();
+        PresentSemanticInk = new PresentSemanticInkService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -488,6 +489,7 @@ public sealed class V10Runtime
     public IPresentPropertiesService PresentProperties { get; }
     public IPresentInsertService PresentInsert { get; }
     public IPresentDataService PresentData { get; }
+    public IPresentSemanticInkService PresentSemanticInk { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
