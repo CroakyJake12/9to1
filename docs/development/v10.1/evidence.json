@@ -2035,6 +2035,11 @@
       "V10-REQ-01899",
       "V10-REQ-01900",
       "V10-REQ-01901"
+    ],
+    "dev.canvas-tools-catalogue-measure": [
+      "V10-REQ-01902",
+      "V10-REQ-01903",
+      "V10-REQ-01904"
     ]
   },
   "product_checks": [

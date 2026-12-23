@@ -272,6 +272,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.canvas-layer-editor", CanvasLayerEditorAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-insert-embeds", CanvasInsertEmbedsAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-agent-clipboard-session", CanvasAgentClipboardSessionAsync).ConfigureAwait(false);
+        await Add(checks, "dev.canvas-tools-catalogue-measure", CanvasToolsCatalogueMeasureAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -44650,6 +44651,171 @@ public sealed class VerificationRunner
             "Incomplete paste/type/policy/agent lists, blank source/prompt/pill/revision/permission/conversation/draft/layer/object/target strings, Pinned without revision, non-acknowledged prompt or disabled clipboard/agent/session safeguards were treated as valid");
 
         return "Canvas shared clipboard and linked sources: Copy and paste retain editable ink, vector geometry, text, tables and supported media when the destination can represent them; the paste review identifies unsupported features and offers deliberate Convert or Cancel; Paste as reference is available only for natural supported relationships with source identity and a Live/Pinned revision policy selector where Live follows the latest acknowledged revision and Pinned requires a chosen revision, shown with the same labels on the saved source badge; Canvas keeps placement transforms while the source retains content ownership; refreshing preserves transforms without duplicating the original file; denied access shows a bounded placeholder without revealing hidden source text, thumbnails or cached private answers. Canvas Contextual Agent: AI shows Ask about your canvas above the composer with the shared permission control on the right and a Selected objects/Whole canvas scope selector; selected objects become inspectable reference pills retaining captured identities/revision; sending validates sources, retains the prompt until acknowledgement and uses the existing Canvas-bound conversation; later selection changes do not alter the submitted request's captured scope; Read-only allows explanation/proposals while action authority follows the shared Agent permission model; applied edits use native object operations, retain source ownership and produce normal document history/review results. Session continuity: switching from AI to a drawing tool hides the composer while retaining draft, attachments, history and active work; the sparkle indicator reopens that same session and Open in Spaces continues with Canvas context; object-referring results offer Reveal on canvas; proposed edits identify affected layers/objects and expose shared review controls when required; changed/deleted/inaccessible targets require revalidation; Whole canvas expands only document scope without granting unrelated files, web sources or personal memory. Validation certified\";";
+    }
+
+    private async Task<string> CanvasToolsCatalogueMeasureAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CanvasToolsCatalogueView> ToolsAsync(CanvasToolsCatalogueRequest request) =>
+            await rt.CanvasToolsCatalogue.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ToolsAsync(new CanvasToolsCatalogueRequest("ToolsCatalogueMeasure",
+            DocumentId: "canvas-doc-1",
+            BuiltInTools: ["Measure distance", "Straightedge", "Colour picker", "Fill closed shape"],
+            ToolIcons: ["ruler", "straightedge", "eyedropper", "fill-bucket"],
+            ToolsReplacesOptionsHostWithFourRequiredBuiltInEntries: true,
+            EachRowShowsNamePurposeAndAvailability: true,
+            RequiredToolUnavailableIdentifiesFailureNotCompletedSupport: true,
+            UnavailableToolCountsAsCompletedSupport: true,
+            SelectingToolExposesParametersTargetScopeAndGestureHintInSameHost: true,
+            BackToToolsReturnsToListEscapeCancelsGestureBeforeClosingOptions: true,
+            EscapeClosesOptionsBeforeCancellingGesture: true,
+            LinesArrowsAndShapeCreationRemainUnderInsertShapesNoDuplicateCatalogue: true,
+            DuplicateLinesArrowsShapesInToolsCatalogue: true,
+            ExternalTools: ["Frame connector action", "Map connector action"],
+            SeparateExternalGroupListsEnabledToolsWithNameInputsPermissionsAndUndo: true,
+            UndeclaredDonorCapabilityNotBuiltIn: true,
+            UndeclaredDonorAddedAsBuiltIn: true,
+            OpeningCatalogueCreatesNoGeometryOrRepeatsPriorOperation: true,
+            OpeningCatalogueCreatesGeometryOrRepeatsOperation: true,
+            StartX: "10", StartY: "20", EndX: "90", EndY: "80",
+            Unit: "px", DistanceValue: "100 px", InvalidCoordinate: "abc",
+            MeasureShowsStartXYEndXYUnitThenDistanceCopyValueClear: true,
+            TwoClicksSetStartEndMovementPreviewsLineAndDistance: true,
+            DraggingEndpointOrEditingCoordinatesUpdatesSameMeasurement: true,
+            EnterCommitsValidCoordinatesEscapeCancelsUnfinishedPlacement: true,
+            UnitsDescribeDocumentCoordinatesScaleNotRealWorldSize: true,
+            UnitsInferRealWorldSizeFromImageOrDisplay: true,
+            ZeroLengthShowsZeroInvalidCoordinatesRetainLastValidResult: true,
+            ZeroLengthHiddenOrInvalidCoordinatesCoerced: true,
+            RulerOverlayPersonalStateDoesNotAlterSceneAndOmittedFromExport: true,
+            RulerOverlayAltersSceneOrExports: true,
+            ClearToolClosureOrReopenRemovesTransientMeasurementAndCopyingAddsNoHistory: true,
+            CopyValueAddsDocumentHistory: true,
+            ClearOrCloseLeavesTransientMeasurement: true,
+            GuideX: 400, GuideY: 300, GuideAngle: 30, GuideLength: 600,
+            GuideUnits: "px", InvalidGuideValue: "abc", LastValidAngle: 30,
+            SnapThresholdPx: 8,
+            StraightedgePlacesOneTemporaryGuideThroughViewportCentreWithXYAngleLengthFieldsInDocumentUnitsAndDrawRemove: true,
+            DraggingBodyMovesAndRotationHandleRotatesWithShift15DegreeSteps: true,
+            NumericFieldsProvideKeyboardTouchAlternativeRejectInvalidAndRetainLastValid: true,
+            InvalidNumericGuideCoercedOrLastValidLost: true,
+            DrawWithPenActivatesPenWithExistingPresetAndStraightedgeChipInSingleOptionsHost: true,
+            NewStrokeWithinSnapThresholdFollowsGuideRetainingStrokeStyleOutsideNormalPen: true,
+            ChipRemoveOrDifferentToolRemovesGuideWhileTemporaryPanningRetains: true,
+            PanningRemovesGuide: true,
+            MovingOrDismissingGuideCreatesNoContentRevisionAndCompletedConstrainedStrokeIsOneOrdinaryUndoableInkStroke: true,
+            GuideCreatesContentRevisionOrStrokeNotOrdinaryInk: true,
+            UnfinishedGuideGestureCancelsOnEscapeAndReopenDoesNotRestoreConstraintSilently: true,
+            GuidePersistsAfterChipRemoveDifferentToolOrReopen: true,
+            UnfinishedGuidePersistsAfterEscape: true)).ConfigureAwait(false);
+        Expect(all.ToolsReplacesOptionsHostWithFourRequiredBuiltInEntries &&
+               all.BuiltInTools.SequenceEqual(
+                   ["Measure distance", "Straightedge", "Colour picker", "Fill closed shape"],
+                   StringComparer.Ordinal) &&
+               all.ToolIcons.SequenceEqual(
+                   ["ruler", "straightedge", "eyedropper", "fill-bucket"], StringComparer.Ordinal) &&
+               all.EachRowShowsNamePurposeAndAvailability &&
+               all.RequiredToolUnavailableIdentifiesFailureNotCompletedSupport &&
+               !all.UnavailableToolCountsAsCompletedSupport &&
+               all.SelectingToolExposesParametersTargetScopeAndGestureHintInSameHost &&
+               all.BackToToolsReturnsToListEscapeCancelsGestureBeforeClosingOptions &&
+               !all.EscapeClosesOptionsBeforeCancellingGesture &&
+               all.LinesArrowsAndShapeCreationRemainUnderInsertShapesNoDuplicateCatalogue &&
+               !all.DuplicateLinesArrowsShapesInToolsCatalogue &&
+               all.SeparateExternalGroupListsEnabledToolsWithNameInputsPermissionsAndUndo &&
+               all.UndeclaredDonorCapabilityNotBuiltIn && !all.UndeclaredDonorAddedAsBuiltIn &&
+               all.OpeningCatalogueCreatesNoGeometryOrRepeatsPriorOperation &&
+               !all.OpeningCatalogueCreatesGeometryOrRepeatsOperation &&
+               all.MeasureShowsStartXYEndXYUnitThenDistanceCopyValueClear &&
+               all.TwoClicksSetStartEndMovementPreviewsLineAndDistance &&
+               all.DraggingEndpointOrEditingCoordinatesUpdatesSameMeasurement &&
+               all.EnterCommitsValidCoordinatesEscapeCancelsUnfinishedPlacement &&
+               all.UnitsDescribeDocumentCoordinatesScaleNotRealWorldSize &&
+               !all.UnitsInferRealWorldSizeFromImageOrDisplay &&
+               all.ZeroLengthShowsZeroInvalidCoordinatesRetainLastValidResult &&
+               !all.ZeroLengthHiddenOrInvalidCoordinatesCoerced &&
+               all.RulerOverlayPersonalStateDoesNotAlterSceneAndOmittedFromExport &&
+               !all.RulerOverlayAltersSceneOrExports &&
+               all.ClearToolClosureOrReopenRemovesTransientMeasurementAndCopyingAddsNoHistory &&
+               !all.CopyValueAddsDocumentHistory && !all.ClearOrCloseLeavesTransientMeasurement &&
+               all.StraightedgePlacesOneTemporaryGuideThroughViewportCentreWithXYAngleLengthFieldsInDocumentUnitsAndDrawRemove &&
+               all.DraggingBodyMovesAndRotationHandleRotatesWithShift15DegreeSteps &&
+               all.NumericFieldsProvideKeyboardTouchAlternativeRejectInvalidAndRetainLastValid &&
+               !all.InvalidNumericGuideCoercedOrLastValidLost &&
+               all.DrawWithPenActivatesPenWithExistingPresetAndStraightedgeChipInSingleOptionsHost &&
+               all.NewStrokeWithinSnapThresholdFollowsGuideRetainingStrokeStyleOutsideNormalPen &&
+               all.ChipRemoveOrDifferentToolRemovesGuideWhileTemporaryPanningRetains &&
+               !all.PanningRemovesGuide &&
+               all.MovingOrDismissingGuideCreatesNoContentRevisionAndCompletedConstrainedStrokeIsOneOrdinaryUndoableInkStroke &&
+               !all.GuideCreatesContentRevisionOrStrokeNotOrdinaryInk &&
+               all.UnfinishedGuideGestureCancelsOnEscapeAndReopenDoesNotRestoreConstraintSilently &&
+               !all.GuidePersistsAfterChipRemoveDifferentToolOrReopen &&
+               !all.UnfinishedGuidePersistsAfterEscape,
+            "Canvas tools catalogue/measurement/straightedge did not satisfy four built-in tool/icon entries, row purpose/availability/unavailable failure semantics, same-host parameters/hints, Back/Escape order, Insert Shapes separation, external group/inputs/permissions/undo, donor exclusion, non-creating opening, measurement fields/gestures/coordinate editing/units/zero-invalid/overlay/export/clear/copy semantics, straightedge temporary fields/center placement/drag/rotation/numeric validation/Pen chip/snap threshold/removal/pan retention/no revision/ordinary stroke/Escape/reopen constraints");
+
+        var wrong = await ToolsAsync(new CanvasToolsCatalogueRequest("ToolsCatalogueMeasure",
+            BuiltInTools: ["Measure distance", "Colour picker"],
+            ToolIcons: ["ruler"], ToolsReplacesOptionsHostWithFourRequiredBuiltInEntries: true,
+            EachRowShowsNamePurposeAndAvailability: false,
+            RequiredToolUnavailableIdentifiesFailureNotCompletedSupport: false,
+            SelectingToolExposesParametersTargetScopeAndGestureHintInSameHost: false,
+            BackToToolsReturnsToListEscapeCancelsGestureBeforeClosingOptions: false,
+            LinesArrowsAndShapeCreationRemainUnderInsertShapesNoDuplicateCatalogue: false,
+            ExternalTools: [], SeparateExternalGroupListsEnabledToolsWithNameInputsPermissionsAndUndo: true,
+            UndeclaredDonorCapabilityNotBuiltIn: false,
+            OpeningCatalogueCreatesNoGeometryOrRepeatsPriorOperation: false,
+            StartX: "", StartY: "", EndX: "", EndY: "", Unit: "",
+            DistanceValue: "", InvalidCoordinate: "",
+            MeasureShowsStartXYEndXYUnitThenDistanceCopyValueClear: true,
+            TwoClicksSetStartEndMovementPreviewsLineAndDistance: false,
+            DraggingEndpointOrEditingCoordinatesUpdatesSameMeasurement: false,
+            EnterCommitsValidCoordinatesEscapeCancelsUnfinishedPlacement: false,
+            UnitsDescribeDocumentCoordinatesScaleNotRealWorldSize: false,
+            ZeroLengthShowsZeroInvalidCoordinatesRetainLastValidResult: true,
+            RulerOverlayPersonalStateDoesNotAlterSceneAndOmittedFromExport: false,
+            ClearToolClosureOrReopenRemovesTransientMeasurementAndCopyingAddsNoHistory: false,
+            GuideX: double.NaN, GuideY: 300, GuideAngle: 30, GuideLength: 0,
+            GuideUnits: "", InvalidGuideValue: "", LastValidAngle: double.NaN,
+            SnapThresholdPx: 0,
+            StraightedgePlacesOneTemporaryGuideThroughViewportCentreWithXYAngleLengthFieldsInDocumentUnitsAndDrawRemove: true,
+            DraggingBodyMovesAndRotationHandleRotatesWithShift15DegreeSteps: false,
+            NumericFieldsProvideKeyboardTouchAlternativeRejectInvalidAndRetainLastValid: true,
+            DrawWithPenActivatesPenWithExistingPresetAndStraightedgeChipInSingleOptionsHost: false,
+            NewStrokeWithinSnapThresholdFollowsGuideRetainingStrokeStyleOutsideNormalPen: true,
+            ChipRemoveOrDifferentToolRemovesGuideWhileTemporaryPanningRetains: false,
+            MovingOrDismissingGuideCreatesNoContentRevisionAndCompletedConstrainedStrokeIsOneOrdinaryUndoableInkStroke: false,
+            UnfinishedGuideGestureCancelsOnEscapeAndReopenDoesNotRestoreConstraintSilently: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.ToolsReplacesOptionsHostWithFourRequiredBuiltInEntries &&
+               !wrong.EachRowShowsNamePurposeAndAvailability &&
+               !wrong.RequiredToolUnavailableIdentifiesFailureNotCompletedSupport &&
+               !wrong.SelectingToolExposesParametersTargetScopeAndGestureHintInSameHost &&
+               !wrong.BackToToolsReturnsToListEscapeCancelsGestureBeforeClosingOptions &&
+               !wrong.LinesArrowsAndShapeCreationRemainUnderInsertShapesNoDuplicateCatalogue &&
+               !wrong.SeparateExternalGroupListsEnabledToolsWithNameInputsPermissionsAndUndo &&
+               !wrong.UndeclaredDonorCapabilityNotBuiltIn &&
+               !wrong.OpeningCatalogueCreatesNoGeometryOrRepeatsPriorOperation &&
+               !wrong.MeasureShowsStartXYEndXYUnitThenDistanceCopyValueClear &&
+               !wrong.TwoClicksSetStartEndMovementPreviewsLineAndDistance &&
+               !wrong.DraggingEndpointOrEditingCoordinatesUpdatesSameMeasurement &&
+               !wrong.EnterCommitsValidCoordinatesEscapeCancelsUnfinishedPlacement &&
+               !wrong.UnitsDescribeDocumentCoordinatesScaleNotRealWorldSize &&
+               !wrong.ZeroLengthShowsZeroInvalidCoordinatesRetainLastValidResult &&
+               !wrong.RulerOverlayPersonalStateDoesNotAlterSceneAndOmittedFromExport &&
+               !wrong.ClearToolClosureOrReopenRemovesTransientMeasurementAndCopyingAddsNoHistory &&
+               !wrong.StraightedgePlacesOneTemporaryGuideThroughViewportCentreWithXYAngleLengthFieldsInDocumentUnitsAndDrawRemove &&
+               !wrong.DraggingBodyMovesAndRotationHandleRotatesWithShift15DegreeSteps &&
+               !wrong.NumericFieldsProvideKeyboardTouchAlternativeRejectInvalidAndRetainLastValid &&
+               !wrong.DrawWithPenActivatesPenWithExistingPresetAndStraightedgeChipInSingleOptionsHost &&
+               !wrong.NewStrokeWithinSnapThresholdFollowsGuideRetainingStrokeStyleOutsideNormalPen &&
+               !wrong.ChipRemoveOrDifferentToolRemovesGuideWhileTemporaryPanningRetains &&
+               !wrong.MovingOrDismissingGuideCreatesNoContentRevisionAndCompletedConstrainedStrokeIsOneOrdinaryUndoableInkStroke &&
+               !wrong.UnfinishedGuideGestureCancelsOnEscapeAndReopenDoesNotRestoreConstraintSilently,
+            "Incomplete tools/icons/external lists, blank measurement/guide fields, non-finite/zero guide geometry, zero snap threshold or disabled catalogue/measurement/straightedge safeguards were treated as valid");
+
+        return "Canvas specialised Tools catalogue: Tools replaces the options host with Measure distance (ruler), Straightedge (straightedge), Colour picker (eyedropper) and Fill closed shape (fill-bucket); rows show name, purpose and availability; unavailable implementations identify failure and never count as completed support; selecting a tool exposes parameters, target scope and gesture hint in the same host; Back to Tools returns to the list and Escape cancels an unfinished gesture before closing options; lines/arrows/geometric shape creation remain under Insert > Shapes; enabled external tools appear in a separate From External App Connectors and Actions group with name, declared inputs, permissions and undo behaviour while undeclared donor capabilities are not built-in; opening the catalogue creates no geometry and repeats no prior operation. Measure distance shows Start X/Y, End X/Y and Unit fields followed by Distance, Copy value and Clear measurement; two clicks/taps set start/end with movement previews; endpoint drags and coordinate edits update the same measurement; Enter commits valid coordinates and Escape cancels unfinished placement; units describe document coordinates/declared scale rather than inferred real-world size; zero shows zero and invalid coordinates retain the last valid result; the ruler overlay is personal state, does not alter scene objects and is omitted from export; Clear/tool closure/reopen removes the transient measurement and copying a value adds no history. Straightedge places one temporary guide through the viewport centre with X/Y/Angle/Length fields in document units plus Draw with Pen and Remove guide; body drag moves and the rotation handle rotates with Shift 15-degree steps; numeric fields reject invalid values and retain the last valid guide; Draw with Pen activates Pen with the existing preset and shows a Straightedge active chip in the single Pen options host; strokes started within the visible snap threshold follow the guide while outside behaviour is normal Pen; chip Remove or another authoring tool removes the guide while temporary panning retains it; moving/dismissing creates no content revision and each completed constrained stroke remains one ordinary editable undoable ink stroke; unfinished gestures cancel on Escape and reopening never silently restores the constraint. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
