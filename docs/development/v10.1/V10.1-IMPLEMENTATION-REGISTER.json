@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-23T15:21:57.012503+00:00",
+  "generated_at": "2026-12-23T15:52:13.145450+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 1452,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1515,
+      "NOT_STARTED": 1449,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1518,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
@@ -21,7 +21,7 @@
       "BLOCKED_OWNER_DECISION": 4
     },
     "foundation_runtime_status_requirements_by_foundation": {
-      "F-INFO": 544,
+      "F-INFO": 547,
       "F-TRUST": 102,
       "F-INTEL": 28,
       "F-PLAT": 103,
@@ -44,9 +44,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 262,
+      "passed": 263,
       "failed": 0,
-      "total": 262,
+      "total": 263,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -2925,10 +2925,12 @@
       "status": "IN_PROGRESS",
       "covered_requirement_count": 2,
       "foundation_runtime_verified_requirements": [
-        "V10-REQ-01919"
+        "V10-REQ-01919",
+        "V10-REQ-01939"
       ],
-      "remaining_requirement_count": 1,
+      "remaining_requirement_count": 0,
       "evidence_checks": [
+        "dev.flow-export-history-narrow",
         "dev.flow-reading-insertion"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -3017,14 +3019,17 @@
         "V10-REQ-01935",
         "V10-REQ-01936",
         "V10-REQ-01937",
-        "V10-REQ-01938"
+        "V10-REQ-01938",
+        "V10-REQ-01940",
+        "V10-REQ-01941"
       ],
-      "remaining_requirement_count": 2,
+      "remaining_requirement_count": 0,
       "evidence_checks": [
         "dev.canvas-output-continuity",
         "dev.flow-architecture-workspace",
         "dev.flow-captions-blocks-recursion",
         "dev.flow-edit-return-refresh",
+        "dev.flow-export-history-narrow",
         "dev.flow-find-agent-share",
         "dev.flow-formatting-sources-change",
         "dev.flow-outline-toolbar-new",
@@ -32183,9 +32188,11 @@
       "owning_capability": "CAP-FLOW",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.flow-export-history-narrow"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01940",
@@ -32194,9 +32201,11 @@
       "owning_capability": "CAP-FLOW",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.flow-export-history-narrow"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01941",
@@ -32205,9 +32214,11 @@
       "owning_capability": "CAP-FLOW",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.flow-export-history-narrow"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01942",

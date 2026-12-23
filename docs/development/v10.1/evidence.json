@@ -2096,6 +2096,11 @@
       "V10-REQ-01936",
       "V10-REQ-01937",
       "V10-REQ-01938"
+    ],
+    "dev.flow-export-history-narrow": [
+      "V10-REQ-01939",
+      "V10-REQ-01940",
+      "V10-REQ-01941"
     ]
   },
   "product_checks": [

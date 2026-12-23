@@ -284,6 +284,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.flow-formatting-sources-change", FlowFormattingSourcesChangeAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-edit-return-refresh", FlowEditReturnRefreshAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-find-agent-share", FlowFindAgentShareAsync).ConfigureAwait(false);
+        await Add(checks, "dev.flow-export-history-narrow", FlowExportHistoryNarrowAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -46315,6 +46316,161 @@ public sealed class VerificationRunner
             "Blank query/scope/link/conversation/intent/proposal strings, incomplete find/source/authorised/audience/dependent/grant lists or disabled discovery/agent/sharing safeguards were treated as valid");
 
         return "Flow Find and AI search: Find searches authored content and authorised rendered source sections grouping matches by placement; the same source region appearing twice yields two locations with one original identity and opening either scrolls to the chosen appearance; Ask AI uses This Flow as its initial scope, shows included sources and unavailable sections, cites original sections, may link to a Flow appearance and never implies an unavailable source was read. Contextual agent: the bottom agent bar opens the existing Flow conversation with the Flow and selected placement as explicit context; the source panel lists authorised originals and their Live/Pinned revisions; summarise/rearrange requests produce Flow-owned proposals while change-source requests open the owner's scoped edit and review; Open in Spaces continues the same conversation; the inline Report assistant is the same scoped conversation rather than a second task, memory or history; confirmed conversation records retain identities and provenance through migration. Share and source access: Share opens host audience controls with a source-access checklist showing whether proposed recipients can view each dependent original; Share originals invokes explicit source-owner sharing, Include snapshot prepares a permitted captured copy and Keep restricted references leaves unavailable originals as access placeholders; the primary Share Flow action shows the reviewed host audience and dependency outcome before commitment; Cancel leaves pending host changes uncommitted while independently completed source grants remain listed as separate effects. Validation certified\";";
+    }
+
+    private async Task<string> FlowExportHistoryNarrowAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FlowDistributionView> FlowAsync(FlowDistributionRequest request) =>
+            await rt.FlowDistribution.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await FlowAsync(new FlowDistributionRequest("ExportHistoryNarrow",
+            DocumentId: "flow-doc-1", Format: "PDF",
+            Formats: ["Native Flow", "PDF", "HTML"],
+            Destination: "Files / Exports/Flow.pdf",
+            DependencyList: ["Write · Quarterly plan · rev 12",
+                "Data · Sales workbook · rev 7"],
+            PdfPageSize: "A4", PdfOrientation: "Portrait", PdfMargins: "24 mm",
+            PdfHeadingPagination: true, PdfIncludeSourceLabel: true,
+            HtmlSelfContainedAssets: true,
+            StaticInteractiveFeatures: ["Embedded live chart hover", "Actions"],
+            PreviewRendersCompleteReadingSequenceIncludingLongTablesAndSourceLabels: true,
+            MissingSourcesResolvedOrExplicitlyExportedWithLabelledPlaceholders: true,
+            ExportNeverReplacesNativeFlowOrModifiesSource: true,
+            ExportReplacesNativeFlowOrModifiesSource: true,
+            HtmlHidesInteractiveFeaturesBecomingStatic: true,
+            MissingSourcesSilentlyOmitted: true,
+            PreviewOmitsLongTablesOrSourceLabels: true,
+            DestinationResult: "Exported to Files / Exports/Flow.pdf",
+            ReportsRealDestinationResult: true,
+            DestinationResultClaimsSuccessWithoutActualWrite: true,
+            TrackedAspects: ["Owned text", "Composition order", "Source bindings",
+                "Placement style", "Revision-policy changes"],
+            OwnedDifferences: ["Heading edited"],
+            SourceReferenceDifferences: ["Binding moved to Pinned"],
+            SourceVersionDifferences: ["Risk section revision updated"],
+            HistoryTracksOwnedTextCompositionOrderSourceBindingsPlacementStyleAndRevisionPolicyChanges: true,
+            HistoryOmitsSourceBindingsOrPolicyChanges: true,
+            HistoricalPreviewShowsRecordedBindingPoliciesAndAvailableCapturedRevisions: true,
+            DoesNotClaimHistoricalAppearanceWhenOnlyChangedLiveOriginalAvailable: true,
+            HistoricalPreviewClaimsHistoricalAppearanceFromChangedLiveOriginal: true,
+            RestoreCreatesNewCurrentFlowRevisionWithoutRevertingReferencedWriteDataCanvasFiles: true,
+            RestoreRevertsReferencedWriteDataAndCanvasFiles: true,
+            ComparisonMarksOwnedContentDifferencesSeparatelyFromSourceReferenceAndVersionDifferences: true,
+            ComparisonMergesOwnedAndSourceDifferences: true,
+            MarginUnits: 16,
+            OutlineAndSourcesOpenAsNamedDrawersBelowSharedWidth: true,
+            ReadingColumnTakesAvailableWidthWith16UnitMargins: true,
+            OnlyOneDrawerOpenAtATime: true,
+            MultipleDrawersOpenOrDrawerUnnamedOrWrongMargins: true,
+            InsertAndEditViewRemainInToolbarOrLabelledOverflow: true,
+            InsertEditViewRemovedOrHiddenInUnlabelledOverflow: true,
+            ActiveSourceBadgeAvailableThroughPlacementDetails: true,
+            TabShiftTabNavigateInteractiveElementsInReadingOrder: true,
+            OutlineArrowsNavigateHierarchy: true,
+            TabOrderSkipsReadingOrderOrOutlineArrowsBroken: true,
+            BlockMenusProvideMoveEarlierLaterAndNumericLayoutAlternatives: true,
+            BlockMenusLackMoveOrNumericAlternatives: true,
+            SourceLinksAndCaptionsReadableAtInterfaceZoomWithoutCanvasPanning: true,
+            SourceLinksOrCaptionsRequirePanningAtZoom: true)).ConfigureAwait(false);
+        Expect(all.ExportOffersNativeFlowPdfHtmlWithDependencyListAndCapturedRevision &&
+               all.Formats.SequenceEqual(
+                   ["Native Flow", "PDF", "HTML"], StringComparer.Ordinal) &&
+               all.PdfProvidesPageSizeOrientationMarginsHeadingPaginationAndSourceLabels &&
+               all.HtmlProvidesSelfContainedAssetsWherePermittedAndIdentifiesStaticInteractiveFeatures &&
+               all.StaticInteractiveFeatures.SequenceEqual(
+                   ["Embedded live chart hover", "Actions"], StringComparer.Ordinal) &&
+               all.PreviewRendersCompleteReadingSequenceIncludingLongTablesAndSourceLabels &&
+               !all.PreviewOmitsLongTablesOrSourceLabels &&
+               all.MissingSourcesResolvedOrExplicitlyExportedWithLabelledPlaceholders &&
+               !all.MissingSourcesSilentlyOmitted &&
+               all.ExportNeverReplacesNativeFlowOrModifiesSource &&
+               !all.ExportReplacesNativeFlowOrModifiesSource &&
+               all.ReportsRealDestinationResult && !all.DestinationResultClaimsSuccessWithoutActualWrite &&
+               all.HistoryTracksOwnedTextCompositionOrderSourceBindingsPlacementStyleAndRevisionPolicyChanges &&
+               all.TrackedAspects.SequenceEqual(
+                   ["Owned text", "Composition order", "Source bindings", "Placement style",
+                    "Revision-policy changes"], StringComparer.Ordinal) &&
+               !all.HistoryOmitsSourceBindingsOrPolicyChanges &&
+               all.HistoricalPreviewShowsRecordedBindingPoliciesAndAvailableCapturedRevisions &&
+               all.DoesNotClaimHistoricalAppearanceWhenOnlyChangedLiveOriginalAvailable &&
+               !all.HistoricalPreviewClaimsHistoricalAppearanceFromChangedLiveOriginal &&
+               all.RestoreCreatesNewCurrentFlowRevisionWithoutRevertingReferencedWriteDataCanvasFiles &&
+               !all.RestoreRevertsReferencedWriteDataAndCanvasFiles &&
+               all.ComparisonMarksOwnedContentDifferencesSeparatelyFromSourceReferenceAndVersionDifferences &&
+               all.OwnedDifferences.SequenceEqual(["Heading edited"], StringComparer.Ordinal) &&
+               all.SourceReferenceDifferences.SequenceEqual(["Binding moved to Pinned"], StringComparer.Ordinal) &&
+               all.SourceVersionDifferences.SequenceEqual(
+                   ["Risk section revision updated"], StringComparer.Ordinal) &&
+               !all.ComparisonMergesOwnedAndSourceDifferences &&
+               all.OutlineAndSourcesOpenAsNamedDrawersBelowSharedWidth &&
+               all.ReadingColumnTakesAvailableWidthWith16UnitMargins &&
+               all.OnlyOneDrawerOpenAtATime &&
+               !all.MultipleDrawersOpenOrDrawerUnnamedOrWrongMargins &&
+               all.InsertAndEditViewRemainInToolbarOrLabelledOverflow &&
+               !all.InsertEditViewRemovedOrHiddenInUnlabelledOverflow &&
+               all.ActiveSourceBadgeAvailableThroughPlacementDetails &&
+               all.TabShiftTabNavigateInteractiveElementsInReadingOrder &&
+               all.OutlineArrowsNavigateHierarchy &&
+               !all.TabOrderSkipsReadingOrderOrOutlineArrowsBroken &&
+               all.BlockMenusProvideMoveEarlierLaterAndNumericLayoutAlternatives &&
+               !all.BlockMenusLackMoveOrNumericAlternatives &&
+               all.SourceLinksAndCaptionsReadableAtInterfaceZoomWithoutCanvasPanning &&
+               !all.SourceLinksOrCaptionsRequirePanningAtZoom,
+            "Flow export/history/narrow did not satisfy Native/PDF/HTML formats with dependency list/revisions, PDF/HTML/preview/missing-source/real-destination behavior, non-mutating export, historical bindings/live-vs-historical honesty, new-revision restore isolation, separated comparison differences, 16-unit reading margins, named single drawers, labelled toolbar overflow/active-source badge, reading-order Tab, outline hierarchy arrows, block move/numeric alternatives or zoom-readable links/captions");
+
+        var wrong = await FlowAsync(new FlowDistributionRequest("ExportHistoryNarrow",
+            Format: "", Formats: ["Native Flow", "PDF"], Destination: "",
+            DependencyList: [], PdfPageSize: "", PdfOrientation: "",
+            PdfMargins: "", PdfHeadingPagination: false, PdfIncludeSourceLabel: false,
+            HtmlSelfContainedAssets: false, StaticInteractiveFeatures: [],
+            PreviewRendersCompleteReadingSequenceIncludingLongTablesAndSourceLabels: false,
+            MissingSourcesResolvedOrExplicitlyExportedWithLabelledPlaceholders: false,
+            ExportNeverReplacesNativeFlowOrModifiesSource: false,
+            DestinationResult: "", ReportsRealDestinationResult: true,
+            TrackedAspects: ["Owned text"],
+            HistoryTracksOwnedTextCompositionOrderSourceBindingsPlacementStyleAndRevisionPolicyChanges: true,
+            HistoricalPreviewShowsRecordedBindingPoliciesAndAvailableCapturedRevisions: false,
+            DoesNotClaimHistoricalAppearanceWhenOnlyChangedLiveOriginalAvailable: false,
+            OwnedDifferences: [], SourceReferenceDifferences: [], SourceVersionDifferences: [],
+            RestoreCreatesNewCurrentFlowRevisionWithoutRevertingReferencedWriteDataCanvasFiles: false,
+            ComparisonMarksOwnedContentDifferencesSeparatelyFromSourceReferenceAndVersionDifferences: true,
+            MarginUnits: 8,
+            OutlineAndSourcesOpenAsNamedDrawersBelowSharedWidth: false,
+            ReadingColumnTakesAvailableWidthWith16UnitMargins: true,
+            OnlyOneDrawerOpenAtATime: false,
+            InsertAndEditViewRemainInToolbarOrLabelledOverflow: false,
+            ActiveSourceBadgeAvailableThroughPlacementDetails: false,
+            TabShiftTabNavigateInteractiveElementsInReadingOrder: false,
+            OutlineArrowsNavigateHierarchy: false,
+            BlockMenusProvideMoveEarlierLaterAndNumericLayoutAlternatives: false,
+            SourceLinksAndCaptionsReadableAtInterfaceZoomWithoutCanvasPanning: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.ExportOffersNativeFlowPdfHtmlWithDependencyListAndCapturedRevision &&
+               !wrong.PdfProvidesPageSizeOrientationMarginsHeadingPaginationAndSourceLabels &&
+               !wrong.HtmlProvidesSelfContainedAssetsWherePermittedAndIdentifiesStaticInteractiveFeatures &&
+               !wrong.PreviewRendersCompleteReadingSequenceIncludingLongTablesAndSourceLabels &&
+               !wrong.MissingSourcesResolvedOrExplicitlyExportedWithLabelledPlaceholders &&
+               !wrong.ExportNeverReplacesNativeFlowOrModifiesSource &&
+               !wrong.ReportsRealDestinationResult &&
+               !wrong.HistoryTracksOwnedTextCompositionOrderSourceBindingsPlacementStyleAndRevisionPolicyChanges &&
+               !wrong.HistoricalPreviewShowsRecordedBindingPoliciesAndAvailableCapturedRevisions &&
+               !wrong.DoesNotClaimHistoricalAppearanceWhenOnlyChangedLiveOriginalAvailable &&
+               !wrong.RestoreCreatesNewCurrentFlowRevisionWithoutRevertingReferencedWriteDataCanvasFiles &&
+               !wrong.ComparisonMarksOwnedContentDifferencesSeparatelyFromSourceReferenceAndVersionDifferences &&
+               !wrong.OutlineAndSourcesOpenAsNamedDrawersBelowSharedWidth &&
+               !wrong.ReadingColumnTakesAvailableWidthWith16UnitMargins &&
+               !wrong.OnlyOneDrawerOpenAtATime &&
+               !wrong.InsertAndEditViewRemainInToolbarOrLabelledOverflow &&
+               !wrong.ActiveSourceBadgeAvailableThroughPlacementDetails &&
+               !wrong.TabShiftTabNavigateInteractiveElementsInReadingOrder &&
+               !wrong.OutlineArrowsNavigateHierarchy &&
+               !wrong.BlockMenusProvideMoveEarlierLaterAndNumericLayoutAlternatives &&
+               !wrong.SourceLinksAndCaptionsReadableAtInterfaceZoomWithoutCanvasPanning,
+            "Incomplete format/dependency/static/aspect/difference lists, blank format/destination/PDF/result strings, wrong margin units or disabled export/history/narrow safeguards were treated as valid");
+
+        return "Flow export: Export offers Native Flow, PDF and HTML with a dependency list and captured revision for every included source; PDF provides page size, orientation, margins, heading pagination and include-source-label options; HTML supports self-contained assets where permitted and identifies interactive features that become static; preview renders the complete reading sequence including long tables and source labels; missing sources are resolved or explicitly exported with labelled placeholders; export never replaces the native Flow or modifies a source and reports the real destination result. Flow history and restoration: history tracks owned text, composition order, source bindings, placement style and revision-policy changes; historical preview shows recorded binding policies and available captured revisions without claiming a historical appearance when only a changed live original is available; Restore creates a new current Flow revision without reverting referenced Write/Data/Canvas files; comparison separates owned-content differences from source-reference and source-version differences. Narrow layout and keyboard: below shared thresholds Outline and Sources open as named drawers with only one open at a time; the reading column takes available width with 16-unit margins; Insert and Edit/View remain in the app toolbar or labelled overflow and the active source badge stays available through placement details; Tab/Shift+Tab follow reading order, outline arrows navigate hierarchy, block menus provide Move earlier/later and numeric layout alternatives, and source links/captions remain readable at interface zoom without canvas panning. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
