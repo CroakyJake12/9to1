@@ -275,6 +275,7 @@ public sealed class V10Runtime
         PresentVariantMerge = new PresentVariantMergeService();
         PresentOutputAccessibility = new PresentOutputAccessibilityService();
         CanvasShell = new CanvasShellService();
+        CanvasTools = new CanvasToolsService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -514,6 +515,7 @@ public sealed class V10Runtime
     public IPresentVariantMergeService PresentVariantMerge { get; }
     public IPresentOutputAccessibilityService PresentOutputAccessibility { get; }
     public ICanvasShellService CanvasShell { get; }
+    public ICanvasToolsService CanvasTools { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

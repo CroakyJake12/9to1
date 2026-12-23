@@ -259,6 +259,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-variant-merge-return", PresentVariantMergeReturnAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-output-accessibility", PresentOutputAccessibilityAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-shell-top-controls", CanvasShellTopControlsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.canvas-tools-options-ownership", CanvasToolsOptionsOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -42959,6 +42960,141 @@ public sealed class VerificationRunner
             "Blank document name/saving state/tool/selection, invalid mode, incomplete menu lists or disabled top-control/accessibility/tool-stability safeguards were treated as valid");
 
         return "Canvas section and top controls: the upper left contains the Canvas app icon beside the Canvas menu button followed by a separate title capsule with document name, saving state and downward chevron; the Canvas menu opens New, Open, Import, Save, Save a copy, Find, Export, Print, Version history, Document tools and Return to Start; Document tools opens the shared Save as template/Document theme/Components/Comments/Document properties/Move/Move to trash menu preserving object selection and drawing-tool state; the title capsule opens Rename, Location, Document information and Copy artifact reference; the upper right has the Infinite canvas/Paged document-mode indicator followed by collaborators and Canvas settings; icons without visible labels keep accessible names and hover labels; opening any menu does not change the active drawing tool. Validation certified\";";
+    }
+
+    private async Task<string> CanvasToolsOptionsOwnershipAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CanvasToolsView> ToolsAsync(CanvasToolsRequest request) =>
+            await rt.CanvasTools.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ToolsAsync(new CanvasToolsRequest("CanvasTools",
+            DocumentId: "canvas-doc-1", ActiveTool: "Pen",
+            ToolOrder: ["Select", "Pan", "Pen", "Eraser", "Insert", "Tools", "AI"],
+            ToolIcons: ["pointer", "hand", "pen", "eraser", "plus", "wrench", "sparkle"],
+            BottomToolbarContainsSelectPanPenEraserInsertToolsAiInOrderWithIcons: true,
+            OnlyActiveToolExpandsTextLabelAllNamedForAssistiveTechAndHover: true,
+            SelectingToolEndsOrCancelsUnfinishedGestureBeforeChangingMode: true,
+            ReselectingPenOpensPenPresets: true,
+            ReselectingOtherToolFocusesExistingOptions: true,
+            ToolbarButtonsDoNotReorderWhenDragged: true,
+            ToolSelectionIsPersonalWorkspaceStateAndDoesNotCreateDocumentRevision: true,
+            ToolSelectionCreatesDocumentRevision: true,
+            ToolbarReordersOnDrag: true,
+            ActiveToolSelectionLeavesUnfinishedGesture: true,
+            OptionsHostLocation: "Immediately above bottom toolbar",
+            AgentDraft: "Explain this selection", ConversationId: "conv-1",
+            OptionsTitle: "Pen settings",
+            PenSettingsSelectionControlsInsertionChoicesAndAgentUseSameOptionsHostAboveToolbar: true,
+            ChoosingAiReplacesToolControlsWithComposerSwitchingToPenHidesRetainingDraftAndConversation: true,
+            RunningHiddenSessionExposesSparkleIndicatorBesideAiReopeningSameSession: true,
+            DeeperOptionsUseOneBoundedPopoverOrInspectorAssociatedWithOpenerWithTitleAndCloseButton: true,
+            ClickingOutsideOrEscapeDismissesTemporaryMenuWithoutDrawingOrSelectingBehind: true,
+            ClickingOutsideOrEscapeDrawsOrSelectsBehind: true,
+            SwitchingToPenDiscardsAgentDraftOrConversation: true,
+            HiddenSessionOpensDifferentSession: true,
+            MultipleOptionsHostsOrUnboundedPopovers: true,
+            SelectedObjectId: "shape-2",
+            SupportedPresentationOverrides: ["Visibility", "Opacity"],
+            LinkedSourceApp: "Frame",
+            CanvasOwnsPositionSizeRotationLayerMembershipAndSupportedPresentationOverrides: true,
+            SharedEngineOwnsEditableTextPathAndTableSemanticsAndLinkedSourceAppRetainsOriginalContent: true,
+            EnterOpensSupportedInnerEditorEscapeReturnsOutwardReverseOrder: true,
+            UndoAndClipboardFirstReachActiveInnerEditorThenCanvasWhenCanvasOwnsFocus: true,
+            RendererFailureRetainsTypedObjectAndPayloadInSelectablePlaceholderWithRetryOrOpenOriginal: true,
+            RendererFailurePayload: "shape-2.saved.json",
+            RendererFailureDropsTypedObjectOrPayload: true,
+            UndoSkipsInnerEditorOrConsumesCanvasFirst: true,
+            EscapeLeavesOutwardOrderIncorrect: true,
+            CanvasClaimsLinkedSourceOriginalContent: true)).ConfigureAwait(false);
+        Expect(all.BottomToolbarContainsSelectPanPenEraserInsertToolsAiInOrderWithIcons &&
+               all.ToolOrder.SequenceEqual(
+                   ["Select", "Pan", "Pen", "Eraser", "Insert", "Tools", "AI"],
+                   StringComparer.Ordinal) &&
+               all.ToolIcons.SequenceEqual(
+                   ["pointer", "hand", "pen", "eraser", "plus", "wrench", "sparkle"],
+                   StringComparer.Ordinal) &&
+               all.OnlyActiveToolExpandsTextLabelAllNamedForAssistiveTechAndHover &&
+               all.SelectingToolEndsOrCancelsUnfinishedGestureBeforeChangingMode &&
+               !all.ActiveToolSelectionLeavesUnfinishedGesture &&
+               all.ReselectingPenOpensPenPresets &&
+               all.ReselectingOtherToolFocusesExistingOptions &&
+               all.ToolbarButtonsDoNotReorderWhenDragged && !all.ToolbarReordersOnDrag &&
+               all.ToolSelectionIsPersonalWorkspaceStateAndDoesNotCreateDocumentRevision &&
+               !all.ToolSelectionCreatesDocumentRevision &&
+               all.PenSettingsSelectionControlsInsertionChoicesAndAgentUseSameOptionsHostAboveToolbar &&
+               all.OptionsHostLocation == "Immediately above bottom toolbar" &&
+               all.ChoosingAiReplacesToolControlsWithComposerSwitchingToPenHidesRetainingDraftAndConversation &&
+               !all.SwitchingToPenDiscardsAgentDraftOrConversation &&
+               all.RunningHiddenSessionExposesSparkleIndicatorBesideAiReopeningSameSession &&
+               !all.HiddenSessionOpensDifferentSession &&
+               all.DeeperOptionsUseOneBoundedPopoverOrInspectorAssociatedWithOpenerWithTitleAndCloseButton &&
+               !all.MultipleOptionsHostsOrUnboundedPopovers &&
+               all.ClickingOutsideOrEscapeDismissesTemporaryMenuWithoutDrawingOrSelectingBehind &&
+               !all.ClickingOutsideOrEscapeDrawsOrSelectsBehind &&
+               all.CanvasOwnsPositionSizeRotationLayerMembershipAndSupportedPresentationOverrides &&
+               all.SupportedPresentationOverrides.SequenceEqual(
+                   ["Visibility", "Opacity"], StringComparer.Ordinal) &&
+               all.SharedEngineOwnsEditableTextPathAndTableSemanticsAndLinkedSourceAppRetainsOriginalContent &&
+               all.EnterOpensSupportedInnerEditorEscapeReturnsOutwardReverseOrder &&
+               !all.EscapeLeavesOutwardOrderIncorrect &&
+               all.UndoAndClipboardFirstReachActiveInnerEditorThenCanvasWhenCanvasOwnsFocus &&
+               !all.UndoSkipsInnerEditorOrConsumesCanvasFirst &&
+               all.RendererFailureRetainsTypedObjectAndPayloadInSelectablePlaceholderWithRetryOrOpenOriginal &&
+               !all.RendererFailureDropsTypedObjectOrPayload &&
+               !all.CanvasClaimsLinkedSourceOriginalContent,
+            "Canvas tools/options/ownership did not satisfy ordered Select/Pan/Pen/Eraser/Insert/Tools/AI with required icons, single expanded active label with assistive/hover names, unfinished-gesture cancellation, Pen presets/other-tool option focus, non-reordering non-revision tool selection, shared options host above toolbar, AI composer/draft/conversation retention, hidden-session sparkle reopen, bounded opener-associated popover, outside/Escape dismissal, Canvas vs shared-engine vs linked-source ownership, Enter/Escape order, inner-editor-first undo/clipboard or renderer-failure placeholder retention");
+
+        var wrong = await ToolsAsync(new CanvasToolsRequest("CanvasTools",
+            ActiveTool: "Move",
+            ToolOrder: ["Select", "Pan", "Pen", "Eraser", "Insert", "Tools"],
+            ToolIcons: ["pointer", "hand", "pen"],
+            BottomToolbarContainsSelectPanPenEraserInsertToolsAiInOrderWithIcons: true,
+            OnlyActiveToolExpandsTextLabelAllNamedForAssistiveTechAndHover: false,
+            SelectingToolEndsOrCancelsUnfinishedGestureBeforeChangingMode: false,
+            ReselectingPenOpensPenPresets: false,
+            ReselectingOtherToolFocusesExistingOptions: false,
+            ToolbarButtonsDoNotReorderWhenDragged: false,
+            ToolSelectionIsPersonalWorkspaceStateAndDoesNotCreateDocumentRevision: false,
+            OptionsHostLocation: "Top of window", AgentDraft: "", ConversationId: "",
+            OptionsTitle: "",
+            PenSettingsSelectionControlsInsertionChoicesAndAgentUseSameOptionsHostAboveToolbar: true,
+            ChoosingAiReplacesToolControlsWithComposerSwitchingToPenHidesRetainingDraftAndConversation: true,
+            RunningHiddenSessionExposesSparkleIndicatorBesideAiReopeningSameSession: false,
+            DeeperOptionsUseOneBoundedPopoverOrInspectorAssociatedWithOpenerWithTitleAndCloseButton: true,
+            ClickingOutsideOrEscapeDismissesTemporaryMenuWithoutDrawingOrSelectingBehind: false,
+            SelectedObjectId: "", SupportedPresentationOverrides: [],
+            LinkedSourceApp: "",
+            CanvasOwnsPositionSizeRotationLayerMembershipAndSupportedPresentationOverrides: true,
+            SharedEngineOwnsEditableTextPathAndTableSemanticsAndLinkedSourceAppRetainsOriginalContent: true,
+            EnterOpensSupportedInnerEditorEscapeReturnsOutwardReverseOrder: false,
+            UndoAndClipboardFirstReachActiveInnerEditorThenCanvasWhenCanvasOwnsFocus: false,
+            RendererFailureRetainsTypedObjectAndPayloadInSelectablePlaceholderWithRetryOrOpenOriginal: true,
+            RendererFailurePayload: "",
+            UndoSkipsInnerEditorOrConsumesCanvasFirst: true,
+            EscapeLeavesOutwardOrderIncorrect: true,
+            CanvasClaimsLinkedSourceOriginalContent: true)).ConfigureAwait(false);
+        Expect(!wrong.BottomToolbarContainsSelectPanPenEraserInsertToolsAiInOrderWithIcons &&
+               !wrong.OnlyActiveToolExpandsTextLabelAllNamedForAssistiveTechAndHover &&
+               !wrong.SelectingToolEndsOrCancelsUnfinishedGestureBeforeChangingMode &&
+               !wrong.ReselectingPenOpensPenPresets &&
+               !wrong.ReselectingOtherToolFocusesExistingOptions &&
+               !wrong.ToolbarButtonsDoNotReorderWhenDragged &&
+               !wrong.ToolSelectionIsPersonalWorkspaceStateAndDoesNotCreateDocumentRevision &&
+               !wrong.PenSettingsSelectionControlsInsertionChoicesAndAgentUseSameOptionsHostAboveToolbar &&
+               !wrong.ChoosingAiReplacesToolControlsWithComposerSwitchingToPenHidesRetainingDraftAndConversation &&
+               !wrong.RunningHiddenSessionExposesSparkleIndicatorBesideAiReopeningSameSession &&
+               !wrong.DeeperOptionsUseOneBoundedPopoverOrInspectorAssociatedWithOpenerWithTitleAndCloseButton &&
+               !wrong.ClickingOutsideOrEscapeDismissesTemporaryMenuWithoutDrawingOrSelectingBehind &&
+               !wrong.CanvasOwnsPositionSizeRotationLayerMembershipAndSupportedPresentationOverrides &&
+               !wrong.SharedEngineOwnsEditableTextPathAndTableSemanticsAndLinkedSourceAppRetainsOriginalContent &&
+               !wrong.EnterOpensSupportedInnerEditorEscapeReturnsOutwardReverseOrder &&
+               !wrong.UndoAndClipboardFirstReachActiveInnerEditorThenCanvasWhenCanvasOwnsFocus &&
+               !wrong.RendererFailureRetainsTypedObjectAndPayloadInSelectablePlaceholderWithRetryOrOpenOriginal,
+            "Invalid active tool, incomplete order/icons, wrong options host, blank draft/conversation/title/object/source/payload or disabled tool/options/ownership safeguards were treated as valid");
+
+        return "Canvas primary tool order and shared options host: the bottom toolbar contains Select, Pan, Pen, Eraser, Insert, Tools and AI in that order with pointer/hand/pen/eraser/plus/wrench/sparkle icons; only the active tool expands its text label while every tool stays named for assistive technology and hover; selecting a tool ends or cancels an unfinished gesture before changing mode; reselecting Pen opens Pen presets and reselecting another tool focuses its existing options; toolbar buttons never reorder when dragged; tool selection is personal workspace state and creates no document revision. Pen settings, selection controls, insertion choices and the Canvas Contextual Agent share the same options host immediately above the bottom toolbar; choosing AI replaces tool controls with the composer while switching to Pen hides it and retains the draft/conversation; a running hidden session exposes a sparkle indicator beside AI that reopens the same session; deeper options use one bounded popover/inspector associated with the opener with title and close button; clicking outside or Escape dismisses temporary menus without drawing or selecting behind them. Canvas owns object position/size/rotation/layer membership/supported presentation overrides, the shared engine owns editable text/path/table semantics and separately linked source apps retain original content; Enter opens the supported inner editor and Escape returns outward in reverse order; undo/clipboard first reach the active inner editor then canvas when canvas owns focus; renderer failures retain the typed object and saved payload in a selectable placeholder with Retry/Open original. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

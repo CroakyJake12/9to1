@@ -1970,6 +1970,11 @@
       "V10-REQ-01860",
       "V10-REQ-01861",
       "V10-REQ-01862"
+    ],
+    "dev.canvas-tools-options-ownership": [
+      "V10-REQ-01863",
+      "V10-REQ-01864",
+      "V10-REQ-01865"
     ]
   },
   "product_checks": [
