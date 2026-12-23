@@ -134,3 +134,41 @@ file move was applied.
   `organise-conv-1` synthetic account/items and proposed move while Automations
   UI rendered independently. Nothing was sent or applied.
 - Evidence: `organise-automations-verified.png`.
+
+## Files search-result owning application and selection verified (2026-12-23)
+
+- Created product `ApplicationRegistration` `app.files` (“Files”, version 10.1.0,
+  entry point `files`, resource type `app.files`, supported platforms
+  linux-x64/windows-x64/macos-arm64, open/create routes). Canonical
+  `platform.host.json` records `apps["app.files"]`; audit
+  `app.registration_changed allowed`.
+- Registered canonical resource type `app.files/app.files` and synthetic actual
+  resource `search-file-1@1` “Synthetic search result” owned by `app.files`.
+  Audit `resource.type_registered`, `resource.created`.
+- Also fixed a real usability defect: the Organise embedded conversation panel
+  was clipped with no vertical scrolling, making the search-result section
+  unreachable at 1438×893. Added `VerticalScrolling="True"` /
+  `HorizontalScrolling="False"`; Release build succeeded with 0 errors.
+- In the real Organise panel selected search result:
+  - result `search-file-1`, source app `app.files`, revision `1`
+  - canonical `info.organise-context.json` retained `selection-search-file-1`
+    with `opened = true`, `outcome = "opened"`, target resource
+    `app.files/app.files/search-file-1@1`, `retainedInTask = true` and source
+    identity `search-result:search-file-1:app.files:app.files:search-file-1@1`.
+  - UI message: “Selected search result search-file-1 opened the actual item
+    app.files/app.files/search-file-1@1 and retains its source identity
+    search-result:search-file-1:app.files:app.files:search-file-1@1 in the task.”
+  - Audit `resource.opened allowed` and
+    `organise_context.search_result_opened search-file-1`.
+  - Evidence: `organise-search-result-selected.png`,
+    `platform.host.json`, `info.organise-context.json`,
+    `info.resources.json`, `audit-actions.txt`.
+
+## Remaining platform/profile limitations
+
+- Connect and Planner are not installed as Organise apps in this disposable
+  profile; their app contexts exist only as synthetic canonical records, so
+  installed-app launches for them cannot be exercised here.
+- R-0012’s actionable Files search-result owner gap is resolved and the
+  Files/Organise composer, attach, move proposal, calendar, message draft and
+  search-result selection flows are verified in the real UI.

@@ -1,8 +1,53 @@
-2026-12-21T23:26:47.8332003+00:00  organise_context.conversation_started  organise-conv-1
-2026-12-21T23:28:07.9969742+00:00  organise_context.items_attached  organise-conv-1
-2026-12-21T23:29:16.5926513+00:00  organise_context.items_attached  organise-conv-1
-2026-12-21T23:29:18.3075773+00:00  organise_context.move_rename_proposed  organise-conv-1
-2026-12-21T23:31:17.8826122+00:00  organise_context.calendar_change_proposed  organise-conv-1
-2026-12-21T23:32:22.6690073+00:00  organise_context.message_draft_opened  organise-conv-1
-2026-12-21T23:32:24.3453643+00:00  organise_context.message_draft_updated  organise-conv-1
-2026-12-21T23:48:21.911792+00:00  organise_context.search_result_unavailable  organise-conv-1
+45 2026-12-21T16:31:04.64999+00:00 resource.type_registered outcome=allowed
+46 2026-12-21T16:31:04.6534616+00:00 resource.type_registered outcome=allowed
+47 2026-12-21T16:31:04.6544873+00:00 resource.type_registered outcome=allowed
+48 2026-12-21T16:31:04.6553273+00:00 resource.type_registered outcome=allowed
+49 2026-12-21T16:31:04.6556144+00:00 resource.type_registered outcome=allowed
+50 2026-12-21T16:31:04.6559457+00:00 resource.type_registered outcome=allowed
+51 2026-12-21T16:31:04.6563852+00:00 resource.type_registered outcome=allowed
+52 2026-12-21T16:31:04.6568559+00:00 resource.type_registered outcome=allowed
+53 2026-12-21T16:31:04.6573443+00:00 resource.type_registered outcome=allowed
+54 2026-12-21T16:31:04.657602+00:00 resource.type_registered outcome=allowed
+55 2026-12-21T16:31:04.6580408+00:00 resource.type_registered outcome=allowed
+56 2026-12-21T16:31:04.6583666+00:00 resource.type_registered outcome=allowed
+281 2026-12-21T23:26:47.8332003+00:00 organise_context.conversation_started outcome=files
+282 2026-12-21T23:28:07.9969742+00:00 organise_context.items_attached outcome=organise-conv-1
+283 2026-12-21T23:29:16.5926513+00:00 organise_context.items_attached outcome=organise-conv-1
+284 2026-12-21T23:29:18.3075773+00:00 organise_context.move_rename_proposed outcome=move-1
+285 2026-12-21T23:31:17.8826122+00:00 organise_context.calendar_change_proposed outcome=calendar-1
+286 2026-12-21T23:32:22.6690073+00:00 organise_context.message_draft_opened outcome=draft-1
+287 2026-12-21T23:32:24.3453643+00:00 organise_context.message_draft_updated outcome=draft-1
+317 2026-12-21T23:48:21.9062277+00:00 resource.open_owner_missing outcome=missing_owner
+318 2026-12-21T23:48:21.911792+00:00 organise_context.search_result_unavailable outcome=result-1:missing-owner
+1265 2026-12-22T19:25:46.1067679+00:00 organise_context.composer_bound outcome=folder
+1266 2026-12-22T19:26:46.2873823+00:00 organise_context.composer_draft_updated outcome=organise-conv-1
+1267 2026-12-22T19:26:48.2048114+00:00 organise_context.composer_expanded outcome=organise-conv-1
+1268 2026-12-22T19:32:50.2028195+00:00 organise_context.conversation_started outcome=planner
+1269 2026-12-22T19:37:06.1830676+00:00 organise_context.composer_bound outcome=schedule
+1270 2026-12-22T19:38:53.4867408+00:00 organise_context.conversation_started outcome=connect
+1271 2026-12-22T19:39:02.0724505+00:00 organise_context.composer_bound outcome=message
+1272 2026-12-22T19:39:24.1625257+00:00 organise_context.conversation_started outcome=maps
+1273 2026-12-22T19:39:32.9434764+00:00 organise_context.composer_bound outcome=route
+1274 2026-12-22T19:39:55.2941666+00:00 organise_context.conversation_started outcome=collection
+1275 2026-12-22T19:40:03.9503804+00:00 organise_context.composer_bound outcome=collection
+1310 2026-12-22T20:14:07.5624481+00:00 resource.created outcome=allowed
+1311 2026-12-22T20:14:07.6431121+00:00 resource.created outcome=allowed
+1312 2026-12-22T20:14:07.6561466+00:00 resource.created outcome=allowed
+1314 2026-12-22T20:14:07.7132307+00:00 resource.created outcome=allowed
+1389 2026-12-22T21:11:32.9031938+00:00 resource.created outcome=allowed
+1390 2026-12-22T21:11:32.9242773+00:00 resource.created outcome=allowed
+1392 2026-12-22T21:11:32.9353451+00:00 resource.created outcome=allowed
+1431 2026-12-22T21:30:37.1856283+00:00 resource.created outcome=allowed
+1432 2026-12-22T21:30:37.2164163+00:00 resource.created outcome=allowed
+1434 2026-12-22T21:30:37.2291011+00:00 resource.created outcome=allowed
+1693 2026-12-23T04:36:32.068842+00:00 resource.created outcome=allowed
+1702 2026-12-23T04:37:59.4433734+00:00 resource.created outcome=allowed
+1711 2026-12-23T04:53:40.7952791+00:00 resource.created outcome=allowed
+1779 2026-12-23T07:19:37.0584619+00:00 app.registration_changed outcome=allowed
+1780 2026-12-23T07:19:37.1046115+00:00 resource.type_registered outcome=allowed
+1781 2026-12-23T07:19:37.1165353+00:00 resource.created outcome=allowed
+1811 2026-12-23T07:50:03.3969462+00:00 haven_context.opened outcome=opened
+1812 2026-12-23T08:03:35.8529466+00:00 resource.open_owner_missing outcome=missing_owner
+1813 2026-12-23T08:03:35.8657308+00:00 organise_context.search_result_unavailable outcome=result-1:missing-owner
+1814 2026-12-23T08:08:28.6520596+00:00 resource.opened outcome=allowed
+1815 2026-12-23T08:08:28.6607942+00:00 organise_context.search_result_opened outcome=search-file-1
