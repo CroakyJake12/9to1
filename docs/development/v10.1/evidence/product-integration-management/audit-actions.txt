@@ -23,3 +23,4 @@
 1621 2026-12-23T02:46:32.320546+00:00 integration_control.enabled outcome=Disable Control
 1622 2026-12-23T02:48:23.1971723+00:00 integration_control.settings_saved outcome=apiKey,tone
 1623 2026-12-23T02:49:41.2305914+00:00 integration_control.preset_applied outcome=task:task-ctrl-1
+1653 2026-12-23T03:41:44.3457206+00:00 integration_package.attach_result_selected outcome=act-item-1

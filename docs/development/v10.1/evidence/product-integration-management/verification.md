@@ -209,3 +209,19 @@ Synthetic MCP configuration was exercised in the real Integrations panel:
   real UI, followed by close.
 - Still unverified: Attach select/close, Control row selection, search, pill and
   readiness UI. R-0025 remains **ACKNOWLEDGED**.
+
+## Select attach result re-verified (2026-12-23)
+
+- After relaunching the rebuilt Release app, opened **Attach navigation** and ran
+  **Search attach** (`actions`, query `synthetic`), which returned
+  `pkg-1/act-item-1`.
+- Clicked **Select attach result** using the corrected exact query position in the
+  existing draft `Please Use synthetic and continue`. Canonical audit recorded
+  `integration_package.attach_result_selected act-item-1`. Canonical replacement
+  retained the rest of the draft and existing references, produced the inline
+  action reference and did not execute or grant permission.
+  Evidence: `12-attach-result-selected.png`, `audit-actions.txt`.
+- **Attach close** was not yet present as a visible control; a Close attach row
+  (close method `escape`, typed search text, existing references and Close attach
+  button) was added to the CUI/view with canonical `CloseAttachAsync`; rebuild is
+  running.
