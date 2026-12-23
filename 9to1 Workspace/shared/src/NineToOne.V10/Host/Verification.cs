@@ -244,6 +244,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-slides-rail", PresentSlidesRailAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-layouts-masters-selection", PresentLayoutsMastersSelectionAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-properties-statistics", PresentPropertiesStatisticsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-insert-connections", PresentInsertConnectionsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -40871,6 +40872,192 @@ public sealed class VerificationRunner
             "Wrong inspector title/no close/blank field, failed commit/escape/Mixed/invalid explanation, disabled grouping/layer controls, missing parent, disabled text/overflow/font controls, missing notes/statistics scope/controls, enabled Selection without eligible text, disabled hidden skip/rate or negative rate/time/scope disclosure were treated as valid");
 
         return "Present precise properties, arrangement, text, notes and statistics: the Properties inspector opens at right with title and X, showing the selected object's name/type first then paired X/Y, Width/Height, aspect-lock and Rotation in displayed units, with Typography for text objects and Fill/outline/Opacity for supported objects; Enter commits the edited field to the captured selection, Escape restores the last committed value, Mixed remains Mixed until explicitly set and invalid dimensions/non-finite numbers/unsupported units show an inline explanation without coercion. Group creates one parent for compatible objects retaining child identities and visible positions; Ungroup removes the parent preserving transformed appearance; Layers lists objects in stacking order with names, type icons, visibility and lock controls; selecting a row selects/reveals the object; grip dragging previews stacking within its named parent and Move up/down provide equivalents; hidden objects remain listed/saved and locked objects remain inspectable/selectable from Layers with editing disabled until explicitly unlocked. Text uses the shared formatting engine in toolbar and inspector, applies range formatting to ranges and compatible styles to text boxes without a range, labels Text colour separately from shape Fill, opens exact overflow content with Resize box/Change font size/Auto-fit choices, shows Auto-fit as an explicit object setting without silently shrinking unrelated slides and retains authored font identity beside rendering fallback. Slide Notes expands a rich-text pane below the stage with a draggable/keyboard divider, identifies the active slide and offers Collapse, preserves previous notes drafts on slide change and Text statistics opens a compact right panel with Selection/Current slide/Current notes/All slides/All notes/Slides and notes scopes, Words/Characters with and without spaces and combined Slide text/Speaker notes subtotals, counting semantic text only and disabling Selection with Select text first when no eligible text is selected; notes stay private unless explicitly included. Statistics places Exclude hidden/skipped slides beneath Scope on by default for presentation totals, excludes both those slides' text and notes while current-slide/current-notes retain their target labelled Hidden/skipped, and Speaking estimate shows editable Words per minute defaulting to 130 with Estimated notes speaking time using eligible notes words divided by that rate, naming its notes scope and estimate status, showing No notes in this scope for slide-only/text-only scopes, committing positive finite rates on Enter/valid blur with pending invalid input and Escape restoration, and keeping filters/rate personal without altering authored content or running timers. Validation certified\";";
+    }
+
+    private async Task<string> PresentInsertConnectionsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentInsertView> InsertAsync(PresentInsertRequest request) =>
+            await rt.PresentInsert.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await InsertAsync(new PresentInsertRequest("InsertConnections",
+            PresentationId: "present-deck-1", SlideId: "slide-2",
+            CatalogueCategories: ["Text", "Shapes", "Image", "Table", "Chart", "Equation",
+                "Graph", "Ink", "Media", "Flowchart and connectors", "Custom shape"],
+            CatalogueShowsIconLabelAndChevronForFurtherChoice: true,
+            SelectingCategoryBrowsesWithoutCreatingObject: true,
+            ChoosingDrawableArmsToolChangesCursorShowsPlacementHint: true,
+            ClickingSlideInsertsDefaultSizedItem: true,
+            DraggingDefinesBounds: true,
+            EscapeCancelsArmedTool: true,
+            SuccessfulInsertionSelectsRevealsPropertiesAndAddsOneUndoOperation: true,
+            SelectingCategoryCreatesObject: true,
+            EscapeLeavesToolArmed: true,
+            SuccessfulInsertionAddsMultipleUndoOperations: true,
+            TextChoices: ["Text box", "Heading", "Paragraph"],
+            TextUsesPresentationNamedStyles: true,
+            TableOpensLabelledRowColumnChooserWithNumericAlternativesAndHeaderRowOption: true,
+            InsertTablePlacesOneStructuredTableAtCapturedLocation: true,
+            EnterMovesIntoCellEditorEscapeLeavesItBeforeSelectingOuterTable: true,
+            CellContextCommands: ["Row", "Column", "Merge", "Split", "Cell format"],
+            CellContextMenuExposesRowColumnMergeSplitCellFormat: true,
+            OuterObjectMenuExposesGeometryAndStacking: true,
+            TableMovedFromOtherWorkAppPreservesSupportedCellsThroughUnifiedEngine: true,
+            EnterSelectsOuterTableBeforeLeavingCell: true,
+            TableInsertionCreatesMultipleTables: true,
+            ShapeTiles: ["Square", "Rectangle", "Circle", "Triangle", "Diamond", "Hexagon",
+                "Star", "Arrows", "Callout", "Cloud", "Lines and connectors", "Custom shape"],
+            ShapesDisplayRequiredNamedTilesAndLinesCustomShape: true,
+            CustomShapeOpensSharedCustomShapeBuilder: true,
+            EachTileArmsEditableShape: true,
+            ConnectorAttachesToVisiblePortOrExplicitFreeEndpoint: true,
+            CompatiblePortsHighlightDuringPlacement: true,
+            ReleaseOnIncompatibleKeepsPriorEndpointOrCancelsNewConnection: true,
+            MovingConnectedObjectReroutesPreservingDeliberateWaypoints: true,
+            DeletingTargetLeavesLabelledUnresolvedEndpointUndoCanRestore: true,
+            DeletingTargetRedirectsLineToNeighbour: true,
+            IncompatibleReleaseRedirectsEndpoint: true,
+            ImageMediaPickerFields: ["Preview", "Identity", "Dimensions or duration",
+                "Compatibility status"],
+            SharedFilePickerShowsRequiredFields: true,
+            InsertPlacesChosenAssetOnlyAfterPreparationSucceeds: true,
+            ImageProperties: ["Crop", "Replace image", "Fit", "Fill", "Original dimensions",
+                "Alternative text"],
+            ImagePropertiesExposeRequiredControls: true,
+            CropEntersBoundedPreviewWithApplyAndCancel: true,
+            AudioVideoExposeStartEndPositionsVolumePosterOrLabelAndPlaybackPolicy: true,
+            MediaControlsPreviewSelectedItemWithoutAudiencePlayback: true,
+            MissingAssetsRetainPlacementAndShowLocateSourceOrReplaceWithExplanation: true,
+            InsertPlacesAssetBeforePreparationSucceeds: true,
+            PreviewStartsAudiencePlayback: true,
+            MissingAssetRemovesPlacement: true)).ConfigureAwait(false);
+        Expect(all.CatalogueShowsIconLabelAndChevronForFurtherChoice &&
+               all.CatalogueCategories.SequenceEqual(
+                   ["Text", "Shapes", "Image", "Table", "Chart", "Equation", "Graph", "Ink",
+                    "Media", "Flowchart and connectors", "Custom shape"], StringComparer.Ordinal) &&
+               all.SelectingCategoryBrowsesWithoutCreatingObject &&
+               !all.SelectingCategoryCreatesObject &&
+               all.ChoosingDrawableArmsToolChangesCursorShowsPlacementHint &&
+               all.ClickingSlideInsertsDefaultSizedItem &&
+               all.DraggingDefinesBounds &&
+               all.EscapeCancelsArmedTool && !all.EscapeLeavesToolArmed &&
+               all.SuccessfulInsertionSelectsRevealsPropertiesAndAddsOneUndoOperation &&
+               !all.SuccessfulInsertionAddsMultipleUndoOperations &&
+               all.TextUsesPresentationNamedStyles &&
+               all.TextChoices.SequenceEqual(["Text box", "Heading", "Paragraph"], StringComparer.Ordinal) &&
+               all.TableOpensLabelledRowColumnChooserWithNumericAlternativesAndHeaderRowOption &&
+               all.InsertTablePlacesOneStructuredTableAtCapturedLocation &&
+               all.EnterMovesIntoCellEditorEscapeLeavesItBeforeSelectingOuterTable &&
+               !all.EnterSelectsOuterTableBeforeLeavingCell &&
+               !all.TableInsertionCreatesMultipleTables &&
+               all.CellContextMenuExposesRowColumnMergeSplitCellFormat &&
+               all.CellContextCommands.SequenceEqual(["Row", "Column", "Merge", "Split", "Cell format"], StringComparer.Ordinal) &&
+               all.OuterObjectMenuExposesGeometryAndStacking &&
+               all.TableMovedFromOtherWorkAppPreservesSupportedCellsThroughUnifiedEngine &&
+               all.ShapesDisplayRequiredNamedTilesAndLinesCustomShape &&
+               all.ShapeTiles.SequenceEqual(
+                   ["Square", "Rectangle", "Circle", "Triangle", "Diamond", "Hexagon",
+                    "Star", "Arrows", "Callout", "Cloud", "Lines and connectors", "Custom shape"],
+                   StringComparer.Ordinal) &&
+               all.CustomShapeOpensSharedCustomShapeBuilder &&
+               all.EachTileArmsEditableShape &&
+               all.ConnectorAttachesToVisiblePortOrExplicitFreeEndpoint &&
+               all.CompatiblePortsHighlightDuringPlacement &&
+               all.ReleaseOnIncompatibleKeepsPriorEndpointOrCancelsNewConnection &&
+               all.MovingConnectedObjectReroutesPreservingDeliberateWaypoints &&
+               all.DeletingTargetLeavesLabelledUnresolvedEndpointUndoCanRestore &&
+               !all.DeletingTargetRedirectsLineToNeighbour &&
+               !all.IncompatibleReleaseRedirectsEndpoint &&
+               all.SharedFilePickerShowsRequiredFields &&
+               all.ImageMediaPickerFields.SequenceEqual(
+                   ["Preview", "Identity", "Dimensions or duration", "Compatibility status"],
+                   StringComparer.Ordinal) &&
+               all.InsertPlacesChosenAssetOnlyAfterPreparationSucceeds &&
+               !all.InsertPlacesAssetBeforePreparationSucceeds &&
+               all.ImagePropertiesExposeRequiredControls &&
+               all.ImageProperties.SequenceEqual(
+                   ["Crop", "Replace image", "Fit", "Fill", "Original dimensions", "Alternative text"],
+                   StringComparer.Ordinal) &&
+               all.CropEntersBoundedPreviewWithApplyAndCancel &&
+               all.AudioVideoExposeStartEndPositionsVolumePosterOrLabelAndPlaybackPolicy &&
+               all.MediaControlsPreviewSelectedItemWithoutAudiencePlayback &&
+               !all.PreviewStartsAudiencePlayback &&
+               all.MissingAssetsRetainPlacementAndShowLocateSourceOrReplaceWithExplanation &&
+               !all.MissingAssetRemovesPlacement,
+            "Present inserted content/connections did not satisfy Insert catalogue categories/icon-label-chevron/browse-without-create/armed tool/click/drag/Escape/single undo insertion, text named styles, table chooser/structure/cell-vs-outer Escape/context menus/other-app preservation, shape tiles/Custom Shape Builder/ports/incompatible release/rerouting/unresolved endpoints or image/media picker/preparation/properties/Crop/media preview/missing-asset handling");
+
+        var wrong = await InsertAsync(new PresentInsertRequest("InsertConnections",
+            CatalogueCategories: ["Text", "Shapes", "Image", "Table", "Chart", "Equation",
+                "Graph", "Ink", "Media", "Flowchart and connectors"],
+            CatalogueShowsIconLabelAndChevronForFurtherChoice: true,
+            SelectingCategoryBrowsesWithoutCreatingObject: false,
+            ChoosingDrawableArmsToolChangesCursorShowsPlacementHint: false,
+            ClickingSlideInsertsDefaultSizedItem: false,
+            DraggingDefinesBounds: false,
+            EscapeCancelsArmedTool: false,
+            SuccessfulInsertionSelectsRevealsPropertiesAndAddsOneUndoOperation: false,
+            TextChoices: ["Text box", "Paragraph"],
+            TextUsesPresentationNamedStyles: true,
+            TableOpensLabelledRowColumnChooserWithNumericAlternativesAndHeaderRowOption: false,
+            InsertTablePlacesOneStructuredTableAtCapturedLocation: false,
+            EnterMovesIntoCellEditorEscapeLeavesItBeforeSelectingOuterTable: false,
+            CellContextCommands: ["Row", "Column", "Merge"],
+            CellContextMenuExposesRowColumnMergeSplitCellFormat: true,
+            OuterObjectMenuExposesGeometryAndStacking: false,
+            TableMovedFromOtherWorkAppPreservesSupportedCellsThroughUnifiedEngine: false,
+            ShapeTiles: ["Square", "Rectangle", "Circle", "Triangle", "Diamond", "Hexagon",
+                "Star", "Arrows", "Callout", "Cloud", "Custom shape"],
+            ShapesDisplayRequiredNamedTilesAndLinesCustomShape: true,
+            CustomShapeOpensSharedCustomShapeBuilder: false,
+            EachTileArmsEditableShape: false,
+            ConnectorAttachesToVisiblePortOrExplicitFreeEndpoint: false,
+            CompatiblePortsHighlightDuringPlacement: false,
+            ReleaseOnIncompatibleKeepsPriorEndpointOrCancelsNewConnection: false,
+            MovingConnectedObjectReroutesPreservingDeliberateWaypoints: false,
+            DeletingTargetLeavesLabelledUnresolvedEndpointUndoCanRestore: false,
+            ImageMediaPickerFields: ["Preview", "Identity", "Compatibility status"],
+            SharedFilePickerShowsRequiredFields: true,
+            InsertPlacesChosenAssetOnlyAfterPreparationSucceeds: false,
+            ImageProperties: ["Crop", "Fit", "Fill"],
+            ImagePropertiesExposeRequiredControls: true,
+            CropEntersBoundedPreviewWithApplyAndCancel: false,
+            AudioVideoExposeStartEndPositionsVolumePosterOrLabelAndPlaybackPolicy: false,
+            MediaControlsPreviewSelectedItemWithoutAudiencePlayback: false,
+            MissingAssetsRetainPlacementAndShowLocateSourceOrReplaceWithExplanation: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.CatalogueShowsIconLabelAndChevronForFurtherChoice &&
+               !wrong.SelectingCategoryBrowsesWithoutCreatingObject &&
+               !wrong.ChoosingDrawableArmsToolChangesCursorShowsPlacementHint &&
+               !wrong.ClickingSlideInsertsDefaultSizedItem &&
+               !wrong.DraggingDefinesBounds &&
+               !wrong.EscapeCancelsArmedTool &&
+               !wrong.SuccessfulInsertionSelectsRevealsPropertiesAndAddsOneUndoOperation &&
+               !wrong.TextUsesPresentationNamedStyles &&
+               !wrong.TableOpensLabelledRowColumnChooserWithNumericAlternativesAndHeaderRowOption &&
+               !wrong.InsertTablePlacesOneStructuredTableAtCapturedLocation &&
+               !wrong.EnterMovesIntoCellEditorEscapeLeavesItBeforeSelectingOuterTable &&
+               !wrong.CellContextMenuExposesRowColumnMergeSplitCellFormat &&
+               !wrong.OuterObjectMenuExposesGeometryAndStacking &&
+               !wrong.TableMovedFromOtherWorkAppPreservesSupportedCellsThroughUnifiedEngine &&
+               !wrong.ShapesDisplayRequiredNamedTilesAndLinesCustomShape &&
+               !wrong.CustomShapeOpensSharedCustomShapeBuilder &&
+               !wrong.EachTileArmsEditableShape &&
+               !wrong.ConnectorAttachesToVisiblePortOrExplicitFreeEndpoint &&
+               !wrong.CompatiblePortsHighlightDuringPlacement &&
+               !wrong.ReleaseOnIncompatibleKeepsPriorEndpointOrCancelsNewConnection &&
+               !wrong.MovingConnectedObjectReroutesPreservingDeliberateWaypoints &&
+               !wrong.DeletingTargetLeavesLabelledUnresolvedEndpointUndoCanRestore &&
+               !wrong.SharedFilePickerShowsRequiredFields &&
+               !wrong.InsertPlacesChosenAssetOnlyAfterPreparationSucceeds &&
+               !wrong.ImagePropertiesExposeRequiredControls &&
+               !wrong.CropEntersBoundedPreviewWithApplyAndCancel &&
+               !wrong.AudioVideoExposeStartEndPositionsVolumePosterOrLabelAndPlaybackPolicy &&
+               !wrong.MediaControlsPreviewSelectedItemWithoutAudiencePlayback &&
+               !wrong.MissingAssetsRetainPlacementAndShowLocateSourceOrReplaceWithExplanation,
+            "Incomplete Insert catalogue/text/table/cell/shape/picker/image-property lists or disabled insertion/cursor/drag/Escape/undo/connector/media/missing-asset safeguards were treated as valid");
+
+        return "Present inserted content and connections: Insert opens an anchored gallery below its toolbar button with Text, Shapes, Image, Table, Chart, Equation, Graph, Ink, Media, Flowchart and connectors and Custom shape; categories show icon/label/chevron when further choices exist, selecting browses without creating, choosing a drawable arms its placement tool with visible cursor change and placement hint, clicking inserts a default-sized item, dragging defines bounds, Escape cancels the armed tool and successful insertion selects the new object, reveals its properties and adds one undoable operation. Text offers text box/heading/paragraph using presentation named styles; Table opens a labelled row/column chooser with numeric alternatives and header-row option, Insert table places one structured table at the captured slide location, Enter enters the cell editor and Escape leaves it before selecting the outer table, cell context menus expose Row/Column/Merge/Split/Cell format while the outer menu exposes geometry/stacking, and tables from other Work apps preserve supported content/formatting through the unified engine. Shapes display named tiles for square, rectangle, circle, triangle, diamond, hexagon, star, arrows, callout and cloud followed by Lines and connectors and Custom shape opening the shared Custom Shape Builder; each tile arms its editable shape, connectors attach to visible ports or explicit free endpoints with compatible-port highlighting, incompatible release keeps the prior endpoint or cancels a new connection, moving connected objects reroutes while preserving deliberate waypoints and deleting a target leaves a labelled unresolved endpoint Undo can restore without redirecting to neighbours. Image and Media open the shared file picker with preview, identity, dimensions/duration and compatibility status; insertion waits for preparation success; image properties expose Crop/Replace image/Fit/Fill/original dimensions/alt text; Crop opens a bounded Apply/Cancel preview; audio/video expose start/end, volume, poster or label and playback policy; editor media controls preview without starting audience playback; missing assets retain placement with Locate source or Replace and an explanation. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

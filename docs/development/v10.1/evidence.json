@@ -1895,6 +1895,13 @@
       "V10-REQ-01815",
       "V10-REQ-01816",
       "V10-REQ-01817"
+    ],
+    "dev.present-insert-connections": [
+      "V10-REQ-01818",
+      "V10-REQ-01819",
+      "V10-REQ-01820",
+      "V10-REQ-01821",
+      "V10-REQ-01822"
     ]
   },
   "product_checks": [
