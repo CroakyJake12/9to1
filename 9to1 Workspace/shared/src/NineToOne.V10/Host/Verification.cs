@@ -250,6 +250,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-transitions-actions", PresentTransitionsActionsAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-transition-timing-preview-apply", PresentTransitionTimingPreviewApplyAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-actions-workspace-catalogue", PresentActionsWorkspaceCatalogueAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-actions-nodes-connections", PresentActionsNodesConnectionsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -41681,6 +41682,128 @@ public sealed class VerificationRunner
             "Missing scope/group/revision/preview, incomplete workspace layout, disabled non-execution, incomplete catalogue groups/core entries or blank unavailable capability/reason were treated as valid");
 
         return "Present Actions authoring and runtime: the Actions toolbar button replaces the central slide editor with the graph workspace while retaining the presentation header and slide context; the header identifies the selected slide or presentation scope, shows the inspected action group and places Transitions and Preview at the right; Add action sits at the upper left of the graph area with zoom controls and Fit graph at the upper right; the selected node inspector occupies the right column and a context strip identifies graph revision and preview state; opening the workspace, selecting a node or arranging the view never executes an action. Add action opens a searchable typed catalogue grouped into Events, Conditions, Values, Visual changes, Media, Timing and Navigation with core entries for slide entry, navigation request, object activation, condition comparison, bounded sequence, wait, change a compatible property, start or stop supported media, crossfade and advance to a selected slide; each row shows name, purpose and required inputs; selecting a row creates a node at the retained graph insertion position and focuses required fields; unavailable capabilities remain named with their reason and the catalogue never offers a working-looking node whose required runtime is absent. Validation certified\";";
+    }
+
+    private async Task<string> PresentActionsNodesConnectionsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentActionsGraphView> GraphAsync(PresentActionsGraphRequest request) =>
+            await rt.PresentActionsGraph.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await GraphAsync(new PresentActionsGraphRequest("NodesConnections",
+            PresentationId: "present-deck-1",
+            SelectedNodeId: "node-2", SelectedNodeIds: ["node-2", "node-4"],
+            HeaderName: "Wait", HeaderTypeIcon: "timer",
+            NodeHasNameAndTypeIconInDraggableHeaderAndTypedInputsLeftOutputsRight: true,
+            SelectedNodeAccentOutlineAndInspectorShowsExactTargetsParameters: true,
+            ClickSelectsDoubleClickOrEnterFocusesParameters: true,
+            ShiftClickExtendsSelection: true,
+            BlankSpaceClickClearsSelection: true,
+            NodeContextMenu: ["Duplicate", "Delete", "Properties", "Reveal target"],
+            NodeContextOffersDuplicateDeletePropertiesRevealTarget: true,
+            DuplicatingCreatesNewIdentitiesAndRemapsInternalLinks: true,
+            DeletePreviewsAffectedConnectionsAndRemovesOnlySelectedNodesAndAttachedEdges: true,
+            DuplicatingReusesNodeIdentities: true,
+            DeleteRemovesUnselectedNodesOrPreservesDanglingEdges: true,
+            BlankSpaceKeepsSelection: true,
+            SourceNodeId: "node-2", SourcePort: "out-control",
+            DestinationNodeId: "node-3", DestinationPort: "in-action",
+            EdgeType: "Control",
+            DraggingFromPortShowsCandidateEdgeAndHighlightsCompatibleDestinations: true,
+            ReleaseOnCompatiblePortCommitsOneEdge: true,
+            ReleaseElsewhereOrEscapeCancels: true,
+            RejectsIncompatibleTypesDirectionsAndUnboundedCyclesWithExplanation: true,
+            RejectionExplanation: "Control output cannot connect to a media input",
+            RetargetingRetainsOriginalEdgeUntilValidReplacementCommits: true,
+            EdgeContextMenu: ["Disconnect"],
+            EdgeContextMenuProvidesDisconnect: true,
+            CtrlClickPerformsSameEdgeSpecificDisconnectWhenGraphEditingOwnsFocus: true,
+            KeyboardConnectUsesLabelledFieldsForSourceNodeSourcePortDestinationNodeDestinationPort: true,
+            KeyboardConnectProvidesSameValidationWithoutDrag: true,
+            ReleaseElsewhereOrEscapeCommitsEdge: true,
+            RetargetOverwritesOriginalEdgeBeforeValidReplacement: true,
+            IncompatibleOrCyclicEdgeCommits: true,
+            KeyboardConnectSkipsValidation: true,
+            ReleaseOnCompatibleCommitsMultipleEdges: true)).ConfigureAwait(false);
+        Expect(all.NodeHasNameAndTypeIconInDraggableHeaderAndTypedInputsLeftOutputsRight &&
+               all.HeaderName == "Wait" && all.HeaderTypeIcon == "timer" &&
+               all.SelectedNodeAccentOutlineAndInspectorShowsExactTargetsParameters &&
+               all.SelectedNodeId == "node-2" &&
+               all.SelectedNodeIds.SequenceEqual(["node-2", "node-4"], StringComparer.Ordinal) &&
+               all.ClickSelectsDoubleClickOrEnterFocusesParameters &&
+               all.ShiftClickExtendsSelection &&
+               all.BlankSpaceClickClearsSelection && !all.BlankSpaceKeepsSelection &&
+               all.NodeContextOffersDuplicateDeletePropertiesRevealTarget &&
+               all.NodeContextMenu.SequenceEqual(
+                   ["Duplicate", "Delete", "Properties", "Reveal target"], StringComparer.Ordinal) &&
+               all.DuplicatingCreatesNewIdentitiesAndRemapsInternalLinks &&
+               !all.DuplicatingReusesNodeIdentities &&
+               all.DeletePreviewsAffectedConnectionsAndRemovesOnlySelectedNodesAndAttachedEdges &&
+               !all.DeleteRemovesUnselectedNodesOrPreservesDanglingEdges &&
+               all.DraggingFromPortShowsCandidateEdgeAndHighlightsCompatibleDestinations &&
+               all.ReleaseOnCompatiblePortCommitsOneEdge &&
+               !all.ReleaseOnCompatibleCommitsMultipleEdges &&
+               all.ReleaseElsewhereOrEscapeCancels &&
+               !all.ReleaseElsewhereOrEscapeCommitsEdge &&
+               all.RejectsIncompatibleTypesDirectionsAndUnboundedCyclesWithExplanation &&
+               !all.IncompatibleOrCyclicEdgeCommits &&
+               all.RetargetingRetainsOriginalEdgeUntilValidReplacementCommits &&
+               !all.RetargetOverwritesOriginalEdgeBeforeValidReplacement &&
+               all.EdgeContextMenuProvidesDisconnect &&
+               all.EdgeContextMenu.SequenceEqual(["Disconnect"], StringComparer.Ordinal) &&
+               all.CtrlClickPerformsSameEdgeSpecificDisconnectWhenGraphEditingOwnsFocus &&
+               all.KeyboardConnectUsesLabelledFieldsForSourceNodeSourcePortDestinationNodeDestinationPort &&
+               all.KeyboardConnectProvidesSameValidationWithoutDrag &&
+               !all.KeyboardConnectSkipsValidation,
+            "Present Actions nodes/connections did not satisfy draggable name/type header with typed IO ports, selected accent/inspector, click/double-click/Enter/Shift-click/blank-click selection, node context menu/duplicate identity-remap/delete-preview, candidate edge/highlight/single compatible commit/cancel on elsewhere/Escape, type-direction-cycle rejection, retarget retention, edge Disconnect context/Ctrl-click or labelled validated keyboard Connect");
+
+        var wrong = await GraphAsync(new PresentActionsGraphRequest("NodesConnections",
+            SelectedNodeId: "node-2", SelectedNodeIds: ["node-4"],
+            HeaderName: "", HeaderTypeIcon: "",
+            NodeHasNameAndTypeIconInDraggableHeaderAndTypedInputsLeftOutputsRight: true,
+            SelectedNodeAccentOutlineAndInspectorShowsExactTargetsParameters: true,
+            ClickSelectsDoubleClickOrEnterFocusesParameters: false,
+            ShiftClickExtendsSelection: false,
+            BlankSpaceClickClearsSelection: false,
+            NodeContextMenu: ["Duplicate", "Delete", "Properties"],
+            NodeContextOffersDuplicateDeletePropertiesRevealTarget: true,
+            DuplicatingCreatesNewIdentitiesAndRemapsInternalLinks: false,
+            DeletePreviewsAffectedConnectionsAndRemovesOnlySelectedNodesAndAttachedEdges: false,
+            SourceNodeId: "node-2", SourcePort: "",
+            DestinationNodeId: "", DestinationPort: "in-action", EdgeType: "",
+            DraggingFromPortShowsCandidateEdgeAndHighlightsCompatibleDestinations: false,
+            ReleaseOnCompatiblePortCommitsOneEdge: true,
+            ReleaseElsewhereOrEscapeCancels: false,
+            RejectsIncompatibleTypesDirectionsAndUnboundedCyclesWithExplanation: true,
+            RejectionExplanation: "   ",
+            RetargetingRetainsOriginalEdgeUntilValidReplacementCommits: false,
+            EdgeContextMenu: ["Retarget"],
+            EdgeContextMenuProvidesDisconnect: true,
+            CtrlClickPerformsSameEdgeSpecificDisconnectWhenGraphEditingOwnsFocus: false,
+            KeyboardConnectUsesLabelledFieldsForSourceNodeSourcePortDestinationNodeDestinationPort: false,
+            KeyboardConnectProvidesSameValidationWithoutDrag: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.NodeHasNameAndTypeIconInDraggableHeaderAndTypedInputsLeftOutputsRight &&
+               !wrong.SelectedNodeAccentOutlineAndInspectorShowsExactTargetsParameters &&
+               !wrong.ClickSelectsDoubleClickOrEnterFocusesParameters &&
+               !wrong.ShiftClickExtendsSelection &&
+               !wrong.BlankSpaceClickClearsSelection &&
+               !wrong.NodeContextOffersDuplicateDeletePropertiesRevealTarget &&
+               !wrong.DuplicatingCreatesNewIdentitiesAndRemapsInternalLinks &&
+               !wrong.DeletePreviewsAffectedConnectionsAndRemovesOnlySelectedNodesAndAttachedEdges &&
+               !wrong.DraggingFromPortShowsCandidateEdgeAndHighlightsCompatibleDestinations &&
+               !wrong.ReleaseOnCompatiblePortCommitsOneEdge &&
+               !wrong.ReleaseElsewhereOrEscapeCancels &&
+               !wrong.RejectsIncompatibleTypesDirectionsAndUnboundedCyclesWithExplanation &&
+               !wrong.RetargetingRetainsOriginalEdgeUntilValidReplacementCommits &&
+               !wrong.EdgeContextMenuProvidesDisconnect &&
+               !wrong.CtrlClickPerformsSameEdgeSpecificDisconnectWhenGraphEditingOwnsFocus &&
+               !wrong.KeyboardConnectUsesLabelledFieldsForSourceNodeSourcePortDestinationNodeDestinationPort &&
+               !wrong.KeyboardConnectProvidesSameValidationWithoutDrag,
+            "Missing node header/icon or selected-node membership, incomplete node/edge context menus, blank connection endpoints/type/explanation or disabled node/edge/retarget/Ctrl-click/keyboard safeguards were treated as valid");
+
+        return "Present Actions nodes and selection: each node places its name and type icon in a draggable header with typed input ports on the left and output ports on the right; the selected node has an accent outline and the inspector shows that exact node's targets and parameters; click selects, double-click/Enter focus editable parameters, Shift-click extends selection and blank-space click clears it; node context offers Duplicate, Delete, Properties and Reveal target; Duplicate creates new node identities and remaps internal links within the duplicated set; Delete previews affected connections and removes only selected nodes and attached edges. Connecting: dragging from a port shows a candidate edge and highlights compatible destinations; release on a compatible port commits one edge, while release elsewhere or Escape cancels; incompatible types, directions and unbounded self-triggering cycles are rejected with a visible explanation; retargeting keeps the original edge until a valid replacement commits; edges provide Disconnect in their context menu and through Ctrl-click when graph editing owns focus; keyboard Connect chooses source node, source port, destination node and destination port in labelled fields with the same validation and without a drag gesture. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

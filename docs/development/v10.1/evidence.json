@@ -1924,6 +1924,10 @@
       "V10-REQ-01832",
       "V10-REQ-01833",
       "V10-REQ-01834"
+    ],
+    "dev.present-actions-nodes-connections": [
+      "V10-REQ-01835",
+      "V10-REQ-01836"
     ]
   },
   "product_checks": [

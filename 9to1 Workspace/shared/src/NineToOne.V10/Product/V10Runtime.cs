@@ -266,6 +266,7 @@ public sealed class V10Runtime
         PresentTransitions = new PresentTransitionsService();
         PresentTransitionTiming = new PresentTransitionTimingService();
         PresentActions = new PresentActionsService();
+        PresentActionsGraph = new PresentActionsGraphService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -496,6 +497,7 @@ public sealed class V10Runtime
     public IPresentTransitionsService PresentTransitions { get; }
     public IPresentTransitionTimingService PresentTransitionTiming { get; }
     public IPresentActionsService PresentActions { get; }
+    public IPresentActionsGraphService PresentActionsGraph { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
