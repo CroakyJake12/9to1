@@ -2106,6 +2106,11 @@
       "V10-REQ-01943",
       "V10-REQ-01944",
       "V10-REQ-01945"
+    ],
+    "dev.decks-content-review-modes": [
+      "V10-REQ-01946",
+      "V10-REQ-01947",
+      "V10-REQ-01948"
     ]
   },
   "product_checks": [

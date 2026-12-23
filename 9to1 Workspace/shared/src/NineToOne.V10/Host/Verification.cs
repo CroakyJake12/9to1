@@ -286,6 +286,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.flow-find-agent-share", FlowFindAgentShareAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-export-history-narrow", FlowExportHistoryNarrowAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-identity-surfaces", DecksIdentitySurfacesAsync).ConfigureAwait(false);
+        await Add(checks, "dev.decks-content-review-modes", DecksContentReviewModesAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -46516,6 +46517,135 @@ public sealed class VerificationRunner
             "Blank set/artifact/title/owner strings, empty cards or disabled section/identity/separation safeguards were treated as valid");
 
         return "Decks creates, organises and reviews structured flashcards: a set remains the same editable artifact when opened from Work, Files, Study or a conversation, retaining its stable SetID/ArtifactID/title/owner/card membership; shared card content and each learner's personal review evidence remain separate; collection, review and edit surfaces use the same cards rather than importing copies when the user changes mode. The Decks and Set identity/personal evidence sections are declared. Validation certified\";";
+    }
+
+    private async Task<string> DecksContentReviewModesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<DecksContentReviewView> DecksAsync(DecksContentReviewRequest request) =>
+            await rt.DecksContentReview.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await DecksAsync(new DecksContentReviewRequest("ContentReviewModes",
+            SetId: "deck-set-1", ArtifactId: "artifact-deck-1",
+            Title: "Biology essentials", Owner: "learner-1",
+            OrderedCardMemberships: ["card-1", "card-2"],
+            Subject: "Biology", Topic: "Cell structure", ContentRevision: 4,
+            CardId: "card-1", Front: "Mitochondria produce ATP",
+            Back: "Cellular respiration", Assets: ["diagram-1"],
+            Metadata: ["difficulty:easy"],
+            SetRetainsStableIdsTitleOwnerOrderedMembershipsOptionalDefaultsAndContentRevisions: true,
+            SetOmitsStableIdsOrOrderedMemberships: true,
+            CardOwnsStructuredFrontBackAssetsAndMetadata: true,
+            CardLosesStructuredContentAssetsOrMetadata: true,
+            CardMayHaveExplicitMembershipInMoreThanOneSet: true,
+            ChangingGroupingOrOpeningSameSetElsewhereCreatesNoAnotherCard: true,
+            GroupingOrElsewhereOpeningCreatesAnotherCard: true,
+            DuplicateCreatesNewIdentitiesUnlessDialogExplicitlyReferencesExistingCards: true,
+            DuplicateReusesCardIdentitiesWithoutExplicitReference: true,
+            CardMembershipDuplicatedOrOrderedLost: true,
+            Learner: "learner-2", ReviewedContentRevision: 3,
+            Rating: "Good", ReviewedAt: "2026-12-23T16:00:00Z",
+            TopicLink: "Biology · Cell structure", CorrectedRating: "Easy",
+            ReviewRecordIdentifiesLearnerCardIdReviewedRevisionRatingTimeAndTopicLink: true,
+            ReviewRecordOmitsLearnerRevisionRatingTimeOrTopic: true,
+            StoredSeparatelyFromSharedSet: true,
+            ReviewHistoryStoredInSharedSetOrIncludedInExport: true,
+            ContentEditorCannotOverwriteAnotherLearnersRatings: true,
+            EditorOverwritesAnotherLearnersRatings: true,
+            SharingOrExportingSetExcludesPrivateReviewHistory: true,
+            CurrentContentReviewedVersionAndCorrectedRatingRemainDistinguishable: true,
+            ReviewedVersionAndRatingConflatedOrCorrectedRatingLost: true,
+            Mode: "View", AuthorisedCardAuthoring: true, FlipControl: "Flip",
+            ContextualAgentMode: "Follows current editing mode",
+            OriginatingTopic: "Biology · Cell structure",
+            ViewIsDefaultAndEditSelectedOnlyThroughLabelledControl: true,
+            ViewAllowsContentChangesOrEditDefault: true,
+            ViewAllowsNavigationCopyAccessibleContentAndPersonalRatingsPreventsContentChanges: true,
+            EditAllowsAuthorisedCardAuthoringAndUsesExplicitFlipControl: true,
+            EditSkipsAuthorisationOrLacksExplicitFlip: true,
+            ContextualAgentFollowsCurrentEditingModeAndIndependentPermissions: true,
+            AgentBypassesModeOrIndependentPermissions: true,
+            OpeningInStudyOrSpacesRestoresCanonicalIdentity: true,
+            OpeningElsewhereCreatesNewIdentity: true,
+            BackToRevisionBankReturnsToOriginatingTopicWhenOneExists: true,
+            BackToRevisionBankLosesOriginatingTopic: true)).ConfigureAwait(false);
+        Expect(all.SetRetainsStableIdsTitleOwnerOrderedMembershipsOptionalDefaultsAndContentRevisions &&
+               !all.SetOmitsStableIdsOrOrderedMemberships &&
+               all.CardOwnsStructuredFrontBackAssetsAndMetadata &&
+               !all.CardLosesStructuredContentAssetsOrMetadata &&
+               all.CardMayHaveExplicitMembershipInMoreThanOneSet &&
+               all.ChangingGroupingOrOpeningSameSetElsewhereCreatesNoAnotherCard &&
+               !all.GroupingOrElsewhereOpeningCreatesAnotherCard &&
+               all.DuplicateCreatesNewIdentitiesUnlessDialogExplicitlyReferencesExistingCards &&
+               !all.DuplicateReusesCardIdentitiesWithoutExplicitReference &&
+               !all.CardMembershipDuplicatedOrOrderedLost &&
+               all.ReviewRecordIdentifiesLearnerCardIdReviewedRevisionRatingTimeAndTopicLink &&
+               !all.ReviewRecordOmitsLearnerRevisionRatingTimeOrTopic &&
+               all.StoredSeparatelyFromSharedSet &&
+               !all.ReviewHistoryStoredInSharedSetOrIncludedInExport &&
+               all.ContentEditorCannotOverwriteAnotherLearnersRatings &&
+               !all.EditorOverwritesAnotherLearnersRatings &&
+               all.SharingOrExportingSetExcludesPrivateReviewHistory &&
+               all.CurrentContentReviewedVersionAndCorrectedRatingRemainDistinguishable &&
+               !all.ReviewedVersionAndRatingConflatedOrCorrectedRatingLost &&
+               all.ViewIsDefaultAndEditSelectedOnlyThroughLabelledControl &&
+               !all.ViewAllowsContentChangesOrEditDefault &&
+               all.ViewAllowsNavigationCopyAccessibleContentAndPersonalRatingsPreventsContentChanges &&
+               all.EditAllowsAuthorisedCardAuthoringAndUsesExplicitFlipControl &&
+               !all.EditSkipsAuthorisationOrLacksExplicitFlip &&
+               all.ContextualAgentFollowsCurrentEditingModeAndIndependentPermissions &&
+               !all.AgentBypassesModeOrIndependentPermissions &&
+               all.OpeningInStudyOrSpacesRestoresCanonicalIdentity &&
+               !all.OpeningElsewhereCreatesNewIdentity &&
+               all.BackToRevisionBankReturnsToOriginatingTopicWhenOneExists &&
+               !all.BackToRevisionBankLosesOriginatingTopic,
+            "Decks content/review/modes did not satisfy stable set IDs/title/owner/ordered memberships/defaults/revisions, structured card content/assets/metadata, explicit multi-set membership, non-duplicating grouping/opening and duplicate dialog semantics, learner/revision/rating/time/topic review records, separate private history/editor isolation/export exclusion, distinguishable reviewed/corrected versions, View default/Edit labelled control, View/Edit permissions and Flip control, mode-following independent agent permissions, canonical Study/Spaces identity or Revision Bank originating-topic return");
+
+        var wrong = await DecksAsync(new DecksContentReviewRequest("ContentReviewModes",
+            SetId: "", ArtifactId: "", Title: "", Owner: "",
+            OrderedCardMemberships: [], Subject: "", Topic: "", ContentRevision: 0,
+            SetRetainsStableIdsTitleOwnerOrderedMembershipsOptionalDefaultsAndContentRevisions: true,
+            CardId: "", Front: "", Back: "", Assets: [], Metadata: [],
+            CardOwnsStructuredFrontBackAssetsAndMetadata: true,
+            CardMayHaveExplicitMembershipInMoreThanOneSet: false,
+            ChangingGroupingOrOpeningSameSetElsewhereCreatesNoAnotherCard: false,
+            DuplicateCreatesNewIdentitiesUnlessDialogExplicitlyReferencesExistingCards: false,
+            Learner: "", ReviewedContentRevision: 0, Rating: "",
+            ReviewedAt: "", TopicLink: "", CorrectedRating: "",
+            ReviewRecordIdentifiesLearnerCardIdReviewedRevisionRatingTimeAndTopicLink: true,
+            StoredSeparatelyFromSharedSet: false,
+            ContentEditorCannotOverwriteAnotherLearnersRatings: false,
+            SharingOrExportingSetExcludesPrivateReviewHistory: false,
+            CurrentContentReviewedVersionAndCorrectedRatingRemainDistinguishable: false,
+            Mode: "Review", AuthorisedCardAuthoring: false, FlipControl: "",
+            ContextualAgentMode: "", OriginatingTopic: "",
+            ViewIsDefaultAndEditSelectedOnlyThroughLabelledControl: true,
+            ViewAllowsNavigationCopyAccessibleContentAndPersonalRatingsPreventsContentChanges: false,
+            EditAllowsAuthorisedCardAuthoringAndUsesExplicitFlipControl: true,
+            ContextualAgentFollowsCurrentEditingModeAndIndependentPermissions: true,
+            OpeningInStudyOrSpacesRestoresCanonicalIdentity: false,
+            BackToRevisionBankReturnsToOriginatingTopicWhenOneExists: true))
+            .ConfigureAwait(false);
+        Expect(!wrong.SetRetainsStableIdsTitleOwnerOrderedMembershipsOptionalDefaultsAndContentRevisions &&
+               !wrong.CardOwnsStructuredFrontBackAssetsAndMetadata &&
+               !wrong.CardMayHaveExplicitMembershipInMoreThanOneSet &&
+               !wrong.ChangingGroupingOrOpeningSameSetElsewhereCreatesNoAnotherCard &&
+               !wrong.DuplicateCreatesNewIdentitiesUnlessDialogExplicitlyReferencesExistingCards &&
+               !wrong.ReviewRecordIdentifiesLearnerCardIdReviewedRevisionRatingTimeAndTopicLink &&
+               !wrong.StoredSeparatelyFromSharedSet &&
+               !wrong.ContentEditorCannotOverwriteAnotherLearnersRatings &&
+               !wrong.SharingOrExportingSetExcludesPrivateReviewHistory &&
+               !wrong.CurrentContentReviewedVersionAndCorrectedRatingRemainDistinguishable &&
+               !wrong.ViewIsDefaultAndEditSelectedOnlyThroughLabelledControl &&
+               !wrong.ViewAllowsNavigationCopyAccessibleContentAndPersonalRatingsPreventsContentChanges &&
+               !wrong.EditAllowsAuthorisedCardAuthoringAndUsesExplicitFlipControl &&
+               !wrong.ContextualAgentFollowsCurrentEditingModeAndIndependentPermissions &&
+               !wrong.OpeningInStudyOrSpacesRestoresCanonicalIdentity &&
+               !wrong.BackToRevisionBankReturnsToOriginatingTopicWhenOneExists,
+            "Blank set/card/review/mode strings, empty memberships/assets/metadata, zero revisions, invalid mode or disabled content/review/mode safeguards were treated as valid");
+
+        return "Decks canonical content: each set retains a stable SetID and ArtifactID, title, owner, ordered card memberships, optional subject/topic defaults and content revisions; each CardID owns structured Front and Back content, assets and metadata; a card may have an explicitly created membership in more than one set, grouping or opening the same set elsewhere never creates another card, and duplicates create new card identities unless the duplication dialog explicitly references existing cards. Personal review: records identify learner, CardID, reviewed content revision, explicit rating, time and topic link, stored separately from the shared set; a content editor cannot overwrite another learner's ratings and sharing/exporting a set excludes private review history; current content, the version actually reviewed and later corrected ratings remain distinguishable. Modes and permissions: View is the default when a set opens for review and Edit is selected only through its labelled control; View permits navigation, copying accessible content and personal ratings while preventing content changes; Edit permits authorised card authoring with an explicit Flip control; the contextual agent follows the current editing mode and independent permissions; opening in Study or Spaces restores canonical identity and Back to Revision Bank returns to the originating topic when one exists. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
