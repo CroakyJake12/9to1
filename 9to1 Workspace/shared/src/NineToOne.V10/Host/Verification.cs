@@ -242,6 +242,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-architecture-controls", PresentArchitectureControlsAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-commands-toolbar-save", PresentCommandsToolbarSaveAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-slides-rail", PresentSlidesRailAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-layouts-masters-selection", PresentLayoutsMastersSelectionAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -40457,6 +40458,203 @@ public sealed class VerificationRunner
             "Wrong rail heading/header controls, missing row/menu entries, invalid active slide, broken double-click/selection/drag/escape/move semantics were treated as valid");
 
         return "Present slides, objects and text / slide rail: the rail has a Slides heading and top plus button, each row shows a thumbnail above a caption with ordinal/title/trailing overflow and a New slide button follows the final row; the active slide has an accent outline distinct from multi-selection and keyboard focus; clicking a thumbnail activates that slide and restores its editing context, Shift-click selects a contiguous range, Ctrl/Cmd-click toggles individual slides and double-click keeps the editor open rather than starting playback. New slide inserts after the active slide using the current compatible layout and focuses the first editable placeholder; the adjacent menu offers a layout choice before creation; overflow/context menus expose New slide after, Duplicate, Layout, Skip in presentation, Copy slide link, Present from this slide and Delete; dragging selected thumbnails from their grip shows a before/after insertion marker with edge auto-scroll, releasing moves them in their existing relative order, Escape cancels the move and Move earlier/later provide equivalent keyboard and touch commands. Validation certified\";";
+    }
+
+    private async Task<string> PresentLayoutsMastersSelectionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentLayoutsView> LayoutsAsync(PresentLayoutsRequest request) =>
+            await rt.PresentLayouts.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await LayoutsAsync(new PresentLayoutsRequest("LayoutsMastersSelection",
+            PresentationId: "present-deck-1", SlideId: "slide-2",
+            GalleryLayouts: ["Blank", "Title slide", "Title and content", "Section header",
+                "Two content", "Comparison"],
+            SelectedLayout: "Title and content",
+            GalleryHasNamedThumbnailPreviewsIncludingBlankAndMasterLayouts: true,
+            SelectedLayoutHasCheckmark: true,
+            HoverOrFocusDoesNotCommit: true,
+            SelectingLayoutShowsPlaceholderMapping: true,
+            UnmappedAuthoredObjectsRemainIndependent: true,
+            ApplyLayoutCommitsMappingAsOneUndoableChange: true,
+            CancelRetainsExistingSlide: true,
+            HoverCommitsLayout: true,
+            SelectingLayoutAppliesImmediately: true,
+            AspectRatios: ["16:9", "4:3", "16:10", "Custom"],
+            AspectRatio: "16:9", SlideWidth: "13.333 in", SlideHeight: "7.5 in",
+            ResizeMode: "Scale content",
+            SlideSizeOffersNamedAspectRatiosAndExplicitWidthHeight: true,
+            ChangingSizePreviewsScaleOrKeepBeforeApplyingAcrossPresentation: true,
+            ResizeAppliesWithoutPreview: true,
+            MasterName: "Corporate master",
+            ChildLayouts: ["Title slide", "Title and content", "Comparison"],
+            EditMasterOpensActiveMasterWithPersistentLabelAndBackToSlides: true,
+            LeftListDistinguishesMasterFromChildLayouts: true,
+            MasterChangesPreviewInheritingSlides: true,
+            LocalOverridesSeparatelyIdentified: true,
+            ApplyToInheritingUpdatesAndRetainsOverrides: true,
+            ResetSelectedOverrideNamesAffectedProperty: true,
+            ReturningToSlidesRestoresPreviouslySelectedSlide: true,
+            MasterEditPresentedAsSingleSlideOnly: true,
+            OverrideProperty: "Background fill",
+            ActiveTool: "Select", TopmostObjectId: "text-box-3",
+            SelectedObjectIds: ["text-box-3", "shape-1"],
+            ClickSelectsTopmostEligibleObject: true,
+            ShiftClickAddsOrRemovesObject: true,
+            ClickingBlankClearsSelection: true,
+            SingleSelectionShowsBoundsAndApplicableHandles: true,
+            MultipleSelectionShowsSharedBoundaryAndReadableCount: true,
+            EnterOrDoubleClickTextEntersRichTextEditor: true,
+            EnterOnGroupEntersWithVisibleParentBreadcrumb: true,
+            EscapeLeavesInnermostEditorOrGroupBeforeClearingOuter: true,
+            TextDraggingInsideActiveEditorSelectsTextNotMovesBox: true,
+            EnteredGroupId: "group-1", ParentBreadcrumb: "Presentation > Group 1",
+            EnteredTextObjectId: "text-box-3",
+            BlankClickKeepsSelection: true,
+            TextDragInsideEditorMovesBox: true,
+            EscapeClearsOuterBeforeLeavingInner: true,
+            DraggingBodyOutsideTextModePreviewsMovement: true,
+            CornerAndEdgeHandlesResizeFromOpposingAnchor: true,
+            SeparateRotationHandleRotatesAroundDisplayedPivot: true,
+            ShiftDuringMovementConstrainsAxis: true,
+            ShiftDuringRotationSnaps15DegreeSteps: true,
+            AltTemporarilyBypassesSnappingWithCursorOrGuideState: true,
+            ProportionedObjectsRetainAspectByDefaultWithVisibleLock: true,
+            ShiftTemporarilyReversesAspectConstraint: true,
+            EscapeOrLostCaptureRestoresOriginalTransforms: true,
+            ReleaseCommitsCompleteGestureAsOneUndoStep: true,
+            ReleaseCommitsMultipleUndoSteps: true,
+            EscapeLeavesPartiallyAppliedTransform: true,
+            AltSnapsInsteadOfBypassing: true)).ConfigureAwait(false);
+        Expect(all.GalleryHasNamedThumbnailsIncludingBlankAndMasterLayouts &&
+               all.SelectedLayoutHasCheckmark &&
+               all.HoverOrFocusDoesNotCommit && !all.HoverCommitsLayout &&
+               all.SelectingLayoutShowsPlaceholderMapping &&
+               !all.SelectingLayoutAppliesImmediately &&
+               all.UnmappedAuthoredObjectsRemainIndependent &&
+               all.ApplyLayoutCommitsMappingAsOneUndoableChange &&
+               all.CancelRetainsExistingSlide &&
+               all.SlideSizeOffersNamedAspectRatiosAndExplicitWidthHeight &&
+               all.ChangingSizePreviewsScaleOrKeepBeforeApplyingAcrossPresentation &&
+               !all.ResizeAppliesWithoutPreview &&
+               all.EditMasterOpensActiveMasterWithPersistentLabelAndBackToSlides &&
+               all.LeftListDistinguishesMasterFromChildLayouts &&
+               all.MasterChangesPreviewInheritingSlides &&
+               all.LocalOverridesSeparatelyIdentified &&
+               all.ApplyToInheritingUpdatesAndRetainsOverrides &&
+               all.ResetSelectedOverrideNamesAffectedProperty &&
+               all.ReturningToSlidesRestoresPreviouslySelectedSlide &&
+               !all.MasterEditPresentedAsSingleSlideOnly &&
+               all.ClickSelectsTopmostEligibleObject &&
+               all.ShiftClickAddsOrRemovesObject &&
+               all.ClickingBlankClearsSelection && !all.BlankClickKeepsSelection &&
+               all.SingleSelectionShowsBoundsAndApplicableHandles &&
+               all.MultipleSelectionShowsSharedBoundaryAndReadableCount &&
+               all.EnterOrDoubleClickTextEntersRichTextEditor &&
+               all.EnterOnGroupEntersWithVisibleParentBreadcrumb &&
+               all.EscapeLeavesInnermostEditorOrGroupBeforeClearingOuter &&
+               !all.EscapeClearsOuterBeforeLeavingInner &&
+               all.TextDraggingInsideActiveEditorSelectsTextNotMovesBox &&
+               !all.TextDragInsideEditorMovesBox &&
+               all.DraggingBodyOutsideTextModePreviewsMovement &&
+               all.CornerAndEdgeHandlesResizeFromOpposingAnchor &&
+               all.SeparateRotationHandleRotatesAroundDisplayedPivot &&
+               all.ShiftDuringMovementConstrainsAxis &&
+               all.ShiftDuringRotationSnaps15DegreeSteps &&
+               all.AltTemporarilyBypassesSnappingWithCursorOrGuideState &&
+               !all.AltSnapsInsteadOfBypassing &&
+               all.ProportionedObjectsRetainAspectByDefaultWithVisibleLock &&
+               all.ShiftTemporarilyReversesAspectConstraint &&
+               all.EscapeOrLostCaptureRestoresOriginalTransforms &&
+               !all.EscapeLeavesPartiallyAppliedTransform &&
+               all.ReleaseCommitsCompleteGestureAsOneUndoStep &&
+               !all.ReleaseCommitsMultipleUndoSteps,
+            "Present layouts/masters/selection/transforms did not satisfy gallery/checkmark/mapping/independent objects/undoable Apply/Cancel, slide size ratios/width/height/preview, master editing label/list/inheriting preview/overrides/Reset/return, object click/Shift/blank/single-multi bounds/group breadcrumb/Escape/text drag, axis/15-degree rotation/Alt bypass/aspect lock/Shift reversal/Escape-lost-capture restore/one-undo release or forbidden-action guards");
+
+        var wrong = await LayoutsAsync(new PresentLayoutsRequest("LayoutsMastersSelection",
+            GalleryLayouts: ["Title slide", "Title and content"],
+            SelectedLayout: "Blank",
+            SelectedLayoutHasCheckmark: true,
+            HoverOrFocusDoesNotCommit: false,
+            SelectingLayoutShowsPlaceholderMapping: false,
+            UnmappedAuthoredObjectsRemainIndependent: false,
+            ApplyLayoutCommitsMappingAsOneUndoableChange: false,
+            CancelRetainsExistingSlide: false,
+            AspectRatios: ["4:3", "Custom"], AspectRatio: "16:9",
+            SlideWidth: "", SlideHeight: "7.5 in",
+            ResizeMode: "Stretch",
+            SlideSizeOffersNamedAspectRatiosAndExplicitWidthHeight: true,
+            ChangingSizePreviewsScaleOrKeepBeforeApplyingAcrossPresentation: true,
+            MasterName: "",
+            ChildLayouts: ["Title slide"],
+            EditMasterOpensActiveMasterWithPersistentLabelAndBackToSlides: true,
+            LeftListDistinguishesMasterFromChildLayouts: true,
+            MasterChangesPreviewInheritingSlides: false,
+            LocalOverridesSeparatelyIdentified: false,
+            ApplyToInheritingUpdatesAndRetainsOverrides: false,
+            ResetSelectedOverrideNamesAffectedProperty: true,
+            ReturningToSlidesRestoresPreviouslySelectedSlide: false,
+            OverrideProperty: "   ",
+            ClickSelectsTopmostEligibleObject: false,
+            ShiftClickAddsOrRemovesObject: false,
+            ClickingBlankClearsSelection: false,
+            SingleSelectionShowsBoundsAndApplicableHandles: false,
+            MultipleSelectionShowsSharedBoundaryAndReadableCount: false,
+            EnterOrDoubleClickTextEntersRichTextEditor: false,
+            EnterOnGroupEntersWithVisibleParentBreadcrumb: true,
+            EscapeLeavesInnermostEditorOrGroupBeforeClearingOuter: false,
+            TextDraggingInsideActiveEditorSelectsTextNotMovesBox: false,
+            EnteredGroupId: null, ParentBreadcrumb: "",
+            DraggingBodyOutsideTextModePreviewsMovement: false,
+            CornerAndEdgeHandlesResizeFromOpposingAnchor: false,
+            SeparateRotationHandleRotatesAroundDisplayedPivot: false,
+            ShiftDuringMovementConstrainsAxis: false,
+            ShiftDuringRotationSnaps15DegreeSteps: false,
+            AltTemporarilyBypassesSnappingWithCursorOrGuideState: false,
+            ProportionedObjectsRetainAspectByDefaultWithVisibleLock: false,
+            ShiftTemporarilyReversesAspectConstraint: false,
+            EscapeOrLostCaptureRestoresOriginalTransforms: false,
+            ReleaseCommitsCompleteGestureAsOneUndoStep: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.GalleryHasNamedThumbnailsIncludingBlankAndMasterLayouts &&
+               !wrong.SelectedLayoutHasCheckmark &&
+               !wrong.HoverOrFocusDoesNotCommit &&
+               !wrong.SelectingLayoutShowsPlaceholderMapping &&
+               !wrong.UnmappedAuthoredObjectsRemainIndependent &&
+               !wrong.ApplyLayoutCommitsMappingAsOneUndoableChange &&
+               !wrong.CancelRetainsExistingSlide &&
+               !wrong.SlideSizeOffersNamedAspectRatiosAndExplicitWidthHeight &&
+               !wrong.ChangingSizePreviewsScaleOrKeepBeforeApplyingAcrossPresentation &&
+               !wrong.EditMasterOpensActiveMasterWithPersistentLabelAndBackToSlides &&
+               !wrong.LeftListDistinguishesMasterFromChildLayouts &&
+               !wrong.MasterChangesPreviewInheritingSlides &&
+               !wrong.LocalOverridesSeparatelyIdentified &&
+               !wrong.ApplyToInheritingUpdatesAndRetainsOverrides &&
+               !wrong.ResetSelectedOverrideNamesAffectedProperty &&
+               !wrong.ReturningToSlidesRestoresPreviouslySelectedSlide &&
+               !wrong.ClickSelectsTopmostEligibleObject &&
+               !wrong.ShiftClickAddsOrRemovesObject &&
+               !wrong.ClickingBlankClearsSelection &&
+               !wrong.SingleSelectionShowsBoundsAndApplicableHandles &&
+               !wrong.MultipleSelectionShowsSharedBoundaryAndReadableCount &&
+               !wrong.EnterOrDoubleClickTextEntersRichTextEditor &&
+               !wrong.EnterOnGroupEntersWithVisibleParentBreadcrumb &&
+               !wrong.EscapeLeavesInnermostEditorOrGroupBeforeClearingOuter &&
+               !wrong.TextDraggingInsideActiveEditorSelectsTextNotMovesBox &&
+               !wrong.DraggingBodyOutsideTextModePreviewsMovement &&
+               !wrong.CornerAndEdgeHandlesResizeFromOpposingAnchor &&
+               !wrong.SeparateRotationHandleRotatesAroundDisplayedPivot &&
+               !wrong.ShiftDuringMovementConstrainsAxis &&
+               !wrong.ShiftDuringRotationSnaps15DegreeSteps &&
+               !wrong.AltTemporarilyBypassesSnappingWithCursorOrGuideState &&
+               !wrong.ProportionedObjectsRetainAspectByDefaultWithVisibleLock &&
+               !wrong.ShiftTemporarilyReversesAspectConstraint &&
+               !wrong.EscapeOrLostCaptureRestoresOriginalTransforms &&
+               !wrong.ReleaseCommitsCompleteGestureAsOneUndoStep,
+            "Incomplete layout gallery/missing Blank/checkmark mismatch, hover-commit or immediate apply, unmapped-object loss, missing ratios/blank width/invalid resize mode, empty master or override property, missing group breadcrumb, or disabled selection/transform safeguards were treated as valid");
+
+        return "Present slide structure, masters, selection and transforms: the Layout gallery shows named thumbnail previews including Blank and available master layouts with a checkmark on the selected layout; hover/keyboard focus never commits and selecting shows placeholder mapping while unmapped authored objects remain independent; Apply layout commits the reviewed mapping as one undoable change, Cancel retains the slide and no selection applies immediately. Slide size offers named aspect ratios and explicit width/height; changing size previews Scale content or Keep object sizes before applying across the presentation. Layout includes Edit master opening the active master with a persistent Master editing label and Back to slides; the left list distinguishes master from child layouts; master placeholder/background/style edits preview inheriting slides, local overrides stay separately identified, Apply to inheriting slides retains explicit overrides, Reset selected override names the affected property, returning restores the previously selected slide and master editing is never presented as a single-slide change. With Select active, clicking selects the topmost eligible object, Shift-click adds/removes it, blank-space clicks clear selection, single selection shows bounds/handles, multiple selection shows a shared outer boundary and readable count; Enter/double-click enters rich-text editing, Enter on a group enters with a visible parent breadcrumb, Escape leaves the innermost editor/group before clearing the outer selection and text dragging inside an active editor selects text rather than moving its box. Dragging selected object bodies outside text-edit mode previews movement; corner/edge handles resize from the opposing anchor, a separate rotation handle rotates around the displayed pivot, Shift constrains movement to an axis, Shift snaps rotation to 15-degree steps and Alt temporarily bypasses snapping with visible cursor/guide state; proportioned objects keep aspect by default with a visible lock and Shift temporarily reverses it; Escape or lost capture restores original transforms and release commits the complete gesture as one undo step. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

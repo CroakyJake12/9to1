@@ -1882,6 +1882,12 @@
       "V10-REQ-01806",
       "V10-REQ-01807",
       "V10-REQ-01808"
+    ],
+    "dev.present-layouts-masters-selection": [
+      "V10-REQ-01809",
+      "V10-REQ-01810",
+      "V10-REQ-01811",
+      "V10-REQ-01812"
     ]
   },
   "product_checks": [

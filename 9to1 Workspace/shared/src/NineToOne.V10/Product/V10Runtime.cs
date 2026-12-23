@@ -258,6 +258,7 @@ public sealed class V10Runtime
         PresentWorkspace = new PresentWorkspaceService();
         PresentCommands = new PresentCommandsService();
         PresentSlides = new PresentSlidesService();
+        PresentLayouts = new PresentLayoutsService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -480,6 +481,7 @@ public sealed class V10Runtime
     public IPresentWorkspaceService PresentWorkspace { get; }
     public IPresentCommandsService PresentCommands { get; }
     public IPresentSlidesService PresentSlides { get; }
+    public IPresentLayoutsService PresentLayouts { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
