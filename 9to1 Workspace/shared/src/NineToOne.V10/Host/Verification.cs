@@ -249,6 +249,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-equations-graphs-ink", PresentEquationsGraphsInkAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-transitions-actions", PresentTransitionsActionsAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-transition-timing-preview-apply", PresentTransitionTimingPreviewApplyAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-actions-workspace-catalogue", PresentActionsWorkspaceCatalogueAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -41571,6 +41572,115 @@ public sealed class VerificationRunner
             "Invalid duration/easing/advance options, blank delay/explanation, NaN preview progress, disabled preview/pointer/navigation safeguards, empty review lists/conflict/outcome, unknown selected target or disabled apply/refresh/cancel safeguards were treated as valid");
 
         return "Present transition timing, preview and Apply to all slides: Duration accepts finite non-negative seconds with zero treated as instantaneous; Easing offers Linear, Ease in, Ease out and Ease in and out with the current choice shown; Advance shows On next by default and enables a separate delay field when advancing after a delay, with its timer starting at slide-entry completion; editing timing fields never starts playback and invalid input stays pending with an explanation; an incompatible advanced graph trigger identifies its dependency and directs to Actions instead of being overwritten. Preview runs the selected transition in a bounded resettable stage preview using the current valid draft; while running it becomes Stop preview with actual progress or error; Stop/Escape ends future preview events and restores the pre-preview stage; a second Preview starts a fresh run from the same selected start without accumulating timers or silently altering saved slide state; authoring pointer gestures are disabled on the preview surface until preview ends while unrelated navigation and Stop remain available. Apply to all slides opens a review listing target slides, transition properties to copy and incompatible custom graphs; compatible subsets are selectable while unavailable rows explain conflicts; Apply transitions commits reviewed changes with per-target outcomes and coherent undo where storage allows, changed target revisions require row refresh, external graph extensions are preserved and partial results explicitly reported rather than claiming every slide changed, and Cancel before Apply leaves the presentation unchanged. Validation certified\";";
+    }
+
+    private async Task<string> PresentActionsWorkspaceCatalogueAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentActionsView> ActionsAsync(PresentActionsRequest request) =>
+            await rt.PresentActions.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ActionsAsync(new PresentActionsRequest("OpenWorkspace",
+            PresentationId: "present-deck-1", SlideId: "slide-2",
+            ScopeName: "Selected slide", ActionGroupName: "On slide entry",
+            GraphRevision: "rev 7", PreviewState: "Idle", SearchQuery: "wait",
+            ActionsButtonReplacesCentralSlideEditorWithGraphWorkspaceRetainingHeaderAndSlideContext: true,
+            HeaderIdentifiesSelectedSlideOrPresentationScope: true,
+            HeaderShowsInspectedActionGroup: true,
+            TransitionsAndPreviewAtRight: true,
+            AddActionUpperLeftZoomAndFitGraphUpperRight: true,
+            SelectedNodeInspectorRightColumn: true,
+            ContextStripShowsGraphRevisionAndPreviewState: true,
+            WorkspaceActionsNeverExecuteAction: true,
+            OpeningWorkspaceExecutesAction: true,
+            SelectingNodeExecutesAction: true,
+            ArrangingViewExecutesAction: true,
+            CatalogueGroups: ["Events", "Conditions", "Values", "Visual changes",
+                "Media", "Timing", "Navigation"],
+            CoreEntries: ["Slide entry", "Navigation request", "Object activation",
+                "Condition comparison", "Bounded sequence", "Wait",
+                "Change a compatible property", "Start or stop supported media",
+                "Crossfade", "Advance to a selected slide"],
+            AddActionOpensSearchableTypedCatalogueInRequiredGroups: true,
+            CoreEntriesPresentWithNamePurposeAndRequiredInputs: true,
+            SelectingRowCreatesNodeAtRetainedInsertionPositionAndFocusesRequiredFields: true,
+            UnavailableCapability: "Embedded web view",
+            UnavailableReason: "Runtime not available in this build",
+            UnavailableCapabilityRemainsNamedWithReason: true,
+            CatalogueExcludesUnavailableWorkingLookingNode: true,
+            SelectingUnavailableCreatesNode: true,
+            SelectingRowCreatesMultipleNodes: true,
+            CatalogueOffersWorkingLookingUnavailableNode: true)).ConfigureAwait(false);
+        Expect(all.ActionsButtonReplacesCentralSlideEditorWithGraphWorkspaceRetainingHeaderAndSlideContext &&
+               all.HeaderIdentifiesSelectedSlideOrPresentationScope &&
+               all.ScopeName == "Selected slide" &&
+               all.ActionGroupName == "On slide entry" &&
+               all.HeaderShowsInspectedActionGroup &&
+               all.TransitionsAndPreviewAtRight &&
+               all.AddActionUpperLeftZoomAndFitGraphUpperRight &&
+               all.SelectedNodeInspectorRightColumn &&
+               all.ContextStripShowsGraphRevisionAndPreviewState &&
+               all.GraphRevision == "rev 7" && all.PreviewState == "Idle" &&
+               all.WorkspaceActionsNeverExecuteAction &&
+               !all.OpeningWorkspaceExecutesAction &&
+               !all.SelectingNodeExecutesAction &&
+               !all.ArrangingViewExecutesAction &&
+               all.AddActionOpensSearchableTypedCatalogueInRequiredGroups &&
+               all.CatalogueGroups.SequenceEqual(
+                   ["Events", "Conditions", "Values", "Visual changes", "Media", "Timing", "Navigation"],
+                   StringComparer.Ordinal) &&
+               all.CoreEntriesPresentWithNamePurposeAndRequiredInputs &&
+               all.CoreEntries.SequenceEqual(
+                   ["Slide entry", "Navigation request", "Object activation",
+                    "Condition comparison", "Bounded sequence", "Wait",
+                    "Change a compatible property", "Start or stop supported media",
+                    "Crossfade", "Advance to a selected slide"], StringComparer.Ordinal) &&
+               all.SelectingRowCreatesNodeAtRetainedInsertionPositionAndFocusesRequiredFields &&
+               !all.SelectingRowCreatesMultipleNodes &&
+               all.UnavailableCapabilityRemainsNamedWithReason &&
+               all.UnavailableCapability == "Embedded web view" &&
+               all.UnavailableReason == "Runtime not available in this build" &&
+               all.CatalogueExcludesUnavailableWorkingLookingNode &&
+               !all.SelectingUnavailableCreatesNode &&
+               !all.CatalogueOffersWorkingLookingUnavailableNode,
+            "Present Actions workspace/catalogue did not satisfy toolbar graph-workspace replacement, header scope/action group/Transitions+Preview, Add action/zoom/Fit placement, inspector/context strip, non-executing workspace navigation/selection/arrangement, required catalogue groups/core entries, row-to-node creation/field focus, unavailable capability naming/reasoning or non-working-looking unavailable entries");
+
+        var wrong = await ActionsAsync(new PresentActionsRequest("OpenWorkspace",
+            ScopeName: "", ActionGroupName: "", GraphRevision: "", PreviewState: "",
+            ActionsButtonReplacesCentralSlideEditorWithGraphWorkspaceRetainingHeaderAndSlideContext: false,
+            HeaderIdentifiesSelectedSlideOrPresentationScope: true,
+            HeaderShowsInspectedActionGroup: true,
+            TransitionsAndPreviewAtRight: false,
+            AddActionUpperLeftZoomAndFitGraphUpperRight: false,
+            SelectedNodeInspectorRightColumn: false,
+            ContextStripShowsGraphRevisionAndPreviewState: true,
+            WorkspaceActionsNeverExecuteAction: false,
+            CatalogueGroups: ["Events", "Conditions", "Values", "Media", "Timing"],
+            CoreEntries: ["Slide entry", "Navigation request", "Wait"],
+            AddActionOpensSearchableTypedCatalogueInRequiredGroups: true,
+            CoreEntriesPresentWithNamePurposeAndRequiredInputs: true,
+            SelectingRowCreatesNodeAtRetainedInsertionPositionAndFocusesRequiredFields: false,
+            UnavailableCapability: "", UnavailableReason: "   ",
+            UnavailableCapabilityRemainsNamedWithReason: true,
+            CatalogueExcludesUnavailableWorkingLookingNode: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.ActionsButtonReplacesCentralSlideEditorWithGraphWorkspaceRetainingHeaderAndSlideContext &&
+               !wrong.HeaderIdentifiesSelectedSlideOrPresentationScope &&
+               !wrong.HeaderShowsInspectedActionGroup &&
+               !wrong.TransitionsAndPreviewAtRight &&
+               !wrong.AddActionUpperLeftZoomAndFitGraphUpperRight &&
+               !wrong.SelectedNodeInspectorRightColumn &&
+               !wrong.ContextStripShowsGraphRevisionAndPreviewState &&
+               !wrong.WorkspaceActionsNeverExecuteAction &&
+               !wrong.AddActionOpensSearchableTypedCatalogueInRequiredGroups &&
+               !wrong.CoreEntriesPresentWithNamePurposeAndRequiredInputs &&
+               !wrong.SelectingRowCreatesNodeAtRetainedInsertionPositionAndFocusesRequiredFields &&
+               !wrong.UnavailableCapabilityRemainsNamedWithReason &&
+               !wrong.CatalogueExcludesUnavailableWorkingLookingNode,
+            "Missing scope/group/revision/preview, incomplete workspace layout, disabled non-execution, incomplete catalogue groups/core entries or blank unavailable capability/reason were treated as valid");
+
+        return "Present Actions authoring and runtime: the Actions toolbar button replaces the central slide editor with the graph workspace while retaining the presentation header and slide context; the header identifies the selected slide or presentation scope, shows the inspected action group and places Transitions and Preview at the right; Add action sits at the upper left of the graph area with zoom controls and Fit graph at the upper right; the selected node inspector occupies the right column and a context strip identifies graph revision and preview state; opening the workspace, selecting a node or arranging the view never executes an action. Add action opens a searchable typed catalogue grouped into Events, Conditions, Values, Visual changes, Media, Timing and Navigation with core entries for slide entry, navigation request, object activation, condition comparison, bounded sequence, wait, change a compatible property, start or stop supported media, crossfade and advance to a selected slide; each row shows name, purpose and required inputs; selecting a row creates a node at the retained graph insertion position and focuses required fields; unavailable capabilities remain named with their reason and the catalogue never offers a working-looking node whose required runtime is absent. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

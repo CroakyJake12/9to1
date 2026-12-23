@@ -1919,6 +1919,11 @@
       "V10-REQ-01829",
       "V10-REQ-01830",
       "V10-REQ-01831"
+    ],
+    "dev.present-actions-workspace-catalogue": [
+      "V10-REQ-01832",
+      "V10-REQ-01833",
+      "V10-REQ-01834"
     ]
   },
   "product_checks": [
