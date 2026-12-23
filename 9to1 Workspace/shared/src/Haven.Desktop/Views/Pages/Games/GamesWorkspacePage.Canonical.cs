@@ -2,6 +2,7 @@ using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using CakeOS.Cui.Language;
@@ -39,6 +40,16 @@ internal sealed partial class GamesWorkspacePage
     private int _canonicalEntityCount;
     private int _canonicalComponentCount;
     private List<GamesCanonicalProjectListing> _canonicalListings = [];
+    private GamesCanonicalScene? _canonicalPreviewScene;
+    private string? _canonicalPreviewSceneName;
+    private readonly ContentControl _canonicalScenePreview = new()
+    {
+        MinHeight = 220,
+        HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+        ClipToBounds = true
+    };
+    private GamesCanonicalScene? _canonicalScenePreviewShown;
+    private string? _canonicalScenePreviewShownName;
     private GamesCanonicalHudButton[] _canonicalHudButtons = [];
     private GamesCanonicalHudButton? _canonicalHud => _canonicalHudButtons.FirstOrDefault();
     private string? _canonicalHudError;
@@ -70,6 +81,8 @@ internal sealed partial class GamesWorkspacePage
         })
             Mount(key, new TextBlock());
         Mount("canonical-hud-preview", _canonicalHudPreview);
+        Mount("canonical-scene-preview", _canonicalScenePreview);
+        Mount("canonical-preview-note", new TextBlock());
         if (!string.IsNullOrWhiteSpace(_dataDirectory))
             _canonicalCsharpStateStore = new GamesCsharpStateStore(Path.Combine(_dataDirectory, "Games", "RuntimeState"));
         Mount("canonical-projects", new ListBox());
@@ -249,9 +262,16 @@ internal sealed partial class GamesWorkspacePage
         var entities = 0;
         var components = 0;
         var properties = new List<CanonicalPropertyChoice>();
+        GamesCanonicalScene? previewScene = null;
+        var previewSceneName = "";
         foreach (var sceneRef in project.Scenes)
         {
             var scene = await _canonicalStore.OpenSceneAsync(root, sceneRef.Path, token);
+            if (string.Equals(sceneRef.Id, project.MainScene, StringComparison.Ordinal))
+            {
+                previewScene = scene;
+                previewSceneName = sceneRef.Name;
+            }
             entities += scene.Entities.Length;
             foreach (var entity in scene.Entities)
                 foreach (var component in entity.Components)
@@ -266,6 +286,8 @@ internal sealed partial class GamesWorkspacePage
         _canonicalProject = project;
         _canonicalEntityCount = entities;
         _canonicalComponentCount = components;
+        _canonicalPreviewScene = previewScene;
+        _canonicalPreviewSceneName = previewScene is null ? "" : previewSceneName;
         _canonicalProperties = properties;
         if (_canonicalSelectedProperty is { } selected)
             _canonicalSelectedProperty = _canonicalProperties.FirstOrDefault(choice =>
@@ -309,6 +331,8 @@ internal sealed partial class GamesWorkspacePage
         _canonicalProject = null;
         _canonicalStage = null;
         _canonicalProperties = [];
+        _canonicalPreviewScene = null;
+        _canonicalPreviewSceneName = "";
         _canonicalHudButtons = [];
         _canonicalHudError = null;
         ClearCanonicalHudRender();
@@ -340,6 +364,8 @@ internal sealed partial class GamesWorkspacePage
         _canonicalStage = stage;
         _canonicalEntityCount = 1;
         _canonicalComponentCount = 0;
+        _canonicalPreviewScene = null;
+        _canonicalPreviewSceneName = "";
         _canonicalProperties = [];
         _canonicalHudButtons = [];
         _canonicalHudError = null;
@@ -532,6 +558,153 @@ internal sealed partial class GamesWorkspacePage
         }
         _canonicalHudSessions.Clear();
     }
+
+    private static string CanonicalScenePreviewNote(GamesCanonicalScene? scene, string? sceneName)
+    {
+        if (scene is null) return "No canonical main scene loaded. Create or open a canonical project to preview its scene graph.";
+        var links = scene.Entities.Count(entity => entity.Parent is not null);
+        var axes = scene.Dimension == "2d" ? "X/Y" : "X/Z";
+        return sceneName + " · " + scene.Dimension + " · " + scene.Entities.Length + " entities · " + links +
+            " parent link" + (links == 1 ? "" : "s") + " · positions mapped " + axes +
+            " into a 9to1 canonical data preview. This is not a UE6 render, engine Scene Graph object or Play session.";
+    }
+
+    /// <summary>Read-only 9to1 data preview of the canonical main scene graph:
+    /// each entity appears as a box at its mapped transform position with its
+    /// component list, and parent-child links are drawn between boxes. 2D maps
+    /// X/Y and 3D maps X/Z (top-down) into the fixed canvas. This is not a UE6
+    /// viewport, renderer, material/lighting preview or Play session.</summary>
+    private static Control BuildCanonicalScenePreview(GamesCanonicalScene? scene, string? sceneName)
+    {
+        if (scene is null)
+        {
+            return new Border
+            {
+                Background = new SolidColorBrush(Color.Parse("#23262D")),
+                CornerRadius = new Avalonia.CornerRadius(8),
+                Padding = new Avalonia.Thickness(14),
+                Height = 220,
+                Child = new TextBlock
+                {
+                    Text = "No canonical main scene loaded. Create or open a canonical project to preview its scene graph.",
+                    Foreground = new SolidColorBrush(Color.Parse("#9AA4B2")),
+                    TextWrapping = TextWrapping.Wrap
+                }
+            };
+        }
+        if (scene.Entities.Length == 0)
+        {
+            return new Border
+            {
+                Background = new SolidColorBrush(Color.Parse("#23262D")),
+                CornerRadius = new Avalonia.CornerRadius(8),
+                Padding = new Avalonia.Thickness(14),
+                Height = 220,
+                Child = new TextBlock
+                {
+                    Text = (sceneName ?? "Scene") + " · " + scene.Dimension + " · 0 entities. Add an entity to see the canonical scene graph preview.",
+                    Foreground = new SolidColorBrush(Color.Parse("#9AA4B2")),
+                    TextWrapping = TextWrapping.Wrap
+                }
+            };
+        }
+        const double canvasWidth = 820;
+        const double canvasHeight = 220;
+        const double nodeWidth = 190;
+        const double nodeHeight = 68;
+        const double margin = 14;
+        var canvas = new Avalonia.Controls.Canvas
+        {
+            Width = canvasWidth,
+            Height = canvasHeight,
+            Background = new SolidColorBrush(Color.Parse("#1B1E24")),
+            ClipToBounds = true
+        };
+        var verticalIndex = scene.Dimension == "2d" ? 1 : 2;
+        var horizontal = scene.Entities.Select(entity => entity.Transform.Position[0]).ToArray();
+        var vertical = scene.Entities.Select(entity => entity.Transform.Position[verticalIndex]).ToArray();
+        var minH = horizontal.Min(); var maxH = horizontal.Max();
+        var minV = vertical.Min(); var maxV = vertical.Max();
+        var centers = new Dictionary<string, (double X, double Y)>(StringComparer.Ordinal);
+        for (var index = 0; index < scene.Entities.Length; index++)
+        {
+            var centerX = MapPreviewValue(horizontal[index], minH, maxH, margin + nodeWidth / 2,
+                canvasWidth - margin - nodeWidth / 2);
+            var mappedY = MapPreviewValue(vertical[index], minV, maxV, margin + nodeHeight / 2,
+                canvasHeight - margin - nodeHeight / 2);
+            centers[scene.Entities[index].Id] = (centerX, canvasHeight - mappedY);
+        }
+        // Connector lines are added first so node boxes paint above them.
+        foreach (var entity in scene.Entities)
+        {
+            if (entity.Parent is null || !centers.TryGetValue(entity.Parent, out var parentCenter)
+                || !centers.TryGetValue(entity.Id, out var childCenter)) continue;
+            canvas.Children.Add(new Avalonia.Controls.Shapes.Line
+            {
+                StartPoint = new Avalonia.Point(parentCenter.X, parentCenter.Y),
+                EndPoint = new Avalonia.Point(childCenter.X, childCenter.Y),
+                Stroke = new SolidColorBrush(Color.Parse("#5B8DEF")),
+                StrokeThickness = 2,
+                Opacity = 0.8
+            });
+        }
+        foreach (var entity in scene.Entities)
+        {
+            var center = centers[entity.Id];
+            var components = entity.Components.Length == 0 ? "no components" :
+                string.Join(" · ", entity.Components.Select(component => component.Name + ":" + component.Type));
+            var node = new Border
+            {
+                Width = nodeWidth,
+                Height = nodeHeight,
+                Background = new SolidColorBrush(Color.Parse("#2B303A")),
+                BorderBrush = new SolidColorBrush(Color.Parse(entity.Parent is null ? "#7AA2F7" : "#4A5568")),
+                BorderThickness = new Avalonia.Thickness(1),
+                CornerRadius = new Avalonia.CornerRadius(8),
+                Padding = new Avalonia.Thickness(8, 5),
+                Child = new StackPanel
+                {
+                    Spacing = 2,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = entity.Name, FontSize = 12, FontWeight = Avalonia.Media.FontWeight.Bold,
+                            Foreground = new SolidColorBrush(Color.Parse("#F5F7FA")),
+                            TextTrimming = TextTrimming.CharacterEllipsis
+                        },
+                        new TextBlock
+                        {
+                            Text = components, FontSize = 10,
+                            Foreground = new SolidColorBrush(Color.Parse("#B8C1D1")),
+                            TextTrimming = TextTrimming.CharacterEllipsis
+                        },
+                        new TextBlock
+                        {
+                            Text = "x " + FormatPreviewNumber(entity.Transform.Position[0]) +
+                                   "  y " + FormatPreviewNumber(entity.Transform.Position[1]) +
+                                   "  z " + FormatPreviewNumber(entity.Transform.Position[2]),
+                            FontSize = 10,
+                            Foreground = new SolidColorBrush(Color.Parse("#8FA0B8"))
+                        }
+                    }
+                }
+            };
+            Avalonia.Controls.Canvas.SetLeft(node, center.X - nodeWidth / 2);
+            Avalonia.Controls.Canvas.SetTop(node, center.Y - nodeHeight / 2);
+            canvas.Children.Add(node);
+        }
+        return canvas;
+    }
+
+    private static double MapPreviewValue(double value, double min, double max, double low, double high)
+    {
+        if (max - min < 1e-6) return (low + high) / 2;
+        return low + (value - min) / (max - min) * (high - low);
+    }
+
+    private static string FormatPreviewNumber(double value) =>
+        value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Visible recovery action for the open project: releases live
     /// component sessions (running OnExit), then deletes the profile-owned saved
@@ -781,6 +954,10 @@ internal sealed partial class GamesWorkspacePage
                 propertyList.SelectedItem = null;
                 Label("canonical-csharp", "");
                 Label("canonical-hud", "");
+                _canonicalScenePreview.Content = null;
+                Label("canonical-preview-note", "");
+                _canonicalScenePreviewShown = null;
+                _canonicalScenePreviewShownName = null;
                 ShowCanonicalHudPreview(false);
                 Enabled("canonical-add-entity", false);
                 Enabled("canonical-attach", false);
@@ -808,6 +985,14 @@ internal sealed partial class GamesWorkspacePage
                   " · materialized false · no UE6 editor object exists"
                 : "Staging has not been written.");
             Label("canonical-notice", _canonicalNotice);
+            if (!ReferenceEquals(_canonicalPreviewScene, _canonicalScenePreviewShown)
+                || !string.Equals(_canonicalPreviewSceneName, _canonicalScenePreviewShownName, StringComparison.Ordinal))
+            {
+                _canonicalScenePreview.Content = BuildCanonicalScenePreview(_canonicalPreviewScene, _canonicalPreviewSceneName);
+                Label("canonical-preview-note", CanonicalScenePreviewNote(_canonicalPreviewScene, _canonicalPreviewSceneName));
+                _canonicalScenePreviewShown = _canonicalPreviewScene;
+                _canonicalScenePreviewShownName = _canonicalPreviewSceneName;
+            }
             if (_canonicalSelectedProperty is not null &&
                 !_canonicalProperties.Any(choice => ReferenceEquals(choice, _canonicalSelectedProperty)))
                 _canonicalSelectedProperty = null;

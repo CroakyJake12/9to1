@@ -369,3 +369,15 @@ Verse transaction, TIB-qualified bridge or packaging. P0 UE6 build remains the g
 The 9to1 side now has saved runtime component state with visible recovery from corrupt/stale state in
 the real Games UI. It is still not UE6: no editor, Play/Stop, engine Scene Graph/render, Verse
 transaction, TIB-qualified bridge or packaging. P0 UE6 build remains the gate.
+
+
+## 16. 23 December (twelfth pass) — 9to1 canonical scene-graph data preview
+
+| # | Step | Now |
+| --- | --- | --- |
+| 3/5 | Scene graph data preview | The canonical panel renders the main scene as a read-only 9to1 data preview: entity boxes show name, `Component:type` list and x/y/z position, parent-child links are drawn as lines; 2D maps X/Y, 3D maps X/Z in code. Real UI verified on `Two Ui`: Root (0,0,0; ButtonHandler:csharp · Hud:cui) connected to Counter (1,0,0; ResetHandler:csharp · Hud2:cui), note `Main · 2d · 2 entities · 1 parent link`. Add entity re-rendered 3 entities/digest b04000742f51 with Entity 3 (0,0,0; no components). Empty scenes show explicit empty state; nodes at identical positions overlap truthfully rather than being laid out. |
+| 6/7 | Scene editor / engine render | **Still blocked**: this is not a UE6 viewport, material/lighting/camera render, engine Scene Graph object, editor or Play session. No UE6 editor binary; build gated on dedicated host with RAM/swap headroom. |
+
+The 9to1 side now previews canonical scene-graph data (hierarchy, transforms, components, parent links)
+and updates after canonical edits. The full UE6 Games objective still requires the real UE6 editor,
+Scene Graph runtime/render, Play/Stop, Verse/TIB-qualified bridge and packaging.

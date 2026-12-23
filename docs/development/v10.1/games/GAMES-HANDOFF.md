@@ -660,3 +660,34 @@ Expect `verify` digest unchanged throughout; 0 files under `$STATE` after reset.
 Lead evidence: `evidence/canonical-state-corrupt-ui-error.png`, `canonical-state-reset-action.png`,
 `canonical-state-reset-fresh-click.png`, `canonical-state-stale-script-ui.png`,
 `evidence/canonical-cui-state-recovery-ui.txt`; docs `CUI-HUD-AND-CSHARP-HOST.md`.
+
+
+## 17. 23 December (twelfth pass) — QA checks for the canonical scene-graph preview
+
+Lead-verified on the rebuilt Release product; QA should repeat independently.
+
+1. CLI: `dotnet tools/games/canonical/bin/Release/net10.0/GamesCanonicalAcceptance.dll scene-graph
+   "<projectRoot>"` prints `SCENE_GRAPH name=... dimension=... entities=N links=M` and one `NODE` line per
+   entity with `parent`, `pos=x,y,z` and `components=Name:type,...`. For `Two Ui` expect:
+   `SCENE_GRAPH name=Main dimension=2d entities=2 links=1`,
+   `NODE name=Root parent=- pos=0,0,0 components=ButtonHandler:csharp,Hud:cui`,
+   `NODE name=Counter parent=Root pos=1,0,0 components=ResetHandler:csharp,Hud2:cui`.
+2. UI: open a 2D canonical project with two entities and a parent link. Under `Scene graph preview —
+   9to1 data preview, not UE6 rendering`, expect two boxes connected by a blue parent-child line:
+   Root at left (`x 0 y 0 z 0`, `ButtonHandler:csharp · Hud:cui`, accent border) and Counter at right
+   (`x 1 y 0 z 0`, `ResetHandler:csharp · Hud2:cui`, child border). The note must read
+   `Main · 2d · 2 entities · 1 parent link · positions mapped X/Y into a 9to1 canonical data preview.
+   This is not a UE6 render, engine Scene Graph object or Play session.`
+3. Click **Add entity**: expect status `Added entity <name> to Main. Staged 10 items; materialized=false
+   (no engine object).` and the preview to re-render with 3 boxes and `3 entities · 1 parent link`. An
+   added entity at the same 0,0,0 position overlaps Root; the new entity box is painted last. Remove the
+   disposable project/entity afterward if needed.
+4. An empty scene (if constructed in a disposable fixture) must show the explicit empty-state message, not
+   a placeholder node. 3D scenes map X/Z in code; QA may check the CLI data and visual top-down mapping.
+5. Recheck §11–§16 error/state checks. Still not delivered: UE6 editor/Play/Stop, engine Scene Graph
+   object, UE6 material/lighting/camera render, Verse/TIB transaction, packaging. UE6 build remains gated
+   on a dedicated host with RAM/swap headroom; no Setup/UBT was started.
+
+Lead evidence: `evidence/canonical-scene-preview-two-entities.png`,
+`evidence/canonical-scene-preview-after-add-entity.png`, `evidence/canonical-scene-graph-preview.txt`;
+docs `CANONICAL-PROJECT-FORMAT.md`.

@@ -1,0 +1,44 @@
+Canonical scene-graph data preview inside 9to1 (not UE6 rendering)
+Recorded 2026-12-23 on the rebuilt Release product (Haven.Desktop + GamesCanonicalAcceptance 0 errors).
+
+What was added:
+- CLI `scene-graph <projectRoot>`: prints the main scene's name/dimension/entity count/parent-link count
+  and each entity's parent name, transform position and components.
+- Canonical panel: new "Scene graph preview — 9to1 data preview, not UE6 rendering" section above
+  Exposed C# properties, with a Canvas rendering entities as boxes and parent-child links as lines.
+  - 2D scenes map X horizontally and Y vertically; 3D scenes map X horizontally and Z vertically
+    (top-down) in code. Vertical mapping is math-up; the canvas is fixed 820x220.
+  - Each entity box shows entity name, `ComponentName:type` list (e.g. ButtonHandler:csharp · Hud:cui)
+    and x/y/z transform position; root border accent #7AA2F7, child border #4A5568.
+  - Note label states: "<scene> · <2d|3d> · N entities · M parent link(s) · positions mapped X/Y (or X/Z)
+    into a 9to1 canonical data preview. This is not a UE6 render, engine Scene Graph object or Play session."
+  - Refreshes when the main scene reloads after Open/Add entity/Attach C#/property/asset/Add HUD/Stage.
+  - Empty or missing scene shows an explicit empty-state message, never a fake node/render.
+  - Nodes at identical transform positions overlap on the canvas because positions map directly; this is a
+    data preview, not a layout engine. No UE6 editor/Scene Graph/Play/state was touched.
+
+CLI check on the two-UI fixture (Multi Hud / Two Ui):
+$ dotnet ... scene-graph "/tmp/opencode/games-two-ui/Two Ui"
+SCENE_GRAPH name=Main dimension=2d entities=2 links=1
+NODE name=Root parent=- pos=0,0,0 components=ButtonHandler:csharp,Hud:cui
+NODE name=Counter parent=Root pos=1,0,0 components=ResetHandler:csharp,Hud2:cui
+
+Real rebuilt product UI on Xvfb :88, profile /tmp/opencode/games-profile21, project Two Ui
+(2 entities, 1 parent link, digest be2a3356f815...):
+- Preview rendered two boxes connected by a blue parent-child line:
+  Root at x 0 y 0 z 0 with ButtonHandler:csharp · Hud:cui (left, accent border);
+  Counter at x 1 y 0 z 0 with ResetHandler:csharp · Hud2:cui (right, child border).
+  Note read "Main · 2d · 2 entities · 1 parent link · positions mapped X/Y into a 9to1 canonical data
+  preview. This is not a UE6 render, engine Scene Graph object or Play session."
+  (evidence/canonical-scene-preview-two-entities.png)
+- Clicked panel "Add entity" (real UI action). Status/notice showed "Added entity Entity 3 to Main.
+  Staged 10 items; materialized=false (no engine object)." ; panel updated to entities 3, digest
+  b04000742f51, and the scene preview re-rendered with 3 boxes: Entity 3 (no components) at 0/0/0 and
+  Counter at 1/0/0; note updated to "Main · 2d · 3 entities · 1 parent link ...".
+  (evidence/canonical-scene-preview-after-add-entity.png)
+  Root and Entity 3 share position 0,0,0 so their boxes overlap on the canvas; Entity 3 is painted last.
+
+Limits:
+- This is a 9to1 data preview (position boxes + component names + parent links), not a UE6 viewport,
+  material/lighting/camera render, engine Scene Graph object, editor or Play session. 3D X/Z mapping is
+  implemented in code; the real-UI preview check above is on 2D scenes. No UE6 build was attempted.

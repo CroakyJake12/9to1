@@ -139,6 +139,28 @@ internal static class Program
                             Console.WriteLine(JsonSerializer.Serialize(exitValues, JsonOptions));
                     }
                     return 0;
+                case "scene-graph":
+                    Require(args, 2, "scene-graph <projectRoot>");
+                    var graphProject = await store.OpenProjectAsync(args[1], token);
+                    if (graphProject.MainScene is null)
+                        throw new GamesCanonicalException("The project has no main scene.");
+                    var graphSceneRef = graphProject.Scenes.First(scene => scene.Id == graphProject.MainScene);
+                    var graphScene = await store.OpenSceneAsync(args[1], graphSceneRef.Path, token);
+                    var graphLinks = graphScene.Entities.Count(entity => entity.Parent is not null);
+                    Console.WriteLine("SCENE_GRAPH name=" + graphSceneRef.Name + " dimension=" + graphScene.Dimension +
+                        " entities=" + graphScene.Entities.Length + " links=" + graphLinks);
+                    foreach (var graphEntity in graphScene.Entities)
+                    {
+                        var parentName = graphEntity.Parent is null ? "-" :
+                            graphScene.Entities.FirstOrDefault(item => item.Id == graphEntity.Parent)?.Name ?? "?";
+                        var graphComponents = graphEntity.Components.Length == 0 ? "(none)" :
+                            string.Join(",", graphEntity.Components.Select(component => component.Name + ":" + component.Type));
+                        var graphPosition = string.Join(",", graphEntity.Transform.Position.Select(value =>
+                            value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)));
+                        Console.WriteLine("NODE name=" + graphEntity.Name + " parent=" + parentName +
+                            " pos=" + graphPosition + " components=" + graphComponents);
+                    }
+                    return 0;
                 case "hud-assets":
                     Require(args, 2, "hud-assets <projectRoot>");
                     var hudAssets = await store.GetHudAssetsAsync(args[1], token);
@@ -463,6 +485,7 @@ internal static class Program
               add-hud <projectRoot>
               hud <projectRoot>
               hud-session <projectRoot> [invocations]
+              scene-graph <projectRoot>
               hud-assets <projectRoot>
               hud-dispatch <projectRoot> <buttonId> [buttonId...]
               hud-state <projectRoot> <stateDir> <buttonId> [buttonId...]

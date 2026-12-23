@@ -381,3 +381,25 @@ No UE6 editor exists; the engine slice remains blocked on a dedicated build host
 - `scripts/ButtonHandler.cs` gets `ClickCount`, `LastAction` and `OnSpinClicked()`; its canonical
   `methods` list is `["OnSpinClicked"]`. The C# host compiles/executes that method in-process
   (see `CUI-HUD-AND-CSHARP-HOST.md`); this is an ordinary 9to1 host, not UE6/Verse/TIB.
+
+## 23 December — 9to1 canonical scene-graph data preview
+
+The canonical panel now shows a read-only **Scene graph preview — 9to1 data preview, not UE6 rendering**
+above Exposed C# properties. `scene-graph <projectRoot>` prints the same main-scene data in the CLI.
+
+- 2D maps X horizontally and Y vertically; 3D maps X horizontally and Z vertically (top-down) in code.
+- Each entity is a box showing its name, components as `Name:type` and x/y/z transform position; parent-child
+  links are drawn as lines. Root boxes use an accent border; child boxes use a neutral border.
+- The note states the scene name, dimension, entity count, parent-link count, mapped axes and explicitly
+  says this is not a UE6 render, engine Scene Graph object or Play session.
+- Missing/empty scenes show an explicit empty state. The preview refreshes after Open/Add entity/Attach
+  C#/property/asset/Add HUD/Stage. Nodes at identical transform positions overlap because positions map
+  directly; it is not a layout/rendering engine.
+- Real UI verified on the two-UI CUI fixture `Two Ui`: `Main · 2d · 2 entities · 1 parent link` with Root
+  (0,0,0; ButtonHandler:csharp · Hud:cui) connected to Counter (1,0,0; ResetHandler:csharp · Hud2:cui).
+  After Add entity, preview showed 3 entities/digest b04000742f51 with Entity 3 (0,0,0; no components)
+  and Counter (1,0,0), note updated to 3 entities/1 parent link.
+- Evidence: `evidence/canonical-scene-preview-two-entities.png`,
+  `evidence/canonical-scene-preview-after-add-entity.png`, `evidence/canonical-scene-graph-preview.txt`.
+- Limits: 9to1-side data preview only; no UE6 viewport, materials, lighting, camera, engine Scene Graph
+  object, editor or Play/Stop. 3D X/Z mapping exists in code; the real-UI check above is a 2D scene.
