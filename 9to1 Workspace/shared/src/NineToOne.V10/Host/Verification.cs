@@ -261,6 +261,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.canvas-shell-top-controls", CanvasShellTopControlsAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-tools-options-ownership", CanvasToolsOptionsOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-find-settings", CanvasFindSettingsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.canvas-document-viewport", CanvasDocumentViewportAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -43185,6 +43186,188 @@ public sealed class VerificationRunner
             "Blank Find/result/tool/settings fields, incomplete overflow, missing Ask AI, missing panel grouping/ownership labels/explicit Apply/reason or disabled section declaration were treated as valid");
 
         return "Canvas Find placement and settings: Find from the Canvas menu or Ctrl/Cmd+F opens the shared Find bar directly below the floating top document controls aligned to the upper-left drawing area, never beneath the bottom tools or replacing their single options host; result navigation reveals the matched object's stable identity and eligible text range while retaining the previous tool and recoverable selection; Close/Escape restores the earlier tool context without creating a stroke or moving an object; Find overflow exposes Search Work and its separate Ask AI mode through the shared search workflow. The 'Document settings, pages and navigation' section is declared. Canvas settings opens a compact grouped panel anchored to the top-right button; Document contains Mode, Page size/Orientation where applicable, Background, Pattern and Pattern spacing; Personal input contains Smart Pen, Snapping, Grid and guides, Stylus and touch and gesture preferences; the panel labels which settings travel with the document and which belong to the user/device; selecting an authored background previews the current document/page and commits through explicit Apply; invalid size/spacing/colour entries remain editable with a reason while preserving the last valid document state. Validation certified\";";
+    }
+
+    private async Task<string> CanvasDocumentViewportAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CanvasDocumentView> DocAsync(CanvasDocumentRequest request) =>
+            await rt.CanvasDocument.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await DocAsync(new CanvasDocumentRequest("DocumentViewport",
+            DocumentId: "canvas-doc-1",
+            CurrentMode: "Infinite", ProposedMode: "Paged",
+            ModeOptions: ["Infinite", "Paged"],
+            PaperSize: "A4", CustomDimensions: "297 mm × 420 mm",
+            Orientation: "Portrait", PageSpacing: 24,
+            MappingChoice: "Map into pages",
+            ResultingExtent: "4 pages · 1188 × 1680 mm",
+            ModeOffersInfiniteAndPaged: true,
+            ChoosingDifferentModeOpensConversionPreviewWithExistingContentBoundariesCrossingObjects: true,
+            PagedProvidesNamedPaperSizesCustomDimensionsOrientationPageSpacing: true,
+            PreviewOffersKeepPositionsOrMapIntoPagesWithResultingExtent: true,
+            ApplyModeCommitsReviewedStructuralChangeCancelLeavesOriginalModePositions: true,
+            ContentOutsidePagesRemainsIdentifiedRecoverable: true,
+            ConversionNeverCropsDeletesOrMovesDistantObjectsWithoutReviewedMapping: true,
+            ConversionCropsDeletesOrMovesDistantObjectsWithoutReviewedMapping: true,
+            CancelChangesModeOrPositions: true,
+            ContentOutsidePagesLostOrUnrecoverable: true,
+            CurrentPageId: "page-2", PageName: "Sketch",
+            PageOrder: ["page-1", "page-2", "page-3"],
+            ActivePageSize: "A4", ActiveBackground: "Ruled",
+            PagedIndicatorOpensPagesPopoverWithThumbnailsPageNumbersAndNames: true,
+            SelectingPagePansToItWithoutMovingObjects: true,
+            SelectingPageMovesObjects: true,
+            NewPageAppendsUsingCurrentSizeAndBackground: true,
+            PageMenuItems: ["Insert before", "Insert after", "Duplicate page",
+                "Rename", "Delete page"],
+            PageMenuOffersInsertBeforeInsertAfterDuplicateRenameDelete: true,
+            DeletionIdentifiesOwnedContentsAndReferencePlacementsUsesRecoverableHistory: true,
+            PageOwnedContents: ["shape-1", "text-2"],
+            PageReferencePlacements: ["linked-board-1"],
+            DeletionDropsRecoverableHistoryOrOmitsContents: true,
+            ReorderingPreservesContentMembershipAndStablePageIdentity: true,
+            ReorderingChangesPageIdentityOrContentMembership: true,
+            PageSettingsEntryDistinguishesThisPageFromAllPagesBeforeChangingBackgroundOrDimensions: true,
+            SettingsScope: "This page",
+            PageSettingsAppliesToAllPagesWithoutDistinction: true,
+            ActiveTool: "Pen", ZoomPercentage: "125%",
+            FitActions: ["Fit drawing", "Fit selection"],
+            PanMovesViewportWithoutEditingObjectsEvenStartingOverObject: true,
+            PanEditsObjectsWhenStartingOverObject: true,
+            SpaceDragOutsideTextAndMiddleButtonTemporarilyPanThenRestorePriorTool: true,
+            TemporaryPanLeavesPriorToolUnrestored: true,
+            LowerRightControlsContainMinusActualPercentagePlusAndFitDrawing: true,
+            FitDrawingFramesVisibleContentBoundsIncludingOffscreenFitSelectionUsesSelectionBounds: true,
+            FitOmitsOffscreenObjects: true,
+            WheelOrTrackpadPansConfiguredModifiedWheelOrPinchZoomsAroundFocalPoint: true,
+            EmptyCanvasFitReturnsStableOrigin: true,
+            ZoomNeverChangesStoredStrokeWidthOrObjectDimensions: true,
+            ZoomChangesStoredStrokeWidthOrObjectDimensions: true,
+            GridVisible: true, SnappingEnabled: true,
+            ActiveSnapCandidate: "Object edge",
+            AltOverrideIndicator: "Snapping bypassed (Alt)",
+            GridVisibilityAndSnappingAreIndependentToggles: true,
+            GridVisibilityToggleChangesSnapping: true,
+            VisibleSnappingCandidatesIdentifyGridGuideObjectEdgeOrCentreAttractingGesture: true,
+            AltTemporarilyBypassesSnappingAndVisiblyIndicatesOverride: true,
+            RulersAndGuidesUseDocumentCoordinatesAndAddingGuideRequiresExplicitRulerDragOrNumericAddGuide: true,
+            AuthoredBackgroundIsPartOfDocumentAndAvailableToExportPersonalGridOnlyWhenExplicitlyRequested: true,
+            PersonalGridExportsWithoutExplicitRequest: true,
+            Changing9UiAppearanceLeavesAuthoredBackgroundTextMediaShapesInkColoursUnchanged: true,
+            NineUiAppearanceRewritesAuthoredColours: true)).ConfigureAwait(false);
+        Expect(all.ModeOffersInfiniteAndPaged &&
+               all.ChoosingDifferentModeOpensConversionPreviewWithExistingContentBoundariesCrossingObjects &&
+               all.PagedProvidesNamedPaperSizesCustomDimensionsOrientationPageSpacing &&
+               all.PreviewOffersKeepPositionsOrMapIntoPagesWithResultingExtent &&
+               all.ApplyModeCommitsReviewedStructuralChangeCancelLeavesOriginalModePositions &&
+               all.ContentOutsidePagesRemainsIdentifiedRecoverable &&
+               !all.ContentOutsidePagesLostOrUnrecoverable &&
+               all.ConversionNeverCropsDeletesOrMovesDistantObjectsWithoutReviewedMapping &&
+               !all.ConversionCropsDeletesOrMovesDistantObjectsWithoutReviewedMapping &&
+               !all.CancelChangesModeOrPositions &&
+               all.PagedIndicatorOpensPagesPopoverWithThumbnailsPageNumbersAndNames &&
+               all.SelectingPagePansToItWithoutMovingObjects && !all.SelectingPageMovesObjects &&
+               all.NewPageAppendsUsingCurrentSizeAndBackground &&
+               all.PageMenuOffersInsertBeforeInsertAfterDuplicateRenameDelete &&
+               all.PageMenuItems.SequenceEqual(
+                   ["Insert before", "Insert after", "Duplicate page", "Rename", "Delete page"],
+                   StringComparer.Ordinal) &&
+               all.DeletionIdentifiesOwnedContentsAndReferencePlacementsUsesRecoverableHistory &&
+               !all.DeletionDropsRecoverableHistoryOrOmitsContents &&
+               all.ReorderingPreservesContentMembershipAndStablePageIdentity &&
+               !all.ReorderingChangesPageIdentityOrContentMembership &&
+               all.PageSettingsEntryDistinguishesThisPageFromAllPagesBeforeChangingBackgroundOrDimensions &&
+               !all.PageSettingsAppliesToAllPagesWithoutDistinction &&
+               all.PanMovesViewportWithoutEditingObjectsEvenStartingOverObject &&
+               !all.PanEditsObjectsWhenStartingOverObject &&
+               all.SpaceDragOutsideTextAndMiddleButtonTemporarilyPanThenRestorePriorTool &&
+               !all.TemporaryPanLeavesPriorToolUnrestored &&
+               all.LowerRightControlsContainMinusActualPercentagePlusAndFitDrawing &&
+               all.FitDrawingFramesVisibleContentBoundsIncludingOffscreenFitSelectionUsesSelectionBounds &&
+               !all.FitOmitsOffscreenObjects &&
+               all.WheelOrTrackpadPansConfiguredModifiedWheelOrPinchZoomsAroundFocalPoint &&
+               all.EmptyCanvasFitReturnsStableOrigin &&
+               all.ZoomNeverChangesStoredStrokeWidthOrObjectDimensions &&
+               !all.ZoomChangesStoredStrokeWidthOrObjectDimensions &&
+               all.GridVisibilityAndSnappingAreIndependentToggles &&
+               !all.GridVisibilityToggleChangesSnapping &&
+               all.VisibleSnappingCandidatesIdentifyGridGuideObjectEdgeOrCentreAttractingGesture &&
+               all.AltTemporarilyBypassesSnappingAndVisiblyIndicatesOverride &&
+               all.RulersAndGuidesUseDocumentCoordinatesAndAddingGuideRequiresExplicitRulerDragOrNumericAddGuide &&
+               all.AuthoredBackgroundIsPartOfDocumentAndAvailableToExportPersonalGridOnlyWhenExplicitlyRequested &&
+               !all.PersonalGridExportsWithoutExplicitRequest &&
+               all.Changing9UiAppearanceLeavesAuthoredBackgroundTextMediaShapesInkColoursUnchanged &&
+               !all.NineUiAppearanceRewritesAuthoredColours,
+            "Canvas document/viewport did not satisfy Infinite/Paged conversion preview/mapping/Apply-Cancel/outside content/reviewed movement, Pages popover/pan/new-page/menu/delete-history/reorder identity/page-settings scope, pan-only viewport/temporary pan restore/lower-right zoom controls/Fit drawing-selection/wheel-pinch focal zoom/empty origin/no dimension changes, or independent grid-snapping/snap candidate/Alt override/document-coordinate guides/background export/9UI colour independence");
+
+        var wrong = await DocAsync(new CanvasDocumentRequest("DocumentViewport",
+            CurrentMode: "Infinite", ProposedMode: "Infinite",
+            ModeOptions: ["Infinite"],
+            PaperSize: "", CustomDimensions: "", Orientation: "", PageSpacing: 0,
+            MappingChoice: "Stretch", ResultingExtent: "",
+            ModeOffersInfiniteAndPaged: true,
+            ChoosingDifferentModeOpensConversionPreviewWithExistingContentBoundariesCrossingObjects: true,
+            PagedProvidesNamedPaperSizesCustomDimensionsOrientationPageSpacing: true,
+            PreviewOffersKeepPositionsOrMapIntoPagesWithResultingExtent: true,
+            ApplyModeCommitsReviewedStructuralChangeCancelLeavesOriginalModePositions: false,
+            ContentOutsidePagesRemainsIdentifiedRecoverable: false,
+            ConversionNeverCropsDeletesOrMovesDistantObjectsWithoutReviewedMapping: false,
+            CurrentPageId: "", PageName: "", PageOrder: [],
+            ActivePageSize: "", ActiveBackground: "",
+            PagedIndicatorOpensPagesPopoverWithThumbnailsPageNumbersAndNames: true,
+            SelectingPagePansToItWithoutMovingObjects: true,
+            NewPageAppendsUsingCurrentSizeAndBackground: true,
+            PageMenuItems: ["Delete page"],
+            PageMenuOffersInsertBeforeInsertAfterDuplicateRenameDelete: true,
+            DeletionIdentifiesOwnedContentsAndReferencePlacementsUsesRecoverableHistory: true,
+            PageOwnedContents: [], PageReferencePlacements: [],
+            ReorderingPreservesContentMembershipAndStablePageIdentity: false,
+            PageSettingsEntryDistinguishesThisPageFromAllPagesBeforeChangingBackgroundOrDimensions: true,
+            SettingsScope: "Some pages",
+            ActiveTool: "", ZoomPercentage: "",
+            FitActions: ["Fit drawing"],
+            PanMovesViewportWithoutEditingObjectsEvenStartingOverObject: false,
+            SpaceDragOutsideTextAndMiddleButtonTemporarilyPanThenRestorePriorTool: true,
+            LowerRightControlsContainMinusActualPercentagePlusAndFitDrawing: true,
+            FitDrawingFramesVisibleContentBoundsIncludingOffscreenFitSelectionUsesSelectionBounds: true,
+            WheelOrTrackpadPansConfiguredModifiedWheelOrPinchZoomsAroundFocalPoint: false,
+            EmptyCanvasFitReturnsStableOrigin: false,
+            ZoomNeverChangesStoredStrokeWidthOrObjectDimensions: false,
+            GridVisible: true, SnappingEnabled: true,
+            ActiveSnapCandidate: "Corner", AltOverrideIndicator: "",
+            GridVisibilityAndSnappingAreIndependentToggles: false,
+            VisibleSnappingCandidatesIdentifyGridGuideObjectEdgeOrCentreAttractingGesture: true,
+            AltTemporarilyBypassesSnappingAndVisiblyIndicatesOverride: true,
+            RulersAndGuidesUseDocumentCoordinatesAndAddingGuideRequiresExplicitRulerDragOrNumericAddGuide: false,
+            AuthoredBackgroundIsPartOfDocumentAndAvailableToExportPersonalGridOnlyWhenExplicitlyRequested: false,
+            Changing9UiAppearanceLeavesAuthoredBackgroundTextMediaShapesInkColoursUnchanged: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.ModeOffersInfiniteAndPaged &&
+               !wrong.ChoosingDifferentModeOpensConversionPreviewWithExistingContentBoundariesCrossingObjects &&
+               !wrong.PagedProvidesNamedPaperSizesCustomDimensionsOrientationPageSpacing &&
+               !wrong.PreviewOffersKeepPositionsOrMapIntoPagesWithResultingExtent &&
+               !wrong.ApplyModeCommitsReviewedStructuralChangeCancelLeavesOriginalModePositions &&
+               !wrong.ContentOutsidePagesRemainsIdentifiedRecoverable &&
+               !wrong.ConversionNeverCropsDeletesOrMovesDistantObjectsWithoutReviewedMapping &&
+               !wrong.PagedIndicatorOpensPagesPopoverWithThumbnailsPageNumbersAndNames &&
+               !wrong.NewPageAppendsUsingCurrentSizeAndBackground &&
+               !wrong.PageMenuOffersInsertBeforeInsertAfterDuplicateRenameDelete &&
+               !wrong.DeletionIdentifiesOwnedContentsAndReferencePlacementsUsesRecoverableHistory &&
+               !wrong.ReorderingPreservesContentMembershipAndStablePageIdentity &&
+               !wrong.PageSettingsEntryDistinguishesThisPageFromAllPagesBeforeChangingBackgroundOrDimensions &&
+               !wrong.SpaceDragOutsideTextAndMiddleButtonTemporarilyPanThenRestorePriorTool &&
+               !wrong.LowerRightControlsContainMinusActualPercentagePlusAndFitDrawing &&
+               !wrong.FitDrawingFramesVisibleContentBoundsIncludingOffscreenFitSelectionUsesSelectionBounds &&
+               !wrong.VisibleSnappingCandidatesIdentifyGridGuideObjectEdgeOrCentreAttractingGesture &&
+               !wrong.AltTemporarilyBypassesSnappingAndVisiblyIndicatesOverride &&
+               !wrong.RulersAndGuidesUseDocumentCoordinatesAndAddingGuideRequiresExplicitRulerDragOrNumericAddGuide &&
+               !wrong.AuthoredBackgroundIsPartOfDocumentAndAvailableToExportPersonalGridOnlyWhenExplicitlyRequested &&
+               !wrong.Changing9UiAppearanceLeavesAuthoredBackgroundTextMediaShapesInkColoursUnchanged,
+            "Incomplete modes, same current/proposed mode, zero spacing/blank dimensions/page labels, invalid mapping/scope/snap candidate, empty page/owned/reference lists or disabled conversion/page/viewport/background safeguards were treated as valid");
+
+        return "Canvas Infinite/Paged conversion and page navigation: Mode offers Infinite and Paged; choosing a different mode opens a conversion preview showing existing content, proposed page boundaries and crossing objects; Paged provides named paper sizes, custom dimensions, orientation and page spacing; the preview offers Keep positions or Map into pages with the resulting extent shown; Apply commits the reviewed structural change while Cancel leaves the original mode/positions; content outside proposed pages remains identified/recoverable and conversion never crops, deletes or moves distant objects without reviewed mapping. In Paged mode the document-mode indicator opens a Pages popover with thumbnails, page numbers and names; selecting a page pans to it without moving objects; New page appends using the current size/background; its menu offers Insert before, Insert after, Duplicate page, Rename and Delete page; deletion identifies owned contents/reference placements and uses recoverable history; reordering preserves content membership and stable page identity; Page Settings distinguishes This page from All pages before changing background or dimensions. Pan moves the viewport without editing objects even when starting over one, Space-drag outside text input and middle-button drag temporarily pan and restore the prior tool, lower-right controls provide minus/actual percentage/plus/Fit drawing, Fit drawing frames visible content including offscreen objects while Fit selection uses selection bounds, wheel/trackpad pans and configured modified wheel/pinch zooms around its focal point, empty-canvas Fit returns a stable origin and zoom never changes stored stroke width or object dimensions. Grid visibility and snapping are independent toggles; visible snap candidates identify grid, guide, object edge or centre; Alt temporarily bypasses snapping with a visible override indicator; rulers/guides use document coordinates and adding a guide requires explicit ruler drag or numeric Add guide; authored ruled/dotted/coloured backgrounds belong to the document and export while personal alignment grids export only when explicitly requested; changing 9UI appearance leaves authored background, text, media, shapes and ink colours unchanged. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

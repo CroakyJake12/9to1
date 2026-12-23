@@ -1980,6 +1980,12 @@
       "V10-REQ-01866",
       "V10-REQ-01867",
       "V10-REQ-01868"
+    ],
+    "dev.canvas-document-viewport": [
+      "V10-REQ-01869",
+      "V10-REQ-01870",
+      "V10-REQ-01871",
+      "V10-REQ-01872"
     ]
   },
   "product_checks": [

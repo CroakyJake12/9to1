@@ -277,6 +277,7 @@ public sealed class V10Runtime
         CanvasShell = new CanvasShellService();
         CanvasTools = new CanvasToolsService();
         CanvasSettings = new CanvasSettingsService();
+        CanvasDocument = new CanvasDocumentService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -518,6 +519,7 @@ public sealed class V10Runtime
     public ICanvasShellService CanvasShell { get; }
     public ICanvasToolsService CanvasTools { get; }
     public ICanvasSettingsService CanvasSettings { get; }
+    public ICanvasDocumentService CanvasDocument { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
