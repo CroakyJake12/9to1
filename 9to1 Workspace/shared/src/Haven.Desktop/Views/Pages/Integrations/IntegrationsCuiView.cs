@@ -398,7 +398,11 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
             }
             else if (command == "int.select-attach")
             {
-                var selection = await _service.SelectAttachResultAsync(packageId, ParseItems(PackageItems)[0].ItemId, new IntegrationAttachSelectionRequest("Please " + ControlDraft + " and continue", AttachQuery.Trim(), 7), token);
+                var draft = "Please " + ControlDraft + " and continue";
+                var query = AttachQuery.Trim();
+                var queryStart = draft.IndexOf(query, StringComparison.Ordinal);
+                if (queryStart < 0) throw new FormatException("The typed attach query must appear in the existing draft.");
+                var selection = await _service.SelectAttachResultAsync(packageId, ParseItems(PackageItems)[0].ItemId, new IntegrationAttachSelectionRequest(draft, query, queryStart), token);
                 AttachMessage = $"{selection.Message}\n{selection.PackageId}/{selection.ItemId} · {selection.Kind} · {selection.Category} · inline {selection.InlineReference} · draft '{selection.Draft}' · only query replaced {selection.OnlyQueryReplaced} · retained rest {selection.RetainedRestOfDraft} · retained refs {selection.RetainedExistingReferences} · available {selection.AvailableInContext} executed {selection.Executed} grants permission {selection.GrantsPermission}";
                 Status = "Selected Attach result; only the typed query was replaced while the rest of the draft and existing references were retained.";
             }
