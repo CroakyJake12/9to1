@@ -273,6 +273,7 @@ public sealed class V10Runtime
         PresentVariants = new PresentVariantsService();
         PresentVariantCompare = new PresentVariantCompareService();
         PresentVariantMerge = new PresentVariantMergeService();
+        PresentOutputAccessibility = new PresentOutputAccessibilityService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -510,6 +511,7 @@ public sealed class V10Runtime
     public IPresentVariantsService PresentVariants { get; }
     public IPresentVariantCompareService PresentVariantCompare { get; }
     public IPresentVariantMergeService PresentVariantMerge { get; }
+    public IPresentOutputAccessibilityService PresentOutputAccessibility { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

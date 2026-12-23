@@ -257,6 +257,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-variants-recovery", PresentVariantsRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-variant-compare-merge", PresentVariantCompareMergeAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-variant-merge-return", PresentVariantMergeReturnAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-output-accessibility", PresentOutputAccessibilityAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -42706,6 +42707,156 @@ public sealed class VerificationRunner
             "Blank merge target/revisions/slide/acknowledgement, zero changes, empty resolutions/conflicts or disabled merge/return/revert/audience/section safeguards were treated as valid");
 
         return "Present variant merge preview/commit and return: Preview merge materialises a temporary result from the captured source, base and target revisions plus selected resolutions and names the target and included-change count; Commit remains disabled for unresolved conflicts, stale revisions, invalid references or missing target write access; activation applies one revision-checked transaction and shows success only after acknowledgement; uncertain results are reconciled before another attempt; Cancel merge preview discards the candidate without altering either branch; successful merge creates one target history entry while retaining source branch and common base. Open merged presentation opens the resulting target revision at the inspected slide; Back to comparison retains the completed receipt without offering the old candidate as uncommitted; Undo/Revert merge uses the recorded semantic inverse or new reverting revision, identifies conflicts with later work and never erases subsequent collaborator changes; Variants describe alternative authored content while version history describes changes over time within an identity; variant switch, comparison or merge never auto-refreshes an already running audience session. The 'Output and constrained layouts' section is declared for the following capabilities. Validation certified\";";
+    }
+
+    private async Task<string> PresentOutputAccessibilityAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentOutputAccessibilityView> OutputAsync(
+            PresentOutputAccessibilityRequest request) =>
+            await rt.PresentOutputAccessibility.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await OutputAsync(new PresentOutputAccessibilityRequest("ExportAndAccessibility",
+            PresentationId: "present-deck-1",
+            Format: "PDF", Destination: "Downloads/Deck.pdf",
+            ActiveVariant: "Main", Revision: "rev 12",
+            SlideScopes: ["All", "Selected", "Range"],
+            SelectedScope: "Range", ValidatedRange: "2-5",
+            ExportAsksFormatDestinationVariantRevisionThenScopeInclusion: true,
+            NativeOutputRetainsEditableStructureAndActionsPdfImageIdentifiedStatic: true,
+            SlideScopeOffersAllSelectedValidatedRange: true,
+            NotesOffByDefault: true, NotesPagesOrHandoutExplicit: true,
+            NotesIncludedByDefault: true,
+            CompatibilityReportItems: ["Unsupported transitions", "Interactions", "Media",
+                "Linked sources"],
+            CompatibilityReportIdentifiesUnsupportedTransitionsInteractionsMediaLinkedSourcesBeforeDerivedOutput: true,
+            PaperSize: "A4", Orientation: "Landscape", SlidesPerPage: 2,
+            NotesPolicy: "No notes",
+            PrintPreviewsActualPaperSizeOrientationSlidesPerPageNotesPolicy: true,
+            FailedExportOrPrintingRetainsNativeDocumentAndSettingsForRetry: true,
+            FailedExportDiscardsNativeDocumentOrSettings: true,
+            DerivedOutputClaimsEditableStructureOrActions: true,
+            UnvalidatedRangeAccepted: true,
+            NarrowDrawers: ["Slides", "Properties"],
+            AtNarrowWidthsSlidesAndInspectorMoveIntoSeparatelyLabelledDrawers: true,
+            DrawersOpenFromWorkspaceNavigationRow: true,
+            DrawerHasOwnTitleCloseButtonTrapsFocusAndReturnsFocusToOpener: true,
+            DrawerDoesNotTrapFocusOrReturnFocus: true,
+            SlideStageRemainsReachableBetweenToolbarAndBottomControls: true,
+            SlideStageUnreachableAtNarrowWidth: true,
+            ToolbarOverflowUsesMoreCommandsKeepingSelectInsertUndoAndCurrentActionAccessible: true,
+            ToolbarOverflowHidesSelectInsertUndoOrCurrentAction: true,
+            TouchActions: ["Edit text", "Move", "Resize", "Rotate", "Precise numeric fields"],
+            TouchProvidesExplicitActionsNoRequiredOperationReliesOnlyOnHoverModifierOrTinyHandle: true,
+            TouchOperationReliesOnlyOnHoverModifierOrTinyHandle: true,
+            NudgeUnits: 1, ShiftNudgeUnits: 10,
+            TabTraversesVisibleControlsAndSlideObjectsInDeclaredOrder: true,
+            ArrowsNavigateTextWithCaretNudgeObjectsWithStageNavigateThumbnailsWithRail: true,
+            StandardNudgeOneDocumentUnitTenWithShift: true,
+            MenusAndLayersProvideAlternativesToSpatialSelectionAndDrag: true,
+            AccessibleSemanticsAnnounceNamesSelectedLockUnavailableSaving: true,
+            AccessibleSemanticsMissing: true,
+            ReducedMotionSimplifiesEditorTransitionsRetainsAuthoredPlaybackSettingsUnlessExplicitAudienceAccessibility: true,
+            ReducedMotionRewritesAuthoredPlaybackSettings: true,
+            CanvasSectionDeclared: true,
+            CanvasUsesSharedVariantsVerticalSpaceNamedFramesLaserToolsCustomShapeBuilderAndPlacementContext: true))
+            .ConfigureAwait(false);
+        Expect(all.ExportAsksFormatDestinationVariantRevisionThenScopeInclusion &&
+               all.NativeOutputRetainsEditableStructureAndActionsPdfImageIdentifiedStatic &&
+               all.SlideScopeOffersAllSelectedValidatedRange &&
+               all.SlideScopes.SequenceEqual(["All", "Selected", "Range"], StringComparer.Ordinal) &&
+               all.NotesOffByDefaultAndExplicitlyAvailableViaNotesPagesOrHandoutProfile &&
+               !all.NotesIncludedByDefault &&
+               all.CompatibilityReportIdentifiesUnsupportedTransitionsInteractionsMediaLinkedSourcesBeforeDerivedOutput &&
+               all.CompatibilityReportItems.SequenceEqual(
+                   ["Unsupported transitions", "Interactions", "Media", "Linked sources"],
+                   StringComparer.Ordinal) &&
+               all.PrintPreviewsActualPaperSizeOrientationSlidesPerPageNotesPolicy &&
+               all.FailedExportOrPrintingRetainsNativeDocumentAndSettingsForRetry &&
+               !all.FailedExportDiscardsNativeDocumentOrSettings &&
+               !all.DerivedOutputClaimsEditableStructureOrActions &&
+               !all.UnvalidatedRangeAccepted &&
+               all.AtNarrowWidthsSlidesAndInspectorMoveIntoSeparatelyLabelledDrawers &&
+               all.NarrowDrawers.SequenceEqual(["Slides", "Properties"], StringComparer.Ordinal) &&
+               all.DrawersOpenFromWorkspaceNavigationRow &&
+               all.DrawerHasOwnTitleCloseButtonTrapsFocusAndReturnsFocusToOpener &&
+               !all.DrawerDoesNotTrapFocusOrReturnFocus &&
+               all.SlideStageRemainsReachableBetweenToolbarAndBottomControls &&
+               !all.SlideStageUnreachableAtNarrowWidth &&
+               all.ToolbarOverflowUsesMoreCommandsKeepingSelectInsertUndoAndCurrentActionAccessible &&
+               !all.ToolbarOverflowHidesSelectInsertUndoOrCurrentAction &&
+               all.TouchProvidesExplicitActionsNoRequiredOperationReliesOnlyOnHoverModifierOrTinyHandle &&
+               all.TouchActions.SequenceEqual(
+                   ["Edit text", "Move", "Resize", "Rotate", "Precise numeric fields"],
+                   StringComparer.Ordinal) &&
+               !all.TouchOperationReliesOnlyOnHoverModifierOrTinyHandle &&
+               all.TabTraversesVisibleControlsAndSlideObjectsInDeclaredOrder &&
+               all.ArrowsNavigateTextWithCaretNudgeObjectsWithStageNavigateThumbnailsWithRail &&
+               all.StandardNudgeOneDocumentUnitTenWithShift &&
+               all.MenusAndLayersProvideAlternativesToSpatialSelectionAndDrag &&
+               all.AccessibleSemanticsAnnounceNamesSelectedLockUnavailableSaving &&
+               !all.AccessibleSemanticsMissing &&
+               all.ReducedMotionSimplifiesEditorTransitionsRetainsAuthoredPlaybackSettingsUnlessExplicitAudienceAccessibility &&
+               !all.ReducedMotionRewritesAuthoredPlaybackSettings &&
+               all.CanvasSectionDeclared &&
+               all.CanvasUsesSharedVariantsVerticalSpaceNamedFramesLaserToolsCustomShapeBuilderAndPlacementContext,
+            "Present export/print/narrow/accessibility did not satisfy export selector order, native-vs-static output, All/Selected/validated Range scope, default-off explicit notes, compatibility report, print previews/retry, narrow drawer titles/focus/opening/return, reachable stage, accessible toolbar overflow, explicit touch actions, no hover/modifier/tiny-handle-only requirement, Tab/arrow focus semantics, 1/10 nudge, menus/layers alternatives, accessible announcements, reduced-motion preservation or Canvas shared-section declaration");
+
+        var wrong = await OutputAsync(new PresentOutputAccessibilityRequest("ExportAndAccessibility",
+            Format: "", Destination: "", ActiveVariant: "", Revision: "",
+            SlideScopes: ["All", "Selected"], SelectedScope: "Range", ValidatedRange: "",
+            ExportAsksFormatDestinationVariantRevisionThenScopeInclusion: true,
+            NativeOutputRetainsEditableStructureAndActionsPdfImageIdentifiedStatic: false,
+            SlideScopeOffersAllSelectedValidatedRange: true,
+            NotesOffByDefault: false, NotesPagesOrHandoutExplicit: false,
+            CompatibilityReportItems: ["Media"],
+            CompatibilityReportIdentifiesUnsupportedTransitionsInteractionsMediaLinkedSourcesBeforeDerivedOutput: true,
+            PaperSize: "", Orientation: "", SlidesPerPage: 0, NotesPolicy: "",
+            PrintPreviewsActualPaperSizeOrientationSlidesPerPageNotesPolicy: true,
+            FailedExportOrPrintingRetainsNativeDocumentAndSettingsForRetry: false,
+            NarrowDrawers: ["Slides"],
+            AtNarrowWidthsSlidesAndInspectorMoveIntoSeparatelyLabelledDrawers: true,
+            DrawersOpenFromWorkspaceNavigationRow: false,
+            DrawerHasOwnTitleCloseButtonTrapsFocusAndReturnsFocusToOpener: false,
+            SlideStageRemainsReachableBetweenToolbarAndBottomControls: false,
+            ToolbarOverflowUsesMoreCommandsKeepingSelectInsertUndoAndCurrentActionAccessible: false,
+            TouchActions: ["Move"],
+            TouchProvidesExplicitActionsNoRequiredOperationReliesOnlyOnHoverModifierOrTinyHandle: true,
+            NudgeUnits: 2, ShiftNudgeUnits: 5,
+            TabTraversesVisibleControlsAndSlideObjectsInDeclaredOrder: false,
+            ArrowsNavigateTextWithCaretNudgeObjectsWithStageNavigateThumbnailsWithRail: false,
+            StandardNudgeOneDocumentUnitTenWithShift: true,
+            MenusAndLayersProvideAlternativesToSpatialSelectionAndDrag: false,
+            AccessibleSemanticsAnnounceNamesSelectedLockUnavailableSaving: false,
+            ReducedMotionSimplifiesEditorTransitionsRetainsAuthoredPlaybackSettingsUnlessExplicitAudienceAccessibility: false,
+            CanvasSectionDeclared: false,
+            CanvasUsesSharedVariantsVerticalSpaceNamedFramesLaserToolsCustomShapeBuilderAndPlacementContext: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.ExportAsksFormatDestinationVariantRevisionThenScopeInclusion &&
+               !wrong.NativeOutputRetainsEditableStructureAndActionsPdfImageIdentifiedStatic &&
+               !wrong.SlideScopeOffersAllSelectedValidatedRange &&
+               !wrong.NotesOffByDefaultAndExplicitlyAvailableViaNotesPagesOrHandoutProfile &&
+               !wrong.CompatibilityReportIdentifiesUnsupportedTransitionsInteractionsMediaLinkedSourcesBeforeDerivedOutput &&
+               !wrong.PrintPreviewsActualPaperSizeOrientationSlidesPerPageNotesPolicy &&
+               !wrong.FailedExportOrPrintingRetainsNativeDocumentAndSettingsForRetry &&
+               !wrong.AtNarrowWidthsSlidesAndInspectorMoveIntoSeparatelyLabelledDrawers &&
+               !wrong.DrawersOpenFromWorkspaceNavigationRow &&
+               !wrong.DrawerHasOwnTitleCloseButtonTrapsFocusAndReturnsFocusToOpener &&
+               !wrong.SlideStageRemainsReachableBetweenToolbarAndBottomControls &&
+               !wrong.ToolbarOverflowUsesMoreCommandsKeepingSelectInsertUndoAndCurrentActionAccessible &&
+               !wrong.TouchProvidesExplicitActionsNoRequiredOperationReliesOnlyOnHoverModifierOrTinyHandle &&
+               !wrong.TabTraversesVisibleControlsAndSlideObjectsInDeclaredOrder &&
+               !wrong.ArrowsNavigateTextWithCaretNudgeObjectsWithStageNavigateThumbnailsWithRail &&
+               !wrong.StandardNudgeOneDocumentUnitTenWithShift &&
+               !wrong.MenusAndLayersProvideAlternativesToSpatialSelectionAndDrag &&
+               !wrong.AccessibleSemanticsAnnounceNamesSelectedLockUnavailableSaving &&
+               !wrong.ReducedMotionSimplifiesEditorTransitionsRetainsAuthoredPlaybackSettingsUnlessExplicitAudienceAccessibility &&
+               !wrong.CanvasSectionDeclared &&
+               !wrong.CanvasUsesSharedVariantsVerticalSpaceNamedFramesLaserToolsCustomShapeBuilderAndPlacementContext,
+            "Blank export/print fields, incomplete scopes/compatibility/drawers/touch lists, missing validated range, zero print values, wrong nudge units or disabled export/narrow/touch/keyboard/accessibility/Canvas safeguards were treated as valid");
+
+        return "Present export and print: Export asks format, destination, active variant/revision then slide scope/inclusion; native output retains editable structure and supported Actions while PDF/image output is identified as static; slide scope offers All, Selected and validated Range; notes are off by default and explicitly available via Notes pages or Handout profile; the compatibility report identifies unsupported transitions, interactions, media and linked sources before derived output; Print previews the actual selected paper size, orientation, slides-per-page and notes policy; failed exports/printing retain the native document and settings for retry. Narrow and touch editing: at narrow widths Slides and the right inspector move into separately labelled drawers opened from the workspace navigation row with their own title/close, focus trap and focus return to opener; the slide stage stays reachable between toolbar and bottom controls; toolbar overflow uses More commands keeping Select, Insert, Undo and the relevant current action accessible; touch provides explicit Edit text, Move, Resize, Rotate and precise numeric fields with no required operation relying only on hover, a modifier key or a tiny handle. Keyboard and accessibility: Tab traverses visible controls/slide objects in declared order and arrows navigate text, nudge objects with stage focus or navigate thumbnails with rail focus; standard nudge is one document unit (ten with Shift); Menus and Layers provide alternatives to spatial selection/drag; accessible semantics announce names, selected/lock state, unavailable actions and saving progress; reduced motion simplifies editor transitions while retaining authored playback settings unless an explicit audience accessibility option is selected. The Canvas section declaration retains shared Variants, vertical space, named frames, laser tools, Custom Shape Builder and placement context. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

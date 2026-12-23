@@ -1960,6 +1960,11 @@
       "V10-REQ-01854",
       "V10-REQ-01855",
       "V10-REQ-01856"
+    ],
+    "dev.present-output-accessibility": [
+      "V10-REQ-01857",
+      "V10-REQ-01858",
+      "V10-REQ-01859"
     ]
   },
   "product_checks": [
