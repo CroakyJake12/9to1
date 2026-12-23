@@ -1869,6 +1869,14 @@
       "V10-REQ-01797",
       "V10-REQ-01798",
       "V10-REQ-01799"
+    ],
+    "dev.present-commands-toolbar-save": [
+      "V10-REQ-01800",
+      "V10-REQ-01801",
+      "V10-REQ-01802",
+      "V10-REQ-01803",
+      "V10-REQ-01804",
+      "V10-REQ-01805"
     ]
   },
   "product_checks": [

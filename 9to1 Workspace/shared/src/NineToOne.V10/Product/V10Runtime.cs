@@ -256,6 +256,7 @@ public sealed class V10Runtime
         WriteReview = new WriteReviewService();
         WriteOutput = new WriteOutputService();
         PresentWorkspace = new PresentWorkspaceService();
+        PresentCommands = new PresentCommandsService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -476,6 +477,7 @@ public sealed class V10Runtime
     public IWriteReviewService WriteReview { get; }
     public IWriteOutputService WriteOutput { get; }
     public IPresentWorkspaceService PresentWorkspace { get; }
+    public IPresentCommandsService PresentCommands { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

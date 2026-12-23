@@ -240,6 +240,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.write-review-collaboration", WriteReviewCollaborationAsync).ConfigureAwait(false);
         await Add(checks, "dev.write-reading-output", WriteReadingOutputAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-architecture-controls", PresentArchitectureControlsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-commands-toolbar-save", PresentCommandsToolbarSaveAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -40180,6 +40181,179 @@ public sealed class VerificationRunner
             "Wrong menu icon/order, broken submenu/Escape keys, blank target scope or missing disabled reason were treated as valid");
 
         return "Present architecture and editor controls: the header shows the Present icon/app name at the left, presentation title and saving state; selecting the title opens Rename/Location/Document information, Rename focuses an editable name where Enter applies a valid name and Escape retains the previous name; the active variant appears beside the title as a separately selectable label; collaborators, sharing and the primary Present button occupy the right; renaming presentation or variant retains identity/existing references and opening title/sharing controls preserves the selected slide, selected objects and recoverable text draft. The menu row begins with the Slide rail toggle using the panel-left icon, followed by File, Edit, Insert, Slide, Arrange, View and Help; each label opens an anchored menu below it, arrows traverse entries, Right enters submenus, Left returns, Escape closes the innermost menu and outside clicks close without invoking the highlighted item; menus show the target scope when effects depend on text/object/slide focus and disabled entries stay labelled with the reason for unavailability. Validation certified\";";
+    }
+
+    private async Task<string> PresentCommandsToolbarSaveAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentCommandsView> CmdAsync(PresentCommandsRequest request) =>
+            await rt.PresentCommands.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await CmdAsync(new PresentCommandsRequest("MenusToolbarSave",
+            PresentationId: "present-deck-1",
+            FileMenuLabels: ["New", "Open", "Import", "Save", "Save a copy", "Export",
+                "Print", "Version history", "Document tools"],
+            EditMenuLabels: ["Undo", "Redo", "Cut", "Copy", "Paste", "Duplicate",
+                "Delete", "Select all"],
+            SlideMenuLabels: ["New slide", "Layout", "Duplicate slide", "Delete slide",
+                "Skip in presentation", "Slide size"],
+            ArrangeMenuLabels: ["Group", "Ungroup", "Align", "Distribute", "Bring forward",
+                "Send backward", "Bring to front", "Send to back"],
+            ViewMenuLabels: ["Slides", "Slide notes", "Text statistics", "Properties",
+                "Layers", "Rulers and guides", "Zoom", "Transitions", "Actions", "Variants"],
+            HelpMenuLabels: ["Keyboard shortcuts", "Present help"],
+            ToolbarControls: ["Undo", "Redo", "Select", "Insert", "Actions",
+                "Font family", "Font size", "Bold", "Italic", "Underline", "Text colour",
+                "Paragraph alignment", "Lists", "Object alignment", "Stacking",
+                "Properties", "More"],
+            FileContainsRequiredCommands: true,
+            NewOpensSharedCreationFlowCreatesSeparatePresentation: true,
+            OpenAndImportUseSharedIdentityAndCompatibilityReview: true,
+            SaveFlushesAcceptedEditsExposesActualAcknowledgement: true,
+            SaveCopyChoosesDestinationNewIndependentPreservesOriginal: true,
+            ExportAndPrintOpenOutputSettings: true,
+            VersionHistoryInspectsActivePresentationAndVariant: true,
+            DocumentToolsContainsRequiredEntries: true,
+            OpeningDocumentToolsPreservesSlideAndSelection: true,
+            OpeningFileChoosingDestinationPreviewingExportLeavesContentIntact: true,
+            FileInteractionMutatesNativeContent: true,
+            SaveAcknowledgementState: "Acknowledged",
+            ExportPreviewDestination: "PDF",
+            EditContainsRequiredCommands: true,
+            FocusRoutesEditCommandsToTextObjectsOrSlides: true,
+            SlideContainsRequiredCommands: true,
+            DeleteSlideNamesSelectedAndAffectedLinksActionsBeforeRemoval: true,
+            UndoRestoresDeletedContentWithOriginalIdentities: true,
+            SkipRetainsInEditorAndExportsUnlessProfileExcludes: true,
+            SkipInPresentationDeletesSlide: true,
+            DeletingSlideLeavesOrphanedLinksUnreported: true,
+            ArrangeContainsRequiredCommands: true,
+            AlignBounds: "Selection bounds",
+            AlignNamesSelectionOrSlideBounds: true,
+            DistributeUnavailableUntilEnoughCompatibleObjects: true,
+            ViewContainsRequiredEntries: true,
+            ViewEntriesOpenCloseViewsWithoutContentChanges: true,
+            HelpContainsKeyboardShortcutsAndPresentHelp: true,
+            HelpOpensAlongsideWorkRetainsSelectionOnReturn: true,
+            ToolbarHasRequiredOrderAndGrouping: true,
+            ActiveToolAndEnabledFormattingHaveSelectedStateIndependentOfHover: true,
+            FontValuesReflectSelectionWithMixedForUnequal: true,
+            MoreExposesOverflowedControlsSameLabelsActionsPreservingTargetSelection: true,
+            FontFamilyValue: "Mixed", FontSizeValue: "14", ActiveTool: "Select",
+            StatusLeftHasNotesButtonActiveSlideTotalCountSelectionDescription: true,
+            StatusRightHasZoomOutSliderPercentageOrFitZoomInFitIcon: true,
+            FitIconHasAccessibleNameAndTooltip: true,
+            ManualPercentageEntryChangesOnlyViewportAndRejectsInvalidRetainingInput: true,
+            FitAccountsForEveryOpenPanel: true,
+            ReopeningNotesPropertiesRetainsSelectionRecalculatesViewUnchangedContent: true,
+            ZoomLabel: "125%", EnteredZoomValue: "abc",
+            OpenPanels: ["Slide notes", "Properties"],
+            SaveIncludesSlidesStableIdsMastersLayoutsNotesSourcesActionsVariants: true,
+            NativeSavedLocalPendingSyncExportProgressAudiencePlaybackDistinguishable: true,
+            ClosingInspectorRetainsValidCommittedChangesInvalidFieldPendingUntilCorrectedOrCancelled: true,
+            ReopenRestoresEligibleSlideViewportPanelsPreservesDrafts: true,
+            InterruptedSaveOffersRecoveryAndReconcilesUncertainAckBeforeRepeat: true,
+            InterruptedSaveRepeatsWriteBeforeAckReconciles: true,
+            SaveStatus: "Saved locally", PendingFieldError: "Invalid link target",
+            LastSlideId: "slide-4", ViewportZoom: "125%",
+            RecoverableDraft: "Draft text", AcknowledgementState: "Acknowledgement uncertain"))
+            .ConfigureAwait(false);
+        Expect(all.FileContainsNewOpenImportSaveSaveCopyExportPrintVersionHistoryDocumentTools &&
+               all.FileMenuLabels.SequenceEqual(
+                   ["New", "Open", "Import", "Save", "Save a copy", "Export", "Print",
+                    "Version history", "Document tools"], StringComparer.Ordinal) &&
+               all.NewOpensSharedCreationFlowAndCreatesSeparatePresentation &&
+               all.OpenAndImportUseSharedIdentityAndCompatibilityReview &&
+               all.SaveFlushesAcceptedNativeEditsAndExposesAcknowledgementState &&
+               all.SaveAcknowledgementState == "Acknowledged" &&
+               all.SaveCopyChoosesDestinationForIndependentPresentationPreservingOriginal &&
+               all.ExportAndPrintOpenOutputSettings &&
+               all.VersionHistoryInspectsActivePresentationAndVariant &&
+               all.DocumentToolsContainsSaveAsTemplateThemeComponentsCommentsPropertiesMoveMoveToTrash &&
+               all.DocumentToolsEntries.SequenceEqual(
+                   ["Save as template", "Document theme", "Components", "Comments",
+                    "Document properties", "Move", "Move to trash"], StringComparer.Ordinal) &&
+               all.OpeningDocumentToolsPreservesSelectedSlideAndSelection &&
+               all.OpeningFileChoosingDestinationPreviewingExportLeavesContentIntact &&
+               !all.FileInteractionMutatesNativeContent &&
+               all.EditContainsUndoRedoCutCopyPasteDuplicateDeleteSelectAll &&
+               all.FocusRoutesEditCommandsToTextObjectsOrSlides &&
+               all.SlideContainsNewLayoutDuplicateDeleteSkipSize &&
+               all.DeleteSlideNamesSelectedAndAffectedLinksOrActionsBeforeRemoval &&
+               all.UndoRestoresDeletedContentWithOriginalIdentities &&
+               all.SkipRetainsInEditorAndExportsUnlessProfileExcludes &&
+               !all.SkipInPresentationDeletesSlide && !all.DeletingSlideLeavesOrphanedLinksUnreported &&
+               all.ArrangeContainsGroupUngroupAlignDistributeBringForwardSendBackwardBringToFrontSendToBack &&
+               all.AlignBounds == "Selection bounds" && all.AlignNamesSelectionOrSlideBounds &&
+               all.DistributeUnavailableUntilEnoughCompatibleObjects &&
+               all.ViewContainsSlidesNotesTextStatsPropertiesLayersRulersGuidesZoomTransitionsActionsVariants &&
+               all.ViewEntriesOpenCloseViewsWithoutContentChanges &&
+               all.HelpContainsKeyboardShortcutsAndPresentHelp &&
+               all.HelpOpensAlongsideWorkAndRetainsSelectionOnReturn &&
+               all.ToolbarMatchesRequiredOrderAndGrouping &&
+               all.ActiveToolAndEnabledFormattingHaveSelectedStateIndependentOfHover &&
+               all.FontValuesReflectSelectionWithMixedForUnequal &&
+               all.MoreExposesOverflowedControlsSameLabelsActionsPreservingTargetSelection &&
+               all.StatusLeftHasNotesButtonActiveSlideCountAndSelectionDescription &&
+               all.StatusRightHasZoomOutSliderPercentageOrFitZoomInAndFitIcon &&
+               all.FitIconHasAccessibleNameAndTooltip &&
+               all.ManualZoomEntryChangesOnlyViewportAndRejectsInvalidRetainingInput &&
+               all.FitAccountsForEveryOpenPanel &&
+               all.ReopeningNotesOrPropertiesRetainsSelectionRecalculatesViewUnchangedContent &&
+               all.SaveIncludesSlidesStableIdsMastersLayoutsNotesSourcesActionsVariants &&
+               all.NativeSavedLocalPendingSyncExportProgressAudiencePlaybackDistinguishable &&
+               all.ClosingInspectorRetainsValidCommittedChangesInvalidFieldPendingUntilCorrectedOrCancelled &&
+               all.ReopenRestoresEligibleSlideViewportPanelsPreservesDrafts &&
+               all.InterruptedSaveOffersRecoveryAndReconcilesUncertainAckBeforeRepeat &&
+               !all.InterruptedSaveRepeatsWriteBeforeAckReconciles,
+            "Present commands/toolbar/status/save did not satisfy File/Edit/Slide/Arrange/View/Help menus, focus routing, delete naming/undo/skip retention, align bounds/distribute gating, view toggles without content changes, help alongside work, toolbar order/grouping/selected state/Mixed fonts/overflow, status zoom/Fit/Notes semantics, inspector pending fields, reopen restoration or interrupted-save reconciliation");
+
+        var wrong = await CmdAsync(new PresentCommandsRequest("MenusToolbarSave",
+            FileMenuLabels: ["New", "Open", "Import", "Save", "Export", "Version history", "Document tools"],
+            EditMenuLabels: ["Redo", "Undo", "Cut", "Copy", "Paste", "Duplicate", "Delete", "Select all"],
+            SlideMenuLabels: ["New slide", "Layout", "Duplicate slide", "Skip in presentation"],
+            ArrangeMenuLabels: ["Group", "Ungroup", "Align", "Bring forward", "Send backward", "Bring to front", "Send to back"],
+            ViewMenuLabels: ["Slides", "Slide notes", "Text statistics", "Properties", "Layers", "Zoom", "Actions"],
+            HelpMenuLabels: ["Keyboard shortcuts"],
+            ToolbarControls: ["Undo", "Redo", "Select", "Insert"],
+            FileContainsRequiredCommands: false,
+            DocumentToolsContainsRequiredEntries: false,
+            EditContainsRequiredCommands: false,
+            SlideContainsRequiredCommands: false,
+            ArrangeContainsRequiredCommands: false,
+            ViewContainsRequiredEntries: false,
+            HelpContainsKeyboardShortcutsAndPresentHelp: false,
+            ToolbarHasRequiredOrderAndGrouping: false,
+            AlignBounds: "Page bounds",
+            AlignNamesSelectionOrSlideBounds: true,
+            EnteredZoomValue: "150",
+            ManualPercentageEntryChangesOnlyViewportAndRejectsInvalidRetainingInput: true,
+            PendingFieldError: "   ",
+            ClosingInspectorRetainsValidCommittedChangesInvalidFieldPendingUntilCorrectedOrCancelled: true,
+            LastSlideId: "",
+            ReopenRestoresEligibleSlideViewportPanelsPreservesDrafts: true,
+            AcknowledgementState: "",
+            InterruptedSaveOffersRecoveryAndReconcilesUncertainAckBeforeRepeat: true,
+            SaveAcknowledgementState: ""))
+            .ConfigureAwait(false);
+        Expect(!wrong.FileContainsNewOpenImportSaveSaveCopyExportPrintVersionHistoryDocumentTools &&
+               !wrong.EditContainsUndoRedoCutCopyPasteDuplicateDeleteSelectAll &&
+               !wrong.SlideContainsNewLayoutDuplicateDeleteSkipSize &&
+               !wrong.ArrangeContainsGroupUngroupAlignDistributeBringForwardSendBackwardBringToFrontSendToBack &&
+               !wrong.ViewContainsSlidesNotesTextStatsPropertiesLayersRulersGuidesZoomTransitionsActionsVariants &&
+               !wrong.HelpContainsKeyboardShortcutsAndPresentHelp &&
+               !wrong.DocumentToolsContainsSaveAsTemplateThemeComponentsCommentsPropertiesMoveMoveToTrash &&
+               !wrong.ToolbarMatchesRequiredOrderAndGrouping &&
+               !wrong.AlignNamesSelectionOrSlideBounds &&
+               !wrong.ManualZoomEntryChangesOnlyViewportAndRejectsInvalidRetainingInput &&
+               !wrong.ClosingInspectorRetainsValidCommittedChangesInvalidFieldPendingUntilCorrectedOrCancelled &&
+               !wrong.ReopenRestoresEligibleSlideViewportPanelsPreservesDrafts &&
+               !wrong.InterruptedSaveOffersRecoveryAndReconcilesUncertainAckBeforeRepeat &&
+               !wrong.SaveFlushesAcceptedNativeEditsAndExposesAcknowledgementState,
+            "Incomplete menus/toolbar, invalid Align bounds, valid zoom accepted as invalid, blank pending field, missing last slide, missing acknowledgement state or empty save acknowledgement were treated as safe/complete");
+
+        return "Present commands, editing toolbar, status/zoom/notes and save/recovery: File provides New, Open, Import, Save, Save a copy, Export, Print, Version history and Document tools; New opens the shared creation flow for a separate presentation; Open/Import use shared identity/compatibility review; Save flushes accepted edits exposing actual acknowledgement; Save a copy creates an independent presentation preserving the original; Export/Print open output settings; Version history inspects the active presentation/variant; Document tools provides Save as template, Document theme, Components, Comments, Document properties, Move and Move to trash while preserving selected slide/selection; opening File, choosing a destination or previewing export never mutates native content. Edit provides Undo, Redo, Cut, Copy, Paste, Duplicate, Delete and Select all routed to text, objects or slides by focus; Slide provides New slide, Layout, Duplicate slide, Delete slide, Skip in presentation and Slide size; Delete slide names selected slides and affected links/Actions targets first; Undo restores deleted content with original identities; Skip retains the slide in editor/exports unless the output profile excludes it. Arrange provides Group, Ungroup, Align, Distribute, Bring forward, Send backward, Bring to front and Send to back; Align names selection or slide bounds; Distribute waits for enough compatible objects; View entries open/close views without changing content; Help opens alongside work retaining selection on return. The toolbar follows left-to-right Undo/Redo/Select/Insert/Actions, font family/size, emphasis/colour, paragraph/list and object alignment/stacking controls with Properties/More at the right, grouped with separators; active tool/formatting show non-hover selected state, font values show Mixed for unequal ranges and More exposes overflowed controls preserving target selection. The status row places Slide Notes/active slide/total/selection description left and Zoom out/slider/percentage or Fit/Zoom in/Fit icon right with accessible Fit naming; manual zoom rejects invalid input while retaining it and changes only viewport scale, Fit accounts for every open panel and reopening Notes/Properties retains selection without altering font sizes/object coordinates. Saving includes slides, stable ids, masters/layouts, notes, sources, Actions and variants; native save, local pending edits, sync, export progress and audience playback stay distinct; closing inspectors retains valid committed changes while invalid fields stay pending; reopening restores the eligible slide/viewport/panels/drafts; interrupted saves offer recovery and reconcile uncertain acknowledgements before repeating writes. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
