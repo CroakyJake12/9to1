@@ -2134,6 +2134,11 @@
       "V10-REQ-01961",
       "V10-REQ-01962",
       "V10-REQ-01963"
+    ],
+    "dev.decks-rating-controls-history": [
+      "V10-REQ-01964",
+      "V10-REQ-01965",
+      "V10-REQ-01966"
     ]
   },
   "product_checks": [

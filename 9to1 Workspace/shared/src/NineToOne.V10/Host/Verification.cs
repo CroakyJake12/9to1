@@ -291,6 +291,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.decks-search-filtering", DecksSearchFilteringAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-grouping-review-session", DecksGroupingReviewSessionAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-review-stack-ratings", DecksReviewStackAsync).ConfigureAwait(false);
+        await Add(checks, "dev.decks-rating-controls-history", DecksRatingControlsHistoryAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -47329,6 +47330,201 @@ public sealed class VerificationRunner
         !v.TabOrderSkipsOrReordersControls &&
         !v.ScrollThresholdGestureAlsoFlips &&
         !v.ReducedMotionAnimatesOrAnnouncesDifferentSide;
+
+    private async Task<string> DecksRatingControlsHistoryAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<DecksRatingView> RatingAsync(DecksRatingRequest request) =>
+            await rt.DecksRating.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await RatingAsync(new DecksRatingRequest("Rate",
+            ExportReviewedFrom: new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero),
+            ExportReviewedTo: new DateTimeOffset(2026, 12, 23, 23, 59, 59, TimeSpan.Zero)))
+            .ConfigureAwait(false);
+        Expect(all.SectionHeading == "Review stack and ratings" && all.Action == "Rate" &&
+               all.SetId == "deck-set-1" && all.CardId == "card-3" &&
+               all.CardRevision == 4 && all.LearnerId == "user:jacob" &&
+               all.TopicId == "topic-cells" && all.TopicMapping == "Cells" &&
+               all.CurrentSide == "Front" && all.SelectedRating == "Confident" &&
+               all.ThreeEqualRatingButtonsBelowStackWithRedAmberGreenMarkers &&
+               all.RatingControlsDisabledUntilBackRevealedForCurrentRevision &&
+               all.ReturningToFrontAfterRevealingBackRetainsEligibility &&
+               all.HelpExplainsSelfReportedRecallNotMeasuredExaminationScore &&
+               all.ClickingRatingCapturesCardIdRevisionLearnerAndTopicMapping &&
+               all.RepeatSubmissionDisabledForOperationAndSavingRatingShownWithinButtonGroup &&
+               all.RatingButtons.SequenceEqual(
+                   ["Revisit", "Developing", "Confident"], StringComparer.Ordinal) &&
+               all.RatingMarkers.SequenceEqual(["Red", "Amber", "Green"], StringComparer.Ordinal) &&
+               all.SavingRatingLabel == "Saving rating" &&
+               all.ConfirmedRatingAdvancesOnceToNextEligibleCard &&
+               all.NextEligibleCardId == "card-4" && all.AdvanceCount == 1 &&
+               all.CompactStatusShowsNamedCardSavedRatingAndUndo &&
+               all.StatusCardName == "Mitochondrial function" &&
+               all.SavedRating == "Confident" && all.UndoRatingLabel == "Undo rating" &&
+               all.UndoRatingSupersedesRecordAndRecalculatesPolicyCountsWithoutChangingCardContent &&
+               all.LostAcknowledgementKeepsPendingRatingWithCheckResultAndDoesNotDoubleCountRetry &&
+               all.PendingRatingLabel == "Pending rating" &&
+               all.CheckResultLabel == "Check result" &&
+               all.PendingOperationCardId == "card-3" && all.PendingRetryCount == 1 &&
+               all.NavigationDuringReconciliationKeepsPendingAttachedToOriginalCard &&
+               all.ConfirmedRatingsCount == 4 && all.PendingRatingsCount == 1 &&
+               all.FinalSessionSummaryListsConfirmedAndPendingSeparatelyAndOffersReviewAgainOpenHistoryReturnToSet &&
+               all.SessionSummaryActions.SequenceEqual(
+                   ["Review again", "Open history", "Return to set"], StringComparer.Ordinal) &&
+               all.HistoryTableShowsCardRatingReviewedAtReviewedVersionTopicAndOpenCorrectActions &&
+               all.HistoryColumns.SequenceEqual(
+                   ["Card", "Rating", "Reviewed at", "Reviewed version", "Topic"], StringComparer.Ordinal) &&
+               all.HistoryActions.SequenceEqual(["Open", "Correct"], StringComparer.Ordinal) &&
+               all.CorrectOpensRecordWithPreviousValueNewRatingSaveAndRetainsSupersessionTrail &&
+               all.CorrectionPreviousValue == "Developing" && all.CorrectionNewRating == "Confident" &&
+               all.SaveCorrectionLabel == "Save correction" &&
+               all.CorrectionSupersessionReference == "rating-record-2" &&
+               all.ExportButtonAtToolbarRightAboveHistoryTable &&
+               all.ExportButtonLocation == "Toolbar right above table" &&
+               all.ExportButtonLabel == "Export history" &&
+               all.ExportDialogOffersThisSetAllSetsSelectedRecordsDateRangeAndCsvJson &&
+               all.ExportScopeOptions.SequenceEqual(
+                   ["This set", "All your sets", "Selected records"], StringComparer.Ordinal) &&
+               all.ExportFormatOptions.SequenceEqual(["CSV", "JSON"], StringComparer.Ordinal) &&
+               all.ExportScope == "All your sets" && all.ExportFormat == "CSV" &&
+               all.ExportScopeIncludesOnlySignedInLearnersRecords &&
+               all.ExportScopeLearnerId == "user:jacob" && all.ExportReviewedFrom is not null &&
+               all.ExportReviewedTo is not null && all.ExportReviewedFrom <= all.ExportReviewedTo &&
+               all.ExportPreviewNamesLearnerIncludedCountAndFieldsBeforeExport &&
+               all.PreviewLearner == "user:jacob" && all.PreviewIncludedCount == 7 &&
+               all.PreviewFields.SequenceEqual(
+                   ["Record ID", "CardID", "Reviewed at", "Reviewed version", "Rating", "Topic",
+                    "Correction/supersession reference"], StringComparer.Ordinal) &&
+               all.ExportedFields.SequenceEqual(
+                   ["Record ID", "CardID", "Reviewed at", "Reviewed version", "Rating", "Topic",
+                    "Correction/supersession reference"], StringComparer.Ordinal) &&
+               all.CsvAndJsonRetainIdentitiesRevisionsRatingsTimesAndCorrectionSupersessionReferences &&
+               all.ValidStudyTopicLinkReceivesAttributedEvidenceUnderCurrentStudyPolicy &&
+               all.StudyTopicLink == "topic-cells" && all.StudyTopicPolicy == "Attributed evidence" &&
+               all.UnlinkedCardRemainsReviewableAndOffersLinkToTopicInEdit &&
+               all.UnlinkedCardId == "card-9" && all.UnlinkedCardTopicId == "" &&
+               all.EditLinkToTopicAction == "Link to topic" &&
+               all.TopicMasteryPolicy == "Undefined" &&
+               all.NoTopicMasteryPercentageOrNextDueDateInventedWhenPolicyUndefined &&
+               all.TopicMasteryPercentage is null && all.NextDueAt is null &&
+               noProhibited(all),
+            "Rating controls/history did not satisfy equal Revisit/Developing/Confident buttons with Red/Amber/Green markers, Back-gated eligibility retained on Front return, self-report help, captured CardID/revision/learner/topic mapping, repeat-submission lock and Saving rating, one-step advance with named-card/rating/Undo status, Undo supersession/policy counts without content change, lost-ack Pending rating/Check result with no double-count, pending navigation attachment, separate confirmed/pending summary and actions, history columns/actions, correction supersession trail, export placement/dialog/scopes/dates/CSV+JSON/preview/fields, signed-in-only scope, attributed Study link, unlinked reviewable/card Link to topic, undefined-policy non-invention or prohibited-behaviour guards");
+
+        var wrong = await RatingAsync(new DecksRatingRequest("",
+            SetId: "", CardId: "", CardRevision: 0, LearnerId: "", TopicId: "",
+            TopicMapping: "", CurrentSide: "Sideways", ReviewedRevision: 2,
+            BackRevealedForCurrentRevision: false,
+            ReturningToFrontRetainsEligibility: false,
+            SelectedRating: "Unknown", RatingButtons: ["Revisit"], RatingMarkers: ["Red"],
+            RatingHelpText: "Measured examination score", SavingRatingLabel: "",
+            NextEligibleCardId: "", AdvanceCount: 2, StatusCardName: "",
+            SavedRating: "", UndoRatingLabel: "", UndoAvailable: false,
+            UndoRecalculatesPolicyCountsWithoutChangingCardContent: false,
+            LostAcknowledgement: false, PendingRatingLabel: "", CheckResultLabel: "",
+            NavigationDuringReconciliation: true, PendingOperationCardId: "card-other",
+            PendingRetryCount: 2, ConfirmedRatingsCount: 0, PendingRatingsCount: 0,
+            SessionSummaryActions: ["Review again"], HistoryColumns: ["Card"],
+            HistoryActions: [], CorrectionPreviousValue: "Unknown",
+            CorrectionNewRating: "Unknown", SaveCorrectionLabel: "",
+            CorrectionSupersessionReference: "", ExportButtonLocation: "",
+            ExportButtonLabel: "", ExportScopeOptions: ["This set"],
+            ExportScope: "Other", ExportFormatOptions: ["XML"], ExportFormat: "CSV",
+            ExportScopeLearnerId: "user:other",
+            ExportReviewedFrom: new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero),
+            ExportReviewedTo: new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero),
+            PreviewLearner: "user:other", PreviewIncludedCount: 0,
+            PreviewFields: ["Card"], PreviewShownBeforeExport: false,
+            ExportedFields: ["Card"], StudyTopicLink: "", StudyTopicPolicy: "",
+            UnlinkedCardId: "card-9", UnlinkedCardTopicId: "topic-cells",
+            EditLinkToTopicAction: "", TopicMasteryPolicy: "Undefined",
+            TopicMasteryPercentage: 0.5, NextDueAt: DateTimeOffset.UtcNow,
+            ThreeEqualButtonsBelowStack: true,
+            DisabledUntilBackRevealedForCurrentRevision: true,
+            HelpExplainsSelfReportedRecallNotExamScore: true,
+            ReturningToFrontAfterRevealingBackRetainsEligibilityFlag: true,
+            ClickingRatingCapturesCardIdRevisionLearnerAndTopicMapping: true,
+            RepeatSubmissionDisabledForOperation: true,
+            SavingRatingWithinButtonGroup: true,
+            ConfirmedRatingAdvancesOnceToNextEligibleCard: true,
+            CompactStatusShowsNamedCardSavedRatingAndUndo: true,
+            UndoRatingSupersedesRecordAndRecalculatesPolicyCountsWithoutChangingCardContent: true,
+            LostAcknowledgementKeepsPendingWithCheckResultAndNoDoubleCount: true,
+            NavigationDuringReconciliationKeepsPendingAttachedToOriginalCard: true,
+            FinalSessionSummarySeparatesConfirmedAndPendingAndOffersReviewAgainOpenHistoryReturnToSet: true,
+            HistoryTableHasCardRatingReviewedAtReviewedVersionTopicOpenAndCorrect: true,
+            CorrectOpensRecordWithPreviousValueNewRatingSaveAndRetainsSupersessionTrail: true,
+            ExportButtonAtToolbarRightAboveHistoryTable: true,
+            ExportDialogOffersThisSetAllSetsSelectedRecordsDateRangeAndCsvJson: true,
+            ExportPreviewNamesLearnerIncludedCountAndFieldsBeforeExport: true,
+            CsvAndJsonRetainRecordCardIdentityRevisionRatingTimeAndCorrectionReferences: true,
+            ExportScopeNeverIncludesAnotherLearnersRecords: true,
+            ValidStudyTopicLinkReceivesAttributedEvidenceUnderCurrentStudyPolicy: true,
+            UnlinkedCardRemainsReviewableAndOffersLinkToTopicInEdit: true,
+            NoTopicMasteryPercentageOrNextDueDateInventedWhenPolicyUndefined: true,
+            RatingControlsEnabledBeforeBackRevealedOrForWrongRevision: true,
+            RepeatRatingSubmissionAllowedForSameOperation: true,
+            HelpClaimsMeasuredExaminationScore: true,
+            ReturningToFrontClearsEligibility: true,
+            ConfirmedRatingAdvancesMoreThanOnceOrOnUnconfirmedRating: true,
+            UndoChangesCardContentOrDoesNotSupersede: true,
+            LostAcknowledgementDoubleCountsRetryOrHidesCheckResult: true,
+            NavigationDetachesPendingFromOriginalCard: true,
+            FinalSummaryMergesConfirmedAndPendingOrOmitsActions: true,
+            CorrectDiscardsPreviousValueOrSupersessionTrail: true,
+            ExportIncludesAnotherLearnersRecords: true,
+            CsvOrJsonDropsRecordCardIdentityRevisionRatingTimeOrCorrectionReferences: true,
+            StudyLinkUsesUnattributedEvidenceOrUnauthorisedPolicy: true,
+            UnlinkedCardBlocksReviewOrOmitsEditTopicLink: true,
+            InventsTopicMasteryPercentageOrNextDueDateWhenPolicyUndefined: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong) &&
+               wrong.TopicMasteryPercentage is null && wrong.NextDueAt is null,
+            "Blank IDs/help/labels/links, invalid ratings/markers/sides, incomplete lists, wrong revision/Back state, zero/negative summary counts, invalid export scope/format/learner/date range, mismatched preview/export fields, non-empty unlinked-card topic, defined-policy mastery numbers or prohibited rating/help/eligibility/advance/Undo/pending-navigation/summary/correction/export/Study/unlinked/mastery safeguards were treated as valid");
+
+        return "Decks rating controls and history: three equal Revisit/Developing/Confident buttons with red/amber/green markers sit below the review stack, disabled until Back is revealed for the current revision and retaining eligibility after returning to Front; help explains self-reported recall rather than a measured examination score. Clicking a rating captures CardID, revision, learner and topic mapping, disables repeat submission for that operation and shows Saving rating within the group. A confirmed rating advances once to the next eligible card and shows a compact status with the named card, saved rating and Undo rating; Undo supersedes that record and recalculates policy counts without changing card content; a lost acknowledgement keeps Pending rating and Check result without double-counting a retry, and navigation keeps the pending operation attached to its original card. The final summary separates confirmed and pending ratings and offers Review again, Open history and Return to set. Review history tables Card, Rating, Reviewed at, Reviewed version and Topic with Open and Correct; Correct shows the previous value/new rating/Save correction and keeps the supersession trail. Export history sits above the table at the toolbar's right with This set/All your sets/Selected records, a reviewed date range and CSV or JSON, previewing the signed-in learner/count/fields before Export; both formats retain record/CardID/revision/rating/time/correction references and never include another learner. Valid Study topic links receive attributed evidence under current policy, unlinked cards remain reviewable with Link to topic in Edit, and no mastery percentage or next due date is invented when policy is undefined. Validation certified\";";
+    }
+
+    private static bool all0(DecksRatingView v) =>
+        !v.ThreeEqualRatingButtonsBelowStackWithRedAmberGreenMarkers &&
+        !v.RatingControlsDisabledUntilBackRevealedForCurrentRevision &&
+        !v.ReturningToFrontAfterRevealingBackRetainsEligibility &&
+        !v.HelpExplainsSelfReportedRecallNotMeasuredExaminationScore &&
+        !v.ClickingRatingCapturesCardIdRevisionLearnerAndTopicMapping &&
+        !v.RepeatSubmissionDisabledForOperationAndSavingRatingShownWithinButtonGroup &&
+        !v.ConfirmedRatingAdvancesOnceToNextEligibleCard &&
+        !v.CompactStatusShowsNamedCardSavedRatingAndUndo &&
+        !v.UndoRatingSupersedesRecordAndRecalculatesPolicyCountsWithoutChangingCardContent &&
+        !v.LostAcknowledgementKeepsPendingRatingWithCheckResultAndDoesNotDoubleCountRetry &&
+        !v.NavigationDuringReconciliationKeepsPendingAttachedToOriginalCard &&
+        !v.FinalSessionSummaryListsConfirmedAndPendingSeparatelyAndOffersReviewAgainOpenHistoryReturnToSet &&
+        !v.HistoryTableShowsCardRatingReviewedAtReviewedVersionTopicAndOpenCorrectActions &&
+        !v.CorrectOpensRecordWithPreviousValueNewRatingSaveAndRetainsSupersessionTrail &&
+        !v.ExportButtonAtToolbarRightAboveHistoryTable &&
+        !v.ExportDialogOffersThisSetAllSetsSelectedRecordsDateRangeAndCsvJson &&
+        !v.ExportScopeIncludesOnlySignedInLearnersRecords &&
+        !v.ExportPreviewNamesLearnerIncludedCountAndFieldsBeforeExport &&
+        !v.CsvAndJsonRetainIdentitiesRevisionsRatingsTimesAndCorrectionSupersessionReferences &&
+        !v.ValidStudyTopicLinkReceivesAttributedEvidenceUnderCurrentStudyPolicy &&
+        !v.UnlinkedCardRemainsReviewableAndOffersLinkToTopicInEdit &&
+        !v.NoTopicMasteryPercentageOrNextDueDateInventedWhenPolicyUndefined;
+
+    private static bool noProhibited(DecksRatingView v) =>
+        !v.RatingControlsEnabledBeforeBackRevealedOrForWrongRevision &&
+        !v.RepeatRatingSubmissionAllowedForSameOperation &&
+        !v.HelpClaimsMeasuredExaminationScore &&
+        !v.ReturningToFrontClearsEligibility &&
+        !v.ConfirmedRatingAdvancesMoreThanOnceOrOnUnconfirmedRating &&
+        !v.UndoChangesCardContentOrDoesNotSupersede &&
+        !v.LostAcknowledgementDoubleCountsRetryOrHidesCheckResult &&
+        !v.NavigationDetachesPendingFromOriginalCard &&
+        !v.FinalSummaryMergesConfirmedAndPendingOrOmitsActions &&
+        !v.CorrectDiscardsPreviousValueOrSupersessionTrail &&
+        !v.ExportIncludesAnotherLearnersRecords &&
+        !v.CsvOrJsonDropsRecordCardIdentityRevisionRatingTimeOrCorrectionReferences &&
+        !v.StudyLinkUsesUnattributedEvidenceOrUnauthorisedPolicy &&
+        !v.UnlinkedCardBlocksReviewOrOmitsEditTopicLink &&
+        !v.InventsTopicMasteryPercentageOrNextDueDateWhenPolicyUndefined;
 
     private async Task<string> McpConnectorsAsync()
     {
