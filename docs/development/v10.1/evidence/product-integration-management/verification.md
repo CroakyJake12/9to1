@@ -225,3 +225,21 @@ Synthetic MCP configuration was exercised in the real Integrations panel:
   (close method `escape`, typed search text, existing references and Close attach
   button) was added to the CUI/view with canonical `CloseAttachAsync`; rebuild is
   running.
+
+## Attach close and Controls selection/search verified (2026-12-23)
+
+- **Close attach** (`escape`): canonical/UI closed the Attach menu while
+  retaining the typed search text (`synthetic`), existing draft (`Use synthetic`)
+  and existing reference `[action:pkg-1:act-item-1]`. UI message confirmed
+  `Method escape · closed True`. Evidence: `13-attach-closed-retained.png`.
+- **Open controls / Select control row**: canonical view showed the Controls
+  catalogue for task `task-ctrl-1` (no conversation), linked `true`, selected
+  `ctrl-1`, categories with enabled/staged/selected flags preserved separately
+  (selecting the row did not switch enabled state off). Evidence:
+  `14-control-selected-row-open.png`.
+- **Search controls** query `synthetic`, draft `Use synthetic`: returned row
+  `ctrl-1` with only the newly entered query searched, existing draft and
+  references intact, expanded list `true`, disclosure chevron right.
+  Evidence: `15-controls-search-expanded.png`.
+- Still unverified in real UI: Control pill actions/readiness and any remaining
+  Settings/preset edge flows; R-0025 remains **ACKNOWLEDGED**.
