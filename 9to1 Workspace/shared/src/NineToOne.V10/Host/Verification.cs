@@ -275,6 +275,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.canvas-tools-catalogue-measure", CanvasToolsCatalogueMeasureAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-colour-fill-output", CanvasColourFillOutputAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-output-continuity", CanvasOutputContinuityAsync).ConfigureAwait(false);
+        await Add(checks, "dev.flow-architecture-workspace", FlowArchitectureWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -45151,6 +45152,114 @@ public sealed class VerificationRunner
             "Incomplete format/scope/compatibility/saved/fallback lists, blank/invalid custom region, zero hidden count, invalid background, blank PNG/PDF/adapter/tool/draft text or disabled export/mobile/reopen safeguards were treated as valid");
 
         return "Canvas export extent and appearance: Export offers Native, SVG, PDF and PNG output in the shared preview dialog; unavailable required adapters stay named with their failure reason and never satisfy capability acceptance; scope offers All content bounds, Selected objects, Selected pages, Current viewport and Custom region with explanations for unavailable scopes; Custom region shows a draggable extent rectangle with X/Y/Width/Height fields changing only export bounds; chosen extent/clipped boundary content remains visible in preview; Native whole-document output retains all layers and saved visibility, derived output defaults to Visible layers with Include hidden layers count and updated preview; SVG/PNG backgrounds offer Authored background or Transparent while PDF previews its page background; PNG exposes dimensions/scale/resolution and PDF page size/orientation; offscreen objects inside the extent are included from the document model; unsupported effects/media/linked sources appear in the compatibility report; failed exports retain the native canvas/settings and Cancel creates no output. Narrow and touch layouts: bottom tools keep declared order with a reachable horizontal strip and visible active label; options open above the strip within the drawing area and scroll internally without covering the only close/commit control; Layers and precise Properties use titled drawers with explicit close buttons; two-finger navigation stays distinct from single-pointer drawing; every drag-dependent edit has a named command or numeric alternative; the composer moves above the on-screen keyboard and retains its draft when the keyboard/options close. Reopen and device changes: native saving retains structured strokes, layers, object identities, group transforms, authored backgrounds, pages and source policies; personal pan/zoom/tool/panel state restores separately; reopening without pressure, tilt or brush runtime preserves stroke data and identifies rendering fallbacks; interrupted drawing recovers committed strokes and identifies any retained unfinished draft; hydration/font loading/unavailable embeds never erase the surrounding drawing; the document never reports Saved solely because a visual preview rendered. Validation certified\";";
+    }
+
+    private async Task<string> FlowArchitectureWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FlowWorkspaceView> FlowAsync(FlowWorkspaceRequest request) =>
+            await rt.FlowWorkspace.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await FlowAsync(new FlowWorkspaceRequest("FlowWorkspace",
+            DocumentId: "flow-doc-1", FlowTitle: "Quarterly briefing",
+            Destination: "Files / Briefings", SharingScope: "Team",
+            FlowHasOwnTitleDestinationCompositionHistoryAndSharingScope: true,
+            ComposesOwnedContentAndAuthorisedSourceSectionsIntoContinuousReadingDocument: true,
+            NativeParagraphsHeadingsTablesAndSupportedObjectsUseWorkSharedEngine: true,
+            NativeContentBypassesSharedEngine: true,
+            ReferencedDataWriteCanvasImageMediaRetainOriginalOwners: true,
+            FlowClaimsOwnershipOfReferencedSources: true,
+            TwoSectionsOfOneOriginalAreTwoPlacementsOfThatOriginal: true,
+            FirstSectionAnchor: "source:doc-1#s1",
+            SecondSectionAnchor: "source:doc-1#s2",
+            TwoPlacementsBecomeOneOwnedSection: true,
+            StandaloneBinderRetiredWithRecoverablePreservationAndReviewedConversion: true,
+            BinderContentLostOrConvertedWithoutReview: true,
+            FlowDuplicatesSourceOriginalPerPlacement: true,
+            SavingState: "Saved locally", EditOrViewMode: "Edit",
+            OutlineWidth: 256, InspectorWidth: 320,
+            ReadingColumnMaxWidth: 820, OuterMargin: 24,
+            DesktopHeaderLeftHasFlowIconDocumentNameSavingStateRightHasEditViewSelectorShareCollaboration: true,
+            BelowHas256UnitOutlineCentralDocumentRemainingWidthAnd320UnitInspector: true,
+            CentralDocumentIsSingleVerticalColumnDefault820MaxWidthAnd24Margins: true,
+            OutlineInspectorOrMarginsWrongUnits: true,
+            WideSourceTablesMayUseDeclaredFullWidthPlacement: true,
+            SharedAgentBarStaysBelowReadingAreaWithoutCoveringLastParagraph: true,
+            AgentBarCoversLastParagraph: true,
+            FlowMenuEntries: ["New", "Open", "Import", "Save", "Save a copy", "Export",
+                "Print", "Version history", "Document tools"],
+            FlowIconChevronOpenRequiredMenuAndTitleUsesInlineRename: true,
+            FlowMenuMissingEntriesOrTitleRenameNotInline: true,
+            DocumentToolsInheritsCompleteLocatedSharedMenu: true,
+            DocumentToolsOmitsSharedEntries: true,
+            FlowAndArchitectureWorkspaceSectionsDeclared: true)).ConfigureAwait(false);
+        Expect(all.FlowSectionPresent && all.ArchitectureAndWorkspaceSectionPresent &&
+               all.FlowHasOwnTitleDestinationCompositionHistoryAndSharingScope &&
+               all.ComposesOwnedContentAndAuthorisedSourceSectionsIntoContinuousReadingDocument &&
+               all.NativeParagraphsHeadingsTablesAndSupportedObjectsUseWorkSharedEngine &&
+               !all.NativeContentBypassesSharedEngine &&
+               all.ReferencedDataWriteCanvasImageMediaRetainOriginalOwners &&
+               !all.FlowClaimsOwnershipOfReferencedSources &&
+               all.TwoSectionsOfOneOriginalAreTwoPlacementsOfThatOriginal &&
+               !all.TwoPlacementsBecomeOneOwnedSection &&
+               all.StandaloneBinderRetiredWithRecoverablePreservationAndReviewedConversion &&
+               !all.BinderContentLostOrConvertedWithoutReview &&
+               !all.FlowDuplicatesSourceOriginalPerPlacement &&
+               all.DesktopHeaderLeftHasFlowIconDocumentNameSavingStateRightHasEditViewSelectorShareCollaboration &&
+               all.BelowHas256UnitOutlineCentralDocumentRemainingWidthAnd320UnitInspector &&
+               all.CentralDocumentIsSingleVerticalColumnDefault820MaxWidthAnd24Margins &&
+               !all.OutlineInspectorOrMarginsWrongUnits &&
+               all.WideSourceTablesMayUseDeclaredFullWidthPlacement &&
+               all.SharedAgentBarStaysBelowReadingAreaWithoutCoveringLastParagraph &&
+               !all.AgentBarCoversLastParagraph &&
+               all.FlowIconChevronOpenRequiredMenuAndTitleUsesInlineRename &&
+               all.FlowMenuEntries.SequenceEqual(
+                   ["New", "Open", "Import", "Save", "Save a copy", "Export",
+                    "Print", "Version history", "Document tools"], StringComparer.Ordinal) &&
+               !all.FlowMenuMissingEntriesOrTitleRenameNotInline &&
+               all.DocumentToolsInheritsCompleteLocatedSharedMenu &&
+               !all.DocumentToolsOmitsSharedEntries,
+            "Flow architecture/workspace did not satisfy section declarations, own title/destination/history/sharing, continuous owned+authorized-source composition, shared-engine native content, original-source ownership, two-placement anchors, Binder retirement/reviewed conversion, desktop header/regions widths, 820+24 reading column, full-width source tables, non-covering agent bar, Flow menu/inline rename or complete Document tools inheritance");
+
+        var wrong = await FlowAsync(new FlowWorkspaceRequest("FlowWorkspace",
+            FlowTitle: "", Destination: "", SharingScope: "",
+            FirstSectionAnchor: "source:doc-1#s1",
+            SecondSectionAnchor: "source:doc-1#s1",
+            SavingState: "", EditOrViewMode: "",
+            OutlineWidth: 200, InspectorWidth: 300,
+            ReadingColumnMaxWidth: 700, OuterMargin: 16,
+            ComposesOwnedContentAndAuthorisedSourceSectionsIntoContinuousReadingDocument: false,
+            NativeParagraphsHeadingsTablesAndSupportedObjectsUseWorkSharedEngine: false,
+            ReferencedDataWriteCanvasImageMediaRetainOriginalOwners: false,
+            TwoSectionsOfOneOriginalAreTwoPlacementsOfThatOriginal: false,
+            StandaloneBinderRetiredWithRecoverablePreservationAndReviewedConversion: false,
+            DesktopHeaderLeftHasFlowIconDocumentNameSavingStateRightHasEditViewSelectorShareCollaboration: true,
+            BelowHas256UnitOutlineCentralDocumentRemainingWidthAnd320UnitInspector: true,
+            CentralDocumentIsSingleVerticalColumnDefault820MaxWidthAnd24Margins: true,
+            WideSourceTablesMayUseDeclaredFullWidthPlacement: false,
+            SharedAgentBarStaysBelowReadingAreaWithoutCoveringLastParagraph: false,
+            FlowMenuEntries: ["New", "Open"],
+            FlowIconChevronOpenRequiredMenuAndTitleUsesInlineRename: true,
+            DocumentToolsInheritsCompleteLocatedSharedMenu: false,
+            FlowAndArchitectureWorkspaceSectionsDeclared: false)).ConfigureAwait(false);
+        Expect(!wrong.FlowSectionPresent && !wrong.ArchitectureAndWorkspaceSectionPresent &&
+               !wrong.FlowHasOwnTitleDestinationCompositionHistoryAndSharingScope &&
+               !wrong.ComposesOwnedContentAndAuthorisedSourceSectionsIntoContinuousReadingDocument &&
+               !wrong.NativeParagraphsHeadingsTablesAndSupportedObjectsUseWorkSharedEngine &&
+               !wrong.ReferencedDataWriteCanvasImageMediaRetainOriginalOwners &&
+               !wrong.TwoSectionsOfOneOriginalAreTwoPlacementsOfThatOriginal &&
+               !wrong.StandaloneBinderRetiredWithRecoverablePreservationAndReviewedConversion &&
+               !wrong.DesktopHeaderLeftHasFlowIconDocumentNameSavingStateRightHasEditViewSelectorShareCollaboration &&
+               !wrong.BelowHas256UnitOutlineCentralDocumentRemainingWidthAnd320UnitInspector &&
+               !wrong.CentralDocumentIsSingleVerticalColumnDefault820MaxWidthAnd24Margins &&
+               !wrong.WideSourceTablesMayUseDeclaredFullWidthPlacement &&
+               !wrong.SharedAgentBarStaysBelowReadingAreaWithoutCoveringLastParagraph &&
+               !wrong.FlowIconChevronOpenRequiredMenuAndTitleUsesInlineRename &&
+               !wrong.DocumentToolsInheritsCompleteLocatedSharedMenu,
+            "Blank title/destination/scope/saving/mode strings, duplicate anchors, wrong outline/inspector/reading/margin units, incomplete menu or disabled composition/header/workspace safeguards were treated as valid");
+
+        return "Flow architecture and workspace: Flow composes owned content and authorised source sections into one continuous reading document and has its own title, destination, composition history and sharing scope; native paragraphs, headings, tables and supported objects use Work's shared engine while referenced Data, Write, Canvas, image and media content retain their original owners; two sections of one original are two placements of that original; the standalone Binder workflow is retired with recoverable preservation and reviewed conversion of existing content. On desktop the app header places the Flow icon, document name and saving state on the left and the Edit/View selector, Share and collaboration controls on the right; below, the outline occupies 256 units left, the document fills the remaining central width and the active inspector occupies 320 units right; the central document is a single vertical reading column with an 820-unit default maximum width and 24-unit outer margins, with wide source tables allowed a declared full-width placement; the shared contextual-agent bar sits below the reading area without covering its last paragraph; the Flow icon and chevron open New, Open, Import, Save, Save a copy, Export, Print, Version history and Document tools while the title uses inline rename; Document tools inherits the complete located shared menu. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

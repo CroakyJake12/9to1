@@ -2050,6 +2050,12 @@
       "V10-REQ-01908",
       "V10-REQ-01909",
       "V10-REQ-01910"
+    ],
+    "dev.flow-architecture-workspace": [
+      "V10-REQ-01911",
+      "V10-REQ-01912",
+      "V10-REQ-01913",
+      "V10-REQ-01914"
     ]
   },
   "product_checks": [
