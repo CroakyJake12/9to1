@@ -199,6 +199,14 @@ internal static class Program
                         }
                     }
                     return 0;
+                case "hud-state-reset":
+                    Require(args, 3, "hud-state-reset <projectRoot> <stateDir>");
+                    var resetProject = await store.OpenProjectAsync(args[1], token);
+                    var resetStateStore = new GamesCsharpStateStore(args[2]);
+                    var resetCount = resetStateStore.ResetProjectState(resetProject.Id);
+                    Console.WriteLine("HUD_STATE_RESET project=" + resetProject.Id + " dir=" + resetStateStore.Root +
+                        " removed=" + resetCount);
+                    return 0;
                 case "hud-state":
                     Require(args, 4, "hud-state <projectRoot> <stateDir> <buttonId> [buttonId...]");
                     var stateHuds = await store.GetHudButtonsAsync(args[1], token);
@@ -234,7 +242,8 @@ internal static class Program
                                 " method=" + stateHud.TargetMethod + " session=" + stateRun.SessionInvocations +
                                 " reused=" + stateRun.ReusedInstance.ToString().ToLowerInvariant() + " ready=" +
                                 stateRun.ReadyInvoked.ToString().ToLowerInvariant() + " restored=" +
-                                stateRun.StateRestored.ToString().ToLowerInvariant() + " " +
+                                stateRun.StateRestored.ToString().ToLowerInvariant() + " stale=" +
+                                stateRun.StateStale.ToString().ToLowerInvariant() + " " +
                                 JsonSerializer.Serialize(stateRun.Values, JsonOptions));
                         }
                     }
@@ -457,6 +466,7 @@ internal static class Program
               hud-assets <projectRoot>
               hud-dispatch <projectRoot> <buttonId> [buttonId...]
               hud-state <projectRoot> <stateDir> <buttonId> [buttonId...]
+              hud-state-reset <projectRoot> <stateDir>
               tib
             """);
     }

@@ -97,6 +97,7 @@ internal sealed partial class GamesWorkspacePage
             ("canonical-import-asset", "import-asset"),
             ("canonical-add-hud", "add-hud-button"),
             ("canonical-click-hud", "click-hud-button"),
+            ("canonical-reset-state", "reset-state"),
             ("canonical-check-tib", "check-tib"),
             ("canonical-close", "close")
         })
@@ -109,6 +110,7 @@ internal sealed partial class GamesWorkspacePage
                 else if (action == "check-tib") CheckCanonicalTib();
                 else if (action == "choose-asset") await ChooseCanonicalAssetAsync();
                 else if (action == "click-hud-button") await ClickCanonicalHudAsync();
+                else if (action == "reset-state") ResetCanonicalRuntimeState();
                 else await ActCanonicalAsync(action);
             };
         }
@@ -531,6 +533,31 @@ internal sealed partial class GamesWorkspacePage
         _canonicalHudSessions.Clear();
     }
 
+    /// <summary>Visible recovery action for the open project: releases live
+    /// component sessions (running OnExit), then deletes the profile-owned saved
+    /// runtime state for this project. Canonical files and staging are untouched;
+    /// the next click starts fresh component instances.</summary>
+    private void ResetCanonicalRuntimeState()
+    {
+        if (_busy || _retiring || _disposed || _canonicalProjectRoot is null || _canonicalProject is not { } project) return;
+        try
+        {
+            ReleaseCanonicalHudSessions();
+            var removed = _canonicalCsharpStateStore?.ResetProjectState(project.Id) ?? 0;
+            _canonicalNotice = "Reset runtime C# state for " + project.Name + ": removed " + removed +
+                " saved component state file" + (removed == 1 ? "" : "s") +
+                " from the profile RuntimeState folder. Canonical files and staging were not changed; the next click starts fresh component instances.";
+            Label("status", _canonicalNotice);
+            Present();
+        }
+        catch (Exception error) when (error is GamesCsharpHostException or IOException or UnauthorizedAccessException)
+        {
+            _canonicalNotice = "Could not reset runtime C# state: " + error.Message;
+            Label("status", _canonicalNotice);
+            Present();
+        }
+    }
+
     private void ClearCanonicalHudRender()
     {
         _canonicalHudPreview.Content = null;
@@ -680,7 +707,8 @@ internal sealed partial class GamesWorkspacePage
                 " ran " + hud.TargetComponentName + "." + hud.TargetMethod + " in the persistent 9to1 C# host (transactional=" +
                 run.Transactional.ToString().ToLowerInvariant() + ", session invocation " + run.SessionInvocations +
                 ", ready=" + run.ReadyInvoked.ToString().ToLowerInvariant() +
-                ", stateRestored=" + run.StateRestored.ToString().ToLowerInvariant() + "): " +
+                ", stateRestored=" + run.StateRestored.ToString().ToLowerInvariant() +
+                ", stateStale=" + run.StateStale.ToString().ToLowerInvariant() + "): " +
                 values + ". No UE6 engine state was touched.";
             Label("status", _canonicalNotice);
         }
@@ -762,6 +790,7 @@ internal sealed partial class GamesWorkspacePage
                 Enabled("canonical-import-asset", false);
                 Enabled("canonical-add-hud", false);
                 Enabled("canonical-click-hud", false);
+                Enabled("canonical-reset-state", false);
                 Enabled("canonical-check-tib", false);
                 Enabled("canonical-close", false);
                 Input("canonical-asset-path").IsReadOnly = true;
@@ -823,6 +852,7 @@ internal sealed partial class GamesWorkspacePage
             Input("canonical-asset-path").IsReadOnly = !ready;
             Enabled("canonical-add-hud", ready);
             Enabled("canonical-click-hud", ready && _canonicalHudButtons.Length > 0 && _canonicalHudError is null);
+            Enabled("canonical-reset-state", ready);
             Enabled("canonical-check-tib", ready);
             Enabled("canonical-close", ready);
         }

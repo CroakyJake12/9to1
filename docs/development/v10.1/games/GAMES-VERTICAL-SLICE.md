@@ -356,3 +356,16 @@ remains the gate.
 The 9to1 side now keeps ordinary profile-local runtime C# state across relaunch while preserving
 canonical files and staging truth. It is still not UE6: no editor, Play/Stop, engine Scene Graph/render,
 Verse transaction, TIB-qualified bridge or packaging. P0 UE6 build remains the gate.
+
+
+## 15. 23 December (eleventh pass) — real UI state recovery and visible Reset runtime state
+
+| # | Step | Now |
+| --- | --- | --- |
+| 9 state | Real UI recovery | Corrupt profile state showed `The saved C# component state is not valid JSON: …` in the real panel with the process alive; the new visible **Reset runtime state** button removed the 1 saved state file, left canonical files/staging unchanged, and the next rendered Spin click started fresh (`stateRestored=false, stateStale=false, ClickCount = 1`). A script edit made saved state stale in the real UI (`stateRestored=false, stateStale=true, ClickCount = 1` fresh). |
+| 9 CLI | Reset/stale | `hud-state` reports `stale=true` after script edits; `hud-state-reset` removes project RuntimeState files (`removed=1`) without touching canonical/staging files. |
+| 12–14 | Play / observe / stop on UE6 | **Still blocked**: no UE6 editor binary, Play/Stop, Scene Graph render or UE6 SaveGame/engine state. |
+
+The 9to1 side now has saved runtime component state with visible recovery from corrupt/stale state in
+the real Games UI. It is still not UE6: no editor, Play/Stop, engine Scene Graph/render, Verse
+transaction, TIB-qualified bridge or packaging. P0 UE6 build remains the gate.

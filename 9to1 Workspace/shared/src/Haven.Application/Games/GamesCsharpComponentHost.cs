@@ -34,6 +34,9 @@ public sealed record GamesCsharpRunResult(
     public bool ReadyInvoked { get; init; }
     /// <summary>True when this session restored saved runtime state before its first invocation.</summary>
     public bool StateRestored { get; init; }
+    /// <summary>True when a saved state record existed but was ignored because the script or
+    /// canonical exposed-property fingerprint no longer matched.</summary>
+    public bool StateStale { get; init; }
 }
 
 /// <summary>One live component instance in the 9to1 C# host. Start it once,
@@ -57,6 +60,7 @@ public sealed class GamesCsharpComponentSession : IDisposable
     private bool _readyInvoked;
     private bool _exitInvoked;
     private bool _stateRestored;
+    private bool _stateStale;
     private string? _exitError;
     private string? _stateSaveError;
     private IReadOnlyDictionary<string, JsonElement>? _exitValues;
@@ -91,6 +95,8 @@ public sealed class GamesCsharpComponentSession : IDisposable
     public IReadOnlyDictionary<string, JsonElement>? ExitValues => _exitValues;
     /// <summary>True when saved runtime state was restored before OnReady/first invocation.</summary>
     public bool StateRestored => _stateRestored;
+    /// <summary>True when saved runtime state existed but was stale and ignored.</summary>
+    public bool StateStale => _stateStale;
     /// <summary>A state-save failure during Dispose (never thrown from Dispose); null otherwise.</summary>
     public string? StateSaveError => _stateSaveError;
 
@@ -110,7 +116,8 @@ public sealed class GamesCsharpComponentSession : IDisposable
             ReusedInstance = _invocations > 1,
             SessionInvocations = _invocations,
             ReadyInvoked = _readyInvoked,
-            StateRestored = _stateRestored
+            StateRestored = _stateRestored,
+            StateStale = _stateStale
         };
     }
 
@@ -146,7 +153,8 @@ public sealed class GamesCsharpComponentSession : IDisposable
     {
         if (_stateStore is null || _projectId is null || _componentId is null || _script is null
             || _scriptSha256 is null || _canonicalHash is null) return;
-        var values = _stateStore.Load(_projectId, _componentId, _script, _scriptSha256, _canonicalHash);
+        var values = _stateStore.Load(_projectId, _componentId, _script, _scriptSha256, _canonicalHash, out var stale);
+        _stateStale = stale;
         if (values is null) return;
         foreach (var (key, value) in values)
         {

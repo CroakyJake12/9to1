@@ -13,10 +13,11 @@ now loaded with its own `CuiControlLoader` and rendered as one root in a vertica
 project rendered both roots and clicking a button from each dispatched to its bound component with
 independent sessions. Public scalar component state can now be saved to a **profile-owned runtime state
 directory separate from the canonical project/staging files** and restored across relaunch; stale state is
-ignored when the script or canonical exposed properties changed. Malformed CUI (now naming the offending
-UI asset path), a missing `ui/main.cui` file, an unlisted UI asset, duplicate UI paths, duplicate button
-events and corrupt saved state are refused with visible errors. No UE6 editor, Verse runtime,
-TIB-qualified bridge, engine render or Play/Stop is claimed.
+ignored when the script or canonical exposed properties changed (reported as `stateStale=true`), and a
+visible **Reset runtime state** action clears the open project's saved runtime state for recovery.
+Malformed CUI (now naming the offending UI asset path), a missing `ui/main.cui` file, an unlisted UI
+asset, duplicate UI paths, duplicate button events and corrupt saved state are refused with visible
+errors. No UE6 editor, Verse runtime, TIB-qualified bridge, engine render or Play/Stop is claimed.
 
 ## 1. Canonical CUI HUD asset and scene wiring
 
@@ -115,10 +116,14 @@ caller-owned state directory as `<stateDir>/<projectId>/<componentId>.json`:
   property key/raw-value pairs) and `values`.
 - Scalar values only (string, finite number, boolean), at most 128 properties, 16K string chars, 256 KiB
   file; atomic temp+rename; strict UTF-8; links refused.
-- When `Load` finds a script or canonical-property hash mismatch it returns null (stale state is ignored
-  and overwritten on the next save), so canonical edits never apply stale runtime values. A missing file
-  returns null; malformed, wrong-project/component or over-limit state fails closed with
+- When `Load` finds a script or canonical-property hash mismatch it returns null with `stale=true`
+  (state is ignored and overwritten on the next save), so canonical edits never apply stale runtime
+  values; the result and panel notice expose `stateStale=true/false`. A missing file returns null with
+  `stale=false`; malformed, wrong-project/component or over-limit state fails closed with
   `state_invalid`/`state_unreadable`; save failures report `state_save_failed`.
+- `ResetProjectState(projectId)` removes only `<stateDir>/<projectId>/*.json` and `*.tmp` (refusing linked
+  state folder/files; IO errors become `state_delete_failed`) and returns the count of removed component
+  state files. It never touches canonical project or staging files.
 - `StartSession` order becomes: instantiate → apply canonical exposed properties → restore saved state
   (public scalar properties with any setter, including non-public auto-property setters; computed
   read-only properties skipped) → `OnReady` → save state. Each `Invoke` saves public scalar values;
@@ -126,8 +131,13 @@ caller-owned state directory as `<stateDir>/<projectId>/<componentId>.json`:
   `StateSaveError` during Dispose without preventing unload.
 - `GamesCsharpRunResult.StateRestored` reports whether saved state was restored.
 
-The Games panel uses `<HAVEN_DATA_DIR>/Games/RuntimeState` (profile-owned, outside the project folder).
-`hud-state <projectRoot> <stateDir> <buttonId> [...]` exercises it in the CLI; `hud`, `hud-session` and
+The Games panel uses `<HAVEN_DATA_DIR>/Games/RuntimeState` (profile-owned, outside the project folder)
+and has a visible **Reset runtime state** button in the HUD row. `ResetCanonicalRuntimeState` first
+releases live sessions (running `OnExit`), then deletes this project's saved runtime state files and shows
+the removal count, so a user can recover from corrupt/stale state without deleting files manually; the
+next click starts fresh component instances and canonical/staging files are unchanged.
+`hud-state <projectRoot> <stateDir> <buttonId> [...]` exercises save/restore in the CLI and
+`hud-state-reset <projectRoot> <stateDir>` exercises the reset action; `hud`, `hud-session` and
 `hud-dispatch` remain state-free process-local checks.
 
 The result has `Transactional = false`. This host is **not** the UE6 editor/Verse runtime and does not
@@ -456,6 +466,33 @@ Evidence: `evidence/canonical-state-before.png`, `canonical-state-click-1.png`,
 `canonical-state-relaunch-click-2.png`, `canonical-runtime-state-record.json`,
 `evidence/canonical-cui-runtime-state-persistence.txt`.
 
+### Real UI recovery — corrupt state, Reset runtime state, stale script
+
+On rebuilt Release product, Xvfb `:88`, profile `games-profile13` (`Hud Render`, digest `c1f7035e8667`):
+
+1. **Corrupt saved state:** overwrote the profile state file with `{not json`, relaunched and clicked the
+   rendered Spin button. Process stayed alive; the panel/status showed:
+   `The saved C# component state is not valid JSON: 'n' is an invalid start of a property name. Expected a
+   '"'. LineNumber: 0 | BytePositionInLine: 1.` The preview/wiring stayed visible and the corrupt file
+   was not silently ignored.
+2. **Visible Reset runtime state:** clicked the new **Reset runtime state** button. Notice:
+   `Reset runtime C# state for Hud Render: removed 1 saved component state file from the profile
+   RuntimeState folder. Canonical files and staging were not changed; the next click starts fresh
+   component instances.` RuntimeState held 0 files; digest stayed `c1f7035e8667`.
+3. **Next valid click:** rendered Spin click showed `stateRestored=false, stateStale=false` and
+   `ClickCount = 1`, `LastAction = Spin clicked`; a new valid state file was written.
+4. **Stale script in UI:** appended a comment to the project's `scripts/ButtonHandler.cs`, relaunched and
+   clicked rendered Spin. Process stayed alive; notice showed `stateRestored=false, stateStale=true` and
+   `ClickCount = 1` fresh; state file was overwritten with the new script SHA-256. Script restored and
+   state cleared afterward (`verify` digest `c1f7035e8667`).
+
+CLI: `hud-state-reset` returned `removed=1` and left 0 files; `hud-state` reports `stale=true` after a
+script edit and `stale=false` after reset (`ClickCount 1`, `restored=false`).
+
+Evidence: `evidence/canonical-state-corrupt-ui-error.png`, `canonical-state-reset-action.png`,
+`canonical-state-reset-fresh-click.png`, `canonical-state-stale-script-ui.png`,
+`evidence/canonical-cui-state-recovery-ui.txt`.
+
 ## 6. Limits / next work
 
 - **Rendered HUD is 9to1-side only:** `ui/main.cui` renders in the 9to1 shared CUI runtime inside the
@@ -466,7 +503,7 @@ Evidence: `evidence/canonical-state-before.png`, `canonical-state-click-1.png`,
   edits or a failed host call make saved state stale and start fresh. The preview renders every listed UI
   asset as a vertical stack of roots; unlisted UI assets are refused. No shared component dependencies,
   engine lifecycle, UE6 SaveGame or UE6-hosted state exists; runtime state is ordinary 9to1 profile JSON,
-  not engine/Verse state.
+  not engine/Verse state. **Reset runtime state** clears only this project's profile state files.
 - **No engine state:** no UE6 editor/Scene Graph entity, transform, render or input; no Play/Stop.
 - **No Verse transaction:** C# host calls are ordinary and `transactional=false`; TIB-01..06 remain
   fail-closed. No AutoRTFM or Verse commit/abort/retry exists.

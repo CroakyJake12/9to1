@@ -1,0 +1,58 @@
+Real Games UI: corrupt saved-state error, visible Reset runtime state action, fresh click, stale-script recovery
+Recorded 2026-12-23 on the rebuilt Release product (Haven.Desktop + GamesCanonicalAcceptance 0 errors).
+
+New in this pass:
+- GamesCsharpStateStore.ResetProjectState(projectId) removes only <stateDir>/<projectId>/*.json and *.tmp
+  (refuses linked state folder/file, wraps IO errors as state_delete_failed); returns count removed.
+- Panel gains a visible "Reset runtime state" button beside Add HUD button / Click HUD button in the
+  canonical HUD row (games-canonical-reset-state). ResetCanonicalRuntimeState releases live sessions
+  (running OnExit), deletes the open project's profile RuntimeState files, leaves canonical files and
+  staging untouched, and shows the removal count in the panel notice/status.
+- Load now reports stale (script SHA-256 or canonical exposed-property hash mismatch) separately from
+  missing; GamesCsharpRunResult/StateStale and panel notice add stateStale=true/false.
+- CLI adds hud-state-reset <projectRoot> <stateDir>; hud-state now prints stale=.
+
+CLI checks (fixture State Hud, state dir /tmp/opencode/games-runtime-state-cli):
+$ dotnet ... hud-state "$ROOT" "$SD" spin
+  restored=true stale=false ClickCount 3
+- append comment to scripts/ButtonHandler.cs ->
+  restored=false stale=true ClickCount 1
+- restore script; hud-state-reset -> HUD_STATE_RESET project=af685406ecb04522ad82f65e5874fcc2
+  dir=/tmp/opencode/games-runtime-state-cli removed=1 (0 files left)
+- hud-state after reset -> restored=false stale=false ClickCount 1; verify digest ac49d0f7c780 unchanged.
+
+Real rebuilt product UI on Xvfb :88, profile /tmp/opencode/games-profile13 (Hud Render, digest c1f7035e8667):
+1. Corrupt saved state:
+   - Previous valid state file (ClickCount 2) was overwritten with `{not json`.
+   - Launched same profile; Hud Render auto-reopened with staging 5 items digest c1f7035e8667.
+   - Clicked rendered Spin at (710, 772). Process stayed alive; panel/status showed:
+     "The saved C# component state is not valid JSON: 'n' is an invalid start of a property name.
+      Expected a '"'. LineNumber: 0 | BytePositionInLine: 1."
+   - Preview and HUD wiring stayed visible; the corrupt state was not silently ignored or overwritten.
+   (evidence/canonical-state-corrupt-ui-error.png)
+2. Visible Reset runtime state recovery:
+   - Clicked "Reset runtime state" in the HUD row at (650, 709). Process stayed alive; notice showed:
+     "Reset runtime C# state for Hud Render: removed 1 saved component state file from the profile
+      RuntimeState folder. Canonical files and staging were not changed; the next click starts fresh
+      component instances."
+   - Profile RuntimeState had 0 files afterward; canonical digest stayed c1f7035e8667.
+   (evidence/canonical-state-reset-action.png)
+3. Next valid click after reset:
+   - Clicked rendered Spin at (710, 814). Notice:
+     "... session invocation 1, ready=false, stateRestored=false, stateStale=false):
+      ClickCount = 1, LastAction = Spin clicked. No UE6 engine state was touched."
+   - New valid state file showed ClickCount 1 / LastAction "Spin clicked". Process alive.
+   (evidence/canonical-state-reset-fresh-click.png)
+4. Stale-script recovery in UI:
+   - Stopped app; appended `// stale script UI check` to the project's scripts/ButtonHandler.cs; kept the
+     valid ClickCount 1 state file (old script SHA-256).
+   - Relaunched same profile (digest c1f7035e8667); clicked rendered Spin at (710, 772). Process stayed alive:
+     "... session invocation 1, ready=false, stateRestored=false, stateStale=true):
+      ClickCount = 1, LastAction = Spin clicked. No UE6 engine state was touched."
+   - State file was overwritten with the new script SHA-256 and fresh ClickCount 1; stale runtime values
+     were not applied. (evidence/canonical-state-stale-script-ui.png)
+5. Cleanup: stopped app, restored scripts/ButtonHandler.cs from backup, removed the edited-script state via
+   hud-state-reset (removed 1); verify digest c1f7035e8667, staging map 5.
+
+Limits: 9to1 profile-local ordinary C# runtime state only; not UE6 SaveGame/engine/Verse state. Reset action
+clears only this project's RuntimeState files. No UE6 editor/Play/Stop/Scene Graph/Verse/TIB bridge/packaging.

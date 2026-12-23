@@ -611,3 +611,52 @@ dotnet "$CLI" hud-state "$BASE/State QA" "$STATE" spin   # restored=true,  Click
 Lead evidence: `evidence/canonical-state-before.png`, `canonical-state-click-1.png`,
 `canonical-state-relaunch-click-2.png`, `canonical-runtime-state-record.json`,
 `evidence/canonical-cui-runtime-state-persistence.txt`; docs `CUI-HUD-AND-CSHARP-HOST.md`.
+
+
+## 16. 23 December (eleventh pass) — QA checks for corrupt/stale state recovery and Reset runtime state
+
+Lead-verified on the rebuilt Release product; QA should repeat independently.
+
+### CLI checks
+
+```bash
+CLI=tools/games/canonical/bin/Release/net10.0/GamesCanonicalAcceptance.dll
+# using the disposable State QA project and state dir from §15
+dotnet "$CLI" hud-state "$BASE/State QA" "$STATE" spin
+# corrupt state:
+printf '{not json' > "$(find "$STATE" -name '*.json' | head -1)"
+dotnet "$CLI" hud-state "$BASE/State QA" "$STATE" spin    # ERROR[state_invalid]
+# reset without manual deletion:
+dotnet "$CLI" hud-state-reset "$BASE/State QA" "$STATE"    # HUD_STATE_RESET ... removed=1
+dotnet "$CLI" hud-state "$BASE/State QA" "$STATE" spin      # restored=false stale=false ClickCount 1
+# stale script:
+append a comment to scripts/ButtonHandler.cs
+dotnet "$CLI" hud-state "$BASE/State QA" "$STATE" spin      # restored=false stale=true ClickCount 1
+```
+
+Expect `verify` digest unchanged throughout; 0 files under `$STATE` after reset.
+
+### UI checks
+
+1. With a profile that has saved runtime state (click rendered Spin once or twice; state JSON exists
+   under `<HAVEN_DATA_DIR>/Games/RuntimeState/<projectId>/`), replace the state JSON with `{not json`.
+   Relaunch the app, open the project and click the rendered Spin button. Expect the process alive,
+   preview/wiring still visible, and the panel/status showing `The saved C# component state is not valid
+   JSON: …`. The corrupt state must not be silently replaced.
+2. Click the visible **Reset runtime state** button beside **Add HUD button** / **Click HUD button**.
+   Expect `Reset runtime C# state for <project>: removed N saved component state file(s) from the profile
+   RuntimeState folder. Canonical files and staging were not changed; the next click starts fresh
+   component instances.` The profile RuntimeState folder must have 0 project state files; canonical files
+   and staging digest must be unchanged.
+3. Click rendered Spin again: expect `stateRestored=false, stateStale=false` and `ClickCount = 1` fresh,
+   with a new valid state file.
+4. Stop the app, append a comment to `scripts/ButtonHandler.cs`, relaunch and click rendered Spin:
+   expect process alive, `stateRestored=false, stateStale=true`, `ClickCount = 1` fresh, and the state file
+   updated with the new script SHA-256. Restore the script; state becomes stale again and can be cleared
+   with **Reset runtime state**. Recheck §11–§15; still not delivered: UE6 editor/Play/Stop, Scene Graph
+   render, Verse/TIB transaction, UE6 SaveGame state or packaging. UE6 build remains gated on a dedicated
+   host with RAM/swap headroom; no Setup/UBT was started.
+
+Lead evidence: `evidence/canonical-state-corrupt-ui-error.png`, `canonical-state-reset-action.png`,
+`canonical-state-reset-fresh-click.png`, `canonical-state-stale-script-ui.png`,
+`evidence/canonical-cui-state-recovery-ui.txt`; docs `CUI-HUD-AND-CSHARP-HOST.md`.

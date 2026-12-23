@@ -42,8 +42,16 @@ public sealed class GamesCsharpStateStore
     /// no longer match (stale state is not an error). Corrupt or over-limit
     /// state throws state_invalid or state_unreadable.</summary>
     public IReadOnlyDictionary<string, JsonElement>? Load(string projectId, string componentId, string script,
-        string scriptSha256, string canonicalHash)
+        string scriptSha256, string canonicalHash) =>
+        Load(projectId, componentId, script, scriptSha256, canonicalHash, out _);
+
+    /// <summary>Loads saved state and reports stale when a valid record exists but its
+    /// script or canonical-property fingerprint no longer matches. Missing state is
+    /// neither restored nor stale.</summary>
+    public IReadOnlyDictionary<string, JsonElement>? Load(string projectId, string componentId, string script,
+        string scriptSha256, string canonicalHash, out bool stale)
     {
+        stale = false;
         var path = StatePath(projectId, componentId);
         if (!File.Exists(path)) return null;
         byte[] bytes;
@@ -79,7 +87,10 @@ public sealed class GamesCsharpStateStore
                 || !TryString(root, "canonicalHash", out var savedCanonicalHash))
                 throw Invalid("The saved C# component state is missing its script fingerprint.");
             if (savedScript != script || savedScriptHash != scriptSha256 || savedCanonicalHash != canonicalHash)
+            {
+                stale = true;
                 return null;
+            }
             if (!root.TryGetProperty("values", out var valuesElement) || valuesElement.ValueKind != JsonValueKind.Object)
                 throw Invalid("The saved C# component state is missing its values object.");
             var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
@@ -146,6 +157,40 @@ public sealed class GamesCsharpStateStore
         {
             try { if (File.Exists(temp)) File.Delete(temp); } catch { }
             throw new GamesCsharpHostException("state_save_failed", "The C# component state could not be saved: " + error.Message, error);
+        }
+    }
+
+    /// <summary>Removes all saved runtime state files for one canonical project id
+    /// from this state directory (never the canonical project folder). Active
+    /// sessions should be released first so OnExit does not rewrite state. Returns
+    /// the number of removed component state files.</summary>
+    public int ResetProjectState(string projectId)
+    {
+        ValidateId(projectId, "project");
+        var directory = Path.Combine(_root, projectId);
+        if (!Directory.Exists(directory)) return 0;
+        try
+        {
+            if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+                throw Invalid("The saved C# component state folder is a link; the host does not clear linked state.");
+            var removed = 0;
+            foreach (var file in Directory.EnumerateFiles(directory, "*.json", SearchOption.TopDirectoryOnly))
+            {
+                if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
+                    throw Invalid("A saved C# component state file is a link; the host does not delete linked state.");
+                File.Delete(file);
+                removed++;
+            }
+            foreach (var file in Directory.EnumerateFiles(directory, "*.tmp", SearchOption.TopDirectoryOnly))
+                File.Delete(file);
+            if (!Directory.EnumerateFileSystemEntries(directory).Any())
+                Directory.Delete(directory);
+            return removed;
+        }
+        catch (GamesCsharpHostException) { throw; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            throw new GamesCsharpHostException("state_delete_failed", "The saved C# component state could not be cleared: " + error.Message, error);
         }
     }
 
