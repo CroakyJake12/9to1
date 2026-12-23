@@ -1955,6 +1955,11 @@
       "V10-REQ-01851",
       "V10-REQ-01852",
       "V10-REQ-01853"
+    ],
+    "dev.present-variant-merge-return": [
+      "V10-REQ-01854",
+      "V10-REQ-01855",
+      "V10-REQ-01856"
     ]
   },
   "product_checks": [

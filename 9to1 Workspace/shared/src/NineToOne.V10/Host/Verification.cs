@@ -256,6 +256,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-playback-controls", PresentPlaybackControlsAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-variants-recovery", PresentVariantsRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-variant-compare-merge", PresentVariantCompareMergeAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-variant-merge-return", PresentVariantMergeReturnAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -42598,6 +42599,113 @@ public sealed class VerificationRunner
             "Missing base/from-into distinction, incomplete difference/category/explanation/resolution lists, invalid selected resolution, blank labels/reasons or disabled compare/merge safeguards were treated as valid");
 
         return "Present variant compare setup and merge review: above the comparison area, Bring changes from and Into are separate labelled selectors for source and target variants and revisions; Compare creates a read-only three-way comparison using the named common base, with side-by-side Target/Source previews in the centre and the change list at the right; missing ancestry or unavailable revisions disable Compare with an explanation; opening a branch or inspecting a difference does not select it for merge and dragging previews or branch rows onto another has no merge effect. Each difference row shows the affected slide/object, a concise property description and a separate inclusion checkbox; clicking the row inspects and aligns previews while the checkbox includes/excludes without navigation, and Previous/Next change navigation leaves inclusion unchanged; all difference kinds are covered, deleted objects show labelled historical placeholders, excluded fields stay unchanged and colour/position differences use authored values independent of theme. Conflicts expand Base/Source/Target values with Keep target, Take source and Manual resolution; the unresolved badge remains until a valid resolution, manual resolution uses a temporary editable candidate with Apply resolution/Cancel without editing either branch, distinct conflict types keep their explanations, Space toggles inclusion and Enter inspects with separate touch targets, and a branch revision change marks the candidate Stale while preserving selection intent for refresh. Validation certified\";";
+    }
+
+    private async Task<string> PresentVariantMergeReturnAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentVariantMergeView> MergeAsync(PresentVariantMergeRequest request) =>
+            await rt.PresentVariantMerge.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await MergeAsync(new PresentVariantMergeRequest("MergeAndReturn",
+            PresentationId: "present-deck-1",
+            TargetVariant: "Main · rev 12", IncludedChangeCount: 5,
+            CapturedSource: "Draft B · rev 4", CapturedBase: "Main · rev 10",
+            CapturedTarget: "Main · rev 12",
+            SelectedResolutions: ["Conflict 1: Keep target", "Conflict 2: Take source"],
+            PreviewMergeMaterialisesTemporaryResultFromCapturedRevisionsAndSelectedResolutions: true,
+            PreviewHeaderNamesTargetAndIncludedChangeCount: true,
+            CommitDisabledForUnresolvedConflictsStaleRevisionsInvalidReferencesOrMissingWriteAccess: true,
+            CommitEnabledWithUnresolvedConflictsStaleInvalidOrNoWrite: true,
+            ActivationAppliesOneRevisionCheckedTransactionShowsSuccessOnlyAfterAcknowledgement: true,
+            ActivatesMultipleTransactionsOrShowsSuccessBeforeAck: true,
+            MergeAcknowledgementState: "Acknowledged",
+            UncertainResultReconciledBeforeAnotherAttempt: true,
+            UncertainResultRetriedBeforeReconciliation: true,
+            CancelPreviewDiscardsCandidateWithoutAlteringEitherBranch: true,
+            CancelPreviewAltersBranches: true,
+            SuccessfulMergeCreatesOneTargetHistoryEntryAndRetainsSourceAndBase: true,
+            SuccessfulMergeDeletesSourceOrBase: true,
+            InspectedSlide: "slide-4", MergedRevision: "Main · rev 13",
+            RevertConflicts: ["Later collaborator edit on slide-4"],
+            OpenMergedPresentationOpensTargetRevisionAtInspectedSlide: true,
+            OpenMergedPresentationOpensStaleSlideOrDraft: true,
+            BackToComparisonRetainsCompletedReceiptWithoutOfferingOldCandidateAsUncommitted: true,
+            BackToComparisonOffersOldCandidateAsUncommitted: true,
+            UndoOrRevertUsesSemanticInverseOrNewRevertingRevisionAndIdentifiesConflictsWithLaterWork: true,
+            UndoOrRevertErasesSubsequentCollaboratorChanges: true,
+            DoesNotEraseSubsequentCollaboratorChanges: true,
+            VariantsDescribeAlternativeAuthoredContentAndHistoryDescribesChangesOverTimeWithinIdentity: true,
+            VariantSwitchCompareOrMergeDoesNotAutoRefreshRunningAudienceSession: true,
+            VariantOperationsAutoRefreshRunningAudience: true,
+            OutputAndConstrainedLayoutsSectionDeclared: true)).ConfigureAwait(false);
+        Expect(all.PreviewMergeMaterialisesTemporaryResultFromCapturedRevisionsAndSelectedResolutions &&
+               all.PreviewHeaderNamesTargetAndIncludedChangeCount &&
+               all.CommitDisabledForUnresolvedConflictsStaleRevisionsInvalidReferencesOrMissingWriteAccess &&
+               !all.CommitEnabledWithUnresolvedConflictsStaleInvalidOrNoWrite &&
+               all.ActivationAppliesOneRevisionCheckedTransactionShowsSuccessOnlyAfterAcknowledgement &&
+               !all.ActivatesMultipleTransactionsOrShowsSuccessBeforeAck &&
+               all.UncertainResultReconciledBeforeAnotherAttempt &&
+               !all.UncertainResultRetriedBeforeReconciliation &&
+               all.CancelPreviewDiscardsCandidateWithoutAlteringEitherBranch &&
+               !all.CancelPreviewAltersBranches &&
+               all.SuccessfulMergeCreatesOneTargetHistoryEntryAndRetainsSourceAndBase &&
+               !all.SuccessfulMergeDeletesSourceOrBase &&
+               all.OpenMergedPresentationOpensTargetRevisionAtInspectedSlide &&
+               !all.OpenMergedPresentationOpensStaleSlideOrDraft &&
+               all.BackToComparisonRetainsCompletedReceiptWithoutOfferingOldCandidateAsUncommitted &&
+               !all.BackToComparisonOffersOldCandidateAsUncommitted &&
+               all.UndoOrRevertUsesSemanticInverseOrNewRevertingRevisionAndIdentifiesConflictsWithLaterWork &&
+               !all.UndoOrRevertErasesSubsequentCollaboratorChanges &&
+               all.DoesNotEraseSubsequentCollaboratorChanges &&
+               all.RevertConflicts.SequenceEqual(
+                   ["Later collaborator edit on slide-4"], StringComparer.Ordinal) &&
+               all.VariantsDescribeAlternativeAuthoredContentAndHistoryDescribesChangesOverTimeWithinIdentity &&
+               all.VariantSwitchCompareOrMergeDoesNotAutoRefreshRunningAudienceSession &&
+               !all.VariantOperationsAutoRefreshRunningAudience &&
+               all.OutputAndConstrainedLayoutsHeading == "Output and constrained layouts" &&
+               all.OutputAndConstrainedLayoutsSectionPresent,
+            "Present variant merge/return did not satisfy temporary preview from captured revisions/resolutions, target/count header, commit gating, single revision-checked transaction with ack, uncertain reconciliation, branch-preserving Cancel, single history entry/source+base retention, merged-presentation return, completed receipt, semantic-inverse/conflict-identifying revert preserving later work, variants-vs-history distinction, no audience auto-refresh or Output/constrained-layouts section declaration");
+
+        var wrong = await MergeAsync(new PresentVariantMergeRequest("MergeAndReturn",
+            TargetVariant: "", IncludedChangeCount: 0,
+            CapturedSource: "", CapturedBase: "", CapturedTarget: "",
+            SelectedResolutions: [],
+            PreviewMergeMaterialisesTemporaryResultFromCapturedRevisionsAndSelectedResolutions: true,
+            PreviewHeaderNamesTargetAndIncludedChangeCount: true,
+            CommitDisabledForUnresolvedConflictsStaleRevisionsInvalidReferencesOrMissingWriteAccess: false,
+            ActivationAppliesOneRevisionCheckedTransactionShowsSuccessOnlyAfterAcknowledgement: true,
+            MergeAcknowledgementState: "Uncertain",
+            UncertainResultReconciledBeforeAnotherAttempt: false,
+            CancelPreviewDiscardsCandidateWithoutAlteringEitherBranch: false,
+            SuccessfulMergeCreatesOneTargetHistoryEntryAndRetainsSourceAndBase: false,
+            InspectedSlide: "", MergedRevision: "",
+            RevertConflicts: [],
+            OpenMergedPresentationOpensTargetRevisionAtInspectedSlide: true,
+            BackToComparisonRetainsCompletedReceiptWithoutOfferingOldCandidateAsUncommitted: false,
+            UndoOrRevertUsesSemanticInverseOrNewRevertingRevisionAndIdentifiesConflictsWithLaterWork: true,
+            DoesNotEraseSubsequentCollaboratorChanges: false,
+            VariantsDescribeAlternativeAuthoredContentAndHistoryDescribesChangesOverTimeWithinIdentity: false,
+            VariantSwitchCompareOrMergeDoesNotAutoRefreshRunningAudienceSession: false,
+            OutputAndConstrainedLayoutsSectionDeclared: false)).ConfigureAwait(false);
+        Expect(!wrong.PreviewMergeMaterialisesTemporaryResultFromCapturedRevisionsAndSelectedResolutions &&
+               !wrong.PreviewHeaderNamesTargetAndIncludedChangeCount &&
+               !wrong.CommitDisabledForUnresolvedConflictsStaleRevisionsInvalidReferencesOrMissingWriteAccess &&
+               !wrong.ActivationAppliesOneRevisionCheckedTransactionShowsSuccessOnlyAfterAcknowledgement &&
+               !wrong.UncertainResultReconciledBeforeAnotherAttempt &&
+               !wrong.CancelPreviewDiscardsCandidateWithoutAlteringEitherBranch &&
+               !wrong.SuccessfulMergeCreatesOneTargetHistoryEntryAndRetainsSourceAndBase &&
+               !wrong.OpenMergedPresentationOpensTargetRevisionAtInspectedSlide &&
+               !wrong.BackToComparisonRetainsCompletedReceiptWithoutOfferingOldCandidateAsUncommitted &&
+               !wrong.UndoOrRevertUsesSemanticInverseOrNewRevertingRevisionAndIdentifiesConflictsWithLaterWork &&
+               !wrong.DoesNotEraseSubsequentCollaboratorChanges &&
+               !wrong.VariantsDescribeAlternativeAuthoredContentAndHistoryDescribesChangesOverTimeWithinIdentity &&
+               !wrong.VariantSwitchCompareOrMergeDoesNotAutoRefreshRunningAudienceSession &&
+               !wrong.OutputAndConstrainedLayoutsSectionPresent,
+            "Blank merge target/revisions/slide/acknowledgement, zero changes, empty resolutions/conflicts or disabled merge/return/revert/audience/section safeguards were treated as valid");
+
+        return "Present variant merge preview/commit and return: Preview merge materialises a temporary result from the captured source, base and target revisions plus selected resolutions and names the target and included-change count; Commit remains disabled for unresolved conflicts, stale revisions, invalid references or missing target write access; activation applies one revision-checked transaction and shows success only after acknowledgement; uncertain results are reconciled before another attempt; Cancel merge preview discards the candidate without altering either branch; successful merge creates one target history entry while retaining source branch and common base. Open merged presentation opens the resulting target revision at the inspected slide; Back to comparison retains the completed receipt without offering the old candidate as uncommitted; Undo/Revert merge uses the recorded semantic inverse or new reverting revision, identifies conflicts with later work and never erases subsequent collaborator changes; Variants describe alternative authored content while version history describes changes over time within an identity; variant switch, comparison or merge never auto-refreshes an already running audience session. The 'Output and constrained layouts' section is declared for the following capabilities. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
