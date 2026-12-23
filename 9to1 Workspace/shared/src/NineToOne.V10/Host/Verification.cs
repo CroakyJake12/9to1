@@ -252,6 +252,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-actions-workspace-catalogue", PresentActionsWorkspaceCatalogueAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-actions-nodes-connections", PresentActionsNodesConnectionsAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-actions-inspector-diagnostics-preview", PresentActionsInspectorDiagnosticsPreviewAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-playback-layout", PresentPlaybackLayoutAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -41981,6 +41982,148 @@ public sealed class VerificationRunner
             "Blank inspector/target/crossfade/sequence/edit/diagnostic/preview/log/failure fields, invalid budgets or disabled inspector/scheduling/preview safeguards were treated as valid");
 
         return "Present Actions inspector, scheduling diagnostics and preview: the node inspector begins with name/type then target selectors and type-specific fields; slide/object targets show names, source slide and stable references with Reveal/Replace; missing targets remain named unresolved references; Crossfade shows Current slide Out, Next slide In, Duration and Easing; Sequence shows ordered child steps and Completion/Cancellation/Error outputs; Enter commits valid fields to the captured node, Escape restores the last valid value and selecting another node never redirects an unfinished edit. The graph validates required inputs, reachable triggers, missing references, incompatible types and unbounded event cycles before preview/playback; diagnostics beneath the graph name affected nodes and offer Reveal; repeat requires an explicit bound or interruptible supported event source and recursive activation stops with a typed diagnostic; converging completion paths still produce one slide advancement per navigation request; runtime budgets are enforced with the actual limit shown and stored properties, transient timers and preview receipts stay separate records. Preview shows starting event, scope and draft revision before one run, replaces Preview with Stop while running and offers Reset after a run; the log records actual events/completions/failures with elapsed time and target identity, selecting entries inspects without replay, previews are isolated from audience/external mutations, failed actions retain diagnostics and require explicit retry of the identified run, and Space toggles preview only when graph or stage focus owns the shortcut. Validation certified\";";
+    }
+
+    private async Task<string> PresentPlaybackLayoutAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentPlaybackView> PlaybackAsync(PresentPlaybackRequest request) =>
+            await rt.PresentPlayback.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await PlaybackAsync(new PresentPlaybackRequest("OpenPlayback",
+            PresentationId: "present-deck-1",
+            PresentationTitle: "Quarterly review",
+            DraggedNodeId: "node-2",
+            DraggingNodeHeaderChangesAuthoredPositionAsOneUndoableGesture: true,
+            DraggingBlankWithPanOrMiddleChangesOnlyPersonalViewport: true,
+            WheelOrPinchZoomPreservesFocalPoint: true,
+            FitGraphIncludesVisibleLabelsAndRelevantNodeBounds: true,
+            TransitionRegionHasLabelledGroupBoundaryWithExtensionNodesVisiblyOutside: true,
+            ReturningToTransitionsRetainsCustomExtensionsOrShowsCustomAdvancedWhenCannotRoundTrip: true,
+            ViewportOrEditorSwitchNeverCopiesGraphResetsSavedParametersStartsPreview: true,
+            DraggingNodeHeaderCreatesMultipleUndoSteps: true,
+            DraggingBlankChangesAuthoredGraphPosition: true,
+            ZoomMovesFocalPointAway: true,
+            FitGraphClipsVisibleLabelsNodeBounds: true,
+            SwitchingEditorsCopiesGraphResetsParametersOrStartsPreview: true,
+            PresentationRevision: "rev 12", VariantRevision: "variant rev 4",
+            SelectedSlideId: "slide-2",
+            PresentDropdownOptions: ["From beginning", "From current slide", "Choose audience output"],
+            PresentButtonWithPlayIconStartsFromSelectedSlideUsingCurrentCommittedPresentationAndVariant: true,
+            AdjacentDropdownOffersRequiredOptions: true,
+            AcceptedEditsStillSaving: true,
+            OfferWaitForSaveOrPresentLastSaved: true,
+            AcceptedEditsSavingReviewIdentifiesEditsAndOffersWaitForSaveOrPresentLastSaved: true,
+            MissingRequiredMediaFontsOutputs: ["Font: Brand Sans"],
+            DegradedResultAvailable: true, ContinuationIsDeliberate: true,
+            PreparationResultsListRequiredMissingMediaFontsOutputsWithDeliberateContinuationOnlyWhereDegradedAvailable: true,
+            StartingCreatesOnePlaybackSessionAndPreservesAuthoringSlideSelectionViewport: true,
+            StartingCreatesMultiplePlaybackSessions: true,
+            StartingMutatesAuthoringSlideSelectionOrViewport: true,
+            ContinuationProceedsWithoutSupportedDegradedResult: true,
+            AudienceConnectionState: "Connected: Stage display",
+            CurrentSlideTitle: "Slide 2", NextSlideTitle: "Slide 3",
+            ElapsedSessionTime: "00:04:12",
+            LayoutPlacesTitleAndPrivateDisplayLabelTopLeft: true,
+            PlacesActualAudienceConnectionStateAndEndPresentationTopRight: true,
+            LargeCurrentAudiencePreviewLeftPortion: true,
+            UnderPreviewHasPreviousSlideCounterDropdownNextSlidePointerLiveInkPause: true,
+            LeftPresenterControls: ["Previous slide", "Slide counter", "Next slide",
+                "Pointer", "Live ink", "Pause"],
+            RightColumnHasNextSlidePreviewPrivateNotesAndElapsedTime: true,
+            LowerPrivacyLabelIdentifiesPrivateDisplay: true,
+            PrivateNotesTimingThumbnailsHandlesControlsNeverEnterAudienceByDefault: true,
+            PrivateContentAppearsInAudienceOutputByDefault: true)).ConfigureAwait(false);
+        Expect(all.DraggingNodeHeaderChangesAuthoredPositionAsOneUndoableGesture &&
+               !all.DraggingNodeHeaderCreatesMultipleUndoSteps &&
+               all.DraggingBlankWithPanOrMiddleChangesOnlyPersonalViewport &&
+               !all.DraggingBlankChangesAuthoredGraphPosition &&
+               all.WheelOrPinchZoomPreservesFocalPoint && !all.ZoomMovesFocalPointAway &&
+               all.FitGraphIncludesVisibleLabelsAndRelevantNodeBounds &&
+               !all.FitGraphClipsVisibleLabelsNodeBounds &&
+               all.TransitionRegionHasLabelledGroupBoundaryWithExtensionNodesVisiblyOutside &&
+               all.ReturningToTransitionsRetainsCustomExtensionsOrShowsCustomAdvancedWhenCannotRoundTrip &&
+               all.ViewportOrEditorSwitchNeverCopiesGraphResetsSavedParametersStartsPreview &&
+               !all.SwitchingEditorsCopiesGraphResetsParametersOrStartsPreview &&
+               all.PresentButtonWithPlayIconStartsFromSelectedSlideUsingCurrentCommittedPresentationAndVariant &&
+               all.AdjacentDropdownOffersRequiredOptions &&
+               all.PresentDropdownOptions.SequenceEqual(
+                   ["From beginning", "From current slide", "Choose audience output"],
+                   StringComparer.Ordinal) &&
+               all.AcceptedEditsSavingReviewIdentifiesEditsAndOffersWaitForSaveOrPresentLastSaved &&
+               all.PreparationResultsListRequiredMissingMediaFontsOutputsWithDeliberateContinuationOnlyWhereDegradedAvailable &&
+               all.StartingCreatesOnePlaybackSessionAndPreservesAuthoringSlideSelectionViewport &&
+               !all.StartingCreatesMultiplePlaybackSessions &&
+               !all.StartingMutatesAuthoringSlideSelectionOrViewport &&
+               !all.ContinuationProceedsWithoutSupportedDegradedResult &&
+               all.LayoutPlacesTitleAndPrivateDisplayLabelTopLeft &&
+               all.PlacesActualAudienceConnectionStateAndEndPresentationTopRight &&
+               all.LargeCurrentAudiencePreviewLeftPortion &&
+               all.UnderPreviewHasPreviousSlideCounterDropdownNextSlidePointerLiveInkPause &&
+               all.LeftPresenterControls.SequenceEqual(
+                   ["Previous slide", "Slide counter", "Next slide", "Pointer",
+                    "Live ink", "Pause"], StringComparer.Ordinal) &&
+               all.RightColumnHasNextSlidePreviewPrivateNotesAndElapsedTime &&
+               all.LowerPrivacyLabelIdentifiesPrivateDisplay &&
+               all.PrivateNotesTimingThumbnailsHandlesControlsNeverEnterAudienceByDefault &&
+               !all.PrivateContentAppearsInAudienceOutputByDefault,
+            "Present viewport/start/private layout did not satisfy one-undo node drag, personal-only blank pan, focal-point zoom, Fit labels/bounds, labelled transition region/extensions, Transitions round-trip, non-copying viewport/editor switch, Present play button committed revision/dropdown, saving-edit Wait/Present last saved review, missing preparation/degraded continuation, single session authoring preservation, top-left/right layout, audience preview/controls, right-column notes/time, lower privacy label or audience-output privacy exclusion");
+
+        var wrong = await PlaybackAsync(new PresentPlaybackRequest("OpenPlayback",
+            PresentationTitle: "",
+            DraggedNodeId: "",
+            DraggingNodeHeaderChangesAuthoredPositionAsOneUndoableGesture: true,
+            DraggingBlankWithPanOrMiddleChangesOnlyPersonalViewport: false,
+            WheelOrPinchZoomPreservesFocalPoint: false,
+            FitGraphIncludesVisibleLabelsAndRelevantNodeBounds: false,
+            TransitionRegionHasLabelledGroupBoundaryWithExtensionNodesVisiblyOutside: false,
+            ReturningToTransitionsRetainsCustomExtensionsOrShowsCustomAdvancedWhenCannotRoundTrip: false,
+            ViewportOrEditorSwitchNeverCopiesGraphResetsSavedParametersStartsPreview: false,
+            PresentationRevision: "", VariantRevision: "", SelectedSlideId: "",
+            PresentDropdownOptions: ["From current slide"],
+            PresentButtonWithPlayIconStartsFromSelectedSlideUsingCurrentCommittedPresentationAndVariant: true,
+            AdjacentDropdownOffersRequiredOptions: true,
+            AcceptedEditsStillSaving: false,
+            OfferWaitForSaveOrPresentLastSaved: false,
+            AcceptedEditsSavingReviewIdentifiesEditsAndOffersWaitForSaveOrPresentLastSaved: true,
+            MissingRequiredMediaFontsOutputs: [],
+            DegradedResultAvailable: false,
+            PreparationResultsListRequiredMissingMediaFontsOutputsWithDeliberateContinuationOnlyWhereDegradedAvailable: true,
+            StartingCreatesOnePlaybackSessionAndPreservesAuthoringSlideSelectionViewport: false,
+            AudienceConnectionState: "",
+            CurrentSlideTitle: "", NextSlideTitle: "", ElapsedSessionTime: "",
+            LayoutPlacesTitleAndPrivateDisplayLabelTopLeft: false,
+            PlacesActualAudienceConnectionStateAndEndPresentationTopRight: true,
+            LargeCurrentAudiencePreviewLeftPortion: true,
+            UnderPreviewHasPreviousSlideCounterDropdownNextSlidePointerLiveInkPause: true,
+            LeftPresenterControls: ["Previous slide", "Next slide"],
+            RightColumnHasNextSlidePreviewPrivateNotesAndElapsedTime: true,
+            LowerPrivacyLabelIdentifiesPrivateDisplay: false,
+            PrivateNotesTimingThumbnailsHandlesControlsNeverEnterAudienceByDefault: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.DraggingNodeHeaderChangesAuthoredPositionAsOneUndoableGesture &&
+               !wrong.DraggingBlankWithPanOrMiddleChangesOnlyPersonalViewport &&
+               !wrong.WheelOrPinchZoomPreservesFocalPoint &&
+               !wrong.FitGraphIncludesVisibleLabelsAndRelevantNodeBounds &&
+               !wrong.TransitionRegionHasLabelledGroupBoundaryWithExtensionNodesVisiblyOutside &&
+               !wrong.ReturningToTransitionsRetainsCustomExtensionsOrShowsCustomAdvancedWhenCannotRoundTrip &&
+               !wrong.ViewportOrEditorSwitchNeverCopiesGraphResetsSavedParametersStartsPreview &&
+               !wrong.PresentButtonWithPlayIconStartsFromSelectedSlideUsingCurrentCommittedPresentationAndVariant &&
+               !wrong.AdjacentDropdownOffersRequiredOptions &&
+               !wrong.AcceptedEditsSavingReviewIdentifiesEditsAndOffersWaitForSaveOrPresentLastSaved &&
+               !wrong.PreparationResultsListRequiredMissingMediaFontsOutputsWithDeliberateContinuationOnlyWhereDegradedAvailable &&
+               !wrong.StartingCreatesOnePlaybackSessionAndPreservesAuthoringSlideSelectionViewport &&
+               !wrong.LayoutPlacesTitleAndPrivateDisplayLabelTopLeft &&
+               !wrong.PlacesActualAudienceConnectionStateAndEndPresentationTopRight &&
+               !wrong.LargeCurrentAudiencePreviewLeftPortion &&
+               !wrong.UnderPreviewHasPreviousSlideCounterDropdownNextSlidePointerLiveInkPause &&
+               !wrong.RightColumnHasNextSlidePreviewPrivateNotesAndElapsedTime &&
+               !wrong.LowerPrivacyLabelIdentifiesPrivateDisplay &&
+               !wrong.PrivateNotesTimingThumbnailsHandlesControlsNeverEnterAudienceByDefault,
+            "Blank title/node/revisions/selected slide/connection/slide titles/time, incomplete dropdown/controls/missing lists or disabled viewport/start/layout/privacy safeguards were treated as valid");
+
+        return "Present Actions viewport continuity and presenter start/layout: dragging a node header changes authored graph position as one undoable gesture while dragging blank space with Pan or the middle button changes only the personal viewport; wheel/pinch zoom preserves its focal point, Fit graph includes visible labels and relevant node bounds, the transition-owned region has a labelled group boundary with extension nodes visibly outside it, returning to Transitions retains custom extensions or shows Custom/Advanced when round-trip is impossible, and neither viewport movement nor switching editors copies the graph, resets saved parameters or starts a preview. The header Present play button starts from the selected slide using the current committed presentation and variant revision; its adjacent dropdown offers From beginning, From current slide and Choose audience output; accepted edits still saving are identified with Wait for save or Present last saved revision; required missing media/fonts/outputs appear in preparation results with deliberate continuation only where a supported degraded result exists; starting creates one playback session while preserving authoring slide, selection and viewport. The private presenter layout places the title and Private display label top left with actual audience connection state and End presentation top right; a large current audience-slide preview occupies the left portion above Previous slide, slide counter with dropdown, Next slide, Pointer, Live ink and Pause; the right column contains Next slide with preview, private Slide Notes and elapsed session time; a lower privacy label identifies the private display and notes, timing, thumbnails, editing handles and controls never enter audience output by default. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

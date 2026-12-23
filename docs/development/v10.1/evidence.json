@@ -1933,6 +1933,12 @@
       "V10-REQ-01837",
       "V10-REQ-01838",
       "V10-REQ-01839"
+    ],
+    "dev.present-playback-layout": [
+      "V10-REQ-01840",
+      "V10-REQ-01841",
+      "V10-REQ-01842",
+      "V10-REQ-01843"
     ]
   },
   "product_checks": [
