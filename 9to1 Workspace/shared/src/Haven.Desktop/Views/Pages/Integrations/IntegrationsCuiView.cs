@@ -25,7 +25,7 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
     private string _packageId = "pkg-1", _packageType = "action", _packageVersion = "1.0.0", _validation = "valid", _packageName = "Synthetic Action Pack", _packageDescription = "Synthetic package for integration management", _author = "Synthetic author", _origin = "synthetic", _requestedScopes = "records.read,records.write", _packageItems = "act-item-1|action|Run synthetic action|none|preserved", _dependencies = "";
     private string _filterSearch = "", _filterType = "", _filterState = "", _discoveryCategory = "", _expectedVersion = "1.0.0", _credentialRef = "vault://synthetic/credential-1", _authoriseScopes = "records.read,records.write", _assignmentScopes = "Agent,Assistant", _updateVersion = "1.1.0", _updateScopes = "records.export", _quarantineKind = "integrity", _quarantineReason = "Synthetic manifest checksum mismatch", _callableContext = "Synthetic context", _callableCapability = "records.read", _attachContext = "ctx-integration-1", _attachCategory = "actions", _attachQuery = "synthetic", _closeMethod = "escape", _closeTypedSearch = "synthetic", _closeReferences = "action:pkg-1:act-item-1";
     private string _controlId = "ctrl-1", _controlCategory = "Review", _controlName = "Synthetic control", _controlShort = "Synthetic control short description", _controlOutcome = "Synthetic control outcome", _controlBehaviour = "preview", _controlIcon = "sparkles", _controlPrerequisites = "", _controlIncompatible = "", _controlRequiredSettings = "apiKey,tone";
-    private string _presetId = "preset-1", _presetName = "Synthetic preset", _presetControlIds = "ctrl-1", _presetDefaults = "tone=calm", _controlTaskId = "task-ctrl-1", _controlConversationId = "conv-ctrl-1", _hasLinkedTask = "true", _selectedControlId = "ctrl-1", _controlSettings = "apiKey=synthetic-key; tone=calm", _controlQuery = "synthetic", _controlDraft = "Use synthetic";
+    private string _presetId = "preset-1", _presetName = "Synthetic preset", _presetControlIds = "ctrl-1", _presetDefaults = "tone=calm", _controlTaskId = "task-ctrl-1", _controlConversationId = "conv-ctrl-1", _hasLinkedTask = "true", _selectedControlId = "ctrl-1", _controlSettings = "apiKey=synthetic-key; tone=calm", _controlQuery = "synthetic", _controlDraft = "Use @control:ctrl-1 and @control:ctrl-2", _stageConversationId = "conv-ctrl-1", _stageControlEnabled = "true", _removeInlineReference = "@control:ctrl-1", _swarmMentor = "synthetic-mentor", _swarmParallelism = "Auto", _swarmGpuCapacity = "2", _swarmQueuedRuns = "1", _swarmThroughput = "120 tokens/s";
     private string _mcpServerId = "mcp-1", _mcpRole = "Client", _mcpName = "Synthetic MCP", _mcpTransport = "stdio", _mcpCommand = "synthetic-mcp", _mcpEndpoint = "", _mcpCredential = "credential:synthetic-mcp-1", _mcpOwner = "Synthetic", _mcpScopes = "tools.read", _mcpTrust = "trusted", _mcpSearch = "", _mcpStateFilter = "", _mcpCapabilities = "tool|Synthetic tool|synthetic.tool|Runs a synthetic tool|none|none|true", _mcpDegraded = "false", _mcpProtocol = "2025-06-18", _mcpFailure = "", _mcpStopReason = "Synthetic session closed", _mcpCapabilityId = "synthetic.tool", _mcpCapabilityEnabled = "true";
     private string _status = "Synthetic-only integration management. No real package, credential, Control or MCP server is installed or connected.";
     private string _packageMessage = "No integration package registered yet.", _listMessage = "No package list loaded yet.", _attachMessage = "No attach search or selection yet.", _controlMessage = "No Controls catalogue opened yet.", _mcpMessage = "No MCP server registered yet.";
@@ -110,6 +110,14 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
     public string ControlSettings { get => _controlSettings; set { _controlSettings = value; Notify(); } }
     public string ControlQuery { get => _controlQuery; set { _controlQuery = value; Notify(); } }
     public string ControlDraft { get => _controlDraft; set { _controlDraft = value; Notify(); } }
+    public string StageConversationId { get => _stageConversationId; set { _stageConversationId = value; Notify(); } }
+    public string StageControlEnabled { get => _stageControlEnabled; set { _stageControlEnabled = value; Notify(); } }
+    public string RemoveInlineReference { get => _removeInlineReference; set { _removeInlineReference = value; Notify(); } }
+    public string SwarmMentor { get => _swarmMentor; set { _swarmMentor = value; Notify(); } }
+    public string SwarmParallelism { get => _swarmParallelism; set { _swarmParallelism = value; Notify(); } }
+    public string SwarmGpuCapacity { get => _swarmGpuCapacity; set { _swarmGpuCapacity = value; Notify(); } }
+    public string SwarmQueuedRuns { get => _swarmQueuedRuns; set { _swarmQueuedRuns = value; Notify(); } }
+    public string SwarmThroughput { get => _swarmThroughput; set { _swarmThroughput = value; Notify(); } }
     public string McpServerId { get => _mcpServerId; set { _mcpServerId = value; Notify(); } }
     public string McpRole { get => _mcpRole; set { _mcpRole = value; Notify(); } }
     public string McpName { get => _mcpName; set { _mcpName = value; Notify(); } }
@@ -142,6 +150,9 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
     public bool CanClose => _service is not null;
     public bool CanRegisterControl => _service is not null && NotBlank(ControlId, ControlName, ControlCategory, ControlShortDescription, ControlOutcomeDescription, ControlBehaviour, ControlIcon) && NotBlank(PresetId, PresetName, PresetControlIds);
     public bool CanControls => _service is not null && NotBlank(ControlId);
+    public bool CanStageControl => _service is not null && NotBlank(StageConversationId, ControlId, StageControlEnabled);
+    public bool CanRemoveDraftReference => _service is not null && NotBlank(ControlDraft, RemoveInlineReference);
+    public bool CanSwarm => _service is not null && NotBlank(ControlTaskId);
     public bool CanMcp => _service is not null && NotBlank(McpServerId);
 
     private static bool NotBlank(params string[] values) => values.All(value => value.Trim().Length > 0);
@@ -203,6 +214,14 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
             case "Integrations.ControlSettings": ControlSettings = text; return true;
             case "Integrations.ControlQuery": ControlQuery = text; return true;
             case "Integrations.ControlDraft": ControlDraft = text; return true;
+            case "Integrations.StageConversationId": StageConversationId = text; return true;
+            case "Integrations.StageControlEnabled": StageControlEnabled = text; return true;
+            case "Integrations.RemoveInlineReference": RemoveInlineReference = text; return true;
+            case "Integrations.SwarmMentor": SwarmMentor = text; return true;
+            case "Integrations.SwarmParallelism": SwarmParallelism = text; return true;
+            case "Integrations.SwarmGpuCapacity": SwarmGpuCapacity = text; return true;
+            case "Integrations.SwarmQueuedRuns": SwarmQueuedRuns = text; return true;
+            case "Integrations.SwarmThroughput": SwarmThroughput = text; return true;
             case "Integrations.McpServerId": McpServerId = text; return true;
             case "Integrations.McpRole": McpRole = text; return true;
             case "Integrations.McpName": McpName = text; return true;
@@ -285,6 +304,14 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
             "Integrations.ControlSettings" => ControlSettings,
             "Integrations.ControlQuery" => ControlQuery,
             "Integrations.ControlDraft" => ControlDraft,
+            "Integrations.StageConversationId" => StageConversationId,
+            "Integrations.StageControlEnabled" => StageControlEnabled,
+            "Integrations.RemoveInlineReference" => RemoveInlineReference,
+            "Integrations.SwarmMentor" => SwarmMentor,
+            "Integrations.SwarmParallelism" => SwarmParallelism,
+            "Integrations.SwarmGpuCapacity" => SwarmGpuCapacity,
+            "Integrations.SwarmQueuedRuns" => SwarmQueuedRuns,
+            "Integrations.SwarmThroughput" => SwarmThroughput,
             "Integrations.McpServerId" => McpServerId,
             "Integrations.McpRole" => McpRole,
             "Integrations.McpName" => McpName,
@@ -317,6 +344,9 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
             "Integrations.CanClose" => CanClose,
             "Integrations.CanRegisterControl" => CanRegisterControl,
             "Integrations.CanControls" => CanControls,
+            "Integrations.CanStageControl" => CanStageControl,
+            "Integrations.CanRemoveDraftReference" => CanRemoveDraftReference,
+            "Integrations.CanSwarm" => CanSwarm,
             "Integrations.CanMcp" => CanMcp,
             _ => null
         };
@@ -334,6 +364,9 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
         "int.attach-action" => CanAttachAction,
         "int.register-control" or "int.register-preset" => CanRegisterControl,
         "int.open-controls" or "int.select-control-row" or "int.enable-control" or "int.disable-control" or "int.save-control-settings" or "int.apply-preset" or "int.search-controls" or "int.select-control" or "int.open-control-pill" => CanControls,
+        "int.stage-control" => CanStageControl,
+        "int.remove-draft-ref" => CanRemoveDraftReference,
+        "int.open-swarm" or "int.save-swarm" => CanSwarm,
         "int.add-server" or "int.list-servers" or "int.open-server" or "int.save-server-config" or "int.connect-server" or "int.reconnect-server" or "int.stop-server" or "int.toggle-capability" => CanMcp,
         _ => false
     };
@@ -471,6 +504,34 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
                 ControlMessage = $"{pill.Message}\n{pill.ControlId} · reference {pill.NamedReference} · scope {pill.Scope} ({pill.ScopeState}) · actions {pill.AvailableActions.Count} · affects only this control {pill.AffectsOnlyThatControl}";
                 Status = "Opened the shared Control pill for its task/conversation scope.";
             }
+            else if (command == "int.stage-control")
+            {
+                var staged = ParseBool(StageControlEnabled, "Stage Control enabled");
+                var pill = await _service.ChangeConversationStagedControlAsync(StageConversationId.Trim(), ControlId.Trim(), staged, token);
+                ControlMessage = $"{pill.Message}\n{pill.ControlId} · conversation {pill.ConversationId ?? "none"} · scope {pill.Scope} · state {pill.ScopeState} · named reference {pill.NamedReference} · affects only this control {pill.AffectsOnlyThatControl}";
+                Status = staged ? "Staged the Control for this conversation only; saved task selections are unchanged." : "Removed the conversation-staged Control; saved task selections are unchanged.";
+            }
+            else if (command == "int.remove-draft-ref")
+            {
+                var removal = await _service.RemoveDraftControlReferenceAsync(new IntegrationControlDraftReferenceRequest(ControlDraft, RemoveInlineReference.Trim()), token);
+                ControlDraft = removal.Draft;
+                ControlMessage = $"{removal.Message}\nRemoved {removal.RemovedReference} · draft '{removal.Draft}' · saved task selection unchanged {removal.SavedTaskSelectionUnchanged} · saved conversation selection unchanged {removal.SavedConversationSelectionUnchanged}";
+                Status = "Removed the Control reference from the draft only; saved task/conversation selections remain unchanged.";
+            }
+            else if (command == "int.open-swarm")
+            {
+                var swarm = await _service.OpenSwarmDetailAsync(new SwarmDetailRequest(NullIfBlank(ControlTaskId), NullIfBlank(ControlConversationId), ParseBool(HasLinkedTask, "Has linked task"), NullIfBlank(ControlId)), token);
+                ControlMessage = formatSwarm(swarm);
+                Status = "Opened Swarm detail with mentor, parallelism, actual GPU capacity and reviewed-work behaviour.";
+            }
+            else if (command == "int.save-swarm")
+            {
+                if (!int.TryParse(SwarmGpuCapacity.Trim(), out var capacity) || !int.TryParse(SwarmQueuedRuns.Trim(), out var queued))
+                    throw new FormatException("GPU capacity and queued runs must be integers.");
+                var swarm = await _service.SaveSwarmSettingsAsync(new SwarmSettingsRequest(NullIfBlank(ControlTaskId), NullIfBlank(ControlConversationId), ParseBool(HasLinkedTask, "Has linked task"), SwarmMentor.Trim(), SwarmParallelism.Trim(), capacity, queued, SwarmThroughput.Trim(), NullIfBlank(ControlId)), token);
+                ControlMessage = formatSwarm(swarm);
+                Status = "Saved Swarm settings; worker parallelism fits actual GPU capacity and queued runs.";
+            }
             else if (command == "int.add-server") ShowServer(await _service.AddServerAsync(ServerRequest(), token));
             else if (command == "int.list-servers")
             {
@@ -530,6 +591,13 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
     private McpTransportResult TransportResult() =>
         new(true, ParseBool(McpDegraded, "Degraded"), NullIfBlank(McpProtocol), ParseCapabilities(McpCapabilitiesSpec),
             NullIfBlank(McpFailureReason), true, true);
+
+    private static string formatSwarm(SwarmDetailView s) =>
+        $"{s.Message}\nScope task {s.TaskId ?? "none"} conversation {s.ConversationId ?? "none"} linked {s.HasLinkedTask} · control {s.ControlId} · mode {s.Mode} icon {s.Icon} ({s.IconLayout}) · {s.Description}\n" +
+        $"Mentor {s.Mentor} · parallelism {s.Parallelism} [{string.Join(",", s.ParallelismOptions)}] · actual {s.ActualConcurrentWorkers} worker(s) · GPU capacity {s.AvailableGpuCapacity} · queued {s.QueuedRuns} · measure {s.ParallelismMeasure} · throughput {s.VerifiedThroughput}\n" +
+        $"Saved {s.SettingsSaved} with task {s.StoredWithTask} · one or more workers {s.OneOrMoreWorkers} · fits hardware/throughput {s.ParallelismFitsAvailableHardwareAndThroughput} · no fixed worker count {s.NoFixedWorkerCountRequired} · no false concurrent claim {s.DoesNotClaimConcurrentExecutionWhenQueued}\n" +
+        $"Mentor allocates/reviews {s.MentorAllocatesAndReviewsWork} combines results {s.MentorCombinesResults} decomposes objective {s.MentorDecomposesObjective} · specialists by GPU {s.AllocatesSpecialistsByActualGpuCapacity} · shares context {s.SharesAdmittedProjectContext} · isolates conflicts {s.IsolatesConflictingWorkInBranchesOrWorktrees} detects {s.DetectsConflicts} verifies {s.VerifiesResults} reviewed changes only {s.IntegratesOnlyReviewedChanges} · failure preserves progress {s.WorkerFailurePreservesRecoverableProgress} root objective {s.WorkerFailurePreservesRootObjective}\n" +
+        $"Info strip: {s.InformationStrip}";
 
     private static string formatControlDetail(IntegrationControlDetailView d) =>
         $"{d.ControlId} · {d.Name} · {d.Category} · behaviour {d.Behaviour} · icon {d.Icon}\n{d.ShortDescription}\n" +

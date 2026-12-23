@@ -35,6 +35,10 @@
     <Action name="int.search-controls" command="int.search-controls" />
     <Action name="int.select-control" command="int.select-control" />
     <Action name="int.open-control-pill" command="int.open-control-pill" />
+    <Action name="int.stage-control" command="int.stage-control" />
+    <Action name="int.remove-draft-ref" command="int.remove-draft-ref" />
+    <Action name="int.open-swarm" command="int.open-swarm" />
+    <Action name="int.save-swarm" command="int.save-swarm" />
     <Action name="int.add-server" command="int.add-server" />
     <Action name="int.list-servers" command="int.list-servers" />
     <Action name="int.open-server" command="int.open-server" />
@@ -194,6 +198,30 @@
             <Button id="int-search-controls" action="int.search-controls" content="Search controls" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
             <Button id="int-select-control" action="int.select-control" content="Select control" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
             <Button id="int-open-control-pill" action="int.open-control-pill" content="Open control pill" Interactive="{Binding Integrations.CanControls}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Container id="int-stage-row" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-stage-conversation-id" Column="0" Type="Text" Value="{Binding Integrations.StageConversationId, mode=TwoWay}" placeholdertext="Conversation identity for staged Control" accessible-name="Staged Control conversation identity" MinHeight="28" />
+            <Input id="int-stage-enabled" Column="1" Type="Text" Value="{Binding Integrations.StageControlEnabled, mode=TwoWay}" placeholdertext="Stage Control: true, false" accessible-name="Stage Control enabled" MinHeight="28" />
+          </Container>
+          <Container id="int-stage-actions" Type="Horizontal Stack" CellGap="6">
+            <Button id="int-stage-control" action="int.stage-control" content="Stage conversation Control" Interactive="{Binding Integrations.CanStageControl}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Container id="int-remove-ref-row" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-remove-inline-reference" Column="0" Type="Text" Value="{Binding Integrations.RemoveInlineReference, mode=TwoWay}" placeholdertext="Inline reference to remove from draft" accessible-name="Draft inline reference to remove" MinHeight="28" />
+            <Button id="int-remove-draft-ref" Column="1" action="int.remove-draft-ref" content="Remove draft reference" Interactive="{Binding Integrations.CanRemoveDraftReference}" MinHeight="32" CornerRadius="10" />
+          </Container>
+          <Container id="int-swarm-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-swarm-mentor" Column="0" Type="Text" Value="{Binding Integrations.SwarmMentor, mode=TwoWay}" placeholdertext="Swarm mentor" accessible-name="Swarm mentor" MinHeight="28" />
+            <Input id="int-swarm-parallelism" Column="1" Type="Text" Value="{Binding Integrations.SwarmParallelism, mode=TwoWay}" placeholdertext="Parallelism: Auto or worker count" accessible-name="Swarm parallelism" MinHeight="28" />
+          </Container>
+          <Container id="int-swarm-row2" Type="Grid" ColumnSizes="1fr 1fr 1fr" RowSizes="Auto" CellGap="6">
+            <Input id="int-swarm-capacity" Column="0" Type="Text" Value="{Binding Integrations.SwarmGpuCapacity, mode=TwoWay}" placeholdertext="Actual GPU capacity" accessible-name="Swarm GPU capacity" MinHeight="28" />
+            <Input id="int-swarm-queued" Column="1" Type="Text" Value="{Binding Integrations.SwarmQueuedRuns, mode=TwoWay}" placeholdertext="Queued runs" accessible-name="Swarm queued runs" MinHeight="28" />
+            <Input id="int-swarm-throughput" Column="2" Type="Text" Value="{Binding Integrations.SwarmThroughput, mode=TwoWay}" placeholdertext="Measured throughput" accessible-name="Swarm measured throughput" MinHeight="28" />
+          </Container>
+          <Container id="int-swarm-actions" Type="Horizontal Stack" CellGap="6">
+            <Button id="int-open-swarm" action="int.open-swarm" content="Open swarm detail" Interactive="{Binding Integrations.CanSwarm}" MinHeight="32" CornerRadius="10" />
+            <Button id="int-save-swarm" action="int.save-swarm" content="Save swarm settings" Interactive="{Binding Integrations.CanSwarm}" MinHeight="32" CornerRadius="10" />
           </Container>
           <Text id="int-control-message" Text="{Binding Integrations.ControlMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>

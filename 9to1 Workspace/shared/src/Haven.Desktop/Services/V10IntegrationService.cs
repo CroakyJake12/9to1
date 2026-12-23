@@ -202,6 +202,34 @@ internal sealed class V10IntegrationService
         return await runtime.IntegrationControls.OpenControlPillAsync(request, runtime.OwnerContext, token).ConfigureAwait(false);
     }
 
+    public async Task<IntegrationControlPillView> ChangeConversationStagedControlAsync(string conversationId,
+        string controlId, bool staged, CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.IntegrationControls.ChangeConversationStagedControlAsync(conversationId, controlId, staged,
+            runtime.OwnerContext, token).ConfigureAwait(false);
+    }
+
+    public async Task<IntegrationControlDraftRemovalView> RemoveDraftControlReferenceAsync(
+        IntegrationControlDraftReferenceRequest request, CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.IntegrationControls.RemoveDraftControlReferenceAsync(request, runtime.OwnerContext, token)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<SwarmDetailView> OpenSwarmDetailAsync(SwarmDetailRequest request, CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.IntegrationControls.OpenSwarmDetailAsync(request, runtime.OwnerContext, token).ConfigureAwait(false);
+    }
+
+    public async Task<SwarmDetailView> SaveSwarmSettingsAsync(SwarmSettingsRequest request, CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.IntegrationControls.SaveSwarmSettingsAsync(request, runtime.OwnerContext, token).ConfigureAwait(false);
+    }
+
     public async Task<McpServerView> AddServerAsync(McpServerRegisterRequest request, CancellationToken token = default)
     {
         var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
