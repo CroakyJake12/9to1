@@ -270,6 +270,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.canvas-organise-context", CanvasOrganiseContextAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-layers-popup", CanvasLayersPopupAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-layer-editor", CanvasLayerEditorAsync).ConfigureAwait(false);
+        await Add(checks, "dev.canvas-insert-embeds", CanvasInsertEmbedsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -44379,6 +44380,120 @@ public sealed class VerificationRunner
             "Blank names, incomplete drop-marker/context-menu/incompatible-target lists, zero contained count or disabled layer/visibility/lock/accessibility safeguards were treated as valid");
 
         return "Canvas layer creation, visibility and accessible organisation: New layer creates one named layer above the selected layer and focuses its name; Enter commits a valid name, Escape during initial naming keeps the default unless creation is cancelled before commit, and cancelling before commit removes the layer; F2, double-click on the name or Rename edits only the label. Dragging the row grip shows Before/After/Inside markers, hovering a compatible group may expand it while only release commits membership, and self-parenting, cycles and locked destinations are rejected; Move up, Move down and Move to provide keyboard/touch alternatives. Visibility controls rendering and the explicit visible-layers export policy while keeping all objects saved; Lock controls authoring eligibility without losing read access; mixed child states show an indeterminate indicator; layer context offers Rename, Duplicate layer, Move up, Move down, Show or Hide, Lock or Unlock and Delete layer; Delete names the contained object count, makes removal recoverable, removes linked placements rather than independent sources, and a destination changed/deleted during drag cancels the drop while preserving original membership. Tree arrows navigate/expand rows, Enter selects/reveals and Space activates only the focused toggle; the keyboard Move to dialog identifies destination and shows incompatible targets disabled; names/counts remain available for offscreen/indistinguishable geometry; hidden objects stay accessible from the tree; expanding/collapsing/sorting the personal tree never changes document stacking; undoing a membership change restores the exact parent and order without recreating linked artifacts. Validation certified\";";
+    }
+
+    private async Task<string> CanvasInsertEmbedsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CanvasInsertView> InsertAsync(CanvasInsertRequest request) =>
+            await rt.CanvasInsert.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await InsertAsync(new CanvasInsertRequest("InsertEmbeds",
+            DocumentId: "canvas-doc-1",
+            Categories: ["Text", "Shapes", "Media", "Table", "Other"],
+            TextItems: ["Text box", "Heading", "Paragraph"],
+            MediaItems: ["Image", "Audio", "Video"],
+            OtherItems: ["Equation", "Graph", "Link to content", "Reusable component"],
+            ExternalEmbeddedTypes: ["Frame embed", "Map embed"],
+            InsertShowsFirstLevelCategoriesInOptionsHost: true,
+            TextShapesMediaTableOtherOfferRequiredItemsAndSharedCatalogues: true,
+            EquationGraphOpenSharedSemanticEditorsBeforePlacement: true,
+            EnabledExternalEmbeddedTypesAppearInSeparatelyLabelledGroupWithOwnerAndCapabilityStatus: true,
+            ExternalEmbedGroupMissingOwnerOrCapabilityStatus: true,
+            ChoosingCategoryCreatesNothing: true,
+            ChoosingCategoryCreatesObject: true,
+            ChoosingItemArmsPlacementWithPreviewAtPointerOrKeyboardDefault: true,
+            ReleaseOrExplicitInsertCreatesOneEditableObject: true,
+            InsertCreatesMultipleObjects: true,
+            PlacementCreatedBeforePreparationCompletes: true,
+            EscapePickerCancelOrFailedPreparationLeavesNoPhantomPlacement: true,
+            EscapeOrFailureLeavesPhantomPlacement: true,
+            ConnectorPaths: ["Straight", "Elbow", "Curved"],
+            EmbeddedTypes: ["Table", "Chart", "Document region", "Media"],
+            LinesConnectorsOfferStraightElbowCurvedWithTypedAnchorsOrFreeEndpoints: true,
+            CompatibleAnchorsHighlightWhileDrawing: true,
+            IncompatibleAnchorsHighlightOrAttach: true,
+            MovingAttachedObjectUpdatesRoutingRetainsUserWaypoints: true,
+            MovingAttachedObjectDropsWaypoints: true,
+            EnterOrEditContentOnEmbeddedEntersOwnerCompatibleControlsAndOpenOriginalNavigatesCanonicalSource: true,
+            OpenOriginalNavigatesCopyInsteadOfCanonical: true,
+            OuterBoundsRemainSeparatelySelectable: true,
+            OuterBoundsNotSeparatelySelectable: true,
+            DraggingTextCellsOrMediaControlsInsideActiveInnerEditorPerformsInnerActionWithoutMovingPlacement: true,
+            EmbeddedInnerDragMovesCanvasPlacement: true,
+            InsertionEmbedsAndContextualIntelligenceSectionDeclared: true)).ConfigureAwait(false);
+        Expect(all.InsertionEmbedsAndContextualIntelligenceSectionPresent &&
+               all.InsertShowsFirstLevelCategoriesInOptionsHost &&
+               all.Categories.SequenceEqual(
+                   ["Text", "Shapes", "Media", "Table", "Other"], StringComparer.Ordinal) &&
+               all.TextShapesMediaTableOtherOfferRequiredItemsAndSharedCatalogues &&
+               all.TextItems.SequenceEqual(["Text box", "Heading", "Paragraph"], StringComparer.Ordinal) &&
+               all.MediaItems.SequenceEqual(["Image", "Audio", "Video"], StringComparer.Ordinal) &&
+               all.OtherItems.SequenceEqual(
+                   ["Equation", "Graph", "Link to content", "Reusable component"], StringComparer.Ordinal) &&
+               all.EquationGraphOpenSharedSemanticEditorsBeforePlacement &&
+               all.EnabledExternalEmbeddedTypesAppearInSeparatelyLabelledGroupWithOwnerAndCapabilityStatus &&
+               !all.ExternalEmbedGroupMissingOwnerOrCapabilityStatus &&
+               all.ChoosingCategoryCreatesNothing && !all.ChoosingCategoryCreatesObject &&
+               all.ChoosingItemArmsPlacementWithPreviewAtPointerOrKeyboardDefault &&
+               all.ReleaseOrExplicitInsertCreatesOneEditableObject &&
+               !all.InsertCreatesMultipleObjects &&
+               !all.PlacementCreatedBeforePreparationCompletes &&
+               all.EscapePickerCancelOrFailedPreparationLeavesNoPhantomPlacement &&
+               !all.EscapeOrFailureLeavesPhantomPlacement &&
+               all.LinesConnectorsOfferStraightElbowCurvedWithTypedAnchorsOrFreeEndpoints &&
+               all.ConnectorPaths.SequenceEqual(["Straight", "Elbow", "Curved"], StringComparer.Ordinal) &&
+               all.CompatibleAnchorsHighlightWhileDrawing && !all.IncompatibleAnchorsHighlightOrAttach &&
+               all.MovingAttachedObjectUpdatesRoutingRetainsUserWaypoints &&
+               !all.MovingAttachedObjectDropsWaypoints &&
+               all.EnterOrEditContentOnEmbeddedEntersOwnerCompatibleControlsAndOpenOriginalNavigatesCanonicalSource &&
+               all.EmbeddedTypes.SequenceEqual(
+                   ["Table", "Chart", "Document region", "Media"], StringComparer.Ordinal) &&
+               !all.OpenOriginalNavigatesCopyInsteadOfCanonical &&
+               all.OuterBoundsRemainSeparatelySelectable && !all.OuterBoundsNotSeparatelySelectable &&
+               all.DraggingTextCellsOrMediaControlsInsideActiveInnerEditorPerformsInnerActionWithoutMovingPlacement &&
+               !all.EmbeddedInnerDragMovesCanvasPlacement,
+            "Canvas Insert/embeds did not satisfy section declaration, category order/catalogue contents, shared semantic editors, external-embed group ownership/capability status, non-creating categories, armed placement/preview, single release/Insert object, cancellation/failure cleanup, connector path/anchor/highlight/waypoint routing, embedded owner controls/Open original, separate outer bounds or inner-editor drag scoping");
+
+        var wrong = await InsertAsync(new CanvasInsertRequest("InsertEmbeds",
+            Categories: ["Text", "Shapes"],
+            TextItems: ["Heading"], MediaItems: ["Image"],
+            OtherItems: ["Graph"], ExternalEmbeddedTypes: [],
+            InsertShowsFirstLevelCategoriesInOptionsHost: true,
+            TextShapesMediaTableOtherOfferRequiredItemsAndSharedCatalogues: true,
+            EquationGraphOpenSharedSemanticEditorsBeforePlacement: false,
+            EnabledExternalEmbeddedTypesAppearInSeparatelyLabelledGroupWithOwnerAndCapabilityStatus: true,
+            ChoosingCategoryCreatesNothing: false,
+            ChoosingItemArmsPlacementWithPreviewAtPointerOrKeyboardDefault: false,
+            ReleaseOrExplicitInsertCreatesOneEditableObject: false,
+            EscapePickerCancelOrFailedPreparationLeavesNoPhantomPlacement: false,
+            ConnectorPaths: ["Straight"], EmbeddedTypes: ["Table"],
+            LinesConnectorsOfferStraightElbowCurvedWithTypedAnchorsOrFreeEndpoints: true,
+            CompatibleAnchorsHighlightWhileDrawing: false,
+            MovingAttachedObjectUpdatesRoutingRetainsUserWaypoints: false,
+            EnterOrEditContentOnEmbeddedEntersOwnerCompatibleControlsAndOpenOriginalNavigatesCanonicalSource: true,
+            OuterBoundsRemainSeparatelySelectable: false,
+            DraggingTextCellsOrMediaControlsInsideActiveInnerEditorPerformsInnerActionWithoutMovingPlacement: false,
+            InsertionEmbedsAndContextualIntelligenceSectionDeclared: false)).ConfigureAwait(false);
+        Expect(!wrong.InsertionEmbedsAndContextualIntelligenceSectionPresent &&
+               !wrong.InsertShowsFirstLevelCategoriesInOptionsHost &&
+               !wrong.TextShapesMediaTableOtherOfferRequiredItemsAndSharedCatalogues &&
+               !wrong.EquationGraphOpenSharedSemanticEditorsBeforePlacement &&
+               !wrong.EnabledExternalEmbeddedTypesAppearInSeparatelyLabelledGroupWithOwnerAndCapabilityStatus &&
+               !wrong.ChoosingCategoryCreatesNothing &&
+               !wrong.ChoosingItemArmsPlacementWithPreviewAtPointerOrKeyboardDefault &&
+               !wrong.ReleaseOrExplicitInsertCreatesOneEditableObject &&
+               !wrong.EscapePickerCancelOrFailedPreparationLeavesNoPhantomPlacement &&
+               !wrong.LinesConnectorsOfferStraightElbowCurvedWithTypedAnchorsOrFreeEndpoints &&
+               !wrong.CompatibleAnchorsHighlightWhileDrawing &&
+               !wrong.MovingAttachedObjectUpdatesRoutingRetainsUserWaypoints &&
+               !wrong.EnterOrEditContentOnEmbeddedEntersOwnerCompatibleControlsAndOpenOriginalNavigatesCanonicalSource &&
+               !wrong.OuterBoundsRemainSeparatelySelectable &&
+               !wrong.DraggingTextCellsOrMediaControlsInsideActiveInnerEditorPerformsInnerActionWithoutMovingPlacement,
+            "Incomplete category/item/path/embed/external lists or disabled section/placement/connector/embed safeguards were treated as valid");
+
+        return "Canvas insertion, embeds and contextual intelligence: Insert shows Text, Shapes, Media, Table and Other first-level categories in the options host; Text offers Text box, Heading and Paragraph; Shapes opens the shared shape catalogue including Lines and connectors; Media offers Image, Audio and Video; Table opens structured table creation; Other exposes Equation, Graph, Link to content and the shared reusable-component picker; Equation and Graph open their shared semantic editors before placement. Enabled external embedded types appear in a separately labelled group with owner and capability status; choosing a category creates nothing, choosing an item arms placement with a pointer/keyboard-default preview, and release or explicit Insert creates one editable object; Escape, picker cancellation or failed preparation leaves no phantom placement. Lines and connectors offer Straight, Elbow and Curved paths with typed anchors or free endpoints; compatible anchors highlight while drawing; moving attached objects updates routing while retaining user waypoints; Enter/Edit content on embedded tables, charts, document regions or media enters the owner's compatible controls and Open original navigates the canonical source; outer bounds stay separately selectable and dragging text/cells/media controls inside an active inner editor performs the inner action rather than moving the canvas placement. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

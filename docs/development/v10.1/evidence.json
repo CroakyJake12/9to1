@@ -2025,6 +2025,11 @@
       "V10-REQ-01893",
       "V10-REQ-01894",
       "V10-REQ-01895"
+    ],
+    "dev.canvas-insert-embeds": [
+      "V10-REQ-01896",
+      "V10-REQ-01897",
+      "V10-REQ-01898"
     ]
   },
   "product_checks": [
