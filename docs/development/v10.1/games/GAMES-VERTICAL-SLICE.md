@@ -483,3 +483,16 @@ Verse/TIB-qualified bridge and packaging.
 The 9to1 component inspector now lists and removes components with stable entity IDs, validation and
 persistence. The full UE6 objective still requires the real UE6 editor, Play/Stop, engine Scene Graph
 runtime/render, Verse/TIB-qualified bridge and packaging.
+
+
+## 25. 23 December (twenty-first pass) — generic component authoring in the shared inspector
+
+| # | Step | Now |
+| --- | --- | --- |
+| 6 component authoring | Add a supported component to the selected entity | Store `AddComponentAsync` adds one registered `csharp` or `cui` component with a fresh stable id, validated type/name/reference, atomic write of only that `.scene`, preserving entity id/name/parent/transform/other components and leaving other entities/scenes untouched; CUI references must be existing listed valid UI assets; C# references reuse an existing script or create the canonical starter; unknown types/duplicate names/invalid names/unsafe paths/unlisted UI refused. CLI `add-component`; panel **Add component to selected entity** with registered type selector, name, reference, Add component and live note. Real UI verified on `Add Component UI`: added `Ticker` (id `8bca1ab9…`, starter script created) and `OverlayHud` (id `ee1565c0…`, `ui/main.cui`); duplicate/invalid-name/unlisted-UI refusals showed exact messages with files unchanged; close/reopen persisted; final digest `c732cefbaff3…`; other scene hash unchanged. |
+| 6/7 | Scene editor / engine render | **Still blocked**: 9to1 canonical data workflow only; no UE6 editor, engine Scene Graph runtime object, viewport/render, Play/Stop, Verse/TIB bridge or packaging. UE6 build remains gated on a dedicated host with RAM/swap headroom. |
+
+The shared inspector now supports adding registered purposeful components (csharp and cui) to the
+selected entity with stable identity, validated references and atomic persistence. The full UE6
+objective still requires the real UE6 editor, Play/Stop, engine Scene Graph runtime/render,
+Verse/TIB-qualified bridge and packaging.

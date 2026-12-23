@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Haven.Application.Games;
 
 namespace Haven.Infrastructure.Games;
@@ -357,6 +358,135 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
         ValidateScene(updatedScene);
         await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updatedScene), token).ConfigureAwait(false);
         return updatedEntity;
+    }
+
+    /// <summary>Adds one registered authoring component ("csharp" or "cui") to
+    /// one entity with a fresh stable id. The component name must be a valid
+    /// identifier that is unique on the entity. A "csharp" reference is a
+    /// scripts/*.cs path: an existing script is reused and a missing script gets
+    /// the canonical starter template. A "cui" reference must be an existing UI
+    /// asset listed in project.9to1game and valid CUI. The entity id, name,
+    /// parent, transform and other components are preserved; only the one .scene
+    /// file is written atomically; other entities and scenes are untouched.</summary>
+    public async Task<GamesCanonicalComponent> AddComponentAsync(string projectRoot, string scenePath,
+        string entityId, string type, string name, string reference, CancellationToken token)
+    {
+        var normalizedType = type?.Trim() ?? "";
+        if (normalizedType is not ("csharp" or "cui"))
+            throw new GamesCanonicalException("Component type '" + normalizedType +
+                "' is not supported. Supported authoring component types are csharp and cui.");
+        name = name?.Trim() ?? "";
+        reference = reference?.Trim() ?? "";
+        ValidateIdentifier(name, "component name");
+        if (reference.Length == 0)
+            throw new GamesCanonicalException(normalizedType == "csharp"
+                ? "Enter a C# script path under scripts/ ending in .cs (for example scripts/Spinner.cs)."
+                : "Enter an existing UI resource path under ui/ ending in .cui (for example ui/main.cui).");
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var relative = ValidateScenePath(scenePath);
+        var scriptReference = normalizedType == "csharp" ? ValidateScriptPath(reference) : null;
+        var uiReference = normalizedType == "cui" ? ValidateUiPath(reference) : null;
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        if (project.Scenes.All(scene => scene.Path != relative))
+            throw new GamesCanonicalException("The scene " + relative + " is not part of this project.");
+        if (uiReference is not null)
+        {
+            if (project.Ui.All(ui => !string.Equals(ui.Path, uiReference, StringComparison.Ordinal)))
+                throw new GamesCanonicalException("The UI resource " + uiReference +
+                    " is not listed in project.9to1game. A CUI component must reference an existing listed UI asset; " +
+                    "Add HUD button creates the starter ui/main.cui.");
+            var uiAbsolute = Path.Combine(root, uiReference);
+            if (!File.Exists(uiAbsolute))
+                throw new GamesCanonicalException("The UI resource " + uiReference + " does not exist in this project.");
+            if ((File.GetAttributes(uiAbsolute) & FileAttributes.ReparsePoint) != 0)
+                throw new GamesCanonicalException("The UI resource " + uiReference +
+                    " is a link. Games does not attach a linked UI resource.");
+            var markup = await ReadTextBoundedAsync(uiAbsolute, GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false);
+            try { GamesHudHostContract.ReadButtons(markup); }
+            catch (GamesHudWiringException error)
+            {
+                throw new GamesCanonicalException("The UI resource " + uiReference + " is not valid CUI: " + error.Message, error);
+            }
+        }
+        var scene = await OpenSceneAsync(root, relative, token).ConfigureAwait(false);
+        var entity = scene.Entities.FirstOrDefault(item => item.Id == entityId)
+            ?? throw new GamesCanonicalException("The entity " + entityId + " does not exist in " + relative + ".");
+        if (entity.Components.Length >= GamesCanonicalFormat.MaximumComponentsPerEntity)
+            throw new GamesCanonicalException("This entity has reached the " + GamesCanonicalFormat.MaximumComponentsPerEntity + " component limit.");
+        if (entity.Components.Any(component => string.Equals(component.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new GamesCanonicalException("Entity " + entity.Name + " already has a component named " + name + ". Choose another name.");
+
+        if (uiReference is not null)
+        {
+            var hud = new GamesCanonicalComponent(Guid.NewGuid().ToString("N"), "cui", name, null, uiReference, null, null);
+            var updatedHudEntity = entity with { Components = [.. entity.Components, hud] };
+            var updatedScene = scene with
+            {
+                Entities = scene.Entities.Select(item => item.Id == entityId ? updatedHudEntity : item).ToArray()
+            };
+            ValidateScene(updatedScene);
+            await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updatedScene), token).ConfigureAwait(false);
+            return hud;
+        }
+
+        var script = scriptReference!;
+        var scriptAbsolute = Path.Combine(root, script);
+        var updatedComponentEntity = entity;
+        GamesCanonicalComponent component;
+        if (File.Exists(scriptAbsolute))
+        {
+            if ((File.GetAttributes(scriptAbsolute) & FileAttributes.ReparsePoint) != 0)
+                throw new GamesCanonicalException("The C# script " + script + " is a link. Games does not attach a linked script.");
+            var existingSource = await ReadTextBoundedAsync(scriptAbsolute, GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false);
+            component = new GamesCanonicalComponent(Guid.NewGuid().ToString("N"), "csharp", name, script, null, null, null)
+            { Methods = DetectPublicParameterlessMethods(existingSource) };
+            var updatedExistingEntity = entity with { Components = [.. entity.Components, component] };
+            var updatedExistingScene = scene with
+            {
+                Entities = scene.Entities.Select(item => item.Id == entityId ? updatedExistingEntity : item).ToArray()
+            };
+            ValidateScene(updatedExistingScene);
+            await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updatedExistingScene), token).ConfigureAwait(false);
+            return component;
+        }
+        var scriptClassName = Path.GetFileNameWithoutExtension(script);
+        ValidateIdentifier(scriptClassName, "C# script class name");
+        var template = CsharpTemplate(scriptClassName, new Dictionary<string, JsonElement>());
+        component = new GamesCanonicalComponent(Guid.NewGuid().ToString("N"), "csharp", name, script, null, null, null)
+        { Methods = DetectPublicParameterlessMethods(template) };
+        updatedComponentEntity = entity with { Components = [.. entity.Components, component] };
+        var updatedNewScene = scene with
+        {
+            Entities = scene.Entities.Select(item => item.Id == entityId ? updatedComponentEntity : item).ToArray()
+        };
+        ValidateScene(updatedNewScene);
+        var createdScript = false;
+        try
+        {
+            await WriteNewAsync(scriptAbsolute, template, token).ConfigureAwait(false);
+            createdScript = true;
+            await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updatedNewScene), token).ConfigureAwait(false);
+            return component;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or GamesCanonicalException)
+        {
+            if (createdScript) TryDeleteFile(scriptAbsolute);
+            throw new GamesCanonicalException("Could not add the C# component " + name + ". The scene was not changed. " + error.Message, error);
+        }
+    }
+
+    private static string[]? DetectPublicParameterlessMethods(string source)
+    {
+        var methods = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (Match match in Regex.Matches(source, @"\bpublic\s+void\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*\)"))
+        {
+            var name = match.Groups[1].Value;
+            if (name.Length > 64 || !seen.Add(name)) continue;
+            methods.Add(name);
+            if (methods.Count == 64) break;
+        }
+        return methods.Count == 0 ? null : methods.ToArray();
     }
 
     public async Task<GamesCanonicalComponent> AttachCsharpComponentAsync(string projectRoot, string scenePath,

@@ -999,3 +999,65 @@ Lead evidence: `evidence/canonical-components-list.png`,
 `evidence/canonical-components-remove-notice.png`, `evidence/canonical-components-reopened.png`,
 `evidence/canonical-components-hud-refused.png`, `evidence/canonical-component-remove.txt`;
 docs `CANONICAL-PROJECT-FORMAT.md`.
+
+
+## 26. 23 December (twenty-first pass) — QA checks for generic component authoring
+
+Lead-verified on the rebuilt Release product; QA should repeat independently.
+
+### CLI checks
+
+- `add-component <root> <scenePath> <entityId> <type> <name> <reference>` prints
+  `component <id> name="<name>" type=<type> reference=<path>` and the component JSON.
+- On a disposable project with an entity Widget (existing Mover, Speed=4) and a listed UI asset
+  `ui/main.cui`:
+  - `add-component ... Widget csharp Ticker scripts/Ticker.cs` creates `scripts/Ticker.cs`, adds a new
+    `Ticker` component with a fresh 32-hex id and `methods` `["OnSpinClicked"]`; Widget id/parent/
+    transform and Mover stay; other entities and the other scene file stay byte-identical.
+  - `add-component ... Widget csharp Reuse scripts/Ticker.cs` reuses the existing script without
+    creating a new file and gives the component a distinct id.
+  - `add-component ... Widget cui OverlayHud ui/main.cui` adds a `cui` component with that resource
+    and no bindings.
+  - Rejections (no file changes, no script created): type `verse`; duplicate name (case-insensitive);
+    name `9Bad`; `cui` reference not listed in `project.9to1game` (`ui/missing.cui`); `cui` path not
+    under `ui/*.cui`; `scripts/../evil.cs`; missing entity id. Expected exact messages are in
+    `evidence/canonical-component-author.txt`.
+  - Adding a component to an entity in another scene leaves `scenes/main.scene` byte-identical.
+- `verify <root>` digest changes and `stage` map includes every component id with
+  `materialized=false`; `acceptance.py` must print `ACCEPTANCE=PASS`.
+
+### UI checks
+
+1. Open a canonical project, select an entity. **Components on selected entity** lists existing
+   components; **Add component to selected entity** offers only `C# script (csharp)` and
+   `CUI HUD resource (cui)`, a Component name field, a reference field, **Add component** and a note
+   naming the target entity id/scene and the current type's reference rule.
+2. With `C# script (csharp)` choose a name (e.g. `Ticker`) and reference `scripts/Ticker.cs`; click
+   **Add component**. Expect the new component selected with its new id/type/reference note, the
+   component list/properties/preview refreshed, inputs cleared, `scripts/Ticker.cs` created if it was
+   missing, and the entity id/parent/transform/other components intact.
+3. Switch to `CUI HUD resource (cui)`, choose a name (e.g. `OverlayHud`) and reference an existing
+   listed UI asset (`ui/main.cui`); click **Add component**. Expect the new `cui` component selected
+   and listed.
+4. Rejections (scene hashes unchanged; process alive):
+   - duplicate component name on the same entity → `Entity Widget already has a component named
+     Ticker. Choose another name.`
+   - unlisted UI resource (`ui/missing.cui`) → `The UI resource ui/missing.cui is not listed in
+     project.9to1game. A CUI component must reference an existing listed UI asset; Add HUD button
+     creates the starter ui/main.cui.`
+   - invalid name (`9bad`) → `The component name must start with a letter or '_' and contain only
+     letters, digits or '_'.` and no `scripts/Bad.cs` file.
+5. Close and reopen the project; added components, properties and preview must persist; the other
+   scene and sibling entities must be unchanged; staging remains `materialized=false` and no UE6
+   editor object exists.
+6. Recheck §11–§25. Still not delivered: UE6 editor/Play/Stop, engine Scene Graph runtime/render,
+   Verse/TIB bridge, packaging. UE6 build remains gated on a dedicated host with RAM/swap headroom;
+   no Setup/UBT started.
+
+Lead evidence: `evidence/canonical-component-add-form.png`,
+`evidence/canonical-component-add-filled.png`, `evidence/canonical-component-added-csharp.png`,
+`evidence/canonical-component-added-cui.png`, `evidence/canonical-component-add-duplicate-refused.png`,
+`evidence/canonical-component-add-missing-ui-refused.png`,
+`evidence/canonical-component-add-invalid-name-refused.png`,
+`evidence/canonical-component-add-reopened.png`, `evidence/canonical-component-add-summary.png`,
+`evidence/canonical-component-author.txt`; docs `CANONICAL-PROJECT-FORMAT.md`.

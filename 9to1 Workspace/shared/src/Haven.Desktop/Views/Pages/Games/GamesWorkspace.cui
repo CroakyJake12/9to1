@@ -124,6 +124,16 @@
                   <Button id="games-canonical-remove-component" Content="Remove component" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Remove the selected component from the entity in this canonical scene" />
                 </Container>
                 <Text id="games-canonical-components-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="Add component to selected entity" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-add-component-title" />
+                <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="8" id="games-canonical-component-type-row">
+                  <Input id="games-canonical-component-type" Type="Select" AccessibleName="Supported component type to add to the selected entity" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Input id="games-canonical-component-name" Column="1" Type="Text" AccessibleName="Name for the new component on the selected entity" PlaceholderText="Component name" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-canonical-component-reference-row">
+                  <Input id="games-canonical-component-reference" Type="Text" AccessibleName="C# script path or listed CUI HUD resource path for the new component" PlaceholderText="scripts/Name.cs or ui/main.cui" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-add-component" Column="1" Content="Add component" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add a supported component to the selected entity in this canonical scene" />
+                </Container>
+                <Text id="games-canonical-add-component-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Text Text="Exposed C# properties" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-properties-title" />
                 <Input id="games-canonical-properties" Type="List" AccessibleName="Exposed C# component properties; choose one to edit" MinHeight="44" MaxHeight="110" FontSize="12" />
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-auto-57">

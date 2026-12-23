@@ -72,6 +72,11 @@ internal sealed partial class GamesWorkspacePage
         public override string ToString() => Name;
     }
 
+    private sealed record CanonicalComponentTypeChoice(string Type, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
     private sealed record CanonicalSceneChoice(
         string Id,
         string Name,
@@ -130,6 +135,13 @@ internal sealed partial class GamesWorkspacePage
     private List<CanonicalComponentChoice> _canonicalComponentChoices = [];
     private CanonicalEntityChoice? _canonicalComponentChoicesEntity;
     private CanonicalComponentChoice? _canonicalSelectedComponent;
+    private readonly List<CanonicalComponentTypeChoice> _canonicalComponentTypes =
+    [
+        new("csharp", "C# script (csharp)"),
+        new("cui", "CUI HUD resource (cui)")
+    ];
+    private CanonicalComponentTypeChoice? _canonicalSelectedComponentType;
+    private string? _canonicalPendingComponentId;
     private bool _presentingCanonical;
 
     private void MountCanonicalControls()
@@ -161,6 +173,10 @@ internal sealed partial class GamesWorkspacePage
         Mount("canonical-hierarchy-note", new TextBlock());
         Mount("canonical-components", new ListBox());
         Mount("canonical-components-note", new TextBlock());
+        Mount("canonical-component-type", new ComboBox());
+        Mount("canonical-component-name", new TextBox());
+        Mount("canonical-component-reference", new TextBox());
+        Mount("canonical-add-component-note", new TextBlock());
         Mount("canonical-asset-path", new TextBox());
         Select("canonical-projects").SelectionChanged += async (_, _) =>
         {
@@ -185,6 +201,12 @@ internal sealed partial class GamesWorkspacePage
             _canonicalSelectedComponent = Select("canonical-components").SelectedItem as CanonicalComponentChoice;
             Present();
         };
+        Select("canonical-component-type").SelectionChanged += (_, _) =>
+        {
+            if (_presentingCanonical || _disposed) return;
+            _canonicalSelectedComponentType = Select("canonical-component-type").SelectedItem as CanonicalComponentTypeChoice;
+            Present();
+        };
         Select("canonical-scene-select").SelectionChanged += (_, _) =>
         {
             if (_presentingCanonical || _disposed || _retiring) return;
@@ -207,6 +229,7 @@ internal sealed partial class GamesWorkspacePage
             ("canonical-rename-entity", "rename-entity"),
             ("canonical-reparent-entity", "reparent-entity"),
             ("canonical-remove-component", "remove-component"),
+            ("canonical-add-component", "add-component"),
             ("canonical-choose-asset", "choose-asset"),
             ("canonical-import-asset", "import-asset"),
             ("canonical-add-hud", "add-hud-button"),
@@ -491,6 +514,8 @@ internal sealed partial class GamesWorkspacePage
         _canonicalComponentChoices = [];
         _canonicalComponentChoicesEntity = null;
         _canonicalSelectedComponent = null;
+        _canonicalSelectedComponentType = null;
+        _canonicalPendingComponentId = null;
         _canonicalHudButtons = [];
         _canonicalHudError = null;
         ClearCanonicalHudRender();
@@ -602,6 +627,7 @@ internal sealed partial class GamesWorkspacePage
                 ?? project.Scenes.FirstOrDefault(scene => scene.Id == project.MainScene)
                 ?? throw new GamesCanonicalException("The main scene is missing from this project.");
             string message;
+            string? selectComponentId = null;
             if (action == "add-entity")
             {
                 var scene = await _canonicalStore.OpenSceneAsync(root, sceneRef.Path, token);
@@ -709,6 +735,30 @@ internal sealed partial class GamesWorkspacePage
                     " to " + (parentChoice.ParentId is null ? "no parent (scene root)" :
                         parentChoice.Name + " (id " + parentChoice.ParentId + ")") + ".";
             }
+            else if (action == "add-component")
+            {
+                var selected = _canonicalSelectedEntity
+                    ?? throw new GamesCanonicalException("Choose an entity in the selected scene, choose a supported component type, enter its name and reference, then Add component.");
+                var typeChoice = _canonicalSelectedComponentType
+                    ?? throw new GamesCanonicalException("Choose a supported component type (csharp or cui), then Add component.");
+                var componentName = Input("canonical-component-name").Text?.Trim() ?? "";
+                var componentReference = Input("canonical-component-reference").Text?.Trim() ?? "";
+                if (componentName.Length == 0)
+                    throw new GamesCanonicalException("Enter a component name (letters, digits or '_', starting with a letter or '_'), then Add component.");
+                if (componentReference.Length == 0)
+                    throw new GamesCanonicalException(typeChoice.Type == "cui"
+                        ? "Enter an existing UI resource path under ui/ ending in .cui (for example ui/main.cui), then Add component."
+                        : "Enter a C# script path under scripts/ ending in .cs (for example scripts/Spinner.cs), then Add component.");
+                var added = await _canonicalStore.AddComponentAsync(root, selected.ScenePath, selected.EntityId,
+                    typeChoice.Type, componentName, componentReference, token);
+                message = "Added " + added.Type + " component " + added.Name + " (id " + added.Id + ") with " +
+                    (added.Script ?? added.Resource ?? "") + " to entity " + selected.Name + " (id " + selected.EntityId +
+                    ") in " + selected.ScenePath + ". The entity id, parent, transform and other components were preserved; " +
+                    "the source is saved as canonical data; no UE6 object exists.";
+                Input("canonical-component-name").Text = "";
+                Input("canonical-component-reference").Text = "";
+                selectComponentId = added.Id;
+            }
             else if (action == "remove-component")
             {
                 var selected = _canonicalSelectedEntity
@@ -747,6 +797,7 @@ internal sealed partial class GamesWorkspacePage
             }
             _canonicalStage = await _canonicalStore.StageAsync(root, token);
             await RefreshCanonicalAsync(root, token);
+            if (selectComponentId is not null) _canonicalPendingComponentId = selectComponentId;
             _canonicalNotice = message + " Staged " + _canonicalStage.Map.Length +
                 " items; materialized=false (no engine object).";
             await RenderCanonicalHudAsync(token);
@@ -1385,6 +1436,19 @@ internal sealed partial class GamesWorkspacePage
                 Enabled("canonical-components", false);
                 Enabled("canonical-remove-component", false);
                 Label("canonical-components-note", "");
+                var closedComponentType = Select("canonical-component-type");
+                if (!ReferenceEquals(closedComponentType.ItemsSource, _canonicalComponentTypes))
+                    closedComponentType.ItemsSource = _canonicalComponentTypes;
+                if (closedComponentType.SelectedItem is not null) closedComponentType.SelectedItem = null;
+                _canonicalSelectedComponentType = null;
+                _canonicalPendingComponentId = null;
+                Enabled("canonical-component-type", false);
+                Input("canonical-component-name").Text = "";
+                Input("canonical-component-name").IsReadOnly = true;
+                Input("canonical-component-reference").Text = "";
+                Input("canonical-component-reference").IsReadOnly = true;
+                Enabled("canonical-add-component", false);
+                Label("canonical-add-component-note", "");
                 ShowCanonicalHudPreview(false);
                 Enabled("canonical-add-entity", false);
                 Enabled("canonical-attach", false);
@@ -1476,9 +1540,10 @@ internal sealed partial class GamesWorkspacePage
             var componentList = Select("canonical-components");
             if (!ReferenceEquals(_canonicalComponentChoicesEntity, _canonicalSelectedEntity))
             {
-                var previousComponentId = _canonicalSelectedComponent?.ComponentId;
+                var previousComponentId = _canonicalPendingComponentId ?? _canonicalSelectedComponent?.ComponentId;
                 _canonicalComponentChoices = BuildCanonicalComponentChoices(_canonicalSelectedEntity);
                 _canonicalComponentChoicesEntity = _canonicalSelectedEntity;
+                _canonicalPendingComponentId = null;
                 _canonicalSelectedComponent = previousComponentId is null ? null :
                     _canonicalComponentChoices.FirstOrDefault(component => component.ComponentId == previousComponentId);
             }
@@ -1498,8 +1563,30 @@ internal sealed partial class GamesWorkspacePage
                 : _canonicalSelectedEntity is null
                     ? "Choose an entity to inspect its components."
                     : _canonicalComponentChoices.Count == 0
-                        ? "Selected entity has no components. Attach C# component adds one to the selected scene."
+                        ? "Selected entity has no components. Add component adds one to this entity."
                         : "Choose a component on the selected entity to inspect or remove it. HUD-bound targets are refused while referenced.");
+            var componentTypeSelect = Select("canonical-component-type");
+            if (!ReferenceEquals(componentTypeSelect.ItemsSource, _canonicalComponentTypes))
+                componentTypeSelect.ItemsSource = _canonicalComponentTypes;
+            var chosenComponentType = _canonicalComponentTypes.FirstOrDefault(choice =>
+                    string.Equals(choice.Type, _canonicalSelectedComponentType?.Type, StringComparison.Ordinal))
+                ?? _canonicalComponentTypes[0];
+            if (!ReferenceEquals(componentTypeSelect.SelectedItem, chosenComponentType))
+                componentTypeSelect.SelectedItem = chosenComponentType;
+            _canonicalSelectedComponentType = chosenComponentType;
+            var canAddComponent = ready && _canonicalSelectedEntity is not null;
+            Enabled("canonical-component-type", canAddComponent);
+            Input("canonical-component-name").IsReadOnly = !canAddComponent;
+            Input("canonical-component-reference").IsReadOnly = !canAddComponent;
+            Enabled("canonical-add-component", canAddComponent);
+            Label("canonical-add-component-note", _canonicalSelectedEntity is { } addTarget
+                ? "Adds one " + chosenComponentType.Type + " component to " + addTarget.Name + " (id " + addTarget.EntityId +
+                  ") in " + addTarget.ScenePath + ". " +
+                  (chosenComponentType.Type == "cui"
+                      ? "Reference must be an existing UI asset listed in project.9to1game (for example ui/main.cui)."
+                      : "Reference is a scripts/… .cs path; an existing script is reused and a missing one gets a starter template with OnSpinClicked.") +
+                  " The new component gets its own stable id; the entity id, parent, transform and other components stay unchanged; materialized=false and no UE6 object exists."
+                : "Choose an entity to add a supported component (csharp or cui) to it.");
             Label("canonical-hierarchy-note", _canonicalSelectedEntity is { } hierarchyChosen
                 ? "Selected " + hierarchyChosen.Name + " · id " + hierarchyChosen.EntityId + " · parent " +
                   (hierarchyChosen.ParentId is null ? "none (scene root)" :

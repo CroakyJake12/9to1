@@ -619,3 +619,48 @@ above Exposed C# properties. `scene-graph <projectRoot>` prints the same main-sc
   `evidence/canonical-component-remove.txt`.
 - Scope: 9to1 canonical data workflow only; not UE6 editor/Scene Graph runtime/render, Play/Stop, Verse/TIB
   bridge or packaging. UE6 build remains gated on dedicated host RAM/swap headroom.
+
+## 23 December — component inspector: add a supported component to the selected entity
+
+- Store: `AddComponentAsync(projectRoot, scenePath, entityId, type, name, reference, token)` adds one
+  registered `csharp` or `cui` component with a fresh stable component id. Unknown types are refused
+  (`Component type '<type>' is not supported. Supported authoring component types are csharp and cui.`).
+  The name must be a valid identifier unique on the entity. A `csharp` reference is a
+  `scripts/*.cs` path: an existing script is reused (its public parameterless `void` methods are
+  declared on the component) and a missing script gets the canonical starter template with
+  `OnSpinClicked`; the template is removed if the scene write fails. A `cui` reference must be an
+  existing UI asset listed in `project.9to1game`, valid CUI markup and not a link. Only the target
+  `.scene` is written atomically after `ValidateScene`; the entity id/name/parent/transform and
+  other components are preserved; unrelated entities and other scenes are untouched.
+- CLI: `add-component <projectRoot> <scenePath> <entityId> <type> <name> <reference>` →
+  `component <id> name="<name>" type=<type> reference=<path>` plus component JSON.
+- Panel (existing shared inspector): new **Add component to selected entity** section under
+  Components with a type Selector limited to `C# script (csharp)` and `CUI HUD resource (cui)`,
+  component name field, reference field (`scripts/Name.cs` or `ui/main.cui`), **Add component**
+  button and a note naming the target entity id/scene, the current type's reference rule, stable id,
+  preservation and canonical-only `materialized=false` statement. Disabled/read-only without a
+  selected entity; selects the new component after refresh and clears inputs on success (retains
+  them on refusal).
+- Verified CLI on `Add Builder`: added `Ticker` (`scripts/Ticker.cs`, new starter) and `Reuse`
+  (existing script reused) and `OverlayHud` (`cui`, `ui/main.cui`, no bindings) to Widget, preserving
+  Widget id/parent/transform/Mover (`Speed=4`), Sibling and the Other scene file byte-identical;
+  rejected unknown type `verse`, duplicate name `ticker`, invalid name `9Bad`, unlisted UI resource
+  `ui/missing.cui`, wrong UI path `scripts/x.cui`, unsafe script path `scripts/../evil.cs` and a
+  missing entity with no file changes. Adding to OtherChild left `scenes/main.scene` byte-identical.
+  `acceptance.py` `ACCEPTANCE=PASS`.
+- Real UI verified on `Add Component UI` (Root + Widget/Mover + Sibling in Main, Other scene):
+  selected Widget, added `Ticker` with `scripts/Ticker.cs` (id `8bca1ab9…`, starter created) and
+  `OverlayHud` with `ui/main.cui` (id `ee1565c0…`); list/properties/preview refreshed and the new
+  component was selected; duplicate-name, unlisted-UI-resource and invalid-name refusals showed the
+  exact messages with scene hashes unchanged and no script created; close/reopen persisted Mover,
+  Ticker and OverlayHud; final `scenes/main.scene` sha256 `feac9722…`, `scenes/other.scene` unchanged
+  `a10b915a…` (baseline `a10b915a…`), verify digest
+  `c732cefbaff31bcfde8d35a7a446494d4c82c07e77af7cc019cc39ce3c587092`, staging 13 entries all
+  `materialized=false`.
+- Evidence: `evidence/canonical-component-add-form.png`, `canonical-component-add-filled.png`,
+  `canonical-component-added-csharp.png`, `canonical-component-added-cui.png`,
+  `canonical-component-add-duplicate-refused.png`, `canonical-component-add-missing-ui-refused.png`,
+  `canonical-component-add-invalid-name-refused.png`, `canonical-component-add-reopened.png`,
+  `canonical-component-add-summary.png`, `evidence/canonical-component-author.txt`.
+- Scope: 9to1 canonical data workflow only; not UE6 editor/Scene Graph runtime/render, Play/Stop,
+  Verse/TIB bridge or packaging. UE6 build remains gated on dedicated host RAM/swap headroom.
