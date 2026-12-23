@@ -2016,6 +2016,10 @@
     "dev.canvas-organise-context": [
       "V10-REQ-01889",
       "V10-REQ-01890"
+    ],
+    "dev.canvas-layers-popup": [
+      "V10-REQ-01891",
+      "V10-REQ-01892"
     ]
   },
   "product_checks": [

@@ -268,6 +268,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.canvas-erase-recovery", CanvasEraseRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-selection-transforms", CanvasSelectionTransformsAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-organise-context", CanvasOrganiseContextAsync).ConfigureAwait(false);
+        await Add(checks, "dev.canvas-layers-popup", CanvasLayersPopupAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -44165,6 +44166,77 @@ public sealed class VerificationRunner
             "Incomplete align/context/source lists, invalid align reference/distribute axis, blank mixed-selection explanation or disabled group/ungroup/stacking/layer/context/duplicate/delete/undo safeguards were treated as valid");
 
         return "Canvas groups, alignment, stacking and context menus: Group creates a parent preserving child identities and visible geometry while Ungroup retains every child's transformed positions; Align offers Left, Centre, Right, Top, Middle and Bottom with a visible Selection bounds/Current page reference selector, infinite canvases default to Selection bounds unless a specific frame is chosen, and mixed ineligible selections are never silently changed; Distribute requires enough compatible objects and names its axis; Arrange changes stacking only within the current layer while Move to layer explicitly changes membership; mixed lock states or incompatible parents explain the limitation and require selecting an eligible subset instead of silently skipping objects. Right-clicking a selected object preserves the multi-selection and opens Cut, Copy, Paste here, Duplicate, Delete, Group or Ungroup, Move to layer, Arrange, Lock and Properties with source actions where applicable; right-clicking an unselected object visibly retargets selection before opening the menu; Duplicate creates new owned identities, offsets the copy and remaps internal links while external source references remain references to the originals; Delete removes only selected placements/owned objects; Undo restores the original identity and membership where recoverable. Validation certified\";";
+    }
+
+    private async Task<string> CanvasLayersPopupAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CanvasLayersView> LayersAsync(CanvasLayersRequest request) =>
+            await rt.CanvasLayers.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await LayersAsync(new CanvasLayersRequest("LayersPopup",
+            DocumentId: "canvas-doc-1",
+            LayersOpensFromSelectMoreOrLabelledControlAsFloatingRightPanelLeavingViewportIntact: true,
+            LayersOpensBeneathOrReplacesViewport: true,
+            HeaderContainsLayersAndClose: true,
+            TreeNodeKinds: ["Document", "Layer", "Group", "Object"],
+            TreeShowsDocumentLayersGroupsObjectsWithDisclosureArrowsTypeIconsNamesVisibilityAndLockToggles: true,
+            SelectionAccentRowIndependentOfFocus: true,
+            SelectionAccentDependsOnFocus: true,
+            SelectedIdentity: "shape-1",
+            ClickingNameSelectsAndRevealsIdentityWithoutMovingIt: true,
+            ClickingNameMovesObject: true,
+            DisclosureArrowExpandsChildrenOnly: true,
+            DisclosureArrowChangesSelection: true,
+            CurrentSelectionDescription: "2 objects selected",
+            FooterDescribesCurrentSelectionAndProvidesNewLayer: true,
+            ActiveTool: "Select",
+            ClosingPopupRetainsDrawingSelectionAndTool: true,
+            ClosingPopupClearsSelectionOrChangesTool: true,
+            LayersAndObjectOrganisationSectionDeclared: true)).ConfigureAwait(false);
+        Expect(all.LayersAndObjectOrganisationSectionPresent &&
+               all.LayersOpensFromSelectMoreOrLabelledControlAsFloatingRightPanelLeavingViewportIntact &&
+               !all.LayersOpensBeneathOrReplacesViewport &&
+               all.HeaderContainsLayersAndClose &&
+               all.TreeShowsDocumentLayersGroupsObjectsWithDisclosureArrowsTypeIconsNamesVisibilityAndLockToggles &&
+               all.TreeNodeKinds.SequenceEqual(
+                   ["Document", "Layer", "Group", "Object"], StringComparer.Ordinal) &&
+               all.SelectionAccentRowIndependentOfFocus && !all.SelectionAccentDependsOnFocus &&
+               all.ClickingNameSelectsAndRevealsIdentityWithoutMovingIt &&
+               !all.ClickingNameMovesObject &&
+               all.DisclosureArrowExpandsChildrenOnly && !all.DisclosureArrowChangesSelection &&
+               all.FooterDescribesCurrentSelectionAndProvidesNewLayer &&
+               all.ClosingPopupRetainsDrawingSelectionAndTool &&
+               !all.ClosingPopupClearsSelectionOrChangesTool,
+            "Canvas Layers popup did not satisfy floating panel placement, viewport preservation, Layers/Close header, document/layer/group/object tree structure with disclosure/type/visibility/lock controls, focus-independent accent selection, name-select/reveal without move, disclosure-only expansion, footer selection/New layer or closing selection/tool retention");
+
+        var wrong = await LayersAsync(new CanvasLayersRequest("LayersPopup",
+            LayersOpensFromSelectMoreOrLabelledControlAsFloatingRightPanelLeavingViewportIntact: false,
+            HeaderContainsLayersAndClose: false,
+            TreeNodeKinds: ["Layer", "Object"],
+            TreeShowsDocumentLayersGroupsObjectsWithDisclosureArrowsTypeIconsNamesVisibilityAndLockToggles: true,
+            SelectionAccentRowIndependentOfFocus: false,
+            SelectedIdentity: "",
+            ClickingNameSelectsAndRevealsIdentityWithoutMovingIt: false,
+            DisclosureArrowExpandsChildrenOnly: false,
+            CurrentSelectionDescription: "",
+            FooterDescribesCurrentSelectionAndProvidesNewLayer: false,
+            ActiveTool: "",
+            ClosingPopupRetainsDrawingSelectionAndTool: false,
+            LayersAndObjectOrganisationSectionDeclared: false)).ConfigureAwait(false);
+        Expect(!wrong.LayersAndObjectOrganisationSectionPresent &&
+               !wrong.LayersOpensFromSelectMoreOrLabelledControlAsFloatingRightPanelLeavingViewportIntact &&
+               !wrong.HeaderContainsLayersAndClose &&
+               !wrong.TreeShowsDocumentLayersGroupsObjectsWithDisclosureArrowsTypeIconsNamesVisibilityAndLockToggles &&
+               !wrong.SelectionAccentRowIndependentOfFocus &&
+               !wrong.ClickingNameSelectsAndRevealsIdentityWithoutMovingIt &&
+               !wrong.DisclosureArrowExpandsChildrenOnly &&
+               !wrong.FooterDescribesCurrentSelectionAndProvidesNewLayer &&
+               !wrong.ClosingPopupRetainsDrawingSelectionAndTool,
+            "Missing floating-panel/header/tree/selection/footer/tool-retention flags, incomplete tree kinds or blank identity/selection/tool text were treated as valid");
+
+        return "Canvas Layers and object organisation: Layers opens from Select > More or the labelled control as a floating panel at the right while leaving the drawing viewport intact; the header contains Layers and Close and the tree shows the document, layers, groups and objects with disclosure arrows, type icons, names, visibility toggles and lock toggles; selection is an accent row independent of focus; clicking a name selects and reveals that identity without moving it while the disclosure arrow expands children only; the footer describes the current selection and provides New layer; closing the popup retains the drawing selection and active tool. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

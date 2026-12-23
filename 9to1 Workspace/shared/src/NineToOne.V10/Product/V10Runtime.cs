@@ -284,6 +284,7 @@ public sealed class V10Runtime
         CanvasErase = new CanvasEraseService();
         CanvasSelection = new CanvasSelectionService();
         CanvasOrganise = new CanvasOrganiseService();
+        CanvasLayers = new CanvasLayersService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -532,6 +533,7 @@ public sealed class V10Runtime
     public ICanvasEraseService CanvasErase { get; }
     public ICanvasSelectionService CanvasSelection { get; }
     public ICanvasOrganiseService CanvasOrganise { get; }
+    public ICanvasLayersService CanvasLayers { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
