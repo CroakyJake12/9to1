@@ -1,18 +1,31 @@
 <Cui id="chat.recovery" version="1">
   <Actions>
     <Action name="chat.recovery.manage" command="chat.recovery.manage" />
+    <Action name="chat.recovery.retry" command="chat.recovery.retry" />
+    <Action name="chat.recovery.change-model" command="chat.recovery.change-model" />
   </Actions>
   <!--
-    One compact canonical status row. It consolidates the genuine model-unavailable status
-    (projected read-only from the actual scene status) with the proportionate secondary
-    "Manage local models" action. The row wraps on narrow widths and uses semantic neutral
-    surfaces/text/focus with normal spacing; there is no full-width filled setup strip and no
-    duplicated tiny status sentence elsewhere.
+    One compact canonical status surface. The first row consolidates the genuine
+    model-unavailable status with the proportionate secondary "Manage local models"
+    action. The second row is the canonical failed-response state: it reports the
+    actual underlying provider/model failure instead of a generic line and exposes
+    Retry (reusing the already committed user turn) and Change model (opening the
+    normal shared model picker without discarding the conversation, route or draft).
   -->
-  <Container id="recovery-status-row" Type="Wrap" OwnsBackdrop="True" CellGap="8" Background="{Resource CuiTransparentBrush}" IsVisible="{Binding Recovery.Visible}">
-    <Text id="recovery-status-text" text="{Binding Recovery.Status}" font-size="12" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
-    <Button id="recovery-manage-button" content="Manage local models" font-size="12" MinHeight="28" accessible-name="Manage local models">
-      <ActionEvent Type="Clicked" Action="chat.recovery.manage" />
-    </Button>
+  <Container id="recovery-surface" Type="Vertical Stack" OwnsBackdrop="True" HorizontalAlignment="Stretch" Background="{Resource CuiTransparentBrush}" CellGap="6">
+    <Container id="recovery-status-row" Type="Wrap" CellGap="8" Background="{Resource CuiTransparentBrush}" IsVisible="{Binding Recovery.Visible}">
+      <Text id="recovery-status-text" text="{Binding Recovery.Status}" font-size="12" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+      <Button id="recovery-manage-button" content="Manage local models" font-size="12" MinHeight="28" accessible-name="Manage local models">
+        <ActionEvent Type="Clicked" Action="chat.recovery.manage" />
+      </Button>
+    </Container>
+    <Container id="response-failure-row" Type="Vertical Stack" HorizontalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="12" Padding="12" CellGap="4" IsVisible="{Binding Recovery.ResponseVisible}" AccessibleName="Response failed">
+      <Text id="response-failure-title" Text="{Binding Recovery.ResponseTitle}" FontSize="13" FontWeight="650" Foreground="{Resource CuiTextBrush}" TextWrapping="Wrap" />
+      <Text id="response-failure-detail" Text="{Binding Recovery.ResponseDetail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+      <Container id="response-failure-actions" Type="Wrap" CellGap="8">
+        <Button id="response-retry-button" Content="Retry" Action="chat.recovery.retry" Interactive="{Binding Recovery.CanRetryResponse}" MinHeight="30" Padding="12 6" AccessibleName="Retry failed response" AccentRole="Primary" />
+        <Button id="response-change-model-button" Content="Change model" Action="chat.recovery.change-model" Interactive="{Binding Recovery.CanChangeModel}" MinHeight="30" Padding="12 6" AccessibleName="Change model" />
+      </Container>
+    </Container>
   </Container>
 </Cui>

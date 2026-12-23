@@ -245,6 +245,57 @@ public sealed partial class ChatCloudPermissionCallerTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task Failed_response_retry_reuses_existing_user_input_keeps_draft_and_writes_only_assistant()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var rig = new Rig(temporary: false);
+        var model = rig.Provider.Model.Model with { Name = "dulche-local:failed-retry", Capabilities = new HashSet<ToolCapability> { ToolCapability.Text } };
+        rig.Client.AvailableModels = [model];
+        rig.Client.OrdinaryProviderBody = (_, _) => Task.FromResult(false);
+        var store = new RegenerationStore(latest: true, userOnly: true);
+        var directory = Directory.CreateTempSubdirectory("native-failed-retry-").FullName;
+        var page = CreateRegenerationPage(rig, store, directory);
+        try
+        {
+            await page.OriginalInitialization.WaitAsync(TimeSpan.FromSeconds(10), token);
+            await page.LoadConversationAsync(store.Conversation);
+            page.SelectModel(model);
+            var showFailure = typeof(NewChatPage).GetMethod("ShowResponseFailureAsync",
+                BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var failure = new AggregateException("provider cleanup",
+                new IOException("The selected physical GPU is offline or absent: rtx5080"));
+            await Assert.IsAssignableFrom<Task>(showFailure.Invoke(page,
+                [(Guid?)store.Input.Id, model, failure, null])!).WaitAsync(TimeSpan.FromSeconds(10), token);
+            await page.JoinAdmittedOriginalWorkAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            Assert.True(page.HasResponseFailure);
+            Assert.Contains("The selected physical GPU is offline or absent: rtx5080",
+                page.ProjectionState.StatusText, StringComparison.Ordinal);
+            var changes = 0;
+            page.ChangeModelRequested += (_, _) => changes++;
+            page.RequestChangeModel();
+            Assert.Equal(1, changes);
+            Assert.Equal("NEXT_DRAFT", page.ComposerInput.Text);
+            Assert.Equal(store.PendingAttachment.Id, Assert.Single(page.PendingComposerAttachments).Id);
+
+            await page.RetryFailedResponseAsync().WaitAsync(TimeSpan.FromSeconds(15), token);
+            await page.JoinAdmittedOriginalWorkAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            Assert.False(page.HasResponseFailure);
+            Assert.Equal(store.Input, Assert.Single(store.Invocations).ExistingInput);
+            Assert.DoesNotContain(store.MessageWrites, item => item.Message.Role == MessageRole.User);
+            Assert.Single(store.MessageWrites, item => item.Message.Role == MessageRole.Assistant);
+            Assert.Equal("NEXT_DRAFT", page.ComposerInput.Text);
+            Assert.Equal(store.PendingAttachment.Id, Assert.Single(page.PendingComposerAttachments).Id);
+            Assert.Equal(0, store.Preparations);
+        }
+        finally
+        {
+            page.RequestRetirement();
+            await page.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            Directory.Delete(directory, true);
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
@@ -344,7 +395,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         public TaskCompletionSource<IReadOnlyList<MessageAttachment>>? HeldSourceRead { get; set; }
         public IReadOnlyList<ChatMessage> BranchMessages(Guid branchId) => _messages[branchId].ToArray();
 
-        public RegenerationStore(bool latest)
+        public RegenerationStore(bool latest, bool userOnly = false)
         {
             var now = DateTimeOffset.UtcNow;
             Conversation = new(Guid.NewGuid(), HavenMode.Chat, ConversationKind.Chat, "Regeneration", null, null, false, false, now, now);
@@ -352,7 +403,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             PreparedBranch = OriginalBranch; _current = OriginalBranch.Id;
             Input = new(Guid.NewGuid(), Conversation.Id, MessageRole.User, "ORIGINAL_INPUT", null, null, null, now);
             Response = new(Guid.NewGuid(), Conversation.Id, MessageRole.Assistant, "OLD_RESPONSE", null, null, null, now.AddTicks(1));
-            _messages[_current] = [Input, Response];
+            _messages[_current] = userOnly ? [Input] : [Input, Response];
             if (!latest)
             {
                 _messages[_current].Add(Input with { Id = Guid.NewGuid(), Content = "LATER_INPUT", CreatedAt = now.AddTicks(2) });

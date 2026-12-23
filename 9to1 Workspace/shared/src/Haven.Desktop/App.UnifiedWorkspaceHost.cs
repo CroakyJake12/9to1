@@ -449,7 +449,11 @@ public sealed partial class App
                 }, stackHost: stacks.ForFilesTab);
             var spaces = SpacesBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime,
                 (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement),
-                actualApp: _app, actualWindow: _actualWindow, interfaceTheme: actualTheme.Context);
+                actualApp: _app, actualWindow: _actualWindow, interfaceTheme: actualTheme.Context,
+                openModelPicker: token => _sharedGateway is { } gateway
+                    ? gateway.OpenModelPickerAsync(token)
+                    : Task.FromResult(Haven.Application.Haven.HavenSharedOpenResult.Refused("ModelPickerUnavailable",
+                        "The shared model picker is not ready.")));
             var build = BuildBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime,
                 (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement), interfaceTheme: actualTheme.Context, approvalHost: _actualWindow);
             var boards = BoardsBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime,

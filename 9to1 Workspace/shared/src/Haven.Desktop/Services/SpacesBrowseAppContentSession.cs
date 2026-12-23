@@ -48,6 +48,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
     // The host's existing typed navigation contract, reused so an extension-contributed sidebar
     // element opens its target through the same tab-ownership and origin checks the Home launcher uses.
     private readonly Func<BrowseNavigationIntent, Task, bool>? _hostQueueNavigation;
+    private readonly Func<CancellationToken, Task<Haven.Application.Haven.HavenSharedOpenResult>>? _openModelPicker;
     private readonly CancellationTokenSource _lifetime;
     private readonly CancellationToken _token;
     private readonly CancellationToken _appLifetime;
@@ -108,12 +109,14 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         CancellationToken hostLifetime, Func<BrowseNavigationIntent, Task, bool>? queueNavigation = null,
         Func<Haven.Desktop.Views.Pages.Tasks.SpaceTaskWidgetPage, NativeCanonicalTaskSceneReadiness>? bindTaskFrame = null,
         CancellationToken appLifetime = default, App? actualApp = null, Window? actualWindow = null,
-        CuiThemePreferenceContext? interfaceTheme = null)
+        CuiThemePreferenceContext? interfaceTheme = null,
+        Func<CancellationToken, Task<Haven.Application.Haven.HavenSharedOpenResult>>? openModelPicker = null)
     {
         _request = request;
         _services = services;
         _interfaceTheme = interfaceTheme;
         _hostQueueNavigation = queueNavigation;
+        _openModelPicker = openModelPicker;
         _bindTaskFrame = bindTaskFrame;
         _appLifetime = appLifetime;
         _windowLifetime = hostLifetime;
@@ -1258,10 +1261,55 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                 if (!admitted)
                     throw new SpacesWorkspaceActionRefusal("The host navigation queue refused the local-model recovery route.");
             };
+            page.ChangeModelRequested += (_, _) =>
+            {
+                if (_openModelPicker is not { } picker)
+                {
+                    ReportWorkspaceActionRefusal("The shared model picker is unavailable; reopen Spaces and try again.");
+                    return;
+                }
+                bool current;
+                lock (_gate)
+                {
+                    DemandAlive();
+                    current = IsPublicationCurrent && ReferenceEquals(_publishedChatRoute?.Page, page);
+                }
+                if (!current)
+                {
+                    ReportWorkspaceActionRefusal("The Spaces session no longer publishes this Chat page; model change is unrouted.");
+                    return;
+                }
+                var actual = OpenModelPickerFromChatAsync(picker);
+                lock (_gate)
+                {
+                    _commands.RemoveAll(task => task.IsCompletedSuccessfully);
+                    _commands.Add(actual);
+                }
+            };
 #if !ANDROID
             WireChatAssistants(page);
 #endif
         };
+    }
+
+    /// <summary>Opens the shared Home model picker through the host's typed gateway from the
+    /// failed-response Change model action. The active conversation, route and draft remain
+    /// owned by the same published Chat page; failures surface as a workspace refusal.</summary>
+    private async Task OpenModelPickerFromChatAsync(
+        Func<CancellationToken, Task<Haven.Application.Haven.HavenSharedOpenResult>> picker)
+    {
+        try
+        {
+            var result = await picker(_token).ConfigureAwait(false);
+            if (!result.Opened && !string.IsNullOrWhiteSpace(result.Message))
+                await Dispatcher.UIThread.InvokeAsync(() => ReportWorkspaceActionRefusal(result.Message));
+        }
+        catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
+        catch (Exception failure)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+                ReportWorkspaceActionRefusal("Could not open the model picker: " + failure.Message));
+        }
     }
 
 #if !ANDROID

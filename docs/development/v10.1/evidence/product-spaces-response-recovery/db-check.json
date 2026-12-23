@@ -1,0 +1,13 @@
+{
+  "conversations": 1,
+  "messages": [
+    {
+      "role": 1,
+      "content": "offline fixture diagnostic prompt"
+    }
+  ],
+  "turns": 1,
+  "drafts": [
+    "draft after failure"
+  ]
+}

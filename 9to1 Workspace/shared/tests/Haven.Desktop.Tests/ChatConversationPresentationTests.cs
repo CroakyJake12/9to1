@@ -389,6 +389,66 @@ public sealed class ChatConversationPresentationTests
         finally { await CloseSceneAsync(scene, window); }
     }
 
+    [AvaloniaFact]
+    public async Task Response_failure_uses_canonical_recovery_cui_for_retry_and_change_model()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var resolver = new ChatGenUiNativeControlResolver();
+        using var scene = new ChatHavenScene(resolver);
+        var host = new HavenSceneControl(new HavenDesktopImageResolver(), resolver) { Root = scene.Root };
+        var window = new Window { Width = 1000, Height = 760, Content = host };
+        var retries = 0;
+        var modelChanges = 0;
+        scene.RetryResponseRequested += (_, _) => retries++;
+        scene.ChangeModelRequested += (_, _) => modelChanges++;
+        try
+        {
+            window.Show();
+            await Task.WhenAll(scene.HeaderInitialization, scene.ComposerInitialization);
+            await scene.RecoveryView.InitializeAsync(token);
+            await PumpAsync(window);
+            scene.SetStatus("Legacy model status");
+            const string title = "Haven could not complete this response.";
+            const string detail = "qwen3.8-flash-next-unsloth-ud-iq4_xs: The selected physical GPU is offline or absent: rtx5080";
+            scene.SetResponseFailure(true, title, detail);
+            await PumpAsync(window);
+            Assert.True(scene.ResponseFailureVisible);
+            Assert.True(scene.RecoveryHost.IsIncluded);
+            Assert.True(scene.RecoveryView.IsEffectivelyVisible);
+            var recovery = scene.RecoveryView;
+            Assert.Equal(title, Find<NativeText>(recovery, "response-failure-title").Text);
+            Assert.Equal(detail, Find<NativeText>(recovery, "response-failure-detail").Text);
+            var retry = Find<NativeButton>(recovery, "response-retry-button");
+            var change = Find<NativeButton>(recovery, "response-change-model-button");
+            Assert.True(retry.IsEffectivelyVisible && retry.IsEffectivelyEnabled);
+            Assert.True(change.IsEffectivelyVisible && change.IsEffectivelyEnabled);
+            Assert.Equal(HavenVisibility.Collapsed, scene.Status.GetValue(HavenProperties.Visibility));
+            retry.RaiseEvent(new RoutedEventArgs(NativeButton.ClickEvent));
+            await recovery.CaptureOriginalActionSettlement();
+            change.RaiseEvent(new RoutedEventArgs(NativeButton.ClickEvent));
+            await recovery.CaptureOriginalActionSettlement();
+            Assert.Equal(1, retries);
+            Assert.Equal(1, modelChanges);
+
+            scene.SetSending(true, true);
+            await PumpAsync(window);
+            Assert.False(retry.IsEffectivelyEnabled);
+            Assert.False(change.IsEffectivelyEnabled);
+            scene.SetSending(false, true);
+            await PumpAsync(window);
+            Assert.True(retry.IsEffectivelyEnabled);
+            Assert.True(change.IsEffectivelyEnabled);
+
+            scene.SetResponseFailure(false, null, null);
+            await PumpAsync(window);
+            Assert.False(scene.ResponseFailureVisible);
+            Assert.False(scene.RecoveryHost.IsIncluded);
+            Assert.Equal(HavenVisibility.Visible, scene.Status.GetValue(HavenProperties.Visibility));
+            Assert.Equal("Legacy model status", scene.Status.Content);
+        }
+        finally { await CloseSceneAsync(scene, window); }
+    }
+
     private static double ContrastRatio(Color foreground, Color background)
     {
         var first = RelativeLuminance(foreground); var second = RelativeLuminance(background);

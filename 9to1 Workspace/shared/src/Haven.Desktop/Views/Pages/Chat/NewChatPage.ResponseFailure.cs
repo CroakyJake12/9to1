@@ -1,0 +1,175 @@
+using Haven.Application;
+using Haven.Core;
+
+namespace Haven.Desktop.Views.Pages.Chat;
+
+public sealed partial class NewChatPage
+{
+    private sealed record ChatResponseFailure(Guid ConversationId, Guid? UserMessageId, string ModelLabel,
+        string Title, string Detail, bool CanRetry);
+
+    private ChatResponseFailure? _responseFailure;
+
+    /// <summary>Requests the normal shared model picker for this conversation. The page only
+    /// raises the intent; the host owns the picker and keeps this conversation, route and draft.</summary>
+    public event EventHandler? ChangeModelRequested;
+
+    internal bool HasResponseFailure => _responseFailure is not null;
+
+    /// <summary>Public retry entry point for the captured failed-response state. It reuses the
+    /// already committed user turn through the canonical regeneration/original-send path; it
+    /// never appends a duplicate user message and never bypasses safety, model or permission gates.</summary>
+    public Task RetryFailedResponseAsync() => RunChatOriginalAsync(() => RetryFailedResponseOriginalBodyAsync());
+
+    private async Task RetryFailedResponseOriginalBodyAsync()
+    {
+        if (_disposed || _originalWork.IsRetiring) return;
+        if (_responseFailure is not { } failure || failure.UserMessageId is not { } userId)
+        {
+            SetProjectionStatus("There is no failed response to retry.");
+            return;
+        }
+        var user = _messages.LastOrDefault(message => message.Id == userId && message.Role == MessageRole.User);
+        if (user is null || failure.ConversationId != _conversation.Id)
+        {
+            ClearResponseFailureOriginalUi();
+            SetProjectionStatus("The failed response no longer belongs to the current conversation.");
+            return;
+        }
+        await AwaitChatOriginalAsync(RegenerateResponseAsync(user, ResponseRegenerationMode.Here));
+    }
+
+    /// <summary>Invoked by the canonical CUI Change model action. The host opens the shared
+    /// Home model picker; this page makes no route, conversation or draft change itself.</summary>
+    public void RequestChangeModel()
+    {
+        DemandOriginalChatCurrent();
+        if (_originalWork.IsRetiring) return;
+        ChangeModelRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ClearResponseFailureOriginalUi()
+    {
+        var hadFailure = _responseFailure is not null;
+        _responseFailure = null;
+        _scene.SetResponseFailure(false, null, null);
+        if (hadFailure) SetProjectionStatus(null);
+    }
+
+    private Task ShowResponseFailureAsync(Guid? userMessageId, ModelDescriptor model, Exception? exception,
+        string? detailOverride = null) =>
+        RunChatNestedOriginalAsync(() => ShowResponseFailureOriginalBodyAsync(userMessageId, model, exception, detailOverride));
+
+    private async Task ShowResponseFailureOriginalBodyAsync(Guid? userMessageId, ModelDescriptor model,
+        Exception? exception, string? detailOverride)
+    {
+        var reason = string.IsNullOrWhiteSpace(detailOverride)
+            ? exception is null
+                ? "The model provider did not return a response."
+                : DescribeResponseFailure(exception)
+            : detailOverride.Trim();
+        var modelLabel = string.IsNullOrWhiteSpace(model.Label) ? model.Name : model.Label.Trim();
+        const string title = "Haven could not complete this response.";
+        var detail = string.IsNullOrWhiteSpace(modelLabel) ? reason : $"{modelLabel}: {reason}";
+        await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
+        {
+            DemandOriginalChatPublication();
+            if (_disposed || _originalWork.IsRetiring) return;
+            var user = userMessageId is { } id
+                ? _messages.LastOrDefault(message => message.Id == id && message.Role == MessageRole.User)
+                : null;
+            if (user is not null && user.ConversationId != _conversation.Id) user = null;
+            var canRetry = user is not null && !_conversation.IsTemporary && !_conversation.IsArchived;
+            RemoveFailedStreamingPlaceholdersOriginalUi();
+            _responseFailure = new ChatResponseFailure(_conversation.Id, user?.Id, modelLabel, title, reason, canRetry);
+            _projectionStatus = title + " " + detail;
+            _scene.SetStatus(_projectionStatus);
+            _scene.SetResponseFailure(true, title, detail);
+            RefreshMessages();
+            DemandOriginalChatPublication();
+        }));
+    }
+
+    private void RemoveFailedStreamingPlaceholdersOriginalUi()
+    {
+        if (_streamingMessages.Count == 0 && _thinkingStartTick.Count == 0 && _thinkingContent.Count == 0) return;
+        var streamingIds = _streamingMessages.ToHashSet();
+        _streamingMessages.Clear();
+        foreach (var id in streamingIds)
+        {
+            _thinkingContent.Remove(id);
+            _thinkingStartTick.Remove(id);
+            _thinkingEndTick.Remove(id);
+        }
+        // The empty AssistantStarted placeholder was never persisted or completed. Remove it
+        // rather than leaving a permanent "Working…" row beside the failure state. Any genuine
+        // partial text that was already streamed stays visible as text, no longer marked live.
+        _messages.RemoveAll(message => message.Role == MessageRole.Assistant &&
+            streamingIds.Contains(message.Id) && string.IsNullOrWhiteSpace(message.Content));
+    }
+
+    private static string DescribePreflightFailure(ChatStreamEvent failure) =>
+        failure.PreflightResult is { Missing.Count: > 0 } preflight
+            ? string.Join(" ", preflight.Missing.Select(item => item.Reason))
+            : "The selected model cannot complete this request.";
+
+    /// <summary>Builds a bounded, user-facing reason from the real provider/model failure.
+    /// AggregateException wrappers and cleanup-join sentences are skipped so the actionable
+    /// cause (for example the local model's GPU/device failure) is shown instead of a generic
+    /// message. No raw stack trace, credential or request payload is exposed.</summary>
+    private static string DescribeResponseFailure(Exception exception)
+    {
+        var messages = ResponseFailureLeaves(exception)
+            .Select(item => (item.Message ?? string.Empty).Trim())
+            .Where(message => message.Length > 0)
+            .Select(NormalizeFailureMessage)
+            .Where(message => message.Length > 0 && !IsResponseFailureWrapper(message))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var preferred = messages.FirstOrDefault(ContainsActionableFailureCue) ?? messages.FirstOrDefault();
+        if (preferred is null)
+            return "The model provider did not return a response.";
+        return preferred.Length <= 320 ? preferred : preferred[..319].TrimEnd() + "…";
+    }
+
+    private static IEnumerable<Exception> ResponseFailureLeaves(Exception exception)
+    {
+        if (exception is AggregateException aggregate)
+        {
+            foreach (var child in aggregate.InnerExceptions)
+                foreach (var leaf in ResponseFailureLeaves(child))
+                    yield return leaf;
+            yield break;
+        }
+        if (exception.InnerException is { } inner && !ReferenceEquals(inner, exception))
+        {
+            if (!string.IsNullOrWhiteSpace(exception.Message)) yield return exception;
+            foreach (var leaf in ResponseFailureLeaves(inner))
+                yield return leaf;
+            yield break;
+        }
+        yield return exception;
+    }
+
+    private static string NormalizeFailureMessage(string message) =>
+        string.Join(" ", message.ReplaceLineEndings(" ").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).Trim();
+
+    private static bool IsResponseFailureWrapper(string message) =>
+        message.Contains("did not settle cleanly", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("causes remain retained", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("The original ordinary Chat producer", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("The Dulche response and its owned cleanup", StringComparison.OrdinalIgnoreCase) ||
+        message.Equals("One or more errors occurred.", StringComparison.OrdinalIgnoreCase);
+
+    private static bool ContainsActionableFailureCue(string message)
+    {
+        string[] cues =
+        [
+            "gpu", "offline", "absent", "vram", "out of memory", "memory", "loading failed",
+            "could not load", "not loaded", "unavailable", "refused", "no such file", "socket",
+            "timed out", "timeout", "disconnected", "not responding", "failed", "error",
+            "denied", "disabled", "not supported"
+        ];
+        return cues.Any(cue => message.Contains(cue, StringComparison.OrdinalIgnoreCase));
+    }
+}

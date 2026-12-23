@@ -51,10 +51,17 @@ internal sealed partial class OverlayWorkspaceController : IAsyncDisposable, IDe
         // Wire the typed recovery seam so every Overlay chat can route the genuine local-model
         // management request. The floating Overlay cannot open the shell's Home/Discover tab, so
         // it surfaces honest guidance instead of fabricating navigation or a model.
-        chats.WireHost = page => page.ManageLocalModelsRequested += (_, _) =>
-            _notifications.Show("Local models",
-                "Open Home to manage local models, or configure a model provider.",
-                ToastKind.Warning, TimeSpan.FromSeconds(6));
+        chats.WireHost = page =>
+        {
+            page.ManageLocalModelsRequested += (_, _) =>
+                _notifications.Show("Local models",
+                    "Open Home to manage local models, or configure a model provider.",
+                    ToastKind.Warning, TimeSpan.FromSeconds(6));
+            page.ChangeModelRequested += (_, _) =>
+                _notifications.Show("Change model",
+                    "Open Spaces or Chat to choose a model; this conversation, route and draft are preserved.",
+                    ToastKind.Info, TimeSpan.FromSeconds(6));
+        };
     }
 
     public Task InitializeAsync(CancellationToken cancellationToken) => RunControllerAsync(() => InitializeCoreAsync(cancellationToken));

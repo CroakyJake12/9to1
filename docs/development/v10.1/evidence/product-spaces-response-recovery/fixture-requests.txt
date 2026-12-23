@@ -1,0 +1,10 @@
+POST /v1/frontend/connect body={"session_id":"58d5313c-1982-468a-8744-8e7eb856d820","pid":1934840}
+GET /v1/status body=
+GET /v1/status body=
+GET /v1/status body=
+POST /v1/chat/completions body={"model":"qwen3.8-flash-next-unsloth-ud-iq4_xs","messages":[{"role":"system","content":"You are 9to1 Chat, a local private assistant. Active agent: Haven.\nResponse style: Friendliness Balanced; Memor
+POST /v1/agents/fixture-run-1/stop body={}
+GET /v1/status body=
+POST /v1/chat/completions body={"model":"qwen3.8-flash-next-unsloth-ud-iq4_xs","messages":[{"role":"system","content":"You are 9to1 Chat, a local private assistant. Active agent: Haven.\nResponse style: Friendliness Balanced; Memor
+POST /v1/agents/fixture-run-1/stop body={}
+GET /v1/status body=

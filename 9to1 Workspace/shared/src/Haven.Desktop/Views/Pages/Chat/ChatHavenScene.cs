@@ -114,6 +114,8 @@ internal sealed partial class ChatHavenScene : IDisposable
         RecoveryHost = Root.DescendantsAndSelf().OfType<global::Haven.UI.Components.NativeHost>().Single(element => element.Name == "RecoveryHost");
         _recoveryBindings = new ChatRecoveryBindings();
         _recoveryBindings.ManageLocalModelsRequested += (_, _) => ManageLocalModelsRequested?.Invoke(this, EventArgs.Empty);
+        _recoveryBindings.RetryResponseRequested += (_, _) => RetryResponseRequested?.Invoke(this, EventArgs.Empty);
+        _recoveryBindings.ChangeModelRequested += (_, _) => ChangeModelRequested?.Invoke(this, EventArgs.Empty);
         RecoveryView = new ChatRecoveryCuiView(_recoveryBindings);
         _nativeResolver.Register(RecoveryHost, RecoveryView);
         TaskActions = (Container)Root.DescendantsAndSelf().Single(element => element.Name == "TaskActions");
@@ -209,6 +211,8 @@ internal sealed partial class ChatHavenScene : IDisposable
     public event EventHandler? ResolveProblemsRequested;
     public event EventHandler? ManageAttachmentsRequested;
     public event EventHandler? ManageLocalModelsRequested;
+    public event EventHandler? RetryResponseRequested;
+    public event EventHandler? ChangeModelRequested;
     public event EventHandler? NewTaskRequested;
     public event EventHandler? TaskHistoryRequested;
     public event EventHandler? ContextDismissRequested;
@@ -233,6 +237,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         _isSending = sending;
         _modelAvailable = modelAvailable;
         RefreshMessageActionAvailability();
+        RefreshRecoveryActionAvailability();
         ComposerView.RefreshSurface();
     }
 
@@ -241,7 +246,36 @@ internal sealed partial class ChatHavenScene : IDisposable
         _safetyLocked = locked;
         if (locked) HideAddMenu();
         RefreshMessageActionAvailability();
+        RefreshRecoveryActionAvailability();
         ComposerView.RefreshSurface();
+    }
+
+    /// <summary>Observed visibility of the canonical failed-response state.</summary>
+    public bool ResponseFailureVisible => _recoveryBindings.ResponseVisible;
+
+    /// <summary>Publishes the canonical failed-response state through the authored CUI
+    /// recovery surface. The text comes from the owner's actual provider/model failure; the
+    /// legacy status node is suppressed while this row is visible so the failure is shown once.</summary>
+    public void SetResponseFailure(bool visible, string? title, string? detail)
+    {
+        _recoveryBindings.SetResponseFailure(visible, title, detail);
+        RefreshRecoveryHostVisibility();
+        RefreshLegacyStatusPresentation();
+        RefreshRecoveryActionAvailability();
+    }
+
+    private void RefreshRecoveryActionAvailability()
+    {
+        var canRetry = _recoveryBindings.ResponseVisible && !_safetyLocked && !_isSending && _modelAvailable;
+        var canChangeModel = _recoveryBindings.ResponseVisible && !_safetyLocked && !_isSending;
+        _recoveryBindings.SetResponseActionAvailability(canRetry, canChangeModel);
+    }
+
+    private void RefreshRecoveryHostVisibility()
+    {
+        var visible = _recoveryBindings.Visible || _recoveryBindings.ResponseVisible;
+        RecoveryHost.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        RecoveryView.Refresh();
     }
 
     public void SetStatus(string? value)
@@ -262,7 +296,7 @@ internal sealed partial class ChatHavenScene : IDisposable
     private void RefreshLegacyStatusPresentation()
     {
         var text = _recoveryBindings.Status ?? string.Empty;
-        var showLegacy = !_recoveryBindings.Visible && !string.IsNullOrWhiteSpace(text);
+        var showLegacy = !_recoveryBindings.Visible && !_recoveryBindings.ResponseVisible && !string.IsNullOrWhiteSpace(text);
         Status.Content = showLegacy ? text : string.Empty;
         Status.SetValue(HavenProperties.Visibility, showLegacy ? HavenVisibility.Visible : HavenVisibility.Collapsed);
     }
@@ -284,14 +318,14 @@ internal sealed partial class ChatHavenScene : IDisposable
     public void SetManageLocalModelsVisible(bool visible)
     {
         _recoveryBindings.Visible = visible;
-        // Keep the retained native view and its original owners, but reserve layout
-        // space only while the same observed recovery state is actually presented.
-        RecoveryHost.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
-        RecoveryView.Refresh();
+        // Keep the retained native view and its original owners, but reserve layout space
+        // only while one of the observed recovery states is actually presented.
+        RefreshRecoveryHostVisibility();
         // Re-evaluate the legacy status suppression: when the recovery row becomes the active
         // projection the duplicate model status sentence is retired, and when it closes any genuine
         // remaining status returns to the legacy node.
         RefreshLegacyStatusPresentation();
+        RefreshRecoveryActionAvailability();
     }
 
     /// <summary>

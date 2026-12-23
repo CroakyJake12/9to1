@@ -765,6 +765,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         RefreshResponseControls();
         _redoMessages.Clear();
         _messages.Clear();
+        ClearResponseFailureOriginalUi();
         _messages.AddRange(await AwaitChatOriginalAsync(_conversations.GetMessagesAsync(conversation.Id, RequireChatOriginal().Token)));
         await AwaitChatOriginalAsync(LoadPendingPersistedAttachmentsAsync(conversation));
         RefreshAttachmentStatus();
@@ -1331,6 +1332,18 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             // never fabricates a model or changes the send gate.
             RequestManageLocalModels();
         };
+        _scene.RetryResponseRequested += (_, _) =>
+        {
+            if (_originalWork.IsRetiring) return;
+            _bus.Fire("Chat.Response.Retry.Click");
+            _ = RetryFailedResponseAsync();
+        };
+        _scene.ChangeModelRequested += (_, _) =>
+        {
+            if (_originalWork.IsRetiring) return;
+            _bus.Fire("Chat.Response.ChangeModel.Click");
+            RequestChangeModel();
+        };
         _scene.AddActionSelected += (_, action) =>
         {
             if (_originalWork.IsRetiring) return;
@@ -1634,6 +1647,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
         {
             DemandOriginalChatPublication();
+            ClearResponseFailureOriginalUi();
             if (regeneration is null) _pendingInstruction = null;
             _redoMessages.Clear();
             // Only a new input consumes a draft. Regeneration owns a send, but leaves draft
@@ -1664,6 +1678,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
 
             var sendReportedFailure = false;
+            ChatStreamEvent? preflightFailure = null;
             var deltaBuffer = new StringBuilder();
             Guid? bufferedMessageId = null;
             var nextDeltaFlushAt = Environment.TickCount64 + 50;
@@ -1715,6 +1730,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 // actual conversation/message writes, so it is never accepted-input evidence.
                 if (streamEvent.Kind is ChatStreamEventKind.PreflightFailed or ChatStreamEventKind.PermissionRequired)
                     sendReportedFailure = true;
+                if (streamEvent.Kind == ChatStreamEventKind.PreflightFailed)
+                    preflightFailure = streamEvent;
                 await AwaitOriginalStreamPublicationAsync(FlushDeltasAsync());
                 await AwaitOriginalStreamPublicationAsync(InvokeOriginalStreamUiAsync(() => ApplyOriginalObservedStreamEvent(streamEvent)));
             }
@@ -1816,7 +1833,13 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             if (sendReportedFailure && committedUserMessageId is null)
                 await RestoreUnsentOriginalInstructionIfUnchangedUiAsync();
             if (!_originalWork.IsRetiring && CanonicalPermissionWaiting is null)
-                await AwaitChatOriginalAsync(SetStatusAsync(string.Empty));
+            {
+                if (preflightFailure is not null)
+                    await ShowResponseFailureAsync(committedUserMessageId, admittedModel, null,
+                        DescribePreflightFailure(preflightFailure));
+                else
+                    await AwaitChatOriginalAsync(SetStatusAsync(string.Empty));
+            }
         }
         catch (OperationCanceledException originalCaughtCause)
         {
@@ -1830,18 +1853,20 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             RetainHandledOriginalChatCause(exception);
             if (committedUserMessageId is null) await RestoreUnsentOriginalInstructionIfUnchangedUiAsync();
             if (!_originalWork.IsRetiring)
-                await AwaitChatOriginalAsync(SetStatusAsync("9to1 could not complete that response: " + exception.Message));
+                await ShowResponseFailureAsync(committedUserMessageId, admittedModel, exception);
         }
         catch (AggregateException exception) when (originalConversation.Mode != HavenMode.Tasks)
         {
             // Original source and cleanup ledgers join their exact failures. A refusal
             // before input commitment still owns the accepted draft, even when joined.
-            // Retain it before restoration/status so a publication failure cannot erase it.
+            // Retain it before restoration/failure presentation so a publication failure cannot erase it.
             RetainHandledOriginalChatCause(exception);
             if (committedUserMessageId is null) await RestoreUnsentOriginalInstructionIfUnchangedUiAsync();
             if (!_originalWork.IsRetiring)
-                await AwaitChatOriginalAsync(SetStatusAsync("9to1 could not complete that response."));
-            throw; // Preserve the same failed invocation and its original causes.
+                await ShowResponseFailureAsync(committedUserMessageId, admittedModel, exception);
+            // The actual provider/cleanup causes remain retained for close and observation;
+            // the user-facing outcome is the canonical failed-response CUI with Retry/Change
+            // model, not the shared composer's generic "action could not complete" banner.
         }
         finally
         {
@@ -2195,6 +2220,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             return;
         }
         var followLatest = IsFollowingLatest();
+        if (_responseFailure is { UserMessageId: { } failedMessageId } &&
+            !_messages.Any(message => message.Id == failedMessageId && message.Role == MessageRole.User))
+            ClearResponseFailureOriginalUi();
         PruneGeneratedSurfaces();
         _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
         var sceneMessages = _messages.Select(BuildSceneMessage).ToArray();
@@ -2895,6 +2923,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _taskAttachments.Clear();
         _messages.Clear();
         _redoMessages.Clear();
+        ClearResponseFailureOriginalUi();
         _safetyLocked = false;
         _scene.SetSafetyLocked(false);
         // Reassert the model-availability dimension the safety publish just ignored.

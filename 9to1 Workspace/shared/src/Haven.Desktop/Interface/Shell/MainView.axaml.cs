@@ -1066,6 +1066,9 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         // surface, preserving this conversation, draft, selection and focus.
         page.ManageLocalModelsRequested += (_, _) => StartOriginalShellEvent(original =>
             original.AwaitAsync(AcquireOriginalShellSynchronous(original, () => OpenHomeDiscoverAsync())));
+        // Failed-response Change model uses the same shell model selector without replacing the
+        // conversation, route or composer draft.
+        page.ChangeModelRequested += (_, _) => ShowModelSelector();
         return page;
     }
 

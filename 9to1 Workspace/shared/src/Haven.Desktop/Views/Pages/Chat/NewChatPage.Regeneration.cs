@@ -15,7 +15,8 @@ public sealed partial class NewChatPage
         RequireChatOriginal().BindPublicationGuard(() => _conversation.Id == originalConversation.Id && _originalPresentationGeneration == originalGeneration);
         DemandOriginalChatPublication();
         if (_isSending || Volatile.Read(ref _temporarySaveInProgress) != 0) return;
-        if (!MayOrganizeSavedChat("regenerate a saved response")) return;
+        var failedTurnRetry = message.Role == MessageRole.User;
+        if (!MayOrganizeSavedChat(failedTurnRetry ? "retry a failed response" : "regenerate a saved response")) return;
         if (originalConversation.Mode == HavenMode.Tasks)
         {
             SetProjectionStatus("Use the original task's recovery controls to continue its work.");
@@ -23,18 +24,40 @@ public sealed partial class NewChatPage
         }
         if (_dual is { IsActive: true })
         {
-            SetProjectionStatus("Turn off comparison before regenerating a saved response.");
+            SetProjectionStatus(failedTurnRetry
+                ? "Turn off comparison before retrying this response."
+                : "Turn off comparison before regenerating a saved response.");
             return;
         }
-        if (!await AwaitChatOriginalAsync(EnsureConversationMayActAsync("chat.regenerate"))) return;
+        if (!await AwaitChatOriginalAsync(EnsureConversationMayActAsync(failedTurnRetry ? "chat.send" : "chat.regenerate"))) return;
         if (!CanUseSelectedModel)
         {
-            SetModelGateStatus("Choose an available model before regenerating this response.");
+            SetModelGateStatus(failedTurnRetry
+                ? "Choose an available model before retrying this response."
+                : "Choose an available model before regenerating this response.");
             return; // Never queue the old input as a new composer submission.
         }
         var admittedModel = _selectedModel!;
         try
         {
+            if (failedTurnRetry)
+            {
+                // Retry the latest committed user turn after a failed response. The canonical
+                // send path receives the SAME existing user input and current branch, so no
+                // duplicate user message is appended; safety, the current model and permission
+                // gates are revalidated by the original send below.
+                if (_responseFailure is not { } failure || failure.ConversationId != originalConversation.Id ||
+                    failure.UserMessageId != message.Id) return;
+                var userIndex = _messages.FindIndex(item => item.Id == message.Id && item.Role == MessageRole.User);
+                if (userIndex < 0) return;
+                if (_messages.Skip(userIndex + 1).Any(item => item.Role == MessageRole.Assistant)) return;
+                var userBranch = await AwaitChatOriginalAsync(EnsureAttachmentBranchAsync(RequireChatOriginal().Token))
+                    ?? throw new InvalidOperationException("The conversation branch is unavailable for retrying this response.");
+                var (userImages, userContext) = await AwaitChatOriginalAsync(ReadRegenerationAttachmentsAsync(message));
+                await AwaitChatOriginalAsync(SubmitCurrentInstructionOriginalBodyAsync(originalConversation, originalGeneration,
+                    message.Content, new(userBranch, message, admittedModel, userImages, userContext)));
+                return;
+            }
             var index = _messages.FindIndex(item => item.Id == message.Id && item.Role == MessageRole.Assistant);
             if (index < 0) return;
             var precedingUser = _messages.Take(index).LastOrDefault(item => item.Role == MessageRole.User)

@@ -20,8 +20,13 @@ internal sealed class ChatRecoveryBindings : ICuiWritableBindingContext, ICuiAct
     ICuiActionAvailability, INotifyPropertyChanged
 {
     private const string ManageCommand = "chat.recovery.manage";
+    private const string RetryCommand = "chat.recovery.retry";
+    private const string ChangeModelCommand = "chat.recovery.change-model";
     private bool _visible;
     private string? _status;
+    private bool _responseVisible;
+    private string _responseTitle = string.Empty, _responseDetail = string.Empty;
+    private bool _canRetryResponse, _canChangeModel;
     private bool _retired;
 
     /// <summary>Observed visibility of the authored recovery affordance; driven by the owner page's
@@ -51,9 +56,44 @@ internal sealed class ChatRecoveryBindings : ICuiWritableBindingContext, ICuiAct
         }
     }
 
+    /// <summary>Canonical failed-response state. The text is derived from the real
+    /// provider/model failure observed by the owning Chat page; it is never a fabricated
+    /// successful assistant response and never changes the conversation, route or draft.</summary>
+    internal bool ResponseVisible => _responseVisible;
+    internal string ResponseTitle => _responseTitle;
+    internal string ResponseDetail => _responseDetail;
+
+    internal void SetResponseFailure(bool visible, string? title, string? detail)
+    {
+        var nextTitle = string.IsNullOrWhiteSpace(title) ? string.Empty : title.Trim();
+        var nextDetail = string.IsNullOrWhiteSpace(detail) ? string.Empty : detail.Trim();
+        if (_responseVisible == visible && _responseTitle == nextTitle && _responseDetail == nextDetail) return;
+        _responseVisible = visible;
+        _responseTitle = nextTitle;
+        _responseDetail = nextDetail;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
+
+    internal void SetResponseActionAvailability(bool canRetry, bool canChangeModel)
+    {
+        if (_canRetryResponse == canRetry && _canChangeModel == canChangeModel) return;
+        _canRetryResponse = canRetry;
+        _canChangeModel = canChangeModel;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
+
     /// <summary>Requests the shared Home local-model management route. Raised only from the
     /// authored recovery action; it never changes model/send state here.</summary>
     internal event EventHandler? ManageLocalModelsRequested;
+
+    /// <summary>Requests a retry of the last failed response using its already committed
+    /// user turn. The owning Chat page revalidates safety, model availability and the exact
+    /// failed turn before admitting the original send; the surface itself grants nothing.</summary>
+    internal event EventHandler? RetryResponseRequested;
+
+    /// <summary>Requests the normal shared model picker without changing the current
+    /// conversation, route or composer draft.</summary>
+    internal event EventHandler? ChangeModelRequested;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -68,6 +108,21 @@ internal sealed class ChatRecoveryBindings : ICuiWritableBindingContext, ICuiAct
             case "Recovery.Status":
                 value = _status;
                 return true;
+            case "Recovery.ResponseVisible":
+                value = _responseVisible;
+                return true;
+            case "Recovery.ResponseTitle":
+                value = _responseTitle;
+                return true;
+            case "Recovery.ResponseDetail":
+                value = _responseDetail;
+                return true;
+            case "Recovery.CanRetryResponse":
+                value = _responseVisible && _canRetryResponse && !_retired;
+                return true;
+            case "Recovery.CanChangeModel":
+                value = _responseVisible && _canChangeModel && !_retired;
+                return true;
             default:
                 return false;
         }
@@ -75,18 +130,33 @@ internal sealed class ChatRecoveryBindings : ICuiWritableBindingContext, ICuiAct
 
     public bool TrySetValue(string path, object? value) => false;
 
-    public bool? IsActionAvailable(string command) =>
-        command == ManageCommand ? !_retired : (bool?)false;
+    public bool? IsActionAvailable(string command) => command switch
+    {
+        ManageCommand => !_retired,
+        RetryCommand => !_retired && _responseVisible && _canRetryResponse,
+        ChangeModelCommand => !_retired && _responseVisible && _canChangeModel,
+        _ => false
+    };
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
-        if (command != ManageCommand)
-            return ValueTask.FromException(new InvalidOperationException(
-                $"Chat recovery CUI command '{command}' is not owned by the recovery surface."));
         if (_retired)
             return ValueTask.FromException(new InvalidOperationException("The chat recovery surface has retired."));
-        ManageLocalModelsRequested?.Invoke(this, EventArgs.Empty);
-        return ValueTask.CompletedTask;
+        switch (command)
+        {
+            case ManageCommand:
+                ManageLocalModelsRequested?.Invoke(this, EventArgs.Empty);
+                return ValueTask.CompletedTask;
+            case RetryCommand when _responseVisible && _canRetryResponse:
+                RetryResponseRequested?.Invoke(this, EventArgs.Empty);
+                return ValueTask.CompletedTask;
+            case ChangeModelCommand when _responseVisible && _canChangeModel:
+                ChangeModelRequested?.Invoke(this, EventArgs.Empty);
+                return ValueTask.CompletedTask;
+            default:
+                return ValueTask.FromException(new InvalidOperationException(
+                    $"Chat recovery CUI command '{command}' is not available on the recovery surface."));
+        }
     }
 
     /// <summary>Stops admitting further recovery commands once the owning scene begins disposal.</summary>
