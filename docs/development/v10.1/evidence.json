@@ -2146,6 +2146,12 @@
       "V10-REQ-01969",
       "V10-REQ-01970",
       "V10-REQ-01971"
+    ],
+    "dev.decks-card-properties-embedded": [
+      "V10-REQ-01972",
+      "V10-REQ-01973",
+      "V10-REQ-01974",
+      "V10-REQ-01975"
     ]
   },
   "product_checks": [

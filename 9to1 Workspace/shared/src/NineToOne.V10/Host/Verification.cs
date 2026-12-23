@@ -293,6 +293,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.decks-review-stack-ratings", DecksReviewStackAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-rating-controls-history", DecksRatingControlsHistoryAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-rich-card-editor", DecksRichCardEditorAsync).ConfigureAwait(false);
+        await Add(checks, "dev.decks-card-properties-embedded", DecksCardPropertiesEmbeddedAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -47750,6 +47751,204 @@ public sealed class VerificationRunner
         !v.RemoveDeletesCardOrRemovesOtherMemberships &&
         !v.DeleteHidesAffectedMembershipsOrSkipsRecoverableTrash &&
         !v.DeleteErasesAttributedReviewEvidenceWithoutSeparateRetentionOperation;
+
+    private async Task<string> DecksCardPropertiesEmbeddedAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<DecksPropertiesView> PropsAsync(DecksPropertiesRequest request) =>
+            await rt.DecksProperties.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await PropsAsync(new DecksPropertiesRequest("OpenProperties")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Card properties and embedded content" &&
+               all.Action == "OpenProperties" && all.SetId == "deck-set-1" &&
+               all.CardId == "card-3" && all.Side == "Front" &&
+               all.CardLabel == "Mitochondria" && all.SetOrganisation == "deck-set-1" &&
+               all.InspectorStacksCardLabelTopicLinkCardBackgroundInsertOnThisSideAndSetOrganisation &&
+               all.InspectorSections.SequenceEqual(
+                   ["Card label", "Topic link", "Card background", "Insert on this side", "Set organisation"],
+                   StringComparer.Ordinal) &&
+               all.TopicLinkShowsInheritedSetDefaultOrExplicitCardOverride &&
+               all.TopicDropdownOffersChooseTopicUseSetDefaultAndUnlinked &&
+               all.TopicDropdownOptions.SequenceEqual(
+                   ["Choose topic", "Use set default", "Unlinked"], StringComparer.Ordinal) &&
+               all.TopicLinkMode == "Use set default" && all.TopicLinkSource == "Inherited set default" &&
+               all.SetDefaultTopicId == "topic-cells" &&
+               all.ChooserShowsSubjectTopicAndSourceIdentityBeforeApply &&
+               all.ChooserSubject == "Biology" && all.ChooserTopic == "Cell structures" &&
+               all.ChooserSourceIdentity == "Study / Biology / Cells" && all.ChooserApplyLabel == "Apply" &&
+               all.BackgroundPresentsWarmPaperSageLavenderWhiteSwatchesThenCustomColourAndReset &&
+               all.BackgroundOptions.SequenceEqual(
+                   ["Warm paper", "Sage", "Lavender", "White", "Custom colour", "Reset"],
+                   StringComparer.Ordinal) &&
+               all.SelectingSwatchChangesAuthoredBackgroundAndRecordsOneUndoableEdit &&
+               all.PreviousBackground == "Warm paper" && all.SelectedBackground == "Sage" &&
+               all.BackgroundEditCount == 1 && all.BackgroundUndoAvailable &&
+               all.InterfaceThemeChangesDoNotRecolourCardContent &&
+               all.InsertOnThisSideShowsImageGraphInkFormulaButtonsInTwoColumnGroupWithIcons &&
+               all.InsertionButtons.SequenceEqual(
+                   ["Image", "Graph", "Ink", "Formula"], StringComparer.Ordinal) &&
+               all.InsertionIcons.SequenceEqual(
+                   ["Image", "CurveChart", "Pen", "Sigma"], StringComparer.Ordinal) &&
+               all.InsertionColumns == 2 &&
+               all.EachInsertionOpensSharedPickerEditorWithHeaderNamingCurrentCardAndSide &&
+               all.ActiveInsertionKind == "Image" && all.PickerHeaderCardId == "card-3" &&
+               all.PickerHeaderSide == "Front" &&
+               all.ImageIncludesAssetSelectionAndAltText &&
+               all.ImageAssetId == "asset-1" && all.ImageAltText == "Diagram of mitochondrion" &&
+               all.GraphOffersNewEditableGraphOrExplicitAuthorisedReference &&
+               all.GraphOptions.SequenceEqual(
+                   ["New editable graph", "Authorised reference"], StringComparer.Ordinal) &&
+               all.GraphMode == "New editable graph" &&
+               all.InkInsertsBoundedSharedDrawingObject && all.InkObjectId == "ink-1" &&
+               all.InkDrawingScope == "Bounded drawing region" &&
+               all.FormulaOpensVisualAndLatexViewsOfSameExpression &&
+               all.FormulaViews.SequenceEqual(["Visual", "LaTeX"], StringComparer.Ordinal) &&
+               all.FormulaExpression == "E = mc^2" && all.FormulaVisual == "E = mc²" &&
+               all.FormulaLatex == "E = mc^2" &&
+               all.InsertCommitsOneObjectAtRetainedAnchor &&
+               all.RetainedAnchor == "after:organelle" && all.InsertedAnchor == "after:organelle" &&
+               all.CommittedObjectCount == 1 && all.CancelCreatesNone &&
+               all.CancelledObjectCount == 0 &&
+               all.InvalidInputRetainsDraftAndLastValidPreview &&
+               all.DraftInput == all.RetainedDraft &&
+               all.DisplayedPreview == all.LastValidPreview &&
+               all.DoubleClickingObjectInEditEntersSharedEditor &&
+               all.EditMode == "Edit" && all.EmbeddedObjectId == "embed-1" &&
+               all.OpenedSharedEditorObjectId == "embed-1" &&
+               all.ContextMenuExposesEditCopyEditableObjectResizeAccessibilityDescriptionAndRemove &&
+               all.ContextMenuEntries.SequenceEqual(
+                   ["Edit", "Copy editable object", "Resize", "Accessibility description",
+                    "Remove from this side"], StringComparer.Ordinal) &&
+               all.LinkedObjectsExposeOpenOriginalAndLinkSettingsUnderSharedSourceLinksWithSourceTitleAndLiveOrPinnedBadge &&
+               all.IsLinkedObject && all.SharedSourceLinksHeading == "Shared source links" &&
+               all.SharedSourceLinkActions.SequenceEqual(
+                   ["Open original", "Link settings"], StringComparer.Ordinal) &&
+               all.SourceTitle == "Study: Mitochondria" && all.SourceBadge == "Live" &&
+               all.SourceStripVisible && all.SourceIdentity == "source-1" &&
+               all.ClickingBadgeOpensSharedLinkSettingsForSameSourceIdentity &&
+               all.BadgeClickSourceIdentity == "source-1" &&
+               all.PointerAndNumericGeometryControlsShareOneSelectionState &&
+               all.PointerSelectionId == "object:embed-1" &&
+               all.NumericSelectionId == "object:embed-1" &&
+               all.GeometrySelectionId == "object:embed-1" &&
+               all.EnteringInkMakesDrawingInputExplicitWithDoneDrawingAboveRegionAndTouchScrollOutsideAvailable &&
+               all.InkInputExplicit && all.DoneDrawingLabel == "Done drawing" &&
+               all.DoneDrawingAboveRegion && all.TouchScrollingOutsideInkAvailable &&
+               all.MissingAssetsShowBoundedNamedPlaceholdersWithoutErasingEitherSidesRemainingContent &&
+               all.MissingAssetName == "graph-missing.png" &&
+               all.PlaceholderLabel.Contains("graph-missing.png", StringComparison.Ordinal) &&
+               all.PlaceholderBounded && all.RemainingFrontContent.Length > 0 &&
+               all.RemainingBackContent.Length > 0 && all.RemainingContentIntact &&
+               noProhibited(all),
+            "Card properties/embedded content did not satisfy inspector stack, topic default/override source and dropdown/chooser, background swatches/Custom colour/Reset with one undoable authored edit and theme isolation, two-column Image/Graph/Ink/Formula group with icons and card/side picker header, image asset/alt, graph editable/authorised reference, bounded Ink, formula visual/LaTeX, single retained-anchor insert/no-op Cancel/draft+last-preview invalid retention, double-click shared editor/context menu, linked Shared source links/badge identity, shared pointer-numeric geometry selection, explicit Ink mode with Done drawing and outside touch scroll, or bounded named missing-asset placeholders preserving both sides");
+
+        var wrong = await PropsAsync(new DecksPropertiesRequest("",
+            SetId: "", CardId: "", Side: "Sideways", CardLabel: "", SetOrganisation: "",
+            InspectorSections: ["Card label"], TopicDropdownOptions: ["Choose topic"],
+            TopicLinkMode: "Choose topic", SetDefaultTopicId: "", CardTopicOverrideId: "",
+            TopicLinkSource: "Unknown", ChooserSubject: "", ChooserTopic: "",
+            ChooserSourceIdentity: "", ChooserApplyLabel: "", BackgroundOptions: ["Warm paper"],
+            PreviousBackground: "", SelectedBackground: "Black", BackgroundEditCount: 2,
+            BackgroundUndoAvailable: false, InterfaceTheme: "", InsertionColumns: 1,
+            InsertionButtons: ["Image"], InsertionIcons: ["Image"], ActiveInsertionKind: "Image",
+            PickerHeaderCardId: "card-other", PickerHeaderSide: "Back",
+            ImageAssetId: "", ImageAltText: "", GraphOptions: ["New editable graph"],
+            GraphMode: "Authorised reference", GraphReferenceAuthorisationId: "",
+            InkObjectId: "", InkDrawingScope: "", FormulaViews: ["Visual"],
+            FormulaExpression: "", FormulaVisual: "", FormulaLatex: "",
+            RetainedAnchor: "anchor-a", InsertedAnchor: "anchor-b",
+            CommittedObjectCount: 2, CancelledObjectCount: 1,
+            DraftInput: "draft-x", RetainedDraft: "draft-y", LastValidPreview: "",
+            DisplayedPreview: "stale", EditMode: "View", EmbeddedObjectId: "",
+            OpenedSharedEditorObjectId: "other", ContextMenuEntries: ["Edit"],
+            IsLinkedObject: false, SharedSourceLinksHeading: "",
+            SharedSourceLinkActions: ["Open original"], SourceTitle: "", SourceBadge: "Unknown",
+            SourceStripVisible: false, SourceIdentity: "", BadgeClickSourceIdentity: "other",
+            PointerSelectionId: "a", NumericSelectionId: "b", GeometrySelectionId: "c",
+            InkInputExplicit: false, DoneDrawingLabel: "", DoneDrawingAboveRegion: false,
+            TouchScrollingOutsideInkAvailable: false, MissingAssetName: "",
+            PlaceholderLabel: "Missing asset", PlaceholderBounded: false,
+            RemainingFrontContent: "", RemainingBackContent: "", RemainingContentIntact: false,
+            InspectorOmitsOrReordersSections: true,
+            TopicLinkHidesSourceOrMisresolvesDefaultOverride: true,
+            TopicDropdownOmitsChoices: true,
+            ChooserAppliesWithoutSubjectTopicOrSourceIdentity: true,
+            BackgroundOmitsSwatchesOrActions: true,
+            SwatchDoesNotChangeAuthoredBackgroundOrIsNotUndoable: true,
+            InterfaceThemeChangeRecoloursCardContent: true,
+            InsertionGroupMissingButtonsIconsOrTwoColumnLayout: true,
+            PickerHeaderOmitsCardOrSide: true,
+            ImageOmitsAssetSelectionOrAltText: true,
+            GraphOmitsEditableOrExplicitAuthorisedReferenceChoice: true,
+            InkObjectUnboundedOrNotShared: true,
+            FormulaShowsOnlyOneExpressionView: true,
+            InsertCommitsMultipleOrMovesAnchor: true,
+            CancelCreatesObject: true,
+            InvalidInputClearsDraftOrReplacesPreview: true,
+            DoubleClickDoesNotEnterSharedEditor: true,
+            ContextMenuMissingAction: true,
+            LinkedObjectOmitsSharedSourceLinkExposureOrSourceStripTitleBadge: true,
+            BadgeOpensDifferentSourceLinkSettings: true,
+            PointerAndNumericGeometrySelectionsDiverge: true,
+            InkModeImplicitInputOrDoneDrawingMisplacedOrBlocksTouchScrollOutside: true,
+            MissingAssetPlaceholderUnboundedUnnamedOrErasesSideContent: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank IDs/labels/source/topic/chooser/theme/asset/alt/graph/ink/formula/anchors/drafts/preview/object/source/identity/placeholder/remaining content, invalid side/options/swatches/swatch/columns/picker headers/views/badge, multi-object or moved insert, object-creating cancel, View-mode double-click, incomplete context menu/source actions, mismatched geometry selections or disabled source/undo/bounded/ink/placeholder safeguards were treated as valid");
+
+        return "Decks card properties and embedded content: Card properties stacks Card label, Topic link, Card background, Insert on this side and Set organisation. Topic link shows the inherited set default or explicit override with Choose topic/Use set default/Unlinked choices and a chooser showing subject/topic/source identity before Apply. Background offers Warm paper/Sage/Lavender/White followed by Custom colour/Reset; selecting a swatch changes authored background as one undoable edit, and interface theme changes do not recolour content. Insert on this side shows Image/Graph/Ink/Formula buttons with image/curve-chart/pen/sigma icons in two columns; each opens its shared picker/editor headed with current card/side. Image has asset selection/alt text, Graph offers a new editable graph or explicit authorised reference, Ink inserts a bounded shared drawing object, Formula opens visual and LaTeX views of the same expression; Insert commits one object at the retained anchor, Cancel creates none and invalid input keeps its draft and last valid preview. Double-click enters the shared editor; context menu exposes Edit/Copy editable object/Resize/Accessibility description/Remove from this side, while linked objects expose Open original/Link settings under Shared source links with source title and Live/Pinned badge whose click opens settings for the same source identity. Pointer and numeric geometry share one selection state; Ink makes drawing input explicit with Done drawing above and touch scrolling outside; missing assets show bounded named placeholders without erasing either side's remaining content. Validation certified\";";
+    }
+
+    private static bool all0(DecksPropertiesView v) =>
+        !v.InspectorStacksCardLabelTopicLinkCardBackgroundInsertOnThisSideAndSetOrganisation &&
+        !v.TopicLinkShowsInheritedSetDefaultOrExplicitCardOverride &&
+        !v.TopicDropdownOffersChooseTopicUseSetDefaultAndUnlinked &&
+        !v.ChooserShowsSubjectTopicAndSourceIdentityBeforeApply &&
+        !v.BackgroundPresentsWarmPaperSageLavenderWhiteSwatchesThenCustomColourAndReset &&
+        !v.SelectingSwatchChangesAuthoredBackgroundAndRecordsOneUndoableEdit &&
+        !v.InterfaceThemeChangesDoNotRecolourCardContent &&
+        !v.InsertOnThisSideShowsImageGraphInkFormulaButtonsInTwoColumnGroupWithIcons &&
+        !v.EachInsertionOpensSharedPickerEditorWithHeaderNamingCurrentCardAndSide &&
+        !v.ImageIncludesAssetSelectionAndAltText &&
+        !v.GraphOffersNewEditableGraphOrExplicitAuthorisedReference &&
+        !v.InkInsertsBoundedSharedDrawingObject &&
+        !v.FormulaOpensVisualAndLatexViewsOfSameExpression &&
+        !v.InsertCommitsOneObjectAtRetainedAnchor &&
+        !v.CancelCreatesNone &&
+        !v.InvalidInputRetainsDraftAndLastValidPreview &&
+        !v.DoubleClickingObjectInEditEntersSharedEditor &&
+        !v.ContextMenuExposesEditCopyEditableObjectResizeAccessibilityDescriptionAndRemove &&
+        !v.LinkedObjectsExposeOpenOriginalAndLinkSettingsUnderSharedSourceLinksWithSourceTitleAndLiveOrPinnedBadge &&
+        !v.ClickingBadgeOpensSharedLinkSettingsForSameSourceIdentity &&
+        !v.PointerAndNumericGeometryControlsShareOneSelectionState &&
+        !v.EnteringInkMakesDrawingInputExplicitWithDoneDrawingAboveRegionAndTouchScrollOutsideAvailable &&
+        !v.MissingAssetsShowBoundedNamedPlaceholdersWithoutErasingEitherSidesRemainingContent;
+
+    private static bool noProhibited(DecksPropertiesView v) =>
+        !v.InspectorOmitsOrReordersSections &&
+        !v.TopicLinkHidesSourceOrMisresolvesDefaultOverride &&
+        !v.TopicDropdownOmitsChoices &&
+        !v.ChooserAppliesWithoutSubjectTopicOrSourceIdentity &&
+        !v.BackgroundOmitsSwatchesOrActions &&
+        !v.SwatchDoesNotChangeAuthoredBackgroundOrIsNotUndoable &&
+        !v.InterfaceThemeChangeRecoloursCardContent &&
+        !v.InsertionGroupMissingButtonsIconsOrTwoColumnLayout &&
+        !v.PickerHeaderOmitsCardOrSide &&
+        !v.ImageOmitsAssetSelectionOrAltText &&
+        !v.GraphOmitsEditableOrExplicitAuthorisedReferenceChoice &&
+        !v.InkObjectUnboundedOrNotShared &&
+        !v.FormulaShowsOnlyOneExpressionView &&
+        !v.InsertCommitsMultipleOrMovesAnchor &&
+        !v.CancelCreatesObject &&
+        !v.InvalidInputClearsDraftOrReplacesPreview &&
+        !v.DoubleClickDoesNotEnterSharedEditor &&
+        !v.ContextMenuMissingAction &&
+        !v.LinkedObjectOmitsSharedSourceLinkExposureOrSourceStripTitleBadge &&
+        !v.BadgeOpensDifferentSourceLinkSettings &&
+        !v.PointerAndNumericGeometrySelectionsDiverge &&
+        !v.InkModeImplicitInputOrDoneDrawingMisplacedOrBlocksTouchScrollOutside &&
+        !v.MissingAssetPlaceholderUnboundedUnnamedOrErasesSideContent;
 
     private async Task<string> McpConnectorsAsync()
     {
