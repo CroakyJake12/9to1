@@ -315,6 +315,7 @@ public sealed class V10Runtime
         FormsBuilder = new FormsBuilderService();
         FormsInspector = new FormsInspectorService();
         FormsContent = new FormsContentService();
+        FormsFields = new FormsFieldsService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -594,6 +595,7 @@ public sealed class V10Runtime
     public IFormsBuilderService FormsBuilder { get; }
     public IFormsInspectorService FormsInspector { get; }
     public IFormsContentService FormsContent { get; }
+    public IFormsFieldsService FormsFields { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

@@ -299,6 +299,7 @@ public sealed class VerificationRunner
         await Add(checks, "forms.creation-workspace-builder", FormsCreationWorkspaceBuilderAsync).ConfigureAwait(false);
         await Add(checks, "forms.field-inspector-owner-capabilities", FormsFieldInspectorOwnerCapabilitiesAsync).ConfigureAwait(false);
         await Add(checks, "forms.welcome-content-deletion", FormsWelcomeContentDeletionAsync).ConfigureAwait(false);
+        await Add(checks, "forms.field-catalogue-typed-answers", FormsFieldCatalogueTypedAnswersAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -49068,6 +49069,280 @@ public sealed class VerificationRunner
         !v.DraftTrashMissingFromFormMenu &&
         !v.RestoreDoesNotReturnOriginalOrFailsToAskValidSectionWhenMissing &&
         !v.RemovalOrReorderRewritesPriorResponseKeysByScreenPosition;
+
+    private async Task<string> FormsFieldCatalogueTypedAnswersAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsFieldsView> FieldsAsync(FormsFieldsRequest request) =>
+            await rt.FormsFields.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var basicTypes = new[]
+        {
+            "Short text", "Long text", "Number", "Decimal", "Currency", "Email", "Phone",
+            "Date", "Time", "Date and time", "Duration"
+        };
+        var choiceTypes = new[]
+        {
+            "Single choice", "Multiple choice", "Dropdown", "Checkbox group", "Rating",
+            "Ranking", "Matrix"
+        };
+        var specialTypes = new[] { "Person reference", "Data lookup", "Calculated", "Hidden/system" };
+        var all = await FieldsAsync(new FormsFieldsRequest("OpenCatalogue")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Field catalogue and typed answers" &&
+               all.Action == "OpenCatalogue" && all.FormId == "form-1" &&
+               all.FieldId == "field-2" && all.FieldType == "Short text" &&
+               all.FieldCatalogueAndTypedAnswersSectionDeclared &&
+               all.CatalogueContainsElevenBasicFieldTypesAndEachStoresTypedValueDisplayedInInspector &&
+               all.CatalogueTypes.SequenceEqual(
+                   basicTypes.Concat(choiceTypes).Concat(specialTypes), StringComparer.Ordinal) &&
+               all.BasicTypes.SequenceEqual(basicTypes, StringComparer.Ordinal) &&
+               all.InspectorDisplayedType == "Short text" && all.StoredTypedValue == "String" &&
+               all.TextSettingsOfferMinMaxLengthAndPlaceholder &&
+               all.TextSettings.SequenceEqual(
+                   ["Minimum length", "Maximum length", "Placeholder"], StringComparer.Ordinal) &&
+               all.MinimumLength == "1" && all.MaximumLength == "100" &&
+               all.Placeholder == "Enter text" &&
+               all.NumericSettingsOfferMinMaxPrecisionAndOptionalUnit &&
+               all.NumericSettings.SequenceEqual(
+                   ["Minimum", "Maximum", "Decimal precision", "Optional unit"], StringComparer.Ordinal) &&
+               all.NumericMinimum == "0" && all.NumericMaximum == "1000" &&
+               all.DecimalPrecision == "2" && all.NumericUnit == "kg" &&
+               all.CurrencyRequiresCurrencyCode && all.CurrencyCode == "GBP" &&
+               all.DateTimeSettingsStateTimezoneBoundsAndDisplayFormat &&
+               all.DateTimeSettings.SequenceEqual(
+                   ["Timezone handling", "Permitted bounds", "Display format"], StringComparer.Ordinal) &&
+               all.TimezoneHandling == "UTC" &&
+               all.PermittedDateBounds == "2020-01-01 to 2030-12-31" &&
+               all.DateDisplayFormat == "dd MMM yyyy" &&
+               all.EmptyZeroAndUnavailableValuesRemainDistinct &&
+               all.DistinctValueStates.SequenceEqual(
+                   ["Empty", "Zero", "Unavailable"], StringComparer.Ordinal) &&
+               all.EmptyValue == "" && all.ZeroValue == "0" && all.UnavailableValue == "Unavailable" &&
+               all.ChoiceCatalogueHasSevenNamedChoiceTypes &&
+               all.ChoiceTypes.SequenceEqual(choiceTypes, StringComparer.Ordinal) &&
+               all.OptionsGroupShowsRowPerOptionIdWithGripEditableLabelEllipsisThenAddOption &&
+               all.OptionRowControls.SequenceEqual(
+                   ["OptionID", "Grip", "Editable label", "Ellipsis"], StringComparer.Ordinal) &&
+               all.OptionIds.SequenceEqual(
+                   ["opt-1", "opt-2", "opt-3"], StringComparer.Ordinal) &&
+               all.AddOptionLabel == "Add option" &&
+               all.MultipleChoiceHasMinMaxSelectionsRatingHasLabelledEndpointsPositionsRankingDefinesEveryItemRequiredFlagMatrixHasStableRowsColumnsAndPerRowSelectionMode &&
+               all.MultipleChoiceMin == "1" && all.MultipleChoiceMax == "3" &&
+               all.RatingLeftEndpoint == "Poor" && all.RatingRightEndpoint == "Excellent" &&
+               all.RatingPositions == 5 && all.RankingRequiresEveryItem &&
+               all.MatrixRowOptionIds.SequenceEqual(["row-1", "row-2"], StringComparer.Ordinal) &&
+               all.MatrixColumnOptionIds.SequenceEqual(
+                   ["col-1", "col-2", "col-3"], StringComparer.Ordinal) &&
+               all.MatrixSelectionModes.SequenceEqual(
+                   ["Single", "Multiple"], StringComparer.Ordinal) &&
+               all.MatrixSelectionMode == "Multiple" &&
+               all.ReorderingOptionsChangesDisplayOrderWithoutChangingStoredAnswersOrCorrectAnswerIdentities &&
+               all.OptionOrderBefore.SequenceEqual(["opt-1", "opt-2", "opt-3"], StringComparer.Ordinal) &&
+               all.OptionOrderAfter.SequenceEqual(["opt-2", "opt-1", "opt-3"], StringComparer.Ordinal) &&
+               all.StoredAnswersBefore.SequenceEqual(
+                   ["opt-1: A", "opt-2: B"], StringComparer.Ordinal) &&
+               all.StoredAnswersAfter.SequenceEqual(all.StoredAnswersBefore, StringComparer.Ordinal) &&
+               all.CorrectAnswerIdsBefore.SequenceEqual(["opt-2"], StringComparer.Ordinal) &&
+               all.CorrectAnswerIdsAfter.SequenceEqual(all.CorrectAnswerIdsBefore, StringComparer.Ordinal) &&
+               all.PersonReferenceAndDataLookupOpenAuthorisedSourcePickersAndStoreStableReferences &&
+               all.SourcePickerTypes.SequenceEqual(
+                   ["Person reference", "Data lookup"], StringComparer.Ordinal) &&
+               all.AuthorisedSourcePickerOpens &&
+               all.StoredReferences.SequenceEqual(
+                   ["person:user-2", "record:data-42"], StringComparer.Ordinal) &&
+               all.ReferenceInspectorNamesSourcePermittedDisplayFieldsAndLookupFilter &&
+               all.ReferenceInspectorFields.SequenceEqual(
+                   ["Source", "Permitted display fields", "Lookup filter"], StringComparer.Ordinal) &&
+               all.SourceName == "People directory" &&
+               all.PermittedDisplayFields.SequenceEqual(
+                   ["Display name", "Team"], StringComparer.Ordinal) &&
+               all.LookupFilter == "Active members" &&
+               all.SelectingReferenceSourceGrantsNoNewAccess &&
+               all.SourceSelectionGrantsNoNewAccess &&
+               all.CalculatedFieldsShowFormulaEditorDependenciesOutputTypeAndReadOnlyToRespondents &&
+               all.CalculatedFormulaEditor == "=SUM(field-1, field-2)" &&
+               all.Dependencies.SequenceEqual(["field-1", "field-2"], StringComparer.Ordinal) &&
+               all.OutputType == "Number" && all.ReadOnlyToRespondents &&
+               all.HiddenSystemFieldsRequireExplicitSourcePurposeAndAreOmittedFromOrdinaryRespondentNavigation &&
+               all.HiddenInspectorFields.SequenceEqual(["Source", "Purpose"], StringComparer.Ordinal) &&
+               all.HiddenSource == "Data lookup: Active members" &&
+               all.HiddenPurpose == "Routing and reporting" &&
+               all.OmittedFromRespondentNavigation &&
+               all.HiddenRequiredFieldWithoutDefinedValidSourceBlocksPublication &&
+               all.HiddenRequiredMissingValidSource &&
+               all.PublicationBlockedForHiddenRequiredMissingSource &&
+               all.QuestionLabelsHelpWelcomeFinishUseSharedStructuredContentWithAccessibleTextImagesEquationsMedia &&
+               all.StructuredContentTargets.SequenceEqual(
+                   ["Question labels", "Help", "Welcome", "Finish"], StringComparer.Ordinal) &&
+               all.StructuredContentKinds.SequenceEqual(
+                   ["Accessible text", "Images", "Equations", "Supported media"],
+                   StringComparer.Ordinal) &&
+               all.InsertContentBesideActiveLabelHelpEditorUsesSharedInsertionCatalogue &&
+               all.InsertContentPlacement == "Beside active label/help editor" &&
+               all.SharedInsertionCatalogue == "Shared insertion catalogue" &&
+               all.AssetSelectionRecordsIntendedFieldIdOrPageIdAndCancelInsertsNothing &&
+               all.IntendedAssetTargetType == "FieldID" &&
+               all.IntendedAssetTargetId == "field-2" && all.SelectedAssetId == "asset-1" &&
+               all.InsertedAssetCountOnCancel == 0 &&
+               all.RespondentContentRespectsPlaybackControlsAndCaptions &&
+               all.RespondentMediaRespectsControlsAndCaptions &&
+               all.BackgroundMediaNeverBeginsCaptureOrAutoPlaysAsQuestionBecomesVisible &&
+               all.BackgroundMediaNoCaptureOrAutoplay &&
+               all.QuestionTypeDropdownOpensSameSearchableCatalogue &&
+               all.TypeDropdownCatalogue == "Shared searchable catalogue" && all.CatalogueSearchable &&
+               all.ChoosingDifferentTypeOpensConversionPreviewWithCompatibleContentOptionValidationMarkingAndDataMappingChanges &&
+               all.ConversionSourceType == "Single choice" &&
+               all.ConversionTargetType == "Multiple choice" && all.ConversionPreviewOpen &&
+               all.ConversionPreviewItems.SequenceEqual(
+                   ["Compatible content", "Option changes", "Validation/marking changes",
+                    "Data mapping conflicts"], StringComparer.Ordinal) &&
+               all.ApplyConversionUpdatesOnlyCapturedDraftFieldAfterValidation &&
+               all.CapturedDraftFieldId == "field-2" && all.UpdatedDraftFieldId == "field-2" &&
+               all.OtherFieldIdBefore == "field-1" && all.OtherFieldIdAfter == "field-1" &&
+               all.OtherFieldUnchanged && all.ConversionValidationPassed &&
+               all.CancelLeavesOldSchemaAndExistingResponseVersionsUnchanged &&
+               all.CancelSchemaBefore == "Single choice" && all.CancelSchemaAfter == "Single choice" &&
+               all.ResponseVersionsBefore == "published-v1,published-v2" &&
+               all.ResponseVersionsAfter == all.ResponseVersionsBefore &&
+               all.UnsupportedConversionNeverCollapsesStructuredAnswersIntoTextWithoutExplicitReviewedChoice &&
+               all.UnsupportedConversionDetected &&
+               all.UnsupportedConversionMessage == "Unsupported conversion requires explicit reviewed choice" &&
+               !all.UnsupportedConversionApplied &&
+               noProhibited(all),
+            "Field catalogue/typed answers did not satisfy section declaration, 11 basic types with typed values/inspector type, text min/max/placeholder, numeric min/max/precision/unit, currency code, timezone/bounds/format, distinct empty/zero/unavailable states, seven named choice types, OptionID grip/label/ellipsis/Add option, multiple rating ranking matrix settings, option reorder preserving stored/correct identities, authorised stable source references and inspector fields/no new access, calculated formula/dependencies/output/read-only, hidden source/purpose/omission and required-missing-source publication block, shared structured content targets/kinds, insertion catalogue/placement and asset target/cancel, playback/captions/background-media safeguards, same searchable type dropdown, conversion preview items, captured-field-only validated apply, cancel old schema/unchanged versions or unsupported conversion review guard");
+
+        var wrong = await FieldsAsync(new FormsFieldsRequest("",
+            FormId: "", FieldId: "", FieldType: "Unknown", CatalogueTypes: [],
+            BasicTypes: [], ChoiceTypes: [], CatalogueSearchable: false,
+            TypeDropdownCatalogue: "Different", InspectorDisplayedType: "Other",
+            StoredTypedValue: "", TextSettings: [], MinimumLength: "", MaximumLength: "",
+            Placeholder: "", NumericSettings: [], NumericMinimum: "", NumericMaximum: "",
+            DecimalPrecision: "", NumericUnit: "", CurrencyCode: "", DateTimeSettings: [],
+            TimezoneHandling: "", PermittedDateBounds: "", DateDisplayFormat: "",
+            DistinctValueStates: [], EmptyValue: "empty", ZeroValue: "zero",
+            UnavailableValue: "0", OptionRowControls: [], OptionIds: [],
+            AddOptionLabel: "", MultipleChoiceMin: "3", MultipleChoiceMax: "1",
+            RatingLeftEndpoint: "", RatingRightEndpoint: "", RatingPositions: 0,
+            RankingRequiresEveryItem: false, MatrixRowOptionIds: [],
+            MatrixColumnOptionIds: [], MatrixSelectionModes: [],
+            MatrixSelectionMode: "Other", OptionOrderBefore: [], OptionOrderAfter: [],
+            StoredAnswersBefore: ["changed"], StoredAnswersAfter: ["other"],
+            CorrectAnswerIdsBefore: ["opt-1"], CorrectAnswerIdsAfter: ["opt-2"],
+            SourcePickerTypes: [], AuthorisedSourcePickerOpens: false, StoredReferences: [],
+            ReferenceInspectorFields: [], SourceName: "", PermittedDisplayFields: [],
+            LookupFilter: "", SourceSelectionGrantsNoNewAccess: false,
+            CalculatedFormulaEditor: "", Dependencies: [], OutputType: "",
+            ReadOnlyToRespondents: false, HiddenInspectorFields: [], HiddenSource: "",
+            HiddenPurpose: "", OmittedFromRespondentNavigation: false,
+            HiddenRequiredMissingValidSource: false,
+            PublicationBlockedForHiddenRequiredMissingSource: false,
+            StructuredContentTargets: [], StructuredContentKinds: [],
+            InsertContentPlacement: "", SharedInsertionCatalogue: "",
+            IntendedAssetTargetType: "Other", IntendedAssetTargetId: "",
+            SelectedAssetId: "", InsertedAssetCountOnCancel: 1,
+            RespondentMediaRespectsControlsAndCaptions: false,
+            BackgroundMediaNoCaptureOrAutoplay: false, ConversionSourceType: "Same",
+            ConversionTargetType: "Same", ConversionPreviewOpen: false,
+            ConversionPreviewItems: [], CapturedDraftFieldId: "",
+            UpdatedDraftFieldId: "field-other", OtherFieldIdBefore: "field-1",
+            OtherFieldIdAfter: "field-2", OtherFieldUnchanged: false,
+            ConversionValidationPassed: false, CancelSchemaBefore: "", CancelSchemaAfter: "",
+            ResponseVersionsBefore: "", ResponseVersionsAfter: "changed",
+            UnsupportedConversionDetected: false, UnsupportedConversionMessage: "",
+            UnsupportedConversionApplied: true,
+            FieldCatalogueAndTypedAnswersSectionDeclared: false,
+            FieldCatalogueSectionMissing: true,
+            BasicFieldTypesMissingOrStoreUntypedValuesOrInspectorHidesType: true,
+            TextSettingsMissingOrUnbounded: true,
+            NumericSettingsMissingOrPrecisionUnitOmitted: true,
+            CurrencyOmitsRequiredCurrencyCode: true,
+            DateTimeSettingsOmitTimezoneBoundsOrDisplayFormat: true,
+            EmptyZeroAndUnavailableValuesCollapse: true,
+            ChoiceTypesMissingOrMergeNamedTypes: true,
+            OptionsGroupMissingRowControlsOptionIdsOrAddOption: true,
+            MultipleRatingRankingOrMatrixSettingsMissing: true,
+            ReorderingOptionsChangesStoredAnswersOrCorrectIdentities: true,
+            ReferencePickersUnauthorisedOrStoreLabelsNotStableReferences: true,
+            ReferenceInspectorOmitsSourceDisplayFieldsOrFilter: true,
+            SelectingSourceGrantsNewAccess: true,
+            CalculatedFieldsOmitFormulaDependenciesOutputOrAreEditableByRespondents: true,
+            HiddenFieldsOmitSourcePurposeOrAppearInOrdinaryNavigation: true,
+            HiddenRequiredMissingValidSourceDoesNotBlockPublication: true,
+            StructuredContentOmitsTargetsKindsOrAccessibility: true,
+            InsertContentMisplacedOrOmitsSharedCatalogue: true,
+            AssetSelectionOmitsIntendedTargetOrCancelInsertsAsset: true,
+            RespondentContentIgnoresPlaybackControlsOrCaptions: true,
+            BackgroundMediaStartsCaptureOrAutoPlaysOnVisibility: true,
+            TypeDropdownDiffersFromCatalogueOrNotSearchable: true,
+            ConversionPreviewOmitsCompatibleOptionValidationMarkingOrDataConflicts: true,
+            ApplyConversionUpdatesOtherFieldsOrSkipsValidation: true,
+            CancelChangesSchemaOrExistingResponseVersions: true,
+            UnsupportedConversionCollapsesStructuredAnswersWithoutReviewedChoice: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/field/type/lists/settings/currency/timezone/format/states/options/endpoints/matrix/order/answers/correct/source/refs/inspector/display/filter/formula/deps/output/hidden/structured/insertion/asset/conversion/captured/other/versions/unsupported inputs, invalid min/max/positions/mode/IDs/access/read-only/cancel/apply conditions or prohibited catalogue/basic/settings/currency/date/distinct/choice/options/choice-settings/reorder/reference/inspector/access/calculated/hidden/publication/structured/insertion/asset/media/background/dropdown/conversion/apply/cancel/unsupported safeguards were treated as valid");
+
+        return "Forms field catalogue and typed answers: the catalogue contains Short text, Long text, Number, Decimal, Currency, Email, Phone, Date, Time, Date and time and Duration, each storing an appropriate typed value displayed in the inspector. Text settings offer min/max length and placeholder; numeric settings offer min/max, decimal precision and optional unit; Currency requires its currency code; date/time settings state timezone handling, permitted bounds and display format; empty, zero and unavailable values remain distinct. Choice fields have seven separate named types; Options contains an OptionID row with grip, editable label and ellipsis then Add option; Multiple choice adds min/max selections, Rating defines labelled endpoints/positions, Ranking defines whether every item must be ranked, and Matrix defines stable row/column options and single/multiple per-row selection; reordering options changes display order without changing stored answers or correct-answer identities. Person reference and Data lookup open authorised source pickers and store stable references; inspector names source/permitted display fields/lookup filter; selecting a source grants no access; calculated fields show formula editor/dependencies/output type and are read-only to respondents; Hidden/system fields require explicit source/purpose, are omitted from ordinary navigation, and hidden required fields without a valid source block publication. Labels/help/Welcome/Finish use shared structured accessible text/images/equations/media; Insert content sits beside the active label/help editor via the shared insertion catalogue; asset selection records intended FieldID/PageID and Cancel inserts nothing; respondent media respects playback controls/captions and background media never captures or autoplays on visibility. The type dropdown opens the same searchable catalogue; conversion preview identifies compatible content, option/validation/marking changes and Data mapping conflicts; Apply updates only the captured draft field after validation; Cancel keeps the old schema and existing response versions unchanged; unsupported conversion never collapses structured answers into text without explicit reviewed choice. Validation certified\";";
+    }
+
+    private static bool all0(FormsFieldsView v) =>
+        !v.FieldCatalogueAndTypedAnswersSectionDeclared &&
+        !v.CatalogueContainsElevenBasicFieldTypesAndEachStoresTypedValueDisplayedInInspector &&
+        !v.TextSettingsOfferMinMaxLengthAndPlaceholder &&
+        !v.NumericSettingsOfferMinMaxPrecisionAndOptionalUnit &&
+        !v.CurrencyRequiresCurrencyCode &&
+        !v.DateTimeSettingsStateTimezoneBoundsAndDisplayFormat &&
+        !v.EmptyZeroAndUnavailableValuesRemainDistinct &&
+        !v.ChoiceCatalogueHasSevenNamedChoiceTypes &&
+        !v.OptionsGroupShowsRowPerOptionIdWithGripEditableLabelEllipsisThenAddOption &&
+        !v.MultipleChoiceHasMinMaxSelectionsRatingHasLabelledEndpointsPositionsRankingDefinesEveryItemRequiredFlagMatrixHasStableRowsColumnsAndPerRowSelectionMode &&
+        !v.ReorderingOptionsChangesDisplayOrderWithoutChangingStoredAnswersOrCorrectAnswerIdentities &&
+        !v.PersonReferenceAndDataLookupOpenAuthorisedSourcePickersAndStoreStableReferences &&
+        !v.ReferenceInspectorNamesSourcePermittedDisplayFieldsAndLookupFilter &&
+        !v.SelectingReferenceSourceGrantsNoNewAccess &&
+        !v.CalculatedFieldsShowFormulaEditorDependenciesOutputTypeAndReadOnlyToRespondents &&
+        !v.HiddenSystemFieldsRequireExplicitSourcePurposeAndAreOmittedFromOrdinaryRespondentNavigation &&
+        !v.HiddenRequiredFieldWithoutDefinedValidSourceBlocksPublication &&
+        !v.QuestionLabelsHelpWelcomeFinishUseSharedStructuredContentWithAccessibleTextImagesEquationsMedia &&
+        !v.InsertContentBesideActiveLabelHelpEditorUsesSharedInsertionCatalogue &&
+        !v.AssetSelectionRecordsIntendedFieldIdOrPageIdAndCancelInsertsNothing &&
+        !v.RespondentContentRespectsPlaybackControlsAndCaptions &&
+        !v.BackgroundMediaNeverBeginsCaptureOrAutoPlaysAsQuestionBecomesVisible &&
+        !v.QuestionTypeDropdownOpensSameSearchableCatalogue &&
+        !v.ChoosingDifferentTypeOpensConversionPreviewWithCompatibleContentOptionValidationMarkingAndDataMappingChanges &&
+        !v.ApplyConversionUpdatesOnlyCapturedDraftFieldAfterValidation &&
+        !v.CancelLeavesOldSchemaAndExistingResponseVersionsUnchanged &&
+        !v.UnsupportedConversionNeverCollapsesStructuredAnswersIntoTextWithoutExplicitReviewedChoice;
+
+    private static bool noProhibited(FormsFieldsView v) =>
+        !v.FieldCatalogueSectionMissing &&
+        !v.BasicFieldTypesMissingOrStoreUntypedValuesOrInspectorHidesType &&
+        !v.TextSettingsMissingOrUnbounded &&
+        !v.NumericSettingsMissingOrPrecisionUnitOmitted &&
+        !v.CurrencyOmitsRequiredCurrencyCode &&
+        !v.DateTimeSettingsOmitTimezoneBoundsOrDisplayFormat &&
+        !v.EmptyZeroAndUnavailableValuesCollapse &&
+        !v.ChoiceTypesMissingOrMergeNamedTypes &&
+        !v.OptionsGroupMissingRowControlsOptionIdsOrAddOption &&
+        !v.MultipleRatingRankingOrMatrixSettingsMissing &&
+        !v.ReorderingOptionsChangesStoredAnswersOrCorrectIdentities &&
+        !v.ReferencePickersUnauthorisedOrStoreLabelsNotStableReferences &&
+        !v.ReferenceInspectorOmitsSourceDisplayFieldsOrFilter &&
+        !v.SelectingSourceGrantsNewAccess &&
+        !v.CalculatedFieldsOmitFormulaDependenciesOutputOrAreEditableByRespondents &&
+        !v.HiddenFieldsOmitSourcePurposeOrAppearInOrdinaryNavigation &&
+        !v.HiddenRequiredMissingValidSourceDoesNotBlockPublication &&
+        !v.StructuredContentOmitsTargetsKindsOrAccessibility &&
+        !v.InsertContentMisplacedOrOmitsSharedCatalogue &&
+        !v.AssetSelectionOmitsIntendedTargetOrCancelInsertsAsset &&
+        !v.RespondentContentIgnoresPlaybackControlsOrCaptions &&
+        !v.BackgroundMediaStartsCaptureOrAutoPlaysOnVisibility &&
+        !v.TypeDropdownDiffersFromCatalogueOrNotSearchable &&
+        !v.ConversionPreviewOmitsCompatibleOptionValidationMarkingOrDataConflicts &&
+        !v.ApplyConversionUpdatesOtherFieldsOrSkipsValidation &&
+        !v.CancelChangesSchemaOrExistingResponseVersions &&
+        !v.UnsupportedConversionCollapsesStructuredAnswersWithoutReviewedChoice;
 
     private async Task<string> McpConnectorsAsync()
     {

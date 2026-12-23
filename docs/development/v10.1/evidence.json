@@ -2182,6 +2182,14 @@
       "V10-REQ-01995",
       "V10-REQ-01996",
       "V10-REQ-01997"
+    ],
+    "forms.field-catalogue-typed-answers": [
+      "V10-REQ-01998",
+      "V10-REQ-01999",
+      "V10-REQ-02000",
+      "V10-REQ-02001",
+      "V10-REQ-02002",
+      "V10-REQ-02003"
     ]
   },
   "product_checks": [
