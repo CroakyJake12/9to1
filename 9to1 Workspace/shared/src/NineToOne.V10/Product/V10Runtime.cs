@@ -303,6 +303,7 @@ public sealed class V10Runtime
         FlowDistribution = new FlowDistributionService();
         Decks = new DecksService();
         DecksContentReview = new DecksContentReviewService();
+        DecksCollection = new DecksCollectionService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -570,6 +571,7 @@ public sealed class V10Runtime
     public IFlowDistributionService FlowDistribution { get; }
     public IDecksService Decks { get; }
     public IDecksContentReviewService DecksContentReview { get; }
+    public IDecksCollectionService DecksCollection { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

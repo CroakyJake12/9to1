@@ -2111,6 +2111,14 @@
       "V10-REQ-01946",
       "V10-REQ-01947",
       "V10-REQ-01948"
+    ],
+    "dev.decks-collection-management": [
+      "V10-REQ-01949",
+      "V10-REQ-01950",
+      "V10-REQ-01951",
+      "V10-REQ-01952",
+      "V10-REQ-01953",
+      "V10-REQ-01954"
     ]
   },
   "product_checks": [

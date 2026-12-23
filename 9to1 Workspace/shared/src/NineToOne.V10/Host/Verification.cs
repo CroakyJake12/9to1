@@ -287,6 +287,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.flow-export-history-narrow", FlowExportHistoryNarrowAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-identity-surfaces", DecksIdentitySurfacesAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-content-review-modes", DecksContentReviewModesAsync).ConfigureAwait(false);
+        await Add(checks, "dev.decks-collection-management", DecksCollectionManagementAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -46646,6 +46647,213 @@ public sealed class VerificationRunner
             "Blank set/card/review/mode strings, empty memberships/assets/metadata, zero revisions, invalid mode or disabled content/review/mode safeguards were treated as valid");
 
         return "Decks canonical content: each set retains a stable SetID and ArtifactID, title, owner, ordered card memberships, optional subject/topic defaults and content revisions; each CardID owns structured Front and Back content, assets and metadata; a card may have an explicitly created membership in more than one set, grouping or opening the same set elsewhere never creates another card, and duplicates create new card identities unless the duplication dialog explicitly references existing cards. Personal review: records identify learner, CardID, reviewed content revision, explicit rating, time and topic link, stored separately from the shared set; a content editor cannot overwrite another learner's ratings and sharing/exporting a set excludes private review history; current content, the version actually reviewed and later corrected ratings remain distinguishable. Modes and permissions: View is the default when a set opens for review and Edit is selected only through its labelled control; View permits navigation, copying accessible content and personal ratings while preventing content changes; Edit permits authorised card authoring with an explicit Flip control; the contextual agent follows the current editing mode and independent permissions; opening in Study or Spaces restores canonical identity and Back to Revision Bank returns to the originating topic when one exists. Validation certified\";";
+    }
+
+    private async Task<string> DecksCollectionManagementAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<DecksCollectionView> CollectionAsync(DecksCollectionRequest request) =>
+            await rt.DecksCollection.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await CollectionAsync(new DecksCollectionRequest("CollectionManagement",
+            SetId: "deck-set-1", StorageState: "Saved locally · 2.1 MB",
+            SidebarEntries: ["Study overview", "Subject/topic groups",
+                "Difficult topics", "Due for review", "Your review history"],
+            GroupBy: "Subject", GroupByOptions: ["Set", "Subject", "Topic", "Custom"],
+            HeaderLeftHasAppIdentityYourStudySetsAndTruthfulStorageState: true,
+            StorageStateNotTruthfulOrMissing: true,
+            HeaderRightHasImportWithIconAndFilledCreateSetPlusButton: true,
+            HeaderMissingImportOrCreateSet: true,
+            SidebarStartsWithStudyOverviewThenGroupsDifficultTopicsDueForReviewAndReviewHistory: true,
+            SidebarOmitsRequiredEntries: true,
+            LabelledGroupByControlOffersSetSubjectTopicCustomWithCurrentValueVisible: true,
+            GroupByControlUnlabelledOrHidesCurrentValue: true,
+            ScopeCaption: "All sets",
+            SummaryPanels: ["Due for review", "Reviewed today", "In your collection"],
+            PersonalSegments: ["Revisit", "Developing", "Confident", "Not reviewed"],
+            MainBeginsWithScopeCaptionAndReviewYourCardsHeading: true,
+            ThreeEqualSummaryPanelsShowDueReviewedTodayAndInCollectionWithExplanatoryText: true,
+            SummaryPanelsUnbalancedOrLackPopulationExplanation: true,
+            YourSetsHasSearchSetsAndGroupingDropdownAtRight: true,
+            SearchOrGroupingMissingInYourSets: true,
+            SetCardsUseRealFrontContentPreviewTitleCardCountTopicScopeSeparateReviewAndEditSetActions: true,
+            SetCardsUsePlaceholderPreviewOrMergeReviewEditActions: true,
+            PersonalRevisitDevelopingConfidentNotReviewedCountsAreLabelledSegmentsColourSupplementary: true,
+            PersonalCountsColourOnlyOrUnlabelled: true,
+            DueStatus: "Not scheduled",
+            UnavailableReviewStatus: "Review data unavailable",
+            EmptyCollectionRetainsImportCreateSetAndOneExplanatoryPanel: true,
+            FilteredEmptyKeepsSearchFiltersVisibleAndOffersClearFilters: true,
+            EmptyFilteredResultHidesSearchFiltersOrClearFilters: true,
+            DueCountWithoutActiveSchedulingPolicyShowsNotScheduledNotZero: true,
+            DueCountWithoutPolicyShownAsZero: true,
+            UnavailableReviewDataDisplaysOwnStatus: true,
+            UnavailableReviewDataShownAsZero: true,
+            MissingAssetCardPreviewPreservesAccessibleTitleAndText: true,
+            MissingAssetPreviewDropsTitleOrText: true,
+            FixtureCountsAcademicExamplesAndSampleDatesNeverLiveData: true,
+            FixtureOrSampleDataShownAsLive: true,
+            NameInput: "New deck", DestinationInput: "Files / Decks",
+            SubjectInput: "Biology", DefaultTopicInput: "Cells",
+            InvalidFieldExplanation: "Name is required",
+            OperationState: "Creating set…",
+            CreateSetOpensCentredDialogWithStackedRequiredAndOptionalFields: true,
+            CancelPrecedesFilledCreateSetActionLowerRight: true,
+            CancelAfterFilledCreateOrWrongOrder: true,
+            InvalidInputRemainsVisibleWithFieldLevelExplanation: true,
+            InvalidInputCoercedOrHidden: true,
+            CreateAllocatesOneSetAndInitialEmptyFrontBackCardThenOpensEditWithFrontCaret: true,
+            CreateAllocatesMultipleSetsOrSkipsFrontCard: true,
+            SlowOrUncertainCreationShowsRetainedOperationStateAndOffersCheckResultBeforeAnotherCreation: true,
+            UncertainCreationAllowsAnotherCreationWithoutCheckResult: true,
+            SetMenuEntries: ["Open review", "Edit set", "Rename", "Duplicate set",
+                "Export", "Set settings", "Move to trash"],
+            EllipsisUpperRightOpensOrderedMenuWithDestructiveSeparatedAtBottom: true,
+            MenuOrderWrongOrDestructiveNotSeparated: true,
+            RightClickCardOpensSameMenuForSetId: true,
+            RightClickOpensDifferentMenuOrWrongSetId: true,
+            DuplicateModes: ["Independent card copies", "Reference existing cards"],
+            DuplicateMode: "Independent card copies",
+            DuplicateAsksNameDestinationAndOffersIndependentDefaultOrReferenceWithMembershipExplanation: true,
+            DuplicateIncludesPersonalHistoryOrLacksModeChoice: true,
+            EitherDuplicateChoiceExcludesPersonalReviewHistory: true,
+            DeletionExplanation: "2 cards also remain in another set",
+            SetDeletionExplainsWhetherCardsRemainInOtherSetsBeforeRecoverableTrash: true,
+            DeletionHidesRemainingMembershipOrSkipsRecoverableTrash: true,
+            CollectionAndSetManagementSectionDeclared: true)).ConfigureAwait(false);
+        Expect(all.CollectionAndSetManagementSectionPresent &&
+               all.HeaderLeftHasAppIdentityYourStudySetsAndTruthfulStorageState &&
+               !all.StorageStateNotTruthfulOrMissing &&
+               all.HeaderRightHasImportWithIconAndFilledCreateSetPlusButton &&
+               !all.HeaderMissingImportOrCreateSet &&
+               all.SidebarStartsWithStudyOverviewThenGroupsDifficultTopicsDueForReviewAndReviewHistory &&
+               all.SidebarEntries.SequenceEqual(
+                   ["Study overview", "Subject/topic groups", "Difficult topics",
+                    "Due for review", "Your review history"], StringComparer.Ordinal) &&
+               !all.SidebarOmitsRequiredEntries &&
+               all.LabelledGroupByControlOffersSetSubjectTopicCustomWithCurrentValueVisible &&
+               all.GroupByOptions.SequenceEqual(
+                   ["Set", "Subject", "Topic", "Custom"], StringComparer.Ordinal) &&
+               !all.GroupByControlUnlabelledOrHidesCurrentValue &&
+               all.MainBeginsWithScopeCaptionAndReviewYourCardsHeading &&
+               all.ThreeEqualSummaryPanelsShowDueReviewedTodayAndInCollectionWithExplanatoryText &&
+               all.SummaryPanels.SequenceEqual(
+                   ["Due for review", "Reviewed today", "In your collection"], StringComparer.Ordinal) &&
+               !all.SummaryPanelsUnbalancedOrLackPopulationExplanation &&
+               all.YourSetsHasSearchSetsAndGroupingDropdownAtRight &&
+               !all.SearchOrGroupingMissingInYourSets &&
+               all.SetCardsUseRealFrontContentPreviewTitleCardCountTopicScopeSeparateReviewAndEditSetActions &&
+               !all.SetCardsUsePlaceholderPreviewOrMergeReviewEditActions &&
+               all.PersonalRevisitDevelopingConfidentNotReviewedCountsAreLabelledSegmentsColourSupplementary &&
+               all.PersonalSegments.SequenceEqual(
+                   ["Revisit", "Developing", "Confident", "Not reviewed"], StringComparer.Ordinal) &&
+               !all.PersonalCountsColourOnlyOrUnlabelled &&
+               all.EmptyCollectionRetainsImportCreateSetAndOneExplanatoryPanel &&
+               all.FilteredEmptyKeepsSearchFiltersVisibleAndOffersClearFilters &&
+               !all.EmptyFilteredResultHidesSearchFiltersOrClearFilters &&
+               all.DueCountWithoutActiveSchedulingPolicyShowsNotScheduledNotZero &&
+               !all.DueCountWithoutPolicyShownAsZero &&
+               all.UnavailableReviewDataDisplaysOwnStatus &&
+               !all.UnavailableReviewDataShownAsZero &&
+               all.MissingAssetCardPreviewPreservesAccessibleTitleAndText &&
+               !all.MissingAssetPreviewDropsTitleOrText &&
+               all.FixtureCountsAcademicExamplesAndSampleDatesNeverLiveData &&
+               !all.FixtureOrSampleDataShownAsLive &&
+               all.CreateSetOpensCentredDialogWithStackedRequiredAndOptionalFields &&
+               all.CancelPrecedesFilledCreateSetActionLowerRight &&
+               !all.CancelAfterFilledCreateOrWrongOrder &&
+               all.InvalidInputRemainsVisibleWithFieldLevelExplanation &&
+               !all.InvalidInputCoercedOrHidden &&
+               all.CreateAllocatesOneSetAndInitialEmptyFrontBackCardThenOpensEditWithFrontCaret &&
+               !all.CreateAllocatesMultipleSetsOrSkipsFrontCard &&
+               all.SlowOrUncertainCreationShowsRetainedOperationStateAndOffersCheckResultBeforeAnotherCreation &&
+               !all.UncertainCreationAllowsAnotherCreationWithoutCheckResult &&
+               all.EllipsisUpperRightOpensOrderedMenuWithDestructiveSeparatedAtBottom &&
+               all.SetMenuEntries.SequenceEqual(
+                   ["Open review", "Edit set", "Rename", "Duplicate set", "Export",
+                    "Set settings", "Move to trash"], StringComparer.Ordinal) &&
+               !all.MenuOrderWrongOrDestructiveNotSeparated &&
+               all.RightClickCardOpensSameMenuForSetId &&
+               !all.RightClickOpensDifferentMenuOrWrongSetId &&
+               all.DuplicateAsksNameDestinationAndOffersIndependentDefaultOrReferenceWithMembershipExplanation &&
+               all.DuplicateModes.SequenceEqual(
+                   ["Independent card copies", "Reference existing cards"], StringComparer.Ordinal) &&
+               !all.DuplicateIncludesPersonalHistoryOrLacksModeChoice &&
+               all.EitherDuplicateChoiceExcludesPersonalReviewHistory &&
+               all.SetDeletionExplainsWhetherCardsRemainInOtherSetsBeforeRecoverableTrash &&
+               !all.DeletionHidesRemainingMembershipOrSkipsRecoverableTrash,
+            "Decks collection did not satisfy overview header/sidebar/Group-by, summary panels/set-card segments/personal segments, empty/filtered/due/unavailable/missing-asset/fixture states, Create set dialog/validation/operation/result semantics, ordered Set menu/right-click parity or duplicate-mode/deletion/recoverable-trash behaviour");
+
+        var wrong = await CollectionAsync(new DecksCollectionRequest("CollectionManagement",
+            StorageState: "", SidebarEntries: ["Study overview"],
+            GroupBy: "Folder", GroupByOptions: ["Set", "Subject"],
+            HeaderLeftHasAppIdentityYourStudySetsAndTruthfulStorageState: false,
+            HeaderRightHasImportWithIconAndFilledCreateSetPlusButton: false,
+            SidebarStartsWithStudyOverviewThenGroupsDifficultTopicsDueForReviewAndReviewHistory: true,
+            LabelledGroupByControlOffersSetSubjectTopicCustomWithCurrentValueVisible: true,
+            ScopeCaption: "",
+            SummaryPanels: ["Due for review"], PersonalSegments: ["Revisit"],
+            MainBeginsWithScopeCaptionAndReviewYourCardsHeading: true,
+            ThreeEqualSummaryPanelsShowDueReviewedTodayAndInCollectionWithExplanatoryText: true,
+            YourSetsHasSearchSetsAndGroupingDropdownAtRight: false,
+            SetCardsUseRealFrontContentPreviewTitleCardCountTopicScopeSeparateReviewAndEditSetActions: false,
+            PersonalRevisitDevelopingConfidentNotReviewedCountsAreLabelledSegmentsColourSupplementary: true,
+            DueStatus: "0", UnavailableReviewStatus: "",
+            EmptyCollectionRetainsImportCreateSetAndOneExplanatoryPanel: false,
+            FilteredEmptyKeepsSearchFiltersVisibleAndOffersClearFilters: false,
+            DueCountWithoutActiveSchedulingPolicyShowsNotScheduledNotZero: true,
+            UnavailableReviewDataDisplaysOwnStatus: true,
+            MissingAssetCardPreviewPreservesAccessibleTitleAndText: false,
+            FixtureCountsAcademicExamplesAndSampleDatesNeverLiveData: false,
+            NameInput: "", DestinationInput: "",
+            SubjectInput: "", DefaultTopicInput: "",
+            InvalidFieldExplanation: "", OperationState: "",
+            CreateSetOpensCentredDialogWithStackedRequiredAndOptionalFields: true,
+            CancelPrecedesFilledCreateSetActionLowerRight: false,
+            InvalidInputRemainsVisibleWithFieldLevelExplanation: true,
+            CreateAllocatesOneSetAndInitialEmptyFrontBackCardThenOpensEditWithFrontCaret: false,
+            SlowOrUncertainCreationShowsRetainedOperationStateAndOffersCheckResultBeforeAnotherCreation: true,
+            SetMenuEntries: ["Open review"],
+            EllipsisUpperRightOpensOrderedMenuWithDestructiveSeparatedAtBottom: true,
+            RightClickCardOpensSameMenuForSetId: false,
+            DuplicateModes: ["Independent card copies"],
+            DuplicateMode: "Reference existing cards",
+            DuplicateAsksNameDestinationAndOffersIndependentDefaultOrReferenceWithMembershipExplanation: true,
+            EitherDuplicateChoiceExcludesPersonalReviewHistory: false,
+            DeletionExplanation: "",
+            SetDeletionExplainsWhetherCardsRemainInOtherSetsBeforeRecoverableTrash: true,
+            CollectionAndSetManagementSectionDeclared: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.CollectionAndSetManagementSectionPresent &&
+               !wrong.HeaderLeftHasAppIdentityYourStudySetsAndTruthfulStorageState &&
+               !wrong.HeaderRightHasImportWithIconAndFilledCreateSetPlusButton &&
+               !wrong.SidebarStartsWithStudyOverviewThenGroupsDifficultTopicsDueForReviewAndReviewHistory &&
+               !wrong.LabelledGroupByControlOffersSetSubjectTopicCustomWithCurrentValueVisible &&
+               !wrong.MainBeginsWithScopeCaptionAndReviewYourCardsHeading &&
+               !wrong.ThreeEqualSummaryPanelsShowDueReviewedTodayAndInCollectionWithExplanatoryText &&
+               !wrong.YourSetsHasSearchSetsAndGroupingDropdownAtRight &&
+               !wrong.SetCardsUseRealFrontContentPreviewTitleCardCountTopicScopeSeparateReviewAndEditSetActions &&
+               !wrong.PersonalRevisitDevelopingConfidentNotReviewedCountsAreLabelledSegmentsColourSupplementary &&
+               !wrong.EmptyCollectionRetainsImportCreateSetAndOneExplanatoryPanel &&
+               !wrong.FilteredEmptyKeepsSearchFiltersVisibleAndOffersClearFilters &&
+               !wrong.DueCountWithoutActiveSchedulingPolicyShowsNotScheduledNotZero &&
+               !wrong.UnavailableReviewDataDisplaysOwnStatus &&
+               !wrong.MissingAssetCardPreviewPreservesAccessibleTitleAndText &&
+               !wrong.FixtureCountsAcademicExamplesAndSampleDatesNeverLiveData &&
+               !wrong.CreateSetOpensCentredDialogWithStackedRequiredAndOptionalFields &&
+               !wrong.CancelPrecedesFilledCreateSetActionLowerRight &&
+               !wrong.InvalidInputRemainsVisibleWithFieldLevelExplanation &&
+               !wrong.CreateAllocatesOneSetAndInitialEmptyFrontBackCardThenOpensEditWithFrontCaret &&
+               !wrong.SlowOrUncertainCreationShowsRetainedOperationStateAndOffersCheckResultBeforeAnotherCreation &&
+               !wrong.EllipsisUpperRightOpensOrderedMenuWithDestructiveSeparatedAtBottom &&
+               !wrong.RightClickCardOpensSameMenuForSetId &&
+               !wrong.DuplicateAsksNameDestinationAndOffersIndependentDefaultOrReferenceWithMembershipExplanation &&
+               !wrong.EitherDuplicateChoiceExcludesPersonalReviewHistory &&
+               !wrong.SetDeletionExplainsWhetherCardsRemainInOtherSetsBeforeRecoverableTrash,
+            "Blank storage/scope/status/explanation/name/destination/operation/deletion strings, incomplete sidebar/group/panel/segment/menu/duplicate lists, invalid Group-by/duplicate mode or disabled collection/create/menu safeguards were treated as valid");
+
+        return "Decks collection and set management: the header places app identity, Your study sets and truthful storage state left with Import and filled Create set plus right; the sidebar begins with Study overview followed by subject/topic or set groups, Difficult topics, Due for review and Your review history, with a labelled Group by control for Set/Subject/Topic/Custom showing its current value. The collection main region starts with scope caption and Review your cards heading; three equal summary panels show Due for review, Reviewed today and In your collection with explanatory text; Your sets has Search sets and grouping at right; set cards show real front-content preview, title, card count, topic/scope and separate Review/Edit set actions; personal Revisit/Developing/Confident/Not reviewed counts are labelled segments with colour supplementary. Empty collection keeps Import/Create set and one explanatory panel; filtered-empty keeps filters and offers Clear filters; due counts without scheduling policy show Not scheduled rather than zero; unavailable review data shows its own status; missing-asset previews keep accessible title/text; fixture/academic/sample data is never shown as live. Create set opens a centred dialog with Name, destination and optional Subject/Default topic stacked below, Cancel before the filled Create set action, required-field validation with inline explanations, one set and initial empty Front/Back card followed by Edit with Front caret, and retained operation state with Check result offered before another creation. The set ellipsis opens Open review, Edit set, Rename, Duplicate set, Export, Set settings and Move to trash in order with destructive actions separated; right-click opens the same menu for that SetID; Duplicate asks name/destination and offers Independent card copies (default) or Reference existing cards with membership explanation, excluding personal review history; deletion explains whether cards remain in other sets before recoverable trash. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
