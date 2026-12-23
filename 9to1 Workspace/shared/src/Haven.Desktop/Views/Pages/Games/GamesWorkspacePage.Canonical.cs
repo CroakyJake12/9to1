@@ -39,7 +39,8 @@ internal sealed partial class GamesWorkspacePage
     private int _canonicalEntityCount;
     private int _canonicalComponentCount;
     private List<GamesCanonicalProjectListing> _canonicalListings = [];
-    private GamesCanonicalHudButton? _canonicalHud;
+    private GamesCanonicalHudButton[] _canonicalHudButtons = [];
+    private GamesCanonicalHudButton? _canonicalHud => _canonicalHudButtons.FirstOrDefault();
     private string? _canonicalHudError;
     private readonly ContentControl _canonicalHudPreview = new()
     {
@@ -50,8 +51,7 @@ internal sealed partial class GamesWorkspacePage
     };
     private CuiControlLoader? _canonicalHudLoader;
     private Control? _canonicalHudRendered;
-    private GamesCsharpComponentSession? _canonicalHudSession;
-    private string? _canonicalHudSessionKey;
+    private readonly Dictionary<string, GamesCsharpComponentSession> _canonicalHudSessions = new(StringComparer.Ordinal);
     private List<CanonicalPropertyChoice> _canonicalProperties = [];
     private CanonicalPropertyChoice? _canonicalSelectedProperty;
     private CanonicalPropertyChoice? _canonicalPropertyShown;
@@ -266,12 +266,12 @@ internal sealed partial class GamesWorkspacePage
                 choice.EntityId == selected.EntityId && choice.ComponentId == selected.ComponentId && choice.Key == selected.Key);
         try
         {
-            _canonicalHud = await _canonicalStore.GetHudButtonAsync(root, token);
+            _canonicalHudButtons = (await _canonicalStore.GetHudButtonsAsync(root, token)).ToArray();
             _canonicalHudError = null;
         }
         catch (Exception error) when (error is GamesHudWiringException or GamesCanonicalException)
         {
-            _canonicalHud = null;
+            _canonicalHudButtons = [];
             _canonicalHudError = error.Message;
         }
     }
@@ -303,7 +303,7 @@ internal sealed partial class GamesWorkspacePage
         _canonicalProject = null;
         _canonicalStage = null;
         _canonicalProperties = [];
-        _canonicalHud = null;
+        _canonicalHudButtons = [];
         _canonicalHudError = null;
         ClearCanonicalHudRender();
         _canonicalSelectedProperty = null;
@@ -335,7 +335,7 @@ internal sealed partial class GamesWorkspacePage
         _canonicalEntityCount = 1;
         _canonicalComponentCount = 0;
         _canonicalProperties = [];
-        _canonicalHud = null;
+        _canonicalHudButtons = [];
         _canonicalHudError = null;
         ClearCanonicalHudRender();
         _canonicalSelectedProperty = null;
@@ -517,15 +517,14 @@ internal sealed partial class GamesWorkspacePage
             _canonicalHudPreview.IsVisible = visible;
     }
 
-    private void ReleaseCanonicalHudSession()
+    private void ReleaseCanonicalHudSessions()
     {
-        var session = _canonicalHudSession;
-        _canonicalHudSession = null;
-        _canonicalHudSessionKey = null;
-        if (session is not null)
+        if (_canonicalHudSessions.Count == 0) return;
+        foreach (var session in _canonicalHudSessions.Values)
         {
             try { session.Dispose(); } catch { }
         }
+        _canonicalHudSessions.Clear();
     }
 
     private void ClearCanonicalHudRender()
@@ -533,7 +532,7 @@ internal sealed partial class GamesWorkspacePage
         _canonicalHudPreview.Content = null;
         ShowCanonicalHudPreview(false);
         _canonicalHudRendered = null;
-        ReleaseCanonicalHudSession();
+        ReleaseCanonicalHudSessions();
         var loader = _canonicalHudLoader;
         _canonicalHudLoader = null;
         if (loader is not null)
@@ -577,22 +576,39 @@ internal sealed partial class GamesWorkspacePage
                     (errors.Length == 0 ? "the CUI loader produced no root." : string.Join("; ", errors));
                 return;
             }
-            Button? button = null;
             var rendered = loaded.Root.GetLogicalDescendants().Prepend(loaded.Root)
                 .Concat(loaded.Root.GetVisualDescendants().Prepend(loaded.Root)).Distinct();
-            foreach (var candidate in rendered.OfType<Button>())
-                if (candidate.Name == hud.ButtonId || AutomationProperties.GetAutomationId(candidate) == hud.ButtonId)
-                { button = candidate; break; }
-            if (button is null)
+            var renderedButtons = rendered.OfType<Button>().ToArray();
+            var matched = new List<(Button Button, GamesCanonicalHudButton Hud)>();
+            foreach (var buttonHud in _canonicalHudButtons)
             {
-                loader.Dispose();
-                _canonicalHudError = "The rendered HUD has no Button with id '" + hud.ButtonId + "'.";
-                return;
+                Button? button = null;
+                foreach (var candidate in renderedButtons)
+                    if (candidate.Name == buttonHud.ButtonId || AutomationProperties.GetAutomationId(candidate) == buttonHud.ButtonId)
+                    { button = candidate; break; }
+                if (button is null)
+                {
+                    loader.Dispose();
+                    _canonicalHudError = "The rendered HUD has no Button with id '" + buttonHud.ButtonId + "'.";
+                    return;
+                }
+                if (matched.Any(item => ReferenceEquals(item.Button, button)))
+                {
+                    loader.Dispose();
+                    _canonicalHudError = "More than one HUD binding uses rendered Button '" + buttonHud.ButtonId + "'.";
+                    return;
+                }
+                matched.Add((button, buttonHud));
             }
-            // This is the rendered CUI Button's own Click event. A real pointer
-            // click on the visible button reaches the same handler as the panel's
-            // canonical test event, but only this path is a rendered-button click.
-            button.Click += (_, _) => _ = ClickCanonicalHudAsync(pressedRenderedButton: true);
+            // Each rendered CUI Button's own Click event dispatches to its
+            // explicit binding's C# component. A real pointer click on the visible
+            // button reaches the same handler as the panel's canonical test event,
+            // but only this path is a rendered-button click.
+            foreach (var (button, buttonHud) in matched)
+            {
+                var bound = buttonHud;
+                button.Click += (_, _) => _ = ClickCanonicalHudAsync(bound, pressedRenderedButton: true);
+            }
             _canonicalHudLoader = loader;
             _canonicalHudRendered = loaded.Root;
             _canonicalHudPreview.Content = loaded.Root;
@@ -609,15 +625,16 @@ internal sealed partial class GamesWorkspacePage
         }
     }
 
-    /// <summary>Sends the canonical HUD button's Clicked event through the
-    /// explicit host event-wiring contract and invokes the bound C# component
-    /// method in one persistent 9to1 C# host session, so successive clicks reuse
-    /// the same ButtonHandler instance. The session is released when the project
-    /// is closed, another canonical action changes the files, the HUD is
-    /// re-rendered or the host call fails. pressedRenderedButton is true only
-    /// when the event came from the shared CUI runtime's rendered Button;
-    /// otherwise this is the panel's canonical test event.</summary>
-    private async Task ClickCanonicalHudAsync(bool pressedRenderedButton = false)
+    /// <summary>Sends one canonical HUD button's Clicked event through the
+    /// explicit host event-wiring contract and invokes that binding's C# component
+    /// method in that component's persistent 9to1 C# host session, so successive
+    /// clicks on the same component reuse its instance. Each target component has
+    /// its own session; the sessions are released when the project is closed,
+    /// another canonical action changes the files, the HUD is re-rendered or the
+    /// host call fails. pressedRenderedButton is true only when the event came
+    /// from the shared CUI runtime's rendered Button; otherwise this is the
+    /// panel's canonical test event for the first wired button.</summary>
+    private async Task ClickCanonicalHudAsync(GamesCanonicalHudButton? binding = null, bool pressedRenderedButton = false)
     {
         if (_busy || _retiring || _disposed || _canonicalProjectRoot is null || _action is { IsCompleted: false }) return;
         var root = _canonicalProjectRoot;
@@ -626,7 +643,8 @@ internal sealed partial class GamesWorkspacePage
         Present();
         try
         {
-            var hud = _canonicalHud ?? await _canonicalStore.GetHudButtonAsync(root, token)
+            var hud = binding ?? _canonicalHud
+                ?? (await _canonicalStore.GetHudButtonsAsync(root, token)).FirstOrDefault()
                 ?? throw new GamesHudWiringException("unwired", "Add a HUD button and its event wiring first.");
             var project = await _canonicalStore.OpenProjectAsync(root, token);
             if (project.MainScene is null)
@@ -639,34 +657,26 @@ internal sealed partial class GamesWorkspacePage
                     if (component.Id == hud.TargetComponentId) target = component;
             if (target is null)
                 throw new GamesHudWiringException("unknown_target", "The wired C# component is missing from the scene.");
-            var sessionKey = root + "\0" + target.Id + "\0" + hud.TargetMethod;
-            GamesCsharpRunResult run;
-            if (_canonicalHudSession is { IsDisposed: false } existing
-                && string.Equals(_canonicalHudSessionKey, sessionKey, StringComparison.Ordinal))
+            if (!_canonicalHudSessions.TryGetValue(target.Id, out var session) || session.IsDisposed)
             {
-                run = existing.Invoke(hud.TargetMethod, token);
+                session = new GamesCsharpComponentHost(root).StartSession(target, hud.TargetMethod, token);
+                _canonicalHudSessions[target.Id] = session;
             }
-            else
-            {
-                ReleaseCanonicalHudSession();
-                var next = new GamesCsharpComponentHost(root).StartSession(target, hud.TargetMethod, token);
-                _canonicalHudSession = next;
-                _canonicalHudSessionKey = sessionKey;
-                run = next.Invoke(hud.TargetMethod, token);
-            }
+            var run = session.Invoke(hud.TargetMethod, token);
             var values = string.Join(", ", run.Values.OrderBy(pair => pair.Key, StringComparer.Ordinal)
                 .Select(pair => pair.Key + " = " + CanonicalScalarText(pair.Value)));
             _canonicalNotice = (pressedRenderedButton ? "Rendered HUD button clicked. " : "") +
                 "HUD event " + hud.ButtonId + "." + GamesHudHostContract.ClickedEvent +
                 " ran " + hud.TargetComponentName + "." + hud.TargetMethod + " in the persistent 9to1 C# host (transactional=" +
-                run.Transactional.ToString().ToLowerInvariant() + ", session invocation " + run.SessionInvocations + "): " +
+                run.Transactional.ToString().ToLowerInvariant() + ", session invocation " + run.SessionInvocations +
+                ", ready=" + run.ReadyInvoked.ToString().ToLowerInvariant() + "): " +
                 values + ". No UE6 engine state was touched.";
             Label("status", _canonicalNotice);
         }
         catch (Exception error) when (error is IOException or GamesCanonicalException or GamesHudWiringException
             or GamesCsharpHostException or UnauthorizedAccessException or OperationCanceledException)
         {
-            ReleaseCanonicalHudSession();
+            ReleaseCanonicalHudSessions();
             _canonicalNotice = error.Message;
             Label("status", _canonicalNotice);
         }
@@ -779,7 +789,12 @@ internal sealed partial class GamesWorkspacePage
                 : _canonicalHud is { } hud
                     ? "HUD button " + hud.ButtonId + " (" + hud.ButtonText + ") in " + hud.UiPath + ": " +
                       hud.ButtonId + ".Clicked → " + hud.TargetComponentName + "." + hud.TargetMethod +
-                      ". Wiring resolved; Click HUD button runs the 9to1 C# host."
+                      (_canonicalHudButtons.Length > 1
+                          ? " (+" + (_canonicalHudButtons.Length - 1) + " more wired button" +
+                            (_canonicalHudButtons.Length > 2 ? "s" : "") + ")"
+                          : "") +
+                      ". Wiring resolved; click a rendered button or Click HUD button for " + hud.ButtonId +
+                      "; each target component has its own persistent 9to1 C# session."
                     : "No HUD button yet. Add HUD button creates ui/main.cui, a C# handler and the explicit Clicked wiring.");
             ShowCanonicalHudPreview(_canonicalHud is not null && _canonicalHudRendered is not null);
             Enabled("canonical-add-entity", ready);
@@ -790,7 +805,7 @@ internal sealed partial class GamesWorkspacePage
             Enabled("canonical-import-asset", ready);
             Input("canonical-asset-path").IsReadOnly = !ready;
             Enabled("canonical-add-hud", ready);
-            Enabled("canonical-click-hud", ready && _canonicalHud is not null && _canonicalHudError is null);
+            Enabled("canonical-click-hud", ready && _canonicalHudButtons.Length > 0 && _canonicalHudError is null);
             Enabled("canonical-check-tib", ready);
             Enabled("canonical-close", ready);
         }

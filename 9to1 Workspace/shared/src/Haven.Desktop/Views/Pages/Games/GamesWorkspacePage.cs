@@ -1539,7 +1539,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _graphCanvas.SetGraph(null, null, new());
         DisposeProjectTaskPresentation();
         ReleaseCsharpExportInspection();
-        ReleaseCanonicalHudSession();
+        ReleaseCanonicalHudSessions();
         _disposed = true; _draftTimer.Stop(); _lifetime.Cancel(); _lifetime.Dispose(); _loader.Dispose();
     }
 }

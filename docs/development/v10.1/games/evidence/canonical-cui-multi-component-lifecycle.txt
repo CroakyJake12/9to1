@@ -1,0 +1,83 @@
+Multi-component HUD event dispatch and session lifecycle in the persistent 9to1 C# host
+Recorded 2026-12-23 on the rebuilt Release product (Haven.Desktop + GamesCanonicalAcceptance 0 errors).
+
+Fixture (disposable): /tmp/opencode/games-multi-ui/Multi Hud (also copied to
+/tmp/opencode/games-home19/Documents/9to1/Games/Multi Hud for the UI run).
+Project id d32a4e4ff7ba4a90a7fce34284d719f6; 1 scene, 2 entities, 2 C# components, 7 staging rows,
+digest 15ac6e7d3965adc747ee27ec1d2c24b7d0e593bb509ea06126d14f91196b556b.
+- Entity Root: csharp ButtonHandler (scripts/ButtonHandler.cs; Methods = OnReady, OnSpinClicked, OnExit)
+  and cui Hud (ui/main.cui) with two explicit bindings:
+    spin.Clicked  -> ButtonHandler.OnSpinClicked
+    reset.Clicked -> ResetHandler.OnResetClicked
+- Entity Counter (child of Root): csharp ResetHandler (scripts/ResetHandler.cs; Methods = OnReady,
+  OnResetClicked, OnExit).
+- Authored ui/main.cui has Text "Multi Hud" and two real CUI Buttons: spin ("Spin") and reset ("Reset").
+- Each script exposes ReadyCount, click counters (ClickCount / ResetCount), ExitCount and LastAction.
+  OnReady increments ReadyCount and sets LastAction="Ready"; the click method increments its counter;
+  OnExit increments ExitCount and sets LastAction="Exited".
+
+1. CLI dispatch: one session per target component, shared across events
+$ dotnet tools/games/canonical/bin/Release/net10.0/GamesCanonicalAcceptance.dll hud-dispatch "/tmp/opencode/games-multi-ui/Multi Hud" spin reset spin reset
+HUD_INVOCATION button=spin event=spin.Clicked component=ButtonHandler method=OnSpinClicked session=1 reused=false ready=true {
+  "ClickCount": 1, "ExitCount": 0, "LastAction": "Spin clicked", "ReadyCount": 1 }
+HUD_INVOCATION button=reset event=reset.Clicked component=ResetHandler method=OnResetClicked session=1 reused=false ready=true {
+  "ExitCount": 0, "LastAction": "Reset clicked", "ReadyCount": 1, "ResetCount": 1 }
+HUD_INVOCATION button=spin event=spin.Clicked component=ButtonHandler method=OnSpinClicked session=2 reused=true ready=true {
+  "ClickCount": 2, "ExitCount": 0, "LastAction": "Spin clicked", "ReadyCount": 1 }
+HUD_INVOCATION button=reset event=reset.Clicked component=ResetHandler method=OnResetClicked session=2 reused=true ready=true {
+  "ExitCount": 0, "LastAction": "Reset clicked", "ReadyCount": 1, "ResetCount": 2 }
+HUD_EXIT component=ButtonHandler invoked=true error=none {
+  "ClickCount": 2, "ExitCount": 1, "LastAction": "Exited", "ReadyCount": 1 }
+HUD_EXIT component=ResetHandler invoked=true error=none {
+  "ExitCount": 1, "LastAction": "Exited", "ReadyCount": 1, "ResetCount": 2 }
+- Each component's OnReady ran once at its session start (ReadyCount 1 across both invocations).
+- Each component's OnExit ran once when its session was disposed (ExitCount 1, LastAction "Exited").
+- extra argument `hud-session <root> 2` on a one-button project still prints HUD_READY invoked=false /
+  HUD_EXIT invoked=false when the component declares no lifecycle methods.
+
+2. Lifecycle/refusal checks on the disposable fixture (files restored afterward)
+- Remove OnReady from scripts/ResetHandler.cs while component Methods still declares OnReady:
+  `ERROR[method_missing]: The C# method 'OnReady' disappeared from ResetHandler.` Session creation fails
+  closed; no click or OnExit ran.
+- Add a second identical spin.Clicked binding to the same CUI component:
+  `ERROR[duplicate_binding]: HUD button 'spin' has more than one Clicked binding.`
+  (Cross-component duplicate events on the same UI asset are also refused with duplicate_binding by the store.)
+- Remove OnExit from scripts/ResetHandler.cs while Methods still declares OnExit:
+  click still succeeds; Dispose reports `HUD_EXIT component=ResetHandler invoked=false
+  error=The C# method 'OnExit' disappeared from ResetHandler.` and unloads the session without throwing.
+- Restored fixture verifies again: verify=ok digest 15ac6e7d...
+- Earlier error paths from commit 1cd54ae21 (malformed CUI, missing ui/main.cui, ui_not_listed) are
+  unchanged; GetHudButtonsAsync now performs the same validation for all HUD bindings.
+
+3. Real rebuilt product UI on Xvfb :88, fresh HOME /tmp/opencode/games-home19, data /tmp/opencode/games-profile19
+- Opened Manage Game, clicked "Multi Hud" row. Panel showed entities 2, C# components 2, assets 0,
+  staging 7 items digest 12047086b060, and the HUD line:
+  "HUD button spin (Spin) in ui/main.cui: spin.Clicked -> ButtonHandler.OnSpinClicked (+1 more wired
+   button). Wiring resolved; click a rendered button or Click HUD button for spin; each target component
+   has its own persistent 9to1 C# session."
+- The shared CUI runtime rendered both authored buttons under the "Multi Hud" title:
+  Spin button background y=728..760, centre (710, 744);
+  Reset button background y=774..806, centre (710, 790)  [evidence canonical-multi-hud-rendered.png].
+- Real pointer click on Spin (evidence canonical-multi-hud-spin-1.png):
+  "Rendered HUD button clicked. HUD event spin.Clicked ran ButtonHandler.OnSpinClicked in the persistent
+   9to1 C# host (transactional=false, session invocation 1, ready=true): ClickCount = 1, ExitCount = 0,
+   LastAction = Spin clicked, ReadyCount = 1. No UE6 engine state was touched."
+- Notice became two lines; Spin bar moved to y=755..788 (centre 771), Reset bar to y=801..834 (centre 817).
+- Real pointer click on Reset (evidence canonical-multi-hud-reset-1.png):
+  "Rendered HUD button clicked. HUD event reset.Clicked ran ResetHandler.OnResetClicked in the persistent
+   9to1 C# host (transactional=false, session invocation 1, ready=true): ExitCount = 0,
+   LastAction = Reset clicked, ReadyCount = 1, ResetCount = 1. No UE6 engine state was touched."
+- Real pointer click on Spin again (evidence canonical-multi-hud-spin-2.png):
+  ButtonHandler session invocation 2, ClickCount = 2, ReadyCount = 1 (OnReady not repeated), ExitCount = 0.
+- Real pointer click on Reset again (evidence canonical-multi-hud-reset-2.png):
+  ResetHandler session invocation 2, ResetCount = 2, ReadyCount = 1, ExitCount = 0.
+- Process stayed alive after all clicks; each target component had its own session and counters; no UE6
+  engine state was touched. (An earlier extra Reset click showed ResetHandler session invocation 3 /
+  ResetCount = 3, confirming the same per-component session again.)
+
+Limits:
+- Both buttons are in one authored CUI asset (ui/main.cui); the panel renders the first CUI HUD asset.
+  Multiple UI assets are validated but only the first asset's markup is placed in the preview.
+- Sessions are per open project target component, in-memory only; relaunch/Close/canonical file action/
+  host failure releases them. No UE6 viewport, Play/Stop, Scene Graph, Verse transaction, TIB bridge
+  or packaging exists; TIB-01..06 remain fail-closed.

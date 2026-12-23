@@ -129,7 +129,9 @@ collectible in-process context. It is engine-independent and **non-transactional
 (`GamesCsharpRunResult.Transactional=false`). It does not replace the TIB contract: a normal C# method
 call is not treated as Verse transaction-aware, and engine-owned writes/deferred effects still fail
 closed through the TIB host contract. Verified via CLI and the canonical panel's HUD button test event;
-see `CUI-HUD-AND-CSHARP-HOST.md`. A persistent `GamesCsharpComponentSession` now reuses one
-component instance across successive rendered HUD clicks within an open project (ClickCount 1 then 2);
-this is still ordinary non-transactional in-memory C# state and does not change TIB-01..06. No real
+see `CUI-HUD-AND-CSHARP-HOST.md`. Persistent `GamesCsharpComponentSession` instances now reuse one
+instance per target component across successive rendered HUD clicks within an open project (ClickCount 1
+then 2), and multiple CUI buttons can dispatch to different C# components with separate sessions.
+Declared `OnReady`/`OnExit` lifecycle methods are ordinary host calls (once at session start / release).
+This is still ordinary non-transactional in-memory C# state and does not change TIB-01..06. No real
 Verse commit/abort/retry or AutoRTFM exists.

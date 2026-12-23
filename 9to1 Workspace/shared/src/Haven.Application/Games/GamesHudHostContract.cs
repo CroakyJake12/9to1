@@ -52,10 +52,17 @@ public static class GamesHudHostContract
         return buttons;
     }
 
-    /// <summary>Resolves exactly one HUD button binding. A binding names a source
-    /// button id, event, target C# component id and target method; all must exist
-    /// and the event must be Clicked. Unknown wiring fails closed.</summary>
+    /// <summary>Resolves the first HUD button binding. Retained for one-button
+    /// callers; multi-button hosts use <see cref="ResolveAll"/>.</summary>
     public static GamesCanonicalHudButton Resolve(GamesCanonicalScene scene, GamesCanonicalComponent hud,
+        GamesCanonicalUiRef ui, IReadOnlyDictionary<string, string> buttons) =>
+        ResolveAll(scene, hud, ui, buttons)[0];
+
+    /// <summary>Resolves every declared HUD button binding for one CUI HUD
+    /// component. A binding names a source button id, event, target C# component
+    /// id and target method; all must exist and the event must be Clicked.
+    /// Unknown wiring fails closed. Order follows the authored binding order.</summary>
+    public static IReadOnlyList<GamesCanonicalHudButton> ResolveAll(GamesCanonicalScene scene, GamesCanonicalComponent hud,
         GamesCanonicalUiRef ui, IReadOnlyDictionary<string, string> buttons)
     {
         ArgumentNullException.ThrowIfNull(scene); ArgumentNullException.ThrowIfNull(hud); ArgumentNullException.ThrowIfNull(ui);
@@ -70,7 +77,7 @@ public static class GamesHudHostContract
             throw new GamesHudWiringException("invalid_binding", "The HUD has more than " + MaximumBindings + " event bindings.");
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        GamesCanonicalHudButton? first = null;
+        var resolved = new List<GamesCanonicalHudButton>(hud.Bindings.Length);
         foreach (var binding in hud.Bindings)
         {
             if (binding is null || string.IsNullOrWhiteSpace(binding.SourceId) || string.IsNullOrWhiteSpace(binding.Event)
@@ -102,9 +109,9 @@ public static class GamesHudHostContract
                     "' does not declare method '" + binding.TargetMethod + "'.");
             if (target.Script is null)
                 throw new GamesHudWiringException("missing_script", "C# component '" + target.Name + "' has no script path.");
-            first ??= new GamesCanonicalHudButton(ui.Id, ui.Path, binding.SourceId, buttonText,
-                target.Id, target.Name, binding.TargetMethod, target.Script);
+            resolved.Add(new GamesCanonicalHudButton(ui.Id, ui.Path, binding.SourceId, buttonText,
+                target.Id, target.Name, binding.TargetMethod, target.Script));
         }
-        return first!;
+        return resolved;
     }
 }

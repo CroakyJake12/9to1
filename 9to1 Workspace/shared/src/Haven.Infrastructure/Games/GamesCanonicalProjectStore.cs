@@ -404,32 +404,49 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
         return stage;
     }
 
-    public async Task<GamesCanonicalHudButton?> GetHudButtonAsync(string projectRoot, CancellationToken token)
+    public async Task<GamesCanonicalHudButton?> GetHudButtonAsync(string projectRoot, CancellationToken token) =>
+        (await GetHudButtonsAsync(projectRoot, token).ConfigureAwait(false)).FirstOrDefault();
+
+    /// <summary>Resolves every CUI button event binding across all CUI HUD
+    /// components in the main scene. Each button maps to exactly one explicit
+    /// target component and method; duplicate events on the same UI asset and
+    /// wiring beyond 256 bindings are refused.</summary>
+    public async Task<IReadOnlyList<GamesCanonicalHudButton>> GetHudButtonsAsync(string projectRoot, CancellationToken token)
     {
         var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
         var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
-        if (project.MainScene is null) return null;
+        if (project.MainScene is null) return [];
         var sceneRef = project.Scenes.FirstOrDefault(scene => scene.Id == project.MainScene);
-        if (sceneRef is null) return null;
+        if (sceneRef is null) return [];
         var scene = await OpenSceneAsync(root, sceneRef.Path, token).ConfigureAwait(false);
+        var buttons = new List<GamesCanonicalHudButton>();
+        var seenEvents = new HashSet<string>(StringComparer.Ordinal);
         foreach (var hud in scene.Entities.SelectMany(entity => entity.Components)
             .Where(component => component.Type == "cui" && component.Resource is not null && component.Bindings is { Length: > 0 }))
         {
             var ui = project.Ui.FirstOrDefault(item => string.Equals(item.Path, hud.Resource, StringComparison.Ordinal))
                 ?? throw new GamesHudWiringException("ui_not_listed", "The HUD resource " + hud.Resource + " is not listed in project.9to1game.");
             var text = await ReadTextBoundedAsync(Path.Combine(root, ui.Path), GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false);
-            var buttons = GamesHudHostContract.ReadButtons(text);
-            return GamesHudHostContract.Resolve(scene, hud, ui, buttons);
+            var cuiButtons = GamesHudHostContract.ReadButtons(text);
+            foreach (var binding in GamesHudHostContract.ResolveAll(scene, hud, ui, cuiButtons))
+            {
+                if (!seenEvents.Add(ui.Id + "\0" + binding.ButtonId + "\0" + GamesHudHostContract.ClickedEvent))
+                    throw new GamesHudWiringException("duplicate_binding", "HUD button '" + binding.ButtonId + "' in " + ui.Path +
+                        " is wired more than once across the scene's CUI components.");
+                buttons.Add(binding);
+                if (buttons.Count > 256)
+                    throw new GamesHudWiringException("invalid_binding", "The scene wires more than 256 HUD button events.");
+            }
         }
-        return null;
+        return buttons;
     }
 
     public async Task<string?> ReadHudMarkupAsync(string projectRoot, CancellationToken token)
     {
-        var hud = await GetHudButtonAsync(projectRoot, token).ConfigureAwait(false);
-        if (hud is null) return null;
+        var huds = await GetHudButtonsAsync(projectRoot, token).ConfigureAwait(false);
+        if (huds.Count == 0) return null;
         var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
-        return await ReadTextBoundedAsync(Path.Combine(root, hud.UiPath), GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false);
+        return await ReadTextBoundedAsync(Path.Combine(root, huds[0].UiPath), GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false);
     }
 
     public async Task<GamesCanonicalHudButton> AddHudButtonAsync(string projectRoot, CancellationToken token)

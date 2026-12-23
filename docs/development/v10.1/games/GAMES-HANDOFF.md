@@ -445,3 +445,72 @@ Lead evidence: `evidence/canonical-hud-rendered-before-click.png`,
 `evidence/canonical-hud-persistent-click-1.png`, `evidence/canonical-hud-persistent-click-2.png`,
 `evidence/canonical-cui-hud-persistent-host.txt`; docs `CUI-HUD-AND-CSHARP-HOST.md`. Still blocked:
 no UE6 editor binary; a dedicated host with ≥300 GB free and enough RAM is required for P0.
+
+
+## 13. 23 December (eighth pass) — QA checks for multi-component dispatch and lifecycle
+
+Lead-verified; QA should repeat independently. Editor build was rechecked: disk is now 316 GB free but
+the host has 31 GiB RAM / ~20 GiB available and swap ~3.9/4 GiB full with other workers active; no
+UE6 editor binary exists and no UE6 Setup/UBT was started.
+
+### CLI checks
+
+Create a disposable two-component fixture (or copy `/tmp/opencode/games-multi-ui/Multi Hud`):
+project `Multi Hud` with Root `ButtonHandler` (`OnReady`, `OnSpinClicked`, `OnExit`) and child entity
+`Counter` `ResetHandler` (`OnReady`, `OnResetClicked`, `OnExit`), one CUI `Hud` with bindings
+`spin.Clicked → ButtonHandler.OnSpinClicked` and `reset.Clicked → ResetHandler.OnResetClicked`, and
+`ui/main.cui` with Buttons `spin` and `reset`.
+
+```bash
+dotnet tools/games/canonical/bin/Release/net10.0/GamesCanonicalAcceptance.dll hud-dispatch \
+  "$ROOT" spin reset spin reset
+```
+
+Expect, in order:
+- `button=spin component=ButtonHandler … session=1 reused=false ready=true` with `ClickCount: 1`,
+  `ReadyCount: 1`, `ExitCount: 0`;
+- `button=reset component=ResetHandler … session=1 reused=false ready=true` with `ResetCount: 1`,
+  `ReadyCount: 1`, `ExitCount: 0`;
+- `button=spin … session=2 reused=true` with `ClickCount: 2`, `ReadyCount: 1`;
+- `button=reset … session=2 reused=true` with `ResetCount: 2`, `ReadyCount: 1`;
+- `HUD_EXIT component=ButtonHandler invoked=true error=none` with `ExitCount: 1`, `LastAction: "Exited"`;
+- `HUD_EXIT component=ResetHandler invoked=true error=none` with `ExitCount: 1`, `LastAction: "Exited"`.
+
+Also check:
+- Remove `OnReady` from `ResetHandler.cs` while the component declares it → `ERROR[method_missing]` for
+  `OnReady`, no click or `OnExit`.
+- Duplicate the `spin.Clicked` binding → `ERROR[duplicate_binding]: HUD button 'spin' has more than one
+  Clicked binding.` (Cross-component duplicate events on the same UI are also refused with
+  `duplicate_binding`.)
+- Remove `OnExit` from the script while declared → click succeeds, `HUD_EXIT … invoked=false error=The C#
+  method 'OnExit' disappeared from ResetHandler.` Restore files after each check.
+- `hud-session "$ROOT" 2` on the one-button project prints `HUD_READY invoked=false` and `HUD_EXIT …
+  invoked=false error=none` when no lifecycle methods are declared; with a lifecycle script it prints
+  `HUD_EXIT … invoked=true` and the post-exit values.
+
+### UI checks
+
+1. Fresh profile with a canonical project in `Documents/9to1/Games` having two CUI Buttons `spin` and
+   `reset` wired to two different C# components. Open Manage Game and click the project row.
+2. Expect the HUD line to end `(+1 more wired button). Wiring resolved; click a rendered button or Click
+   HUD button for spin; each target component has its own persistent 9to1 C# session.` The preview shows
+   the HUD title and both rendered buttons (`Spin`, `Reset`).
+3. Click rendered **Spin**: expect `component=ButtonHandler`, `session invocation 1, ready=true`,
+   `ClickCount = 1`, `ReadyCount = 1`, `ExitCount = 0`.
+4. Click rendered **Reset**: expect `component=ResetHandler`, `session invocation 1, ready=true`,
+   `ResetCount = 1`, `ReadyCount = 1`, `ExitCount = 0`.
+5. Click rendered **Spin** again: `ButtonHandler` `session invocation 2`, `ClickCount = 2`, `ReadyCount = 1`.
+6. Click rendered **Reset** again: `ResetHandler` `session invocation 2`, `ResetCount = 2`, `ReadyCount = 1`.
+   Each notice begins `Rendered HUD button clicked.` and ends `No UE6 engine state was touched.` If one
+   component's counter resets when the other is clicked, report it. `OnExit` is not shown in the panel
+   notice; its CLI check above covers release.
+7. Recheck §11 and §12 error/persistence checks (malformed CUI, missing file, ui_not_listed, TIB boundary
+   check, single-button persistent session). Still not delivered: UE6 editor/Play/Stop, engine Scene Graph
+   render, Verse/TIB transaction, rendering all multiple UI assets in the preview, state persistence
+   across relaunch, packaging.
+
+Lead evidence: `evidence/canonical-multi-hud-rendered.png`, `canonical-multi-hud-spin-1.png`,
+`canonical-multi-hud-reset-1.png`, `canonical-multi-hud-spin-2.png`, `canonical-multi-hud-reset-2.png`,
+`canonical-cui-multi-component-lifecycle.txt`; docs `CUI-HUD-AND-CSHARP-HOST.md`. Still blocked: no UE6
+editor binary; host RAM/swap headroom is insufficient for a safe UE6 build even though disk now reports
+316 GB free.

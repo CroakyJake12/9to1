@@ -29,6 +29,8 @@ public sealed record GamesCsharpRunResult(
     public bool ReusedInstance { get; init; }
     /// <summary>Number of method invocations on this session's component instance, including this one.</summary>
     public int SessionInvocations { get; init; } = 1;
+    /// <summary>True when this session already invoked the declared OnReady lifecycle method.</summary>
+    public bool ReadyInvoked { get; init; }
 }
 
 /// <summary>One live component instance in the 9to1 C# host. Start it once,
@@ -43,6 +45,10 @@ public sealed class GamesCsharpComponentSession : IDisposable
     private readonly HashSet<string> _methods;
     private int _invocations;
     private bool _disposed;
+    private bool _readyInvoked;
+    private bool _exitInvoked;
+    private string? _exitError;
+    private IReadOnlyDictionary<string, JsonElement>? _exitValues;
 
     internal GamesCsharpComponentSession(AssemblyLoadContext context, Type type, object instance, IEnumerable<string> methods)
     {
@@ -56,6 +62,14 @@ public sealed class GamesCsharpComponentSession : IDisposable
     public bool Transactional => false;
     public int Invocations => _invocations;
     public bool IsDisposed => _disposed;
+    /// <summary>True when this session called the declared OnReady lifecycle method once at startup.</summary>
+    public bool ReadyInvoked => _readyInvoked;
+    /// <summary>True when Dispose called the declared OnExit lifecycle method once.</summary>
+    public bool ExitInvoked => _exitInvoked;
+    /// <summary>The structured error if OnExit failed during Dispose; null otherwise.</summary>
+    public string? ExitError => _exitError;
+    /// <summary>Public scalar values read after OnExit when ExitInvoked is true.</summary>
+    public IReadOnlyDictionary<string, JsonElement>? ExitValues => _exitValues;
 
     public GamesCsharpRunResult Invoke(string methodName, CancellationToken token)
     {
@@ -65,6 +79,37 @@ public sealed class GamesCsharpComponentSession : IDisposable
         if (!_methods.Contains(methodName))
             throw new GamesCsharpHostException("method_missing", "C# component '" + _type.Name + "' does not declare method '" + methodName + "'.");
         token.ThrowIfCancellationRequested();
+        Call(methodName, token);
+        _invocations++;
+        var values = GamesCsharpComponentHost.ReadValues(_type, _instance);
+        return new GamesCsharpRunResult(TypeName, methodName, values)
+        {
+            ReusedInstance = _invocations > 1,
+            SessionInvocations = _invocations,
+            ReadyInvoked = _readyInvoked
+        };
+    }
+
+    /// <summary>Runs the declared OnReady lifecycle method once after the
+    /// component is instantiated and its canonical properties are applied.</summary>
+    internal void InvokeReady(CancellationToken token)
+    {
+        if (!_methods.Contains(GamesCsharpComponentHost.ReadyMethodName)) return;
+        token.ThrowIfCancellationRequested();
+        Call(GamesCsharpComponentHost.ReadyMethodName, token);
+        _readyInvoked = true;
+    }
+
+    /// <summary>Unloads a session whose OnReady failed without calling OnExit.</summary>
+    internal void Abandon()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        try { _context.Unload(); } catch { }
+    }
+
+    private void Call(string methodName, CancellationToken token)
+    {
         var method = _type.GetMethod(methodName, BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null)
             ?? throw new GamesCsharpHostException("method_missing", "The C# method '" + methodName + "' disappeared from " + _type.Name + ".");
         try { method.Invoke(_instance, null); }
@@ -74,19 +119,29 @@ public sealed class GamesCsharpComponentSession : IDisposable
             throw new GamesCsharpHostException("method_failed", "C# component " + _type.Name + "." + methodName +
                 " threw " + inner.GetType().Name + ": " + inner.Message, error);
         }
-        _invocations++;
-        var values = GamesCsharpComponentHost.ReadValues(_type, _instance);
-        return new GamesCsharpRunResult(TypeName, methodName, values)
-        {
-            ReusedInstance = _invocations > 1,
-            SessionInvocations = _invocations
-        };
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        if (_methods.Contains(GamesCsharpComponentHost.ExitMethodName))
+        {
+            try
+            {
+                Call(GamesCsharpComponentHost.ExitMethodName, CancellationToken.None);
+                _exitInvoked = true;
+                _exitValues = GamesCsharpComponentHost.ReadValues(_type, _instance);
+            }
+            catch (Exception error) when (error is GamesCsharpHostException or OperationCanceledException)
+            {
+                _exitError = error.Message;
+            }
+            catch (Exception error)
+            {
+                _exitError = error.GetType().Name + ": " + error.Message;
+            }
+        }
         try { _context.Unload(); } catch { }
     }
 }
@@ -99,6 +154,12 @@ public sealed class GamesCsharpComponentSession : IDisposable
 /// transaction-aware (TIB-01..06 remain fail-closed).</summary>
 public sealed class GamesCsharpComponentHost
 {
+    /// <summary>Optional lifecycle method invoked once by the session after the
+    /// component is instantiated and canonical properties are applied.</summary>
+    public const string ReadyMethodName = "OnReady";
+    /// <summary>Optional lifecycle method invoked once when the session is
+    /// disposed, before the collectible assembly is unloaded.</summary>
+    public const string ExitMethodName = "OnExit";
     private const int MaximumScriptBytes = 2 * 1024 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly string _projectRoot;
@@ -187,7 +248,10 @@ public sealed class GamesCsharpComponentHost
             }
             ApplyExposedProperties(component, componentType, instance);
             token.ThrowIfCancellationRequested();
-            return new GamesCsharpComponentSession(context, componentType, instance, component.Methods);
+            var session = new GamesCsharpComponentSession(context, componentType, instance, component.Methods);
+            try { session.InvokeReady(token); }
+            catch { session.Abandon(); throw; }
+            return session;
         }
         catch (GamesCsharpHostException) { try { context.Unload(); } catch { } throw; }
         catch (Exception error) when (error is BadImageFormatException or FileLoadException or TypeLoadException

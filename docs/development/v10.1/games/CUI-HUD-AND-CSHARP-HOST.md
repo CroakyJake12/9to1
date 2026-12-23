@@ -5,10 +5,13 @@
 **Status:** implemented and lead-verified in the real Games UI and CLI. The authored `ui/main.cui`
 is **rendered through the shared CUI runtime** inside the canonical panel, and real pointer clicks
 on the rendered Spin button reach `ButtonHandler.OnSpinClicked` through the explicit wiring contract
-in an **ordinary non-transactional persistent 9to1 in-process host session**. Two pointer clicks
-reused one `ButtonHandler` instance and reported `ClickCount = 2` (session invocation 2). Malformed
-CUI, a missing `ui/main.cui` file and an unlisted UI asset are refused with visible errors. No UE6
-editor, Verse runtime, TIB-qualified bridge, engine render or Play/Stop is claimed.
+in **ordinary non-transactional persistent 9to1 in-process host sessions** — one session per target
+component. Two pointer clicks reused one `ButtonHandler` instance and reported `ClickCount = 2` (session
+invocation 2). Multiple CUI buttons in one HUD asset now dispatch to different C# components, with one
+session each; declared `OnReady` runs once at session start and `OnExit` runs once at release. Malformed
+CUI, a missing `ui/main.cui` file, an unlisted UI asset and duplicate button events are refused with
+visible errors. No UE6 editor, Verse runtime, TIB-qualified bridge, engine render or Play/Stop is
+claimed.
 
 ## 1. Canonical CUI HUD asset and scene wiring
 
@@ -90,6 +93,13 @@ canonical properties alive. Each `session.Invoke(method, token)` calls the same 
 collectible `AssemblyLoadContext`. A method that throws or a failed load disposes the session and reports
 `method_failed`/`load_failed`; the panel then releases the session so the next click starts cleanly.
 
+Lifecycle methods are ordinary 9to1 host calls declared in the component's canonical `Methods` list:
+`OnReady` is invoked once by `StartSession` after instantiation and exposed property application, and
+`OnExit` is invoked once by `Dispose` before the collectible assembly is unloaded. A missing `OnReady`
+refuses session creation with `method_missing`; a missing/throwing `OnExit` is recorded on the session
+(`ExitInvoked = false`, `ExitError`, and `ExitValues` only when it succeeded) and never prevents unload.
+These are not UE6 lifecycle callbacks and carry no engine state.
+
 The result has `Transactional = false`. This host is **not** the UE6 editor/Verse runtime and does not
 touch engine-owned state. TIB-01..06 remain the separate fail-closed contract; an ordinary C# call is not
 treated as Verse transaction-aware.
@@ -111,10 +121,14 @@ var loaded = loader.LoadMarkup(markup, hud.UiPath);
 ```
 
 The rendered root is placed in the panel's `ContentControl` (`games-canonical-hud-preview`). The
-renderer finds the rendered `Button` by its authored id (`spin`, matching `Name` or `AutomationId`).
-The button's own Avalonia `Click` event is hooked to `ClickCanonicalHudAsync(pressedRenderedButton: true)`;
-the panel's **Click HUD button** calls the same method with `pressedRenderedButton: false` as a
-canonical test event. The two paths are distinguishable in the visible notice.
+renderer finds each rendered `Button` by its binding's authored id (matching `Name` or `AutomationId`).
+Every bound button's own Avalonia `Click` event is hooked to
+`ClickCanonicalHudAsync(binding, pressedRenderedButton: true)`; the panel's **Click HUD button** calls
+the same method for the first binding with `pressedRenderedButton: false` as a canonical test event.
+The two paths are distinguishable in the visible notice. `GetHudButtonsAsync` resolves all bindings
+across CUI HUD components; duplicate events on the same UI asset and bindings beyond 256 are refused
+with `duplicate_binding` / `invalid_binding`. The preview renders the markup of the first CUI HUD asset;
+multiple UI assets are validated but not stacked in the preview.
 
 CUI owns `IsVisible` at built-in precedence and reverts raw native writes through
 `CuiPropertyPresentation`, so preview visibility is set through
@@ -126,12 +140,15 @@ for the open project.
 
 ### Persistent session lifetime in the panel
 
-`ClickCanonicalHudAsync` keys one `GamesCsharpComponentSession` by project root, target component id and
-method. Successive clicks on the rendered `Spin` button (or the panel test event) reuse that session.
-`ReleaseCanonicalHudSession` disposes it when `ClearCanonicalHudRender` runs — on open, Add HUD, Stage
-again, any canonical property/asset/entity/C# edit, render failure, Close — and page disposal. Thus the
-same `ButtonHandler` instance survives consecutive HUD clicks, but a relaunch or canonical file edit
-starts a fresh session; `ClickCount` is in-memory only and is not persisted.
+The panel now holds a dictionary of `GamesCsharpComponentSession` keyed by target C# component id.
+Clicking a rendered CUI button resolves its explicit binding, finds that binding's target component and
+reuses that component's session (starting one with `StartSession` on first use). Clicking another button
+wired to another component uses that component's separate session; clicking another method on the same
+component reuses the same instance. `ReleaseCanonicalHudSessions` disposes every session (running each
+component's declared `OnExit`) when `ClearCanonicalHudRender` runs — on open, Add HUD, Stage again, any
+canonical property/asset/entity/C# edit, render failure, Close — and on page disposal. Thus each target
+`ButtonHandler` instance survives consecutive HUD clicks, but a relaunch or canonical file edit starts
+fresh sessions; component state is in-memory only and is not persisted.
 
 ### Error paths
 
@@ -267,17 +284,77 @@ Evidence: `evidence/canonical-hud-rendered-before-click.png`,
 `evidence/canonical-hud-persistent-click-1.png`, `evidence/canonical-hud-persistent-click-2.png`,
 `evidence/canonical-cui-hud-persistent-host.txt`.
 
+### Multi-component event dispatch and lifecycle — CLI
+
+Fixture `/tmp/opencode/games-multi-ui/Multi Hud` (project `Multi Hud`, id
+`d32a4e4ff7ba4a90a7fce34284d719f6`, 7 staged rows, digest `15ac6e7d…`):
+
+- Root: `ButtonHandler` (`OnReady`, `OnSpinClicked`, `OnExit`); child entity `Counter`: `ResetHandler`
+  (`OnReady`, `OnResetClicked`, `OnExit`). One CUI `Hud` has `spin.Clicked → ButtonHandler.OnSpinClicked`
+  and `reset.Clicked → ResetHandler.OnResetClicked`; `ui/main.cui` has both Buttons.
+
+$ dotnet … hud-dispatch "/tmp/opencode/games-multi-ui/Multi Hud" spin reset spin reset
+
+```text
+HUD_INVOCATION button=spin event=spin.Clicked component=ButtonHandler method=OnSpinClicked session=1 reused=false ready=true { ClickCount: 1, ExitCount: 0, LastAction: "Spin clicked", ReadyCount: 1 }
+HUD_INVOCATION button=reset event=reset.Clicked component=ResetHandler method=OnResetClicked session=1 reused=false ready=true { ExitCount: 0, LastAction: "Reset clicked", ReadyCount: 1, ResetCount: 1 }
+HUD_INVOCATION button=spin event=spin.Clicked component=ButtonHandler method=OnSpinClicked session=2 reused=true ready=true { ClickCount: 2, ExitCount: 0, LastAction: "Spin clicked", ReadyCount: 1 }
+HUD_INVOCATION button=reset event=reset.Clicked component=ResetHandler method=OnResetClicked session=2 reused=true ready=true { ExitCount: 0, LastAction: "Reset clicked", ReadyCount: 1, ResetCount: 2 }
+HUD_EXIT component=ButtonHandler invoked=true error=none { ClickCount: 2, ExitCount: 1, LastAction: "Exited", ReadyCount: 1 }
+HUD_EXIT component=ResetHandler invoked=true error=none { ExitCount: 1, LastAction: "Exited", ReadyCount: 1, ResetCount: 2 }
+```
+
+Lifecycle refusals (files restored after each check):
+
+- Remove `OnReady` from `ResetHandler.cs` while the component declares it:
+  `ERROR[method_missing]: The C# method 'OnReady' disappeared from ResetHandler.` Session creation fails
+  closed; no click or `OnExit` ran.
+- Duplicate the `spin.Clicked` binding:
+  `ERROR[duplicate_binding]: HUD button 'spin' has more than one Clicked binding.`
+- Remove `OnExit` from `ResetHandler.cs` while declared: the click succeeds and disposal reports
+  `HUD_EXIT component=ResetHandler invoked=false error=The C# method 'OnExit' disappeared from ResetHandler.`
+
+### Multi-component event dispatch and lifecycle — real product UI
+
+Fresh profile on Xvfb `:88` (`/tmp/opencode/games-home19`, data `games-profile19`), project
+`Multi Hud` (digest `12047086b060`). The shared CUI runtime rendered both authored buttons under the
+`Multi Hud` title; the panel label showed `(+1 more wired button)`.
+
+1. Pointer click on rendered **Spin** at (710, 744): `ButtonHandler` session invocation 1, `ready=true`,
+   `ClickCount = 1`, `ReadyCount = 1`, `ExitCount = 0`.
+2. Pointer click on rendered **Reset** at (710, 790): `ResetHandler` session invocation 1, `ready=true`,
+   `ResetCount = 1`, `ReadyCount = 1`, `ExitCount = 0`.
+3. Pointer click on rendered **Spin** again at (710, 771): `ButtonHandler` session invocation 2,
+   `ClickCount = 2`, `ReadyCount = 1` (OnReady ran only once).
+4. Pointer click on rendered **Reset** again at (710, 817): `ResetHandler` session invocation 2,
+   `ResetCount = 2`, `ReadyCount = 1` (an extra Reset click later showed session invocation 3 /
+   `ResetCount = 3`).
+
+Each notice began `Rendered HUD button clicked. HUD event <button>.Clicked ran <component>.<method> in the
+persistent 9to1 C# host (transactional=false, session invocation N, ready=true): … No UE6 engine state
+was touched.` The process stayed alive throughout. This proves per-component session isolation, persistent
+component state and one-time `OnReady` in the real UI.
+
+Evidence: `evidence/canonical-multi-hud-rendered.png`, `canonical-multi-hud-spin-1.png`,
+`canonical-multi-hud-reset-1.png`, `canonical-multi-hud-spin-2.png`, `canonical-multi-hud-reset-2.png`,
+`canonical-cui-multi-component-lifecycle.txt`.
+
 ## 6. Limits / next work
 
 - **Rendered HUD is 9to1-side only:** `ui/main.cui` renders in the 9to1 shared CUI runtime inside the
   Games panel; it is not in a UE6 viewport or Play session.
-- **One persistent session per open project:** consecutive clicks reuse one `ButtonHandler`; a relaunch,
-  Close, failed host call or canonical file action releases the session and the next click starts a
-  fresh instance (`ClickCount` resets to 1). Multiple components/events sharing a runtime, lifecycle
-  callbacks, state persistence across relaunch and a UE6-hosted session are not implemented.
+- **Sessions are per open-project target component:** consecutive clicks on one component reuse its
+  instance; another component gets its own session. A relaunch, Close, failed host call or canonical file
+  action releases the sessions and the next click starts fresh instances (state is in-memory only).
+  The preview renders the first CUI HUD asset only; multiple UI assets are validated but not all shown.
+  No shared component dependencies, state persistence across relaunch, engine lifecycle or UE6-hosted
+  session exists.
 - **No engine state:** no UE6 editor/Scene Graph entity, transform, render or input; no Play/Stop.
 - **No Verse transaction:** C# host calls are ordinary and `transactional=false`; TIB-01..06 remain
   fail-closed. No AutoRTFM or Verse commit/abort/retry exists.
 - **No engine asset import:** asset import is canonical only.
-- **No dedicated UE6 build host yet:** the UE6 editor build remains blocked on ≥300 GB free disk and
-  enough RAM; this step did not alter that.
+- **UE6 editor build still blocked (rechecked 23 Dec):** disk is now **316 GB free**, which exceeds the
+  nominal ≥300 GB figure, but the pinned checkout still has no `Engine/Binaries/Linux/UnrealEditor` and
+  the host has only **31 GiB RAM / ~20 GiB available with swap ~3.9 GiB of 4 GiB full** while other
+  workers are active. This is not a dedicated UE6 build host; no UE6 Setup/UBT was started. A dedicated
+  host with enough RAM/headroom is still required.

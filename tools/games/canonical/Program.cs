@@ -113,18 +113,79 @@ internal static class Program
                     var sessionCount = 2;
                     if (args.Length > 2 && (!int.TryParse(args[2], out sessionCount) || sessionCount < 1 || sessionCount > 100))
                         throw new GamesCanonicalException("The invocation count must be an integer from 1 to 100.");
-                    using (var persistentHud = new GamesCsharpComponentHost(args[1]).StartSession(sessionHudHandler, sessionHud.TargetMethod, token))
+                    var persistentHud = new GamesCsharpComponentHost(args[1]).StartSession(sessionHudHandler, sessionHud.TargetMethod, token);
+                    try
                     {
                         Console.WriteLine("HUD_EVENT " + sessionHud.ButtonId + "." + GamesHudHostContract.ClickedEvent +
                             " -> " + sessionHud.TargetComponentName + "." + sessionHud.TargetMethod);
                         Console.WriteLine("HUD_HOST type=" + persistentHud.TypeName + " transactional=" +
                             persistentHud.Transactional.ToString().ToLowerInvariant() + " persistent=true");
+                        Console.WriteLine("HUD_READY invoked=" + persistentHud.ReadyInvoked.ToString().ToLowerInvariant());
                         for (var invocation = 1; invocation <= sessionCount; invocation++)
                         {
                             var sessionRun = persistentHud.Invoke(sessionHud.TargetMethod, token);
                             Console.WriteLine("HUD_INVOCATION " + sessionRun.SessionInvocations + " reused=" +
                                 sessionRun.ReusedInstance.ToString().ToLowerInvariant() + " " +
                                 JsonSerializer.Serialize(sessionRun.Values, JsonOptions));
+                        }
+                    }
+                    finally
+                    {
+                        persistentHud.Dispose();
+                        Console.WriteLine("HUD_EXIT component=" + sessionHud.TargetComponentName + " invoked=" +
+                            persistentHud.ExitInvoked.ToString().ToLowerInvariant() + " error=" +
+                            (persistentHud.ExitError ?? "none"));
+                        if (persistentHud.ExitValues is { } exitValues)
+                            Console.WriteLine(JsonSerializer.Serialize(exitValues, JsonOptions));
+                    }
+                    return 0;
+                case "hud-dispatch":
+                    Require(args, 3, "hud-dispatch <projectRoot> <buttonId> [buttonId...]");
+                    var dispatchHuds = await store.GetHudButtonsAsync(args[1], token);
+                    if (dispatchHuds.Count == 0)
+                        throw new GamesHudWiringException("unwired", "This canonical project has no HUD button wiring.");
+                    var dispatchProject = await store.OpenProjectAsync(args[1], token);
+                    if (dispatchProject.MainScene is null)
+                        throw new GamesHudWiringException("no_main_scene", "The project has no main scene.");
+                    var dispatchSceneRef = dispatchProject.Scenes.First(scene => scene.Id == dispatchProject.MainScene);
+                    var dispatchScene = await store.OpenSceneAsync(args[1], dispatchSceneRef.Path, token);
+                    var dispatchSessions = new Dictionary<string, GamesCsharpComponentSession>(StringComparer.Ordinal);
+                    var dispatchOrder = new List<GamesCanonicalHudButton>();
+                    try
+                    {
+                        for (var index = 2; index < args.Length; index++)
+                        {
+                            var buttonId = args[index];
+                            var dispatchHud = dispatchHuds.FirstOrDefault(item => item.ButtonId == buttonId)
+                                ?? throw new GamesHudWiringException("unknown_button", "The HUD has no wired button '" + buttonId + "'.");
+                            var dispatchTarget = FindComponent(dispatchScene, dispatchHud.TargetComponentId)
+                                ?? throw new GamesHudWiringException("unknown_target", "The wired C# component " + dispatchHud.TargetComponentId + " is missing from the scene.");
+                            if (!dispatchSessions.TryGetValue(dispatchTarget.Id, out var dispatchSession))
+                            {
+                                dispatchSession = new GamesCsharpComponentHost(args[1]).StartSession(dispatchTarget, dispatchHud.TargetMethod, token);
+                                dispatchSessions[dispatchTarget.Id] = dispatchSession;
+                                dispatchOrder.Add(dispatchHud);
+                            }
+                            var dispatchRun = dispatchSession.Invoke(dispatchHud.TargetMethod, token);
+                            Console.WriteLine("HUD_INVOCATION button=" + dispatchHud.ButtonId + " event=" + dispatchHud.ButtonId +
+                                "." + GamesHudHostContract.ClickedEvent + " component=" + dispatchHud.TargetComponentName +
+                                " method=" + dispatchHud.TargetMethod + " session=" + dispatchRun.SessionInvocations +
+                                " reused=" + dispatchRun.ReusedInstance.ToString().ToLowerInvariant() + " ready=" +
+                                dispatchRun.ReadyInvoked.ToString().ToLowerInvariant() + " " +
+                                JsonSerializer.Serialize(dispatchRun.Values, JsonOptions));
+                        }
+                    }
+                    finally
+                    {
+                        foreach (var dispatched in dispatchOrder)
+                        {
+                            var dispatchSession = dispatchSessions[dispatched.TargetComponentId];
+                            dispatchSession.Dispose();
+                            Console.WriteLine("HUD_EXIT component=" + dispatched.TargetComponentName + " invoked=" +
+                                dispatchSession.ExitInvoked.ToString().ToLowerInvariant() + " error=" +
+                                (dispatchSession.ExitError ?? "none"));
+                            if (dispatchSession.ExitValues is { } exitValues)
+                                Console.WriteLine(JsonSerializer.Serialize(exitValues, JsonOptions));
                         }
                     }
                     return 0;
@@ -299,6 +360,9 @@ internal static class Program
             " bridgeQualified=false dispatched=0 scope=contract-fail-closed-not-verse-runtime");
     }
 
+    private static GamesCanonicalComponent? FindComponent(GamesCanonicalScene scene, string componentId) =>
+        scene.Entities.SelectMany(entity => entity.Components).FirstOrDefault(component => component.Id == componentId);
+
     private static JsonElement Scalar(string raw)
     {
         JsonElement value;
@@ -326,6 +390,7 @@ internal static class Program
               add-hud <projectRoot>
               hud <projectRoot>
               hud-session <projectRoot> [invocations]
+              hud-dispatch <projectRoot> <buttonId> [buttonId...]
               tib
             """);
     }

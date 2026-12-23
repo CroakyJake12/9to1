@@ -314,3 +314,18 @@ The 9to1 side now has a rendered canonical CUI HUD and a persistent, non-transac
 host session whose component state survives consecutive HUD clicks. It is still not UE6: no editor,
 Scene Graph entity/render, Play/Stop, Verse transaction, multi-component/event runtime, lifecycle
 callbacks or state persistence across relaunch. P0 UE6 build remains the gate.
+
+
+## 12. 23 December (eighth pass) — multi-component event dispatch and lifecycle
+
+| # | Step | Now |
+| --- | --- | --- |
+| 8 | Create a CUI button | The shared CUI runtime renders every wired button in the first authored CUI HUD asset (e.g. `spin` and `reset`); multiple CUI assets are validated but only the first is placed in the preview. |
+| 9 | Connect the button to runtime behaviour | **Multi-component dispatch**: two CUI Buttons dispatch to two distinct C# components (`ButtonHandler.OnSpinClicked` and `ResetHandler.OnResetClicked`), each with its own persistent session. Real UI pointer clicks showed `ButtonHandler` invocation 1/2 (`ClickCount` 1/2) independently of `ResetHandler` invocation 1/2 (`ResetCount` 1/2). |
+| 9 lifecycle | Host lifecycle | Declared `OnReady` runs once when a session starts (`ReadyCount = 1` across repeated clicks); declared `OnExit` runs once on release (`ExitCount = 1`, `LastAction = "Exited"` in CLI `hud-dispatch`). Missing `OnReady` refuses session start (`method_missing`); missing `OnExit` is recorded as an exit error and unload still happens; duplicate button events are refused (`duplicate_binding`). These are ordinary 9to1 host lifecycle calls, not UE6 callbacks. |
+| 12–14 | Play / observe / stop on UE6 | **Still blocked.** UE6 checkout rechecked: disk 316 GB free, but no `UnrealEditor` binary, 31 GiB RAM with ~20 GiB available and swap ~3.9/4 GiB full alongside other workers; no Setup/UBT started. |
+
+The 9to1 side now has rendered CUI buttons dispatching to multiple persistent C# component sessions with
+`OnReady`/`OnExit` lifecycle calls. It is still not UE6: no editor, Scene Graph entity/render,
+Play/Stop, Verse transaction, multi-UI-asset preview stacking, state persistence across relaunch or
+packaging. P0 UE6 build remains the gate and needs a dedicated host with enough RAM/headroom.
