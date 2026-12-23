@@ -258,6 +258,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-variant-compare-merge", PresentVariantCompareMergeAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-variant-merge-return", PresentVariantMergeReturnAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-output-accessibility", PresentOutputAccessibilityAsync).ConfigureAwait(false);
+        await Add(checks, "dev.canvas-shell-top-controls", CanvasShellTopControlsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -42857,6 +42858,107 @@ public sealed class VerificationRunner
             "Blank export/print fields, incomplete scopes/compatibility/drawers/touch lists, missing validated range, zero print values, wrong nudge units or disabled export/narrow/touch/keyboard/accessibility/Canvas safeguards were treated as valid");
 
         return "Present export and print: Export asks format, destination, active variant/revision then slide scope/inclusion; native output retains editable structure and supported Actions while PDF/image output is identified as static; slide scope offers All, Selected and validated Range; notes are off by default and explicitly available via Notes pages or Handout profile; the compatibility report identifies unsupported transitions, interactions, media and linked sources before derived output; Print previews the actual selected paper size, orientation, slides-per-page and notes policy; failed exports/printing retain the native document and settings for retry. Narrow and touch editing: at narrow widths Slides and the right inspector move into separately labelled drawers opened from the workspace navigation row with their own title/close, focus trap and focus return to opener; the slide stage stays reachable between toolbar and bottom controls; toolbar overflow uses More commands keeping Select, Insert, Undo and the relevant current action accessible; touch provides explicit Edit text, Move, Resize, Rotate and precise numeric fields with no required operation relying only on hover, a modifier key or a tiny handle. Keyboard and accessibility: Tab traverses visible controls/slide objects in declared order and arrows navigate text, nudge objects with stage focus or navigate thumbnails with rail focus; standard nudge is one document unit (ten with Shift); Menus and Layers provide alternatives to spatial selection/drag; accessible semantics announce names, selected/lock state, unavailable actions and saving progress; reduced motion simplifies editor transitions while retaining authored playback settings unless an explicit audience accessibility option is selected. The Canvas section declaration retains shared Variants, vertical space, named frames, laser tools, Custom Shape Builder and placement context. Validation certified\";";
+    }
+
+    private async Task<string> CanvasShellTopControlsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CanvasShellView> CanvasAsync(CanvasShellRequest request) =>
+            await rt.CanvasShell.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await CanvasAsync(new CanvasShellRequest("CanvasTop",
+            DocumentId: "canvas-doc-1", DocumentName: "Mood board",
+            SavingState: "Saved locally", ActiveDrawingTool: "Pen",
+            DocumentMode: "Infinite canvas",
+            CanvasMenuEntries: ["New", "Open", "Import", "Save", "Save a copy", "Find",
+                "Export", "Print", "Version history", "Document tools", "Return to Start"],
+            DocumentToolsEntries: ["Save as template", "Document theme", "Components",
+                "Comments", "Document properties", "Move", "Move to trash"],
+            TitleCapsuleMenuEntries: ["Rename", "Location", "Document information",
+                "Copy artifact reference"],
+            UpperLeftHasCanvasAppIconMenuButtonAndSeparateTitleCapsule: true,
+            TitleCapsuleShowsDocumentNameSavingStateAndDownwardChevron: true,
+            CanvasMenuOpensRequiredEntries: true,
+            DocumentToolsOpensSharedMenuPreservingSelectionAndDrawingToolState: true,
+            TitleCapsuleOpensRequiredEntries: true,
+            UpperRightHasDocumentModeIndicatorCollaboratorsAndCanvasSettings: true,
+            DocumentModeIndicatorIdentifiesInfiniteCanvasOrPaged: true,
+            IconsWithoutVisibleLabelsRetainAccessibleNamesAndHoverLabels: true,
+            OpeningMenuDoesNotChangeActiveDrawingTool: true,
+            SelectedObjectId: "shape-2", SelectedObjectIds: ["shape-2", "text-1"],
+            OpeningMenuChangesActiveDrawingTool: true,
+            IconWithoutLabelLosesAccessibleNameOrHover: true,
+            DocumentToolsClearsSelectionOrToolState: true,
+            TitleCapsuleMissingChevronOrSavingState: true,
+            CanvasSectionDeclared: true, ArchitectureAndPrimaryToolsSectionDeclared: true))
+            .ConfigureAwait(false);
+        Expect(all.CanvasSectionPresent && all.ArchitectureAndPrimaryToolsSectionPresent &&
+               all.ArchitectureAndPrimaryToolsHeading == "Architecture and primary tools" &&
+               all.UpperLeftHasCanvasAppIconMenuButtonAndSeparateTitleCapsule &&
+               all.TitleCapsuleShowsDocumentNameSavingStateAndDownwardChevron &&
+               !all.TitleCapsuleMissingChevronOrSavingState &&
+               all.CanvasMenuOpensNewOpenImportSaveSaveCopyFindExportPrintVersionHistoryDocumentToolsAndReturnToStart &&
+               all.CanvasMenuEntries.SequenceEqual(
+                   ["New", "Open", "Import", "Save", "Save a copy", "Find", "Export",
+                    "Print", "Version history", "Document tools", "Return to Start"],
+                   StringComparer.Ordinal) &&
+               all.DocumentToolsOpensSharedMenuPreservingSelectionAndDrawingToolState &&
+               !all.DocumentToolsClearsSelectionOrToolState &&
+               all.DocumentToolsEntries.SequenceEqual(
+                   ["Save as template", "Document theme", "Components", "Comments",
+                    "Document properties", "Move", "Move to trash"], StringComparer.Ordinal) &&
+               all.SelectedObjectIds.SequenceEqual(["shape-2", "text-1"], StringComparer.Ordinal) &&
+               all.TitleCapsuleOpensRenameLocationDocumentInformationAndCopyArtifactReference &&
+               all.TitleCapsuleMenuEntries.SequenceEqual(
+                   ["Rename", "Location", "Document information", "Copy artifact reference"],
+                   StringComparer.Ordinal) &&
+               all.UpperRightHasDocumentModeIndicatorCollaboratorsAndCanvasSettings &&
+               all.DocumentModeIndicatorIdentifiesInfiniteCanvasOrPaged &&
+               all.DocumentMode == "Infinite canvas" &&
+               all.IconsWithoutVisibleLabelsRetainAccessibleNamesAndHoverLabels &&
+               !all.IconWithoutLabelLosesAccessibleNameOrHover &&
+               all.ActiveDrawingTool == "Pen" &&
+               all.OpeningMenuDoesNotChangeActiveDrawingTool &&
+               !all.OpeningMenuChangesActiveDrawingTool,
+            "Canvas top controls did not satisfy upper-left app icon/menu button/title capsule, document name/saving state/downward chevron, Canvas menu entries, Document tools shared menu preserving selection/tool state, title-capsule Rename/Location/Info/Copy reference entries, upper-right mode/collaborators/settings, accessible icon names/hover labels or menu non-tool-changing behavior");
+
+        var paged = await CanvasAsync(new CanvasShellRequest("CanvasTop",
+            DocumentMode: "Paged")).ConfigureAwait(false);
+        Expect(paged.DocumentModeIndicatorIdentifiesInfiniteCanvasOrPaged,
+            "Paged Canvas document mode was not identified");
+
+        var wrong = await CanvasAsync(new CanvasShellRequest("CanvasTop",
+            DocumentName: "", SavingState: "", ActiveDrawingTool: "",
+            DocumentMode: "Endless",
+            CanvasMenuEntries: ["New", "Open", "Save"],
+            DocumentToolsEntries: ["Save as template", "Comments"],
+            TitleCapsuleMenuEntries: ["Rename"],
+            UpperLeftHasCanvasAppIconMenuButtonAndSeparateTitleCapsule: false,
+            TitleCapsuleShowsDocumentNameSavingStateAndDownwardChevron: true,
+            CanvasMenuOpensRequiredEntries: true,
+            DocumentToolsOpensSharedMenuPreservingSelectionAndDrawingToolState: true,
+            TitleCapsuleOpensRequiredEntries: true,
+            UpperRightHasDocumentModeIndicatorCollaboratorsAndCanvasSettings: false,
+            DocumentModeIndicatorIdentifiesInfiniteCanvasOrPaged: true,
+            IconsWithoutVisibleLabelsRetainAccessibleNamesAndHoverLabels: false,
+            OpeningMenuDoesNotChangeActiveDrawingTool: false,
+            SelectedObjectId: "", SelectedObjectIds: [],
+            CanvasSectionDeclared: false, ArchitectureAndPrimaryToolsSectionDeclared: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.CanvasSectionPresent && !wrong.ArchitectureAndPrimaryToolsSectionPresent &&
+               !wrong.UpperLeftHasCanvasAppIconMenuButtonAndSeparateTitleCapsule &&
+               !wrong.TitleCapsuleShowsDocumentNameSavingStateAndDownwardChevron &&
+               !wrong.CanvasMenuOpensNewOpenImportSaveSaveCopyFindExportPrintVersionHistoryDocumentToolsAndReturnToStart &&
+               !wrong.DocumentToolsOpensSharedMenuPreservingSelectionAndDrawingToolState &&
+               !wrong.TitleCapsuleOpensRenameLocationDocumentInformationAndCopyArtifactReference &&
+               !wrong.UpperRightHasDocumentModeIndicatorCollaboratorsAndCanvasSettings &&
+               !wrong.DocumentModeIndicatorIdentifiesInfiniteCanvasOrPaged &&
+               !wrong.IconsWithoutVisibleLabelsRetainAccessibleNamesAndHoverLabels &&
+               !wrong.OpeningMenuDoesNotChangeActiveDrawingTool,
+            "Blank document name/saving state/tool/selection, invalid mode, incomplete menu lists or disabled top-control/accessibility/tool-stability safeguards were treated as valid");
+
+        return "Canvas section and top controls: the upper left contains the Canvas app icon beside the Canvas menu button followed by a separate title capsule with document name, saving state and downward chevron; the Canvas menu opens New, Open, Import, Save, Save a copy, Find, Export, Print, Version history, Document tools and Return to Start; Document tools opens the shared Save as template/Document theme/Components/Comments/Document properties/Move/Move to trash menu preserving object selection and drawing-tool state; the title capsule opens Rename, Location, Document information and Copy artifact reference; the upper right has the Infinite canvas/Paged document-mode indicator followed by collaborators and Canvas settings; icons without visible labels keep accessible names and hover labels; opening any menu does not change the active drawing tool. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

@@ -1965,6 +1965,11 @@
       "V10-REQ-01857",
       "V10-REQ-01858",
       "V10-REQ-01859"
+    ],
+    "dev.canvas-shell-top-controls": [
+      "V10-REQ-01860",
+      "V10-REQ-01861",
+      "V10-REQ-01862"
     ]
   },
   "product_checks": [

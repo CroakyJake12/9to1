@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-23T05:38:41.166844+00:00",
+  "generated_at": "2026-12-23T05:53:13.688204+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,13 +11,13 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 1531,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1436,
+      "NOT_STARTED": 1528,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1439,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
-      "NOT_STARTED": 188,
-      "IN_PROGRESS": 88,
+      "NOT_STARTED": 187,
+      "IN_PROGRESS": 89,
       "BLOCKED_OWNER_DECISION": 4
     },
     "foundation_runtime_status_requirements_by_foundation": {
@@ -26,7 +26,7 @@
       "F-INTEL": 28,
       "F-PLAT": 103,
       "F-DEV": 654,
-      "F-IFACE": 1,
+      "F-IFACE": 4,
       "GOVERNANCE": 33
     },
     "product_host_ui_workflow_verified_requirements": [
@@ -44,9 +44,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 236,
+      "passed": 237,
       "failed": 0,
-      "total": 236,
+      "total": 237,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -2702,12 +2702,17 @@
         "WP-IFACE-9UI-COMPONENTS"
       ],
       "blocked_by_decisions": [],
-      "status": "NOT_STARTED",
+      "status": "IN_PROGRESS",
       "covered_requirement_count": 7,
-      "foundation_runtime_verified_requirements": [],
-      "remaining_requirement_count": 7,
-      "evidence_checks": [],
-      "note": "Not started in the shared foundation runtime programme."
+      "foundation_runtime_verified_requirements": [
+        "V10-REQ-01860",
+        "V10-REQ-01861"
+      ],
+      "remaining_requirement_count": 5,
+      "evidence_checks": [
+        "dev.canvas-shell-top-controls"
+      ],
+      "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
     {
       "task_id": "WP-APP-CANVAS-WORKFLOWS",
@@ -2784,10 +2789,12 @@
       "status": "IN_PROGRESS",
       "covered_requirement_count": 19,
       "foundation_runtime_verified_requirements": [
-        "V10-REQ-01859"
+        "V10-REQ-01859",
+        "V10-REQ-01862"
       ],
-      "remaining_requirement_count": 18,
+      "remaining_requirement_count": 17,
       "evidence_checks": [
+        "dev.canvas-shell-top-controls",
         "dev.present-output-accessibility"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -31011,9 +31018,11 @@
       "owning_capability": "CAP-CANVAS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.canvas-shell-top-controls"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01861",
@@ -31022,9 +31031,11 @@
       "owning_capability": "CAP-CANVAS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.canvas-shell-top-controls"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01862",
@@ -31033,9 +31044,11 @@
       "owning_capability": "CAP-CANVAS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "dev.canvas-shell-top-controls"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-01863",
