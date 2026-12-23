@@ -679,15 +679,25 @@ Lead-verified on the rebuilt Release product; QA should repeat independently.
    `Main · 2d · 2 entities · 1 parent link · positions mapped X/Y into a 9to1 canonical data preview.
    This is not a UE6 render, engine Scene Graph object or Play session.`
 3. Click **Add entity**: expect status `Added entity <name> to Main. Staged 10 items; materialized=false
-   (no engine object).` and the preview to re-render with 3 boxes and `3 entities · 1 parent link`. An
-   added entity at the same 0,0,0 position overlaps Root; the new entity box is painted last. Remove the
-   disposable project/entity afterward if needed.
-4. An empty scene (if constructed in a disposable fixture) must show the explicit empty-state message, not
-   a placeholder node. 3D scenes map X/Z in code; QA may check the CLI data and visual top-down mapping.
+   (no engine object).` and the preview to re-render with 3 boxes and `3 entities · 1 parent link`. Root
+   and the added entity (both 0,0,0) must be offset side by side with amber borders and `shared 1/2` /
+   `shared 2/2`; the note must state `2 entities share 1 transform position and are offset side by side
+   (marked shared N/M)`. Neither box may hide the other. Remove the disposable project/entity if needed.
+4. 3D scene check: create a disposable 3D project with four entities: Root at `0,0,0`; HighZ and Twin at
+   `0,5,4`; LateralX at `3,0,1` (all children of Root). Expect `SCENE_GRAPH ... dimension=3d entities=4
+   links=3`. In the preview, HighZ and Twin must be side by side at top-left (shared 1/2, 2/2; Z=4 is high
+   and Y=5 is ignored by X/Z mapping), LateralX at right lower (Z=1), Root at bottom-left (Z=0), blue
+   parent links, and note `positions mapped X/Z · 2 entities share 1 transform position and are offset
+   side by side (marked shared N/M)`. Evidence: `canonical-scene-preview-3d.png`,
+   `canonical-scene-preview-2d-offset-shared.png`.
+5. An empty scene (if constructed in a disposable fixture) must show the explicit empty-state message, not
+   a placeholder node. More than four same-position entities extend beyond the fixed 820-px canvas; this
+   is a data preview, not a wrapping layout/UE6 renderer.
 5. Recheck §11–§16 error/state checks. Still not delivered: UE6 editor/Play/Stop, engine Scene Graph
    object, UE6 material/lighting/camera render, Verse/TIB transaction, packaging. UE6 build remains gated
    on a dedicated host with RAM/swap headroom; no Setup/UBT was started.
 
 Lead evidence: `evidence/canonical-scene-preview-two-entities.png`,
-`evidence/canonical-scene-preview-after-add-entity.png`, `evidence/canonical-scene-graph-preview.txt`;
+`evidence/canonical-scene-preview-after-add-entity.png`, `evidence/canonical-scene-preview-3d.png`,
+`evidence/canonical-scene-preview-2d-offset-shared.png`, `evidence/canonical-scene-graph-preview.txt`;
 docs `CANONICAL-PROJECT-FORMAT.md`.

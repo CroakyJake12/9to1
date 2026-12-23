@@ -393,13 +393,24 @@ above Exposed C# properties. `scene-graph <projectRoot>` prints the same main-sc
 - The note states the scene name, dimension, entity count, parent-link count, mapped axes and explicitly
   says this is not a UE6 render, engine Scene Graph object or Play session.
 - Missing/empty scenes show an explicit empty state. The preview refreshes after Open/Add entity/Attach
-  C#/property/asset/Add HUD/Stage. Nodes at identical transform positions overlap because positions map
-  directly; it is not a layout/rendering engine.
+  C#/property/asset/Add HUD/Stage.
+- Entities sharing a transform position are offset side by side (amber background/border, transform line
+  adds `shared N/M`) and the note states `N entities share M transform position(s) and are offset side by
+  side (marked shared N/M)`. They no longer hide under one another.
 - Real UI verified on the two-UI CUI fixture `Two Ui`: `Main · 2d · 2 entities · 1 parent link` with Root
   (0,0,0; ButtonHandler:csharp · Hud:cui) connected to Counter (1,0,0; ResetHandler:csharp · Hud2:cui).
-  After Add entity, preview showed 3 entities/digest b04000742f51 with Entity 3 (0,0,0; no components)
-  and Counter (1,0,0), note updated to 3 entities/1 parent link.
+  After Add entity, preview showed 3 entities/digest b04000742f51; Root and Entity 3 (both 0,0,0) were
+  offset side by side as shared 1/2 and 2/2, with Counter at right and the note updated to 3 entities/
+  1 parent link and the shared-position offset.
+- 3D real UI verified on disposable `Three D` (project 16ff1ee3b54d48948cb8ec93d7c34a0a, digest
+  02dd38788c9b, 4 entities, 3 parent links): HighZ and Twin at `0,5,4` appeared side by side at top-left
+  (shared 1/2, 2/2; Y=5 ignored by top-down X/Z mapping), LateralX at `3,0,1` at right lower, Root at
+  `0,0,0` at bottom-left, with blue parent links and note `positions mapped X/Z`.
 - Evidence: `evidence/canonical-scene-preview-two-entities.png`,
-  `evidence/canonical-scene-preview-after-add-entity.png`, `evidence/canonical-scene-graph-preview.txt`.
+  `evidence/canonical-scene-preview-after-add-entity.png`,
+  `evidence/canonical-scene-preview-3d.png`,
+  `evidence/canonical-scene-preview-2d-offset-shared.png`,
+  `evidence/canonical-scene-graph-preview.txt`.
 - Limits: 9to1-side data preview only; no UE6 viewport, materials, lighting, camera, engine Scene Graph
-  object, editor or Play/Stop. 3D X/Z mapping exists in code; the real-UI check above is a 2D scene.
+  object, editor or Play/Stop. More than four same-position entities extend beyond the fixed 820-px canvas
+  (no wrapping/scrolling within the preview).

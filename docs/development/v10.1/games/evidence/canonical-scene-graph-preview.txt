@@ -42,3 +42,37 @@ Limits:
 - This is a 9to1 data preview (position boxes + component names + parent links), not a UE6 viewport,
   material/lighting/camera render, engine Scene Graph object, editor or Play session. 3D X/Z mapping is
   implemented in code; the real-UI preview check above is on 2D scenes. No UE6 build was attempted.
+
+23 December follow-up — 3D X/Z mapping and shared-position offset verified
+- Preview change: entities sharing a transform position are offset side by side (amber background/border,
+  transform line adds "shared N/M") instead of overlapping; note states "N entities share M transform
+  position(s) and are offset side by side (marked shared N/M)".
+- CLI: scene-graph "/tmp/opencode/games-home21/Documents/9to1/Games/Three D"
+  SCENE_GRAPH name=Main dimension=3d entities=4 links=3
+  NODE name=Root parent=- pos=0,0,0 components=(none)
+  NODE name=HighZ parent=Root pos=0,5,4 components=(none)
+  NODE name=Twin parent=Root pos=0,5,4 components=(none)
+  NODE name=LateralX parent=Root pos=3,0,1 components=(none)
+- Real rebuilt product UI on Xvfb :88, profile games-profile21:
+  1. Three D (3d, 4 entities, 3 parent links, project 16ff1ee3b54d48948cb8ec93d7c34a0a, digest
+     02dd38788c9b...): preview mapped X/Z (not X/Y):
+     - HighZ and Twin at x 0 y 5 z 4 appear side by side at the TOP-LEFT, marked shared 1/2 and
+       shared 2/2 with amber border/background (y=5 ignored by the top-down X/Z mapping; z=4 maps high).
+     - LateralX at x 3 y 0 z 1 appears at the right, lower than z=4.
+     - Root at x 0 y 0 z 0 appears at the BOTTOM-LEFT with accent border.
+     - Blue parent links connect Root to HighZ/Twin/LateralX without hiding any box.
+     - Note: "Main · 3d · 4 entities · 3 parent links · positions mapped X/Z · 2 entities share 1
+       transform position and are offset side by side (marked shared N/M) into a 9to1 canonical data
+       preview. This is not a UE6 render, engine Scene Graph object or Play session."
+     (evidence/canonical-scene-preview-3d.png)
+  2. Two Ui (2d, 3 entities, 1 parent link, after the earlier Add entity; digest b04000742f51):
+     - Root (x 0 y 0 z 0; ButtonHandler:csharp · Hud:cui) and Entity 3 (x 0 y 0 z 0; no components)
+       share position 0,0,0 and are now fully visible side by side at the left, marked shared 1/2 and
+       shared 2/2 with amber border/background; Counter (x 1 y 0 z 0) remains at right.
+     - Note: "Main · 2d · 3 entities · 1 parent link · positions mapped X/Y · 2 entities share 1
+       transform position and are offset side by side (marked shared N/M) into a 9to1 canonical data
+       preview. This is not a UE6 render, engine Scene Graph object or Play session."
+     (evidence/canonical-scene-preview-2d-offset-shared.png)
+- Limits: positions still map directly within one group; more than four same-position entities would
+  extend beyond the fixed 820-px canvas (no wrapping/scrolling). 9to1 data preview only; not a UE6
+  viewport/render/Scene Graph object/editor/Play session.

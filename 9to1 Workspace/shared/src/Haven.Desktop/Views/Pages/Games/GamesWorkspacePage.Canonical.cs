@@ -564,16 +564,26 @@ internal sealed partial class GamesWorkspacePage
         if (scene is null) return "No canonical main scene loaded. Create or open a canonical project to preview its scene graph.";
         var links = scene.Entities.Count(entity => entity.Parent is not null);
         var axes = scene.Dimension == "2d" ? "X/Y" : "X/Z";
+        var verticalIndex = scene.Dimension == "2d" ? 1 : 2;
+        var sharedGroups = scene.Entities.GroupBy(entity =>
+                (entity.Transform.Position[0], entity.Transform.Position[verticalIndex]))
+            .Where(group => group.Count() > 1).ToArray();
+        var sharedNote = sharedGroups.Length == 0 ? "" : " · " +
+            sharedGroups.Sum(group => group.Count()) + " entities share " + sharedGroups.Length +
+            " transform position" + (sharedGroups.Length == 1 ? "" : "s") +
+            " and are offset side by side (marked shared N/M)";
         return sceneName + " · " + scene.Dimension + " · " + scene.Entities.Length + " entities · " + links +
-            " parent link" + (links == 1 ? "" : "s") + " · positions mapped " + axes +
+            " parent link" + (links == 1 ? "" : "s") + " · positions mapped " + axes + sharedNote +
             " into a 9to1 canonical data preview. This is not a UE6 render, engine Scene Graph object or Play session.";
     }
 
     /// <summary>Read-only 9to1 data preview of the canonical main scene graph:
     /// each entity appears as a box at its mapped transform position with its
     /// component list, and parent-child links are drawn between boxes. 2D maps
-    /// X/Y and 3D maps X/Z (top-down) into the fixed canvas. This is not a UE6
-    /// viewport, renderer, material/lighting preview or Play session.</summary>
+    /// X/Y and 3D maps X/Z (top-down). Entities sharing a transform position
+    /// are offset side by side with a visible shared N/M marker so none is hidden
+    /// under another. This is not a UE6 viewport, renderer, material/lighting
+    /// preview or Play session.</summary>
     private static Control BuildCanonicalScenePreview(GamesCanonicalScene? scene, string? sceneName)
     {
         if (scene is null)
@@ -609,10 +619,25 @@ internal sealed partial class GamesWorkspacePage
             };
         }
         const double canvasWidth = 820;
-        const double canvasHeight = 220;
         const double nodeWidth = 190;
         const double nodeHeight = 68;
+        const double nodeGap = 8;
         const double margin = 14;
+        var verticalIndex = scene.Dimension == "2d" ? 1 : 2;
+        var horizontal = scene.Entities.Select(entity => entity.Transform.Position[0]).ToArray();
+        var vertical = scene.Entities.Select(entity => entity.Transform.Position[verticalIndex]).ToArray();
+        var groups = new Dictionary<(double H, double V), List<int>>();
+        for (var index = 0; index < scene.Entities.Length; index++)
+        {
+            var key = (horizontal[index], vertical[index]);
+            if (!groups.TryGetValue(key, out var group))
+            {
+                group = [];
+                groups[key] = group;
+            }
+            group.Add(index);
+        }
+        var canvasHeight = 220.0;
         var canvas = new Avalonia.Controls.Canvas
         {
             Width = canvasWidth,
@@ -620,19 +645,29 @@ internal sealed partial class GamesWorkspacePage
             Background = new SolidColorBrush(Color.Parse("#1B1E24")),
             ClipToBounds = true
         };
-        var verticalIndex = scene.Dimension == "2d" ? 1 : 2;
-        var horizontal = scene.Entities.Select(entity => entity.Transform.Position[0]).ToArray();
-        var vertical = scene.Entities.Select(entity => entity.Transform.Position[verticalIndex]).ToArray();
         var minH = horizontal.Min(); var maxH = horizontal.Max();
         var minV = vertical.Min(); var maxV = vertical.Max();
         var centers = new Dictionary<string, (double X, double Y)>(StringComparer.Ordinal);
+        var sharedOrder = new Dictionary<string, (int Index, int Count)>(StringComparer.Ordinal);
         for (var index = 0; index < scene.Entities.Length; index++)
         {
             var centerX = MapPreviewValue(horizontal[index], minH, maxH, margin + nodeWidth / 2,
                 canvasWidth - margin - nodeWidth / 2);
             var mappedY = MapPreviewValue(vertical[index], minV, maxV, margin + nodeHeight / 2,
                 canvasHeight - margin - nodeHeight / 2);
-            centers[scene.Entities[index].Id] = (centerX, canvasHeight - mappedY);
+            var centerY = Math.Clamp(canvasHeight - mappedY, margin + nodeHeight / 2,
+                canvasHeight - margin - nodeHeight / 2);
+            var group = groups[(horizontal[index], vertical[index])];
+            if (group.Count > 1)
+            {
+                var slot = group.IndexOf(index);
+                var totalWidth = group.Count * nodeWidth + (group.Count - 1) * nodeGap;
+                var maxLeft = Math.Max(margin, canvasWidth - margin - totalWidth);
+                var left = Math.Clamp(centerX - totalWidth / 2, margin, maxLeft);
+                centerX = left + nodeWidth / 2 + slot * (nodeWidth + nodeGap);
+                sharedOrder[scene.Entities[index].Id] = (slot + 1, group.Count);
+            }
+            centers[scene.Entities[index].Id] = (centerX, centerY);
         }
         // Connector lines are added first so node boxes paint above them.
         foreach (var entity in scene.Entities)
@@ -653,12 +688,15 @@ internal sealed partial class GamesWorkspacePage
             var center = centers[entity.Id];
             var components = entity.Components.Length == 0 ? "no components" :
                 string.Join(" · ", entity.Components.Select(component => component.Name + ":" + component.Type));
+            (int Index, int Count)? shared = null;
+            if (sharedOrder.TryGetValue(entity.Id, out var sharedMarker)) shared = sharedMarker;
             var node = new Border
             {
                 Width = nodeWidth,
                 Height = nodeHeight,
-                Background = new SolidColorBrush(Color.Parse("#2B303A")),
-                BorderBrush = new SolidColorBrush(Color.Parse(entity.Parent is null ? "#7AA2F7" : "#4A5568")),
+                Background = new SolidColorBrush(Color.Parse(shared is not null ? "#343B48" : "#2B303A")),
+                BorderBrush = new SolidColorBrush(Color.Parse(shared is not null ? "#E5B567" :
+                    entity.Parent is null ? "#7AA2F7" : "#4A5568")),
                 BorderThickness = new Avalonia.Thickness(1),
                 CornerRadius = new Avalonia.CornerRadius(8),
                 Padding = new Avalonia.Thickness(8, 5),
@@ -683,9 +721,11 @@ internal sealed partial class GamesWorkspacePage
                         {
                             Text = "x " + FormatPreviewNumber(entity.Transform.Position[0]) +
                                    "  y " + FormatPreviewNumber(entity.Transform.Position[1]) +
-                                   "  z " + FormatPreviewNumber(entity.Transform.Position[2]),
+                                   "  z " + FormatPreviewNumber(entity.Transform.Position[2]) +
+                                   (shared is { } marker ? " · shared " + marker.Index + "/" + marker.Count : ""),
                             FontSize = 10,
-                            Foreground = new SolidColorBrush(Color.Parse("#8FA0B8"))
+                            Foreground = new SolidColorBrush(Color.Parse(shared is not null ? "#F2D49B" : "#8FA0B8")),
+                            TextTrimming = TextTrimming.CharacterEllipsis
                         }
                     }
                 }
