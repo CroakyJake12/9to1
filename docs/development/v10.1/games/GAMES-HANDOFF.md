@@ -690,9 +690,17 @@ Lead-verified on the rebuilt Release product; QA should repeat independently.
    parent links, and note `positions mapped X/Z · 2 entities share 1 transform position and are offset
    side by side (marked shared N/M)`. Evidence: `canonical-scene-preview-3d.png`,
    `canonical-scene-preview-2d-offset-shared.png`.
-5. An empty scene (if constructed in a disposable fixture) must show the explicit empty-state message, not
-   a placeholder node. More than four same-position entities extend beyond the fixed 820-px canvas; this
-   is a data preview, not a wrapping layout/UE6 renderer.
+5. Large shared-position group: create a disposable project with 5 entities (Root + 4 children) all at
+   `0,0,0`. Expect `SCENE_GRAPH ... entities=5 links=4` and all five `NODE` lines at `pos=0,0,0`. In the
+   preview, four boxes must fill row 1 (Root `shared 1/5`, Child1 `2/5`, Child2 `3/5`, Child3 `4/5`) and
+   Child4 `shared 5/5` must appear on row 2, all amber and unclipped; the note must say `5 entities
+   share 1 transform position and wrap side by side at 4 per row (marked shared N/M)`. The canvas height
+   grows beyond 220px when wrapped rows or multiple vertical bands need it; the panel scrolls. Evidence:
+   `canonical-scene-preview-shared-five.png`, `canonical-scene-preview-shared-five-note.png`.
+6. Regression: recheck Three D (`positions mapped X/Z · 2 entities share 1 transform position and are
+   offset side by side`; HighZ/Twin top-left, LateralX right middle, Root bottom-left; canvas 252px tall).
+   Vertical levels are ordered row bands rather than proportional spacing. An empty scene shows the
+   explicit empty-state message. This is a 9to1 data preview, not a UE6 renderer.
 5. Recheck §11–§16 error/state checks. Still not delivered: UE6 editor/Play/Stop, engine Scene Graph
    object, UE6 material/lighting/camera render, Verse/TIB transaction, packaging. UE6 build remains gated
    on a dedicated host with RAM/swap headroom; no Setup/UBT was started.

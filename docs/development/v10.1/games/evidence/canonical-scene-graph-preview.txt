@@ -76,3 +76,35 @@ Limits:
 - Limits: positions still map directly within one group; more than four same-position entities would
   extend beyond the fixed 820-px canvas (no wrapping/scrolling). 9to1 data preview only; not a UE6
   viewport/render/Scene Graph object/editor/Play session.
+
+23 December follow-up — larger shared-position groups wrap at 4 per row; five-node UI check
+- Preview layout now maps each vertical level to a row band (height = max wrapped rows at that level) and
+  canvas height grows as needed: max(220, margin*2 + sum(level band heights) + gaps). Shared-position
+  entities are laid out in a grid of at most 4 columns (190px boxes + 8px gaps fit 820px canvas within 14px
+  margins), wrapping to additional rows. Each node keeps its shared N/M marker; note says "wrap side by side
+  at 4 per row" when any shared group has more than 4 entities.
+- CLI on disposable `/tmp/opencode/games-home21/Documents/9to1/Games/Shared Five`:
+  SCENE_GRAPH name=Main dimension=2d entities=5 links=4
+  NODE name=Root parent=- pos=0,0,0 components=(none)
+  NODE name=Child1 parent=Root pos=0,0,0 components=(none)
+  NODE name=Child2 parent=Root pos=0,0,0 components=(none)
+  NODE name=Child3 parent=Root pos=0,0,0 components=(none)
+  NODE name=Child4 parent=Root pos=0,0,0 components=(none)
+  verify=ok project=Shared Five scenes=1 sceneEntities=5 assets=0 map=6
+  digest=8606ca50b9175aee52de0c4d224cb388e91e44ec72bd40b432834ec71715387f
+- Real rebuilt product UI on Xvfb :88, profile games-profile21:
+  Opened Shared Five (project 0e2b8fd8a0b141d3b9c6a69e3fb5f351). The preview showed all five same-position
+  entities without clipping:
+    row 1 (y 14..82): Root (shared 1/5), Child1 (2/5), Child2 (3/5), Child3 (4/5) across x=14..798;
+    row 2: Child4 (shared 5/5) at x=315..505; amber borders/background; blue parent links visible.
+  Note: "Main · 2d · 5 entities · 4 parent links · positions mapped X/Y · 5 entities share 1 transform
+  position and wrap side by side at 4 per row (marked shared N/M) into a 9to1 canonical data preview.
+  This is not a UE6 render, engine Scene Graph object or Play session."
+  (evidence/canonical-scene-preview-shared-five.png, canonical-scene-preview-shared-five-note.png)
+- Regression: opened Three D again with the row-band layout; HighZ/Twin (0,5,4) top-left shared 1/2 and
+  2/2, LateralX (3,0,1) right middle, Root (0,0,0) bottom-left, all visible with parent links and the same
+  `positions mapped X/Z · 2 entities share 1 transform position and are offset side by side` note; canvas grew
+  from 220 to 252px to space the three Z bands. (evidence/canonical-scene-preview-3d-row-layout.png)
+- Limits: vertical levels are now ordered row bands rather than proportional Z spacing; shared groups wrap
+  at 4 per row and can make the canvas taller, so the panel scrolls rather than clipping. 9to1 data preview
+  only; not a UE6 viewport/render/Scene Graph object/editor/Play session.

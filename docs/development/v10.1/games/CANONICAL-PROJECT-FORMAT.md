@@ -394,9 +394,11 @@ above Exposed C# properties. `scene-graph <projectRoot>` prints the same main-sc
   says this is not a UE6 render, engine Scene Graph object or Play session.
 - Missing/empty scenes show an explicit empty state. The preview refreshes after Open/Add entity/Attach
   C#/property/asset/Add HUD/Stage.
-- Entities sharing a transform position are offset side by side (amber background/border, transform line
-  adds `shared N/M`) and the note states `N entities share M transform position(s) and are offset side by
-  side (marked shared N/M)`. They no longer hide under one another.
+- Entities sharing a transform position are offset side by side and wrap at **4 per row** (amber
+  background/border, transform line adds `shared N/M`); the note states `N entities share M transform
+  position(s) and wrap side by side at 4 per row (marked shared N/M)` when a group is larger than four.
+  Vertical transform levels become ordered row bands; canvas height grows as max(220, bands + gaps), so the
+  panel scrolls instead of clipping larger groups. They no longer hide under one another.
 - Real UI verified on the two-UI CUI fixture `Two Ui`: `Main · 2d · 2 entities · 1 parent link` with Root
   (0,0,0; ButtonHandler:csharp · Hud:cui) connected to Counter (1,0,0; ResetHandler:csharp · Hud2:cui).
   After Add entity, preview showed 3 entities/digest b04000742f51; Root and Entity 3 (both 0,0,0) were
@@ -406,11 +408,18 @@ above Exposed C# properties. `scene-graph <projectRoot>` prints the same main-sc
   02dd38788c9b, 4 entities, 3 parent links): HighZ and Twin at `0,5,4` appeared side by side at top-left
   (shared 1/2, 2/2; Y=5 ignored by top-down X/Z mapping), LateralX at `3,0,1` at right lower, Root at
   `0,0,0` at bottom-left, with blue parent links and note `positions mapped X/Z`.
+- Large shared group real UI verified on disposable `Shared Five` (5 entities, 4 parent links, all at
+  `0,0,0`, digest 8606ca50b917…): preview showed row 1 with Root/Child1/Child2/Child3 (`shared 1/5`…
+  `4/5`) across x=14..798, row 2 with Child4 (`shared 5/5`) at x=315..505, no clipping; note
+  `Main · 2d · 5 entities · 4 parent links · positions mapped X/Y · 5 entities share 1 transform position
+  and wrap side by side at 4 per row (marked shared N/M) …`.
 - Evidence: `evidence/canonical-scene-preview-two-entities.png`,
   `evidence/canonical-scene-preview-after-add-entity.png`,
   `evidence/canonical-scene-preview-3d.png`,
   `evidence/canonical-scene-preview-2d-offset-shared.png`,
+  `evidence/canonical-scene-preview-shared-five.png`,
+  `evidence/canonical-scene-preview-shared-five-note.png`,
   `evidence/canonical-scene-graph-preview.txt`.
 - Limits: 9to1-side data preview only; no UE6 viewport, materials, lighting, camera, engine Scene Graph
-  object, editor or Play/Stop. More than four same-position entities extend beyond the fixed 820-px canvas
-  (no wrapping/scrolling within the preview).
+  object, editor or Play/Stop. Vertical levels are ordered row bands rather than proportional spacing;
+  larger shared groups wrap at 4 per row and grow the canvas height (panel scrolls), all within 820 px width.

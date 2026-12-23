@@ -568,10 +568,12 @@ internal sealed partial class GamesWorkspacePage
         var sharedGroups = scene.Entities.GroupBy(entity =>
                 (entity.Transform.Position[0], entity.Transform.Position[verticalIndex]))
             .Where(group => group.Count() > 1).ToArray();
+        var wraps = sharedGroups.Any(group => group.Count() > 4);
         var sharedNote = sharedGroups.Length == 0 ? "" : " · " +
             sharedGroups.Sum(group => group.Count()) + " entities share " + sharedGroups.Length +
             " transform position" + (sharedGroups.Length == 1 ? "" : "s") +
-            " and are offset side by side (marked shared N/M)";
+            (wraps ? " and wrap side by side at 4 per row" : " and are offset side by side") +
+            " (marked shared N/M)";
         return sceneName + " · " + scene.Dimension + " · " + scene.Entities.Length + " entities · " + links +
             " parent link" + (links == 1 ? "" : "s") + " · positions mapped " + axes + sharedNote +
             " into a 9to1 canonical data preview. This is not a UE6 render, engine Scene Graph object or Play session.";
@@ -581,9 +583,10 @@ internal sealed partial class GamesWorkspacePage
     /// each entity appears as a box at its mapped transform position with its
     /// component list, and parent-child links are drawn between boxes. 2D maps
     /// X/Y and 3D maps X/Z (top-down). Entities sharing a transform position
-    /// are offset side by side with a visible shared N/M marker so none is hidden
-    /// under another. This is not a UE6 viewport, renderer, material/lighting
-    /// preview or Play session.</summary>
+    /// are offset side by side and wrap at four per row with a visible shared
+    /// N/M marker, so none is hidden under another or clipped by the fixed
+    /// width. The canvas height grows when wrapped rows need more space. This is
+    /// not a UE6 viewport, renderer, material/lighting preview or Play session.</summary>
     private static Control BuildCanonicalScenePreview(GamesCanonicalScene? scene, string? sceneName)
     {
         if (scene is null)
@@ -622,6 +625,7 @@ internal sealed partial class GamesWorkspacePage
         const double nodeWidth = 190;
         const double nodeHeight = 68;
         const double nodeGap = 8;
+        const double rowGap = 10;
         const double margin = 14;
         var verticalIndex = scene.Dimension == "2d" ? 1 : 2;
         var horizontal = scene.Entities.Select(entity => entity.Transform.Position[0]).ToArray();
@@ -637,7 +641,27 @@ internal sealed partial class GamesWorkspacePage
             }
             group.Add(index);
         }
-        var canvasHeight = 220.0;
+        var maxColumns = Math.Max(1, (int)Math.Floor((canvasWidth - 2 * margin + nodeGap) / (nodeWidth + nodeGap)));
+        var levels = vertical.Distinct().OrderByDescending(value => value).ToArray();
+        var levelBands = new Dictionary<double, (double Top, double Height)>();
+        var totalHeight = margin * 2;
+        foreach (var level in levels)
+        {
+            var rows = groups.Where(pair => pair.Key.V == level)
+                .Max(pair => (pair.Value.Count + maxColumns - 1) / maxColumns);
+            var height = rows * nodeHeight + (rows - 1) * nodeGap;
+            levelBands[level] = (0, height);
+            totalHeight += height;
+        }
+        totalHeight += rowGap * Math.Max(0, levels.Length - 1);
+        var canvasHeight = Math.Max(220, totalHeight);
+        var bandCursor = margin + (canvasHeight - totalHeight) / 2;
+        foreach (var level in levels)
+        {
+            var height = levelBands[level].Height;
+            levelBands[level] = (bandCursor, height);
+            bandCursor += height + rowGap;
+        }
         var canvas = new Avalonia.Controls.Canvas
         {
             Width = canvasWidth,
@@ -646,27 +670,30 @@ internal sealed partial class GamesWorkspacePage
             ClipToBounds = true
         };
         var minH = horizontal.Min(); var maxH = horizontal.Max();
-        var minV = vertical.Min(); var maxV = vertical.Max();
         var centers = new Dictionary<string, (double X, double Y)>(StringComparer.Ordinal);
         var sharedOrder = new Dictionary<string, (int Index, int Count)>(StringComparer.Ordinal);
         for (var index = 0; index < scene.Entities.Length; index++)
         {
             var centerX = MapPreviewValue(horizontal[index], minH, maxH, margin + nodeWidth / 2,
                 canvasWidth - margin - nodeWidth / 2);
-            var mappedY = MapPreviewValue(vertical[index], minV, maxV, margin + nodeHeight / 2,
-                canvasHeight - margin - nodeHeight / 2);
-            var centerY = Math.Clamp(canvasHeight - mappedY, margin + nodeHeight / 2,
-                canvasHeight - margin - nodeHeight / 2);
             var group = groups[(horizontal[index], vertical[index])];
+            var rows = (group.Count + maxColumns - 1) / maxColumns;
+            var band = levelBands[vertical[index]];
+            var groupHeight = rows * nodeHeight + (rows - 1) * nodeGap;
+            var groupTop = band.Top + (band.Height - groupHeight) / 2;
+            var slot = group.IndexOf(index);
+            var row = slot / maxColumns;
+            var column = slot % maxColumns;
             if (group.Count > 1)
             {
-                var slot = group.IndexOf(index);
-                var totalWidth = group.Count * nodeWidth + (group.Count - 1) * nodeGap;
+                var columnsInRow = Math.Min(maxColumns, group.Count - row * maxColumns);
+                var totalWidth = columnsInRow * nodeWidth + (columnsInRow - 1) * nodeGap;
                 var maxLeft = Math.Max(margin, canvasWidth - margin - totalWidth);
                 var left = Math.Clamp(centerX - totalWidth / 2, margin, maxLeft);
-                centerX = left + nodeWidth / 2 + slot * (nodeWidth + nodeGap);
+                centerX = left + nodeWidth / 2 + column * (nodeWidth + nodeGap);
                 sharedOrder[scene.Entities[index].Id] = (slot + 1, group.Count);
             }
+            var centerY = groupTop + nodeHeight / 2 + row * (nodeHeight + nodeGap);
             centers[scene.Entities[index].Id] = (centerX, centerY);
         }
         // Connector lines are added first so node boxes paint above them.
