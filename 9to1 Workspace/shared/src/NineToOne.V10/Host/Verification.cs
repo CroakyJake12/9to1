@@ -283,6 +283,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.flow-placement-inspector-width", FlowPlacementInspectorWidthAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-formatting-sources-change", FlowFormattingSourcesChangeAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-edit-return-refresh", FlowEditReturnRefreshAsync).ConfigureAwait(false);
+        await Add(checks, "dev.flow-find-agent-share", FlowFindAgentShareAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -46155,6 +46156,165 @@ public sealed class VerificationRunner
             "Pinned/no-permission policy, blank Flow/placement/anchor/saving/labels/state/cached strings, incomplete placeholder actions or disabled edit/return/refresh/section safeguards were treated as valid");
 
         return "Flow edit and return: Open original opens the canonical owner at the referenced section or its pinned revision in read-only history; Edit original appears only when the current source policy and permissions allow editing, and a pinned historical preview offers a distinct Open current original route; the return location records Flow, placement and content anchor and returning restores that position even if another placement moved; source edits stay in the source's history while Flow Undo addresses composition; the source's saving state remains visible until its actual operation completes. Refresh and unavailable content: a Live refresh uses the latest acknowledged revision and preserves the nearest reading anchor; while the user is editing that source region the placement shows Update pending until reconciled; missing sections show Section unavailable, deleted sources Original unavailable and denied access Access required; placeholders retain the permitted source name, placement dimensions and Retry/Change source/Open details actions; cached revisions are labelled with date and policy and never shown after access revocation where retention is no longer permitted. The Search, agents and distribution section is declared. Validation certified\";";
+    }
+
+    private async Task<string> FlowFindAgentShareAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FlowDiscoverySharingView> FlowAsync(FlowDiscoverySharingRequest request) =>
+            await rt.FlowDiscoverySharing.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await FlowAsync(new FlowDiscoverySharingRequest("FindAgentShare",
+            DocumentId: "flow-doc-1", Query: "risks",
+            AuthoredMatches: ["Authored: Risks summary · placement-2"],
+            SourceMatches: ["Source: Risks · same original #s1 · placement-3",
+                "Source: Risks · same original #s1 · placement-5"],
+            AskedAiScope: "This Flow",
+            IncludedSources: ["Quarterly plan › Risks"],
+            UnavailableSections: ["Sales workbook › Metrics"],
+            AnswerCitations: ["Quarterly plan › Risks · original source-doc-1#s1"],
+            AnswerAppearanceLink: "placement-3",
+            FindSearchesAuthoredContentAndAuthorisedRenderedSourceSectionsGroupedByPlacement: true,
+            FindSearchesUnauthorisedOrRenderedOnlyUnapprovedSources: true,
+            SameSourceRegionTwiceProducesTwoLocationsWithOneOriginalIdentity: true,
+            SameOriginalCreatesDistinctOriginalIdentitiesOrMergesLocations: true,
+            OpeningEitherScrollsToChosenAppearance: true,
+            OpeningResultScrollsToWrongAppearance: true,
+            AskAiInSharedSearchPanelUsesThisFlowInitialScopeAndShowsIncludedSourcesAndUnavailableSections: true,
+            AskAiDefaultsToWholeWorkspaceOrHidesUnavailableSections: true,
+            AnswerCitesOriginalSectionsAndMayLinkToFlowAppearance: true,
+            AnswerFabricatesCitationOrImpliesUnavailableRead: true,
+            NeverImpliesUnavailableSourceWasRead: true,
+            ConversationId: "flow-conv-1", SelectedPlacement: "placement-3",
+            AuthorisedOriginals: ["Quarterly plan · Live · rev 12",
+                "Sales workbook · Pinned · rev 7"],
+            RequestIntent: "Summarise report", ProposalType: "Flow-owned proposal",
+            AgentBarOpensExistingFlowConversationWithFlowAndSelectedPlacementContext: true,
+            AgentBarStartsSeparateConversationOrOmitsSelectedPlacementContext: true,
+            SourcePanelListsAuthorisedOriginalsAndLivePinnedRevisions: true,
+            SourcePanelIncludesUnauthorisedOriginalsOrLosesRevisions: true,
+            SummariseOrRearrangeProducesFlowOwnedProposal: true,
+            SummariseChangesSourceOrChangeSourceBecomesFlowOwnedEdit: true,
+            ChangeSourceRequestOpensOwnerScopedEditAndReview: true,
+            OpenInSpacesContinuesSameConversation: true,
+            OpenInSpacesForksConversation: true,
+            InlineReportAssistantUsesSameScopedConversationNotSecondTaskMemoryOrHistory: true,
+            InlineAssistantCreatesSecondTaskMemoryOrHistory: true,
+            ConfirmedConversationRecordsRetainObservedIdentitiesAndProvenanceThroughMigration: true,
+            MigrationLosesConfirmedConversationIdentityOrProvenance: true,
+            Audience: ["Team members", "Reviewers"],
+            DependentOriginals: ["Write · Quarterly plan · recipients can view",
+                "Data · Sales workbook · recipients cannot view"],
+            ShareOpensHostAudienceControlsWithSourceAccessChecklist: true,
+            EachDependentOriginalShowsWhetherProposedRecipientsCanView: true,
+            EachDependentOriginalHidesRecipientAccess: true,
+            ShareOriginalsInvokesExplicitSourceOwnerSharingIncludeSnapshotPreparesPermittedCapturedCopyKeepRestrictedLeavesAccessPlaceholders: true,
+            ShareBypassesSourceOwnerSharingOrAutoSnapshotsRestrictedContent: true,
+            PrimaryShareFlowShowsReviewedHostAudienceAndDependencyOutcomeBeforeCommit: true,
+            ShareCommitsWithoutReviewOrCancelsPendingChanges: true,
+            CancellingLeavesPendingHostChangesUncommittedIndependentlyCompletedSourceGrantsListedAsSeparateEffects: true,
+            CancellingHidesCompletedIndependentSourceGrants: true,
+            CompletedIndependentGrants: ["Data source-owner grant completed"]))
+            .ConfigureAwait(false);
+        Expect(all.FindSearchesAuthoredContentAndAuthorisedRenderedSourceSectionsGroupedByPlacement &&
+               !all.FindSearchesUnauthorisedOrRenderedOnlyUnapprovedSources &&
+               all.SameSourceRegionTwiceProducesTwoLocationsWithOneOriginalIdentity &&
+               !all.SameOriginalCreatesDistinctOriginalIdentitiesOrMergesLocations &&
+               all.OpeningEitherScrollsToChosenAppearance &&
+               !all.OpeningResultScrollsToWrongAppearance &&
+               all.AskAiInSharedSearchPanelUsesThisFlowInitialScopeAndShowsIncludedSourcesAndUnavailableSections &&
+               !all.AskAiDefaultsToWholeWorkspaceOrHidesUnavailableSections &&
+               all.AnswerCitesOriginalSectionsAndMayLinkToFlowAppearance &&
+               !all.AnswerFabricatesCitationOrImpliesUnavailableRead &&
+               all.NeverImpliesUnavailableSourceWasRead &&
+               all.AgentBarOpensExistingFlowConversationWithFlowAndSelectedPlacementContext &&
+               !all.AgentBarStartsSeparateConversationOrOmitsSelectedPlacementContext &&
+               all.SourcePanelListsAuthorisedOriginalsAndLivePinnedRevisions &&
+               !all.SourcePanelIncludesUnauthorisedOriginalsOrLosesRevisions &&
+               all.SummariseOrRearrangeProducesFlowOwnedProposal &&
+               !all.SummariseChangesSourceOrChangeSourceBecomesFlowOwnedEdit &&
+               all.ChangeSourceRequestOpensOwnerScopedEditAndReview &&
+               all.OpenInSpacesContinuesSameConversation &&
+               !all.OpenInSpacesForksConversation &&
+               all.InlineReportAssistantUsesSameScopedConversationNotSecondTaskMemoryOrHistory &&
+               !all.InlineAssistantCreatesSecondTaskMemoryOrHistory &&
+               all.ConfirmedConversationRecordsRetainObservedIdentitiesAndProvenanceThroughMigration &&
+               !all.MigrationLosesConfirmedConversationIdentityOrProvenance &&
+               all.ShareOpensHostAudienceControlsWithSourceAccessChecklist &&
+               all.EachDependentOriginalShowsWhetherProposedRecipientsCanView &&
+               !all.EachDependentOriginalHidesRecipientAccess &&
+               all.ShareOriginalsInvokesExplicitSourceOwnerSharingIncludeSnapshotPreparesPermittedCapturedCopyKeepRestrictedLeavesAccessPlaceholders &&
+               !all.ShareBypassesSourceOwnerSharingOrAutoSnapshotsRestrictedContent &&
+               all.PrimaryShareFlowShowsReviewedHostAudienceAndDependencyOutcomeBeforeCommit &&
+               !all.ShareCommitsWithoutReviewOrCancelsPendingChanges &&
+               all.CancellingLeavesPendingHostChangesUncommittedIndependentlyCompletedSourceGrantsListedAsSeparateEffects &&
+               !all.CancellingHidesCompletedIndependentSourceGrants,
+            "Flow Find/agent/share did not satisfy authored+authorised-source placement-grouped find, one-original/two-location identity, chosen-appearance scroll, This Flow Ask-AI scope with included/unavailable lists, cited/linked answers not implying unavailable reads, existing-conversation selected-placement context, authorised Live/Pinned originals, Flow-owned proposals vs owner-scoped source edits, same-conversation Open in Spaces/inline assistant, migration identity/provenance, host audience checklist/recipient visibility, explicit owner sharing/snapshot/restricted placeholders, reviewed Share Flow commitment or Cancel pending-vs-completed-independent-grant reporting");
+
+        var wrong = await FlowAsync(new FlowDiscoverySharingRequest("FindAgentShare",
+            Query: "", AuthoredMatches: [], SourceMatches: ["Source: Risks"],
+            AskedAiScope: "Whole workspace", IncludedSources: [],
+            UnavailableSections: [], AnswerCitations: [],
+            AnswerAppearanceLink: "",
+            FindSearchesAuthoredContentAndAuthorisedRenderedSourceSectionsGroupedByPlacement: true,
+            FindSearchesUnauthorisedOrRenderedOnlyUnapprovedSources: false,
+            SameSourceRegionTwiceProducesTwoLocationsWithOneOriginalIdentity: true,
+            OpeningEitherScrollsToChosenAppearance: true,
+            OpeningResultScrollsToWrongAppearance: false,
+            AskAiInSharedSearchPanelUsesThisFlowInitialScopeAndShowsIncludedSourcesAndUnavailableSections: true,
+            AskAiDefaultsToWholeWorkspaceOrHidesUnavailableSections: false,
+            AnswerCitesOriginalSectionsAndMayLinkToFlowAppearance: true,
+            AnswerFabricatesCitationOrImpliesUnavailableRead: false,
+            NeverImpliesUnavailableSourceWasRead: false,
+            ConversationId: "", SelectedPlacement: "",
+            AgentBarOpensExistingFlowConversationWithFlowAndSelectedPlacementContext: true,
+            AgentBarStartsSeparateConversationOrOmitsSelectedPlacementContext: false,
+            AuthorisedOriginals: [], RequestIntent: "", ProposalType: "",
+            SourcePanelListsAuthorisedOriginalsAndLivePinnedRevisions: true,
+            SourcePanelIncludesUnauthorisedOriginalsOrLosesRevisions: false,
+            SummariseOrRearrangeProducesFlowOwnedProposal: true,
+            SummariseChangesSourceOrChangeSourceBecomesFlowOwnedEdit: false,
+            ChangeSourceRequestOpensOwnerScopedEditAndReview: false,
+            OpenInSpacesContinuesSameConversation: false,
+            OpenInSpacesForksConversation: false,
+            InlineReportAssistantUsesSameScopedConversationNotSecondTaskMemoryOrHistory: false,
+            InlineAssistantCreatesSecondTaskMemoryOrHistory: false,
+            ConfirmedConversationRecordsRetainObservedIdentitiesAndProvenanceThroughMigration: false,
+            MigrationLosesConfirmedConversationIdentityOrProvenance: false,
+            Audience: [], DependentOriginals: [],
+            ShareOpensHostAudienceControlsWithSourceAccessChecklist: true,
+            EachDependentOriginalShowsWhetherProposedRecipientsCanView: true,
+            EachDependentOriginalHidesRecipientAccess: false,
+            ShareOriginalsInvokesExplicitSourceOwnerSharingIncludeSnapshotPreparesPermittedCapturedCopyKeepRestrictedLeavesAccessPlaceholders: false,
+            ShareBypassesSourceOwnerSharingOrAutoSnapshotsRestrictedContent: false,
+            PrimaryShareFlowShowsReviewedHostAudienceAndDependencyOutcomeBeforeCommit: false,
+            ShareCommitsWithoutReviewOrCancelsPendingChanges: false,
+            CancellingLeavesPendingHostChangesUncommittedIndependentlyCompletedSourceGrantsListedAsSeparateEffects: true,
+            CancellingHidesCompletedIndependentSourceGrants: false,
+            CompletedIndependentGrants: []))
+            .ConfigureAwait(false);
+        Expect(!wrong.FindSearchesAuthoredContentAndAuthorisedRenderedSourceSectionsGroupedByPlacement &&
+               !wrong.SameSourceRegionTwiceProducesTwoLocationsWithOneOriginalIdentity &&
+               !wrong.OpeningEitherScrollsToChosenAppearance &&
+               !wrong.AskAiInSharedSearchPanelUsesThisFlowInitialScopeAndShowsIncludedSourcesAndUnavailableSections &&
+               !wrong.AnswerCitesOriginalSectionsAndMayLinkToFlowAppearance &&
+               !wrong.NeverImpliesUnavailableSourceWasRead &&
+               !wrong.AgentBarOpensExistingFlowConversationWithFlowAndSelectedPlacementContext &&
+               !wrong.SourcePanelListsAuthorisedOriginalsAndLivePinnedRevisions &&
+               !wrong.SummariseOrRearrangeProducesFlowOwnedProposal &&
+               !wrong.ChangeSourceRequestOpensOwnerScopedEditAndReview &&
+               !wrong.OpenInSpacesContinuesSameConversation &&
+               !wrong.InlineReportAssistantUsesSameScopedConversationNotSecondTaskMemoryOrHistory &&
+               !wrong.ConfirmedConversationRecordsRetainObservedIdentitiesAndProvenanceThroughMigration &&
+               !wrong.ShareOpensHostAudienceControlsWithSourceAccessChecklist &&
+               !wrong.EachDependentOriginalShowsWhetherProposedRecipientsCanView &&
+               !wrong.ShareOriginalsInvokesExplicitSourceOwnerSharingIncludeSnapshotPreparesPermittedCapturedCopyKeepRestrictedLeavesAccessPlaceholders &&
+               !wrong.PrimaryShareFlowShowsReviewedHostAudienceAndDependencyOutcomeBeforeCommit &&
+               !wrong.CancellingLeavesPendingHostChangesUncommittedIndependentlyCompletedSourceGrantsListedAsSeparateEffects,
+            "Blank query/scope/link/conversation/intent/proposal strings, incomplete find/source/authorised/audience/dependent/grant lists or disabled discovery/agent/sharing safeguards were treated as valid");
+
+        return "Flow Find and AI search: Find searches authored content and authorised rendered source sections grouping matches by placement; the same source region appearing twice yields two locations with one original identity and opening either scrolls to the chosen appearance; Ask AI uses This Flow as its initial scope, shows included sources and unavailable sections, cites original sections, may link to a Flow appearance and never implies an unavailable source was read. Contextual agent: the bottom agent bar opens the existing Flow conversation with the Flow and selected placement as explicit context; the source panel lists authorised originals and their Live/Pinned revisions; summarise/rearrange requests produce Flow-owned proposals while change-source requests open the owner's scoped edit and review; Open in Spaces continues the same conversation; the inline Report assistant is the same scoped conversation rather than a second task, memory or history; confirmed conversation records retain identities and provenance through migration. Share and source access: Share opens host audience controls with a source-access checklist showing whether proposed recipients can view each dependent original; Share originals invokes explicit source-owner sharing, Include snapshot prepares a permitted captured copy and Keep restricted references leaves unavailable originals as access placeholders; the primary Share Flow action shows the reviewed host audience and dependency outcome before commitment; Cancel leaves pending host changes uncommitted while independently completed source grants remain listed as separate effects. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

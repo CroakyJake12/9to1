@@ -299,6 +299,7 @@ public sealed class V10Runtime
         FlowPlacement = new FlowPlacementService();
         FlowSources = new FlowSourcesService();
         FlowReturnRefresh = new FlowReturnRefreshService();
+        FlowDiscoverySharing = new FlowDiscoverySharingService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -562,6 +563,7 @@ public sealed class V10Runtime
     public IFlowPlacementService FlowPlacement { get; }
     public IFlowSourcesService FlowSources { get; }
     public IFlowReturnRefreshService FlowReturnRefresh { get; }
+    public IFlowDiscoverySharingService FlowDiscoverySharing { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
