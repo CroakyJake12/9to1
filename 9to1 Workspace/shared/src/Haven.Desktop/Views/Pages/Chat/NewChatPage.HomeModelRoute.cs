@@ -90,6 +90,7 @@ public sealed partial class NewChatPage
         SetProjectionStatus(_selectedModel is null
             ? "The selected model is unavailable in this conversation. Refresh the model list or choose another model."
             : null);
+        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
         ModelChanged?.Invoke(this, EventArgs.Empty);
         PublishOriginalModelGateVisual();
         return true;

@@ -1271,7 +1271,8 @@ public sealed partial class App
                         {
                             var source = _homeModelSelectionSource ?? _services.GetService<HomeModelSelectionSource>();
                             source?.NotifyRouteCommitted();
-                            if (savedRoute.Category == "chat" && source is not null && originalChrome is not null && originalTab is { } tab &&
+                            if (string.Equals(savedRoute.Category, "chat", StringComparison.OrdinalIgnoreCase) &&
+                                source is not null && originalChrome is not null && originalTab is { } tab &&
                                 originalChat is not null)
                             {
                                 var commit = Interlocked.Increment(ref _chatRouteCommitGeneration);
@@ -1301,7 +1302,11 @@ public sealed partial class App
                         failureSink: _services.GetService<HavenNotificationService>() is { } notifications
                             ? new ModelPickerFailureSink(notifications, () => _chrome?.State.SelectedTabId)
                             : null,
-                        modelProfileRepository: new HomeModelProfileRepository(_home.StateStore));
+                        modelProfileRepository: new HomeModelProfileRepository(_home.StateStore),
+                        presentApproval: _services.GetService<HavenOS.Home.NativeUI.HomeNativeApprovalWindowOwner>() is { } approvals &&
+                            approvals.IsBoundToOriginalComposition(_home)
+                            ? (requestId, token) => approvals.PresentInlineOriginalAsync(_actualWindow, requestId, token)
+                            : null);
                     // Fence publication BEFORE the controller mutates its surface: a retired panel or
                     // actor switch must never publish. Preserves standalone callers (gate null).
                     controller.PublicationGate = () => IsPanelCurrent(generation, actor.ProfileId);

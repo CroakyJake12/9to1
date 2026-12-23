@@ -782,7 +782,8 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
     IHomeModelPickerRuntimeSource? runtimeSource = null,
     IHomeModelContextPolicyRepository? contextPolicyRepository = null,
     IHomeModelPickerFailureSink? failureSink = null,
-    IHomeModelProfileRepository? modelProfileRepository = null)
+    IHomeModelProfileRepository? modelProfileRepository = null,
+    Func<string, CancellationToken, Task>? presentApproval = null)
 {
     private readonly HomeModelPickerRouteEditor _editor = editor ?? throw new ArgumentNullException(nameof(editor));
     private readonly HomeModelSelectionSource? _source = source;
@@ -793,6 +794,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
     private readonly IHomeModelContextPolicyRepository? _contextPolicyRepository = contextPolicyRepository;
     private readonly IHomeModelPickerFailureSink? _failureSink = failureSink;
     private readonly IHomeModelProfileRepository? _modelProfileRepository = modelProfileRepository;
+    private readonly Func<string, CancellationToken, Task>? _presentApproval = presentApproval;
 
     public HomeModelPickerCuiSurface Surface { get; } = surface ?? HomeModelPickerCuiSurface.LoadDefault();
 
@@ -906,7 +908,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
                     HomeModelPickerAction.MoveCandidateUp => Box(Move(action, -1)),
                     HomeModelPickerAction.MoveCandidateDown => Box(Move(action, 1)),
                     HomeModelPickerAction.FinishAudit => await FinishAuditAsync(cancellationToken).ConfigureAwait(false),
-                    HomeModelPickerAction.SaveRoute => Box(await _editor.SaveAsync(cancellationToken).ConfigureAwait(false)),
+                    HomeModelPickerAction.SaveRoute => await SaveRouteAsync(cancellationToken).ConfigureAwait(false),
                     HomeModelPickerAction.DiscardRoute => HomeModelPickerCuiSurface.CanDiscardRoute(_editor.Current)
                         ? Box(await _editor.RefreshAsync(Surface.Scope, Surface.Category, discardUnsavedChanges: true,
                             cancellationToken: cancellationToken).ConfigureAwait(false))
@@ -1319,6 +1321,35 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
             return Box(result);
         }
         return Box(await _editor.FinishAuditAsync(cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>Saves the current route edit. A protected Home route change requires the
+    /// canonical Home approval: the first save creates the exact pending review, the surface
+    /// presents that same request inline, and an approved decision resumes the SAME route edit
+    /// rather than minting another review. A denied/cancelled review publishes the canonical
+    /// refusal and leaves the draft for correction.</summary>
+    private async Task<HomeCoreOperationResult<object>> SaveRouteAsync(CancellationToken cancellationToken)
+    {
+        // Selecting a model can request approval and retain the exact pending review without
+        // presenting it. Resuming Save route presents that SAME request before submitting its
+        // retained approval identity; never mint a second review or claim it before the decision.
+        if (_presentApproval is { } pendingPresenter &&
+            _editor.Current.PendingApprovalRequestId is { Length: > 0 } pendingRequestId)
+        {
+            await pendingPresenter(pendingRequestId, cancellationToken).ConfigureAwait(false);
+            if (!CanPublish()) return Box(await _editor.SaveAsync(cancellationToken).ConfigureAwait(false));
+        }
+        var result = await _editor.SaveAsync(cancellationToken).ConfigureAwait(false);
+        for (var attempt = 0; attempt < 2 && !result.Succeeded && result.Code == "ApprovalRequired" &&
+            _presentApproval is { } present && _editor.Current.PendingApprovalRequestId is { Length: > 0 } requestId; attempt++)
+        {
+            await present(requestId, cancellationToken).ConfigureAwait(false);
+            if (!CanPublish()) return Box(result);
+            // Resume the SAME reviewed edit with its retained approval identity. The provider
+            // revalidates the current actor, route revision and exact approval state before CAS.
+            result = await _editor.SaveAsync(cancellationToken).ConfigureAwait(false);
+        }
+        return Box(result);
     }
 
     private HomeCoreOperationResult<HomeModelRouteContract> Move(HomeModelPickerActionRequest action, int direction)

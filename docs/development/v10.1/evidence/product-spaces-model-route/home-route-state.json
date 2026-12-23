@@ -1,0 +1,41 @@
+{
+  "Records": [
+    {
+      "RecordId": "home.model-route:home.profile:1316a689-d687-44cd-a730-bd05a601af8a:chat",
+      "RecordType": "home.model-route",
+      "SchemaVersion": 1,
+      "Scope": 0,
+      "Authority": 0,
+      "Revision": 1,
+      "Payload": {
+        "RouteId": "home.profile:1316a689-d687-44cd-a730-bd05a601af8a:chat",
+        "Revision": 1,
+        "Scope": 0,
+        "ScopeId": "1316a689-d687-44cd-a730-bd05a601af8a",
+        "Category": 2,
+        "Candidates": [
+          {
+            "Model": {
+              "ProviderId": "dulche-local",
+              "ModelId": "qwen3.8-flash-next-unsloth-ud-iq4_xs",
+              "ArtifactRevision": null,
+              "StableKey": "dulche-local:qwen3.8-flash-next-unsloth-ud-iq4_xs:current"
+            },
+            "Enabled": true,
+            "Order": 0,
+            "ReasoningLevelId": null
+          }
+        ],
+        "Policy": {
+          "AllowLocal": true,
+          "AllowRemote": true,
+          "AllowCloud": false,
+          "AllowFallback": true,
+          "AllowPrivateContextToCloud": false,
+          "AllowedProviders": null,
+          "RequiredCapabilities": null
+        }
+      }
+    }
+  ]
+}

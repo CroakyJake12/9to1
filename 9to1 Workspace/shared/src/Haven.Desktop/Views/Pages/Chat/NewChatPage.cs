@@ -376,6 +376,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
         _preferences.SetModelDefaults(model.Name, _preferences.DefaultEffort);
         RestoreModelAvailabilityStatus();
+        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
         ModelChanged?.Invoke(this, EventArgs.Empty);
         // Choosing a working model changes only the model-backed send gate: the transcript is
         // unchanged and RestoreModelAvailabilityStatus already published the projection, so a
