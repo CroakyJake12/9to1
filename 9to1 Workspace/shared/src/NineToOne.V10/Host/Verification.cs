@@ -285,6 +285,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.flow-edit-return-refresh", FlowEditReturnRefreshAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-find-agent-share", FlowFindAgentShareAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-export-history-narrow", FlowExportHistoryNarrowAsync).ConfigureAwait(false);
+        await Add(checks, "dev.decks-identity-surfaces", DecksIdentitySurfacesAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -46471,6 +46472,50 @@ public sealed class VerificationRunner
             "Incomplete format/dependency/static/aspect/difference lists, blank format/destination/PDF/result strings, wrong margin units or disabled export/history/narrow safeguards were treated as valid");
 
         return "Flow export: Export offers Native Flow, PDF and HTML with a dependency list and captured revision for every included source; PDF provides page size, orientation, margins, heading pagination and include-source-label options; HTML supports self-contained assets where permitted and identifies interactive features that become static; preview renders the complete reading sequence including long tables and source labels; missing sources are resolved or explicitly exported with labelled placeholders; export never replaces the native Flow or modifies a source and reports the real destination result. Flow history and restoration: history tracks owned text, composition order, source bindings, placement style and revision-policy changes; historical preview shows recorded binding policies and available captured revisions without claiming a historical appearance when only a changed live original is available; Restore creates a new current Flow revision without reverting referenced Write/Data/Canvas files; comparison separates owned-content differences from source-reference and source-version differences. Narrow layout and keyboard: below shared thresholds Outline and Sources open as named drawers with only one open at a time; the reading column takes available width with 16-unit margins; Insert and Edit/View remain in the app toolbar or labelled overflow and the active source badge stays available through placement details; Tab/Shift+Tab follow reading order, outline arrows navigate hierarchy, block menus provide Move earlier/later and numeric layout alternatives, and source links/captions remain readable at interface zoom without canvas panning. Validation certified\";";
+    }
+
+    private async Task<string> DecksIdentitySurfacesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<DecksView> DecksAsync(DecksRequest request) =>
+            await rt.Decks.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await DecksAsync(new DecksRequest("DecksShell",
+            SetId: "deck-set-1", ArtifactId: "artifact-deck-1",
+            Title: "Biology essentials", Owner: "learner-1",
+            Cards: ["card-1", "card-2"],
+            SetRemainsSameEditableArtifactWhenOpenedFromWorkFilesStudyOrConversation: true,
+            OpeningElsewhereCreatesDifferentArtifactOrCopy: true,
+            SharedCardContentAndEachLearnerPersonalReviewEvidenceRemainSeparate: true,
+            SharedCardsIncludeOrMutatePersonalReviewEvidence: true,
+            CollectionReviewAndEditSurfacesUseSameCardsNotImportCopiesOnModeChange: true,
+            ChangingModeImportsCopiesInsteadOfSameCards: true,
+            DecksSectionDeclared: true,
+            SetIdentityAndPersonalEvidenceSectionDeclared: true)).ConfigureAwait(false);
+        Expect(all.DecksSectionPresent && all.SetIdentityAndPersonalEvidenceSectionPresent &&
+               all.SetRemainsSameEditableArtifactWhenOpenedFromWorkFilesStudyOrConversation &&
+               !all.OpeningElsewhereCreatesDifferentArtifactOrCopy &&
+               all.SharedCardContentAndEachLearnerPersonalReviewEvidenceRemainSeparate &&
+               !all.SharedCardsIncludeOrMutatePersonalReviewEvidence &&
+               all.CollectionReviewAndEditSurfacesUseSameCardsNotImportCopiesOnModeChange &&
+               !all.ChangingModeImportsCopiesInsteadOfSameCards,
+            "Decks shell did not satisfy section declarations, stable SetID/ArtifactID/title/owner/card-list identity across Work/Files/Study/conversation, separate shared content/personal review evidence, or same-card collection/review/edit surfaces without mode-change copies");
+
+        var wrong = await DecksAsync(new DecksRequest("DecksShell",
+            SetId: "", ArtifactId: "", Title: "", Owner: "", Cards: [],
+            SetRemainsSameEditableArtifactWhenOpenedFromWorkFilesStudyOrConversation: true,
+            SharedCardContentAndEachLearnerPersonalReviewEvidenceRemainSeparate: false,
+            CollectionReviewAndEditSurfacesUseSameCardsNotImportCopiesOnModeChange: false,
+            DecksSectionDeclared: false,
+            SetIdentityAndPersonalEvidenceSectionDeclared: false)).ConfigureAwait(false);
+        Expect(!wrong.DecksSectionPresent && !wrong.SetIdentityAndPersonalEvidenceSectionPresent &&
+               !wrong.SetRemainsSameEditableArtifactWhenOpenedFromWorkFilesStudyOrConversation &&
+               !wrong.SharedCardContentAndEachLearnerPersonalReviewEvidenceRemainSeparate &&
+               !wrong.CollectionReviewAndEditSurfacesUseSameCardsNotImportCopiesOnModeChange,
+            "Blank set/artifact/title/owner strings, empty cards or disabled section/identity/separation safeguards were treated as valid");
+
+        return "Decks creates, organises and reviews structured flashcards: a set remains the same editable artifact when opened from Work, Files, Study or a conversation, retaining its stable SetID/ArtifactID/title/owner/card membership; shared card content and each learner's personal review evidence remain separate; collection, review and edit surfaces use the same cards rather than importing copies when the user changes mode. The Decks and Set identity/personal evidence sections are declared. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

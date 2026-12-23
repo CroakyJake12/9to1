@@ -2101,6 +2101,11 @@
       "V10-REQ-01939",
       "V10-REQ-01940",
       "V10-REQ-01941"
+    ],
+    "dev.decks-identity-surfaces": [
+      "V10-REQ-01943",
+      "V10-REQ-01944",
+      "V10-REQ-01945"
     ]
   },
   "product_checks": [
