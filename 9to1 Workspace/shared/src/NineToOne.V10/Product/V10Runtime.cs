@@ -285,6 +285,7 @@ public sealed class V10Runtime
         CanvasSelection = new CanvasSelectionService();
         CanvasOrganise = new CanvasOrganiseService();
         CanvasLayers = new CanvasLayersService();
+        CanvasLayerEditor = new CanvasLayerEditorService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -534,6 +535,7 @@ public sealed class V10Runtime
     public ICanvasSelectionService CanvasSelection { get; }
     public ICanvasOrganiseService CanvasOrganise { get; }
     public ICanvasLayersService CanvasLayers { get; }
+    public ICanvasLayerEditorService CanvasLayerEditor { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

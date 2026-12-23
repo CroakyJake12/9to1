@@ -269,6 +269,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.canvas-selection-transforms", CanvasSelectionTransformsAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-organise-context", CanvasOrganiseContextAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-layers-popup", CanvasLayersPopupAsync).ConfigureAwait(false);
+        await Add(checks, "dev.canvas-layer-editor", CanvasLayerEditorAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -44237,6 +44238,147 @@ public sealed class VerificationRunner
             "Missing floating-panel/header/tree/selection/footer/tool-retention flags, incomplete tree kinds or blank identity/selection/tool text were treated as valid");
 
         return "Canvas Layers and object organisation: Layers opens from Select > More or the labelled control as a floating panel at the right while leaving the drawing viewport intact; the header contains Layers and Close and the tree shows the document, layers, groups and objects with disclosure arrows, type icons, names, visibility toggles and lock toggles; selection is an accent row independent of focus; clicking a name selects and reveals that identity without moving it while the disclosure arrow expands children only; the footer describes the current selection and provides New layer; closing the popup retains the drawing selection and active tool. Validation certified\";";
+    }
+
+    private async Task<string> CanvasLayerEditorAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CanvasLayerEditorView> LayerAsync(CanvasLayerEditorRequest request) =>
+            await rt.CanvasLayerEditor.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await LayerAsync(new CanvasLayerEditorRequest("LayerEditorAccessibility",
+            DocumentId: "canvas-doc-1",
+            NewLayerDefaultName: "Layer 5", EnteredLayerName: "Sketches",
+            NewLayerCreatesOneNamedLayerAboveSelectedAndFocusesName: true,
+            EnterCommitsValidNameEscapeDuringInitialNamingKeepsDefaultUnlessCreationCancelledBeforeCommit: true,
+            EscapeInitialNamingDeletesCommittedLayer: true,
+            CreationCancelledBeforeCommitRemovesLayer: true,
+            F2DoubleClickNameOrRenameEditsOnlyLabel: true,
+            RenameEditsContentOrGeometry: true,
+            DropMarkers: ["Before", "After", "Inside"],
+            DraggingRowGripShowsBeforeAfterInsideMarkerAndHoverExpandsCompatibleGroupButOnlyReleaseCommits: true,
+            HoverCommitsMembership: true,
+            SelfParentingCyclesAndLockedDestinationsRejected: true,
+            SelfParentingOrCycleOrLockedDestinationAccepted: true,
+            MoveUpMoveDownAndMoveToProvideKeyboardTouchAlternatives: true,
+            ContainedObjectCount: 3,
+            LayerContextMenu: ["Rename", "Duplicate layer", "Move up", "Move down",
+                "Show or Hide", "Lock or Unlock", "Delete layer"],
+            VisibilityControlsRenderingAndExplicitVisibleLayersExportPolicyKeepingAllObjectsSaved: true,
+            VisibilityDeletesOrDropsHiddenObjects: true,
+            LockControlsAuthoringEligibilityWithoutLosingReadAccess: true,
+            LockRemovesReadAccess: true,
+            MixedChildStatesHaveIndeterminateIndicator: true,
+            LayerContextOffersRequiredActions: true,
+            DeleteNamesContainedObjectCountAndMakesRemovalRecoverable: true,
+            DeleteHidesContainedObjectCountOrUnrecoverable: true,
+            DeleteRemovesLinkedPlacementsNotIndependentSources: true,
+            DeleteRemovesIndependentSources: true,
+            DestinationChangeOrDeletionDuringDragCancelsDropPreservingOriginalMembership: true,
+            DestinationChangeDuringDragCommitsDropOrLosesOriginalMembership: true,
+            TreeArrowsNavigateAndExpandRowsEnterSelectsAndRevealsSpaceActivatesOnlyFocusedToggle: true,
+            SpaceActivatesUnrelatedToggleOrRow: true,
+            IncompatibleTargets: ["Locked layer", "Cycle target"],
+            KeyboardMoveToDialogIdentifiesDestinationLayerOrGroupAndShowsIncompatibleTargetsDisabled: true,
+            MoveToDialogEnablesIncompatibleTargets: true,
+            ObjectNamesAndCountsAvailableWhenGeometryOffscreenOrHardToDistinguish: true,
+            HiddenObjectsAccessibleFromTreeForInspectionAndShowingAgain: true,
+            HiddenObjectsUnavailableFromTree: true,
+            ExpandingCollapsingOrSortingPersonalTreeViewDoesNotChangeDocumentStacking: true,
+            TreeViewChangesDocumentStacking: true,
+            UndoingMembershipChangeRestoresExactParentAndOrderWithoutRecreatingLinkedArtifacts: true,
+            UndoRecreatesLinkedArtifactsOrChangesParentOrder: true)).ConfigureAwait(false);
+        Expect(all.NewLayerCreatesOneNamedLayerAboveSelectedAndFocusesName &&
+               all.EnterCommitsValidNameEscapeDuringInitialNamingKeepsDefaultUnlessCreationCancelledBeforeCommit &&
+               !all.EscapeInitialNamingDeletesCommittedLayer &&
+               all.CreationCancelledBeforeCommitRemovesLayer &&
+               all.F2DoubleClickNameOrRenameEditsOnlyLabel && !all.RenameEditsContentOrGeometry &&
+               all.DropMarkers.SequenceEqual(["Before", "After", "Inside"], StringComparer.Ordinal) &&
+               all.DraggingRowGripShowsBeforeAfterInsideMarkerAndHoverExpandsCompatibleGroupButOnlyReleaseCommits &&
+               !all.HoverCommitsMembership &&
+               all.SelfParentingCyclesAndLockedDestinationsRejected &&
+               !all.SelfParentingOrCycleOrLockedDestinationAccepted &&
+               all.MoveUpMoveDownAndMoveToProvideKeyboardTouchAlternatives &&
+               all.VisibilityControlsRenderingAndExplicitVisibleLayersExportPolicyKeepingAllObjectsSaved &&
+               !all.VisibilityDeletesOrDropsHiddenObjects &&
+               all.LockControlsAuthoringEligibilityWithoutLosingReadAccess &&
+               !all.LockRemovesReadAccess &&
+               all.MixedChildStatesHaveIndeterminateIndicator &&
+               all.LayerContextOffersRequiredActions &&
+               all.LayerContextMenu.SequenceEqual(
+                   ["Rename", "Duplicate layer", "Move up", "Move down", "Show or Hide",
+                    "Lock or Unlock", "Delete layer"], StringComparer.Ordinal) &&
+               all.DeleteNamesContainedObjectCountAndMakesRemovalRecoverable &&
+               !all.DeleteHidesContainedObjectCountOrUnrecoverable &&
+               all.DeleteRemovesLinkedPlacementsNotIndependentSources &&
+               !all.DeleteRemovesIndependentSources &&
+               all.DestinationChangeOrDeletionDuringDragCancelsDropPreservingOriginalMembership &&
+               !all.DestinationChangeDuringDragCommitsDropOrLosesOriginalMembership &&
+               all.TreeArrowsNavigateAndExpandRowsEnterSelectsAndRevealsSpaceActivatesOnlyFocusedToggle &&
+               !all.SpaceActivatesUnrelatedToggleOrRow &&
+               all.IncompatibleTargets.SequenceEqual(["Locked layer", "Cycle target"], StringComparer.Ordinal) &&
+               all.KeyboardMoveToDialogIdentifiesDestinationLayerOrGroupAndShowsIncompatibleTargetsDisabled &&
+               !all.MoveToDialogEnablesIncompatibleTargets &&
+               all.ObjectNamesAndCountsAvailableWhenGeometryOffscreenOrHardToDistinguish &&
+               all.HiddenObjectsAccessibleFromTreeForInspectionAndShowingAgain &&
+               !all.HiddenObjectsUnavailableFromTree &&
+               all.ExpandingCollapsingOrSortingPersonalTreeViewDoesNotChangeDocumentStacking &&
+               !all.TreeViewChangesDocumentStacking &&
+               all.UndoingMembershipChangeRestoresExactParentAndOrderWithoutRecreatingLinkedArtifacts &&
+               !all.UndoRecreatesLinkedArtifactsOrChangesParentOrder,
+            "Canvas layer editor did not satisfy New layer naming/focus, Enter/Escape/cancel lifecycle, label-only Rename, drag markers/hover-expansion/release commit, self/cycle/lock rejection, keyboard/touch alternatives, visibility/lock/read-access/mixed-state semantics, context menu actions, counted recoverable deletion preserving independent sources, drag destination cancellation, tree keyboard roles, disabled Move-to incompatibles, offscreen/hidden accessibility, personal-tree view independence or exact-parent/order undo without recreating artifacts");
+
+        var wrong = await LayerAsync(new CanvasLayerEditorRequest("LayerEditorAccessibility",
+            NewLayerDefaultName: "", EnteredLayerName: "",
+            NewLayerCreatesOneNamedLayerAboveSelectedAndFocusesName: true,
+            EnterCommitsValidNameEscapeDuringInitialNamingKeepsDefaultUnlessCreationCancelledBeforeCommit: true,
+            CreationCancelledBeforeCommitRemovesLayer: false,
+            F2DoubleClickNameOrRenameEditsOnlyLabel: false,
+            DropMarkers: ["Before"],
+            DraggingRowGripShowsBeforeAfterInsideMarkerAndHoverExpandsCompatibleGroupButOnlyReleaseCommits: true,
+            SelfParentingCyclesAndLockedDestinationsRejected: false,
+            MoveUpMoveDownAndMoveToProvideKeyboardTouchAlternatives: false,
+            ContainedObjectCount: 0,
+            LayerContextMenu: ["Rename", "Delete layer"],
+            VisibilityControlsRenderingAndExplicitVisibleLayersExportPolicyKeepingAllObjectsSaved: false,
+            LockControlsAuthoringEligibilityWithoutLosingReadAccess: false,
+            MixedChildStatesHaveIndeterminateIndicator: false,
+            LayerContextOffersRequiredActions: true,
+            DeleteNamesContainedObjectCountAndMakesRemovalRecoverable: true,
+            DeleteRemovesLinkedPlacementsNotIndependentSources: false,
+            DestinationChangeOrDeletionDuringDragCancelsDropPreservingOriginalMembership: false,
+            TreeArrowsNavigateAndExpandRowsEnterSelectsAndRevealsSpaceActivatesOnlyFocusedToggle: false,
+            IncompatibleTargets: [],
+            KeyboardMoveToDialogIdentifiesDestinationLayerOrGroupAndShowsIncompatibleTargetsDisabled: true,
+            ObjectNamesAndCountsAvailableWhenGeometryOffscreenOrHardToDistinguish: false,
+            HiddenObjectsAccessibleFromTreeForInspectionAndShowingAgain: false,
+            ExpandingCollapsingOrSortingPersonalTreeViewDoesNotChangeDocumentStacking: false,
+            UndoingMembershipChangeRestoresExactParentAndOrderWithoutRecreatingLinkedArtifacts: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.NewLayerCreatesOneNamedLayerAboveSelectedAndFocusesName &&
+               !wrong.EnterCommitsValidNameEscapeDuringInitialNamingKeepsDefaultUnlessCreationCancelledBeforeCommit &&
+               !wrong.CreationCancelledBeforeCommitRemovesLayer &&
+               !wrong.F2DoubleClickNameOrRenameEditsOnlyLabel &&
+               !wrong.DraggingRowGripShowsBeforeAfterInsideMarkerAndHoverExpandsCompatibleGroupButOnlyReleaseCommits &&
+               !wrong.SelfParentingCyclesAndLockedDestinationsRejected &&
+               !wrong.MoveUpMoveDownAndMoveToProvideKeyboardTouchAlternatives &&
+               !wrong.VisibilityControlsRenderingAndExplicitVisibleLayersExportPolicyKeepingAllObjectsSaved &&
+               !wrong.LockControlsAuthoringEligibilityWithoutLosingReadAccess &&
+               !wrong.MixedChildStatesHaveIndeterminateIndicator &&
+               !wrong.LayerContextOffersRequiredActions &&
+               !wrong.DeleteNamesContainedObjectCountAndMakesRemovalRecoverable &&
+               !wrong.DeleteRemovesLinkedPlacementsNotIndependentSources &&
+               !wrong.DestinationChangeOrDeletionDuringDragCancelsDropPreservingOriginalMembership &&
+               !wrong.TreeArrowsNavigateAndExpandRowsEnterSelectsAndRevealsSpaceActivatesOnlyFocusedToggle &&
+               !wrong.KeyboardMoveToDialogIdentifiesDestinationLayerOrGroupAndShowsIncompatibleTargetsDisabled &&
+               !wrong.ObjectNamesAndCountsAvailableWhenGeometryOffscreenOrHardToDistinguish &&
+               !wrong.HiddenObjectsAccessibleFromTreeForInspectionAndShowingAgain &&
+               !wrong.ExpandingCollapsingOrSortingPersonalTreeViewDoesNotChangeDocumentStacking &&
+               !wrong.UndoingMembershipChangeRestoresExactParentAndOrderWithoutRecreatingLinkedArtifacts,
+            "Blank names, incomplete drop-marker/context-menu/incompatible-target lists, zero contained count or disabled layer/visibility/lock/accessibility safeguards were treated as valid");
+
+        return "Canvas layer creation, visibility and accessible organisation: New layer creates one named layer above the selected layer and focuses its name; Enter commits a valid name, Escape during initial naming keeps the default unless creation is cancelled before commit, and cancelling before commit removes the layer; F2, double-click on the name or Rename edits only the label. Dragging the row grip shows Before/After/Inside markers, hovering a compatible group may expand it while only release commits membership, and self-parenting, cycles and locked destinations are rejected; Move up, Move down and Move to provide keyboard/touch alternatives. Visibility controls rendering and the explicit visible-layers export policy while keeping all objects saved; Lock controls authoring eligibility without losing read access; mixed child states show an indeterminate indicator; layer context offers Rename, Duplicate layer, Move up, Move down, Show or Hide, Lock or Unlock and Delete layer; Delete names the contained object count, makes removal recoverable, removes linked placements rather than independent sources, and a destination changed/deleted during drag cancels the drop while preserving original membership. Tree arrows navigate/expand rows, Enter selects/reveals and Space activates only the focused toggle; the keyboard Move to dialog identifies destination and shows incompatible targets disabled; names/counts remain available for offscreen/indistinguishable geometry; hidden objects stay accessible from the tree; expanding/collapsing/sorting the personal tree never changes document stacking; undoing a membership change restores the exact parent and order without recreating linked artifacts. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

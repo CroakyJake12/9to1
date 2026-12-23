@@ -2020,6 +2020,11 @@
     "dev.canvas-layers-popup": [
       "V10-REQ-01891",
       "V10-REQ-01892"
+    ],
+    "dev.canvas-layer-editor": [
+      "V10-REQ-01893",
+      "V10-REQ-01894",
+      "V10-REQ-01895"
     ]
   },
   "product_checks": [
