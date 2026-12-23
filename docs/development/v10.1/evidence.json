@@ -1888,6 +1888,13 @@
       "V10-REQ-01810",
       "V10-REQ-01811",
       "V10-REQ-01812"
+    ],
+    "dev.present-properties-statistics": [
+      "V10-REQ-01813",
+      "V10-REQ-01814",
+      "V10-REQ-01815",
+      "V10-REQ-01816",
+      "V10-REQ-01817"
     ]
   },
   "product_checks": [

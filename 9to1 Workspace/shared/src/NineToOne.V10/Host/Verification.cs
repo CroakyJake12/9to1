@@ -243,6 +243,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-commands-toolbar-save", PresentCommandsToolbarSaveAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-slides-rail", PresentSlidesRailAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-layouts-masters-selection", PresentLayoutsMastersSelectionAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-properties-statistics", PresentPropertiesStatisticsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -40655,6 +40656,221 @@ public sealed class VerificationRunner
             "Incomplete layout gallery/missing Blank/checkmark mismatch, hover-commit or immediate apply, unmapped-object loss, missing ratios/blank width/invalid resize mode, empty master or override property, missing group breadcrumb, or disabled selection/transform safeguards were treated as valid");
 
         return "Present slide structure, masters, selection and transforms: the Layout gallery shows named thumbnail previews including Blank and available master layouts with a checkmark on the selected layout; hover/keyboard focus never commits and selecting shows placeholder mapping while unmapped authored objects remain independent; Apply layout commits the reviewed mapping as one undoable change, Cancel retains the slide and no selection applies immediately. Slide size offers named aspect ratios and explicit width/height; changing size previews Scale content or Keep object sizes before applying across the presentation. Layout includes Edit master opening the active master with a persistent Master editing label and Back to slides; the left list distinguishes master from child layouts; master placeholder/background/style edits preview inheriting slides, local overrides stay separately identified, Apply to inheriting slides retains explicit overrides, Reset selected override names the affected property, returning restores the previously selected slide and master editing is never presented as a single-slide change. With Select active, clicking selects the topmost eligible object, Shift-click adds/removes it, blank-space clicks clear selection, single selection shows bounds/handles, multiple selection shows a shared outer boundary and readable count; Enter/double-click enters rich-text editing, Enter on a group enters with a visible parent breadcrumb, Escape leaves the innermost editor/group before clearing the outer selection and text dragging inside an active editor selects text rather than moving its box. Dragging selected object bodies outside text-edit mode previews movement; corner/edge handles resize from the opposing anchor, a separate rotation handle rotates around the displayed pivot, Shift constrains movement to an axis, Shift snaps rotation to 15-degree steps and Alt temporarily bypasses snapping with visible cursor/guide state; proportioned objects keep aspect by default with a visible lock and Shift temporarily reverses it; Escape or lost capture restores original transforms and release commits the complete gesture as one undo step. Validation certified\";";
+    }
+
+    private async Task<string> PresentPropertiesStatisticsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentPropertiesView> PropsAsync(PresentPropertiesRequest request) =>
+            await rt.PresentProperties.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await PropsAsync(new PresentPropertiesRequest("PropertiesStatistics",
+            PresentationId: "present-deck-1", SlideId: "slide-2", ObjectId: "text-box-3",
+            InspectorTitle: "Properties", HasTitleAndCloseX: true,
+            SelectedObjectName: "Title text", SelectedObjectType: "Text box",
+            DisplayedUnits: "px", X: "120", Y: "80", Width: "320", Height: "90",
+            AspectLock: true, Rotation: "15 deg",
+            EditedField: "X", EnteredFieldValue: "180", LastCommittedValue: "120",
+            ShowsPairedXYWidthHeightAspectLockRotation: true,
+            TextObjectsShowTypographyAndSupportedObjectsFillOutlineOpacity: true,
+            EnterCommitsEditedFieldToCapturedSelection: true,
+            EscapeRestoresLastCommittedValue: true,
+            MixedValues: true, MixedValuesRemainMixedUntilExplicitSet: true,
+            InvalidFieldExplanation: "Width must be a finite number in the document's displayed units",
+            InvalidInputsShowInlineExplanationWithoutCoercion: true,
+            MixedValueOverwrittenWithoutExplicitSet: true,
+            InvalidFieldCoercedToDifferentValue: true,
+            GroupCreatesParentRetainingChildIdentitiesAndVisiblePositions: true,
+            UngroupRemovesParentPreservingTransformedAppearance: true,
+            LayersListsStackingOrderWithNamesTypeIconsVisibilityLockControls: true,
+            SelectingLayerRowSelectsAndRevealsObject: true,
+            LayersParentName: "slide-2",
+            DraggingGripPreviewsStackingWithinNamedParent: true,
+            MoveUpMoveDownProvideEquivalentCommands: true,
+            HiddenObjectsRemainListedAndSaved: true,
+            LockedObjectsRemainInspectableSelectableFromLayersWithEditingDisabledUntilUnlocked: true,
+            GroupFlattensChildIdentities: true,
+            UngroupAltersChildAppearance: true,
+            LockedObjectEditableWithoutUnlock: true,
+            LayerOrder: ["Title", "Chart", "Logo"],
+            TextUsesSharedFormattingEngineInToolbarAndInspector: true,
+            RangeSelectionReceivesRangeFormatting: true,
+            TextBoxWithoutActiveRangeAppliesCompatibleStyleToObjectText: true,
+            TextColourAndShapeFillSeparatelyLabelled: true,
+            OverflowBadgeOpensAffectedContentWithResizeChangeFontAutoFitChoices: true,
+            AutoFitExplicitObjectSettingWithCurrentStateShown: true,
+            AutoFitShrinksUnrelatedSlides: true,
+            FontSubstitutionsRetainAuthoredIdentityAndRenderFallback: true,
+            AutoFitState: "Shrink text on overflow",
+            AuthoredFont: "Brand Sans", RenderFallback: "Inter",
+            SlideNotesExpandsRichTextPaneBelowStageWithDraggableKeyboardDivider: true,
+            NotesHeadingIdentifiesActiveSlideAndCollapse: true,
+            SlideChangePreservesPreviousNotesDraft: true,
+            TextStatisticsPanelCompactRightWithScopeDropdownRequiredOptions: true,
+            StatisticsScopes: ["Selection", "Current slide", "Current notes", "All slides",
+                "All notes", "Slides and notes"],
+            StatisticsShowWordsCharsWithAndWithoutSpacesWithCombinedSubtotals: true,
+            StatisticsCountSemanticTextExcludingMetadataFilenamesCommentsCode: true,
+            SelectionDisabledWithSelectTextFirstWhenNoEligibleSelection: true,
+            HasEligibleTextSelection: false,
+            SelectionEnabledWhenNoEligibleSelection: true,
+            NotesRemainPrivateUnlessExplicitlyIncludedInOutputProfile: true,
+            NotesExplicitlyIncludedInOutputProfile: false,
+            StatisticsEmptySelectionLabel: "Select text first",
+            ExcludeHiddenSkippedSwitchBeneathScopeOnByDefault: true,
+            ExcludeHiddenSkippedDefault: "On",
+            ExcludesSlideTextAndCorrespondingNotesForHiddenSkippedSlides: true,
+            CurrentSlideNotesScopesRetainNamedTargetAndLabelHiddenSkipped: true,
+            SpeakingEstimateShowsWordsPerMinuteEditableDefault130AndEstimatedNotesTime: true,
+            WordsPerMinuteInput: "150",
+            PositiveFiniteRateCommitsOnEnterOrBlurInvalidPendingEscapeRestores: true,
+            EscapeRestoresPreviousRate: true,
+            EstimatedNotesSpeakingTime: "2 min 10 s",
+            EstimateScopeDisclosure: "Speaker notes only - estimate",
+            SlideOnlyOrSlideTextOnlyShowNoNotesInThisScope: true,
+            FiltersAndRateArePersonalPreferencesRecountingNoAuthoredChangeOrTimers: true,
+            RecountModifiesAuthoredContentOrRunsTimers: true,
+            InvalidRateCoerced: true)).ConfigureAwait(false);
+        Expect(all.InspectorOpensRightWithTitleAndCloseX && all.InspectorTitle == "Properties" &&
+               all.ShowsPairedXYWidthHeightAspectLockRotation &&
+               all.TextObjectsShowTypographyAndSupportedObjectsFillOutlineOpacity &&
+               all.EnterCommitsEditedFieldToCapturedSelection &&
+               all.EscapeRestoresLastCommittedValue &&
+               all.MixedValuesRemainMixedUntilExplicitSet &&
+               !all.MixedValueOverwrittenWithoutExplicitSet &&
+               all.InvalidInputsShowInlineExplanationWithoutCoercion &&
+               !all.InvalidFieldCoercedToDifferentValue &&
+               all.GroupCreatesParentRetainingChildIdentitiesAndVisiblePositions &&
+               all.UngroupRemovesParentPreservingTransformedAppearance &&
+               all.LayersListsStackingOrderWithNamesTypeIconsVisibilityLockControls &&
+               all.SelectingLayerRowSelectsAndRevealsObject &&
+               all.DraggingGripPreviewsStackingWithinNamedParent &&
+               all.MoveUpMoveDownProvideEquivalentCommands &&
+               all.HiddenObjectsRemainListedAndSaved &&
+               all.LockedObjectsRemainInspectableSelectableFromLayersWithEditingDisabledUntilUnlocked &&
+               !all.GroupFlattensChildIdentities && !all.UngroupAltersChildAppearance &&
+               !all.LockedObjectEditableWithoutUnlock &&
+               all.TextUsesSharedFormattingEngineInToolbarAndInspector &&
+               all.RangeSelectionReceivesRangeFormatting &&
+               all.TextBoxWithoutActiveRangeAppliesCompatibleStyleToObjectText &&
+               all.TextColourAndShapeFillSeparatelyLabelled &&
+               all.OverflowBadgeOpensAffectedContentWithResizeChangeFontAutoFitChoices &&
+               all.AutoFitExplicitObjectSettingWithCurrentStateShown &&
+               !all.AutoFitSilentlyShrinksUnrelatedSlides &&
+               all.FontSubstitutionsRetainAuthoredIdentityAndRenderFallback &&
+               all.SlideNotesExpandsRichTextPaneBelowStageWithDraggableKeyboardDivider &&
+               all.NotesHeadingIdentifiesActiveSlideAndCollapse &&
+               all.SlideChangePreservesPreviousNotesDraft &&
+               all.TextStatisticsPanelCompactRightWithScopeDropdownRequiredOptions &&
+               all.StatisticsScopeOptions.SequenceEqual(
+                   ["Selection", "Current slide", "Current notes", "All slides",
+                    "All notes", "Slides and notes"], StringComparer.Ordinal) &&
+               all.StatisticsShowWordsCharsWithAndWithoutSpacesWithCombinedSubtotals &&
+               all.StatisticsCountSemanticTextExcludingMetadataFilenamesCommentsCode &&
+               all.SelectionDisabledWithSelectTextFirstWhenNoEligibleSelection &&
+               !all.SelectionEnabledWhenNoEligibleSelection &&
+               all.NotesRemainPrivateUnlessExplicitlyIncludedInOutputProfile &&
+               all.ExcludeHiddenSkippedSwitchBeneathScopeOnByDefault &&
+               all.ExcludesSlideTextAndCorrespondingNotesForHiddenSkippedSlides &&
+               all.CurrentSlideNotesScopesRetainNamedTargetAndLabelHiddenSkipped &&
+               all.SpeakingEstimateShowsWordsPerMinuteEditableDefault130AndEstimatedNotesTime &&
+               all.WordsPerMinuteDefault == 130 &&
+               all.PositiveFiniteRateCommitsOnEnterOrBlurInvalidPendingEscapeRestores &&
+               all.SlideOnlyOrSlideTextOnlyShowNoNotesInThisScope &&
+               all.FiltersAndRateArePersonalPreferencesRecountingNoAuthoredChangeOrTimers &&
+               !all.RecountModifiesAuthoredContentOrRunsTimers && !all.InvalidRateCoerced,
+            "Present properties/arrangement/text/notes/statistics did not satisfy inspector fields/commit/escape/Mixed/inline invalid guards, group/ungroup/layer/stacking/visibility/lock rules, shared text formatting/range/textbox/colour-vs-Fill/overflow/auto-fit/font substitutions, notes pane/statistics scopes/semantic counts/disabled Selection/private notes, or hidden-skipped exclude/speaking estimate/rate commit-escape/no-mutation guards");
+
+        var wrong = await PropsAsync(new PresentPropertiesRequest("PropertiesStatistics",
+            InspectorTitle: "Format", HasTitleAndCloseX: false,
+            X: "", ShowsPairedXYWidthHeightAspectLockRotation: true,
+            EditedField: "", EnterCommitsEditedFieldToCapturedSelection: true,
+            EscapeRestoresLastCommittedValue: false,
+            MixedValues: false, MixedValuesRemainMixedUntilExplicitSet: false,
+            InvalidFieldExplanation: "   ",
+            InvalidInputsShowInlineExplanationWithoutCoercion: false,
+            GroupCreatesParentRetainingChildIdentitiesAndVisiblePositions: false,
+            UngroupRemovesParentPreservingTransformedAppearance: false,
+            LayersListsStackingOrderWithNamesTypeIconsVisibilityLockControls: false,
+            SelectingLayerRowSelectsAndRevealsObject: false,
+            LayersParentName: "",
+            DraggingGripPreviewsStackingWithinNamedParent: true,
+            MoveUpMoveDownProvideEquivalentCommands: false,
+            HiddenObjectsRemainListedAndSaved: false,
+            LockedObjectsRemainInspectableSelectableFromLayersWithEditingDisabledUntilUnlocked: false,
+            TextUsesSharedFormattingEngineInToolbarAndInspector: false,
+            RangeSelectionReceivesRangeFormatting: false,
+            TextBoxWithoutActiveRangeAppliesCompatibleStyleToObjectText: false,
+            TextColourAndShapeFillSeparatelyLabelled: false,
+            OverflowBadgeOpensAffectedContentWithResizeChangeFontAutoFitChoices: false,
+            AutoFitExplicitObjectSettingWithCurrentStateShown: false,
+            AutoFitState: "",
+            FontSubstitutionsRetainAuthoredIdentityAndRenderFallback: false,
+            AuthoredFont: "", RenderFallback: "",
+            SlideNotesExpandsRichTextPaneBelowStageWithDraggableKeyboardDivider: false,
+            NotesHeadingIdentifiesActiveSlideAndCollapse: false,
+            SlideChangePreservesPreviousNotesDraft: false,
+            TextStatisticsPanelCompactRightWithScopeDropdownRequiredOptions: true,
+            StatisticsScopes: ["Selection", "Current slide", "Current notes", "All slides", "All notes"],
+            StatisticsShowWordsCharsWithAndWithoutSpacesWithCombinedSubtotals: false,
+            StatisticsCountSemanticTextExcludingMetadataFilenamesCommentsCode: false,
+            SelectionDisabledWithSelectTextFirstWhenNoEligibleSelection: true,
+            HasEligibleTextSelection: true,
+            StatisticsEmptySelectionLabel: "Selection",
+            NotesRemainPrivateUnlessExplicitlyIncludedInOutputProfile: false,
+            ExcludeHiddenSkippedSwitchBeneathScopeOnByDefault: false,
+            ExcludeHiddenSkippedDefault: "Off",
+            ExcludesSlideTextAndCorrespondingNotesForHiddenSkippedSlides: false,
+            CurrentSlideNotesScopesRetainNamedTargetAndLabelHiddenSkipped: false,
+            SpeakingEstimateShowsWordsPerMinuteEditableDefault130AndEstimatedNotesTime: false,
+            WordsPerMinuteInput: "-5",
+            PositiveFiniteRateCommitsOnEnterOrBlurInvalidPendingEscapeRestores: true,
+            EscapeRestoresPreviousRate: true,
+            EstimatedNotesSpeakingTime: "",
+            EstimateScopeDisclosure: "",
+            SlideOnlyOrSlideTextOnlyShowNoNotesInThisScope: false,
+            FiltersAndRateArePersonalPreferencesRecountingNoAuthoredChangeOrTimers: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.InspectorOpensRightWithTitleAndCloseX &&
+               !wrong.ShowsPairedXYWidthHeightAspectLockRotation &&
+               !wrong.EnterCommitsEditedFieldToCapturedSelection &&
+               !wrong.EscapeRestoresLastCommittedValue &&
+               !wrong.MixedValuesRemainMixedUntilExplicitSet &&
+               !wrong.InvalidInputsShowInlineExplanationWithoutCoercion &&
+               !wrong.GroupCreatesParentRetainingChildIdentitiesAndVisiblePositions &&
+               !wrong.UngroupRemovesParentPreservingTransformedAppearance &&
+               !wrong.LayersListsStackingOrderWithNamesTypeIconsVisibilityLockControls &&
+               !wrong.SelectingLayerRowSelectsAndRevealsObject &&
+               !wrong.DraggingGripPreviewsStackingWithinNamedParent &&
+               !wrong.MoveUpMoveDownProvideEquivalentCommands &&
+               !wrong.HiddenObjectsRemainListedAndSaved &&
+               !wrong.LockedObjectsRemainInspectableSelectableFromLayersWithEditingDisabledUntilUnlocked &&
+               !wrong.TextUsesSharedFormattingEngineInToolbarAndInspector &&
+               !wrong.RangeSelectionReceivesRangeFormatting &&
+               !wrong.TextBoxWithoutActiveRangeAppliesCompatibleStyleToObjectText &&
+               !wrong.TextColourAndShapeFillSeparatelyLabelled &&
+               !wrong.OverflowBadgeOpensAffectedContentWithResizeChangeFontAutoFitChoices &&
+               !wrong.AutoFitExplicitObjectSettingWithCurrentStateShown &&
+               !wrong.FontSubstitutionsRetainAuthoredIdentityAndRenderFallback &&
+               !wrong.SlideNotesExpandsRichTextPaneBelowStageWithDraggableKeyboardDivider &&
+               !wrong.NotesHeadingIdentifiesActiveSlideAndCollapse &&
+               !wrong.SlideChangePreservesPreviousNotesDraft &&
+               !wrong.TextStatisticsPanelCompactRightWithScopeDropdownRequiredOptions &&
+               !wrong.StatisticsShowWordsCharsWithAndWithoutSpacesWithCombinedSubtotals &&
+               !wrong.StatisticsCountSemanticTextExcludingMetadataFilenamesCommentsCode &&
+               !wrong.SelectionDisabledWithSelectTextFirstWhenNoEligibleSelection &&
+               !wrong.NotesRemainPrivateUnlessExplicitlyIncludedInOutputProfile &&
+               !wrong.ExcludeHiddenSkippedSwitchBeneathScopeOnByDefault &&
+               !wrong.ExcludesSlideTextAndCorrespondingNotesForHiddenSkippedSlides &&
+               !wrong.CurrentSlideNotesScopesRetainNamedTargetAndLabelHiddenSkipped &&
+               !wrong.SpeakingEstimateShowsWordsPerMinuteEditableDefault130AndEstimatedNotesTime &&
+               !wrong.PositiveFiniteRateCommitsOnEnterOrBlurInvalidPendingEscapeRestores &&
+               !wrong.SlideOnlyOrSlideTextOnlyShowNoNotesInThisScope &&
+               !wrong.FiltersAndRateArePersonalPreferencesRecountingNoAuthoredChangeOrTimers,
+            "Wrong inspector title/no close/blank field, failed commit/escape/Mixed/invalid explanation, disabled grouping/layer controls, missing parent, disabled text/overflow/font controls, missing notes/statistics scope/controls, enabled Selection without eligible text, disabled hidden skip/rate or negative rate/time/scope disclosure were treated as valid");
+
+        return "Present precise properties, arrangement, text, notes and statistics: the Properties inspector opens at right with title and X, showing the selected object's name/type first then paired X/Y, Width/Height, aspect-lock and Rotation in displayed units, with Typography for text objects and Fill/outline/Opacity for supported objects; Enter commits the edited field to the captured selection, Escape restores the last committed value, Mixed remains Mixed until explicitly set and invalid dimensions/non-finite numbers/unsupported units show an inline explanation without coercion. Group creates one parent for compatible objects retaining child identities and visible positions; Ungroup removes the parent preserving transformed appearance; Layers lists objects in stacking order with names, type icons, visibility and lock controls; selecting a row selects/reveals the object; grip dragging previews stacking within its named parent and Move up/down provide equivalents; hidden objects remain listed/saved and locked objects remain inspectable/selectable from Layers with editing disabled until explicitly unlocked. Text uses the shared formatting engine in toolbar and inspector, applies range formatting to ranges and compatible styles to text boxes without a range, labels Text colour separately from shape Fill, opens exact overflow content with Resize box/Change font size/Auto-fit choices, shows Auto-fit as an explicit object setting without silently shrinking unrelated slides and retains authored font identity beside rendering fallback. Slide Notes expands a rich-text pane below the stage with a draggable/keyboard divider, identifies the active slide and offers Collapse, preserves previous notes drafts on slide change and Text statistics opens a compact right panel with Selection/Current slide/Current notes/All slides/All notes/Slides and notes scopes, Words/Characters with and without spaces and combined Slide text/Speaker notes subtotals, counting semantic text only and disabling Selection with Select text first when no eligible text is selected; notes stay private unless explicitly included. Statistics places Exclude hidden/skipped slides beneath Scope on by default for presentation totals, excludes both those slides' text and notes while current-slide/current-notes retain their target labelled Hidden/skipped, and Speaking estimate shows editable Words per minute defaulting to 130 with Estimated notes speaking time using eligible notes words divided by that rate, naming its notes scope and estimate status, showing No notes in this scope for slide-only/text-only scopes, committing positive finite rates on Enter/valid blur with pending invalid input and Escape restoration, and keeping filters/rate personal without altering authored content or running timers. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
