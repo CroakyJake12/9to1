@@ -264,6 +264,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.canvas-document-viewport", CanvasDocumentViewportAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-pen-capture", CanvasPenCaptureAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-pen-presets-editing", CanvasPenPresetsEditingAsync).ConfigureAwait(false);
+        await Add(checks, "dev.canvas-smoothing-stylus", CanvasSmoothingStylusAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -43667,6 +43668,112 @@ public sealed class VerificationRunner
             "Blank preset/engine/draft/labels/field strings, incomplete preset/engine/smoothing/context lists, out-of-range nib/angle/dimension/opacity values, wrong engine defaults or disabled picker/editor/matrix/default/save/import/context safeguards were treated as valid");
 
         return "Canvas preset picker and custom pen editing: selecting the preset name or reselecting Pen opens Pen presets above the toolbar with title left and Custom pen/Close right; named cards for Ink pen, Fountain, Pencil and Highlighter show icon and stroke sample with a checkmark on the current preset; Width, Opacity and Smoothing follow below with a disposable preview and Edit preset; selecting updates future strokes and keeps the picker open, Close retains the chosen tool and arrow keys/Enter select without pointer use. Custom pen creates a draft from the current preset retaining base-engine identity; Name and Base engine dropdown (all four engines) appear first followed by Width, Opacity, nib fields, Pressure response, Tilt response and Smoothing above a scratch pad with Cancel/Save; switching engines updates the preview and retains inactive engine draft values, never changes earlier strokes, and uses nib ratio = minor dimension/Width with angle in [0,360). Ink pen uses a circular fixed tip with disabled Ratio/Angle and Tilt while retaining Off/Width/Opacity/Width and opacity pressure choices (Width initial); Fountain uses elliptical ratio 0.10-1.00 (0.25 initial), angle 45, pressure choices and Off/Follow tilt direction with Off initial and tilt following only with a usable sample; Pencil uses textured hardness 50/grain 35, ratio/angle disabled, pressure Width and opacity initial and Off/Shading tilt broadening the tip while retaining texture/pressure; Highlighter uses a chisel ratio 0.10-1.00 (0.30 initial), angle 0, constant-width pressure and fixed chisel tilt disclosures. Defaults initialise only when no prior draft values exist; Smoothing uses Off/Balanced/Strong; valid numeric fields commit on Enter/blur while invalid values stay visible without changing the last valid preview; inactive controls remain visible with reasons; missing device pressure/tilt shows Device input unavailable with fixed fallback; Save creates a reusable preset or new version while Cancel discards only draft/test strokes; imported unknown parameters stay Preserved, not editable; saving/export/reopen retain original typed payload and engine version; unknown imported engines show Unavailable engine with original settings and require explicit Convert as new preset preview; preset context offers Duplicate/Rename/Favourite/Edit/Reset built-in/Remove custom preset; Reset built-in resets only declared engine settings and removal preserves existing strokes' resolved properties. Validation certified\";";
+    }
+
+    private async Task<string> CanvasSmoothingStylusAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CanvasInputView> InputAsync(CanvasInputRequest request) =>
+            await rt.CanvasInput.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await InputAsync(new CanvasInputRequest("SmoothingAndStylus",
+            DocumentId: "canvas-doc-1", SmoothingSetting: "Balanced",
+            SmoothingOptions: ["Off", "Balanced", "Strong"],
+            SmoothingDescriptions: [
+                "Off · no correction, no input delay",
+                "Balanced · light shape correction, short delay",
+                "Strong · strong shape correction, longer delay"],
+            SmoothingOffersOffBalancedStrongWithDescriptionsOfCorrectionAndDelay: true,
+            PreviewPadDemonstratesSettingWithoutTouchingDrawing: true,
+            SmoothingCreatesStrokeOrModifiesDrawing: true,
+            SmartPenAppliesBoundedCleanupToFutureHandwritingPreservingEditableInkAndPreAdjustmentData: true,
+            FailedAdjustmentKeepsOriginalStrokeAndShowsFailedOperation: true,
+            FailureDropsOriginalStrokeOrHidesFailure: true,
+            SmoothingOrSmartPenNeverSilentlyConvertsHandwritingToTypedText: true,
+            SilentHandwritingToTypedTextConversion: true,
+            ExplicitRecognitionShowsProposedReplacementBesideOriginalRetainingOriginalUntilAccepted: true,
+            RecognitionReplacesOriginalBeforeAcceptance: true,
+            InputMode: "Pen draws and touch navigates",
+            InputModes: ["Pen draws and touch navigates", "Pen and single-touch draw",
+                "Mouse or touch drawing"],
+            AvailableModesLimitedByActualDeviceSupport: true,
+            TwoFingerNavigationAvailableWithoutCreatingInk: true,
+            TwoFingerNavigationCreatesInk: true,
+            SupportedBarrelButtonOrStylusEraserTemporarilySelectsConfiguredToolAndRestoresPenAfterwards: true,
+            PalmRejectionExcludesIdentifiedPalmDuringActivePenGesture: true,
+            PalmContactDrawsInkDuringPenGesture: true,
+            UnsupportedCapabilityClearlyStated: true,
+            UnsupportedModeOfferedAsSupported: true,
+            MouseDrawingUsesFixedWidthFallback: true,
+            OpeningControlOrFocusInputOrCancellingCaptureNeverLeavesStrokeOnNextPointerEvent: true,
+            StrokeAttachedAfterFocusControlOrCancel: true,
+            ErasingSectionDeclared: true)).ConfigureAwait(false);
+        Expect(all.SmoothingOffersOffBalancedStrongWithDescriptionsOfCorrectionAndDelay &&
+               all.SmoothingOptions.SequenceEqual(["Off", "Balanced", "Strong"], StringComparer.Ordinal) &&
+               all.SmoothingDescriptions.Count == 3 &&
+               all.PreviewPadDemonstratesSettingWithoutTouchingDrawing &&
+               !all.SmoothingCreatesStrokeOrModifiesDrawing &&
+               all.SmartPenAppliesBoundedCleanupToFutureHandwritingPreservingEditableInkAndPreAdjustmentData &&
+               all.FailedAdjustmentKeepsOriginalStrokeAndShowsFailedOperation &&
+               !all.FailureDropsOriginalStrokeOrHidesFailure &&
+               all.SmoothingOrSmartPenNeverSilentlyConvertsHandwritingToTypedText &&
+               !all.SilentHandwritingToTypedTextConversion &&
+               all.ExplicitRecognitionShowsProposedReplacementBesideOriginalRetainingOriginalUntilAccepted &&
+               !all.RecognitionReplacesOriginalBeforeAcceptance &&
+               all.AvailableModesLimitedByActualDeviceSupport &&
+               all.InputModes.SequenceEqual(
+                   ["Pen draws and touch navigates", "Pen and single-touch draw",
+                    "Mouse or touch drawing"], StringComparer.Ordinal) &&
+               all.TwoFingerNavigationAvailableWithoutCreatingInk &&
+               !all.TwoFingerNavigationCreatesInk &&
+               all.SupportedBarrelButtonOrStylusEraserTemporarilySelectsConfiguredToolAndRestoresPenAfterwards &&
+               all.PalmRejectionExcludesIdentifiedPalmDuringActivePenGesture &&
+               !all.PalmContactDrawsInkDuringPenGesture &&
+               all.UnsupportedCapabilityClearlyStated &&
+               !all.UnsupportedModeOfferedAsSupported &&
+               all.MouseDrawingUsesFixedWidthFallback &&
+               all.OpeningControlOrFocusInputOrCancellingCaptureNeverLeavesStrokeOnNextPointerEvent &&
+               !all.StrokeAttachedAfterFocusControlOrCancel &&
+               all.ErasingSectionPresent,
+            "Canvas smoothing/Smart Pen/stylus did not satisfy Off/Balanced/Strong correction-delay descriptions, non-touching preview pad, editable hand-preserving cleanup, failure retention/visibility, no silent handwriting-to-text conversion, explicit recognition beside original, device-limited input modes, two-finger no-ink navigation, temporary barrel/eraser tool restore, palm rejection, unsupported disclosure, fixed-width mouse fallback, no stroke leakage on focus/control/cancel or Erasing section declaration");
+
+        var wrong = await InputAsync(new CanvasInputRequest("SmoothingAndStylus",
+            SmoothingSetting: "Extreme", SmoothingOptions: ["Off", "Balanced"],
+            SmoothingDescriptions: [],
+            SmoothingOffersOffBalancedStrongWithDescriptionsOfCorrectionAndDelay: true,
+            PreviewPadDemonstratesSettingWithoutTouchingDrawing: false,
+            SmoothingCreatesStrokeOrModifiesDrawing: true,
+            SmartPenAppliesBoundedCleanupToFutureHandwritingPreservingEditableInkAndPreAdjustmentData: false,
+            FailedAdjustmentKeepsOriginalStrokeAndShowsFailedOperation: false,
+            SmoothingOrSmartPenNeverSilentlyConvertsHandwritingToTypedText: false,
+            ExplicitRecognitionShowsProposedReplacementBesideOriginalRetainingOriginalUntilAccepted: false,
+            InputMode: "Pen only", InputModes: ["Pen draws and touch navigates"],
+            AvailableModesLimitedByActualDeviceSupport: true,
+            TwoFingerNavigationAvailableWithoutCreatingInk: false,
+            SupportedBarrelButtonOrStylusEraserTemporarilySelectsConfiguredToolAndRestoresPenAfterwards: false,
+            PalmRejectionExcludesIdentifiedPalmDuringActivePenGesture: false,
+            UnsupportedCapabilityClearlyStated: false,
+            MouseDrawingUsesFixedWidthFallback: false,
+            OpeningControlOrFocusInputOrCancellingCaptureNeverLeavesStrokeOnNextPointerEvent: false,
+            ErasingSectionDeclared: false)).ConfigureAwait(false);
+        Expect(!wrong.SmoothingOffersOffBalancedStrongWithDescriptionsOfCorrectionAndDelay &&
+               !wrong.PreviewPadDemonstratesSettingWithoutTouchingDrawing &&
+               !wrong.SmartPenAppliesBoundedCleanupToFutureHandwritingPreservingEditableInkAndPreAdjustmentData &&
+               !wrong.FailedAdjustmentKeepsOriginalStrokeAndShowsFailedOperation &&
+               !wrong.SmoothingOrSmartPenNeverSilentlyConvertsHandwritingToTypedText &&
+               !wrong.ExplicitRecognitionShowsProposedReplacementBesideOriginalRetainingOriginalUntilAccepted &&
+               !wrong.AvailableModesLimitedByActualDeviceSupport &&
+               !wrong.TwoFingerNavigationAvailableWithoutCreatingInk &&
+               !wrong.SupportedBarrelButtonOrStylusEraserTemporarilySelectsConfiguredToolAndRestoresPenAfterwards &&
+               !wrong.PalmRejectionExcludesIdentifiedPalmDuringActivePenGesture &&
+               !wrong.UnsupportedCapabilityClearlyStated &&
+               !wrong.MouseDrawingUsesFixedWidthFallback &&
+               !wrong.OpeningControlOrFocusInputOrCancellingCaptureNeverLeavesStrokeOnNextPointerEvent &&
+               !wrong.ErasingSectionPresent,
+            "Invalid smoothing option/missing descriptions, incomplete input-mode list, disabled preview/Smart Pen/failure/recognition/device/two-finger/tool-restore/palm/unsupported/fallback/stroke-leak safeguards or missing Erasing section were treated as valid");
+
+        return "Canvas smoothing and Smart Pen: Smoothing offers Off, Balanced and Strong with concise shape-correction and input-delay descriptions; the preview pad demonstrates the setting without touching the drawing; Smart Pen applies bounded cleanup to future handwriting while preserving editable ink and pre-adjustment data for undo; failed adjustments keep the original stroke and show the failed operation; neither smoothing nor Smart Pen silently converts handwriting into typed text; explicit recognition shows its proposed replacement beside the original and retains the original until accepted. Stylus, touch and palm handling: input modes offer Pen draws and touch navigates, Pen and single-touch draw and Mouse or touch drawing limited by actual device support; two-finger navigation remains available without creating ink; supported barrel-button or stylus-eraser events temporarily select the configured tool and restore Pen afterwards; palm rejection excludes identified palm contact during an active pen gesture with unsupported capabilities clearly stated; mouse drawing uses a fixed-width fallback; opening an on-screen control, focusing an input field or cancelling capture never leaves an active stroke attached to the next pointer event. The Erasing section is declared. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

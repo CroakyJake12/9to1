@@ -1997,6 +1997,11 @@
       "V10-REQ-01877",
       "V10-REQ-01878",
       "V10-REQ-01879"
+    ],
+    "dev.canvas-smoothing-stylus": [
+      "V10-REQ-01880",
+      "V10-REQ-01881",
+      "V10-REQ-01882"
     ]
   },
   "product_checks": [
