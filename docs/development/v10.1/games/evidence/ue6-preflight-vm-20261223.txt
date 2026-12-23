@@ -1,0 +1,53 @@
+UE6 dedicated-host read-only preflight on the shared VM
+Recorded: 2026-12-23T23:00:16Z
+Command: python3 tools/games/ue6/preflight.py --stage host
+
+CHECK PASS os.linux-x64: Ubuntu 24.04.5 LTS (x86_64)
+CHECK PASS cpu.cores: 12 logical CPUs (minimum 8)
+CHECK FAIL ram.total: 31.3 GiB total, 23.9 GiB available (minimum 64 GiB total)
+CHECK FAIL ram.available: 23.9 GiB available (minimum 48 GiB)
+CHECK FAIL swap.total: 4.0 GiB total, 3.8 GiB used (minimum 32 GiB)
+CHECK WARN swap.usage: 96% of swap used; a dedicated host should start with swap largely free
+CHECK PASS disk.free: 311.9 GiB free on /home/jacob/Documents/GitHub/9to1-games-unreal; gitdeps 131600 files / 86952 blobs (91.33 GB unpacked, 34.30 GB compressed packs, 125.63 GB peak with cache); minimum 300 GiB free (dependencies plus build/intermediate/headroom)
+CHECK PASS tool.git: /usr/bin/git
+CHECK PASS tool.curl: /usr/bin/curl
+CHECK PASS tool.make: /usr/bin/make
+CHECK PASS gpu.render-node: /dev/dri/renderD128
+CHECK FAIL gpu.hardware: GPU vendors ['0x15ad']; a physical GPU with working drivers is required for renderer/PIE acceptance
+CHECK WARN gpu.vulkan-tools: vulkaninfo missing; 9 Vulkan ICD manifest(s)
+CHECK PASS engine.dir: /home/jacob/Documents/GitHub/9to1-games-unreal
+CHECK PASS engine.revision: 8c550612d0b46732436a612bab768486ff220838 (expected 8c550612d0b46732436a612bab768486ff220838)
+CHECK WARN engine.clean: modified: M Engine/Source/ThirdParty/jemalloc/build/build.sh
+CHECK PASS engine.tracked-files: 252273 tracked files (full UE6 source tree)
+CHECK PASS engine.version: 6.0.0 (UE6)
+PREFLIGHT=FAIL stage=host failed=4 warnings=3
+exit=2
+
+Command: python3 tools/games/ue6/preflight.py --stage runtime-ready
+
+CHECK PASS os.linux-x64: Ubuntu 24.04.5 LTS (x86_64)
+CHECK PASS cpu.cores: 12 logical CPUs (minimum 8)
+CHECK FAIL ram.total: 31.3 GiB total, 23.8 GiB available (minimum 64 GiB total)
+CHECK FAIL ram.available: 23.8 GiB available (minimum 48 GiB)
+CHECK FAIL swap.total: 4.0 GiB total, 3.8 GiB used (minimum 32 GiB)
+CHECK WARN swap.usage: 96% of swap used; a dedicated host should start with swap largely free
+CHECK PASS disk.free: 311.9 GiB free on /home/jacob/Documents/GitHub/9to1-games-unreal; gitdeps 131600 files / 86952 blobs (91.33 GB unpacked, 34.30 GB compressed packs, 125.63 GB peak with cache); minimum 300 GiB free (dependencies plus build/intermediate/headroom)
+CHECK PASS tool.git: /usr/bin/git
+CHECK PASS tool.curl: /usr/bin/curl
+CHECK PASS tool.make: /usr/bin/make
+CHECK PASS gpu.render-node: /dev/dri/renderD128
+CHECK FAIL gpu.hardware: GPU vendors ['0x15ad']; a physical GPU with working drivers is required for renderer/PIE acceptance
+CHECK WARN gpu.vulkan-tools: vulkaninfo missing; 9 Vulkan ICD manifest(s)
+CHECK PASS engine.dir: /home/jacob/Documents/GitHub/9to1-games-unreal
+CHECK PASS engine.revision: 8c550612d0b46732436a612bab768486ff220838 (expected 8c550612d0b46732436a612bab768486ff220838)
+CHECK WARN engine.clean: modified: M Engine/Source/ThirdParty/jemalloc/build/build.sh
+CHECK PASS engine.tracked-files: 252273 tracked files (full UE6 source tree)
+CHECK PASS engine.version: 6.0.0 (UE6)
+CHECK FAIL engine.setup: /home/jacob/Documents/GitHub/9to1-games-unreal/Engine/Build/OneTimeSetupPerformed absent: run ./Setup.sh on this dedicated host
+CHECK FAIL engine.sdk: /home/jacob/Documents/GitHub/9to1-games-unreal/Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/v27_clang-23.1.5-rockylinux8 absent: Setup.sh installs v27_clang-23.1.5-rockylinux8
+CHECK PASS engine.dotnet: /usr/bin/dotnet
+CHECK FAIL engine.editor-binary: /home/jacob/Documents/GitHub/9to1-games-unreal/Engine/Binaries/Linux/UnrealEditor absent: build UnrealEditor with UBT
+PREFLIGHT=FAIL stage=runtime-ready failed=7 warnings=3
+exit=2
+
+No Setup.sh, UBT build, GitDependencies download or UnrealEditor launch was started.

@@ -6,6 +6,13 @@
 **Branch:** `games/unreal-20261222` (base `832e484bc760d383faaca9cdf96e4e82536f9125`)  
 **Status:** source qualified at one pinned revision; **no runnable UE6 editor exists in this environment**, so no UE6 editor, Verse, Scene Graph runtime, C# host, Play/Stop or packaging claim is made.
 
+> **23 December update:** the dedicated-host request and read-only preflight are now in
+> `UE6-DEDICATED-HOST-HANDOFF.md` (`tools/games/ue6/preflight.py`, request `R-0027`). The earlier
+> "219.98 GB dependency footprint" figure in §3 was a double-count of overlapping `Blob Size`,
+> `Pack Size` and `Pack CompressedSize` rows; re-measured by row type the dependencies are **91.33 GB
+> extracted blobs / 34.30 GB compressed packs / 125.63 GB peak with cache** (§8). No Setup.sh, UBT
+> build or editor launch was started in this VM.
+
 This record separates what the specification requires, what engine source is actually present,
 what has been built, what has actually run and what remains unverified. It follows the 20 December
 2026 owner decisions: use the latest available UE6 development revision; defer commercial
@@ -159,3 +166,60 @@ export DOTNET_ROOT=$HOME/.dotnet10 PATH=$HOME/.dotnet10:$PATH
 
 Do not run `Setup.sh` or a build on a shared resource-limited machine without agreeing capacity and
 disk with the other workers first.
+
+
+## 8. 23 December recheck — dedicated-host request, measured VM blockers, dependency correction
+
+**Priority context.** Product direction is now the real Unreal-powered vertical slice (canonical
+`.9to1game`/`.scene` authoring is prior engine-independent progress, not engine execution). The
+pinned source still has no build artefacts; this pass investigated host capabilities, delegation
+and remote verification rather than adding another standalone canonical-data feature.
+
+### 8.1 Measured VM state (2026-12-23 evening, read-only)
+
+| Fact | Value |
+| --- | --- |
+| Checkout | branch `9to1/games-ue6`, HEAD `8c550612d0b46732436a612bab768486ff220838`, 252,273 tracked files, 4.4 GiB on disk, `.git` 700 MiB |
+| Pre-existing diff | `Engine/Source/ThirdParty/jemalloc/build/build.sh` (CRLF warning; untouched) |
+| `Engine/Binaries/Linux` | `EpicClang`, `UnrealBuildAccelerator`, `WhyInclude` only; **no `UnrealEditor`**; `Engine/Binaries` 424 MiB |
+| Build state | `Engine/Build/OneTimeSetupPerformed` absent; `InstalledBuild.txt` absent; `Engine/Intermediate` and `Engine/Saved` absent; no `Engine/Binaries/DotNET/UnrealBuildTool`; no bundled `Engine/Binaries/ThirdParty/DotNet*`; SDK `Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/v27_clang-23.1.5-rockylinux8` absent |
+| Toolchain | `Linux_SDK.json` MainVersion `v27_clang-23.1.5-rockylinux8`; only `EpicClang/23` bootstrap present |
+| Host | Ubuntu 24.04.5, kernel 7.0.0-44-generic x86_64, 12 logical CPUs (i9-14900K), **31.3 GiB RAM (18.8–22.4 GiB available)**, **4.0 GiB swap / 3.8 GiB used (96%)**, other workers active (load ~3.9–6.0) |
+| Disk | `/dev/sda2` 3.6 TiB, 3.3 TiB used, **311.9 GiB free (92% used)** |
+| GPU | VMware SVGA II `0x15ad:0x0405`, `/dev/dri/renderD128`; `nvidia-smi` cannot communicate with the driver; no `vulkaninfo`; 9 Vulkan ICD manifests (includes CPU/software ICDs) |
+| System tools | `git`, `curl`, `make`, system `dotnet` 8.0.134; no system `clang` |
+
+`python3 tools/games/ue6/preflight.py --stage host` exits 2 with
+`PREFLIGHT=FAIL stage=host failed=4 warnings=3` — failures: `ram.total` (31.3 GiB < 64),
+`ram.available` (21.6 GiB < 48), `swap.total` (4.0 GiB < 32), `gpu.hardware` (VMware `0x15ad`).
+Warnings: swap 96% used, Vulkan tools missing, pre-existing jemalloc modification. `disk.free`
+passes at 311.9 GiB against the 300 GiB nominal floor, so disk alone is no longer the blocker; the
+decisive blockers are shared-host RAM/swap headroom, no hardware GPU and no dedicated host,
+consistent with Compute ownership. **No Setup.sh/UBT/download was started.**
+
+### 8.2 Dependency footprint correction
+
+The earlier 219.98 GB figure came from summing every `Size="…"` regex match, which also captured
+`CompressedSize` and both `<Blob>` and `<Pack>` rows. Re-measured by row type from
+`Engine/Build/Commit.gitdeps.xml` (131,600 `<File>`, 86,952 `<Blob>`, 12,349 `<Pack>`):
+
+- Blobs (extracted files): **91,330,612,967 bytes = 91.33 GB (85.05 GiB)**
+- Packs uncompressed: 94,346,661,133 bytes = 94.35 GB
+- Packs compressed download: **34,304,899,956 bytes = 34.30 GB**
+- Peak with blob output plus compressed pack cache: **125.63 GB (117.0 GiB)**
+
+Disk headroom for UBT intermediates/outputs is still required and unmeasured until a dedicated host
+builds; 300 GiB free is the floor and 500 GiB is recommended.
+
+### 8.3 Delegation and remote verification
+
+No physical-host, remote-build, CI runner or credential interface exists in this environment; this
+pass inspected only read-only git metadata and the coordination register and did not attempt host
+access, sandbox bypass or external network calls. The authorised route is the coordination
+register: Compute Infrastructure Lead `gemini-compute` owns compute infrastructure/GPU drivers;
+Platform Engineering Lead `platform-engineering` owns Unreal/Games foundations; QA is
+`qa-engineering`. Request **`R-0027`** was filed for an authorised dedicated physical Linux host (or
+remote build/run worker) with a GPU-backed display, and notifications were sent to those three
+workers. The complete host requirements, exact commands, expected outputs, P0/P1 verification and
+return receipt are in **`UE6-DEDICATED-HOST-HANDOFF.md`**. No UE6 build/launch/Play claim is made
+from this pass.

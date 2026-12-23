@@ -1061,3 +1061,34 @@ Lead evidence: `evidence/canonical-component-add-form.png`,
 `evidence/canonical-component-add-invalid-name-refused.png`,
 `evidence/canonical-component-add-reopened.png`, `evidence/canonical-component-add-summary.png`,
 `evidence/canonical-component-author.txt`; docs `CANONICAL-PROJECT-FORMAT.md`.
+
+
+## 27. 23 December — UE6 dedicated-host handoff and read-only preflight (not UE6 acceptance)
+
+Product direction now prioritises the real Unreal-powered vertical slice; the next dependency is
+the P0 UE6 editor build. No UE6 Setup.sh, UBT build, editor launch or Play was started here.
+
+- Read-only preflight: `python3 tools/games/ue6/preflight.py --stage host` (also
+  `--stage build-ready`, `--stage runtime-ready`, `--json`, `--help`). It only measures OS/CPU/RAM/
+  swap/disk/GPU/tools, git revision, `Build.version`, dependency manifest rows and build artefacts;
+  it never downloads, installs, builds, edits or launches UE6. Exit 0 = PASS, 2 = FAIL.
+- Current VM result: `PREFLIGHT=FAIL stage=host failed=4 warnings=3` — 31.3 GiB RAM (minimum 64),
+  21.6 GiB available (minimum 48), 4.0 GiB swap / 3.8 GiB used (minimum 32), VMware SVGA II GPU
+  `0x15ad` (no hardware GPU/Vulkan). Disk passes at 311.9 GiB free (floor 300 GiB). `--stage
+  runtime-ready` additionally fails `engine.setup`, `engine.sdk`, `engine.editor-binary`.
+- Dependency footprint correction: `Commit.gitdeps.xml` has 131,600 files / 86,952 blobs / 12,349
+  packs; blobs are 91.33 GB (85.05 GiB), compressed packs 34.30 GB (peak with cache 125.63 GB).
+  The earlier 219.98 GB figure double-counted overlapping `Blob Size`, `Pack Size` and
+  `Pack CompressedSize` rows.
+- Handoff: `docs/development/v10.1/games/UE6-DEDICATED-HOST-HANDOFF.md` gives host minimums
+  (64 GiB RAM minimum/128 recommended, 32 GiB swap, 300–500 GiB free disk, physical GPU + Vulkan,
+  X/Wayland display, authorised Epic source/CDN access), exact checkout/Setup/UBT/launch/bridge
+  commands, expected outputs and the return receipt. Coordination request `R-0027` filed to
+  `gemini-compute`; `platform-engineering` and `qa-engineering` notified.
+- QA-repeatable check (read-only): run `python3 tools/games/ue6/preflight.py --stage host --json`
+  on this VM and confirm the same failures and the source facts (`revision
+  8c550612d0b46732436a612bab768486ff220838`, `252273` tracked files, version `6.0.0 (UE6)`,
+  no `UnrealEditor`, no `OneTimeSetupPerformed`, no SDK). Do not run Setup.sh/UBT on this shared VM.
+- Unchanged acceptance status: UE6 steps 2–14 remain blocked; prior canonical authoring commits
+  (`f8472c44b`) are engine-independent data workflows, not UE6 editor/render/Play evidence. The
+  P1 bridge plugin remains source/contract-only until loaded in a real UE6 editor.

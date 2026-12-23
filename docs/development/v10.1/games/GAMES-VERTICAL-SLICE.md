@@ -496,3 +496,27 @@ The shared inspector now supports adding registered purposeful components (cshar
 selected entity with stable identity, validated references and atomic persistence. The full UE6
 objective still requires the real UE6 editor, Play/Stop, engine Scene Graph runtime/render,
 Verse/TIB-qualified bridge and packaging.
+
+
+## 26. 23 December (priority update) — Unreal-powered vertical slice; dedicated host handoff
+
+The objective priority is now the working Unreal-powered 9to1 Games scene. The canonical authoring
+work through `f8472c44b` remains engine-independent progress; the 14-step UE6 acceptance is still
+**not met** and no UE6 editor/Play claim is made.
+
+- **P0 build viability rechecked read-only:** source at `8c550612d0b46732436a612bab768486ff220838`,
+  252,273 tracked files, `UnrealEditor` absent, `OneTimeSetupPerformed`/SDK absent. VM has 31.3 GiB
+  RAM (minimum 64), 4.0 GiB swap (3.8 used, minimum 32), VMware SVGA II GPU (`0x15ad`, no hardware
+  Vulkan), 311.9 GiB free disk; shared host with other workers active. `tools/games/ue6/preflight.py
+  --stage host` reports `PREFLIGHT=FAIL failed=4 warnings=3`. No Setup.sh/UBT/download started.
+- **Dependency footprint corrected:** 131,600 files / 86,952 blobs = 91.33 GB unpacked, 34.30 GB
+  compressed pack downloads, 125.63 GB peak with cache (earlier 219.98 GB double-counted overlapping
+  manifest sizes).
+- **Delegation:** no remote/physical-host interface or credentials exist in this environment; no
+  host access or bypass attempted. Request `R-0027` filed to Compute (`gemini-compute`), with
+  `platform-engineering` and `qa-engineering` notified; precise host spec, commands, expected
+  outputs and receipt are in `UE6-DEDICATED-HOST-HANDOFF.md`.
+- **Next gate:** an authorised dedicated physical Linux host with ≥64 GiB RAM, ≥32 GiB free swap,
+  ≥300–500 GiB free disk and a hardware GPU/Vulkan display runs the handoff (P0 build + empty
+  project launch, then P1 bridge status/play/stop). Until then P1 source work cannot be verified and
+  P2–P4 engine sync, viewport, C# host and Play/Stop remain blocked.
