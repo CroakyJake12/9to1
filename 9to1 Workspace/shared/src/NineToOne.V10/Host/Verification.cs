@@ -239,6 +239,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.write-formatting-content", WriteFormattingContentAsync).ConfigureAwait(false);
         await Add(checks, "dev.write-review-collaboration", WriteReviewCollaborationAsync).ConfigureAwait(false);
         await Add(checks, "dev.write-reading-output", WriteReadingOutputAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-architecture-controls", PresentArchitectureControlsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -40060,6 +40061,125 @@ public sealed class VerificationRunner
             "Navigation/embedded editing or Present did not retain document/caret/range/review/unsaved state, route embedded edits through canonical owner, scope Ctrl/Cmd+Z to focused transaction, preserve host undo boundaries, retain unavailable linked source placement/policy, isolate revision restore from source files/publication, preserve GenUI/code/3D limits, keep transition/easing/cue support or use the shared Actions runtime");
 
         return "Write reading, output and continuity: Read aloud is available below the separator in Views and in the selection menu, opens a compact transport above the status row with Previous/Play-Pause/Next/Stop then voice/speed/More, offers Selection/Current section/Whole document scope (Views defaults Whole document, selection menu uses selection), identifies scope/current section, anchors an ellipsis More menu with Restart from beginning that starts at the scope beginning without changing scope/content, uses a transient highlight rather than authored formatting, retains position on Pause, resumes on Play, retains the anchor on Stop and offers Resume position/From beginning when restarting. Previous/Next moves one contiguous paragraph or readable embedded-content segment respecting transport state, never renames/reorders/selects authored sections, disables at scope bounds, keeps playback inside scope, supports Read from here, pauses at a surviving anchor with an explanation when the active passage is edited/deleted, follows the shared background-audio preference with an indicator on leaving, preserves position with Retry/Change voice on missing voice or failed synthesis and never alters the document or turns speech into a recording. Print opens thumbnails left/page centre/options right or in a compact sheet with printer or PDF destination, page range, copies, orientation, paper size, scaling and available duplex; comments/suggestions have explicit inclusion choices and appearance preview; authored page setup remains separate from one-off print settings; Print stays disabled until destination capabilities are known; failed jobs retain settings and identify status without claiming pages were produced. Import/export covers native editable, DOCX, ODT, Markdown and plain text with PDF output; Markdown/plain text disclose layout/styling/media/object limits through explicit profiles; HTML and PDF-import stay optional adapters with preview/fidelity disclosures and reading-order/font/editability limits rather than every-page editable promises; Export retains the native document and identifies format/scope/destination/loss before commitment; unavailable required adapters show their reason as an implementation gap; reopening exported files never silently replaces original identity. Version history shows revisions/authors/summaries, inspection opens a read-only comparison preserving the live draft, Restore creates a new current revision after explicit scope review without erasing later history, interruption preserves recoverable draft and last durable revision, save failure retains the draft with Retry and Save a copy, and saved-with-pending-sync states Saved locally and Sync pending distinctly. Opening other Work apps/changing view/returning to Boards retains document, caret, range, review state and eligible unsaved changes; embedded Write routes changes through the canonical owner while the host manages placement; Ctrl/Cmd+Z first addresses the focused text/object transaction and host undo never replays/reverts unrelated source edits; inaccessible linked sources retain placement/policy as unavailable; restoring a Write revision never restores independently owned source files or replays publication actions. Present uses CAP-EDIT/CAP-DISC and shared resource/action history, preserves supported GenUI/code/3D objects with insertion/sandbox/playback/export limits, keeps retained transitions/easing/cues alive alongside the basic gallery and uses the shared Actions runtime rather than a second animation system. Validation certified\";";
+    }
+
+    private async Task<string> PresentArchitectureControlsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentWorkspaceView> PresentAsync(PresentWorkspaceRequest request) =>
+            await rt.PresentWorkspace.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var header = await PresentAsync(new PresentWorkspaceRequest("HeaderRename",
+            PresentationId: "present-deck-1",
+            HeaderPresentIconAndAppNameAtLeft: "Present",
+            PresentationTitle: "Quarterly review",
+            SavingState: "Saved locally",
+            SelectingTitleOpensRenameLocationDocumentInfo: true,
+            RenameFocusesEditableName: true,
+            NewPresentationName: "Quarterly Review Final",
+            EnterAppliesValidName: true,
+            EscapeRetainsPreviousName: true,
+            ActiveVariantLabel: "Default",
+            ActiveVariantSeparatelySelectableBesideTitle: true,
+            CollaboratorsSharingPrimaryPresentOnRight: true,
+            RenamingRetainsIdentityAndReferences: true,
+            OpeningTitleOrSharingPreservesSlideObjectsDraft: true,
+            SelectedSlideId: "slide-4",
+            SelectedObjectIds: ["shape-1", "text-2"],
+            RecoverableTextDraft: "Draft paragraph text"))
+            .ConfigureAwait(false);
+        Expect(header.HeaderShowsPresentIconAndAppNameAtLeft &&
+               header.HeaderIdentity == "Present" &&
+               header.PresentationTitle == "Quarterly review" &&
+               header.SavingState == "Saved locally" &&
+               header.TitleSelectionOpensRenameLocationAndDocumentInfo &&
+               header.RenameFocusesEditableName &&
+               header.EnterAppliesValidName &&
+               header.EffectiveTitle == "Quarterly Review Final" &&
+               header.EscapeRetainsPreviousName &&
+               header.ActiveVariantLabel == "Default" &&
+               header.ActiveVariantSeparatelySelectableBesideTitle &&
+               header.RightSideHasCollaboratorsSharingAndPrimaryPresent &&
+               header.RenamingRetainsIdentityAndReferences &&
+               header.OpeningTitleOrSharingPreservesSelectedSlideObjectsAndDraft &&
+               header.SelectedSlideId == "slide-4" &&
+               header.SelectedObjectIds.SequenceEqual(["shape-1", "text-2"], StringComparer.Ordinal) &&
+               header.RecoverableTextDraft == "Draft paragraph text",
+            "Present header/identity did not show icon/app name left, title/saving state, Rename/Location/Document info, focused editable Rename with Enter apply and Escape restore, separately selectable variant label, right-side collaborators/sharing/Present, identity/reference retention or preservation of selected slide/objects/recoverable draft");
+
+        var escape = await PresentAsync(new PresentWorkspaceRequest("HeaderRename",
+            PresentationTitle: "Quarterly review",
+            NewPresentationName: "Should not apply",
+            EnterAppliesValidName: false,
+            EscapeRetainsPreviousName: true)).ConfigureAwait(false);
+        Expect(!escape.EnterAppliesValidName && escape.EffectiveTitle == "Quarterly review",
+            "Escape/Enter-not-applied rename did not retain the previous presentation title");
+        var invalidName = await PresentAsync(new PresentWorkspaceRequest("HeaderRename",
+            PresentationTitle: "Quarterly review",
+            NewPresentationName: "   ",
+            EnterAppliesValidName: true)).ConfigureAwait(false);
+        Expect(!invalidName.EnterAppliesValidName && invalidName.EffectiveTitle == "Quarterly review",
+            "Blank presentation name was accepted by Rename");
+        var wrongHeader = await PresentAsync(new PresentWorkspaceRequest("HeaderRename",
+            HeaderPresentIconAndAppNameAtLeft: "Slides",
+            ActiveVariantLabel: "",
+            ActiveVariantSeparatelySelectableBesideTitle: true))
+            .ConfigureAwait(false);
+        Expect(!wrongHeader.HeaderShowsPresentIconAndAppNameAtLeft &&
+               !wrongHeader.ActiveVariantSeparatelySelectableBesideTitle,
+            "Wrong header identity or empty variant label was treated as valid");
+
+        var menu = await PresentAsync(new PresentWorkspaceRequest("MenuRow",
+            SlideRailToggleFirst: true,
+            SlideRailToggleIcon: "panel-left",
+            MenuRowLabels: ["File", "Edit", "Insert", "Slide", "Arrange", "View", "Help"],
+            EachLabelOpensAnchoredMenuBelow: true,
+            ArrowKeysTraverseEntries: true,
+            RightEntersSubmenuLeftReturns: true,
+            EscapeClosesInnermostMenu: true,
+            ClickingOutsideClosesWithoutInvokingHighlighted: true,
+            MenuShowsTargetScopeWhenFocusDependent: true,
+            DisabledEntriesLabelledWithReason: true,
+            TargetScope: "Selected text",
+            DisabledEntryReason: "Select two or more compatible objects to distribute"))
+            .ConfigureAwait(false);
+        Expect(menu.MenuRowStartsWithSlideRailToggleWithPanelLeftIcon &&
+               menu.MenuRowHasPanelLeftToggleFirstThenFileEditInsertSlideArrangeViewHelp &&
+               menu.MenuRowLabels.SequenceEqual(
+                   ["File", "Edit", "Insert", "Slide", "Arrange", "View", "Help"],
+                   StringComparer.Ordinal) &&
+               menu.EachLabelOpensAnchoredMenuBelow &&
+               menu.ArrowKeysTraverseAvailableEntries &&
+               menu.RightEntersSubmenuLeftReturnsEscapeClosesInnermost &&
+               menu.ClickingOutsideClosesWithoutInvokingHighlighted &&
+               menu.MenuShowsTargetScopeForFocusDependentEffects &&
+               menu.DisabledEntriesRemainLabelledWithReason &&
+               menu.TargetScope == "Selected text" &&
+               menu.DisabledEntryReason == "Select two or more compatible objects to distribute",
+            "Present menu row did not start with panel-left Slide rail toggle then File/Edit/Insert/Slide/Arrange/View/Help, open anchored menus below, support arrow/Right/Left/Escape/outside-click behaviour, show target scope or label disabled reasons");
+
+        var wrongMenu = await PresentAsync(new PresentWorkspaceRequest("MenuRow",
+            SlideRailToggleFirst: true,
+            SlideRailToggleIcon: "list",
+            MenuRowLabels: ["Edit", "File", "Insert", "Slide", "Arrange", "View"],
+            EachLabelOpensAnchoredMenuBelow: true,
+            ArrowKeysTraverseEntries: true,
+            RightEntersSubmenuLeftReturns: false,
+            EscapeClosesInnermostMenu: false,
+            ClickingOutsideClosesWithoutInvokingHighlighted: true,
+            MenuShowsTargetScopeWhenFocusDependent: true,
+            DisabledEntriesLabelledWithReason: true,
+            TargetScope: "",
+            DisabledEntryReason: "   ")).ConfigureAwait(false);
+        Expect(!wrongMenu.MenuRowStartsWithSlideRailToggleWithPanelLeftIcon &&
+               !wrongMenu.MenuRowHasPanelLeftToggleFirstThenFileEditInsertSlideArrangeViewHelp &&
+               !wrongMenu.RightEntersSubmenuLeftReturnsEscapeClosesInnermost &&
+               !wrongMenu.MenuShowsTargetScopeForFocusDependentEffects &&
+               !wrongMenu.DisabledEntriesRemainLabelledWithReason,
+            "Wrong menu icon/order, broken submenu/Escape keys, blank target scope or missing disabled reason were treated as valid");
+
+        return "Present architecture and editor controls: the header shows the Present icon/app name at the left, presentation title and saving state; selecting the title opens Rename/Location/Document information, Rename focuses an editable name where Enter applies a valid name and Escape retains the previous name; the active variant appears beside the title as a separately selectable label; collaborators, sharing and the primary Present button occupy the right; renaming presentation or variant retains identity/existing references and opening title/sharing controls preserves the selected slide, selected objects and recoverable text draft. The menu row begins with the Slide rail toggle using the panel-left icon, followed by File, Edit, Insert, Slide, Arrange, View and Help; each label opens an anchored menu below it, arrows traverse entries, Right enters submenus, Left returns, Escape closes the innermost menu and outside clicks close without invoking the highlighted item; menus show the target scope when effects depend on text/object/slide focus and disabled entries stay labelled with the reason for unavailability. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

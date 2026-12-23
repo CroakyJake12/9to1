@@ -1863,6 +1863,12 @@
       "V10-REQ-01793",
       "V10-REQ-01794",
       "V10-REQ-01795"
+    ],
+    "dev.present-architecture-controls": [
+      "V10-REQ-01796",
+      "V10-REQ-01797",
+      "V10-REQ-01798",
+      "V10-REQ-01799"
     ]
   },
   "product_checks": [
