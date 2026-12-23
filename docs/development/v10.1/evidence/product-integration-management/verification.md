@@ -276,3 +276,53 @@ Synthetic MCP configuration was exercised in the real Integrations panel:
 - Remaining R-0025 edge flows: preset apply that fills missing settings and
   readiness, conversation-staged Control change/removal, and swarm settings;
   these controls are not yet exposed in the product CUI.
+
+## Conversation staging, draft removal, Swarm and readiness verified (2026-12-23)
+
+- **Stage conversation Control** on `conv-ctrl-1` with `ctrl-1` and staged `true`:
+  canonical `conversationStagedControls["conv-ctrl-1"] = ["ctrl-1"]`; audit
+  `integration_control.staged conversation:conv-ctrl-1`. Removing it (staged
+  `false`) recorded `integration_control.stage_removed conversation:conv-ctrl-1`
+  and left `conversationStagedControls["conv-ctrl-1"] = []`; canonical
+  `taskControls["task-ctrl-1"]` stayed `["ctrl-1"]`, so saved task selections
+  were unchanged.
+- **Remove draft Control reference** `@control:ctrl-1` from the draft: canonical/UI
+  removed the reference, rendered the remaining draft `Use and @control:ctrl-2`,
+  and confirmed `saved task selection unchanged true` and `saved conversation
+  selection unchanged true`. Evidence: `18-draft-control-reference-removed.png`.
+- **Open swarm detail** for `task-ctrl-1` with control `ctrl-1`: canonical/UI
+  showed mentor `synthetic-mentor`, parallelism `Auto [Auto]`, actual workers 0,
+  GPU capacity 0, queued 0, measure `Useful verified throughput, not worker
+  count`, no fixed worker count required, no false concurrent-execution claim; it
+  explained mentor allocation/review, result combination, objective
+  decomposition, specialist allocation by actual GPU capacity, shared admitted
+  project context, isolating conflicting work, detecting/verifying conflicts,
+  integrating only reviewed changes and preserving recoverable progress on worker
+  failure. Evidence: `19-swarm-detail-opened.png`.
+- **Save swarm settings** for task `task-ctrl-1` with mentor `synthetic-mentor`,
+  parallelism `Auto`, actual GPU capacity `2`, queued runs `1` and measured
+  throughput `120 tokens/s`: canonical `taskSwarmSettings["task-ctrl-1"]` retained
+  all values; audit `integration_control.swarm_saved scope:task:task-ctrl-1`.
+- **Preset missing-settings/readiness**: applied `preset-1` explicitly to
+  conversation `conv-ctrl-1` (`hasLinkedTask = false`). Result: `applied = true`,
+  applied Controls `[ctrl-1]`, conflicts `[]`, missing prerequisites `[]`,
+  settings `["Synthetic control: apiKey"]`; readiness message “Missing required
+  settings: Synthetic control: apiKey”; `configurationDefaultsApplied = true`
+  (`tone=calm` default for the conversation), `grantsOneAccess = false`,
+  `grantsNewAccess = false`, `grantsPublishingAuthority = false`; message
+  confirmed supported defaults were applied only where no task-specific override
+  existed and no new access or publishing authority was granted. Canonical
+  `conversationSettings["conv-ctrl-1"]["ctrl-1"]["tone"] = "calm"` while no
+  `apiKey` was fabricated; task overrides remained untouched. Audit
+  `integration_control.preset_applied conversation:conv-ctrl-1`.
+  Evidence: `20-preset-applied-missing-settings-readiness.png`,
+  `info.integration-controls.json`, `audit-actions.txt`.
+
+## Completion status
+
+- All R-0025 UI flows exercised across package lifecycle/updates/quarantine,
+  Attach navigation/search/select/close, Controls registration/preset/apply/pilling/
+  readiness/conflicts/conversation staging/draft removal/Swarm detail/save, and MCP
+  registry/config/connect/capability snapshot/toggle/reconnect/stop.
+- R-0025 is ready for platform integration at the product commit recorded in the
+  register after this evidence commit.

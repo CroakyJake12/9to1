@@ -26,3 +26,7 @@
 1653 2026-12-23T03:41:44.3457206+00:00 integration_package.attach_result_selected outcome=act-item-1
 1715 2026-12-23T05:24:23.8034039+00:00 integration_control.registered outcome=Review
 1716 2026-12-23T05:28:35.1253326+00:00 integration_control.preset_registered outcome=ctrl-1,ctrl-2
+1746 2026-12-23T06:09:36.8903349+00:00 integration_control.staged outcome=conversation:conv-ctrl-1
+1747 2026-12-23T06:11:19.6874038+00:00 integration_control.stage_removed outcome=conversation:conv-ctrl-1
+1748 2026-12-23T06:18:06.5465834+00:00 integration_control.swarm_saved outcome=scope:task:task-ctrl-1
+1749 2026-12-23T06:22:10.2024234+00:00 integration_control.preset_applied outcome=conversation:conv-ctrl-1
