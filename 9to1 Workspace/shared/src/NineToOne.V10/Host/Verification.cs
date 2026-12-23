@@ -271,6 +271,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.canvas-layers-popup", CanvasLayersPopupAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-layer-editor", CanvasLayerEditorAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-insert-embeds", CanvasInsertEmbedsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.canvas-agent-clipboard-session", CanvasAgentClipboardSessionAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -44494,6 +44495,161 @@ public sealed class VerificationRunner
             "Incomplete category/item/path/embed/external lists or disabled section/placement/connector/embed safeguards were treated as valid");
 
         return "Canvas insertion, embeds and contextual intelligence: Insert shows Text, Shapes, Media, Table and Other first-level categories in the options host; Text offers Text box, Heading and Paragraph; Shapes opens the shared shape catalogue including Lines and connectors; Media offers Image, Audio and Video; Table opens structured table creation; Other exposes Equation, Graph, Link to content and the shared reusable-component picker; Equation and Graph open their shared semantic editors before placement. Enabled external embedded types appear in a separately labelled group with owner and capability status; choosing a category creates nothing, choosing an item arms placement with a pointer/keyboard-default preview, and release or explicit Insert creates one editable object; Escape, picker cancellation or failed preparation leaves no phantom placement. Lines and connectors offer Straight, Elbow and Curved paths with typed anchors or free endpoints; compatible anchors highlight while drawing; moving attached objects updates routing while retaining user waypoints; Enter/Edit content on embedded tables, charts, document regions or media enters the owner's compatible controls and Open original navigates the canonical source; outer bounds stay separately selectable and dragging text/cells/media controls inside an active inner editor performs the inner action rather than moving the canvas placement. Validation certified\";";
+    }
+
+    private async Task<string> CanvasAgentClipboardSessionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CanvasAgentView> AgentAsync(CanvasAgentRequest request) =>
+            await rt.CanvasAgent.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await AgentAsync(new CanvasAgentRequest("AgentAndClipboard",
+            DocumentId: "canvas-doc-1",
+            PastedTypes: ["Ink", "Vector geometry", "Text", "Table", "Supported media"],
+            CopyPasteRetainsEditableInkVectorGeometryTextTablesAndSupportedMedia: true,
+            UnsupportedFeatures: ["Live web embed"],
+            PasteReviewOptions: ["Convert", "Cancel"],
+            PasteReviewIdentifiesUnsupportedFeaturesAndOffersDeliberateConversionOrCancellation: true,
+            PasteReviewConvertsWithoutReviewOrCancellation: true,
+            PasteAsReferenceOnlyForNaturalSupportedRelationship: true,
+            PasteAsReferenceForUnsupportedRelationship: true,
+            SourceIdentity: "workbook-1",
+            RevisionPolicies: ["Live", "Pinned"], SelectedPolicy: "Live",
+            PinnedRevision: "Revision 7",
+            LiveFollowsLatestAcknowledgedRevisionPinnedRequiresChosenRevision: true,
+            LiveUsesPinnedRevisionOrPinnedAutoLatest: true,
+            SameLabelsAppearOnSavedSourceBadge: true,
+            CanvasRetainsPlacementTransformsWhileSourceRetainsOwnership: true,
+            RefreshingLinkPreservesTransformsAndDoesNotDuplicateOriginalFile: true,
+            RefreshDuplicatesOriginalFileOrChangesTransforms: true,
+            DeniedAccessShowsBoundedPlaceholderWithoutRevealingSourceTextThumbnailsOrCachedAnswers: true,
+            DeniedAccessRevealsSourceTextThumbnailsOrCachedAnswers: true,
+            Prompt: "Summarise this sketch",
+            Scopes: ["Selected objects", "Whole canvas"],
+            SelectedScope: "Selected objects",
+            ReferencePillIds: ["shape-1", "text-2"],
+            CapturedRevision: "rev 12", PermissionMode: "Read-only",
+            ConversationId: "canvas-conv-1", AcknowledgementState: "Acknowledged",
+            AiShowsAskAboutYourCanvasAboveComposerWithPermissionRightAndScopeControl: true,
+            SelectedObjectsBecomeInspectablePillsRetainingCapturedIdentitiesAndRevision: true,
+            SendingValidatesSourcesRetainsPromptUntilAcknowledgementAndUsesExistingCanvasBoundConversation: true,
+            PromptDroppedBeforeAcknowledgementOrSelectionRetargetsRequest: true,
+            ChangingSelectionAfterSubmissionDoesNotAlterCapturedScope: true,
+            ChangingSelectionRetargetsSubmittedRequest: true,
+            ReadOnlyAllowsExplanationAndProposalsActionAuthorityFollowsSharedPermissionModel: true,
+            ReadOnlyPerformsActionMutation: true,
+            ScopeGrantBeyondSharedPermissions: true,
+            AppliedEditsUseNativeOperationsRetainSourceOwnershipAndProduceNormalDocumentHistoryAndReview: true,
+            AppliedEditsBypassNativeOperationsOrHistory: true,
+            Draft: "Add shading to the sketch",
+            Attachments: ["shape-1 ref"],
+            AffectedLayers: ["Layer 1"], AffectedObjects: ["shape-1"],
+            TargetState: "Changed",
+            SwitchingAiToDrawingHidesComposerRetainingDraftAttachmentsHistoryAndActiveWork: true,
+            SwitchingAiToDrawingDiscardsDraftOrSession: true,
+            SparkleReopensSameSessionOpenInSpacesContinuesWithCanvasContext: true,
+            SparkleOpensDifferentSessionOrOpenInSpacesLosesCanvasContext: true,
+            ResultReferringToObjectOffersRevealOnCanvas: true,
+            ProposedEditsIdentifyAffectedLayersAndObjectsAndExposeReviewControlsWhenRequired: true,
+            ProposedEditsHideAffectedLayersOrSkipReviewControls: true,
+            DeletedChangedOrInaccessibleTargetRequiresRevalidation: true,
+            DeletedOrChangedTargetSkippedRevalidation: true,
+            WholeCanvasExpandsOnlyDocumentScopeNoUnrelatedFilesWebOrPersonalMemory: true,
+            WholeCanvasGrantsUnrelatedFilesWebOrMemory: true)).ConfigureAwait(false);
+        Expect(all.CopyPasteRetainsEditableInkVectorGeometryTextTablesAndSupportedMedia &&
+               all.PastedTypes.SequenceEqual(
+                   ["Ink", "Vector geometry", "Text", "Table", "Supported media"],
+                   StringComparer.Ordinal) &&
+               all.PasteReviewIdentifiesUnsupportedFeaturesAndOffersDeliberateConversionOrCancellation &&
+               all.PasteReviewOptions.SequenceEqual(["Convert", "Cancel"], StringComparer.Ordinal) &&
+               !all.PasteReviewConvertsWithoutReviewOrCancellation &&
+               all.PasteAsReferenceOnlyForNaturalSupportedRelationship &&
+               !all.PasteAsReferenceForUnsupportedRelationship &&
+               all.LiveFollowsLatestAcknowledgedRevisionPinnedRequiresChosenRevision &&
+               !all.LiveUsesPinnedRevisionOrPinnedAutoLatest &&
+               all.SameLabelsAppearOnSavedSourceBadge &&
+               all.CanvasRetainsPlacementTransformsWhileSourceRetainsOwnership &&
+               all.RefreshingLinkPreservesTransformsAndDoesNotDuplicateOriginalFile &&
+               !all.RefreshDuplicatesOriginalFileOrChangesTransforms &&
+               all.DeniedAccessShowsBoundedPlaceholderWithoutRevealingSourceTextThumbnailsOrCachedAnswers &&
+               !all.DeniedAccessRevealsSourceTextThumbnailsOrCachedAnswers &&
+               all.AiShowsAskAboutYourCanvasAboveComposerWithPermissionRightAndScopeControl &&
+               all.SelectedObjectsBecomeInspectablePillsRetainingCapturedIdentitiesAndRevision &&
+               all.SendingValidatesSourcesRetainsPromptUntilAcknowledgementAndUsesExistingCanvasBoundConversation &&
+               !all.PromptDroppedBeforeAcknowledgementOrSelectionRetargetsRequest &&
+               all.ChangingSelectionAfterSubmissionDoesNotAlterCapturedScope &&
+               !all.ChangingSelectionRetargetsSubmittedRequest &&
+               all.ReadOnlyAllowsExplanationAndProposalsActionAuthorityFollowsSharedPermissionModel &&
+               !all.ReadOnlyPerformsActionMutation && !all.ScopeGrantBeyondSharedPermissions &&
+               all.AppliedEditsUseNativeOperationsRetainSourceOwnershipAndProduceNormalDocumentHistoryAndReview &&
+               !all.AppliedEditsBypassNativeOperationsOrHistory &&
+               all.SwitchingAiToDrawingHidesComposerRetainingDraftAttachmentsHistoryAndActiveWork &&
+               !all.SwitchingAiToDrawingDiscardsDraftOrSession &&
+               all.SparkleReopensSameSessionOpenInSpacesContinuesWithCanvasContext &&
+               !all.SparkleOpensDifferentSessionOrOpenInSpacesLosesCanvasContext &&
+               all.ResultReferringToObjectOffersRevealOnCanvas &&
+               all.ProposedEditsIdentifyAffectedLayersAndObjectsAndExposeReviewControlsWhenRequired &&
+               !all.ProposedEditsHideAffectedLayersOrSkipReviewControls &&
+               all.DeletedChangedOrInaccessibleTargetRequiresRevalidation &&
+               !all.DeletedOrChangedTargetSkippedRevalidation &&
+               all.WholeCanvasExpandsOnlyDocumentScopeNoUnrelatedFilesWebOrPersonalMemory &&
+               !all.WholeCanvasGrantsUnrelatedFilesWebOrMemory,
+            "Canvas clipboard/agent/session did not satisfy editable paste retention, unsupported-feature review conversion/cancel, supported-only reference paste/Live-Pinned policies/badge labels, Canvas-transform/source-ownership separation, refresh non-duplication, denied-access placeholder privacy, Ask-about-canvas layout, captured pills/scope/conversation/acknowledgement, post-submission scope stability, Read-only/permission-model boundaries, native-operation applied edits/history, AI-to-drawing composer/draft/session continuity, Reveal, affected-layer/object review, target revalidation or Whole-canvas scope limits");
+
+        var wrong = await AgentAsync(new CanvasAgentRequest("AgentAndClipboard",
+            PastedTypes: ["Ink"], CopyPasteRetainsEditableInkVectorGeometryTextTablesAndSupportedMedia: true,
+            UnsupportedFeatures: [], PasteReviewOptions: ["Cancel"],
+            PasteReviewIdentifiesUnsupportedFeaturesAndOffersDeliberateConversionOrCancellation: true,
+            PasteAsReferenceOnlyForNaturalSupportedRelationship: false,
+            SourceIdentity: "", RevisionPolicies: ["Pinned"], SelectedPolicy: "Pinned",
+            PinnedRevision: "",
+            LiveFollowsLatestAcknowledgedRevisionPinnedRequiresChosenRevision: true,
+            SameLabelsAppearOnSavedSourceBadge: false,
+            CanvasRetainsPlacementTransformsWhileSourceRetainsOwnership: false,
+            RefreshingLinkPreservesTransformsAndDoesNotDuplicateOriginalFile: false,
+            DeniedAccessShowsBoundedPlaceholderWithoutRevealingSourceTextThumbnailsOrCachedAnswers: false,
+            Prompt: "", Scopes: ["Whole canvas"], SelectedScope: "Selected objects",
+            ReferencePillIds: [], CapturedRevision: "", PermissionMode: "",
+            ConversationId: "", AcknowledgementState: "Pending",
+            AiShowsAskAboutYourCanvasAboveComposerWithPermissionRightAndScopeControl: false,
+            SelectedObjectsBecomeInspectablePillsRetainingCapturedIdentitiesAndRevision: true,
+            SendingValidatesSourcesRetainsPromptUntilAcknowledgementAndUsesExistingCanvasBoundConversation: true,
+            ChangingSelectionAfterSubmissionDoesNotAlterCapturedScope: false,
+            ReadOnlyAllowsExplanationAndProposalsActionAuthorityFollowsSharedPermissionModel: false,
+            AppliedEditsUseNativeOperationsRetainSourceOwnershipAndProduceNormalDocumentHistoryAndReview: false,
+            Draft: "", Attachments: [], AffectedLayers: [], AffectedObjects: [],
+            TargetState: "",
+            SwitchingAiToDrawingHidesComposerRetainingDraftAttachmentsHistoryAndActiveWork: true,
+            SparkleReopensSameSessionOpenInSpacesContinuesWithCanvasContext: false,
+            ResultReferringToObjectOffersRevealOnCanvas: false,
+            ProposedEditsIdentifyAffectedLayersAndObjectsAndExposeReviewControlsWhenRequired: true,
+            DeletedChangedOrInaccessibleTargetRequiresRevalidation: true,
+            WholeCanvasExpandsOnlyDocumentScopeNoUnrelatedFilesWebOrPersonalMemory: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.CopyPasteRetainsEditableInkVectorGeometryTextTablesAndSupportedMedia &&
+               !wrong.PasteReviewIdentifiesUnsupportedFeaturesAndOffersDeliberateConversionOrCancellation &&
+               !wrong.PasteAsReferenceOnlyForNaturalSupportedRelationship &&
+               !wrong.LiveFollowsLatestAcknowledgedRevisionPinnedRequiresChosenRevision &&
+               !wrong.SameLabelsAppearOnSavedSourceBadge &&
+               !wrong.CanvasRetainsPlacementTransformsWhileSourceRetainsOwnership &&
+               !wrong.RefreshingLinkPreservesTransformsAndDoesNotDuplicateOriginalFile &&
+               !wrong.DeniedAccessShowsBoundedPlaceholderWithoutRevealingSourceTextThumbnailsOrCachedAnswers &&
+               !wrong.AiShowsAskAboutYourCanvasAboveComposerWithPermissionRightAndScopeControl &&
+               !wrong.SelectedObjectsBecomeInspectablePillsRetainingCapturedIdentitiesAndRevision &&
+               !wrong.SendingValidatesSourcesRetainsPromptUntilAcknowledgementAndUsesExistingCanvasBoundConversation &&
+               !wrong.ChangingSelectionAfterSubmissionDoesNotAlterCapturedScope &&
+               !wrong.ReadOnlyAllowsExplanationAndProposalsActionAuthorityFollowsSharedPermissionModel &&
+               !wrong.AppliedEditsUseNativeOperationsRetainSourceOwnershipAndProduceNormalDocumentHistoryAndReview &&
+               !wrong.SwitchingAiToDrawingHidesComposerRetainingDraftAttachmentsHistoryAndActiveWork &&
+               !wrong.SparkleReopensSameSessionOpenInSpacesContinuesWithCanvasContext &&
+               !wrong.ResultReferringToObjectOffersRevealOnCanvas &&
+               !wrong.ProposedEditsIdentifyAffectedLayersAndObjectsAndExposeReviewControlsWhenRequired &&
+               !wrong.DeletedChangedOrInaccessibleTargetRequiresRevalidation &&
+               !wrong.WholeCanvasExpandsOnlyDocumentScopeNoUnrelatedFilesWebOrPersonalMemory,
+            "Incomplete paste/type/policy/agent lists, blank source/prompt/pill/revision/permission/conversation/draft/layer/object/target strings, Pinned without revision, non-acknowledged prompt or disabled clipboard/agent/session safeguards were treated as valid");
+
+        return "Canvas shared clipboard and linked sources: Copy and paste retain editable ink, vector geometry, text, tables and supported media when the destination can represent them; the paste review identifies unsupported features and offers deliberate Convert or Cancel; Paste as reference is available only for natural supported relationships with source identity and a Live/Pinned revision policy selector where Live follows the latest acknowledged revision and Pinned requires a chosen revision, shown with the same labels on the saved source badge; Canvas keeps placement transforms while the source retains content ownership; refreshing preserves transforms without duplicating the original file; denied access shows a bounded placeholder without revealing hidden source text, thumbnails or cached private answers. Canvas Contextual Agent: AI shows Ask about your canvas above the composer with the shared permission control on the right and a Selected objects/Whole canvas scope selector; selected objects become inspectable reference pills retaining captured identities/revision; sending validates sources, retains the prompt until acknowledgement and uses the existing Canvas-bound conversation; later selection changes do not alter the submitted request's captured scope; Read-only allows explanation/proposals while action authority follows the shared Agent permission model; applied edits use native object operations, retain source ownership and produce normal document history/review results. Session continuity: switching from AI to a drawing tool hides the composer while retaining draft, attachments, history and active work; the sparkle indicator reopens that same session and Open in Spaces continues with Canvas context; object-referring results offer Reveal on canvas; proposed edits identify affected layers/objects and expose shared review controls when required; changed/deleted/inaccessible targets require revalidation; Whole canvas expands only document scope without granting unrelated files, web sources or personal memory. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
