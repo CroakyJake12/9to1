@@ -423,3 +423,29 @@ above Exposed C# properties. `scene-graph <projectRoot>` prints the same main-sc
 - Limits: 9to1-side data preview only; no UE6 viewport, materials, lighting, camera, engine Scene Graph
   object, editor or Play/Stop. Vertical levels are ordered row bands rather than proportional spacing;
   larger shared groups wrap at 4 per row and grow the canvas height (panel scrolls), all within 820 px width.
+
+## 23 December — canonical entity transform position editing
+
+- Store/interface: `SetEntityPositionAsync(projectRoot, scenePath, entityId, x, y, z, token)`. It
+  validates finite X/Y/Z within ±1,000,000, checks the scene belongs to the project and the entity exists,
+  atomically writes the updated transform position to the canonical `.scene`, and returns the updated
+  entity. Unchanged positions do not rewrite the file. No engine object/viewport/Play state is touched.
+- CLI: `set-position <projectRoot> <scenePath> <entityId> <x> <y> <z>` prints
+  `entity <id> <name> pos=x,y,z`. Invalid numbers/finite/range fail with
+  `ERROR: Transform position X, Y and Z must be finite numbers within ±1000000.`
+- Canonical panel: new **Entity transform position** section after the scene graph preview: an entity
+  list for the main scene (`Name · root/child of Parent · x/y/z`), X/Y/Z inputs and **Set position**.
+  Selecting an entity fills the inputs; setting writes only the canonical `.scene`, restages and
+  refreshes the entity list, inputs and preview. The note states the selected entity/scene/position and
+  that only the canonical `.scene` file is written (materialized=false, no UE6 object).
+- Real UI verified on `Position UI` (Root + Child at 0,0,0): selecting Child, entering X=2 Y=1 Z=0 and
+  clicking Set position wrote Child [2,1,0] to `scenes/main.scene`, changed the staging digest from
+  735597165944 to 062c64724f5a, updated the list row/inputs, removed the shared-position amber marking
+  and moved Child to top-right in the preview while Root stayed bottom-left. Entering `NaN` showed the
+  finite-number refusal and left the `.scene`, digest and preview unchanged.
+- Evidence: `evidence/canonical-position-editor-selected.png`,
+  `evidence/canonical-position-editor-moved.png`, `evidence/canonical-position-editor-invalid.png`,
+  `evidence/canonical-entity-position-edit.txt`.
+- Limits: main-scene entity position only; rotation/scale editing not added. 9to1 canonical file editing
+  and data preview only — no UE6 editor, engine Scene Graph object, viewport/render, Play/Stop, Verse/TIB
+  bridge or packaging. UE6 build remains gated on a dedicated host with RAM/swap headroom.

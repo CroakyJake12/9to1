@@ -63,6 +63,18 @@ internal static class Program
                     await store.SetPropertyAsync(args[1], args[2], args[3], args[4], args[5], Scalar(args[6]), token);
                     Console.WriteLine("property " + args[5] + " set");
                     return 0;
+                case "set-position":
+                    Require(args, 7, "set-position <projectRoot> <scenePath> <entityId> <x> <y> <z>");
+                    if (!double.TryParse(args[4], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var positionX)
+                        || !double.TryParse(args[5], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var positionY)
+                        || !double.TryParse(args[6], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var positionZ))
+                        throw new GamesCanonicalException("Entity position X, Y and Z must be numbers.");
+                    var movedEntity = await store.SetEntityPositionAsync(args[1], args[2], args[3],
+                        positionX, positionY, positionZ, token);
+                    Console.WriteLine("entity " + movedEntity.Id + " " + movedEntity.Name + " pos=" +
+                        string.Join(",", movedEntity.Transform.Position.Select(value =>
+                            value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))));
+                    return 0;
                 case "import-asset":
                     Require(args, 5, "import-asset <projectRoot> <sourceFile> <name> <kind>");
                     var asset = await store.ImportAssetAsync(args[1], args[2], args[3], args[4], token);
@@ -477,6 +489,7 @@ internal static class Program
               add-entity <projectRoot> <scenePath> <name> [parentEntityId]
               attach-csharp <projectRoot> <scenePath> <entityId> <name> <scriptPath> <property=value>...
               set-property <projectRoot> <scenePath> <entityId> <componentId> <key> <value>
+              set-position <projectRoot> <scenePath> <entityId> <x> <y> <z>
               import-asset <projectRoot> <sourceFile> <name> <kind>
               show <projectRoot>
               stage <projectRoot>

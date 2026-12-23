@@ -210,6 +210,9 @@ public interface IGamesCanonicalProjectStore
     Task SetPropertyAsync(string projectRoot, string scenePath, string entityId, string componentId,
         string key, JsonElement value, CancellationToken token);
 
+    Task<GamesCanonicalEntity> SetEntityPositionAsync(string projectRoot, string scenePath, string entityId,
+        double x, double y, double z, CancellationToken token);
+
     Task<GamesCanonicalAssetRef> ImportAssetAsync(string projectRoot, string sourceFile, string name,
         string kind, CancellationToken token);
 

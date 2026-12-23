@@ -381,3 +381,16 @@ transaction, TIB-qualified bridge or packaging. P0 UE6 build remains the gate.
 The 9to1 side now previews canonical scene-graph data (hierarchy, transforms, components, parent links)
 and updates after canonical edits. The full UE6 Games objective still requires the real UE6 editor,
 Scene Graph runtime/render, Play/Stop, Verse/TIB-qualified bridge and packaging.
+
+
+## 17. 23 December (thirteenth pass) — canonical entity position editing
+
+| # | Step | Now |
+| --- | --- | --- |
+| 5 edit | Transform position editing | **Store/CLI:** `SetEntityPositionAsync` / `set-position <projectRoot> <scenePath> <entityId> <x> <y> <z>` validates finite ±1,000,000, writes the canonical `.scene` atomically and returns the updated entity. **UI:** **Entity transform position** lists main-scene entities, fills X/Y/Z on selection, **Set position** writes the `.scene`, restages and refreshes the list, inputs and preview. Verified on `Position UI`: Child 0,0,0 -> 2,1,0 wrote `[2,1,0]` to `scenes/main.scene`, changed digest 735597165944 -> 062c64724f5a, moved Child to top-right in the preview while Root stayed bottom-left, and removed the shared-position amber state/note. `NaN` was refused with the `.scene`/preview unchanged. |
+| 6/7 | Scene editor / engine render | **Still blocked**: 9to1 canonical editing + data preview only; no UE6 editor, engine Scene Graph runtime object, viewport/render, Play/Stop, Verse/TIB bridge or packaging. UE6 build remains gated on a dedicated host with RAM/swap headroom; no Setup/UBT was started. |
+
+The 9to1 side now edits entity transform positions in canonical `.scene` files and reflects them in the
+scene preview and staging. Rotation/scale editing is not added yet. The full UE6 objective still requires
+the real UE6 editor, Play/Stop, engine Scene Graph runtime/render, Verse/TIB-qualified bridge and
+packaging.

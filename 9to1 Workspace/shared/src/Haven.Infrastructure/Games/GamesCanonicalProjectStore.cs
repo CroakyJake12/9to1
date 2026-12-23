@@ -186,6 +186,40 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
         return entity;
     }
 
+    /// <summary>Edits one entity's canonical transform position (X, Y, Z) in its
+    /// scene file and writes the scene atomically. Values must be finite within
+    /// ±1,000,000 like every transform read; no engine object, viewport or
+    /// Play state is touched.</summary>
+    public async Task<GamesCanonicalEntity> SetEntityPositionAsync(string projectRoot, string scenePath, string entityId,
+        double x, double y, double z, CancellationToken token)
+    {
+        if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(z)
+            || Math.Abs(x) > 1_000_000d || Math.Abs(y) > 1_000_000d || Math.Abs(z) > 1_000_000d)
+            throw new GamesCanonicalException("Transform position X, Y and Z must be finite numbers within ±1000000.");
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var relative = ValidateScenePath(scenePath);
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        if (project.Scenes.All(scene => scene.Path != relative))
+            throw new GamesCanonicalException("The scene " + relative + " is not part of this project.");
+        var scene = await OpenSceneAsync(root, relative, token).ConfigureAwait(false);
+        var entity = scene.Entities.FirstOrDefault(item => item.Id == entityId)
+            ?? throw new GamesCanonicalException("The entity " + entityId + " does not exist in " + relative + ".");
+        if (entity.Transform.Position.Length == 3 && entity.Transform.Position[0] == x
+            && entity.Transform.Position[1] == y && entity.Transform.Position[2] == z)
+            return entity;
+        var updated = entity with
+        {
+            Transform = entity.Transform with { Position = [x, y, z] }
+        };
+        var updatedScene = scene with
+        {
+            Entities = scene.Entities.Select(item => item.Id == entityId ? updated : item).ToArray()
+        };
+        ValidateScene(updatedScene);
+        await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updatedScene), token).ConfigureAwait(false);
+        return updated;
+    }
+
     public async Task<GamesCanonicalComponent> AttachCsharpComponentAsync(string projectRoot, string scenePath,
         string entityId, string name, string scriptPath, IReadOnlyDictionary<string, JsonElement> properties,
         CancellationToken token)

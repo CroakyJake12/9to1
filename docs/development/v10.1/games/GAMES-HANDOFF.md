@@ -709,3 +709,49 @@ Lead evidence: `evidence/canonical-scene-preview-two-entities.png`,
 `evidence/canonical-scene-preview-after-add-entity.png`, `evidence/canonical-scene-preview-3d.png`,
 `evidence/canonical-scene-preview-2d-offset-shared.png`, `evidence/canonical-scene-graph-preview.txt`;
 docs `CANONICAL-PROJECT-FORMAT.md`.
+
+
+## 18. 23 December (thirteenth pass) — QA checks for canonical entity position editing
+
+Lead-verified on the rebuilt Release product; QA should repeat independently.
+
+### CLI checks
+
+On a disposable project with Root and a child entity (both at 0,0,0):
+
+```bash
+CLI=tools/games/canonical/bin/Release/net10.0/GamesCanonicalAcceptance.dll
+dotnet "$CLI" scene-graph "$ROOT"          # record the Child id
+dotnet "$CLI" verify "$ROOT"                # record digest
+dotnet "$CLI" set-position "$ROOT" scenes/main.scene <childId> 2 -1.5 3
+# expect: entity <childId> Child pos=2,-1.5,3
+dotnet "$CLI" scene-graph "$ROOT"           # Child pos=2,-1.5,3; Root unchanged 0,0,0
+dotnet "$CLI" verify "$ROOT"                # digest changed because .scene changed
+dotnet "$CLI" set-position "$ROOT" scenes/main.scene <childId> NaN 0 0
+# expect ERROR: Transform position X, Y and Z must be finite numbers within ±1000000.
+```
+
+The `.scene` JSON must show Child `transform.position` = `[2, -1.5, 3]` and Root unchanged; the
+transform rotation/scale must remain untouched.
+
+### UI checks
+
+1. Open a canonical main scene with Root and Child at 0,0,0. In **Entity transform position**, the
+   list must show `Root · root · x 0 y 0 z 0` and `Child · child of Root · x 0 y 0 z 0`. Select Child:
+   inputs fill `0 / 0 / 0` and the note reads `Editing Child in scenes/main.scene at x 0 y 0 z 0. Set
+   position writes only the canonical .scene file; materialized=false and no UE6 object exists.`
+2. Enter X=2, Y=1, Z=0 and click **Set position**. Expect status `Moved Child in scenes/main.scene to
+   x 2 y 1 z 0. Staged 3 items; materialized=false (no engine object).` The `.scene` file must contain
+   Child position `[2,1,0]`; staging digest must change; list row/inputs update to `x 2 y 1 z 0`; the
+   preview must move Child to the right/up while Root stays at left/bottom; the amber shared-position
+   marking and note disappear (they no longer share a position).
+3. Enter `NaN` (or `2000000`) in any field and click **Set position**. Expect `Entity transform
+   position X, Y and Z must be finite numbers within ±1000000.` The `.scene`, digest and preview must
+   stay unchanged; the process stays alive.
+4. Recheck §11–§17. Still not delivered: rotation/scale editing, UE6 editor/Play/Stop, engine Scene
+   Graph runtime/render, Verse/TIB bridge, packaging. UE6 build remains gated on a dedicated host with
+   RAM/swap headroom; no Setup/UBT was started.
+
+Lead evidence: `evidence/canonical-position-editor-selected.png`,
+`evidence/canonical-position-editor-moved.png`, `evidence/canonical-position-editor-invalid.png`,
+`evidence/canonical-entity-position-edit.txt`; docs `CANONICAL-PROJECT-FORMAT.md`.
