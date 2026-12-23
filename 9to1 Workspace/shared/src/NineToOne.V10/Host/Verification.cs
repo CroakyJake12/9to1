@@ -281,6 +281,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.flow-source-reference-blocks", FlowSourceReferenceBlocksAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-captions-blocks-recursion", FlowCaptionsBlocksRecursionAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-placement-inspector-width", FlowPlacementInspectorWidthAsync).ConfigureAwait(false);
+        await Add(checks, "dev.flow-formatting-sources-change", FlowFormattingSourcesChangeAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -45902,6 +45903,149 @@ public sealed class VerificationRunner
             "Blank name/source/width/spacing/pending/preview/error/bounds strings, incomplete policy/choice/footer lists, invalid policy/width/format choice or disabled placement/width/spacing safeguards were treated as valid");
 
         return "Flow placement inspector and width/spacing: Properties opens a right inspector titled Placement with the selected content name below; source section and revision policy appear first for references; content width follows with Standard, Full width and Custom choices where Custom exposes a numeric width with units and bounds; Space before and Space after are labelled numeric fields; source formatting offers Preserve source formatting and Use Flow styles where supported; the footer contains Done, Open original and Remove appearance as distinct controls; Done validates pending fields, retains valid changes and returns focus to the placement. Changing a width preset commits one layout operation on this placement; dragging a side handle previews custom width with a numeric indicator, commits on release and Escape restores the prior value; Space fields accept finite non-negative values with inline errors for invalid input and never insert blank paragraphs into the original; layout remains editable when Flow is editable while the source is view-only; placements whose minimum meaningful width exceeds the viewport offer horizontal inspection or Open original while keeping caption and controls reachable. The Placement and source management section is declared. Validation certified\";";
+    }
+
+    private async Task<string> FlowFormattingSourcesChangeAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FlowSourcesView> SourcesAsync(FlowSourcesRequest request) =>
+            await rt.FlowSources.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await SourcesAsync(new FlowSourcesRequest("FormattingSourcesChange",
+            DocumentId: "flow-doc-1", Policy: "Use Flow styles",
+            Policies: ["Preserve source formatting", "Use Flow styles"],
+            UnsupportedMappings: ["Custom callout graphic"],
+            PreserveSourceRetainsSemanticStylesColoursAndArrangement: true,
+            PreserveSourceDropsColoursOrArrangement: true,
+            UseFlowStylesMapsCompatibleHeadingsAndRolesRetainingContentCitationsAltTextAndExtensionData: true,
+            UseFlowStylesDropsCitationsAltTextOrExtensionData: true,
+            PreviewShowsChangedFormattingBeforeApply: true,
+            PreviewSkippedOrPolicyGlobal: true,
+            UnsupportedMappingsRemainPreservedAndLabelledNotFlattened: true,
+            UnsupportedMappingsFlattenedOrDropped: true,
+            PolicyBelongsToPlacement: true,
+            ApplyingCannotRestyleCanonicalSourceOrOtherAppearances: true,
+            ApplyRestylesCanonicalSourceOrOtherAppearances: true,
+            Appearances: ["§1 Risks · Live · Flow position 2",
+                "§3 Risks · Pinned · Flow position 5"],
+            AppearanceActions: ["Reveal placement", "Change section", "Open original"],
+            SourcesSearchResults: ["Quarterly plan"],
+            GroupsPlacementsByCanonicalOriginal: true,
+            SourceCardShowsAppIconNameLocationAccessAndUpdateState: true,
+            SourceCardMissingAccessOrUpdateState: true,
+            LineReportsAppearanceCountAndNamedSections: true,
+            ExpandingListsAppearancesInDocumentOrderWithIndividualPolicies: true,
+            AppearancesShownOutOfOrderOrSharedPolicy: true,
+            SelectingAppearanceHighlightsAndOffersRevealChangeSectionOpenOriginal: true,
+            AppearanceActionsMissingRevealChangeSectionOrOpenOriginal: true,
+            SelectingWholeSourceShowsPermittedDetailsWithoutSelectingEveryAppearanceForEditing: true,
+            SelectingWholeSourceSelectsEveryAppearanceForEditing: true,
+            SearchSourcesFiltersManifestAndDoesNotSearchUnrelatedPrivateFiles: true,
+            SearchIncludesUnrelatedPrivateFiles: true,
+            CurrentOriginal: "Quarterly plan", CurrentSection: "Risks",
+            NewTarget: "Sales workbook › Metrics", NewPolicy: "Pinned",
+            BlockedReason: "Target is incompatible with this placement",
+            PickerPreselectsCurrentOriginalAndSection: true,
+            ChoosingAnotherSourceUsesExplicitChangeOriginalAction: true,
+            ChoosingAnotherSourceImplicitlyChangesOriginal: true,
+            PreviewIdentifiesPlacementNewTargetAndPolicy: true,
+            ApplyReplacesOnlyBindingPreservingPermittedLayout: true,
+            ApplyChangesLayoutOrMultipleBindings: true,
+            CancelRetainsOriginalBinding: true,
+            CancelChangesOriginalBinding: true,
+            MissingOrIncompatibleTargetsBlockApplyWithExactReason: true,
+            BlockedTargetAppliesOrHidesReason: true,
+            SubstitutionIsUndoableAndPreviousOriginalRemainsIntact: true,
+            SubstitutionNotUndoableOrMutatesPreviousOriginal: true)).ConfigureAwait(false);
+        Expect(all.PreserveSourceRetainsSemanticStylesColoursAndArrangement &&
+               all.UseFlowStylesMapsCompatibleHeadingsAndRolesRetainingContentCitationsAltTextAndExtensionData &&
+               all.PreviewShowsChangedFormattingBeforeApply &&
+               !all.PreviewSkippedOrPolicyGlobal &&
+               all.UnsupportedMappingsRemainPreservedAndLabelledNotFlattened &&
+               !all.UnsupportedMappingsFlattenedOrDropped &&
+               all.PolicyBelongsToPlacement &&
+               all.ApplyingCannotRestyleCanonicalSourceOrOtherAppearances &&
+               !all.ApplyRestylesCanonicalSourceOrOtherAppearances &&
+               all.GroupsPlacementsByCanonicalOriginal &&
+               all.SourceCardShowsAppIconNameLocationAccessAndUpdateState &&
+               !all.SourceCardMissingAccessOrUpdateState &&
+               all.LineReportsAppearanceCountAndNamedSections &&
+               all.ExpandingListsAppearancesInDocumentOrderWithIndividualPolicies &&
+               !all.AppearancesShownOutOfOrderOrSharedPolicy &&
+               all.SelectingAppearanceHighlightsAndOffersRevealChangeSectionOpenOriginal &&
+               all.AppearanceActions.SequenceEqual(
+                   ["Reveal placement", "Change section", "Open original"],
+                   StringComparer.Ordinal) &&
+               !all.AppearanceActionsMissingRevealChangeSectionOrOpenOriginal &&
+               all.SelectingWholeSourceShowsPermittedDetailsWithoutSelectingEveryAppearanceForEditing &&
+               !all.SelectingWholeSourceSelectsEveryAppearanceForEditing &&
+               all.SearchSourcesFiltersManifestAndDoesNotSearchUnrelatedPrivateFiles &&
+               !all.SearchIncludesUnrelatedPrivateFiles &&
+               all.PickerPreselectsCurrentOriginalAndSection &&
+               all.ChoosingAnotherSourceUsesExplicitChangeOriginalAction &&
+               !all.ChoosingAnotherSourceImplicitlyChangesOriginal &&
+               all.PreviewIdentifiesPlacementNewTargetAndPolicy &&
+               all.ApplyReplacesOnlyBindingPreservingPermittedLayout &&
+               !all.ApplyChangesLayoutOrMultipleBindings &&
+               all.CancelRetainsOriginalBinding && !all.CancelChangesOriginalBinding &&
+               all.MissingOrIncompatibleTargetsBlockApplyWithExactReason &&
+               !all.BlockedTargetAppliesOrHidesReason &&
+               all.SubstitutionIsUndoableAndPreviousOriginalRemainsIntact &&
+               !all.SubstitutionNotUndoableOrMutatesPreviousOriginal,
+            "Flow formatting/sources/change did not satisfy Preserve/Flow-style semantics, pre-Apply formatting preview, preserved/labelled unsupported mappings, placement-owned policy, source/other-appearance isolation, canonical-original grouping/source-card details/count line, ordered individual-policy appearances, appearance actions/whole-source non-selection, manifest-only search, preselected picker/explicit Change original, placement-target-policy preview, binding-only Apply/Cancel retention, blocked-target exact reasons or undoable substitution preserving the previous original");
+
+        var wrong = await SourcesAsync(new FlowSourcesRequest("FormattingSourcesChange",
+            Policy: "Auto", Policies: ["Use Flow styles"],
+            UnsupportedMappings: [],
+            PreserveSourceRetainsSemanticStylesColoursAndArrangement: false,
+            UseFlowStylesMapsCompatibleHeadingsAndRolesRetainingContentCitationsAltTextAndExtensionData: false,
+            PreviewShowsChangedFormattingBeforeApply: false,
+            UnsupportedMappingsRemainPreservedAndLabelledNotFlattened: true,
+            PolicyBelongsToPlacement: false,
+            ApplyingCannotRestyleCanonicalSourceOrOtherAppearances: false,
+            Appearances: [], AppearanceActions: ["Reveal placement"],
+            SourcesSearchResults: [],
+            GroupsPlacementsByCanonicalOriginal: false,
+            SourceCardShowsAppIconNameLocationAccessAndUpdateState: false,
+            LineReportsAppearanceCountAndNamedSections: false,
+            ExpandingListsAppearancesInDocumentOrderWithIndividualPolicies: true,
+            SelectingAppearanceHighlightsAndOffersRevealChangeSectionOpenOriginal: true,
+            SelectingWholeSourceShowsPermittedDetailsWithoutSelectingEveryAppearanceForEditing: false,
+            SearchSourcesFiltersManifestAndDoesNotSearchUnrelatedPrivateFiles: false,
+            CurrentOriginal: "", CurrentSection: "",
+            NewTarget: "", NewPolicy: "", BlockedReason: "",
+            PickerPreselectsCurrentOriginalAndSection: true,
+            ChoosingAnotherSourceUsesExplicitChangeOriginalAction: false,
+            PreviewIdentifiesPlacementNewTargetAndPolicy: true,
+            ApplyReplacesOnlyBindingPreservingPermittedLayout: false,
+            CancelRetainsOriginalBinding: false,
+            MissingOrIncompatibleTargetsBlockApplyWithExactReason: true,
+            SubstitutionIsUndoableAndPreviousOriginalRemainsIntact: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.PreserveSourceRetainsSemanticStylesColoursAndArrangement &&
+               !wrong.UseFlowStylesMapsCompatibleHeadingsAndRolesRetainingContentCitationsAltTextAndExtensionData &&
+               !wrong.PreviewShowsChangedFormattingBeforeApply &&
+               !wrong.UnsupportedMappingsRemainPreservedAndLabelledNotFlattened &&
+               !wrong.PolicyBelongsToPlacement &&
+               !wrong.ApplyingCannotRestyleCanonicalSourceOrOtherAppearances &&
+               !wrong.GroupsPlacementsByCanonicalOriginal &&
+               !wrong.SourceCardShowsAppIconNameLocationAccessAndUpdateState &&
+               !wrong.LineReportsAppearanceCountAndNamedSections &&
+               !wrong.ExpandingListsAppearancesInDocumentOrderWithIndividualPolicies &&
+               !wrong.SelectingAppearanceHighlightsAndOffersRevealChangeSectionOpenOriginal &&
+               !wrong.SelectingWholeSourceShowsPermittedDetailsWithoutSelectingEveryAppearanceForEditing &&
+               !wrong.SearchSourcesFiltersManifestAndDoesNotSearchUnrelatedPrivateFiles &&
+               !wrong.PickerPreselectsCurrentOriginalAndSection &&
+               !wrong.ChoosingAnotherSourceUsesExplicitChangeOriginalAction &&
+               !wrong.PreviewIdentifiesPlacementNewTargetAndPolicy &&
+               !wrong.ApplyReplacesOnlyBindingPreservingPermittedLayout &&
+               !wrong.CancelRetainsOriginalBinding &&
+               !wrong.MissingOrIncompatibleTargetsBlockApplyWithExactReason &&
+               !wrong.SubstitutionIsUndoableAndPreviousOriginalRemainsIntact,
+            "Incomplete policy/unsupported/appearance/action/search lists, invalid policy, blank original/section/target/policy/reason strings or disabled formatting/sources/change safeguards were treated as valid");
+
+        return "Flow formatting policy: Preserve source formatting retains the source's semantic styles, meaningful colours and object arrangement; Use Flow styles maps compatible headings/text roles to the Flow theme while retaining content, citations, alt text and inaccessible extension data; a preview shows changed formatting before Apply; unsupported style mappings stay preserved and labelled in details rather than flattened; the policy belongs to the placement and applying it never restyles the canonical source or other appearances of the same section. Sources panel: placements are grouped by canonical original; each source card shows app icon, name, location, access and current update state with a line reporting appearance count and named sections; expanding lists appearances in document order with individual Live/Pinned policies; selecting an appearance highlights it and offers Reveal placement, Change section and Open original; selecting the whole source shows permitted source-level details without selecting every appearance for editing; Search sources filters this manifest and never searches unrelated private files. Change a source: Change section opens a picker with the current original and section preselected; choosing another source is an explicit Change original action; the preview identifies the placement that will change, the new target and its policy; Apply reference replaces only that binding and preserves the permitted layout; Cancel retains the original binding; missing or incompatible targets block Apply with the exact reason; source substitutions are undoable composition operations and the previous original remains intact. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

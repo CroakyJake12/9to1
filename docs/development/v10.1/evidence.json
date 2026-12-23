@@ -2081,6 +2081,11 @@
       "V10-REQ-01927",
       "V10-REQ-01928",
       "V10-REQ-01929"
+    ],
+    "dev.flow-formatting-sources-change": [
+      "V10-REQ-01930",
+      "V10-REQ-01931",
+      "V10-REQ-01932"
     ]
   },
   "product_checks": [
