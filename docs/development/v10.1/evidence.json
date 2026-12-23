@@ -2086,6 +2086,11 @@
       "V10-REQ-01930",
       "V10-REQ-01931",
       "V10-REQ-01932"
+    ],
+    "dev.flow-edit-return-refresh": [
+      "V10-REQ-01933",
+      "V10-REQ-01934",
+      "V10-REQ-01935"
     ]
   },
   "product_checks": [

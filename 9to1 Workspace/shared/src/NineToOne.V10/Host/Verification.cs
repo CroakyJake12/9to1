@@ -282,6 +282,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.flow-captions-blocks-recursion", FlowCaptionsBlocksRecursionAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-placement-inspector-width", FlowPlacementInspectorWidthAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-formatting-sources-change", FlowFormattingSourcesChangeAsync).ConfigureAwait(false);
+        await Add(checks, "dev.flow-edit-return-refresh", FlowEditReturnRefreshAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -46046,6 +46047,114 @@ public sealed class VerificationRunner
             "Incomplete policy/unsupported/appearance/action/search lists, invalid policy, blank original/section/target/policy/reason strings or disabled formatting/sources/change safeguards were treated as valid");
 
         return "Flow formatting policy: Preserve source formatting retains the source's semantic styles, meaningful colours and object arrangement; Use Flow styles maps compatible headings/text roles to the Flow theme while retaining content, citations, alt text and inaccessible extension data; a preview shows changed formatting before Apply; unsupported style mappings stay preserved and labelled in details rather than flattened; the policy belongs to the placement and applying it never restyles the canonical source or other appearances of the same section. Sources panel: placements are grouped by canonical original; each source card shows app icon, name, location, access and current update state with a line reporting appearance count and named sections; expanding lists appearances in document order with individual Live/Pinned policies; selecting an appearance highlights it and offers Reveal placement, Change section and Open original; selecting the whole source shows permitted source-level details without selecting every appearance for editing; Search sources filters this manifest and never searches unrelated private files. Change a source: Change section opens a picker with the current original and section preselected; choosing another source is an explicit Change original action; the preview identifies the placement that will change, the new target and its policy; Apply reference replaces only that binding and preserves the permitted layout; Cancel retains the original binding; missing or incompatible targets block Apply with the exact reason; source substitutions are undoable composition operations and the previous original remains intact. Validation certified\";";
+    }
+
+    private async Task<string> FlowEditReturnRefreshAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FlowReturnRefreshView> FlowAsync(FlowReturnRefreshRequest request) =>
+            await rt.FlowReturnRefresh.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await FlowAsync(new FlowReturnRefreshRequest("EditReturnRefresh",
+            DocumentId: "flow-doc-1", SourcePolicy: "Live",
+            HasEditPermission: true, PinnedHistoricalPreview: false,
+            OpenOriginalOpensCanonicalOwnerAtReferencedSectionOrPinnedRevisionReadOnly: true,
+            OpenOriginalOpensCopyOrWrongSection: true,
+            EditOriginalShownOnlyWhenPolicyAndPermissionsAllow: true,
+            EditOriginalShownWithoutPermissionOrUnderPinnedReadOnly: true,
+            PinnedHistoricalPreviewOffersOpenCurrentOriginalDistinctRoute: true,
+            FlowId: "flow-doc-1", PlacementId: "placement-5",
+            ContentAnchor: "anchor-risks",
+            ReturnLocationRecordsFlowPlacementAndContentAnchor: true,
+            ReturningRestoresPositionEvenIfAnotherPlacementMoved: true,
+            ReturnLosesAnchorWhenAnotherPlacementMoved: true,
+            SourceEditsRemainInSourceHistoryFlowUndoAddressesComposition: true,
+            SourceEditRecordedInFlowUndoOrFlowEditInSourceHistory: true,
+            SourceSavingState: "Saving in source…",
+            SourceSavingStateVisibleUntilActualOperationCompletes: true,
+            SourceSavingStateHiddenBeforeCompletion: true,
+            MissingSectionLabel: "Section unavailable",
+            DeletedSourceLabel: "Original unavailable",
+            DeniedAccessLabel: "Access required",
+            LiveRefreshUsesLatestAcknowledgedRevisionAndPreservesNearestReadingAnchor: true,
+            RefreshUsesStaleRevisionOrMovesReadingAnchor: true,
+            WhileEditingShowsUpdatePendingUntilReconciled: true,
+            EditingSkipsUpdatePendingOrAppliesDuringEdit: true,
+            MissingSectionShowsSectionUnavailableDeletedShowsOriginalUnavailableDeniedShowsAccessRequired: true,
+            PlaceholderState: "Section unavailable",
+            PlaceholderActions: ["Retry", "Change source", "Open details"],
+            PlaceholdersRetainSourceNameDimensionsAndUsefulActions: true,
+            PlaceholderStatesUndifferentiatedOrHideActions: true,
+            CachedRevisionLabel: "Cached 2026-12-20 · Live",
+            CachedRevisionLabelledDatePolicyAndNeverShownAfterAccessRevocation: true,
+            CachedRevisionUnlabelledOrShownAfterRevocation: true,
+            SearchAgentsAndDistributionSectionDeclared: true)).ConfigureAwait(false);
+        Expect(all.OpenOriginalOpensCanonicalOwnerAtReferencedSectionOrPinnedRevisionReadOnly &&
+               !all.OpenOriginalOpensCopyOrWrongSection &&
+               all.EditOriginalShownOnlyWhenPolicyAndPermissionsAllow &&
+               !all.EditOriginalShownWithoutPermissionOrUnderPinnedReadOnly &&
+               all.PinnedHistoricalPreviewOffersOpenCurrentOriginalDistinctRoute &&
+               all.ReturnLocationRecordsFlowPlacementAndContentAnchor &&
+               all.ReturningRestoresPositionEvenIfAnotherPlacementMoved &&
+               !all.ReturnLosesAnchorWhenAnotherPlacementMoved &&
+               all.SourceEditsRemainInSourceHistoryFlowUndoAddressesComposition &&
+               !all.SourceEditRecordedInFlowUndoOrFlowEditInSourceHistory &&
+               all.SourceSavingStateVisibleUntilActualOperationCompletes &&
+               !all.SourceSavingStateHiddenBeforeCompletion &&
+               all.LiveRefreshUsesLatestAcknowledgedRevisionAndPreservesNearestReadingAnchor &&
+               !all.RefreshUsesStaleRevisionOrMovesReadingAnchor &&
+               all.WhileEditingShowsUpdatePendingUntilReconciled &&
+               !all.EditingSkipsUpdatePendingOrAppliesDuringEdit &&
+               all.MissingSectionShowsSectionUnavailableDeletedShowsOriginalUnavailableDeniedShowsAccessRequired &&
+               all.PlaceholdersRetainSourceNameDimensionsAndUsefulActions &&
+               all.PlaceholderActions.SequenceEqual(
+                   ["Retry", "Change source", "Open details"], StringComparer.Ordinal) &&
+               !all.PlaceholderStatesUndifferentiatedOrHideActions &&
+               all.CachedRevisionLabelledDatePolicyAndNeverShownAfterAccessRevocation &&
+               !all.CachedRevisionUnlabelledOrShownAfterRevocation &&
+               all.SearchAgentsAndDistributionSectionPresent,
+            "Flow edit/return/refresh did not satisfy canonical/pinned Open original, permission-policy Edit gating, distinct current-original route, return-location identity/anchor restoration, source-vs-Flow history separation, visible source saving state, latest-revision anchor-preserving refresh, Update-pending edit reconciliation, distinct unavailable/access-required labels, placeholder details/actions, labelled revocation-aware cached revision or Search/agents/distribution section declaration");
+
+        var wrong = await FlowAsync(new FlowReturnRefreshRequest("EditReturnRefresh",
+            SourcePolicy: "Pinned", HasEditPermission: false,
+            PinnedHistoricalPreview: true,
+            OpenOriginalOpensCanonicalOwnerAtReferencedSectionOrPinnedRevisionReadOnly: false,
+            EditOriginalShownOnlyWhenPolicyAndPermissionsAllow: true,
+            PinnedHistoricalPreviewOffersOpenCurrentOriginalDistinctRoute: false,
+            FlowId: "", PlacementId: "", ContentAnchor: "",
+            ReturnLocationRecordsFlowPlacementAndContentAnchor: true,
+            ReturningRestoresPositionEvenIfAnotherPlacementMoved: false,
+            SourceEditsRemainInSourceHistoryFlowUndoAddressesComposition: false,
+            SourceSavingState: "",
+            SourceSavingStateVisibleUntilActualOperationCompletes: true,
+            MissingSectionLabel: "Unavailable", DeletedSourceLabel: "",
+            DeniedAccessLabel: "",
+            LiveRefreshUsesLatestAcknowledgedRevisionAndPreservesNearestReadingAnchor: false,
+            WhileEditingShowsUpdatePendingUntilReconciled: false,
+            MissingSectionShowsSectionUnavailableDeletedShowsOriginalUnavailableDeniedShowsAccessRequired: true,
+            PlaceholderState: "", PlaceholderActions: ["Retry"],
+            PlaceholdersRetainSourceNameDimensionsAndUsefulActions: true,
+            CachedRevisionLabel: "",
+            CachedRevisionLabelledDatePolicyAndNeverShownAfterAccessRevocation: true,
+            SearchAgentsAndDistributionSectionDeclared: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.OpenOriginalOpensCanonicalOwnerAtReferencedSectionOrPinnedRevisionReadOnly &&
+               !wrong.EditOriginalShownOnlyWhenPolicyAndPermissionsAllow &&
+               !wrong.PinnedHistoricalPreviewOffersOpenCurrentOriginalDistinctRoute &&
+               !wrong.ReturnLocationRecordsFlowPlacementAndContentAnchor &&
+               !wrong.ReturningRestoresPositionEvenIfAnotherPlacementMoved &&
+               !wrong.SourceEditsRemainInSourceHistoryFlowUndoAddressesComposition &&
+               !wrong.SourceSavingStateVisibleUntilActualOperationCompletes &&
+               !wrong.LiveRefreshUsesLatestAcknowledgedRevisionAndPreservesNearestReadingAnchor &&
+               !wrong.WhileEditingShowsUpdatePendingUntilReconciled &&
+               !wrong.MissingSectionShowsSectionUnavailableDeletedShowsOriginalUnavailableDeniedShowsAccessRequired &&
+               !wrong.PlaceholdersRetainSourceNameDimensionsAndUsefulActions &&
+               !wrong.CachedRevisionLabelledDatePolicyAndNeverShownAfterAccessRevocation &&
+               !wrong.SearchAgentsAndDistributionSectionPresent,
+            "Pinned/no-permission policy, blank Flow/placement/anchor/saving/labels/state/cached strings, incomplete placeholder actions or disabled edit/return/refresh/section safeguards were treated as valid");
+
+        return "Flow edit and return: Open original opens the canonical owner at the referenced section or its pinned revision in read-only history; Edit original appears only when the current source policy and permissions allow editing, and a pinned historical preview offers a distinct Open current original route; the return location records Flow, placement and content anchor and returning restores that position even if another placement moved; source edits stay in the source's history while Flow Undo addresses composition; the source's saving state remains visible until its actual operation completes. Refresh and unavailable content: a Live refresh uses the latest acknowledged revision and preserves the nearest reading anchor; while the user is editing that source region the placement shows Update pending until reconciled; missing sections show Section unavailable, deleted sources Original unavailable and denied access Access required; placeholders retain the permitted source name, placement dimensions and Retry/Change source/Open details actions; cached revisions are labelled with date and policy and never shown after access revocation where retention is no longer permitted. The Search, agents and distribution section is declared. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
