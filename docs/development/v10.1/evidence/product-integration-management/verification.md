@@ -182,3 +182,30 @@ Synthetic MCP configuration was exercised in the real Integrations panel:
 - Attach navigation/search/select/close and remaining Controls pilling/readiness/
   preset-apply/search/select/settings flows remain unverified in the real UI;
   R-0025 stays **ACKNOWLEDGED**.
+
+## Controls activity and Attach navigation/search verified (2026-12-23)
+
+- **Enable control** `ctrl-1` on task `task-ctrl-1`: canonical `taskControls`
+  recorded `ctrl-1`; audit `integration_control.enabled`.
+- **Save settings** `apiKey=synthetic-key; tone=calm` on the task: canonical
+  `taskSettings[task-ctrl-1][ctrl-1]` retained both values and readiness was
+  refreshed; audit `integration_control.settings_saved apiKey,tone`.
+- **Apply preset** `preset-1`: canonical preset applied on `task-ctrl-1` with
+  defaults `tone=calm`; audit `integration_control.preset_applied
+  task:task-ctrl-1`.
+- **Attach navigation**: opened Attach rows and management rows; canonical/UI
+  showed Actions `[controls]`, Skills `[skills]`, Actions & Skills delegated rows
+  and management rows, attach menu open/sidebar open/close label, with the
+  vertical rule/slider/disclosure structure. Evidence:
+  `10-attach-navigation.png`.
+- **Search attach** (category `actions`, query `synthetic`): canonical/UI returned
+  `pkg-1/act-item-1` action “Run synthetic action” in the expanded section,
+  retained composer cursor and kept existing draft/references intact. Evidence:
+  `11-attach-search-results.png`.
+- **Select attach result** initially used a hard-coded query position that did not
+  match the existing draft; canonical refused it. The product now computes the
+  exact query position in the draft (`Please Use synthetic and continue`), and the
+  rebuild succeeded with 0 errors; the selection remains to be re-exercised in the
+  real UI, followed by close.
+- Still unverified: Attach select/close, Control row selection, search, pill and
+  readiness UI. R-0025 remains **ACKNOWLEDGED**.

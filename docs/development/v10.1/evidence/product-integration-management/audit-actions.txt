@@ -20,3 +20,6 @@
 1589 2026-12-23T02:01:44.0253755+00:00 mcp_connector.connection_stopped outcome=mcp-1
 1619 2026-12-23T02:33:24.7265538+00:00 integration_control.registered outcome=Review
 1620 2026-12-23T02:34:26.0262837+00:00 integration_control.preset_registered outcome=ctrl-1
+1621 2026-12-23T02:46:32.320546+00:00 integration_control.enabled outcome=Disable Control
+1622 2026-12-23T02:48:23.1971723+00:00 integration_control.settings_saved outcome=apiKey,tone
+1623 2026-12-23T02:49:41.2305914+00:00 integration_control.preset_applied outcome=task:task-ctrl-1
