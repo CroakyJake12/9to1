@@ -2175,6 +2175,13 @@
     "forms.field-inspector-owner-capabilities": [
       "V10-REQ-01991",
       "V10-REQ-01992"
+    ],
+    "forms.welcome-content-deletion": [
+      "V10-REQ-01993",
+      "V10-REQ-01994",
+      "V10-REQ-01995",
+      "V10-REQ-01996",
+      "V10-REQ-01997"
     ]
   },
   "product_checks": [

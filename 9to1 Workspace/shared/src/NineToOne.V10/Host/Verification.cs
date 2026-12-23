@@ -298,6 +298,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.decks-bulk-create-responsive", DecksBulkCreateResponsiveAsync).ConfigureAwait(false);
         await Add(checks, "forms.creation-workspace-builder", FormsCreationWorkspaceBuilderAsync).ConfigureAwait(false);
         await Add(checks, "forms.field-inspector-owner-capabilities", FormsFieldInspectorOwnerCapabilitiesAsync).ConfigureAwait(false);
+        await Add(checks, "forms.welcome-content-deletion", FormsWelcomeContentDeletionAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -48851,6 +48852,222 @@ public sealed class VerificationRunner
         !v.RestrictedEntryEnabledOrLoadsProtectedDataBeforeCapability &&
         !v.CommitSkipsCurrentOwnerAuthorityRecheck &&
         !v.ResponseRetentionUsesDefinitionAuthorityOrOmitsSeparateRetentionAuthority;
+
+    private async Task<string> FormsWelcomeContentDeletionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsContentView> ContentAsync(FormsContentRequest request) =>
+            await rt.FormsContent.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ContentAsync(new FormsContentRequest("OpenContent")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Welcome, questions, sections and Finish" &&
+               all.Action == "OpenContent" && all.FormId == "form-1" &&
+               all.Mode == "Test" &&
+               all.TestQuizModes.SequenceEqual(["Test", "Quiz"], StringComparer.Ordinal) &&
+               all.WelcomeSelectionDisplaysEditableTitleIntroductoryRichContentAndBeginButtonPreview &&
+               all.SelectedOutlineRow == "Welcome" &&
+               all.WelcomeTitle == "Welcome to Cell Biology" &&
+               all.WelcomeRichContent == "Welcome rich content" &&
+               all.BeginLabel == "Begin" && all.BeginButtonPreview &&
+               all.WelcomeInspectorOffersShowWelcomeBeginLabelAndInstructions &&
+               all.WelcomeInspectorFields.SequenceEqual(
+                   ["Show welcome", "Begin label", "Instructions"], StringComparer.Ordinal) &&
+               !all.ShowWelcome && all.WelcomeContentPreservedWhenHidden &&
+               all.HidingWelcomePreservesContentAndOpensFirstEligibleQuestionWhenRespondentExplicitlyBegins &&
+               all.FirstEligibleQuestionId == "field-1" && all.RespondentExplicitlyBegins &&
+               all.FinishProvidesCompletionTextPermittedResultSummaryAndReturnDestination &&
+               all.FinishCompletionText == "Thank you" &&
+               all.FinishResultSummary == "Permitted result summary" &&
+               all.FinishReturnDestination == "Return to set" &&
+               all.FinishInspectorFields.SequenceEqual(
+                   ["Completion text", "Permitted result summary", "Return destination"],
+                   StringComparer.Ordinal) &&
+               all.FinishIsNotAnswerFieldAndCannotBeDeletedThroughQuestionMenu &&
+               all.TestQuizFinishHonoursResultReleaseRatherThanRevealingAnswerKeyJustBecausePageVisible &&
+               all.ResultReleaseState == "Held until release" && !all.ResultAlreadyReleased &&
+               all.AddQuestionOpensSearchablePaletteBelowOutlineHeaderWithSixGroupsAndAddSectionAddContentFooter &&
+               all.AddQuestionLabel == "Add question" &&
+               all.PalettePlacement == "Below outline header" && all.PaletteSearchable &&
+               all.PaletteGroups.SequenceEqual(
+                   ["Text and numbers", "Choices", "Dates and references", "Files and media",
+                    "Assessment", "Structured responses"], StringComparer.Ordinal) &&
+               all.PaletteFooterActions.SequenceEqual(
+                   ["Add section", "Add content"], StringComparer.Ordinal) &&
+               all.SelectingTypeInsertsAfterSelectedQuestionOrAsFirstChildOfSelectedSectionAndFocusesLabel &&
+               all.SelectedTargetType == "Question" && all.SelectedTargetId == "field-2" &&
+               all.InsertPosition == "After selected question" &&
+               all.InsertedAfterQuestionId == "field-2" && all.FocusAfterInsert == "Label" &&
+               all.OpeningOrSearchingPaletteCreatesNothing &&
+               all.ItemsCreatedOnPaletteOpen == 0 && all.ItemsCreatedOnPaletteSearch == 0 &&
+               all.AddSectionOpensTitleFieldAndInsertsStablePageId &&
+               all.SectionTitle == "Section A" && all.AddedSectionPageId == "page-2" &&
+               all.AddContentCreatesRichExplanatoryTextImageOrMediaWithoutAnswerSlot &&
+               all.AddedContentKind == "Rich explanatory text" && all.AddedContentHasNoAnswerSlot &&
+               all.EachQuestionRowExposesSeparateGripAndEllipsis &&
+               all.RowHasSeparateGrip && all.RowHasSeparateEllipsis &&
+               all.DraggingGripShowsBeforeAfterLineAndDestinationSectionAndMovesOriginalFieldIdOnce &&
+               all.DragFieldId == "field-2" && all.MovedFieldId == "field-2" &&
+               all.DragBeforeAfterLine == "Before Section A > field-3" &&
+               all.DragDestinationSection == "Section A" && all.DragMoveCount == 1 &&
+               all.ReorderPointerTarget == "Separate grip" &&
+               all.TextSelectionNeverStartsReordering &&
+               all.EllipsisOffersInsertBeforeInsertAfterDuplicateMoveEarlierLaterMoveToSectionCopyQuestionReferenceAndDelete &&
+               all.QuestionMenuActions.SequenceEqual(
+                   ["Insert before", "Insert after", "Duplicate", "Move earlier", "Move later",
+                    "Move to section", "Copy question reference", "Delete"], StringComparer.Ordinal) &&
+               all.DuplicateCreatesNewOwnedFieldOptionAndCriterionIdentitiesRetainingContentAndHighlightingCopiedRuleTargetsBeforePublication &&
+               all.DuplicateSourceFieldId == "field-2" && all.DuplicateNewFieldId == "field-5" &&
+               all.SourceOptionId == "opt-1" && all.DuplicateNewOptionId == "opt-2" &&
+               all.SourceCriterionId == "criterion-1" && all.DuplicateNewCriterionId == "criterion-2" &&
+               all.DuplicatedContentRetained &&
+               all.CopiedRuleTargetHighlight == "rule-2 targets field-3 (another question)" &&
+               all.AuthorReviewsTargetsBeforePublication &&
+               all.DeleteOpensCompactImpactPanelNamingQuestionBranchesMarkingRulesAndDataMappings &&
+               all.DeleteFieldId == "field-2" && all.CompactImpactPanel &&
+               all.DeleteImpactFields.SequenceEqual(
+                   ["Question", "Branches", "Marking rules", "Data mappings"], StringComparer.Ordinal) &&
+               all.DeleteImpactSummary == "field-2: Branches 2 · Marking rules 1 · Data mappings 1" &&
+               all.ConfirmDeleteLabel == "Delete question" &&
+               all.ConfirmDeletionRemovesDraftFieldLeavesPublishedVersionsInterpretableAndListsBrokenDependenciesInDraftValidation &&
+               all.ConfirmDeletionRemovesDraftField && all.PublishedVersionsRemainInterpretable &&
+               all.ListsBrokenDependenciesInDraftValidation &&
+               all.BrokenDependencies.SequenceEqual(
+                   ["Branch rule-1 -> field-2", "Marking rule rule-2 -> field-2",
+                    "Data mapping mapping-1 -> field-2"], StringComparer.Ordinal) &&
+               all.UndoRestoresExactObject && all.UndoAvailable &&
+               all.OriginalFieldSnapshot == "field-2: Short text | required" &&
+               all.UndoneFieldSnapshot == all.OriginalFieldSnapshot &&
+               all.DraftTrashAvailableFromFormMenu && all.DraftTrashEntryAvailable &&
+               all.DraftTrashMenuEntry == "Draft trash" &&
+               all.RestoreReturnsToOriginalSectionOrAsksForValidSectionIfOriginalMissing &&
+               all.RestoreFieldId == "field-2" && all.OriginalSectionId == "section-1" &&
+               all.RestoredSectionId == "section-1" && all.OriginalSectionAvailable &&
+               all.PromptsForValidSectionIfOriginalSectionMissing &&
+               all.RemovingOrReorderingQuestionCannotRewritePriorResponseKeysByScreenPosition &&
+               all.PriorResponseKeysPreserved && all.ResponseKeyFieldId == "field-2" &&
+               all.ResponseKeyBefore == all.ResponseKeyAfter &&
+               noProhibited(all),
+            "Forms Welcome/questions/sections/Finish did not satisfy Welcome title/rich content/Begin preview and Show welcome/Begin label/Instructions inspector, hidden content preserved and explicit-begin first eligible opening, Finish completion/result summary/Return destination as non-answer non-menu-deletable honouring held result release, searchable grouped palette below header with Add section/Add content footer, type insertion after selected question or first child of selected section focused on Label, palette open/search creating nothing, section title+stable PageID, rich explanatory/image/media content without answer slot, separate grip/ellipsis, drag line/destination single FieldID move without text reorder, full ellipsis menu, Duplicate new owned field/option/criterion IDs with content and highlighted external rule targets reviewed before publication, compact Delete impact panel naming question/branches/rules/Data mappings, draft removal keeping published versions interpretable with broken draft dependencies, exact Undo, Draft trash in form menu, restore original or ask valid replacement section, or response-key identity preservation");
+
+        var sectionScenario = await ContentAsync(new FormsContentRequest("OpenContent",
+            SelectedTargetType: "Section", SelectedTargetId: "page-1",
+            InsertPosition: "First child of selected section",
+            InsertedAfterQuestionId: "", InsertedParentSectionId: "page-1",
+            OriginalSectionAvailable: false, RestoredSectionId: "section-2",
+            ValidReplacementSectionId: "section-2"))
+            .ConfigureAwait(false);
+        Expect(sectionScenario.SelectingTypeInsertsAfterSelectedQuestionOrAsFirstChildOfSelectedSectionAndFocusesLabel &&
+               sectionScenario.RestoreReturnsToOriginalSectionOrAsksForValidSectionIfOriginalMissing &&
+               noProhibited(sectionScenario),
+            "Section child insertion or missing-original-section valid-destination restore did not satisfy their alternate paths");
+
+        var wrong = await ContentAsync(new FormsContentRequest("",
+            FormId: "", Mode: "Survey", TestQuizModes: ["Test"], SelectedOutlineRow: "Finish",
+            WelcomeTitle: "", WelcomeRichContent: "", BeginLabel: "", BeginButtonPreview: false,
+            WelcomeInspectorFields: [], ShowWelcome: true,
+            WelcomeContentPreservedWhenHidden: false, FirstEligibleQuestionId: "",
+            RespondentExplicitlyBegins: false, FinishCompletionText: "",
+            FinishResultSummary: "", FinishReturnDestination: "", FinishInspectorFields: [],
+            ResultReleaseState: "Visible", ResultAlreadyReleased: true, AddQuestionLabel: "",
+            PalettePlacement: "", PaletteSearchable: false, PaletteGroups: [],
+            PaletteFooterActions: [], SelectedTargetType: "Other", SelectedTargetId: "",
+            InsertPosition: "Wrong", InsertedAfterQuestionId: "", InsertedParentSectionId: "",
+            FocusAfterInsert: "", ItemsCreatedOnPaletteOpen: 1, ItemsCreatedOnPaletteSearch: 1,
+            SectionTitle: "", AddedSectionPageId: "", AddedContentKind: "Plain",
+            AddedContentHasNoAnswerSlot: false, RowHasSeparateGrip: false,
+            RowHasSeparateEllipsis: false, DragFieldId: "", MovedFieldId: "field-other",
+            DragBeforeAfterLine: "", DragDestinationSection: "", DragMoveCount: 2,
+            ReorderPointerTarget: "Text", QuestionMenuActions: [], DuplicateSourceFieldId: "",
+            DuplicateNewFieldId: "", SourceOptionId: "", DuplicateNewOptionId: "opt-1",
+            SourceCriterionId: "", DuplicateNewCriterionId: "", DuplicatedContentRetained: false,
+            CopiedRuleTargetHighlight: "", AuthorReviewsTargetsBeforePublication: false,
+            DeleteFieldId: "", CompactImpactPanel: false, DeleteImpactFields: [],
+            DeleteImpactSummary: "", ConfirmDeleteLabel: "",
+            ConfirmDeletionRemovesDraftField: false, PublishedVersionsRemainInterpretable: false,
+            ListsBrokenDependenciesInDraftValidation: false, BrokenDependencies: [],
+            UndoAvailable: false, OriginalFieldSnapshot: "", UndoneFieldSnapshot: "changed",
+            DraftTrashMenuEntry: "", DraftTrashEntryAvailable: false,
+            RestoreFieldId: "field-other", OriginalSectionId: "", RestoredSectionId: "section-other",
+            OriginalSectionAvailable: false, PromptsForValidSectionIfOriginalSectionMissing: false,
+            ValidReplacementSectionId: "", PriorResponseKeysPreserved: false,
+            ResponseKeyFieldId: "", ResponseKeyBefore: "changed", ResponseKeyAfter: "different",
+            WelcomeOmitsEditableTitleRichContentOrBeginPreview: true,
+            WelcomeInspectorMissingShowWelcomeBeginLabelOrInstructions: true,
+            HidingWelcomeClearsContentOrDoesNotOpenFirstEligibleOnExplicitBegin: true,
+            FinishOmitsCompletionTextResultSummaryOrReturnDestination: true,
+            FinishActsAsAnswerFieldOrDeletesViaQuestionMenu: true,
+            FinishRevealsAnswerKeyWithoutResultRelease: true,
+            PaletteNotSearchableOrMisplacedOrMissingGroupsFooter: true,
+            TypeInsertPlacementWrongOrDoesNotFocusLabel: true,
+            OpeningOrSearchingPaletteCreatesItem: true,
+            AddSectionMissingTitleFieldOrStablePageId: true,
+            AddContentCreatesAnswerSlotOrOmitsRichExplanatoryImageMedia: true,
+            RowMissingSeparateGripOrEllipsis: true,
+            GripDragLacksBeforeAfterLineDestinationOrMovesFieldMoreThanOnce: true,
+            TextSelectionStartsReordering: true,
+            EllipsisOmitsAction: true,
+            DuplicateReusesFieldOptionCriterionIdentityDropsContentOrHidesCopiedRuleTargets: true,
+            DeleteImpactPanelNotCompactOrOmitsQuestionBranchesMarkingRulesDataMappings: true,
+            ConfirmDeleteLeavesDraftOrBreaksPublishedVersionsOrHidesBrokenDependencies: true,
+            UndoDoesNotRestoreExactObject: true,
+            DraftTrashMissingFromFormMenu: true,
+            RestoreDoesNotReturnOriginalOrFailsToAskValidSectionWhenMissing: true,
+            RemovalOrReorderRewritesPriorResponseKeysByScreenPosition: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/mode/Welcome/Finish/palette/insert/section/content/drag/duplicate/Delete/snapshot/trash/restore/response-key inputs, invalid mode/list/placement/count/pointer/content/IDs or prohibited Welcome/inspector/hidden/Finish/palette/insert/creation/section/content/grip/menu/drag/text-reorder/ellipsis/duplicate/impact/confirm/Undo/trash/restore/response-key safeguards were treated as valid");
+
+        return "Forms Welcome, questions, sections and Finish: selecting Welcome shows editable title, introductory rich content and Begin preview, with Show welcome, Begin label and Instructions in its inspector; hiding Welcome preserves content and explicit Begin opens the first eligible question. Finish provides completion text, permitted result summary and Return destination, is not an answer field and cannot be deleted through question menus, and in Test/Quiz honours result release rather than exposing an answer key because the page is visible. Add question opens a searchable palette below the outline header grouped into Text and numbers/Choices/Dates and references/Files and media/Assessment/Structured responses with Add section and Add content in the bottom row; selecting a type inserts after the selected question or as first child of a selected section and focuses its label; opening/searching creates nothing; Add section opens a title and inserts stable PageID; Add content creates rich explanatory text/image/media without an answer slot. Rows expose separate grip and ellipsis; dragging the grip shows before/after line and destination section, releasing moves the original FieldID once, and text selection never reorders. Ellipsis offers Insert before/after, Duplicate, Move earlier/later/to section, Copy question reference and Delete; Duplicate creates new owned field/option/criterion identities, retains content and highlights copied rules targeting other questions for author review before publication. Delete opens a compact impact panel naming question, branches, marking rules and Data mappings; Confirm removes draft field while published versions stay interpretable and broken dependencies list in draft validation; Undo restores the exact object; Draft trash is available from the form menu; Restore returns to the original section or asks for a valid section if missing; removing/reordering never rewrites prior response keys by screen position. Validation certified\";";
+    }
+
+    private static bool all0(FormsContentView v) =>
+        !v.WelcomeSelectionDisplaysEditableTitleIntroductoryRichContentAndBeginButtonPreview &&
+        !v.WelcomeInspectorOffersShowWelcomeBeginLabelAndInstructions &&
+        !v.HidingWelcomePreservesContentAndOpensFirstEligibleQuestionWhenRespondentExplicitlyBegins &&
+        !v.FinishProvidesCompletionTextPermittedResultSummaryAndReturnDestination &&
+        !v.FinishIsNotAnswerFieldAndCannotBeDeletedThroughQuestionMenu &&
+        !v.TestQuizFinishHonoursResultReleaseRatherThanRevealingAnswerKeyJustBecausePageVisible &&
+        !v.AddQuestionOpensSearchablePaletteBelowOutlineHeaderWithSixGroupsAndAddSectionAddContentFooter &&
+        !v.SelectingTypeInsertsAfterSelectedQuestionOrAsFirstChildOfSelectedSectionAndFocusesLabel &&
+        !v.OpeningOrSearchingPaletteCreatesNothing &&
+        !v.AddSectionOpensTitleFieldAndInsertsStablePageId &&
+        !v.AddContentCreatesRichExplanatoryTextImageOrMediaWithoutAnswerSlot &&
+        !v.EachQuestionRowExposesSeparateGripAndEllipsis &&
+        !v.DraggingGripShowsBeforeAfterLineAndDestinationSectionAndMovesOriginalFieldIdOnce &&
+        !v.TextSelectionNeverStartsReordering &&
+        !v.EllipsisOffersInsertBeforeInsertAfterDuplicateMoveEarlierLaterMoveToSectionCopyQuestionReferenceAndDelete &&
+        !v.DuplicateCreatesNewOwnedFieldOptionAndCriterionIdentitiesRetainingContentAndHighlightingCopiedRuleTargetsBeforePublication &&
+        !v.DeleteOpensCompactImpactPanelNamingQuestionBranchesMarkingRulesAndDataMappings &&
+        !v.ConfirmDeletionRemovesDraftFieldLeavesPublishedVersionsInterpretableAndListsBrokenDependenciesInDraftValidation &&
+        !v.UndoRestoresExactObject &&
+        !v.DraftTrashAvailableFromFormMenu &&
+        !v.RestoreReturnsToOriginalSectionOrAsksForValidSectionIfOriginalMissing &&
+        !v.RemovingOrReorderingQuestionCannotRewritePriorResponseKeysByScreenPosition;
+
+    private static bool noProhibited(FormsContentView v) =>
+        !v.WelcomeOmitsEditableTitleRichContentOrBeginPreview &&
+        !v.WelcomeInspectorMissingShowWelcomeBeginLabelOrInstructions &&
+        !v.HidingWelcomeClearsContentOrDoesNotOpenFirstEligibleOnExplicitBegin &&
+        !v.FinishOmitsCompletionTextResultSummaryOrReturnDestination &&
+        !v.FinishActsAsAnswerFieldOrDeletesViaQuestionMenu &&
+        !v.FinishRevealsAnswerKeyWithoutResultRelease &&
+        !v.PaletteNotSearchableOrMisplacedOrMissingGroupsFooter &&
+        !v.TypeInsertPlacementWrongOrDoesNotFocusLabel &&
+        !v.OpeningOrSearchingPaletteCreatesItem &&
+        !v.AddSectionMissingTitleFieldOrStablePageId &&
+        !v.AddContentCreatesAnswerSlotOrOmitsRichExplanatoryImageMedia &&
+        !v.RowMissingSeparateGripOrEllipsis &&
+        !v.GripDragLacksBeforeAfterLineDestinationOrMovesFieldMoreThanOnce &&
+        !v.TextSelectionStartsReordering &&
+        !v.EllipsisOmitsAction &&
+        !v.DuplicateReusesFieldOptionCriterionIdentityDropsContentOrHidesCopiedRuleTargets &&
+        !v.DeleteImpactPanelNotCompactOrOmitsQuestionBranchesMarkingRulesDataMappings &&
+        !v.ConfirmDeleteLeavesDraftOrBreaksPublishedVersionsOrHidesBrokenDependencies &&
+        !v.UndoDoesNotRestoreExactObject &&
+        !v.DraftTrashMissingFromFormMenu &&
+        !v.RestoreDoesNotReturnOriginalOrFailsToAskValidSectionWhenMissing &&
+        !v.RemovalOrReorderRewritesPriorResponseKeysByScreenPosition;
 
     private async Task<string> McpConnectorsAsync()
     {
