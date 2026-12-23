@@ -266,6 +266,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.canvas-pen-presets-editing", CanvasPenPresetsEditingAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-smoothing-stylus", CanvasSmoothingStylusAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-erase-recovery", CanvasEraseRecoveryAsync).ConfigureAwait(false);
+        await Add(checks, "dev.canvas-selection-transforms", CanvasSelectionTransformsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -43913,6 +43914,133 @@ public sealed class VerificationRunner
             "Invalid eraser mode/scope/width, incomplete mode/scope/target lists or disabled eraser/gesture/recovery/alternative safeguards were treated as valid");
 
         return "Canvas eraser modes and scope: Eraser options offer Natural Eraser and Quick Eraser; Natural shows Segment and Whole stroke choices with an eraser-width field previewing the swept region over editable ink; Quick shows Whole target and highlights the topmost eligible ink stroke/drawing path before a single click/tap deletes it, never exposing a misleading Segment control and restoring Natural's previous choice/width when returning; Segment applies only to editable ink geometry; neither eraser erases image pixels, table cells, text characters or source-linked content; unsupported Segment operations show a reason without silently deleting whole objects; locked/hidden objects remain ineligible with status discoverable through Layers. Gestures and recovery: Natural gestures capture initial target revisions, preview affected portions and commit one undoable erasure on release; Escape or pointer cancellation restores the entire original sweep; resulting fragments stay editable with provenance; Quick press removes one highlighted eligible target and later movement does not become batch erase; right-click opens Choose overlapping target and eraser settings without deleting, with chooser entries by name/type/stacking order including locked/hidden identification. Undo restores original strokes, identities, membership and stacking order; target changes during a pending sweep revalidate and identify conflicts instead of cutting stale geometry; keyboard users can select eligible strokes/objects from Layers and invoke Delete with the same recovery semantics; touch shows current eraser mode/radius with explicit whole-stroke/segment controls; devices without physical eraser input retain the complete toolbar workflow. Validation certified\";";
+    }
+
+    private async Task<string> CanvasSelectionTransformsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CanvasSelectionView> SelectAsync(CanvasSelectionRequest request) =>
+            await rt.CanvasSelection.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await SelectAsync(new CanvasSelectionRequest("SelectAndTransform",
+            DocumentId: "canvas-doc-1", SelectedCount: 3,
+            SelectedObjectIds: ["shape-1", "text-2", "group-1"],
+            ClickSelectsTopmostVisibleEligibleObject: true,
+            ClickSelectsHiddenOrLockedObject: true,
+            ShiftClickTogglesObject: true,
+            ShiftClickReplacesSelection: true,
+            BlankClickClearsSelection: true,
+            OptionsHostBeginsWithActualSelectedCount: true,
+            MarqueeStatusHint: "Right-to-left: select intersected objects",
+            MarqueeLeftToRightSelectsFullyContainedRightToLeftSelectsIntersectedWithDistinctOutlinesAndHint: true,
+            MarqueeDirectionIgnoresContainmentRule: true,
+            LassoInclusionRule: "Select fully enclosed objects",
+            LassoShowsInclusionRuleBeforeActivation: true,
+            LassoActivatesWithoutInclusionRule: true,
+            DoubleClickOrEnterOpensSelectedTextTableGraphOrPathEditorGroupFirstEnteredAsContainer: true,
+            EnterSkipsGroupContainerOrEditor: true,
+            EscapeLeavesEditorOrGroupBeforeClearingOuterSelection: true,
+            EscapeClearsOuterBeforeLeavingInner: true,
+            SelectionOptions: ["Move", "Rotate", "Group or Ungroup", "Duplicate",
+                "Align", "Arrange", "Lock", "More"],
+            SelectionOptionsPlaceRequiredControlsAfterCount: true,
+            BodyDragMovesHandlesResizeRotateExposesPivotAndHandle: true,
+            PropertyFields: ["X", "Y", "Width", "Height", "Rotation", "Aspect lock", "Opacity"],
+            MorePropertiesOpensExactXYWidthHeightRotationAspectLockOpacityFields: true,
+            PropertiesFieldsMissingAspectLockOrOpacity: true,
+            ImagesAndProportionedObjectsBeginWithAspectLockOn: true,
+            ShiftResizeReversesVisibleAspectLockShiftMoveConstrainsAxisShiftRotationUses15DegreeSteps: true,
+            GestureHintIdentifiesTemporaryRule: true,
+            GestureHint: "Shift: reverse aspect lock",
+            ShiftAspectOrRotationRuleNotShownInHint: true,
+            AltBypassesSnapping: true,
+            ArrowNudgeUnits: 1, ShiftArrowNudgeUnits: 10,
+            ArrowsNudgeOneUnitTenWithShiftWhenCanvasOwnsFocus: true,
+            ArrowNudgeIgnoresCanvasFocus: true,
+            ReleaseOrNumericCommitCreatesOneTransaction: true,
+            ReleaseCreatesMultipleTransactions: true,
+            EscapeRestoresAllCapturedTransforms: true,
+            EscapeLeavesPartialTransform: true,
+            SelectionAndTransformationsSectionDeclared: true)).ConfigureAwait(false);
+        Expect(all.SelectionAndTransformationsSectionPresent &&
+               all.OptionsHostBeginsWithActualSelectedCount &&
+               all.ClickSelectsTopmostVisibleEligibleObject &&
+               !all.ClickSelectsHiddenOrLockedObject &&
+               all.ShiftClickTogglesObject && !all.ShiftClickReplacesSelection &&
+               all.BlankClickClearsSelection &&
+               all.MarqueeLeftToRightSelectsFullyContainedRightToLeftSelectsIntersectedWithDistinctOutlinesAndHint &&
+               !all.MarqueeDirectionIgnoresContainmentRule &&
+               all.LassoShowsInclusionRuleBeforeActivation &&
+               !all.LassoActivatesWithoutInclusionRule &&
+               all.DoubleClickOrEnterOpensSelectedTextTableGraphOrPathEditorGroupFirstEnteredAsContainer &&
+               !all.EnterSkipsGroupContainerOrEditor &&
+               all.EscapeLeavesEditorOrGroupBeforeClearingOuterSelection &&
+               !all.EscapeClearsOuterBeforeLeavingInner &&
+               all.SelectionOptionsPlaceRequiredControlsAfterCount &&
+               all.SelectionOptions.SequenceEqual(
+                   ["Move", "Rotate", "Group or Ungroup", "Duplicate", "Align",
+                    "Arrange", "Lock", "More"], StringComparer.Ordinal) &&
+               all.BodyDragMovesHandlesResizeRotateExposesPivotAndHandle &&
+               all.MorePropertiesOpensExactXYWidthHeightRotationAspectLockOpacityFields &&
+               all.PropertyFields.SequenceEqual(
+                   ["X", "Y", "Width", "Height", "Rotation", "Aspect lock", "Opacity"],
+                   StringComparer.Ordinal) &&
+               !all.PropertiesFieldsMissingAspectLockOrOpacity &&
+               all.ImagesAndProportionedObjectsBeginWithAspectLockOn &&
+               all.ShiftResizeReversesVisibleAspectLockShiftMoveConstrainsAxisShiftRotationUses15DegreeSteps &&
+               all.GestureHintIdentifiesTemporaryRule && !all.ShiftAspectOrRotationRuleNotShownInHint &&
+               all.AltBypassesSnapping &&
+               all.ArrowsNudgeOneUnitTenWithShiftWhenCanvasOwnsFocus &&
+               !all.ArrowNudgeIgnoresCanvasFocus &&
+               all.ReleaseOrNumericCommitCreatesOneTransaction &&
+               !all.ReleaseCreatesMultipleTransactions &&
+               all.EscapeRestoresAllCapturedTransforms && !all.EscapeLeavesPartialTransform,
+            "Canvas selection/transformations did not satisfy section declaration, actual selected count, topmost eligible click/Shift toggle/blank clear, marquee direction rules/outlines/hint, lasso rule, double-click/Enter group-then-editor entry, Escape inner-first, selection control order, body drag/handles/pivot, exact Properties fields, proportioned aspect-lock initial, Shift resize/move/rotation rules with hint, Alt snap bypass, 1/10 arrow nudge, one-transaction commit or full Escape restoration");
+
+        var wrong = await SelectAsync(new CanvasSelectionRequest("SelectAndTransform",
+            SelectedCount: 5, SelectedObjectIds: ["shape-1"],
+            ClickSelectsTopmostVisibleEligibleObject: false,
+            ShiftClickTogglesObject: false, BlankClickClearsSelection: false,
+            OptionsHostBeginsWithActualSelectedCount: true,
+            MarqueeStatusHint: "",
+            MarqueeLeftToRightSelectsFullyContainedRightToLeftSelectsIntersectedWithDistinctOutlinesAndHint: true,
+            LassoInclusionRule: "", LassoShowsInclusionRuleBeforeActivation: true,
+            DoubleClickOrEnterOpensSelectedTextTableGraphOrPathEditorGroupFirstEnteredAsContainer: false,
+            EscapeLeavesEditorOrGroupBeforeClearingOuterSelection: false,
+            SelectionOptions: ["Move", "Rotate"], SelectionOptionsPlaceRequiredControlsAfterCount: true,
+            BodyDragMovesHandlesResizeRotateExposesPivotAndHandle: false,
+            PropertyFields: ["X", "Y"],
+            MorePropertiesOpensExactXYWidthHeightRotationAspectLockOpacityFields: true,
+            ImagesAndProportionedObjectsBeginWithAspectLockOn: false,
+            ShiftResizeReversesVisibleAspectLockShiftMoveConstrainsAxisShiftRotationUses15DegreeSteps: false,
+            GestureHintIdentifiesTemporaryRule: true, GestureHint: "",
+            AltBypassesSnapping: false,
+            ArrowNudgeUnits: 2, ShiftArrowNudgeUnits: 5,
+            ArrowsNudgeOneUnitTenWithShiftWhenCanvasOwnsFocus: true,
+            ReleaseOrNumericCommitCreatesOneTransaction: false,
+            EscapeRestoresAllCapturedTransforms: false,
+            SelectionAndTransformationsSectionDeclared: false)).ConfigureAwait(false);
+        Expect(!wrong.SelectionAndTransformationsSectionPresent &&
+               !wrong.OptionsHostBeginsWithActualSelectedCount &&
+               !wrong.ClickSelectsTopmostVisibleEligibleObject &&
+               !wrong.ShiftClickTogglesObject && !wrong.BlankClickClearsSelection &&
+               !wrong.MarqueeLeftToRightSelectsFullyContainedRightToLeftSelectsIntersectedWithDistinctOutlinesAndHint &&
+               !wrong.LassoShowsInclusionRuleBeforeActivation &&
+               !wrong.DoubleClickOrEnterOpensSelectedTextTableGraphOrPathEditorGroupFirstEnteredAsContainer &&
+               !wrong.EscapeLeavesEditorOrGroupBeforeClearingOuterSelection &&
+               !wrong.SelectionOptionsPlaceRequiredControlsAfterCount &&
+               !wrong.BodyDragMovesHandlesResizeRotateExposesPivotAndHandle &&
+               !wrong.MorePropertiesOpensExactXYWidthHeightRotationAspectLockOpacityFields &&
+               !wrong.ImagesAndProportionedObjectsBeginWithAspectLockOn &&
+               !wrong.ShiftResizeReversesVisibleAspectLockShiftMoveConstrainsAxisShiftRotationUses15DegreeSteps &&
+               !wrong.GestureHintIdentifiesTemporaryRule && !wrong.AltBypassesSnapping &&
+               !wrong.ArrowsNudgeOneUnitTenWithShiftWhenCanvasOwnsFocus &&
+               !wrong.ReleaseOrNumericCommitCreatesOneTransaction &&
+               !wrong.EscapeRestoresAllCapturedTransforms,
+            "Mismatched selected count/ids, blank marquee/lasso/gesture hints, incomplete option/property lists, wrong nudge units or disabled selection/entry/escape/transform safeguards were treated as valid");
+
+        return "Canvas Selection and transformations: Select chooses the topmost visible eligible object on click, Shift-click toggles, blank-space click clears and the options host begins with the actual selected count; left-to-right blank-space marquee selects fully contained objects while right-to-left selects intersected objects with distinct outlines and a status hint; Lasso shows its inclusion rule before activation; double-click/Enter opens the selected text/table/graph/path editor and enters a group as a container first; Escape leaves that editor/group before clearing the outer selection. Selection options place Move, Rotate, Group or Ungroup, Duplicate, Align, Arrange, Lock and More after the count; body drag moves captured objects, handles resize and Rotate exposes a pivot and rotation handle; Properties in More opens exact X, Y, Width, Height, Rotation, aspect lock and Opacity fields; proportioned objects begin with aspect lock on; Shift during resize reverses the visible aspect lock, Shift movement constrains the axis and Shift rotation uses 15-degree steps with the temporary rule shown in the gesture hint; Alt bypasses snapping; arrows nudge one document unit (ten with Shift) when canvas owns focus; release/numeric commit creates one transaction and Escape restores all captured transforms. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

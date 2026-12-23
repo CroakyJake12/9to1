@@ -282,6 +282,7 @@ public sealed class V10Runtime
         CanvasPenPresets = new CanvasPenPresetsService();
         CanvasInput = new CanvasInputService();
         CanvasErase = new CanvasEraseService();
+        CanvasSelection = new CanvasSelectionService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -528,6 +529,7 @@ public sealed class V10Runtime
     public ICanvasPenPresetsService CanvasPenPresets { get; }
     public ICanvasInputService CanvasInput { get; }
     public ICanvasEraseService CanvasErase { get; }
+    public ICanvasSelectionService CanvasSelection { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

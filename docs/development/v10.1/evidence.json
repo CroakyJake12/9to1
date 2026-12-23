@@ -2007,6 +2007,11 @@
       "V10-REQ-01883",
       "V10-REQ-01884",
       "V10-REQ-01885"
+    ],
+    "dev.canvas-selection-transforms": [
+      "V10-REQ-01886",
+      "V10-REQ-01887",
+      "V10-REQ-01888"
     ]
   },
   "product_checks": [
