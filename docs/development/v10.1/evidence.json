@@ -2045,6 +2045,11 @@
       "V10-REQ-01905",
       "V10-REQ-01906",
       "V10-REQ-01907"
+    ],
+    "dev.canvas-output-continuity": [
+      "V10-REQ-01908",
+      "V10-REQ-01909",
+      "V10-REQ-01910"
     ]
   },
   "product_checks": [

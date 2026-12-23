@@ -274,6 +274,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.canvas-agent-clipboard-session", CanvasAgentClipboardSessionAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-tools-catalogue-measure", CanvasToolsCatalogueMeasureAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-colour-fill-output", CanvasColourFillOutputAsync).ConfigureAwait(false);
+        await Add(checks, "dev.canvas-output-continuity", CanvasOutputContinuityAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -44962,6 +44963,194 @@ public sealed class VerificationRunner
             "Blank sample/coordinate/previous/shape text, incomplete footer/reason lists, wrong unavailable message, ineligible target or disabled colour/fill/output safeguards were treated as valid");
 
         return "Canvas colour picker: shows a magnified sample preview, RGBA value, document X/Y fields and Take sample; pointer movement previews the visible document colour at that position excluding handles, personal guides and interface chrome; click or Take sample retains the sample without changing the drawing; the footer offers Use for Pen, Copy value, Apply to fill and Apply to outline, with fill/outline actions naming captured selected shapes and disabled without an eligible editable target, while source-owned content requires the owner's editing context; Use for Pen changes future-stroke settings only; applying fill/outline changes only that property as one undoable operation; a missing asset or unavailable pixel sample shows Cannot sample here and preserves the previous sample; Escape/Close discards an unaccepted sample and coordinate input allows sampling without a precision pointer. Fill closed shape shows the shared colour-and-alpha picker, preview swatch and Choose object dropdown for eligible closed vector objects in the active editable layer; hover outlines the topmost eligible target and previews the fill; click/tap applies it once while retaining the tool; keyboard users choose a named object and activate Apply fill; open paths, ink without closed vector contour, raster images, locked objects and linked originals outside editing context are ineligible with visible reasons; right-click opens Choose overlapping target without applying a fill; each accepted target creates one undoable property change; Escape restores an uncommitted preview and prior tool; the operation never flattens objects, flood-fills image pixels or recolours adjacent boundary objects. The Output, mobile use and continuity section is declared. Validation certified\";";
+    }
+
+    private async Task<string> CanvasOutputContinuityAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CanvasOutputContinuityView> OutAsync(CanvasOutputContinuityRequest request) =>
+            await rt.CanvasOutputContinuity.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await OutAsync(new CanvasOutputContinuityRequest("ExportMobileReopen",
+            DocumentId: "canvas-doc-1",
+            Formats: ["Native", "SVG", "PDF", "PNG"],
+            Scopes: ["All content bounds", "Selected objects", "Selected pages",
+                "Current viewport", "Custom region"],
+            SelectedFormat: "SVG", SelectedScope: "Custom region",
+            RegionX: "10", RegionY: "20", RegionWidth: "800", RegionHeight: "600",
+            HiddenLayerCount: "2", BackgroundOption: "Authored background",
+            PngResolution: "300 dpi", PdfPageSize: "A4", PdfOrientation: "Landscape",
+            CompatibilityReportItems: ["Unsupported effects", "Media", "Linked sources"],
+            UnavailableAdapterReason: "PDF export adapter unavailable",
+            ExportOffersNativeSvgPdfPngInSharedPreview: true,
+            ExportOffersNoRequiredFormats: true,
+            UnavailableRequiredAdapterNamedWithFailureReasonNotAcceptance: true,
+            UnavailableAdapterCountsAsAcceptance: true,
+            ScopeOffersRequiredScopesWithUnavailableReasons: true,
+            CustomRegionDraggableRectangleAndXYWidthHeightChangeBoundsWithoutMovingObjects: true,
+            CustomRegionMovesObjectsOrUsesInvalidBounds: true,
+            ChosenExtentAndClippedBoundaryVisibleInPreview: true,
+            NativeWholeDocumentRetainsAllLayersAndSavedVisibility: true,
+            DerivedDefaultsVisibleLayersAndOffersIncludeHiddenLayersWithCountAndUpdatedPreview: true,
+            DerivedOutputDefaultsToHiddenLayersOrOmitsCountPreview: true,
+            BackgroundOffersAuthoredOrTransparentAndPdfPreviewsBackground: true,
+            PdfOmitsBackgroundOrPngOmitsDimensionsResolution: true,
+            PngExposesDimensionsOrScaleAndResolutionPdfPageSizeOrientation: true,
+            OffscreenObjectsInsideExtentIncludedFromDocumentModel: true,
+            OffscreenObjectsOmittedFromExtent: true,
+            UnsupportedEffectsMediaLinkedSourcesAppearInCompatibilityReport: true,
+            CompatibilityReportHidesUnsupportedFeatures: true,
+            FailedExportRetainsNativeCanvasAndSettingsAndCancelCreatesNoOutput: true,
+            FailedExportDropsCanvasOrSettingsOrCancelCreatesOutput: true,
+            ActiveTool: "Pen", ComposerDraft: "Add a note...",
+            BottomToolsRemainDeclaredOrderOnNarrowScreensWithReachableHorizontalStripAndVisibleActiveLabel: true,
+            NarrowToolsReorderOrHideActiveLabel: true,
+            OptionsOpenAboveStripWithinDrawingAreaAndScrollInternallyNotCoveringOnlyCloseOrCommit: true,
+            OptionsCoverOnlyCloseOrCommitControl: true,
+            LayersAndPrecisePropertiesUseTitledDrawersWithExplicitCloseButtons: true,
+            LayersOrPropertiesDrawersLackTitleOrClose: true,
+            TwoFingerNavigationDistinctFromSinglePointerDrawingGesture: true,
+            TwoFingerNavigationCreatesDrawingGesture: true,
+            EveryDragDependentEditHasNamedCommandOrNumericAlternative: true,
+            DragOnlyEditLacksCommandOrNumericAlternative: true,
+            ComposerMovesAboveOnScreenKeyboardAndRetainsDraftWhenKeyboardOrOptionsClose: true,
+            KeyboardOrOptionsCloseDiscardsComposerDraft: true,
+            SavedData: ["Structured strokes", "Layers", "Object identities",
+                "Group transforms", "Authored backgrounds", "Pages", "Source policies"],
+            RenderingFallbacks: ["Pressure fallback", "Tilt fallback",
+                "Brush runtime fallback"],
+            NativeSavingRetainsRequiredStructuredData: true,
+            NativeSavingDropsStructuredData: true,
+            PersonalPanZoomToolPanelChoicesRestoredSeparatelyWhenAppropriate: true,
+            PersonalStateChangesDocumentData: true,
+            ReopenWithoutPressureTiltOrBrushRuntimePreservesStrokeDataAndIdentifiesFallback: true,
+            ReopenDropsStrokeDataOrHidesFallback: true,
+            InterruptedDrawingRecoversCommittedStrokesAndIdentifiesRetainedUnfinishedDraft: true,
+            InterruptedDrawingLosesCommittedStrokesOrHidesDraft: true,
+            SourceHydrationFontLoadingOrUnavailableEmbedDoesNotEraseSurroundingDrawing: true,
+            HydrationOrFontOrEmbedFailureErasesDrawing: true,
+            NeverReportsSavedSolelyBecauseVisualPreviewRendered: true,
+            ReportsSavedFromPreviewAlone: true)).ConfigureAwait(false);
+        Expect(all.ExportOffersNativeSvgPdfPngInSharedPreview &&
+               !all.ExportOffersNoRequiredFormats &&
+               all.Formats.SequenceEqual(["Native", "SVG", "PDF", "PNG"], StringComparer.Ordinal) &&
+               all.UnavailableRequiredAdapterNamedWithFailureReasonNotAcceptance &&
+               !all.UnavailableAdapterCountsAsAcceptance &&
+               all.ScopeOffersRequiredScopesWithUnavailableReasons &&
+               all.Scopes.SequenceEqual(
+                   ["All content bounds", "Selected objects", "Selected pages",
+                    "Current viewport", "Custom region"], StringComparer.Ordinal) &&
+               all.CustomRegionDraggableRectangleAndXYWidthHeightChangeBoundsWithoutMovingObjects &&
+               !all.CustomRegionMovesObjectsOrUsesInvalidBounds &&
+               all.ChosenExtentAndClippedBoundaryVisibleInPreview &&
+               all.NativeWholeDocumentRetainsAllLayersAndSavedVisibility &&
+               all.DerivedDefaultsVisibleLayersAndOffersIncludeHiddenLayersWithCountAndUpdatedPreview &&
+               !all.DerivedOutputDefaultsToHiddenLayersOrOmitsCountPreview &&
+               all.BackgroundOffersAuthoredOrTransparentAndPdfPreviewsBackground &&
+               !all.PdfOmitsBackgroundOrPngOmitsDimensionsResolution &&
+               all.PngExposesDimensionsOrScaleAndResolutionPdfPageSizeOrientation &&
+               all.OffscreenObjectsInsideExtentIncludedFromDocumentModel &&
+               !all.OffscreenObjectsOmittedFromExtent &&
+               all.UnsupportedEffectsMediaLinkedSourcesAppearInCompatibilityReport &&
+               all.CompatibilityReportItems.SequenceEqual(
+                   ["Unsupported effects", "Media", "Linked sources"], StringComparer.Ordinal) &&
+               !all.CompatibilityReportHidesUnsupportedFeatures &&
+               all.FailedExportRetainsNativeCanvasAndSettingsAndCancelCreatesNoOutput &&
+               !all.FailedExportDropsCanvasOrSettingsOrCancelCreatesOutput &&
+               all.BottomToolsRemainDeclaredOrderOnNarrowScreensWithReachableHorizontalStripAndVisibleActiveLabel &&
+               !all.NarrowToolsReorderOrHideActiveLabel &&
+               all.OptionsOpenAboveStripWithinDrawingAreaAndScrollInternallyNotCoveringOnlyCloseOrCommit &&
+               !all.OptionsCoverOnlyCloseOrCommitControl &&
+               all.LayersAndPrecisePropertiesUseTitledDrawersWithExplicitCloseButtons &&
+               !all.LayersOrPropertiesDrawersLackTitleOrClose &&
+               all.TwoFingerNavigationDistinctFromSinglePointerDrawingGesture &&
+               !all.TwoFingerNavigationCreatesDrawingGesture &&
+               all.EveryDragDependentEditHasNamedCommandOrNumericAlternative &&
+               !all.DragOnlyEditLacksCommandOrNumericAlternative &&
+               all.ComposerMovesAboveOnScreenKeyboardAndRetainsDraftWhenKeyboardOrOptionsClose &&
+               !all.KeyboardOrOptionsCloseDiscardsComposerDraft &&
+               all.NativeSavingRetainsRequiredStructuredData &&
+               !all.NativeSavingDropsStructuredData &&
+               all.SavedData.SequenceEqual(
+                   ["Structured strokes", "Layers", "Object identities", "Group transforms",
+                    "Authored backgrounds", "Pages", "Source policies"], StringComparer.Ordinal) &&
+               all.PersonalPanZoomToolPanelChoicesRestoredSeparatelyWhenAppropriate &&
+               !all.PersonalStateChangesDocumentData &&
+               all.ReopenWithoutPressureTiltOrBrushRuntimePreservesStrokeDataAndIdentifiesFallback &&
+               !all.ReopenDropsStrokeDataOrHidesFallback &&
+               all.RenderingFallbacks.SequenceEqual(
+                   ["Pressure fallback", "Tilt fallback", "Brush runtime fallback"],
+                   StringComparer.Ordinal) &&
+               all.InterruptedDrawingRecoversCommittedStrokesAndIdentifiesRetainedUnfinishedDraft &&
+               !all.InterruptedDrawingLosesCommittedStrokesOrHidesDraft &&
+               all.SourceHydrationFontLoadingOrUnavailableEmbedDoesNotEraseSurroundingDrawing &&
+               !all.HydrationOrFontOrEmbedFailureErasesDrawing &&
+               all.NeverReportsSavedSolelyBecauseVisualPreviewRendered &&
+               !all.ReportsSavedFromPreviewAlone,
+            "Canvas export/continuity did not satisfy required format/scope lists, unavailable adapter reason, custom-region bounds, preview/extent visibility, native/derived layer visibility/counts, background/PNG/PDF options, offscreen inclusion, compatibility report, failed-export retention/Cancel-no-output, narrow tool strip/options/drawers/two-finger/drag alternatives/composer draft, saved structured data, separate personal restore, fallback-preserving reopen, interrupted recovery, hydration/font/embed resilience or Saved-not-from-preview semantics");
+
+        var wrong = await OutAsync(new CanvasOutputContinuityRequest("ExportMobileReopen",
+            Formats: ["Native", "PNG"], Scopes: ["All content bounds"],
+            SelectedFormat: "SVG", SelectedScope: "Custom region",
+            RegionX: "", RegionY: "", RegionWidth: "0", RegionHeight: "",
+            HiddenLayerCount: "0", BackgroundOption: "None",
+            PngResolution: "", PdfPageSize: "", PdfOrientation: "",
+            CompatibilityReportItems: ["Media"], UnavailableAdapterReason: "",
+            ExportOffersNativeSvgPdfPngInSharedPreview: true,
+            UnavailableRequiredAdapterNamedWithFailureReasonNotAcceptance: true,
+            ScopeOffersRequiredScopesWithUnavailableReasons: true,
+            CustomRegionDraggableRectangleAndXYWidthHeightChangeBoundsWithoutMovingObjects: true,
+            ChosenExtentAndClippedBoundaryVisibleInPreview: false,
+            NativeWholeDocumentRetainsAllLayersAndSavedVisibility: false,
+            DerivedDefaultsVisibleLayersAndOffersIncludeHiddenLayersWithCountAndUpdatedPreview: true,
+            BackgroundOffersAuthoredOrTransparentAndPdfPreviewsBackground: true,
+            PngExposesDimensionsOrScaleAndResolutionPdfPageSizeOrientation: true,
+            OffscreenObjectsInsideExtentIncludedFromDocumentModel: false,
+            UnsupportedEffectsMediaLinkedSourcesAppearInCompatibilityReport: true,
+            FailedExportRetainsNativeCanvasAndSettingsAndCancelCreatesNoOutput: false,
+            ActiveTool: "", ComposerDraft: "",
+            BottomToolsRemainDeclaredOrderOnNarrowScreensWithReachableHorizontalStripAndVisibleActiveLabel: false,
+            OptionsOpenAboveStripWithinDrawingAreaAndScrollInternallyNotCoveringOnlyCloseOrCommit: false,
+            LayersAndPrecisePropertiesUseTitledDrawersWithExplicitCloseButtons: false,
+            TwoFingerNavigationDistinctFromSinglePointerDrawingGesture: false,
+            EveryDragDependentEditHasNamedCommandOrNumericAlternative: false,
+            ComposerMovesAboveOnScreenKeyboardAndRetainsDraftWhenKeyboardOrOptionsClose: true,
+            SavedData: ["Structured strokes"], RenderingFallbacks: ["Pressure fallback"],
+            NativeSavingRetainsRequiredStructuredData: true,
+            PersonalPanZoomToolPanelChoicesRestoredSeparatelyWhenAppropriate: false,
+            ReopenWithoutPressureTiltOrBrushRuntimePreservesStrokeDataAndIdentifiesFallback: true,
+            InterruptedDrawingRecoversCommittedStrokesAndIdentifiesRetainedUnfinishedDraft: false,
+            SourceHydrationFontLoadingOrUnavailableEmbedDoesNotEraseSurroundingDrawing: false,
+            NeverReportsSavedSolelyBecauseVisualPreviewRendered: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.ExportOffersNativeSvgPdfPngInSharedPreview &&
+               !wrong.UnavailableRequiredAdapterNamedWithFailureReasonNotAcceptance &&
+               !wrong.ScopeOffersRequiredScopesWithUnavailableReasons &&
+               !wrong.CustomRegionDraggableRectangleAndXYWidthHeightChangeBoundsWithoutMovingObjects &&
+               !wrong.ChosenExtentAndClippedBoundaryVisibleInPreview &&
+               !wrong.NativeWholeDocumentRetainsAllLayersAndSavedVisibility &&
+               !wrong.DerivedDefaultsVisibleLayersAndOffersIncludeHiddenLayersWithCountAndUpdatedPreview &&
+               !wrong.BackgroundOffersAuthoredOrTransparentAndPdfPreviewsBackground &&
+               !wrong.PngExposesDimensionsOrScaleAndResolutionPdfPageSizeOrientation &&
+               !wrong.OffscreenObjectsInsideExtentIncludedFromDocumentModel &&
+               !wrong.UnsupportedEffectsMediaLinkedSourcesAppearInCompatibilityReport &&
+               !wrong.FailedExportRetainsNativeCanvasAndSettingsAndCancelCreatesNoOutput &&
+               !wrong.BottomToolsRemainDeclaredOrderOnNarrowScreensWithReachableHorizontalStripAndVisibleActiveLabel &&
+               !wrong.OptionsOpenAboveStripWithinDrawingAreaAndScrollInternallyNotCoveringOnlyCloseOrCommit &&
+               !wrong.LayersAndPrecisePropertiesUseTitledDrawersWithExplicitCloseButtons &&
+               !wrong.TwoFingerNavigationDistinctFromSinglePointerDrawingGesture &&
+               !wrong.EveryDragDependentEditHasNamedCommandOrNumericAlternative &&
+               !wrong.ComposerMovesAboveOnScreenKeyboardAndRetainsDraftWhenKeyboardOrOptionsClose &&
+               !wrong.NativeSavingRetainsRequiredStructuredData &&
+               !wrong.PersonalPanZoomToolPanelChoicesRestoredSeparatelyWhenAppropriate &&
+               !wrong.ReopenWithoutPressureTiltOrBrushRuntimePreservesStrokeDataAndIdentifiesFallback &&
+               !wrong.InterruptedDrawingRecoversCommittedStrokesAndIdentifiesRetainedUnfinishedDraft &&
+               !wrong.SourceHydrationFontLoadingOrUnavailableEmbedDoesNotEraseSurroundingDrawing &&
+               !wrong.NeverReportsSavedSolelyBecauseVisualPreviewRendered,
+            "Incomplete format/scope/compatibility/saved/fallback lists, blank/invalid custom region, zero hidden count, invalid background, blank PNG/PDF/adapter/tool/draft text or disabled export/mobile/reopen safeguards were treated as valid");
+
+        return "Canvas export extent and appearance: Export offers Native, SVG, PDF and PNG output in the shared preview dialog; unavailable required adapters stay named with their failure reason and never satisfy capability acceptance; scope offers All content bounds, Selected objects, Selected pages, Current viewport and Custom region with explanations for unavailable scopes; Custom region shows a draggable extent rectangle with X/Y/Width/Height fields changing only export bounds; chosen extent/clipped boundary content remains visible in preview; Native whole-document output retains all layers and saved visibility, derived output defaults to Visible layers with Include hidden layers count and updated preview; SVG/PNG backgrounds offer Authored background or Transparent while PDF previews its page background; PNG exposes dimensions/scale/resolution and PDF page size/orientation; offscreen objects inside the extent are included from the document model; unsupported effects/media/linked sources appear in the compatibility report; failed exports retain the native canvas/settings and Cancel creates no output. Narrow and touch layouts: bottom tools keep declared order with a reachable horizontal strip and visible active label; options open above the strip within the drawing area and scroll internally without covering the only close/commit control; Layers and precise Properties use titled drawers with explicit close buttons; two-finger navigation stays distinct from single-pointer drawing; every drag-dependent edit has a named command or numeric alternative; the composer moves above the on-screen keyboard and retains its draft when the keyboard/options close. Reopen and device changes: native saving retains structured strokes, layers, object identities, group transforms, authored backgrounds, pages and source policies; personal pan/zoom/tool/panel state restores separately; reopening without pressure, tilt or brush runtime preserves stroke data and identifies rendering fallbacks; interrupted drawing recovers committed strokes and identifies any retained unfinished draft; hydration/font loading/unavailable embeds never erase the surrounding drawing; the document never reports Saved solely because a visual preview rendered. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
