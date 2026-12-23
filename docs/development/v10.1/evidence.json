@@ -2139,6 +2139,13 @@
       "V10-REQ-01964",
       "V10-REQ-01965",
       "V10-REQ-01966"
+    ],
+    "dev.decks-rich-card-editor": [
+      "V10-REQ-01967",
+      "V10-REQ-01968",
+      "V10-REQ-01969",
+      "V10-REQ-01970",
+      "V10-REQ-01971"
     ]
   },
   "product_checks": [

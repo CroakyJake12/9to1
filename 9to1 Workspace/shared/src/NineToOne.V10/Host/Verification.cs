@@ -292,6 +292,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.decks-grouping-review-session", DecksGroupingReviewSessionAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-review-stack-ratings", DecksReviewStackAsync).ConfigureAwait(false);
         await Add(checks, "dev.decks-rating-controls-history", DecksRatingControlsHistoryAsync).ConfigureAwait(false);
+        await Add(checks, "dev.decks-rich-card-editor", DecksRichCardEditorAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -47525,6 +47526,230 @@ public sealed class VerificationRunner
         !v.StudyLinkUsesUnattributedEvidenceOrUnauthorisedPolicy &&
         !v.UnlinkedCardBlocksReviewOrOmitsEditTopicLink &&
         !v.InventsTopicMasteryPercentageOrNextDueDateWhenPolicyUndefined;
+
+    private async Task<string> DecksRichCardEditorAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<DecksEditorView> EditorAsync(DecksEditorRequest request) =>
+            await rt.DecksEditor.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await EditorAsync(new DecksEditorRequest("OpenEditor")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Rich card editing" && all.Action == "OpenEditor" &&
+               all.SetId == "deck-set-1" && all.SetTitle == "Cell Biology" &&
+               all.SaveStatus == "All changes saved" && all.AppIdentity == "Decks" &&
+               all.HeaderRetainsTitleAndSaveStatusAndViewEditSegmentWithFilledSaveUpperRight &&
+               all.IdentityOrChevronOpensDocumentMenuWithSharedActionsAndCurrentSetWorkflow &&
+               all.EditorViews.SequenceEqual(["View", "Edit"], StringComparer.Ordinal) &&
+               all.DocumentMenuActions.SequenceEqual(
+                   ["Save as template", "Document theme", "Add comment", "Collaborate", "Version history"],
+                   StringComparer.Ordinal) &&
+               all.ActiveDocumentMenuAction == "Document theme" &&
+               all.SharedWorkflowSetId == "deck-set-1" &&
+               all.EditorContainsLeftCardRailCentralWorkspaceAndRightCardPropertiesInspector &&
+               all.EditorPanes.SequenceEqual(
+                   ["Card rail", "Card workspace", "Card properties inspector"], StringComparer.Ordinal) &&
+               all.CardRailLabel == "Card rail" && all.CardWorkspaceLabel == "Card workspace" &&
+               all.CardPropertiesLabel == "Card properties" &&
+               all.RailHasCardCountAddCardPlusOrderFrontExcerptLabelAndBulkEditBeneathRows &&
+               all.CardCount == 12 && all.RailRowFields.SequenceEqual(
+                   ["Order", "Front excerpt", "Card label"], StringComparer.Ordinal) &&
+               all.AddCardLabel == "Add card" && all.AddCardPlus &&
+               all.BulkEditLabel == "Bulk edit" &&
+               all.CentreHasSharedInlineToolbarAboveCaptionWithCardPositionLabelAndMore &&
+               all.InlineToolbarLabel == "Formatting toolbar" && all.CardPosition == "3 of 12" &&
+               all.CardLabel == "Mitochondria" && all.MoreLabel == "More" &&
+               all.CardFillsRemainingReadableSpace &&
+               all.FrontAndBackLabelledSegmentedControlBelowCardWithFlipActionAndRotateArrowBeside &&
+               all.SideTabs.SequenceEqual(["Front", "Back"], StringComparer.Ordinal) &&
+               all.ActiveSide == "Front" && all.FrontDraft.Length > 0 && all.BackDraft.Length > 0 &&
+               all.ActiveDraft == all.FrontDraft && all.FlipActionLabel == "Flip to back" &&
+               all.FlipActionIcon == "RotateArrow" &&
+               all.FrontCaretPosition >= 0 && all.BackCaretPosition >= 0 &&
+               all.FrontScrollPosition >= 0 && all.BackScrollPosition >= 0 &&
+               all.ClickingTextEntersSharedRichEditorOnThatSide &&
+               all.SpaceInsertsSpaceAndDraggingSelectsTextNeitherFlipsNorNavigatesCards &&
+               all.SwitchingSidesRestoresCaretScrollAndRetainsBothDrafts &&
+               all.ToolbarReflectsActiveSidesActualSelection &&
+               all.ToolbarSelectionSide == "Front" && all.ToolbarSelectionText == "mitochondria" &&
+               all.ColourPickerOrInsertionDialogCapturesCardIdSideAndAnchorAndCannotApplyToDifferentFaceAfterSelectionChange &&
+               all.PendingInsertionCardId == "card-3" && all.PendingInsertionSide == "Front" &&
+               all.PendingInsertionAnchor == "after:organelle" &&
+               all.CurrentInsertionCardId == "card-3" && all.CurrentInsertionSide == "Front" &&
+               all.CurrentInsertionAnchor == "after:organelle" &&
+               all.ClickingRailRowSelectsItsCardIdAndRestoresEditingState &&
+               all.ClickedRailCardId == "card-2" && all.SelectedRailCardBefore == "card-3" &&
+               all.SelectedRailCardAfter == "card-2" &&
+               all.AddCardCreatesOneEmptyFrontBackCardAfterCurrentMembershipAndFocusesFront &&
+               all.AddedCardId == "card-13" && all.AddedCardFrontDraft == "" &&
+               all.AddedCardBackDraft == "" && all.FocusedSideAfterAdd == "Front" &&
+               all.ShiftExtendsContiguousRailSelectionAndCtrlCmdTogglesNamedCardsForBulkOperations &&
+               all.RailOrder.SequenceEqual(
+                   ["card-1", "card-2", "card-3", "card-4"], StringComparer.Ordinal) &&
+               all.SelectedCardIds.SequenceEqual(["card-2", "card-3"], StringComparer.Ordinal) &&
+               all.SelectedCount == 2 && all.Caption == "2 selected" &&
+               all.SelectedCountReplacesOrdinaryCaptionDuringMultiselection &&
+               all.VisibleGripReordersMembershipsWithBeforeAfterIndicator &&
+               all.DragCardId == "card-2" && all.ReorderTargetCardId == "card-1" &&
+               all.ReorderIndicator == "Before card-1" &&
+               all.CardOrderBeforeDrag.SequenceEqual(
+                   ["card-1", "card-2", "card-3"], StringComparer.Ordinal) &&
+               all.CardOrderAfterDrag.SequenceEqual(
+                   ["card-2", "card-1", "card-3"], StringComparer.Ordinal) &&
+               all.CardOrderAfterEscape.SequenceEqual(
+                   ["card-1", "card-2", "card-3"], StringComparer.Ordinal) &&
+               all.EscapeRestoresOriginalOrder &&
+               all.RowMenuMoveEarlierMoveLaterAndMoveToSetProvideKeyboardAndTouchAlternatives &&
+               all.RowMoveActions.SequenceEqual(
+                   ["Move earlier", "Move later", "Move to set"], StringComparer.Ordinal) &&
+               all.MoreAndRailContextMenuProvideDuplicateMoveEarlierMoveLaterAddToRemoveDeleteCopyLinkAndDetails &&
+               all.CardMenuEntries.SequenceEqual(
+                   ["Duplicate", "Move earlier", "Move later", "Add to another set",
+                    "Remove from this set", "Delete card", "Copy card link", "Card details"],
+                   StringComparer.Ordinal) &&
+               all.DuplicateCopiesStructuredContentIntoNewCardIdAndCopiesNoPersonalReviews &&
+               all.DuplicatedCardId == "card-13" &&
+               all.DuplicatedFrontDraft == all.FrontDraft &&
+               all.DuplicatedBackDraft == all.BackDraft &&
+               all.DuplicatedPersonalReviewCount == 0 &&
+               all.AddToAnotherSetExplicitlyChoosesReferenceExistingCardOrCopyAsNewCard &&
+               all.AddToSetModes.SequenceEqual(
+                   ["Reference existing card", "Copy as new card"], StringComparer.Ordinal) &&
+               all.AddToSetMode == "Reference existing card" && all.AddToSetTargetSetId == "deck-set-2" &&
+               all.RemoveRemovesOnlyThisMembership && all.RemoveCardId == "card-3" &&
+               all.RemoveSetId == "deck-set-1" && all.RemoveAffectedMembershipCount == 1 &&
+               all.DeletePreviewsEveryAffectedMembershipAndMovesCardToRecoverableTrash &&
+               all.DeleteAffectedSetIds.SequenceEqual(
+                   ["deck-set-1", "deck-set-2"], StringComparer.Ordinal) &&
+               all.DeleteAffectedMembershipCount == 2 &&
+               all.DeleteLandingLocation == "Recoverable trash" &&
+               all.DeleteDoesNotEraseHistoricAttributedReviewEvidenceWithoutSeparateRetentionOperation &&
+               noProhibited(all),
+            "Rich rich-card editor did not satisfy set header title/save/View-Edit/Save and shared document menu workflow, three-pane rail/workspace/inspector layout with count/Add/row fields/Bulk edit and toolbar/position/label/More caption, Front/Back segments with Flip+rotate-arrow, text entry/Space/drag behavior, caret/scroll/draft retention, active-side toolbar selection, capture of card/side/anchor without cross-face applying, rail row selection/editing state, empty after-membership Add card focused Front, contiguous Shift/Ctrl/Cmd selection with selected-count caption, grip reorder indicator/Escape restore, row move alternatives, full card menu, structural Duplicate without reviews, explicit Add-to-set choice, membership-only Remove, affected-membership Delete preview into recoverable trash or retained historic review evidence");
+
+        var wrong = await EditorAsync(new DecksEditorRequest("",
+            SetId: "", CardId: "", SetTitle: "", SaveStatus: "", AppIdentity: "",
+            EditorViews: ["View"], ActiveView: "Preview",
+            DocumentMenuActions: ["Save as template"], ActiveDocumentMenuAction: "Document theme",
+            SharedWorkflowSetId: "deck-set-other",
+            EditorPanes: ["Card rail", "Card workspace"], CardRailLabel: "rail",
+            CardWorkspaceLabel: "", CardPropertiesLabel: "", CardCount: 0,
+            RailRowFields: ["Order"], AddCardLabel: "", AddCardPlus: false,
+            BulkEditLabel: "", InlineToolbarLabel: "", CardPosition: "", CardLabel: "",
+            MoreLabel: "", SideTabs: ["Front"], ActiveSide: "Sideways",
+            FrontDraft: "", BackDraft: "", ActiveDraft: "",
+            FlipActionLabel: "Flip", FlipActionIcon: "Rotate",
+            FrontCaretPosition: -1, BackCaretPosition: -1,
+            FrontScrollPosition: -1, BackScrollPosition: -1,
+            ToolbarSelectionSide: "Back", ToolbarSelectionText: "",
+            PendingInsertionCardId: "card-other", PendingInsertionSide: "Back",
+            PendingInsertionAnchor: "after:wrong", CurrentInsertionCardId: "card-3",
+            CurrentInsertionSide: "Front", CurrentInsertionAnchor: "after:organelle",
+            ClickedRailCardId: "card-2", SelectedRailCardBefore: "card-3",
+            SelectedRailCardAfter: "card-3", RailOrder: ["card-1"],
+            SelectedCardIds: ["card-2"], SelectedCount: 3, RailCaption: "",
+            AddedCardId: "card-3", AddedCardFrontDraft: "dirty", AddedCardBackDraft: "dirty",
+            AddedCardAfterCurrentMembership: false, FocusedSideAfterAdd: "Back",
+            DragCardId: "card-2", ReorderTargetCardId: "card-2", ReorderIndicator: "",
+            CardOrderBeforeDrag: [], CardOrderAfterDrag: [], CardOrderAfterEscape: [],
+            RowMoveActions: ["Move earlier"], CardMenuEntries: ["Duplicate"],
+            DuplicatedCardId: "card-3", DuplicatedFrontDraft: "", DuplicatedBackDraft: "",
+            DuplicatedPersonalReviewCount: 2, AddToSetModes: ["Copy as new card"],
+            AddToSetMode: "Move card", AddToSetTargetSetId: "deck-set-1",
+            RemoveCardId: "card-other", RemoveSetId: "deck-set-other",
+            RemoveAffectedMembershipCount: 2, DeleteAffectedSetIds: ["deck-set-other"],
+            DeleteAffectedMembershipCount: 2, DeleteLandingLocation: "Permanent deletion",
+            HeaderLosesTitleOrSaveStatus: true,
+            MissingViewEditSegmentOrFilledSaveUpperRight: true,
+            IdentityMissingOrChevronOrDocumentToolsEntryOmitsSharedActions: true,
+            DocumentToolsEntryDoesNotOpenSharedWorkflowForCurrentSet: true,
+            EditorPanesMissingOrMisordered: true,
+            RailMissingCardCountOrAddCardPlus: true,
+            RailRowsOmitOrderFrontExcerptOrCardLabel: true,
+            BulkEditMissingOrNotBeneathRows: true,
+            InlineToolbarMissingOrCaptionOmitsPositionLabelOrMore: true,
+            CardDoesNotFillRemainingReadableSpace: true,
+            SideSegmentMissingOrUnlabelledOrFlipMissingOrWrongIcon: true,
+            TextDoesNotEnterSharedEditorOrSpaceDragFlipsOrNavigatesCards: true,
+            SwitchingSidesLosesCaretScrollOrOneDraft: true,
+            ToolbarShowsAnotherSidesSelection: true,
+            InsertionDialogUsesDifferentCardSideOrAnchorAfterSelectionChange: true,
+            ClickingRailRowSelectsWrongCardOrLosesEditingState: true,
+            AddCardCreatesMultipleOrNonEmptyOrNotAfterCurrentOrFocusesNonFront: true,
+            ShiftOrCtrlSelectionDoesNotExtendOrToggleNamedCards: true,
+            MultiselectionKeepsOrdinaryCaption: true,
+            GripMissingOrLacksBeforeAfterIndicator: true,
+            EscapeLeavesReorderedOrderOrFailsToRestore: true,
+            RowMoveActionsMissingOrUnavailableToKeyboardOrTouch: true,
+            CardMenuMissingDuplicateMoveAddRemoveDeleteCopyLinkOrDetails: true,
+            DuplicateIncludesPersonalReviewsOrChangesCardIdInPlace: true,
+            AddToAnotherSetOmitsReferenceExistingOrCopyAsNewChoice: true,
+            RemoveDeletesCardOrRemovesOtherMemberships: true,
+            DeleteHidesAffectedMembershipsOrSkipsRecoverableTrash: true,
+            DeleteErasesAttributedReviewEvidenceWithoutSeparateRetentionOperation: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong) && wrong.Caption.Length == 0,
+            "Blank IDs/title/status/labels/views/panes/drafts/caption/order/indicator, invalid view/side/flip/icon/positions/toolbar selection, mismatched insertion capture, wrong rail row selection, dirty or misplaced Add card, non-contiguous/count-mismatched selection, incomplete row/card menus, non-structural or personally reviewed Duplicate, unexplicit Add-to-set choice, wider Remove, hidden/non-trash Delete or prohibited editor layout/selection/restore/evidence behaviours were treated as valid");
+
+        return "Decks rich card editing: set header retains title and save status with View/Edit and filled Save at upper right; Decks identity/chevron opens the document menu whose Document tools entry inherits Save as template, Document theme, Add comment, Collaborate and Version history and opens the shared workflow for the current set. Below are left card rail (count, Add card plus, ordered rows with Front excerpt and card label, Bulk edit beneath), central workspace (shared inline toolbar above caption with card position, label and More) and right Card properties inspector. Front/Back labelled segments and rotate-arrow Flip sit below the card; clicking text enters the shared editor, Space inserts a space and dragging selects text without flipping/navigating, side switching retains both drafts and restores caret/scroll, toolbar reflects the active side selection, and insertions capture CardID/side/anchor without applying to a changed face. Rail row clicks select CardID/restore state; Add card creates an empty Front/Back card after membership focused on Front; Shift/Ctrl/Cmd selections are contiguous/toggled, selected count replaces caption, visible grip reorders with before/after indicator and Escape restores; row menu provides keyboard/touch Move earlier/later/to set. More/rail menu supplies Duplicate/Move earlier/later/Add to another set/Remove from this set/Delete card/Copy card link/Card details; Duplicate copies structured content to a new CardID without reviews; Add to another set chooses Reference existing or Copy as new; Remove removes only that membership; Delete previews affected memberships into recoverable trash without erasing historic attributed review evidence. Validation certified\";";
+    }
+
+    private static bool all0(DecksEditorView v) =>
+        !v.HeaderRetainsTitleAndSaveStatusAndViewEditSegmentWithFilledSaveUpperRight &&
+        !v.IdentityOrChevronOpensDocumentMenuWithSharedActionsAndCurrentSetWorkflow &&
+        !v.EditorContainsLeftCardRailCentralWorkspaceAndRightCardPropertiesInspector &&
+        !v.RailHasCardCountAddCardPlusOrderFrontExcerptLabelAndBulkEditBeneathRows &&
+        !v.CentreHasSharedInlineToolbarAboveCaptionWithCardPositionLabelAndMore &&
+        !v.CardFillsRemainingReadableSpace &&
+        !v.FrontAndBackLabelledSegmentedControlBelowCardWithFlipActionAndRotateArrowBeside &&
+        !v.ClickingTextEntersSharedRichEditorOnThatSide &&
+        !v.SpaceInsertsSpaceAndDraggingSelectsTextNeitherFlipsNorNavigatesCards &&
+        !v.SwitchingSidesRestoresCaretScrollAndRetainsBothDrafts &&
+        !v.ToolbarReflectsActiveSidesActualSelection &&
+        !v.ColourPickerOrInsertionDialogCapturesCardIdSideAndAnchorAndCannotApplyToDifferentFaceAfterSelectionChange &&
+        !v.ClickingRailRowSelectsItsCardIdAndRestoresEditingState &&
+        !v.AddCardCreatesOneEmptyFrontBackCardAfterCurrentMembershipAndFocusesFront &&
+        !v.ShiftExtendsContiguousRailSelectionAndCtrlCmdTogglesNamedCardsForBulkOperations &&
+        !v.SelectedCountReplacesOrdinaryCaptionDuringMultiselection &&
+        !v.VisibleGripReordersMembershipsWithBeforeAfterIndicator &&
+        !v.EscapeRestoresOriginalOrder &&
+        !v.RowMenuMoveEarlierMoveLaterAndMoveToSetProvideKeyboardAndTouchAlternatives &&
+        !v.MoreAndRailContextMenuProvideDuplicateMoveEarlierMoveLaterAddToRemoveDeleteCopyLinkAndDetails &&
+        !v.DuplicateCopiesStructuredContentIntoNewCardIdAndCopiesNoPersonalReviews &&
+        !v.AddToAnotherSetExplicitlyChoosesReferenceExistingCardOrCopyAsNewCard &&
+        !v.RemoveRemovesOnlyThisMembership &&
+        !v.DeletePreviewsEveryAffectedMembershipAndMovesCardToRecoverableTrash &&
+        !v.DeleteDoesNotEraseHistoricAttributedReviewEvidenceWithoutSeparateRetentionOperation;
+
+    private static bool noProhibited(DecksEditorView v) =>
+        !v.HeaderLosesTitleOrSaveStatus &&
+        !v.MissingViewEditSegmentOrFilledSaveUpperRight &&
+        !v.IdentityMissingOrChevronOrDocumentToolsEntryOmitsSharedActions &&
+        !v.DocumentToolsEntryDoesNotOpenSharedWorkflowForCurrentSet &&
+        !v.EditorPanesMissingOrMisordered &&
+        !v.RailMissingCardCountOrAddCardPlus &&
+        !v.RailRowsOmitOrderFrontExcerptOrCardLabel &&
+        !v.BulkEditMissingOrNotBeneathRows &&
+        !v.InlineToolbarMissingOrCaptionOmitsPositionLabelOrMore &&
+        !v.CardDoesNotFillRemainingReadableSpace &&
+        !v.SideSegmentMissingOrUnlabelledOrFlipMissingOrWrongIcon &&
+        !v.TextDoesNotEnterSharedEditorOrSpaceDragFlipsOrNavigatesCards &&
+        !v.SwitchingSidesLosesCaretScrollOrOneDraft &&
+        !v.ToolbarShowsAnotherSidesSelection &&
+        !v.InsertionDialogUsesDifferentCardSideOrAnchorAfterSelectionChange &&
+        !v.ClickingRailRowSelectsWrongCardOrLosesEditingState &&
+        !v.AddCardCreatesMultipleOrNonEmptyOrNotAfterCurrentOrFocusesNonFront &&
+        !v.ShiftOrCtrlSelectionDoesNotExtendOrToggleNamedCards &&
+        !v.MultiselectionKeepsOrdinaryCaption &&
+        !v.GripMissingOrLacksBeforeAfterIndicator &&
+        !v.EscapeLeavesReorderedOrderOrFailsToRestore &&
+        !v.RowMoveActionsMissingOrUnavailableToKeyboardOrTouch &&
+        !v.CardMenuMissingDuplicateMoveAddRemoveDeleteCopyLinkOrDetails &&
+        !v.DuplicateIncludesPersonalReviewsOrChangesCardIdInPlace &&
+        !v.AddToAnotherSetOmitsReferenceExistingOrCopyAsNewChoice &&
+        !v.RemoveDeletesCardOrRemovesOtherMemberships &&
+        !v.DeleteHidesAffectedMembershipsOrSkipsRecoverableTrash &&
+        !v.DeleteErasesAttributedReviewEvidenceWithoutSeparateRetentionOperation;
 
     private async Task<string> McpConnectorsAsync()
     {
