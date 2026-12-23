@@ -165,3 +165,20 @@ Synthetic MCP configuration was exercised in the real Integrations panel:
 - Attach navigation/search/select/close; Controls registration/preset/
   prerequisites/readiness/pilling/selection/settings after the corrected default;
   R-0025 remains **ACKNOWLEDGED**.
+
+## Controls registration and preset verified (2026-12-23)
+
+- After correcting the synthetic Control category default to `Review`, real UI
+  **Register control** created `ctrl-1` “Synthetic control”, category `Review`,
+  behaviour `preview`, icon `sparkles`, required settings `apiKey,tone`, approved
+  `true`. Audit `integration_control.registered`.
+- Real UI **Register preset** created `preset-1` “Synthetic preset” for `ctrl-1`
+  with defaults `tone=calm`. Audit `integration_control.preset_registered`.
+- Evidence: `09-controls-register-defaults.png`,
+  `info.integration-controls.json`, `audit-actions.txt`.
+
+## Remaining
+
+- Attach navigation/search/select/close and remaining Controls pilling/readiness/
+  preset-apply/search/select/settings flows remain unverified in the real UI;
+  R-0025 stays **ACKNOWLEDGED**.
