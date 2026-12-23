@@ -279,6 +279,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.flow-outline-toolbar-new", FlowOutlineToolbarNewAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-reading-insertion", FlowReadingInsertionAsync).ConfigureAwait(false);
         await Add(checks, "dev.flow-source-reference-blocks", FlowSourceReferenceBlocksAsync).ConfigureAwait(false);
+        await Add(checks, "dev.flow-captions-blocks-recursion", FlowCaptionsBlocksRecursionAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -45643,6 +45644,138 @@ public sealed class VerificationRunner
             "Empty original/source/section/region/dimension/access/revision/fallback lists, invalid policy, blank icon/name/block/upload text or disabled source/reference/block safeguards were treated as valid");
 
         return "Flow source section selection: the source picker lists authorised originals by app, title and location; selecting Write exposes document sections, Data exposes declared tables/ranges/charts/metrics and Canvas exposes pages/named regions/selected objects that can render inline; the preview identifies selected region, dimensions, access and revision; sources requiring an independent runtime without inline representation offer Open original or an explicit supported static snapshot; Add reference commits one placement at the captured boundary after selecting Live or Pinned; Cancel closes the picker and restores the boundary. Rendering references inline: a referenced section renders as meaningful document content inside the reading sequence using the shared engine and owner adapter, with a small source label directly above containing the owning app icon, original name, section and Live/Pinned indicator; supported inline content is not reduced to a file tile; ordinary text/images/graphs do not receive their own vertical scroll containers, while long tables may expose horizontal scrolling in the editor while retaining the main vertical reading scroll and a clear export policy. Authored blocks: new paragraphs/headings place the caret in the inserted content; tables/equations/expression graphs use their shared typed editors; image/media insertion waits for the selected asset with an explicit upload/preparation state; a selected block has a left grip and compact upper-right overflow that change nothing until activated; owned-content edits save to the Flow using Flow's undo and never create separate files per paragraph or graphic. Validation certified\";";
+    }
+
+    private async Task<string> FlowCaptionsBlocksRecursionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FlowBlocksView> FlowAsync(FlowBlocksRequest request) =>
+            await rt.FlowBlocks.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await FlowAsync(new FlowBlocksRequest("CaptionsBlocksRecursion",
+            DocumentId: "flow-doc-1", PlacementType: "Source placement",
+            OriginalSectionName: "Risks",
+            DisplayedHeadingOverride: "Key project risks",
+            CaptionText: "See the original section for detailed risks.",
+            BlockMenuOffersAddCaptionAndOverrideDisplayedHeadingForSourcePlacements: true,
+            CaptionIsFlowOwnedTextDirectlyBelowPlacementAndSeparatelyEditable: true,
+            CaptionEditsSourceOriginalText: true,
+            OverrideChangesPlacementPresentationOnlyAndSourceLabelRetainsOriginalSectionNameInDetails: true,
+            OverrideChangesSourceSectionName: true,
+            RemovingCaptionIsOrdinaryUndoableFlowEdit: true,
+            CaptionRemovalNotUndoable: true,
+            SourceDerivedReferencesInCaptionUseNormalCitationsOrLinksNotEditableCopy: true,
+            SourceReferenceBecomesEditableCopyOfOriginalText: true,
+            OverflowEntries: ["Move earlier", "Move later", "Move to position",
+                "Duplicate block/placement", "Properties", "Remove"],
+            MoveToPositionTargets: ["Heading: Summary", "Boundary 12", "Heading: Details"],
+            DraggingGripPreviewsFullWidthInsertionMarkerAutoScrollsEdgesAndCommitsOnValidDrop: true,
+            DraggingSelectedTextWithinBlockRemainsTextSelection: true,
+            DraggingSelectedTextMovesBlock: true,
+            InvalidDropCommitsReorder: true,
+            OverflowOffersMoveEarlierMoveLaterMoveToPositionDuplicatePropertiesRemove: true,
+            OverflowMissingEntriesOrMoveToPositionMissingBoundaries: true,
+            MoveToPositionListsSurroundingHeadingsAndNumberedBoundaries: true,
+            DuplicatingOwnedContentCreatesNewIdentitiesDuplicatingReferenceCreatesNewPlacementOfSameSource: true,
+            DuplicatingReferenceCopiesSourceOrOwnedReusesIdentity: true,
+            OneUndoRestoresPriorCompositionOrder: true,
+            UndoDoesNotRestorePriorOrder: true,
+            StableSectionId: "flow-b::section-2", RevisionPolicy: "Pinned",
+            ExpansionDepthLimit: 3, RequestedExpansionDepth: 2,
+            CycleNames: "Flow A › Flow B › Flow A",
+            CycleOptions: ["Choose another section", "Insert independent snapshot"],
+            DepthDiagnostic: "Expansion depth limit reached (3)",
+            InsertingFlowSectionUsesStableSectionAndRevisionPolicy: true,
+            SourcePickerDetectsDirectOrIndirectSelfReferenceBeforeCreationAndExplainsCycleWithSourceNames: true,
+            SilentCycleAllowed: true,
+            OffersChooseAnotherSectionOrInsertPermittedIndependentSnapshotWherePossible: true,
+            CycleDiagnosticOmitsSourceNamesOrOptions: true,
+            SourceExpansionHasDeclaredBoundedDepthAndNamedDiagnosticIfExceeded: true,
+            ExceedsDepthWithoutDiagnosticOrHang: true,
+            NeverHangsReaderRepeatedlyDuplicatesContentOrSilentlyOmitsCircularBranch: true,
+            HangsReaderOrRepeatedlyDuplicatesContentOrOmitsCircularBranch: true)).ConfigureAwait(false);
+        Expect(all.BlockMenuOffersAddCaptionAndOverrideDisplayedHeadingForSourcePlacements &&
+               all.CaptionIsFlowOwnedTextDirectlyBelowPlacementAndSeparatelyEditable &&
+               !all.CaptionEditsSourceOriginalText &&
+               all.OverrideChangesPlacementPresentationOnlyAndSourceLabelRetainsOriginalSectionNameInDetails &&
+               !all.OverrideChangesSourceSectionName &&
+               all.RemovingCaptionIsOrdinaryUndoableFlowEdit &&
+               !all.CaptionRemovalNotUndoable &&
+               all.SourceDerivedReferencesInCaptionUseNormalCitationsOrLinksNotEditableCopy &&
+               !all.SourceReferenceBecomesEditableCopyOfOriginalText &&
+               all.DraggingGripPreviewsFullWidthInsertionMarkerAutoScrollsEdgesAndCommitsOnValidDrop &&
+               all.DraggingSelectedTextWithinBlockRemainsTextSelection &&
+               !all.DraggingSelectedTextMovesBlock && !all.InvalidDropCommitsReorder &&
+               all.OverflowOffersMoveEarlierMoveLaterMoveToPositionDuplicatePropertiesRemove &&
+               all.OverflowEntries.SequenceEqual(
+                   ["Move earlier", "Move later", "Move to position", "Duplicate block/placement",
+                    "Properties", "Remove"], StringComparer.Ordinal) &&
+               !all.OverflowMissingEntriesOrMoveToPositionMissingBoundaries &&
+               all.MoveToPositionListsSurroundingHeadingsAndNumberedBoundaries &&
+               all.MoveToPositionTargets.SequenceEqual(
+                   ["Heading: Summary", "Boundary 12", "Heading: Details"], StringComparer.Ordinal) &&
+               all.DuplicatingOwnedContentCreatesNewIdentitiesDuplicatingReferenceCreatesNewPlacementOfSameSource &&
+               !all.DuplicatingReferenceCopiesSourceOrOwnedReusesIdentity &&
+               all.OneUndoRestoresPriorCompositionOrder && !all.UndoDoesNotRestorePriorOrder &&
+               all.InsertingFlowSectionUsesStableSectionAndRevisionPolicy &&
+               all.SourcePickerDetectsDirectOrIndirectSelfReferenceBeforeCreationAndExplainsCycleWithSourceNames &&
+               !all.SilentCycleAllowed &&
+               all.OffersChooseAnotherSectionOrInsertPermittedIndependentSnapshotWherePossible &&
+               all.CycleOptions.SequenceEqual(
+                   ["Choose another section", "Insert independent snapshot"], StringComparer.Ordinal) &&
+               !all.CycleDiagnosticOmitsSourceNamesOrOptions &&
+               all.SourceExpansionHasDeclaredBoundedDepthAndNamedDiagnosticIfExceeded &&
+               !all.ExceedsDepthWithoutDiagnosticOrHang &&
+               all.NeverHangsReaderRepeatedlyDuplicatesContentOrSilentlyOmitsCircularBranch &&
+               !all.HangsReaderOrRepeatedlyDuplicatesContentOrOmitsCircularBranch,
+            "Flow blocks/captions/references did not satisfy Add caption/Override heading menu, Flow-owned caption/independent override/original-name detail, normal citation links, grip marker/auto-scroll/valid drop, text-drag selection, overflow/Move-to-position targets, duplicate identity/placement semantics, single Undo, stable section/revision policy, cycle detection/names/options, bounded depth/diagnostic or non-hanging/non-duplicating/non-omitting recursion");
+
+        var wrong = await FlowAsync(new FlowBlocksRequest("CaptionsBlocksRecursion",
+            PlacementType: "", OriginalSectionName: "", DisplayedHeadingOverride: "",
+            CaptionText: "",
+            BlockMenuOffersAddCaptionAndOverrideDisplayedHeadingForSourcePlacements: false,
+            CaptionIsFlowOwnedTextDirectlyBelowPlacementAndSeparatelyEditable: true,
+            OverrideChangesPlacementPresentationOnlyAndSourceLabelRetainsOriginalSectionNameInDetails: true,
+            RemovingCaptionIsOrdinaryUndoableFlowEdit: false,
+            SourceDerivedReferencesInCaptionUseNormalCitationsOrLinksNotEditableCopy: false,
+            OverflowEntries: ["Move earlier"],
+            MoveToPositionTargets: [],
+            DraggingGripPreviewsFullWidthInsertionMarkerAutoScrollsEdgesAndCommitsOnValidDrop: false,
+            DraggingSelectedTextWithinBlockRemainsTextSelection: false,
+            OverflowOffersMoveEarlierMoveLaterMoveToPositionDuplicatePropertiesRemove: true,
+            MoveToPositionListsSurroundingHeadingsAndNumberedBoundaries: true,
+            DuplicatingOwnedContentCreatesNewIdentitiesDuplicatingReferenceCreatesNewPlacementOfSameSource: false,
+            OneUndoRestoresPriorCompositionOrder: false,
+            StableSectionId: "", RevisionPolicy: "",
+            ExpansionDepthLimit: 0, RequestedExpansionDepth: 4,
+            CycleNames: "", CycleOptions: ["Choose another section"],
+            DepthDiagnostic: "",
+            InsertingFlowSectionUsesStableSectionAndRevisionPolicy: true,
+            SourcePickerDetectsDirectOrIndirectSelfReferenceBeforeCreationAndExplainsCycleWithSourceNames: true,
+            OffersChooseAnotherSectionOrInsertPermittedIndependentSnapshotWherePossible: true,
+            SourceExpansionHasDeclaredBoundedDepthAndNamedDiagnosticIfExceeded: true,
+            NeverHangsReaderRepeatedlyDuplicatesContentOrSilentlyOmitsCircularBranch: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.BlockMenuOffersAddCaptionAndOverrideDisplayedHeadingForSourcePlacements &&
+               !wrong.CaptionIsFlowOwnedTextDirectlyBelowPlacementAndSeparatelyEditable &&
+               !wrong.OverrideChangesPlacementPresentationOnlyAndSourceLabelRetainsOriginalSectionNameInDetails &&
+               !wrong.RemovingCaptionIsOrdinaryUndoableFlowEdit &&
+               !wrong.SourceDerivedReferencesInCaptionUseNormalCitationsOrLinksNotEditableCopy &&
+               !wrong.DraggingGripPreviewsFullWidthInsertionMarkerAutoScrollsEdgesAndCommitsOnValidDrop &&
+               !wrong.DraggingSelectedTextWithinBlockRemainsTextSelection &&
+               !wrong.OverflowOffersMoveEarlierMoveLaterMoveToPositionDuplicatePropertiesRemove &&
+               !wrong.MoveToPositionListsSurroundingHeadingsAndNumberedBoundaries &&
+               !wrong.DuplicatingOwnedContentCreatesNewIdentitiesDuplicatingReferenceCreatesNewPlacementOfSameSource &&
+               !wrong.OneUndoRestoresPriorCompositionOrder &&
+               !wrong.InsertingFlowSectionUsesStableSectionAndRevisionPolicy &&
+               !wrong.SourcePickerDetectsDirectOrIndirectSelfReferenceBeforeCreationAndExplainsCycleWithSourceNames &&
+               !wrong.OffersChooseAnotherSectionOrInsertPermittedIndependentSnapshotWherePossible &&
+               !wrong.SourceExpansionHasDeclaredBoundedDepthAndNamedDiagnosticIfExceeded &&
+               !wrong.NeverHangsReaderRepeatedlyDuplicatesContentOrSilentlyOmitsCircularBranch,
+            "Blank placement/original/override/caption/section/policy/cycle text, incomplete overflow/target/cycle lists, zero depth limit or disabled caption/reorder/duplicate/recursion safeguards were treated as valid");
+
+        return "Flow captions and section titles: the block menu offers Add caption and, for source placements, Override displayed heading; captions are Flow-owned text directly below the placement that remains separately editable; overrides change only placement presentation while the source label retains the original section name in its details; removing a caption is an ordinary undoable Flow edit; source-derived caption references use normal citations/links rather than silently editable copies. Reorder and duplicate: dragging the block grip previews a full-width insertion marker, auto-scrolls the document at its edges and commits on a valid drop; dragging selected text inside a block remains text selection; the overflow offers Move earlier, Move later, Move to position, Duplicate block/placement, Properties and Remove; Move to position lists surrounding headings and numbered boundaries; duplicating owned content creates new identities while duplicating a reference creates a new placement of the same source; one Undo restores the prior composition order. Recursive references: inserting a Flow section uses its stable section and revision policy; the source picker detects direct/indirect self-reference before creation and explains the cycle with relevant source names; it offers Choose another section or Insert a permitted independent snapshot where possible; source expansion has a declared bounded depth and names a diagnostic if exceeded; it never hangs the reader, repeatedly duplicates content or silently omits a circular branch. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

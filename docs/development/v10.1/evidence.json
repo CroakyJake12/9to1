@@ -2071,6 +2071,11 @@
       "V10-REQ-01921",
       "V10-REQ-01922",
       "V10-REQ-01923"
+    ],
+    "dev.flow-captions-blocks-recursion": [
+      "V10-REQ-01924",
+      "V10-REQ-01925",
+      "V10-REQ-01926"
     ]
   },
   "product_checks": [

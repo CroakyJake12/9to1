@@ -295,6 +295,7 @@ public sealed class V10Runtime
         FlowOutline = new FlowOutlineService();
         FlowInsertion = new FlowInsertionService();
         FlowReference = new FlowReferenceService();
+        FlowBlocks = new FlowBlocksService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -554,6 +555,7 @@ public sealed class V10Runtime
     public IFlowOutlineService FlowOutline { get; }
     public IFlowInsertionService FlowInsertion { get; }
     public IFlowReferenceService FlowReference { get; }
+    public IFlowBlocksService FlowBlocks { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
