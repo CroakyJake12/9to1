@@ -1,0 +1,86 @@
+Canonical Scene Graph component inspector: remove component with stable entity IDs (9to1 canonical workflow)
+Recorded 2026-12-23 on the rebuilt Release product (Haven.Desktop + GamesCanonicalAcceptance 0 errors).
+
+Spec/Atlas/QA inputs read this pass:
+- docs/specification/9to1 Spec (Latest v7 Draft).md: s2.A.xv/xvi (reuse shared CUI controls/inspectors;
+  seven UI/UX acceptance tests), s5.B.f.i.2 (Scene editor is the viewer/editor for an individual level),
+  s5.B.f.i.3 (game-specific project/resource identity and integrity).
+- .goal/ATLAS-V6-ACTIVE.md and docs/development/v10.1/games/GAMES-HANDOFF.md; QA coordination register
+  showed no open Games-unreal QA defect (last Games notification N-00194, latest QA reports to product-engineering).
+- Chosen missing bounded component-inspector workflow: remove a component from a selected entity, with
+  stable IDs, schema validation, exact persistence and rejection of HUD-referenced targets.
+
+Implementation:
+- Store: RemoveComponentAsync(projectRoot, scenePath, entityId, componentId, token) verifies scene belongs
+  to project, entity exists, component exists on that entity; refuses removal when any CUI component binding
+  targets the component ("Component X is referenced by HUD Y wiring; remove the HUD binding or HUD component
+  before removing it."); removes only that component from the entity, preserves entity id/name/parent/
+  transform and all other components, ValidateScene, atomically writes only that .scene file; other scenes
+  untouched; returns updated entity.
+- CLI: remove-component <projectRoot> <scenePath> <entityId> <componentId> -> entity <id> name="<name>"
+  removed=<componentId> remaining=<Name:type,...>.
+- Panel: new "Components on selected entity" section under Entity hierarchy: ListBox of components
+  (`Name · type · script/resource · N properties · N bindings`), Remove component button, note showing
+  selected component id/type/reference/properties/bindings/entity/scene and that removal deletes only that
+  component from the canonical .scene file, preserves entity id and other components, materialized=false
+  and no UE6 object exists. Controls use shared CUI Input/Button controls and real canonical store APIs.
+
+CLI verification on disposable Inspector CLI:
+- Widget (id 299d603b...) had Spinner (id fff423ef..., props RotationSpeedDegreesPerSecond=180/Label=Orbit/
+  Enabled=true) and Mover (id b13f776b..., props Speed=4).
+- remove-component ... Widget fff423ef... -> entity 299d603b... name="Widget" removed=fff423ef... remaining=Mover:csharp.
+  Widget entity id/parent/transform preserved; Mover and its Speed=4 property preserved; only Spinner removed;
+  verify digest 719fc001234823d923776a2719536dc4fa2f19d0f54ddcecb541b3ee0a5670c2.
+- remove same component again -> ERROR: The component fff423ef... does not exist on entity Widget in scenes/main.scene.
+- On Inspector Hud (Root ButtonHandler + Hud bound to ButtonHandler):
+  remove-component ... <ButtonHandler id> -> ERROR: Component ButtonHandler is referenced by HUD Hud wiring;
+  remove the HUD binding or HUD component before removing it.
+
+UI fixtures /tmp/opencode/games-home21/Documents/9to1/Games:
+- Inspector UI (id 3b... project file): Root id 504eaba5a2b64415b883a9bb6d7e270b; Widget id
+  112d14ec40964aaf8b977df8f626a6f0 parent Root, transform pos [1.5,0,0]/rot [0,0,20]/scale [1.2,0.8,1];
+  components Spinner id 54da739bd48e4f31bf310d661d4e710f (scripts/Spinner.cs; 3 props) and Mover id
+  b5f5d7ff6216466fab077b9c2d7cb31c (scripts/Mover.cs; Speed=4). Initial digest a058980920d8...
+- Inspector Hud: Root id 853fe54bdde640faa89112398de3be18 with ButtonHandler id 085aa4b3... and Hud id
+  224f9475... bound to it; initial digest 8cab03864366... .
+
+Real rebuilt product UI on Xvfb :88, profile games-profile21:
+1. Opened Inspector UI; selected Widget (evidence/canonical-components-list.png):
+   - Components on selected entity listed:
+     "Spinner · csharp · scripts/Spinner.cs · 3 properties"
+     "Mover · csharp · scripts/Mover.cs · 1 properties"
+   - Entity id 112d14ec... and transform [1.5,0,0]/[0,0,20]/[1.2,0.8,1] visible in Entity transform/Entity hierarchy.
+2. Selected Spinner (evidence/canonical-components-spinner-selected.png):
+   - Note: "Component Spinner · id 54da739bd48e4f31bf310d661d4e710f · type csharp · scripts/Spinner.cs ·
+     3 exposed properties on Widget in scenes/main.scene. Remove component deletes only this component from
+     the canonical .scene file; the entity id and other components are preserved; materialized=false and no
+     UE6 object exists." Remove component enabled.
+3. Clicked Remove component (evidence/canonical-components-after-remove.png):
+   - Notice/status (captured after close below): "Removed component Spinner (54da739bd48e4f31bf310d661d4e710f,
+     type csharp) from entity Widget (id 112d14ec40964aaf8b977df8f626a6f0) in scenes/main.scene. The entity
+     id and all other components were preserved. Staged 4 items; materialized=false (no engine object)."
+     (evidence/canonical-components-remove-notice.png)
+   - scenes/main.scene on disk: Widget id 112d14ec..., parent Root 504eaba5..., transform
+     [1.5,0,0]/[0,0,20]/[1.2,0.8,1] unchanged; components now only Mover id b5f5d7ff... with Speed=4;
+     Spinner and its 3 properties gone.
+   - Panel list updated to only Mover; Exposed C# properties updated to only Widget · Mover.Speed = 4;
+     preview node shows Mover:csharp only. Process alive.
+4. Closed and reopened Inspector UI (evidence/canonical-components-reopened.png):
+   - Reopened with Widget Mover:csharp only and exposed property Widget · Mover.Speed = 4; removal persisted.
+5. Rejection in real UI on Inspector Hud (evidence/canonical-components-hud-refused.png):
+   - Opened Inspector Hud, selected Root (components ButtonHandler:csharp and Hud:cui · 1 bindings), selected
+     ButtonHandler and clicked Remove component. Panel notice/status showed:
+     "Component ButtonHandler is referenced by HUD Hud wiring; remove the HUD binding or HUD component before
+      removing it."
+   - scenes/main.scene unchanged (Root still has ButtonHandler id 085aa4b3... and Hud id 224f9475...).
+   - Process alive.
+6. Final CLI receipts:
+   Inspector UI: ENTITIES main count=2; Widget id 112d14ec... components=1; verify scenes=1
+   sceneEntities=2 map=4 digest=5bf1cd2a8bdb1fe9c7c00190d4d3a84e0d2883d35188a59555bb58e3f18c9b60.
+   Inspector Hud: ENTITIES main count=1 Root components=2; verify digest
+   8cab03864366c16a96eb4e799cd8fd7097b37f0c287c1df8ec850b36f084f3cc unchanged.
+
+Scope: 9to1 canonical data workflow only (panel + store + local .scene); not UE6 editor/engine Scene Graph
+runtime/render, Play/Stop, Verse/TIB bridge or packaging. No additional workers or large builds; vendor type
+changes and other workers' files untouched. UE6 build remains gated on a dedicated host with RAM/swap
+headroom; no Setup/UBT started.

@@ -962,3 +962,40 @@ Lead evidence: `evidence/canonical-tree-b-selected.png`, `canonical-tree-renamed
 `canonical-tree-cycle-rejected.png`, `canonical-tree-duplicate-name-rejected.png`,
 `canonical-tree-closed.png`, `canonical-tree-reopened.png`,
 `evidence/canonical-tree-rename-reparent.txt`; docs `CANONICAL-PROJECT-FORMAT.md`.
+
+
+## 25. 23 December (twentieth pass) — QA checks for component inspector removal
+
+Lead-verified on the rebuilt Release product; QA should repeat independently.
+
+### CLI checks
+
+- `remove-component <root> <scenePath> <entityId> <componentId>` prints
+  `entity <id> name="<name>" removed=<componentId> remaining=<Name:type,...>`.
+- On a disposable project with Widget carrying Spinner + Mover: remove Spinner -> Widget id, parent,
+  transform, Mover and its properties stay; Spinner gone; verify digest changes. Repeating the same
+  removal reports `ERROR: The component <id> does not exist on entity Widget in <scenePath>`.
+- On a HUD project where ButtonHandler is bound to Hud: removing ButtonHandler reports
+  `ERROR: Component ButtonHandler is referenced by HUD Hud wiring; remove the HUD binding or HUD component
+  before removing it.` and leaves the scene unchanged.
+
+### UI checks
+
+1. Open a canonical project, select an entity with components. **Components on selected entity** must list
+   each component as `Name · type · script/resource · N properties · N bindings`; selecting one shows its
+   id/type/entity/scene note and enables **Remove component**.
+2. Click **Remove component** on a non-HUD-bound component. Expect status naming the component/entity ids
+   and `Staged N items; materialized=false (no engine object)`. The entity id, parent, transform and other
+   components must persist in the `.scene`; component list, Exposed C# properties and preview must refresh.
+3. Close and reopen the project; removed component must stay gone and remaining component/properties intact.
+4. On a HUD-bound target (e.g., ButtonHandler referenced by Hud), selecting it and clicking Remove component
+   must show the HUD wiring refusal and leave the `.scene` unchanged; process stays alive.
+5. Recheck §11–§24. Still not delivered: UE6 editor/Play/Stop, engine Scene Graph runtime/render, Verse/TIB
+   bridge, packaging. UE6 build remains gated on a dedicated host with RAM/swap headroom; no Setup/UBT
+   started.
+
+Lead evidence: `evidence/canonical-components-list.png`,
+`evidence/canonical-components-spinner-selected.png`, `evidence/canonical-components-after-remove.png`,
+`evidence/canonical-components-remove-notice.png`, `evidence/canonical-components-reopened.png`,
+`evidence/canonical-components-hud-refused.png`, `evidence/canonical-component-remove.txt`;
+docs `CANONICAL-PROJECT-FORMAT.md`.

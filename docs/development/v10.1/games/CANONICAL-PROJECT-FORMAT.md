@@ -588,3 +588,34 @@ above Exposed C# properties. `scene-graph <projectRoot>` prints the same main-sc
   `evidence/canonical-tree-rename-reparent.txt`.
 - This is a 9to1 canonical data workflow only — not UE6 editor/Scene Graph runtime/render, Play/Stop,
   Verse/TIB bridge or packaging. UE6 build remains gated on dedicated host RAM/swap headroom.
+
+## 23 December — component inspector: remove component with stable entity IDs
+
+- Store: `RemoveComponentAsync(projectRoot, scenePath, entityId, componentId, token)` validates the scene is
+  in the project, the entity/component exist on that entity, refuses components referenced by CUI HUD
+  bindings (`Component X is referenced by HUD Y wiring; remove the HUD binding or HUD component before
+  removing it.`), removes only that component, preserves entity id/name/parent/transform and other
+  components, validates the scene and atomically writes only that scene. Unrelated scenes untouched.
+- CLI: `remove-component <projectRoot> <scenePath> <entityId> <componentId>` →
+  `entity <id> name="<name>" removed=<componentId> remaining=<Name:type,...>`.
+- Panel: new **Components on selected entity** section under Entity hierarchy with a component ListBox
+  (`Name · type · script/resource · N properties · N bindings`), **Remove component** button and a note
+  showing component id/type/reference/properties/bindings/entity/scene and the canonical-only
+  (`materialized=false`, no UE6 object) statement. Removing refreshes list, Exposed C# properties and the
+  scene preview; selecting another entity reloads its component list.
+- Verified CLI on `Inspector CLI`: removed Spinner (id fff423ef…) from Widget, preserved Widget id
+  299d603b…, parent, transform, Mover component and Speed=4; removing again reports missing component;
+  removing HUD-bound ButtonHandler on Inspector Hud refused with the HUD wiring message.
+- Real UI verified on `Inspector UI` (Widget id 112d14ec…, Spinner id 54da739b…, Mover id b5f5d7ff…):
+  selected Widget showed Spinner/Mover; removed Spinner via Remove component (notice named the removed
+  component/entity ids and `Staged 4 items; materialized=false`); `.scene` kept Widget id/parent/transform
+  and Mover + Speed=4; panel list/properties/preview updated; close/reopen persisted Mover-only state.
+  On `Inspector Hud`, selecting ButtonHandler and Remove component displayed the HUD wiring refusal and
+  scene remained unchanged (digest 8cab0386… unchanged). Final Inspector UI digest
+  `5bf1cd2a8bdb1fe9c7c00190d4d3a84e0d2883d35188a59555bb58e3f18c9b60`.
+- Evidence: `evidence/canonical-components-list.png`, `canonical-components-spinner-selected.png`,
+  `canonical-components-after-remove.png`, `canonical-components-remove-notice.png`,
+  `canonical-components-reopened.png`, `canonical-components-hud-refused.png`,
+  `evidence/canonical-component-remove.txt`.
+- Scope: 9to1 canonical data workflow only; not UE6 editor/Scene Graph runtime/render, Play/Stop, Verse/TIB
+  bridge or packaging. UE6 build remains gated on dedicated host RAM/swap headroom.

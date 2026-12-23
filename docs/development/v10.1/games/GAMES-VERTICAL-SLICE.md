@@ -471,3 +471,15 @@ Verse/TIB-qualified bridge and packaging.
 The 9to1 side now supports canonical Scene Tree rename/reparent with stable IDs and validation. The full
 UE6 objective still requires the real UE6 editor, Play/Stop, engine Scene Graph runtime/render,
 Verse/TIB-qualified bridge and packaging.
+
+
+## 24. 23 December (twentieth pass) — component inspector removal
+
+| # | Step | Now |
+| --- | --- | --- |
+| 5 inspector | Remove component with stable IDs | Store `RemoveComponentAsync` removes one component from its entity, preserving entity id/name/parent/transform and other components, validating the scene and writing only that scene atomically; HUD-referenced components are refused with a clear error. CLI `remove-component`; panel **Components on selected entity** list + Remove component + note. Real UI verified on `Inspector UI`: removed Spinner (id 54da739b…) from Widget (id 112d14ec…), leaving Mover (id b5f5d7ff…) and Speed=4 plus Widget transform/parent; list/properties/preview refreshed; close/reopen persisted. On `Inspector Hud`, removing HUD-bound ButtonHandler showed `Component ButtonHandler is referenced by HUD Hud wiring; remove the HUD binding or HUD component before removing it.` and left the scene unchanged. Final Inspector UI digest `5bf1cd2a8bdb…`. |
+| 6/7 | Scene editor / engine render | **Still blocked**: 9to1 canonical data workflow only; no UE6 editor, engine Scene Graph runtime object, viewport/render, Play/Stop, Verse/TIB bridge or packaging. UE6 build remains gated on a dedicated host with RAM/swap headroom. |
+
+The 9to1 component inspector now lists and removes components with stable entity IDs, validation and
+persistence. The full UE6 objective still requires the real UE6 editor, Play/Stop, engine Scene Graph
+runtime/render, Verse/TIB-qualified bridge and packaging.

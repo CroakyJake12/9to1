@@ -75,6 +75,12 @@ internal static class Program
                     await store.SetPropertyAsync(args[1], args[2], args[3], args[4], args[5], Scalar(args[6]), token);
                     Console.WriteLine("property " + args[5] + " set");
                     return 0;
+                case "remove-component":
+                    Require(args, 5, "remove-component <projectRoot> <scenePath> <entityId> <componentId>");
+                    var componentEntity = await store.RemoveComponentAsync(args[1], args[2], args[3], args[4], token);
+                    Console.WriteLine("entity " + componentEntity.Id + " name=\"" + componentEntity.Name + "\" removed=" +
+                        args[4] + " remaining=" + string.Join(",", componentEntity.Components.Select(item => item.Name + ":" + item.Type)));
+                    return 0;
                 case "entities":
                     Require(args, 3, "entities <projectRoot> <scenePath>");
                     var listedProject = await store.OpenProjectAsync(args[1], token);
@@ -556,6 +562,7 @@ internal static class Program
               attach-csharp <projectRoot> <scenePath> <entityId> <name> <scriptPath> <property=value>...
               set-property <projectRoot> <scenePath> <entityId> <componentId> <key> <value>
               entities <projectRoot> <scenePath>
+              remove-component <projectRoot> <scenePath> <entityId> <componentId>
               rename-entity <projectRoot> <scenePath> <entityId> <newName>
               reparent-entity <projectRoot> <scenePath> <entityId> <parentEntityId|->
               set-position <projectRoot> <scenePath> <entityId> <x> <y> <z>

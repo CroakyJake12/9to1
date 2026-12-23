@@ -50,6 +50,23 @@ internal sealed partial class GamesWorkspacePage
             " · pos x " + FormatPreviewNumber(X) + " y " + FormatPreviewNumber(Y) + " z " + FormatPreviewNumber(Z);
     }
 
+    private sealed record CanonicalComponentChoice(
+        string ScenePath,
+        string EntityId,
+        string EntityName,
+        string ComponentId,
+        string Name,
+        string Type,
+        string? Reference,
+        int PropertyCount,
+        int BindingCount)
+    {
+        public override string ToString() => Name + " · " + Type +
+            (Reference is null ? "" : " · " + Reference) +
+            (PropertyCount > 0 ? " · " + PropertyCount + " properties" : "") +
+            (BindingCount > 0 ? " · " + BindingCount + " bindings" : "");
+    }
+
     private sealed record CanonicalParentChoice(string? ParentId, string Name)
     {
         public override string ToString() => Name;
@@ -110,6 +127,9 @@ internal sealed partial class GamesWorkspacePage
     private CanonicalEntityChoice? _canonicalSelectedEntity;
     private CanonicalEntityChoice? _canonicalEntityShown;
     private List<CanonicalParentChoice> _canonicalParentChoices = [];
+    private List<CanonicalComponentChoice> _canonicalComponentChoices = [];
+    private CanonicalEntityChoice? _canonicalComponentChoicesEntity;
+    private CanonicalComponentChoice? _canonicalSelectedComponent;
     private bool _presentingCanonical;
 
     private void MountCanonicalControls()
@@ -139,6 +159,8 @@ internal sealed partial class GamesWorkspacePage
         Mount("canonical-entity-name", new TextBox());
         Mount("canonical-entity-parent", new ComboBox());
         Mount("canonical-hierarchy-note", new TextBlock());
+        Mount("canonical-components", new ListBox());
+        Mount("canonical-components-note", new TextBlock());
         Mount("canonical-asset-path", new TextBox());
         Select("canonical-projects").SelectionChanged += async (_, _) =>
         {
@@ -155,6 +177,12 @@ internal sealed partial class GamesWorkspacePage
         {
             if (_presentingCanonical || _disposed) return;
             SelectCanonicalEntity();
+            Present();
+        };
+        Select("canonical-components").SelectionChanged += (_, _) =>
+        {
+            if (_presentingCanonical || _disposed) return;
+            _canonicalSelectedComponent = Select("canonical-components").SelectedItem as CanonicalComponentChoice;
             Present();
         };
         Select("canonical-scene-select").SelectionChanged += (_, _) =>
@@ -178,6 +206,7 @@ internal sealed partial class GamesWorkspacePage
             ("canonical-set-scale", "set-scale"),
             ("canonical-rename-entity", "rename-entity"),
             ("canonical-reparent-entity", "reparent-entity"),
+            ("canonical-remove-component", "remove-component"),
             ("canonical-choose-asset", "choose-asset"),
             ("canonical-import-asset", "import-asset"),
             ("canonical-add-hud", "add-hud-button"),
@@ -399,6 +428,17 @@ internal sealed partial class GamesWorkspacePage
         return choices;
     }
 
+    private List<CanonicalComponentChoice> BuildCanonicalComponentChoices(CanonicalEntityChoice? selected)
+    {
+        if (selected is null || _canonicalPreviewScene is null) return [];
+        var sceneEntity = _canonicalPreviewScene.Entities.FirstOrDefault(entity => entity.Id == selected.EntityId);
+        if (sceneEntity is null) return [];
+        return sceneEntity.Components.Select(component => new CanonicalComponentChoice(
+            selected.ScenePath, selected.EntityId, selected.Name, component.Id, component.Name, component.Type,
+            component.Script ?? component.Resource, component.Properties?.Count ?? 0,
+            component.Bindings?.Length ?? 0)).ToList();
+    }
+
     private void ApplyCanonicalSceneChoice(CanonicalSceneChoice choice)
     {
         _canonicalPreviewScene = choice.Scene;
@@ -408,6 +448,9 @@ internal sealed partial class GamesWorkspacePage
         if (_canonicalSelectedEntity is { } selected)
             _canonicalSelectedEntity = _canonicalEntities.FirstOrDefault(entity =>
                 entity.EntityId == selected.EntityId && entity.ScenePath == selected.ScenePath);
+        _canonicalComponentChoicesEntity = null;
+        _canonicalComponentChoices = [];
+        _canonicalSelectedComponent = null;
     }
 
     private async Task RememberCanonicalAsync(string? root, CancellationToken token)
@@ -445,6 +488,9 @@ internal sealed partial class GamesWorkspacePage
         _canonicalSelectedEntity = null;
         _canonicalEntityShown = null;
         _canonicalParentChoices = [];
+        _canonicalComponentChoices = [];
+        _canonicalComponentChoicesEntity = null;
+        _canonicalSelectedComponent = null;
         _canonicalHudButtons = [];
         _canonicalHudError = null;
         ClearCanonicalHudRender();
@@ -662,6 +708,18 @@ internal sealed partial class GamesWorkspacePage
                 message = "Set parent of " + reparented.Name + " (id " + reparented.Id + ") in " + selected.ScenePath +
                     " to " + (parentChoice.ParentId is null ? "no parent (scene root)" :
                         parentChoice.Name + " (id " + parentChoice.ParentId + ")") + ".";
+            }
+            else if (action == "remove-component")
+            {
+                var selected = _canonicalSelectedEntity
+                    ?? throw new GamesCanonicalException("Choose an entity in the selected scene, then choose a component on it, then Remove component.");
+                var component = _canonicalSelectedComponent
+                    ?? throw new GamesCanonicalException("Choose a component on the selected entity, then Remove component.");
+                var updatedEntity = await _canonicalStore.RemoveComponentAsync(root, selected.ScenePath,
+                    selected.EntityId, component.ComponentId, token);
+                message = "Removed component " + component.Name + " (" + component.ComponentId + ", type " + component.Type +
+                    ") from entity " + updatedEntity.Name + " (id " + updatedEntity.Id + ") in " + selected.ScenePath +
+                    ". The entity id and all other components were preserved.";
             }
             else if (action == "import-asset")
             {
@@ -1318,6 +1376,15 @@ internal sealed partial class GamesWorkspacePage
                 if (!ReferenceEquals(hierarchyParent.ItemsSource, _canonicalParentChoices)) hierarchyParent.ItemsSource = _canonicalParentChoices;
                 if (hierarchyParent.SelectedItem is not null) hierarchyParent.SelectedItem = null;
                 Label("canonical-hierarchy-note", "");
+                var closedComponentList = Select("canonical-components");
+                _canonicalComponentChoices = [];
+                _canonicalComponentChoicesEntity = null;
+                _canonicalSelectedComponent = null;
+                if (!ReferenceEquals(closedComponentList.ItemsSource, _canonicalComponentChoices)) closedComponentList.ItemsSource = _canonicalComponentChoices;
+                if (closedComponentList.SelectedItem is not null) closedComponentList.SelectedItem = null;
+                Enabled("canonical-components", false);
+                Enabled("canonical-remove-component", false);
+                Label("canonical-components-note", "");
                 ShowCanonicalHudPreview(false);
                 Enabled("canonical-add-entity", false);
                 Enabled("canonical-attach", false);
@@ -1406,6 +1473,33 @@ internal sealed partial class GamesWorkspacePage
                 foreach (var component in new[] { "x", "y", "z" })
                     Input("canonical-" + axis + "-" + component).IsReadOnly = !ready;
             Input("canonical-entity-name").IsReadOnly = !ready;
+            var componentList = Select("canonical-components");
+            if (!ReferenceEquals(_canonicalComponentChoicesEntity, _canonicalSelectedEntity))
+            {
+                var previousComponentId = _canonicalSelectedComponent?.ComponentId;
+                _canonicalComponentChoices = BuildCanonicalComponentChoices(_canonicalSelectedEntity);
+                _canonicalComponentChoicesEntity = _canonicalSelectedEntity;
+                _canonicalSelectedComponent = previousComponentId is null ? null :
+                    _canonicalComponentChoices.FirstOrDefault(component => component.ComponentId == previousComponentId);
+            }
+            if (!ReferenceEquals(componentList.ItemsSource, _canonicalComponentChoices))
+                componentList.ItemsSource = _canonicalComponentChoices;
+            if (!ReferenceEquals(componentList.SelectedItem, _canonicalSelectedComponent))
+                componentList.SelectedItem = _canonicalSelectedComponent;
+            Enabled("canonical-components", ready && _canonicalSelectedEntity is not null);
+            Enabled("canonical-remove-component", ready && _canonicalSelectedComponent is not null);
+            Label("canonical-components-note", _canonicalSelectedComponent is { } inspectedComponent
+                ? "Component " + inspectedComponent.Name + " · id " + inspectedComponent.ComponentId + " · type " +
+                  inspectedComponent.Type + (inspectedComponent.Reference is null ? "" : " · " + inspectedComponent.Reference) +
+                  (inspectedComponent.PropertyCount > 0 ? " · " + inspectedComponent.PropertyCount + " exposed properties" : "") +
+                  (inspectedComponent.BindingCount > 0 ? " · " + inspectedComponent.BindingCount + " HUD bindings" : "") +
+                  " on " + inspectedComponent.EntityName + " in " + inspectedComponent.ScenePath +
+                  ". Remove component deletes only this component from the canonical .scene file; the entity id and other components are preserved; materialized=false and no UE6 object exists."
+                : _canonicalSelectedEntity is null
+                    ? "Choose an entity to inspect its components."
+                    : _canonicalComponentChoices.Count == 0
+                        ? "Selected entity has no components. Attach C# component adds one to the selected scene."
+                        : "Choose a component on the selected entity to inspect or remove it. HUD-bound targets are refused while referenced.");
             Label("canonical-hierarchy-note", _canonicalSelectedEntity is { } hierarchyChosen
                 ? "Selected " + hierarchyChosen.Name + " · id " + hierarchyChosen.EntityId + " · parent " +
                   (hierarchyChosen.ParentId is null ? "none (scene root)" :

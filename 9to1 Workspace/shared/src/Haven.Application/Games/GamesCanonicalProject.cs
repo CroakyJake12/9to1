@@ -207,6 +207,9 @@ public interface IGamesCanonicalProjectStore
         string entityId, string name, string scriptPath, IReadOnlyDictionary<string, JsonElement> properties,
         CancellationToken token);
 
+    Task<GamesCanonicalEntity> RemoveComponentAsync(string projectRoot, string scenePath, string entityId,
+        string componentId, CancellationToken token);
+
     Task SetPropertyAsync(string projectRoot, string scenePath, string entityId, string componentId,
         string key, JsonElement value, CancellationToken token);
 

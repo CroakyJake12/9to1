@@ -321,6 +321,44 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
         return updated;
     }
 
+    /// <summary>Removes one component from one entity in its scene file while
+    /// keeping the entity's stable id, name, parent, transform and all remaining
+    /// components unchanged. A component referenced by CUI HUD bindings is refused
+    /// with a clear error so scene wiring cannot be silently broken. Atomic write;
+    /// other scenes are untouched.</summary>
+    public async Task<GamesCanonicalEntity> RemoveComponentAsync(string projectRoot, string scenePath,
+        string entityId, string componentId, CancellationToken token)
+    {
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var relative = ValidateScenePath(scenePath);
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        if (project.Scenes.All(scene => scene.Path != relative))
+            throw new GamesCanonicalException("The scene " + relative + " is not part of this project.");
+        var scene = await OpenSceneAsync(root, relative, token).ConfigureAwait(false);
+        var entity = scene.Entities.FirstOrDefault(item => item.Id == entityId)
+            ?? throw new GamesCanonicalException("The entity " + entityId + " does not exist in " + relative + ".");
+        var component = entity.Components.FirstOrDefault(item => item.Id == componentId)
+            ?? throw new GamesCanonicalException("The component " + componentId + " does not exist on entity " +
+                entity.Name + " in " + relative + ".");
+        var boundHud = scene.Entities.SelectMany(item => item.Components)
+            .FirstOrDefault(item => item.Type == "cui" && item.Bindings is not null
+                && item.Bindings.Any(binding => string.Equals(binding.TargetComponentId, componentId, StringComparison.Ordinal)));
+        if (boundHud is not null)
+            throw new GamesCanonicalException("Component " + component.Name + " is referenced by HUD " + boundHud.Name +
+                " wiring; remove the HUD binding or HUD component before removing it.");
+        var updatedEntity = entity with
+        {
+            Components = entity.Components.Where(item => item.Id != componentId).ToArray()
+        };
+        var updatedScene = scene with
+        {
+            Entities = scene.Entities.Select(item => item.Id == entityId ? updatedEntity : item).ToArray()
+        };
+        ValidateScene(updatedScene);
+        await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updatedScene), token).ConfigureAwait(false);
+        return updatedEntity;
+    }
+
     public async Task<GamesCanonicalComponent> AttachCsharpComponentAsync(string projectRoot, string scenePath,
         string entityId, string name, string scriptPath, IReadOnlyDictionary<string, JsonElement> properties,
         CancellationToken token)
