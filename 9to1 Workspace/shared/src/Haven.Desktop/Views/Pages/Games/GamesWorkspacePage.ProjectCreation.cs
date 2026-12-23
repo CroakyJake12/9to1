@@ -247,9 +247,10 @@ internal sealed partial class GamesWorkspacePage
             ?? _newProjectEngines.FirstOrDefault();
         if (engine is { Kind: GameEngineKind.Unreal })
             throw new InvalidDataException(
-                "Creating a new game on Unreal Engine 6 is not implemented in this build. " + engine.Detail);
+                "Creating a new game on Unreal Engine 6 is not available in this build. The reason is shown in the New game dialog.");
         if (engine is not null && !engine.CanCreate)
-            throw new InvalidDataException(engine.Detail);
+            throw new InvalidDataException(
+                "The selected engine is not available in this build. The reason is shown in the New game dialog.");
         var created = await CreateNamedProjectAsync(request.Name, request.Parent, request.View, token);
         _showNewProject = false;
         Input("new-project-name").Text = "";

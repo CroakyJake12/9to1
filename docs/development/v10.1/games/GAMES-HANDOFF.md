@@ -71,7 +71,7 @@ name search: more than one Haven instance has already collided on the same displ
 | --- | --- | --- | --- |
 | T-G1 | Fresh profile → Continue locally → Apps → Games → New game project. | **Engine** is shown; default is **Unreal Engine 6 — not available**; **Create game is disabled**; the notice states the pinned revision and missing editor binary. | Lead-observed, passed. |
 | T-G2 | Open the Engine list. | Exactly two entries: **Unreal Engine 6 — not available** and **Godot 4.7 — legacy compatibility**. | Lead-observed, passed. |
-| T-G3 | Select Unreal Engine 6, focus Name, type a unique name and press Enter. | Dialog stays open; no new project folder is created; the status/notice explains that UE6 creation is not implemented/unavailable. | **Not yet exercised through the name field** (X11 popup grab ate the typed input in the lead run). Code guard is in `CreateProjectFromDialogAsync` before any folder or file write; QA retest required. |
+| T-G3 | With Unreal Engine 6 selected (the default), type a unique name in the auto-focused Name field and press Enter. | Dialog stays open; no new project folder is created; the status/notice reports the refusal with the measured UE6 reason. | **Lead-verified 23 Dec** on the rebuilt fresh-profile product: `Should Not Exist` was accepted, `Return` kept the dialog and Create game disabled, and no project folder was created. Evidence: `evidence/ue6-enter-guard.png`. QA should repeat independently. |
 | T-G4 | Select Godot 4.7 — legacy compatibility. | Create game becomes enabled; notice clears; help labels Godot as legacy compatibility, not the new-work target. | Lead-observed, passed. |
 | T-G5 | Enter a name and create. | Project folder and six files appear; Saved projects lists it; no UE6 project or engine was involved. | Lead-observed for **Baseline Slice**, passed. |
 | T-G6 | Relaunch with `NINE_TO_ONE_UE6_ROOT` unset and open New game. | UE6 entry still first and disabled; reason says no UE6 source root is configured. | Not run in this pass; expected from `UnconfiguredUe6EngineProbe`. |
@@ -193,3 +193,17 @@ behaviour. The plugin source, enabling steps and limitations are in
   **0 errors**; Python `py_compile` passed.
 - Still outstanding: P0 UE6 editor build, real plugin load/run in UE6, real adapter/Play verification,
   C# host on UE6, UI wiring of the canonical codec, engine consumer of staging, and all 14 UE6 steps.
+
+### 6.4 New Game Enter guard — lead-verified 23 December
+
+Rebuilt `Haven.Desktop` (0 errors) and launched a fresh profile on Xvfb `:95` with
+`NINE_TO_ONE_UE6_ROOT=/home/jacob/Documents/GitHub/9to1-games-unreal`. From Continue locally →
+Apps → Games → New game project, the auto-focused Name field received `Should Not Exist`; pressing
+`Return` kept the dialog open, kept **Create game** disabled, showed the refusal in the status bar and
+kept the full measured reason in the dialog notice. The fresh HOME's `Documents/9to1/Games` directory
+was empty; no project folder was created. Screenshot: `evidence/ue6-enter-guard.png`.
+
+The thrown message shown outside the dialog is now the short sentence "Creating a new game on Unreal
+Engine 6 is not available in this build. The reason is shown in the New game dialog." The full detail
+stays in the dialog's own notice. QA must repeat this independently and then run T-G5/T-G4 for the
+legacy creation. This is still UE6 **gating** evidence, not UE6 editor creation.

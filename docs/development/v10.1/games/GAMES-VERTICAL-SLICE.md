@@ -45,7 +45,7 @@ required target. A legacy pass is **not** a UE6 pass.
 | # | Step | Legacy baseline observed this pass | UE6 target status |
 | --- | --- | --- | --- |
 | 1 | Launch Games from Home | Start → Continue locally → Apps → Games opened Manage Game. This is the Home/Apps shell; a separate Games Home destination was not verified. | Not verified on UE6. |
-| 2 | Create a project | Earlier candidate: created **Meadow Slice** and opened Manage Game > Contents; six matching files: `scripts/Main.cs`, `Hud/main.cui`, `scenes/main.tscn`, `Meadow_Slice.csproj`, `project.9to1game`, `project.godot`, plus `addons/9to1_level_runtime`. New candidate: created **Baseline Slice** with the same files after selecting Godot 4.7. | **Blocked.** UE6 is the default engine entry; Create game is disabled and the dialog states that no UE6 editor exists at the pinned checkout. With UE6 selected, the project list stayed at Baseline Slice only. The direct `Return` guard before source creation is implemented; the name field did not receive typed input through the X11 popup grab in this run, so QA should retest that path explicitly (§T-G3 of `GAMES-HANDOFF.md`). |
+| 2 | Create a project | Earlier candidate: created **Meadow Slice** and opened Manage Game > Contents; six matching files: `scripts/Main.cs`, `Hud/main.cui`, `scenes/main.tscn`, `Meadow_Slice.csproj`, `project.9to1game`, `project.godot`, plus `addons/9to1_level_runtime`. New candidate: created **Baseline Slice** with the same files after selecting Godot 4.7. | **Blocked.** UE6 is the default engine entry; Create game is disabled and the dialog states that no UE6 editor exists at the pinned checkout. **Verified 23 Dec** on the rebuilt product with a fresh profile (`h6-03`): the auto-focused Name field accepted `Should Not Exist`, and pressing `Return` kept the dialog open, kept Create game disabled and created no folder (only the empty `Games` directory existed). The status bar reported the refusal and the dialog notice kept the measured reason. Evidence: `evidence/ue6-enter-guard.png`. |
 | 3 | Create a scene | Existing path opened `scenes/main.tscn` in the Scene editor tab (`Scene · main`), Entity (2D), Scene Tree and Inspector with the In World lighting choice. This was a scene created by project scaffolding; a second, explicit scene creation was not run this pass. | **Blocked** on no editor. Canonical `.scene` and UE6 staging are not implemented. |
 | 4 | Import an asset | Not run this pass. The existing Contents view and Import action are present. | **Blocked**; no UE6 import path. |
 | 5 | Create and manipulate an entity | Not run this pass. The scene editor shows the Main entity, Move/Rotate/Scale tools and transform fields (Position, Rotation, Scale). | **Blocked**; Scene Graph authoring in UE6 is not compiled or driven. |
@@ -155,3 +155,13 @@ that do not require the editor.
 - This is still **not** UE6 editor verification. P0 remains the dependency for the 14-step UE6 slice.
 
 The details are in `CANONICAL-PROJECT-FORMAT.md` and `UE6-EDITOR-BRIDGE.md`.
+
+### 5.4 Enter-gate verification in the real product (23 December)
+
+Rebuilt product, fresh profile on Xvfb `:95`, `NINE_TO_ONE_UE6_ROOT` set to the UE6 checkout:
+Continue locally → Apps → Games → New game project → the auto-focused Name field accepted
+`Should Not Exist` → `Return`. Observed: dialog stayed open, `Create game` remained disabled, the
+status bar showed the short refusal and the dialog notice kept the full measured reason, and no folder
+was created under `<fresh HOME>/Documents/9to1/Games`. Evidence: `evidence/ue6-enter-guard.png`.
+This closes the previously unverified Enter path for the gating change; it does not change the UE6
+milestone status.
