@@ -263,6 +263,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.canvas-find-settings", CanvasFindSettingsAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-document-viewport", CanvasDocumentViewportAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-pen-capture", CanvasPenCaptureAsync).ConfigureAwait(false);
+        await Add(checks, "dev.canvas-pen-presets-editing", CanvasPenPresetsEditingAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -43466,6 +43467,206 @@ public sealed class VerificationRunner
             "Blank preset/width/opacity/colour/policy/validation strings, empty swatch list, out-of-range pressure/tilt or disabled options/capture safeguards were treated as valid");
 
         return "Canvas Pen, presets and input: with Pen active the options host shows the current preset name and chevron, width slider and numeric width, colour swatches and More colours; selecting a swatch sets the literal authored colour for subsequent strokes; More colours opens the shared picker with alpha, recent colours and typed value; width and opacity show units and reject invalid values; these controls update future strokes while applying to existing strokes requires the separately labelled Apply to selected strokes command; changing the active preset never recolours or reshapes earlier work. Pen press begins one structured stroke with captured preset, colour, width, opacity and input policy; samples transform to document coordinates retaining available pressure/tilt; pointer capture keeps the gesture coherent across the surface boundary; release commits one stroke and one undo step; cancellation discards the uncommitted stroke without joining its last sample to the next gesture; preset/input changes while drawing affect only the next stroke; high-frequency rendering remains separate from the durable stroke model. Validation certified\";";
+    }
+
+    private async Task<string> CanvasPenPresetsEditingAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CanvasPenPresetsView> PresetsAsync(CanvasPenPresetsRequest request) =>
+            await rt.CanvasPenPresets.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await PresetsAsync(new CanvasPenPresetsRequest("PresetsEditing",
+            DocumentId: "canvas-doc-1", CurrentPreset: "Fountain",
+            NamedPresets: ["Ink pen", "Fountain", "Pencil", "Highlighter"],
+            SelectingPresetNameOrReselectingPenOpensPresetsAboveToolbar: true,
+            HeaderHasTitleLeftAndCustomPenCloseRight: true,
+            NamedCardsShowIconAndStrokeSampleAndCurrentPresetCheckmark: true,
+            WidthOpacitySmoothingFollowBelowWithDisposablePreviewAndEditPreset: true,
+            SelectingPresetUpdatesFutureStrokesAndKeepsPickerOpen: true,
+            SelectingPresetClosesPickerOrChangesEarlierStrokes: true,
+            CloseRetainsChosenTool: true, CloseChangesChosenTool: true,
+            PickerMissingIconSampleOrCheckmark: true,
+            ArrowKeysAndEnterProvideSameSelectionWithoutPointer: true,
+            DraftName: "Annotation pen", BaseEngine: "Fountain",
+            BaseEngineOptions: ["Ink pen", "Fountain", "Pencil", "Highlighter"],
+            NibRatio: 0.25, NibAngle: 45, Width: 4, Opacity: 100,
+            PressureResponse: "Width", TiltResponse: "Off", Smoothing: "Balanced",
+            CustomPenCreatesDraftFromCurrentPresetRetainingBaseEngineIdentity: true,
+            NameAndBaseEngineDropdownAppearFirstWithAllFourEngines: true,
+            WidthOpacityNibPressureTiltSmoothingAboveScratchPadCancelSave: true,
+            SwitchingEngineUpdatesScratchPadAndRetainsInactiveDraftValuesForRestore: true,
+            SwitchingEngineDiscardsInactiveDraftValues: true,
+            DoesNotChangeEarlierStroke: true, CustomEditChangesEarlierStroke: true,
+            NibRatioIsMinorDimensionOverWidthAndAngleZeroInclusiveTo360Exclusive: true,
+            NibRatioOrAngleOutsideDeclaredRangeAccepted: true,
+            InkPenHasCircularFixedTipRatioAngleDisabledPressureChoicesAndTiltDisabledExplanation: true,
+            FountainHasEllipticalNibRatioAnglePressureChoicesAndTiltFollowTiltWhenUsable: true,
+            PencilHasHardnessGrainRatioAngleDisabledPressureChoicesAndTiltShadingRetainingTexturePressure: true,
+            HighlighterHasChiselNibRatioAngleWithConstantWidthAndFixedChiselTiltDisclosures: true,
+            EngineNibControlsExposeDisabledOptionsAsEditable: true,
+            InkOrPencilEnableRatioAngleOrTiltOptions: true,
+            FountainFollowsTiltWithoutUsableSample: true,
+            InkTipLabel: "Circular tip", InkPressureDefault: "Width",
+            InkTiltLabel: "This engine uses a round tip",
+            InkPressureOptions: "Off,Width,Opacity,Width and opacity",
+            FountainNibRatioDefault: 0.25, FountainNibAngleDefault: 45,
+            FountainPressureDefault: "Width", FountainTiltDefault: "Off",
+            PencilPressureDefault: "Width and opacity",
+            PencilHardnessDefault: 50, PencilGrainDefault: 35,
+            PencilTiltDefault: "Off",
+            HighlighterNibRatioDefault: 0.30, HighlighterNibAngleDefault: 0,
+            HighlighterPressureLabel: "Constant-width highlighter",
+            HighlighterTiltLabel: "Fixed chisel angle",
+            SmoothingOptions: ["Off", "Balanced", "Strong"],
+            InvalidNumericFieldValue: "abc", LastValidPreview: "0.25",
+            MissingDeviceInputMessage: "Device input unavailable",
+            EngineDefaultsInitialiseOnlyWhenNoPriorDraftValues: true,
+            SmoothingUsesOffBalancedStrongChoices: true,
+            ValidNumericFieldsCommitOnEnterOrBlurInvalidRemainVisibleWithoutChangingLastValidPreview: true,
+            EngineInactiveControlsRemainVisibleWithReason: true,
+            MissingDevicePressureOrTiltShowsDeviceInputUnavailablePreservesSettingsAndUsesFixedFallback: true,
+            SaveCreatesReusablePresetOrNewVersionCancelDiscardsOnlyDraftAndTestStrokes: true,
+            SaveOrCancelDeletesEarlierPresetOrStrokes: true,
+            ImportedSettingsIdentifyUnknownParametersAsPreservedNotEditable: true,
+            ImportCoercesUnknownParametersOrEngineVersion: true,
+            SavingExportReopeningRetainOriginalTypedPayloadAndEngineVersion: true,
+            UnknownImportedBaseEngine: "Unavailable engine",
+            UnknownImportedBaseEngineLabelledUnavailablePreservingOriginalSettings: true,
+            ChoosingKnownEngineRequiresExplicitConvertAsNewPresetPreviewRetainingOriginal: true,
+            UnknownBaseAutoConvertsWithoutPreview: true,
+            PresetContextMenu: ["Duplicate", "Rename", "Favourite", "Edit",
+                "Reset built-in", "Remove custom preset"],
+            PresetContextOffersRequiredActions: true,
+            ResetBuiltInResetsOnlyDeclaredEngineSettings: true,
+            ResetBuiltInResetsOtherEngines: true,
+            RemovingPresetLeavesExistingStrokesResolvedPropertiesIntact: true,
+            RemovingPresetAltersExistingStrokes: true)).ConfigureAwait(false);
+        Expect(all.SelectingPresetNameOrReselectingPenOpensPresetsAboveToolbar &&
+               all.HeaderHasTitleLeftAndCustomPenCloseRight &&
+               all.NamedCardsShowIconAndStrokeSampleAndCurrentPresetCheckmark &&
+               !all.SelectingPresetClosesPickerOrChangesEarlierStrokes &&
+               all.WidthOpacitySmoothingFollowBelowWithDisposablePreviewAndEditPreset &&
+               all.SelectingPresetUpdatesFutureStrokesAndKeepsPickerOpen &&
+               all.CloseRetainsChosenTool && !all.CloseChangesChosenTool &&
+               !all.PickerMissingIconSampleOrCheckmark &&
+               all.ArrowKeysAndEnterProvideSameSelectionWithoutPointer &&
+               all.CustomPenCreatesDraftFromCurrentPresetRetainingBaseEngineIdentity &&
+               all.NameAndBaseEngineDropdownAppearFirstWithAllFourEngines &&
+               all.WidthOpacityNibPressureTiltSmoothingAboveScratchPadCancelSave &&
+               all.SwitchingEngineUpdatesScratchPadAndRetainsInactiveDraftValuesForRestore &&
+               !all.SwitchingEngineDiscardsInactiveDraftValues &&
+               all.DoesNotChangeEarlierStroke && !all.CustomEditChangesEarlierStroke &&
+               all.NibRatioIsMinorDimensionOverWidthAndAngleZeroInclusiveTo360Exclusive &&
+               !all.NibRatioOrAngleOutsideDeclaredRangeAccepted &&
+               all.InkPenHasCircularFixedTipRatioAngleDisabledPressureChoicesAndTiltDisabledExplanation &&
+               all.FountainHasEllipticalNibRatioAnglePressureChoicesAndTiltFollowTiltWhenUsable &&
+               all.PencilHasHardnessGrainRatioAngleDisabledPressureChoicesAndTiltShadingRetainingTexturePressure &&
+               all.HighlighterHasChiselNibRatioAngleWithConstantWidthAndFixedChiselTiltDisclosures &&
+               !all.EngineNibControlsExposeDisabledOptionsAsEditable &&
+               !all.InkOrPencilEnableRatioAngleOrTiltOptions &&
+               !all.FountainFollowsTiltWithoutUsableSample &&
+               all.EngineDefaultsInitialiseOnlyWhenNoPriorDraftValues &&
+               !all.DefaultsOverwritePriorDraftValues &&
+               all.SmoothingUsesOffBalancedStrongChoices &&
+               all.ValidNumericFieldsCommitOnEnterOrBlurInvalidRemainVisibleWithoutChangingLastValidPreview &&
+               !all.InvalidFieldChangesLastValidPreview &&
+               all.EngineInactiveControlsRemainVisibleWithReason &&
+               all.MissingDevicePressureOrTiltShowsDeviceInputUnavailablePreservesSettingsAndUsesFixedFallback &&
+               all.SaveCreatesReusablePresetOrNewVersionCancelDiscardsOnlyDraftAndTestStrokes &&
+               !all.SaveOrCancelDeletesEarlierPresetOrStrokes &&
+               all.ImportedSettingsIdentifyUnknownParametersAsPreservedNotEditable &&
+               !all.ImportCoercesUnknownParametersOrEngineVersion &&
+               all.SavingExportReopeningRetainOriginalTypedPayloadAndEngineVersion &&
+               all.UnknownImportedBaseEngineLabelledUnavailablePreservingOriginalSettings &&
+               all.ChoosingKnownEngineRequiresExplicitConvertAsNewPresetPreviewRetainingOriginal &&
+               !all.UnknownBaseAutoConvertsWithoutPreview &&
+               all.PresetContextOffersRequiredActions &&
+               all.ResetBuiltInResetsOnlyDeclaredEngineSettings && !all.ResetBuiltInResetsOtherEngines &&
+               all.RemovingPresetLeavesExistingStrokesResolvedPropertiesIntact &&
+               !all.RemovingPresetAltersExistingStrokes,
+            "Canvas pen preset picker/custom editing/engine controls did not satisfy picker header/cards/checkmark/preview/save-open selection/Close tool retention/keyboard selection, draft base-engine/name/field order, inactive-value retention, non-retroactive edits, nib ratio/angle bounds, per-engine nib/pressure/tilt matrix including disabled labels/defaults, defaults-only-without-prior-values, smoothing choices, Enter/blur/invalid field behavior, Device input unavailable fallback, Save/Cancel scope, imported preserved settings/version payload, unknown Unavailable engine conversion preview, context menu actions, Reset built-in scope or existing-stroke preservation");
+
+        var wrong = await PresetsAsync(new CanvasPenPresetsRequest("PresetsEditing",
+            CurrentPreset: "", NamedPresets: ["Ink pen", "Pencil"],
+            SelectingPresetNameOrReselectingPenOpensPresetsAboveToolbar: false,
+            HeaderHasTitleLeftAndCustomPenCloseRight: false,
+            NamedCardsShowIconAndStrokeSampleAndCurrentPresetCheckmark: false,
+            WidthOpacitySmoothingFollowBelowWithDisposablePreviewAndEditPreset: false,
+            SelectingPresetUpdatesFutureStrokesAndKeepsPickerOpen: false,
+            CloseRetainsChosenTool: false,
+            ArrowKeysAndEnterProvideSameSelectionWithoutPointer: false,
+            DraftName: "", BaseEngine: "",
+            BaseEngineOptions: ["Ink pen", "Fountain"],
+            NibRatio: 0.05, NibAngle: 360, Width: 0, Opacity: 101,
+            PressureResponse: "", TiltResponse: "", Smoothing: "",
+            CustomPenCreatesDraftFromCurrentPresetRetainingBaseEngineIdentity: false,
+            NameAndBaseEngineDropdownAppearFirstWithAllFourEngines: true,
+            WidthOpacityNibPressureTiltSmoothingAboveScratchPadCancelSave: true,
+            SwitchingEngineUpdatesScratchPadAndRetainsInactiveDraftValuesForRestore: false,
+            DoesNotChangeEarlierStroke: false,
+            NibRatioIsMinorDimensionOverWidthAndAngleZeroInclusiveTo360Exclusive: true,
+            InkPenHasCircularFixedTipRatioAngleDisabledPressureChoicesAndTiltDisabledExplanation: false,
+            InkTipLabel: "", InkPressureDefault: "", InkTiltLabel: "",
+            InkPressureOptions: "",
+            FountainHasEllipticalNibRatioAnglePressureChoicesAndTiltFollowTiltWhenUsable: false,
+            FountainNibRatioDefault: 0.5, FountainNibAngleDefault: 30,
+            FountainPressureDefault: "", FountainTiltDefault: "",
+            PencilHasHardnessGrainRatioAngleDisabledPressureChoicesAndTiltShadingRetainingTexturePressure: false,
+            PencilPressureDefault: "", PencilHardnessDefault: 0, PencilGrainDefault: 0,
+            PencilTiltDefault: "",
+            HighlighterHasChiselNibRatioAngleWithConstantWidthAndFixedChiselTiltDisclosures: false,
+            HighlighterNibRatioDefault: 0, HighlighterNibAngleDefault: 90,
+            HighlighterPressureLabel: "", HighlighterTiltLabel: "",
+            SmoothingOptions: ["Off", "Balanced"],
+            SmoothingUsesOffBalancedStrongChoices: true,
+            InvalidNumericFieldValue: "", LastValidPreview: "",
+            ValidNumericFieldsCommitOnEnterOrBlurInvalidRemainVisibleWithoutChangingLastValidPreview: true,
+            MissingDeviceInputMessage: "Unavailable",
+            EngineInactiveControlsRemainVisibleWithReason: false,
+            MissingDevicePressureOrTiltShowsDeviceInputUnavailablePreservesSettingsAndUsesFixedFallback: true,
+            SaveCreatesReusablePresetOrNewVersionCancelDiscardsOnlyDraftAndTestStrokes: false,
+            ImportedSettingsIdentifyUnknownParametersAsPreservedNotEditable: false,
+            SavingExportReopeningRetainOriginalTypedPayloadAndEngineVersion: false,
+            UnknownImportedBaseEngine: "Unknown",
+            UnknownImportedBaseEngineLabelledUnavailablePreservingOriginalSettings: true,
+            ChoosingKnownEngineRequiresExplicitConvertAsNewPresetPreviewRetainingOriginal: false,
+            PresetContextMenu: ["Duplicate", "Remove custom preset"],
+            PresetContextOffersRequiredActions: true,
+            ResetBuiltInResetsOnlyDeclaredEngineSettings: false,
+            RemovingPresetLeavesExistingStrokesResolvedPropertiesIntact: false)).ConfigureAwait(false);
+        Expect(!wrong.SelectingPresetNameOrReselectingPenOpensPresetsAboveToolbar &&
+               !wrong.HeaderHasTitleLeftAndCustomPenCloseRight &&
+               !wrong.NamedCardsShowIconAndStrokeSampleAndCurrentPresetCheckmark &&
+               !wrong.WidthOpacitySmoothingFollowBelowWithDisposablePreviewAndEditPreset &&
+               !wrong.SelectingPresetUpdatesFutureStrokesAndKeepsPickerOpen &&
+               !wrong.CloseRetainsChosenTool &&
+               !wrong.ArrowKeysAndEnterProvideSameSelectionWithoutPointer &&
+               !wrong.CustomPenCreatesDraftFromCurrentPresetRetainingBaseEngineIdentity &&
+               !wrong.NameAndBaseEngineDropdownAppearFirstWithAllFourEngines &&
+               !wrong.WidthOpacityNibPressureTiltSmoothingAboveScratchPadCancelSave &&
+               !wrong.SwitchingEngineUpdatesScratchPadAndRetainsInactiveDraftValuesForRestore &&
+               !wrong.DoesNotChangeEarlierStroke &&
+               !wrong.NibRatioIsMinorDimensionOverWidthAndAngleZeroInclusiveTo360Exclusive &&
+               !wrong.InkPenHasCircularFixedTipRatioAngleDisabledPressureChoicesAndTiltDisabledExplanation &&
+               !wrong.FountainHasEllipticalNibRatioAnglePressureChoicesAndTiltFollowTiltWhenUsable &&
+               !wrong.PencilHasHardnessGrainRatioAngleDisabledPressureChoicesAndTiltShadingRetainingTexturePressure &&
+               !wrong.HighlighterHasChiselNibRatioAngleWithConstantWidthAndFixedChiselTiltDisclosures &&
+               !wrong.SmoothingUsesOffBalancedStrongChoices &&
+               !wrong.ValidNumericFieldsCommitOnEnterOrBlurInvalidRemainVisibleWithoutChangingLastValidPreview &&
+               !wrong.EngineInactiveControlsRemainVisibleWithReason &&
+               !wrong.MissingDevicePressureOrTiltShowsDeviceInputUnavailablePreservesSettingsAndUsesFixedFallback &&
+               !wrong.SaveCreatesReusablePresetOrNewVersionCancelDiscardsOnlyDraftAndTestStrokes &&
+               !wrong.ImportedSettingsIdentifyUnknownParametersAsPreservedNotEditable &&
+               !wrong.SavingExportReopeningRetainOriginalTypedPayloadAndEngineVersion &&
+               !wrong.UnknownImportedBaseEngineLabelledUnavailablePreservingOriginalSettings &&
+               !wrong.ChoosingKnownEngineRequiresExplicitConvertAsNewPresetPreviewRetainingOriginal &&
+               !wrong.PresetContextOffersRequiredActions &&
+               !wrong.ResetBuiltInResetsOnlyDeclaredEngineSettings &&
+               !wrong.RemovingPresetLeavesExistingStrokesResolvedPropertiesIntact,
+            "Blank preset/engine/draft/labels/field strings, incomplete preset/engine/smoothing/context lists, out-of-range nib/angle/dimension/opacity values, wrong engine defaults or disabled picker/editor/matrix/default/save/import/context safeguards were treated as valid");
+
+        return "Canvas preset picker and custom pen editing: selecting the preset name or reselecting Pen opens Pen presets above the toolbar with title left and Custom pen/Close right; named cards for Ink pen, Fountain, Pencil and Highlighter show icon and stroke sample with a checkmark on the current preset; Width, Opacity and Smoothing follow below with a disposable preview and Edit preset; selecting updates future strokes and keeps the picker open, Close retains the chosen tool and arrow keys/Enter select without pointer use. Custom pen creates a draft from the current preset retaining base-engine identity; Name and Base engine dropdown (all four engines) appear first followed by Width, Opacity, nib fields, Pressure response, Tilt response and Smoothing above a scratch pad with Cancel/Save; switching engines updates the preview and retains inactive engine draft values, never changes earlier strokes, and uses nib ratio = minor dimension/Width with angle in [0,360). Ink pen uses a circular fixed tip with disabled Ratio/Angle and Tilt while retaining Off/Width/Opacity/Width and opacity pressure choices (Width initial); Fountain uses elliptical ratio 0.10-1.00 (0.25 initial), angle 45, pressure choices and Off/Follow tilt direction with Off initial and tilt following only with a usable sample; Pencil uses textured hardness 50/grain 35, ratio/angle disabled, pressure Width and opacity initial and Off/Shading tilt broadening the tip while retaining texture/pressure; Highlighter uses a chisel ratio 0.10-1.00 (0.30 initial), angle 0, constant-width pressure and fixed chisel tilt disclosures. Defaults initialise only when no prior draft values exist; Smoothing uses Off/Balanced/Strong; valid numeric fields commit on Enter/blur while invalid values stay visible without changing the last valid preview; inactive controls remain visible with reasons; missing device pressure/tilt shows Device input unavailable with fixed fallback; Save creates a reusable preset or new version while Cancel discards only draft/test strokes; imported unknown parameters stay Preserved, not editable; saving/export/reopen retain original typed payload and engine version; unknown imported engines show Unavailable engine with original settings and require explicit Convert as new preset preview; preset context offers Duplicate/Rename/Favourite/Edit/Reset built-in/Remove custom preset; Reset built-in resets only declared engine settings and removal preserves existing strokes' resolved properties. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

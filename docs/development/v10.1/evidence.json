@@ -1991,6 +1991,12 @@
       "V10-REQ-01873",
       "V10-REQ-01874",
       "V10-REQ-01875"
+    ],
+    "dev.canvas-pen-presets-editing": [
+      "V10-REQ-01876",
+      "V10-REQ-01877",
+      "V10-REQ-01878",
+      "V10-REQ-01879"
     ]
   },
   "product_checks": [
