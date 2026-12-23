@@ -363,3 +363,21 @@ unchanged. Evidence: `evidence/canonical-malformed-v2-listed.png`,
 No native-picker import was exercised (the typed path was used); no C# compilation/execution, authored CUI HUD
 button with a runtime connection, Scene editor view of `.scene`, engine-consumed staging or UE6 Play/Stop.
 No UE6 editor exists; the engine slice remains blocked on a dedicated build host with ≥300 GB free.
+
+## 23 December (fourth pass) — HUD UI asset, buttons, events and methods
+
+- `GamesCanonicalComponent` now supports `methods` on `csharp` components and `bindings` on `cui`
+  components; each binding is `{ sourceId, event, targetComponentId, targetMethod }`.
+- `ValidateScene` validates method identifiers/uniqueness, requires every CUI binding target to be a
+  declared method of a C# component in the same scene, and rejects bindings on C# components or methods
+  on CUI components.
+- `AddHudButtonAsync` creates `ui/main.cui` with a `spin` Button, a C# `ButtonHandler` component with
+  `OnSpinClicked`, a `cui` `Hud` component with `Resource = ui/main.cui` and the binding
+  `spin.Clicked -> ButtonHandler.OnSpinClicked`, adds the UI asset to `project.9to1game`, and restages.
+  A failed write restores the prior scene/project and removes created files.
+- `GetHudButtonAsync` resolves the authored CUI button and wiring through `GamesHudHostContract`
+  (`ReadButtons`/`Resolve`), refusing unknown buttons, unsupported events (only `Clicked`), unknown
+  C# targets/methods and invalid CUI.
+- `scripts/ButtonHandler.cs` gets `ClickCount`, `LastAction` and `OnSpinClicked()`; its canonical
+  `methods` list is `["OnSpinClicked"]`. The C# host compiles/executes that method in-process
+  (see `CUI-HUD-AND-CSHARP-HOST.md`); this is an ordinary 9to1 host, not UE6/Verse/TIB.

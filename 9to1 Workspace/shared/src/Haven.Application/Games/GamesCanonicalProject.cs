@@ -47,10 +47,21 @@ public sealed record GamesCanonicalUiRef(string Id, string Name, string Path);
 
 public sealed record GamesCanonicalTransform(double[] Position, double[] Rotation, double[] Scale);
 
+/// <summary>One explicit HUD event connection: a CUI button event to a C#
+/// component method. Only "Clicked" is supported in protocol 1; unknown events
+/// are refused by the host wiring contract.</summary>
+public sealed record GamesCanonicalUiBinding(
+    string SourceId,
+    string Event,
+    string TargetComponentId,
+    string TargetMethod);
+
 /// <summary>A component belongs to one entity. <see cref="Type"/> is one of the
 /// registered authoring kinds: "csharp" (Script is a project-relative .cs file;
-/// Properties are exposed scalar properties) or "cui" (Resource is a project-relative
-/// .cui UI asset). Unknown types are refused rather than reinterpreted.</summary>
+/// Properties are exposed scalar properties; Methods are callable public methods)
+/// or "cui" (Resource is a project-relative .cui UI asset; Bindings connect its
+/// button events to C# component methods). Unknown types are refused rather than
+/// reinterpreted.</summary>
 public sealed record GamesCanonicalComponent(
     string Id,
     string Type,
@@ -58,7 +69,25 @@ public sealed record GamesCanonicalComponent(
     string? Script,
     string? Resource,
     Dictionary<string, JsonElement>? Properties,
-    Dictionary<string, JsonElement>? Metadata);
+    Dictionary<string, JsonElement>? Metadata)
+{
+    public string[]? Methods { get; init; }
+    public GamesCanonicalUiBinding[]? Bindings { get; init; }
+}
+
+/// <summary>The resolved canonical HUD button and its explicit wiring. The host
+/// event contract has resolved the CUI button id and event to a declared C# method;
+/// this record does not assert that the handler has executed or that an engine
+/// rendered the HUD.</summary>
+public sealed record GamesCanonicalHudButton(
+    string UiId,
+    string UiPath,
+    string ButtonId,
+    string ButtonText,
+    string TargetComponentId,
+    string TargetComponentName,
+    string TargetMethod,
+    string HandlerScript);
 
 public sealed record GamesCanonicalEntity(
     string Id,
@@ -179,4 +208,8 @@ public interface IGamesCanonicalProjectStore
     Task<IReadOnlyList<GamesCanonicalProjectListing>> ListAsync(string parentDirectory, CancellationToken token);
 
     Task<GamesCanonicalProjectListing?> DescribeAsync(string projectRoot, CancellationToken token);
+
+    Task<GamesCanonicalHudButton> AddHudButtonAsync(string projectRoot, CancellationToken token);
+
+    Task<GamesCanonicalHudButton?> GetHudButtonAsync(string projectRoot, CancellationToken token);
 }

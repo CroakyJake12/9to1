@@ -68,6 +68,33 @@ internal static class Program
                     var asset = await store.ImportAssetAsync(args[1], args[2], args[3], args[4], token);
                     Console.WriteLine("asset " + asset.Id + " " + asset.Path + " sha256=" + asset.Sha256);
                     return 0;
+                case "add-hud":
+                    Require(args, 2, "add-hud <projectRoot>");
+                    var hud = await store.AddHudButtonAsync(args[1], token);
+                    Console.WriteLine("hud ui=" + hud.UiPath + " button=" + hud.ButtonId + " (" + hud.ButtonText + ") -> " +
+                        hud.TargetComponentName + "." + hud.TargetMethod + " script=" + hud.HandlerScript);
+                    return 0;
+                case "hud":
+                    Require(args, 2, "hud <projectRoot>");
+                    var hudButton = await store.GetHudButtonAsync(args[1], token)
+                        ?? throw new GamesHudWiringException("unwired", "This canonical project has no HUD button wiring.");
+                    var hudProject = await store.OpenProjectAsync(args[1], token);
+                    if (hudProject.MainScene is null)
+                        throw new GamesHudWiringException("no_main_scene", "The project has no main scene.");
+                    var hudSceneRef = hudProject.Scenes.First(scene => scene.Id == hudProject.MainScene);
+                    var hudScene = await store.OpenSceneAsync(args[1], hudSceneRef.Path, token);
+                    GamesCanonicalComponent? hudHandler = null;
+                    foreach (var hudEntity in hudScene.Entities)
+                        foreach (var hudComponent in hudEntity.Components)
+                            if (hudComponent.Id == hudButton.TargetComponentId) hudHandler = hudComponent;
+                    if (hudHandler is null)
+                        throw new GamesHudWiringException("unknown_target", "The wired C# component is missing from the scene.");
+                    var hudRun = new GamesCsharpComponentHost(args[1]).Invoke(hudHandler, hudButton.TargetMethod, token);
+                    Console.WriteLine("HUD_EVENT " + hudButton.ButtonId + "." + GamesHudHostContract.ClickedEvent +
+                        " -> " + hudButton.TargetComponentName + "." + hudButton.TargetMethod);
+                    Console.WriteLine("HUD_HOST type=" + hudRun.TypeName + " transactional=" + hudRun.Transactional.ToString().ToLowerInvariant());
+                    Console.WriteLine(JsonSerializer.Serialize(hudRun.Values, JsonOptions));
+                    return 0;
                 case "tib":
                     RunTibAcceptance();
                     return 0;
@@ -137,11 +164,16 @@ internal static class Program
                     return 64;
             }
         }
-        catch (Exception error) when (error is GamesCanonicalException or Ue6EditorBridgeException or IOException or UnauthorizedAccessException or OperationCanceledException)
+        catch (Exception error) when (error is GamesCanonicalException or Ue6EditorBridgeException or GamesHudWiringException
+            or GamesCsharpHostException or IOException or UnauthorizedAccessException or OperationCanceledException)
         {
-            Console.Error.WriteLine(error is Ue6EditorBridgeException bridge
-                ? "ERROR[" + bridge.Code + "]: " + bridge.Message
-                : "ERROR: " + error.Message);
+            Console.Error.WriteLine(error switch
+            {
+                Ue6EditorBridgeException bridge => "ERROR[" + bridge.Code + "]: " + bridge.Message,
+                GamesHudWiringException wiring => "ERROR[" + wiring.Code + "]: " + wiring.Message,
+                GamesCsharpHostException host => "ERROR[" + host.Code + "]: " + host.Message,
+                _ => "ERROR: " + error.Message
+            });
             return 1;
         }
     }
@@ -258,6 +290,8 @@ internal static class Program
               stage <projectRoot>
               verify <projectRoot>
               bridge <handshakeFile> <command> [jsonArgs]
+              add-hud <projectRoot>
+              hud <projectRoot>
               tib
             """);
     }

@@ -34,6 +34,8 @@ internal sealed partial class GamesWorkspacePage
     private int _canonicalEntityCount;
     private int _canonicalComponentCount;
     private List<GamesCanonicalProjectListing> _canonicalListings = [];
+    private GamesCanonicalHudButton? _canonicalHud;
+    private string? _canonicalHudError;
     private List<CanonicalPropertyChoice> _canonicalProperties = [];
     private CanonicalPropertyChoice? _canonicalSelectedProperty;
     private CanonicalPropertyChoice? _canonicalPropertyShown;
@@ -46,7 +48,7 @@ internal sealed partial class GamesWorkspacePage
         foreach (var key in new[]
         {
             "canonical-name", "canonical-path", "canonical-scenes", "canonical-stage",
-            "canonical-notice", "canonical-list-notice", "canonical-csharp"
+            "canonical-notice", "canonical-list-notice", "canonical-hud", "canonical-csharp"
         })
             Mount(key, new TextBlock());
         Mount("canonical-projects", new ListBox());
@@ -72,6 +74,8 @@ internal sealed partial class GamesWorkspacePage
             ("canonical-set-property", "set-property"),
             ("canonical-choose-asset", "choose-asset"),
             ("canonical-import-asset", "import-asset"),
+            ("canonical-add-hud", "add-hud-button"),
+            ("canonical-click-hud", "click-hud-button"),
             ("canonical-check-tib", "check-tib"),
             ("canonical-close", "close")
         })
@@ -83,6 +87,7 @@ internal sealed partial class GamesWorkspacePage
                 if (action == "close") await CloseCanonicalProjectAsync();
                 else if (action == "check-tib") CheckCanonicalTib();
                 else if (action == "choose-asset") await ChooseCanonicalAssetAsync();
+                else if (action == "click-hud-button") await ClickCanonicalHudAsync();
                 else await ActCanonicalAsync(action);
             };
         }
@@ -227,7 +232,7 @@ internal sealed partial class GamesWorkspacePage
             foreach (var entity in scene.Entities)
                 foreach (var component in entity.Components)
                 {
-                    components++;
+                    if (string.Equals(component.Type, "csharp", StringComparison.Ordinal)) components++;
                     if (component.Properties is null) continue;
                     foreach (var (key, value) in component.Properties)
                         properties.Add(new CanonicalPropertyChoice(entity.Id, entity.Name, component.Id,
@@ -241,6 +246,16 @@ internal sealed partial class GamesWorkspacePage
         if (_canonicalSelectedProperty is { } selected)
             _canonicalSelectedProperty = _canonicalProperties.FirstOrDefault(choice =>
                 choice.EntityId == selected.EntityId && choice.ComponentId == selected.ComponentId && choice.Key == selected.Key);
+        try
+        {
+            _canonicalHud = await _canonicalStore.GetHudButtonAsync(root, token);
+            _canonicalHudError = null;
+        }
+        catch (Exception error) when (error is GamesHudWiringException or GamesCanonicalException)
+        {
+            _canonicalHud = null;
+            _canonicalHudError = error.Message;
+        }
     }
 
     private async Task RememberCanonicalAsync(string? root, CancellationToken token)
@@ -270,6 +285,8 @@ internal sealed partial class GamesWorkspacePage
         _canonicalProject = null;
         _canonicalStage = null;
         _canonicalProperties = [];
+        _canonicalHud = null;
+        _canonicalHudError = null;
         _canonicalSelectedProperty = null;
         _canonicalPropertyShown = null;
         _canonicalNotice = "";
@@ -299,6 +316,8 @@ internal sealed partial class GamesWorkspacePage
         _canonicalEntityCount = 1;
         _canonicalComponentCount = 0;
         _canonicalProperties = [];
+        _canonicalHud = null;
+        _canonicalHudError = null;
         _canonicalSelectedProperty = null;
         _canonicalPropertyShown = null;
         Input("canonical-asset-path").Text = "";
@@ -421,6 +440,13 @@ internal sealed partial class GamesWorkspacePage
                     " with sha256 " + ShortDigest(asset.Sha256) + ". The original file was retained.";
                 Input("canonical-asset-path").Text = "";
             }
+            else if (action == "add-hud-button")
+            {
+                var hudButton = await _canonicalStore.AddHudButtonAsync(root, token);
+                message = "Added HUD button " + hudButton.ButtonId + " (" + hudButton.ButtonText + ") in " +
+                    hudButton.UiPath + "; wired Clicked to " + hudButton.TargetComponentName + "." +
+                    hudButton.TargetMethod + ". No HUD was rendered and no C# ran yet.";
+            }
             else
             {
                 message = "Regenerated the derived GFA staging from canonical files.";
@@ -461,6 +487,53 @@ internal sealed partial class GamesWorkspacePage
     /// boundary check. It uses the production unqualified manifest/bridge: an
     /// unlisted call fails closed, a deferred effect is discarded by Abort and
     /// nothing is dispatched. No engine state is touched.</summary>
+    /// <summary>Sends the canonical HUD button's Clicked event through the
+    /// explicit host event-wiring contract and invokes the bound C# component
+    /// method in the 9to1 C# host on a fresh instance. This is the panel's test
+    /// event, not a rendered CUI HUD button press and not the UE6 runtime.</summary>
+    private async Task ClickCanonicalHudAsync()
+    {
+        if (_busy || _retiring || _disposed || _canonicalProjectRoot is null || _action is { IsCompleted: false }) return;
+        var root = _canonicalProjectRoot;
+        var token = _lifetime.Token;
+        _busy = true;
+        Present();
+        try
+        {
+            var hud = _canonicalHud ?? await _canonicalStore.GetHudButtonAsync(root, token)
+                ?? throw new GamesHudWiringException("unwired", "Add a HUD button and its event wiring first.");
+            var project = await _canonicalStore.OpenProjectAsync(root, token);
+            if (project.MainScene is null)
+                throw new GamesHudWiringException("no_main_scene", "The canonical project has no main scene.");
+            var sceneRef = project.Scenes.First(scene => scene.Id == project.MainScene);
+            var scene = await _canonicalStore.OpenSceneAsync(root, sceneRef.Path, token);
+            GamesCanonicalComponent? target = null;
+            foreach (var entity in scene.Entities)
+                foreach (var component in entity.Components)
+                    if (component.Id == hud.TargetComponentId) target = component;
+            if (target is null)
+                throw new GamesHudWiringException("unknown_target", "The wired C# component is missing from the scene.");
+            var run = new GamesCsharpComponentHost(root).Invoke(target, hud.TargetMethod, token);
+            var values = string.Join(", ", run.Values.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => pair.Key + " = " + CanonicalScalarText(pair.Value)));
+            _canonicalNotice = "HUD event " + hud.ButtonId + "." + GamesHudHostContract.ClickedEvent +
+                " ran " + hud.TargetComponentName + "." + hud.TargetMethod + " in the 9to1 C# host (transactional=" +
+                run.Transactional.ToString().ToLowerInvariant() + "): " + values + ". No UE6 engine state was touched.";
+            Label("status", _canonicalNotice);
+        }
+        catch (Exception error) when (error is IOException or GamesCanonicalException or GamesHudWiringException
+            or GamesCsharpHostException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            _canonicalNotice = error.Message;
+            Label("status", _canonicalNotice);
+        }
+        finally
+        {
+            _busy = false;
+            Present();
+        }
+    }
+
     private void CheckCanonicalTib()
     {
         if (_busy || _retiring || _disposed || _canonicalProjectRoot is null) return;
@@ -515,12 +588,15 @@ internal sealed partial class GamesWorkspacePage
                 _canonicalSelectedProperty = null;
                 propertyList.SelectedItem = null;
                 Label("canonical-csharp", "");
+                Label("canonical-hud", "");
                 Enabled("canonical-add-entity", false);
                 Enabled("canonical-attach", false);
                 Enabled("canonical-stage-again", false);
                 Enabled("canonical-set-property", false);
                 Enabled("canonical-choose-asset", false);
                 Enabled("canonical-import-asset", false);
+                Enabled("canonical-add-hud", false);
+                Enabled("canonical-click-hud", false);
                 Enabled("canonical-check-tib", false);
                 Enabled("canonical-close", false);
                 Input("canonical-asset-path").IsReadOnly = true;
@@ -554,6 +630,13 @@ internal sealed partial class GamesWorkspacePage
             }
             Label("canonical-csharp", "C# gameplay bridge: not qualified (TIB-05). " +
                 "Engine writes and deferred effects fail closed. Panel edits change canonical files only.");
+            Label("canonical-hud", _canonicalHud is { } hud
+                ? "HUD button " + hud.ButtonId + " (" + hud.ButtonText + ") in " + hud.UiPath + ": " +
+                  hud.ButtonId + ".Clicked → " + hud.TargetComponentName + "." + hud.TargetMethod +
+                  ". Wiring resolved; Click HUD button runs the 9to1 C# host."
+                : _canonicalHudError is { } hudError
+                    ? "HUD wiring error: " + hudError
+                    : "No HUD button yet. Add HUD button creates ui/main.cui, a C# handler and the explicit Clicked wiring.");
             Enabled("canonical-add-entity", ready);
             Enabled("canonical-attach", ready);
             Enabled("canonical-stage-again", ready);
@@ -561,6 +644,8 @@ internal sealed partial class GamesWorkspacePage
             Enabled("canonical-choose-asset", ready);
             Enabled("canonical-import-asset", ready);
             Input("canonical-asset-path").IsReadOnly = !ready;
+            Enabled("canonical-add-hud", ready);
+            Enabled("canonical-click-hud", ready && _canonicalHud is not null && _canonicalHudError is null);
             Enabled("canonical-check-tib", ready);
             Enabled("canonical-close", ready);
         }

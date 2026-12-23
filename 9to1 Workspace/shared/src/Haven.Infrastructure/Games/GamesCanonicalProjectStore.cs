@@ -216,7 +216,7 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
             throw new GamesCanonicalException("A component can expose at most " + GamesCanonicalFormat.MaximumPropertiesPerComponent + " properties.");
 
         var component = new GamesCanonicalComponent(Guid.NewGuid().ToString("N"), "csharp", name, script, null,
-            exposed.Count == 0 ? null : exposed, null);
+            exposed.Count == 0 ? null : exposed, null) { Methods = ["OnSpinClicked"] };
         var updatedEntity = entity with { Components = [.. entity.Components, component] };
         var updated = scene with { Entities = scene.Entities.Select(item => item.Id == entityId ? updatedEntity : item).ToArray() };
         ValidateScene(updated);
@@ -402,6 +402,146 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
             throw new GamesCanonicalException("Could not write the derived staging map. Canonical project files were not changed. " + error.Message, error);
         }
         return stage;
+    }
+
+    public async Task<GamesCanonicalHudButton?> GetHudButtonAsync(string projectRoot, CancellationToken token)
+    {
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        if (project.MainScene is null) return null;
+        var sceneRef = project.Scenes.FirstOrDefault(scene => scene.Id == project.MainScene);
+        if (sceneRef is null) return null;
+        var scene = await OpenSceneAsync(root, sceneRef.Path, token).ConfigureAwait(false);
+        foreach (var hud in scene.Entities.SelectMany(entity => entity.Components)
+            .Where(component => component.Type == "cui" && component.Resource is not null && component.Bindings is { Length: > 0 }))
+        {
+            var ui = project.Ui.FirstOrDefault(item => string.Equals(item.Path, hud.Resource, StringComparison.Ordinal))
+                ?? throw new GamesHudWiringException("ui_not_listed", "The HUD resource " + hud.Resource + " is not listed in project.9to1game.");
+            var text = await ReadTextBoundedAsync(Path.Combine(root, ui.Path), GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false);
+            var buttons = GamesHudHostContract.ReadButtons(text);
+            return GamesHudHostContract.Resolve(scene, hud, ui, buttons);
+        }
+        return null;
+    }
+
+    public async Task<GamesCanonicalHudButton> AddHudButtonAsync(string projectRoot, CancellationToken token)
+    {
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        if (project.MainScene is null)
+            throw new GamesCanonicalException("This canonical project has no main scene.");
+        var sceneRef = project.Scenes.FirstOrDefault(scene => scene.Id == project.MainScene)
+            ?? throw new GamesCanonicalException("The main scene is missing from this project.");
+        var scene = await OpenSceneAsync(root, sceneRef.Path, token).ConfigureAwait(false);
+        if (scene.Entities.Length == 0)
+            throw new GamesCanonicalException("Add an entity before adding a HUD button.");
+        const string uiPath = "ui/main.cui";
+        if (project.Ui.Any(ui => string.Equals(ui.Path, uiPath, StringComparison.Ordinal))
+            || File.Exists(Path.Combine(root, uiPath)))
+            throw new GamesCanonicalException("This project already has " + uiPath + ". Use a new project to create the starter HUD button.");
+        if (scene.Entities.SelectMany(entity => entity.Components).Any(component => component.Type == "cui"
+            && component.Bindings?.Any(binding => binding.SourceId == "spin") == true))
+            throw new GamesCanonicalException("This project already has a HUD button wired as spin.");
+
+        var handler = scene.Entities.SelectMany(entity => entity.Components)
+            .FirstOrDefault(component => component.Type == "csharp" && component.Methods?.Contains("OnSpinClicked", StringComparer.Ordinal) == true);
+        var sceneBefore = scene;
+        var createdHandlerScript = false;
+        string? handlerScriptAbsolute = null;
+        var sceneAfterHandler = scene;
+        try
+        {
+            if (handler is null)
+            {
+                var rootEntity = scene.Entities.FirstOrDefault(entity => entity.Parent is null) ?? scene.Entities[0];
+                var index = 1;
+                var handlerName = "ButtonHandler";
+                while (scene.Entities.Any(entity => entity.Components.Any(component =>
+                    string.Equals(component.Name, handlerName, StringComparison.OrdinalIgnoreCase))))
+                    handlerName = "ButtonHandler" + (++index);
+                var handlerScript = "scripts/" + handlerName + ".cs";
+                handler = await AttachCsharpComponentAsync(root, sceneRef.Path, rootEntity.Id, handlerName,
+                    handlerScript, new Dictionary<string, JsonElement>(), token).ConfigureAwait(false);
+                createdHandlerScript = true;
+                handlerScriptAbsolute = Path.Combine(root, handlerScript);
+                sceneAfterHandler = await OpenSceneAsync(root, sceneRef.Path, token).ConfigureAwait(false);
+            }
+
+            var uiId = Guid.NewGuid().ToString("N");
+            var ui = new GamesCanonicalUiRef(uiId, "Main HUD", uiPath);
+            var indexHud = 1;
+            var hudName = "Hud";
+            while (sceneAfterHandler.Entities.Any(entity => entity.Components.Any(component =>
+                string.Equals(component.Name, hudName, StringComparison.OrdinalIgnoreCase))))
+                hudName = "Hud" + (++indexHud);
+            var cuiText = HudCuiText(project.Name);
+            var buttons = GamesHudHostContract.ReadButtons(cuiText);
+            var binding = new GamesCanonicalUiBinding("spin", GamesHudHostContract.ClickedEvent, handler.Id, "OnSpinClicked");
+            var hud = new GamesCanonicalComponent(Guid.NewGuid().ToString("N"), "cui", hudName, null, uiPath, null, null)
+            { Bindings = [binding] };
+            var hudEntity = sceneAfterHandler.Entities.FirstOrDefault(entity =>
+                entity.Components.Any(component => component.Id == handler!.Id)) ?? sceneAfterHandler.Entities[0];
+            var updatedHudEntity = hudEntity with { Components = [.. hudEntity.Components, hud] };
+            var updatedScene = sceneAfterHandler with
+            {
+                Entities = sceneAfterHandler.Entities.Select(entity => entity.Id == hudEntity.Id ? updatedHudEntity : entity).ToArray()
+            };
+            var resolved = GamesHudHostContract.Resolve(updatedScene, hud, ui, buttons);
+            ValidateScene(updatedScene);
+            var updatedProject = project with { Ui = [.. project.Ui, ui] };
+            ValidateProject(updatedProject);
+
+            var uiAbsolute = Path.Combine(root, uiPath);
+            var projectPath = Path.Combine(root, GamesCanonicalFormat.ProjectFileName);
+            var sceneAbsolute = Path.Combine(root, sceneRef.Path);
+            try
+            {
+                await WriteNewAsync(uiAbsolute, cuiText, token).ConfigureAwait(false);
+                await WriteAtomicAsync(sceneAbsolute, Serialize(updatedScene), token).ConfigureAwait(false);
+                await WriteAtomicAsync(projectPath, Serialize(updatedProject), token).ConfigureAwait(false);
+                return resolved;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException
+                or GamesCanonicalException or GamesHudWiringException)
+            {
+                try
+                {
+                    await WriteAtomicAsync(sceneAbsolute, Serialize(sceneBefore), token).ConfigureAwait(false);
+                    await WriteAtomicAsync(projectPath, Serialize(project), token).ConfigureAwait(false);
+                }
+                catch (Exception) { }
+                TryDeleteFile(uiAbsolute);
+                if (createdHandlerScript && handlerScriptAbsolute is not null) TryDeleteFile(handlerScriptAbsolute);
+                throw new GamesCanonicalException("Could not add the HUD button. The canonical project was restored. " + error.Message, error);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException
+            or GamesCanonicalException or GamesHudWiringException)
+        {
+            if (createdHandlerScript && handlerScriptAbsolute is not null)
+            {
+                try
+                {
+                    await WriteAtomicAsync(Path.Combine(root, sceneRef.Path), Serialize(sceneBefore), token).ConfigureAwait(false);
+                    TryDeleteFile(handlerScriptAbsolute);
+                }
+                catch (Exception) { }
+            }
+            throw;
+        }
+    }
+
+    private static string HudCuiText(string projectName)
+    {
+        var escaped = System.Security.SecurityElement.Escape(projectName) ?? projectName;
+        return "<Cui version=\"1\">\n" +
+               "  <Page id=\"hud-page\" accessible-name=\"Game HUD\">\n" +
+               "    <Container id=\"hud-content\" Type=\"Vertical Stack\" margin=\"16\" CellGap=\"12\">\n" +
+               "      <Text id=\"hud-title\" text=\"" + escaped + "\" font-size=\"20\" font-weight=\"Bold\" />\n" +
+               "      <Button id=\"spin\" Content=\"Spin\" AccessibleName=\"Spin the player\" MinHeight=\"34\" Padding=\"14 6\" FontWeight=\"650\" />\n" +
+               "    </Container>\n" +
+               "  </Page>\n" +
+               "</Cui>\n";
     }
 
     public async Task<GamesCanonicalProjectListing?> DescribeAsync(string projectRoot, CancellationToken token)
@@ -631,12 +771,41 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
                                 ValidatePropertyValue(value);
                             }
                         }
+                        if (component.Bindings is not null)
+                            throw new GamesCanonicalException("The C# component " + component.Name + " cannot declare HUD event bindings; bindings belong to a CUI component.");
+                        if (component.Methods is not null)
+                        {
+                            if (component.Methods.Length > 64)
+                                throw new GamesCanonicalException("The C# component " + component.Name + " has too many methods.");
+                            var methodNames = new HashSet<string>(StringComparer.Ordinal);
+                            foreach (var method in component.Methods)
+                            {
+                                ValidateIdentifier(method, "C# method name");
+                                if (!methodNames.Add(method))
+                                    throw new GamesCanonicalException("The C# component " + component.Name + " declares method " + method + " twice.");
+                            }
+                        }
                         break;
                     case "cui":
                         if (component.Resource is null) throw new GamesCanonicalException("The CUI component " + component.Name + " is missing its UI resource path.");
                         ValidateUiPath(component.Resource);
                         if (component.Script is not null)
                             throw new GamesCanonicalException("The CUI component " + component.Name + " cannot also reference a script.");
+                        if (component.Methods is not null)
+                            throw new GamesCanonicalException("The CUI component " + component.Name + " cannot declare C# methods.");
+                        if (component.Bindings is not null)
+                        {
+                            if (component.Bindings.Length > 64)
+                                throw new GamesCanonicalException("The CUI component " + component.Name + " has too many event bindings.");
+                            foreach (var binding in component.Bindings)
+                                if (binding is null || string.IsNullOrWhiteSpace(binding.SourceId)
+                                    || string.IsNullOrWhiteSpace(binding.Event) || string.IsNullOrWhiteSpace(binding.TargetComponentId)
+                                    || string.IsNullOrWhiteSpace(binding.TargetMethod) || binding.SourceId.Length > 128
+                                    || binding.Event.Length > 64 || binding.TargetComponentId.Length > 64
+                                    || binding.TargetMethod.Length > 64)
+                                    throw new GamesCanonicalException("The CUI component " + component.Name +
+                                        " has an event binding without a button id, event, target component and target method.");
+                        }
                         break;
                     default:
                         throw new GamesCanonicalException("Component " + component.Name + " has unknown type '" + component.Type +
@@ -658,6 +827,26 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
                 parent = scene.Entities.First(item => item.Id == parent).Parent;
             }
         }
+        foreach (var entity in scene.Entities)
+            foreach (var hud in entity.Components)
+            {
+                if (hud.Type != "cui" || hud.Bindings is null) continue;
+                foreach (var binding in hud.Bindings)
+                {
+                    GamesCanonicalComponent? target = null;
+                    foreach (var candidateEntity in scene.Entities)
+                        foreach (var candidate in candidateEntity.Components)
+                            if (string.Equals(candidate.Id, binding.TargetComponentId, StringComparison.Ordinal))
+                            { target = candidate; break; }
+                    if (target is null)
+                        throw new GamesCanonicalException("The HUD " + hud.Name + " binding targets missing component " + binding.TargetComponentId + ".");
+                    if (!string.Equals(target.Type, "csharp", StringComparison.Ordinal))
+                        throw new GamesCanonicalException("The HUD " + hud.Name + " binding target " + target.Name + " is not a C# component.");
+                    if (target.Methods is null || !target.Methods.Contains(binding.TargetMethod, StringComparer.Ordinal))
+                        throw new GamesCanonicalException("The HUD " + hud.Name + " binds to C# method '" + binding.TargetMethod +
+                            "' which component " + target.Name + " does not declare.");
+                }
+            }
     }
 
     private static void ValidateTransform(GamesCanonicalTransform? transform)
@@ -813,6 +1002,10 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
             };
             text.Append("    public ").Append(type).Append(' ').Append(key).Append(" { get; set; } = ").Append(literal).Append(";\n");
         }
+        text.Append("    public int ClickCount { get; private set; } = 0;\n");
+        text.Append("    public string LastAction { get; private set; } = \"Ready\";\n");
+        text.Append("\n    // Invoked by the 9to1 HUD host when the bound HUD button is clicked.\n");
+        text.Append("    public void OnSpinClicked()\n    {\n        ClickCount++;\n        LastAction = \"Spin clicked\";\n    }\n");
         text.Append("}\n");
         return text.ToString();
     }

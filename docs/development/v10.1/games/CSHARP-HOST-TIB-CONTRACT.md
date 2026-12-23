@@ -121,3 +121,12 @@ It runs one unlisted C# engine-write call (refused), records a deferred `9to1 Wa
 auto-engine work. The ordinary panel actions (Add entity, Attach C# component, Stage again, property
 editor, Close) are non-transactional canonical file operations, distinct from Verse gameplay
 transactions and editor undo.
+
+## 23 December (fourth pass) — ordinary C# host versus TIB
+
+`GamesCsharpComponentHost` now really compiles and invokes ordinary C# component methods in a
+collectible in-process context. It is engine-independent and **non-transactional**
+(`GamesCsharpRunResult.Transactional=false`). It does not replace the TIB contract: a normal C# method
+call is not treated as Verse transaction-aware, and engine-owned writes/deferred effects still fail
+closed through the TIB host contract. Verified via CLI and the canonical panel's HUD button test event;
+see `CUI-HUD-AND-CSHARP-HOST.md`. No real Verse commit/abort/retry or AutoRTFM exists.

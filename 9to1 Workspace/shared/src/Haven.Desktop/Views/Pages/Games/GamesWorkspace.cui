@@ -88,6 +88,12 @@
                   <Button id="games-canonical-choose-asset" Column="1" Content="Choose file…" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Choose an asset file to import" />
                   <Button id="games-canonical-import-asset" Column="2" Content="Import asset" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Import the asset file into the canonical project" />
                 </Container>
+                <Text Text="HUD button and event wiring" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-hud-title" />
+                <Text id="games-canonical-hud" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container Type="Wrap" CellGap="8" id="games-auto-59">
+                  <Button id="games-canonical-add-hud" Content="Add HUD button" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Create a CUI HUD with a button and wire its Clicked event to a C# component method" />
+                  <Button id="games-canonical-click-hud" Content="Click HUD button" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Send the wired HUD button Clicked event to the 9to1 C# host" />
+                </Container>
                 <Text id="games-canonical-csharp" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
                 <Container Type="Wrap" CellGap="8" id="games-auto-56">
                   <Button id="games-canonical-add-entity" Content="Add entity" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add an entity to the main scene of the canonical UE6 project" />

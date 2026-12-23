@@ -275,3 +275,14 @@ Evidence: `evidence/canonical-asset-import.png`,
 Still not delivered: authored CUI HUD button and runtime connection, C# compilation/execution, engine asset
 import, Scene editor view of `.scene`, and UE6 Play/Stop (blocked: no editor binary). P0 UE6 build remains
 the engine gate.
+
+## 9. 23 December (fifth pass) — authored CUI HUD button, event wiring and 9to1 C# host
+
+| # | Step | Now |
+| --- | --- | --- |
+| 8 | Create a CUI button | **Canonical HUD button created in the UI**: `Add HUD button` writes `ui/main.cui` with Button `spin` (Content `Spin`), adds a `cui` component and the UI asset to the project. It is **not rendered** by the shared CUI runtime yet. |
+| 9 | Connect the button to runtime behaviour | **Explicit wiring + real 9to1 C# host**: `spin.Clicked -> ButtonHandler.OnSpinClicked` is validated and `Click HUD button` sends that event through the contract to the in-process Roslyn host, which compiles `scripts/ButtonHandler.cs`, invokes `OnSpinClicked` and shows `ClickCount = 1, LastAction = Spin clicked` (`transactional=false`). No UE6 engine state, rendered HUD pointer click or Verse transaction was involved. |
+| 12–14 | Play / observe / stop on UE6 | **Still blocked** (no UE6 editor binary). |
+
+The panel now has a canonical HUD button and a working 9to1 C# event path, but the shared CUI HUD is
+not displayed and no engine/rendered game session exists. P0 UE6 build remains the gate.

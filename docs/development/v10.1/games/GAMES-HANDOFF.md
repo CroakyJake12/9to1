@@ -327,3 +327,46 @@ The earlier §8 item 6 negative checks were exercised by the lead and passed; QA
 Build: `Haven.Desktop` Release 0 errors, 1 pre-existing warning. Commit contains the asset-import action
 and evidence. Still blocked: no UE6 editor binary; UE6 Play/Steps 12–14 not delivered; authored CUI HUD
 button/runtime connection not implemented.
+
+## 10. 23 December (fifth pass) — QA checks for HUD button, wiring and C# host
+
+Lead-verified; QA should repeat independently on a fresh disposable profile.
+
+### CLI contract checks
+
+```bash
+export DOTNET_ROOT=$HOME/.dotnet10 PATH=$HOME/.dotnet10:$PATH
+CLI=tools/games/canonical/bin/Release/net10.0/GamesCanonicalAcceptance.dll
+BASE=/tmp/opencode/games-hud-qa; ROOT="$BASE/Hud QA"
+rm -rf "$BASE"; mkdir -p "$BASE"
+dotnet "$CLI" create "$BASE" "Hud QA" 2d
+dotnet "$CLI" add-hud "$ROOT"
+dotnet "$CLI" hud "$ROOT"
+```
+
+Expect `hud ui=ui/main.cui button=spin (Spin) -> ButtonHandler.OnSpinClicked`,
+`HUD_EVENT spin.Clicked -> ButtonHandler.OnSpinClicked`, `transactional=false` and
+`ClickCount=1`, `LastAction="Spin clicked"`. Mutating the binding event to `Hovered` must exit 1 with
+`ERROR[unsupported_event]`; mutating `sourceId` to `spin9` must exit 1 with `ERROR[unknown_button]`.
+
+### UI checks
+
+1. Fresh profile → Games → New game project → name `Hud QA` → Enter. The HUD section says no HUD yet
+   and `Click HUD button` is disabled.
+2. Click **Add HUD button**. Expect `ui/main.cui`, `scripts/ButtonHandler.cs`, a C# `ButtonHandler`
+   and CUI `Hud` component in the scene, Main HUD in `project.9to1game`, 5 staging rows including
+   `ui`, and the resolved wiring line. Clicking **Add HUD button** again must refuse and leave files.
+3. Kill/relaunch the same profile: the HUD wiring reopens automatically (`C# components 1`).
+4. Click **Click HUD button**. Expect `HUD event spin.Clicked ran ButtonHandler.OnSpinClicked in the
+   9to1 C# host (transactional=false): ClickCount = 1, LastAction = Spin clicked. No UE6 engine state
+   was touched.` The panel is a test event, not a rendered CUI HUD pointer click.
+5. Negative checks still required in UI: corrupt `ui/main.cui` (invalid XML) must show a HUD wiring
+   error and disable Click; remove the CUI asset entry from `project.9to1game` must show `ui_not_listed`;
+   TIB boundary check must still fail closed. CLI exercised unsupported event/unknown button, not these
+   UI errors.
+6. Still not implemented: shared CUI rendering of the HUD, a real pointer click on the rendered button,
+   persistent C# host instances/lifecycle callbacks, engine/Scene Graph/Play/Stop, and UE6 editor.
+
+Lead evidence: `evidence/canonical-hud-wired.png`, `evidence/canonical-hud-host-click.png`,
+`evidence/canonical-ui-hud-and-csharp-host.txt`; docs `CUI-HUD-AND-CSHARP-HOST.md`. Still blocked:
+no UE6 editor binary; a dedicated host with ≥300 GB free and enough RAM is required for P0.
