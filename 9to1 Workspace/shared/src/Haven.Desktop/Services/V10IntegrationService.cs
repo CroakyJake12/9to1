@@ -16,6 +16,33 @@ internal sealed class V10IntegrationService
         _foundation = foundation ?? throw new ArgumentNullException(nameof(foundation));
     }
 
+    public async Task<string> RegisterSyntheticFilesApplicationAsync(CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        const string appId = "app.files";
+        const string resourceType = "app.files";
+        const string resourceId = "search-file-1";
+        await runtime.PlatformHost.RegisterApplicationAsync(new ApplicationRegistration(
+            appId, "Files", "10.1.0", ["files"], [], [resourceType],
+            ["linux-x64", "windows-x64", "macos-arm64"], ContractVersion: "10.1.0",
+            Routes:
+            [
+                new ApplicationRoute("files-open", "open", resourceType, "files://open"),
+                new ApplicationRoute("files-create", "create", resourceType, "files://create")
+            ]), runtime.OwnerContext, token).ConfigureAwait(false);
+        await runtime.Resources.RegisterTypeAsync(new ResourceTypeDescriptor(
+            resourceType, "1.0.0", "app.files", appId, [], []), runtime.OwnerContext, token).ConfigureAwait(false);
+        var reference = new ResourceRef(resourceId, appId, resourceType);
+        var resolved = await runtime.Resources.ResolveAsync(reference, runtime.OwnerContext, token).ConfigureAwait(false);
+        if (resolved.Availability != ResourceAvailability.Available)
+        {
+            await runtime.Resources.RegisterAsync(new RegisterResourceRequest(
+                reference, "Synthetic search result", "app.files", "1.0.0", "app.files", Classification.Private,
+                "Synthetic file content for Organise search-result selection."), runtime.OwnerContext, token).ConfigureAwait(false);
+        }
+        return $"{resourceId}@{appId}:{resourceType}";
+    }
+
     public async Task<IntegrationPackageView> RegisterPackageAsync(IntegrationPackageRegisterRequest request, CancellationToken token = default)
     {
         var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);

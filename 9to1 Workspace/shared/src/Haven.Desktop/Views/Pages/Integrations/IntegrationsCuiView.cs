@@ -358,7 +358,7 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
         "int.toggle" or "int.close" => true,
         "int.register-package" => CanRegisterPackage,
         "int.list-packages" or "int.discovery" => CanList,
-        "int.open-package" or "int.install" or "int.enable" or "int.disable" or "int.credential" or "int.authorise" or "int.assign" or "int.stage-update" or "int.review-update" or "int.apply-update" or "int.rollback-update" or "int.quarantine" or "int.replace" or "int.navigation" or "int.search-attach" or "int.select-attach" => CanPackage,
+        "int.register-files-app" or "int.open-package" or "int.install" or "int.enable" or "int.disable" or "int.credential" or "int.authorise" or "int.assign" or "int.stage-update" or "int.review-update" or "int.apply-update" or "int.rollback-update" or "int.quarantine" or "int.replace" or "int.navigation" or "int.search-attach" or "int.select-attach" => CanPackage,
         "int.close-attach" => CanClose,
         "int.check-callable" => CanCallable,
         "int.attach-action" => CanAttachAction,
@@ -382,7 +382,13 @@ internal sealed class IntegrationsCuiView : ContentControl, ICuiWritableBindingC
             if (command == "int.toggle") { PanelOpen = !PanelOpen; return; }
             if (command == "int.close") { PanelOpen = false; return; }
             var packageId = PackageId.Trim();
-            if (command == "int.register-package")
+            if (command == "int.register-files-app")
+            {
+                var target = await _service.RegisterSyntheticFilesApplicationAsync(token);
+                PackageMessage = $"Registered product ApplicationRegistration app.files with Files resource type and open/create routes; synthetic search target {target}. Use Search source app app.files and result identity search-file-1 in Organise.";
+                Status = "Registered the product Files application owner and a synthetic canonical resource target for Organise search-result selection.";
+            }
+            else if (command == "int.register-package")
             {
                 ShowPackage(await _service.RegisterPackageAsync(new IntegrationPackageRegisterRequest(packageId, PackageName.Trim(),
                     PackageDescription.Trim(), PackageType.Trim(), PackageVersion.Trim(), PackageAuthor.Trim(), PackageOrigin.Trim(),

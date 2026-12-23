@@ -3,6 +3,7 @@
     <Action name="int.toggle" command="int.toggle" />
     <Action name="int.close" command="int.close" />
     <Action name="int.register-package" command="int.register-package" />
+    <Action name="int.register-files-app" command="int.register-files-app" />
     <Action name="int.list-packages" command="int.list-packages" />
     <Action name="int.discovery" command="int.discovery" />
     <Action name="int.open-package" command="int.open-package" />
@@ -73,6 +74,7 @@
           <Input id="int-pkg-items" Type="Text" Value="{Binding Integrations.PackageItems, mode=TwoWay}" placeholdertext="Items: itemId|kind|label|schema|authority;..." accessible-name="Package items" MinHeight="28" />
           <Input id="int-pkg-dependencies" Type="Text" Value="{Binding Integrations.PackageDependencies, mode=TwoWay}" placeholdertext="Dependencies (optional): dep-1,dep-2" accessible-name="Package dependencies" MinHeight="28" />
           <Button id="int-register-package" action="int.register-package" content="Register package" HorizontalAlignment="Left" Interactive="{Binding Integrations.CanRegisterPackage}" MinHeight="32" CornerRadius="10" />
+          <Button id="int-register-files-app" action="int.register-files-app" content="Register Files application search target" HorizontalAlignment="Left" Interactive="{Binding Integrations.CanPackage}" MinHeight="32" CornerRadius="10" />
           <Text id="int-pkg-message" Text="{Binding Integrations.PackageMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
         <Container id="int-pkg-ops" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
