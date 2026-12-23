@@ -1902,6 +1902,10 @@
       "V10-REQ-01820",
       "V10-REQ-01821",
       "V10-REQ-01822"
+    ],
+    "dev.present-data-interop": [
+      "V10-REQ-01823",
+      "V10-REQ-01824"
     ]
   },
   "product_checks": [

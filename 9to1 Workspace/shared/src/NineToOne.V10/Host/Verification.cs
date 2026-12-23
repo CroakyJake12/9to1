@@ -245,6 +245,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.present-layouts-masters-selection", PresentLayoutsMastersSelectionAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-properties-statistics", PresentPropertiesStatisticsAsync).ConfigureAwait(false);
         await Add(checks, "dev.present-insert-connections", PresentInsertConnectionsAsync).ConfigureAwait(false);
+        await Add(checks, "dev.present-data-interop", PresentDataInteropAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -41058,6 +41059,138 @@ public sealed class VerificationRunner
             "Incomplete Insert catalogue/text/table/cell/shape/picker/image-property lists or disabled insertion/cursor/drag/Escape/undo/connector/media/missing-asset safeguards were treated as valid");
 
         return "Present inserted content and connections: Insert opens an anchored gallery below its toolbar button with Text, Shapes, Image, Table, Chart, Equation, Graph, Ink, Media, Flowchart and connectors and Custom shape; categories show icon/label/chevron when further choices exist, selecting browses without creating, choosing a drawable arms its placement tool with visible cursor change and placement hint, clicking inserts a default-sized item, dragging defines bounds, Escape cancels the armed tool and successful insertion selects the new object, reveals its properties and adds one undoable operation. Text offers text box/heading/paragraph using presentation named styles; Table opens a labelled row/column chooser with numeric alternatives and header-row option, Insert table places one structured table at the captured slide location, Enter enters the cell editor and Escape leaves it before selecting the outer table, cell context menus expose Row/Column/Merge/Split/Cell format while the outer menu exposes geometry/stacking, and tables from other Work apps preserve supported content/formatting through the unified engine. Shapes display named tiles for square, rectangle, circle, triangle, diamond, hexagon, star, arrows, callout and cloud followed by Lines and connectors and Custom shape opening the shared Custom Shape Builder; each tile arms its editable shape, connectors attach to visible ports or explicit free endpoints with compatible-port highlighting, incompatible release keeps the prior endpoint or cancels a new connection, moving connected objects reroutes while preserving deliberate waypoints and deleting a target leaves a labelled unresolved endpoint Undo can restore without redirecting to neighbours. Image and Media open the shared file picker with preview, identity, dimensions/duration and compatibility status; insertion waits for preparation success; image properties expose Crop/Replace image/Fit/Fill/original dimensions/alt text; Crop opens a bounded Apply/Cancel preview; audio/video expose start/end, volume, poster or label and playback policy; editor media controls preview without starting audience playback; missing assets retain placement with Locate source or Replace and an explanation. Validation certified\";";
+    }
+
+    private async Task<string> PresentDataInteropAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PresentDataView> DataAsync(PresentDataRequest request) =>
+            await rt.PresentData.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await DataAsync(new PresentDataRequest("DataInterop",
+            PresentationId: "present-deck-1", SlideId: "slide-2",
+            DataPickerShowsSelectedWorkbookSheetTableRangeChartPreviewAndRevisionPolicy: true,
+            SelectedWorkbook: "Quarterly workbook",
+            SelectedRegion: "Sheet1!A1:D12",
+            ChartPreview: "Bar chart",
+            RevisionPolicies: ["Live", "Pinned"],
+            SelectedPolicy: "Live",
+            LiveExplainsFollowLatestAcknowledgedRevision: true,
+            PinnedRevealsRevisionPicker: true,
+            PinnedRevision: "Revision 7",
+            SavedPolicyAndSourceBadgeUseLiveOrPinnedConsistently: true,
+            InsertChartCreatesOneSourceLinkedPlacementRetainsDataOwnership: true,
+            OpenOriginalOpensSourceAtSelectedRegion: true,
+            LocalChangesAffectPlacementAndPermittedAppearanceOverridesOnly: true,
+            DatasetEditsPassThroughDataControlsAndPermissions: true,
+            ActiveAudienceRetainsChosenRevisionUntilDeliberateRefreshReview: true,
+            DeniedOrUnavailableSourceShowsBoundedPlaceholderNotFalselyCurrent: true,
+            LocalChangesEditDatasetDirectly: true,
+            UnavailableSourceShownAsFalselyCurrent: true,
+            AudienceSessionAutoUpdatesWithoutRefreshReview: true,
+            DatasetEditsBypassDataPermissions: true,
+            InsertChartCreatesMultiplePlacements: true,
+            PasteMenuLabels: ["Keep source formatting", "Match destination styles",
+                "Paste plain text", "Paste as reference"],
+            PasteAsImageDisclosure:
+                "Converts to a non-editable image and discards text, shapes and table structure",
+            PastingCompatibleContentFromOtherWorkAppsPreservesEditableStructure: true,
+            PasteMenuUsesSharedLabels: true,
+            PasteAsImageIdentifiesDiscardedEditableStructureBeforeCommit: true,
+            PasteAsReferenceOnlyForSupportedSourceRelationship: true,
+            SourceLinkedContextMenu: ["Edit original", "Open original",
+                "Change source policy", "Make independent copy"],
+            SourceLinkedContextMenuDistinguishesRequiredActions: true,
+            RemovingSlidePlacementLeavesSeparatelyOwnedSourceIntact: true,
+            CopyingToBoardsWriteCanvasFlowDecksFollowsSharedRules: true,
+            PasteAsImageCommitsWithoutDisclosure: true,
+            PasteAsReferenceOfferedForUnsupportedRelationship: true,
+            RemovingPlacementDeletesSeparatelyOwnedSource: true,
+            PastingFlattensEditableStructure: true)).ConfigureAwait(false);
+        Expect(all.DataPickerShowsSelectedWorkbookRegionPreviewAndPolicy &&
+               all.SelectedWorkbook == "Quarterly workbook" &&
+               all.SelectedRegion == "Sheet1!A1:D12" &&
+               all.ChartPreview == "Bar chart" &&
+               all.RevisionPolicies.SequenceEqual(["Live", "Pinned"], StringComparer.Ordinal) &&
+               all.SelectedPolicy == "Live" &&
+               all.LiveExplainsFollowLatestAcknowledgedRevision &&
+               all.PinnedRevealsRevisionPicker && all.PinnedRevision == "Revision 7" &&
+               all.SavedPolicyAndSourceBadgeUseLiveOrPinnedConsistently &&
+               all.InsertChartCreatesOneSourceLinkedPlacementRetainsDataOwnership &&
+               !all.InsertChartCreatesMultiplePlacements &&
+               all.OpenOriginalOpensSourceAtSelectedRegion &&
+               all.LocalChangesAffectPlacementAndPermittedAppearanceOverridesOnly &&
+               !all.LocalChangesEditDatasetDirectly &&
+               all.DatasetEditsPassThroughDataControlsAndPermissions &&
+               !all.DatasetEditsBypassDataPermissions &&
+               all.ActiveAudienceRetainsChosenRevisionUntilDeliberateRefreshReview &&
+               !all.AudienceSessionAutoUpdatesWithoutRefreshReview &&
+               all.DeniedOrUnavailableSourceShowsBoundedPlaceholderNotFalselyCurrent &&
+               !all.UnavailableSourceShownAsFalselyCurrent &&
+               all.PastingCompatibleContentFromOtherWorkAppsPreservesEditableStructure &&
+               !all.PastingFlattensEditableStructure &&
+               all.PasteMenuUsesSharedLabels &&
+               all.PasteMenuLabels.SequenceEqual(
+                   ["Keep source formatting", "Match destination styles",
+                    "Paste plain text", "Paste as reference"], StringComparer.Ordinal) &&
+               all.PasteAsImageIdentifiesDiscardedEditableStructureBeforeCommit &&
+               !all.PasteAsImageCommitsWithoutDisclosure &&
+               all.PasteAsReferenceOnlyForSupportedSourceRelationship &&
+               !all.PasteAsReferenceOfferedForUnsupportedRelationship &&
+               all.SourceLinkedContextMenuDistinguishesRequiredActions &&
+               all.SourceLinkedContextMenu.SequenceEqual(
+                   ["Edit original", "Open original", "Change source policy",
+                    "Make independent copy"], StringComparer.Ordinal) &&
+               all.RemovingSlidePlacementLeavesSeparatelyOwnedSourceIntact &&
+               !all.RemovingPlacementDeletesSeparatelyOwnedSource &&
+               all.CopyingToBoardsWriteCanvasFlowDecksFollowsSharedRules,
+            "Present data charts/interoperable content did not satisfy Data picker workbook/region/preview/Live-Pinned policy, Live explanation/Pinned revision picker, badge consistency, one Data-owned source-linked insertion, Open original, local-only placement overrides, Data-controlled dataset edits, audience revision retention/Refresh review, bounded unavailable placeholder, preservation of editable pasted structure, shared paste labels, Paste as image disclosure, supported-only Paste as reference, source context menu, non-destructive placement removal or shared cross-app rules");
+
+        var wrong = await DataAsync(new PresentDataRequest("DataInterop",
+            DataPickerShowsSelectedWorkbookSheetTableRangeChartPreviewAndRevisionPolicy: true,
+            SelectedWorkbook: "", SelectedRegion: "", ChartPreview: "",
+            RevisionPolicies: ["Live"], SelectedPolicy: "Manual",
+            LiveExplainsFollowLatestAcknowledgedRevision: false,
+            PinnedRevealsRevisionPicker: true, PinnedRevision: "",
+            SavedPolicyAndSourceBadgeUseLiveOrPinnedConsistently: true,
+            InsertChartCreatesOneSourceLinkedPlacementRetainsDataOwnership: false,
+            OpenOriginalOpensSourceAtSelectedRegion: false,
+            LocalChangesAffectPlacementAndPermittedAppearanceOverridesOnly: false,
+            DatasetEditsPassThroughDataControlsAndPermissions: false,
+            ActiveAudienceRetainsChosenRevisionUntilDeliberateRefreshReview: false,
+            DeniedOrUnavailableSourceShowsBoundedPlaceholderNotFalselyCurrent: false,
+            PasteMenuLabels: ["Keep source formatting", "Paste plain text"],
+            PasteAsImageDisclosure: "   ",
+            PastingCompatibleContentFromOtherWorkAppsPreservesEditableStructure: false,
+            PasteMenuUsesSharedLabels: true,
+            PasteAsImageIdentifiesDiscardedEditableStructureBeforeCommit: true,
+            PasteAsReferenceOnlyForSupportedSourceRelationship: false,
+            SourceLinkedContextMenu: ["Edit original", "Make independent copy"],
+            SourceLinkedContextMenuDistinguishesRequiredActions: true,
+            RemovingSlidePlacementLeavesSeparatelyOwnedSourceIntact: false,
+            CopyingToBoardsWriteCanvasFlowDecksFollowsSharedRules: false))
+            .ConfigureAwait(false);
+        Expect(!wrong.DataPickerShowsSelectedWorkbookRegionPreviewAndPolicy &&
+               !wrong.LiveExplainsFollowLatestAcknowledgedRevision &&
+               !wrong.PinnedRevealsRevisionPicker &&
+               !wrong.SavedPolicyAndSourceBadgeUseLiveOrPinnedConsistently &&
+               !wrong.InsertChartCreatesOneSourceLinkedPlacementRetainsDataOwnership &&
+               !wrong.OpenOriginalOpensSourceAtSelectedRegion &&
+               !wrong.LocalChangesAffectPlacementAndPermittedAppearanceOverridesOnly &&
+               !wrong.DatasetEditsPassThroughDataControlsAndPermissions &&
+               !wrong.ActiveAudienceRetainsChosenRevisionUntilDeliberateRefreshReview &&
+               !wrong.DeniedOrUnavailableSourceShowsBoundedPlaceholderNotFalselyCurrent &&
+               !wrong.PastingCompatibleContentFromOtherWorkAppsPreservesEditableStructure &&
+               !wrong.PasteMenuUsesSharedLabels &&
+               !wrong.PasteAsImageIdentifiesDiscardedEditableStructureBeforeCommit &&
+               !wrong.PasteAsReferenceOnlyForSupportedSourceRelationship &&
+               !wrong.SourceLinkedContextMenuDistinguishesRequiredActions &&
+               !wrong.RemovingSlidePlacementLeavesSeparatelyOwnedSourceIntact &&
+               !wrong.CopyingToBoardsWriteCanvasFlowDecksFollowsSharedRules,
+            "Missing workbook/region/preview, incomplete policy list or invalid policy, blank revision/paste disclosure, missing paste/source menu labels or disabled data/interop safeguards were treated as valid");
+
+        return "Present Data charts and natural live links: Chart opens the shared Data source picker with selected workbook, sheet/table/range, chart preview and Live/Pinned revision policy selector; Live explains Follow the latest acknowledged source revision and Pinned reveals its revision picker; saved policy/source badges stay consistent. Insert chart creates one source-linked placement retaining Data as dataset owner; Open original opens that source at the selected region; local presentation changes affect only placement/permitted appearance overrides while dataset edits pass through Data controls/permissions. During active presentations the audience session retains its chosen revision until Refresh sources is deliberately reviewed, and denied/unavailable sources show a bounded placeholder rather than a falsely current chart. Pasting compatible text/shapes/tables/drawings/media from other Work apps preserves editable structure; the paste menu uses Keep source formatting, Match destination styles, Paste plain text and Paste as reference where applicable; explicit Paste as image identifies discarded editable structure before commitment; Paste as reference appears only for supported source relationships; source-linked context menus distinguish Edit original, Open original, Change source policy and Make independent copy; removing a slide placement leaves separately owned source intact; copying into Boards/Write/Canvas/Flow/Decks follows the shared content rules. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()

@@ -261,6 +261,7 @@ public sealed class V10Runtime
         PresentLayouts = new PresentLayoutsService();
         PresentProperties = new PresentPropertiesService();
         PresentInsert = new PresentInsertService();
+        PresentData = new PresentDataService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -486,6 +487,7 @@ public sealed class V10Runtime
     public IPresentLayoutsService PresentLayouts { get; }
     public IPresentPropertiesService PresentProperties { get; }
     public IPresentInsertService PresentInsert { get; }
+    public IPresentDataService PresentData { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
