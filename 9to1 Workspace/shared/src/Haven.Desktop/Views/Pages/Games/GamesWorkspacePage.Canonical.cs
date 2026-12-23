@@ -53,6 +53,7 @@ internal sealed partial class GamesWorkspacePage
     private Control? _canonicalHudRendered;
     private int _canonicalHudAssetCount;
     private readonly Dictionary<string, GamesCsharpComponentSession> _canonicalHudSessions = new(StringComparer.Ordinal);
+    private GamesCsharpStateStore? _canonicalCsharpStateStore;
     private List<CanonicalPropertyChoice> _canonicalProperties = [];
     private CanonicalPropertyChoice? _canonicalSelectedProperty;
     private CanonicalPropertyChoice? _canonicalPropertyShown;
@@ -69,6 +70,8 @@ internal sealed partial class GamesWorkspacePage
         })
             Mount(key, new TextBlock());
         Mount("canonical-hud-preview", _canonicalHudPreview);
+        if (!string.IsNullOrWhiteSpace(_dataDirectory))
+            _canonicalCsharpStateStore = new GamesCsharpStateStore(Path.Combine(_dataDirectory, "Games", "RuntimeState"));
         Mount("canonical-projects", new ListBox());
         Mount("canonical-properties", new ListBox());
         Mount("canonical-property-value", new TextBox());
@@ -665,7 +668,8 @@ internal sealed partial class GamesWorkspacePage
                 throw new GamesHudWiringException("unknown_target", "The wired C# component is missing from the scene.");
             if (!_canonicalHudSessions.TryGetValue(target.Id, out var session) || session.IsDisposed)
             {
-                session = new GamesCsharpComponentHost(root).StartSession(target, hud.TargetMethod, token);
+                session = new GamesCsharpComponentHost(root, _canonicalCsharpStateStore, project.Id)
+                    .StartSession(target, hud.TargetMethod, token);
                 _canonicalHudSessions[target.Id] = session;
             }
             var run = session.Invoke(hud.TargetMethod, token);
@@ -675,7 +679,8 @@ internal sealed partial class GamesWorkspacePage
                 "HUD event " + hud.ButtonId + "." + GamesHudHostContract.ClickedEvent +
                 " ran " + hud.TargetComponentName + "." + hud.TargetMethod + " in the persistent 9to1 C# host (transactional=" +
                 run.Transactional.ToString().ToLowerInvariant() + ", session invocation " + run.SessionInvocations +
-                ", ready=" + run.ReadyInvoked.ToString().ToLowerInvariant() + "): " +
+                ", ready=" + run.ReadyInvoked.ToString().ToLowerInvariant() +
+                ", stateRestored=" + run.StateRestored.ToString().ToLowerInvariant() + "): " +
                 values + ". No UE6 engine state was touched.";
             Label("status", _canonicalNotice);
         }

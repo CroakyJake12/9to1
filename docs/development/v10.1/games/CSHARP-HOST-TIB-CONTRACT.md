@@ -133,5 +133,7 @@ see `CUI-HUD-AND-CSHARP-HOST.md`. Persistent `GamesCsharpComponentSession` insta
 instance per target component across successive rendered HUD clicks within an open project (ClickCount 1
 then 2), and multiple CUI buttons can dispatch to different C# components with separate sessions.
 Declared `OnReady`/`OnExit` lifecycle methods are ordinary host calls (once at session start / release).
-This is still ordinary non-transactional in-memory C# state and does not change TIB-01..06. No real
-Verse commit/abort/retry or AutoRTFM exists.
+Public scalar component state can be saved under a profile-owned runtime state directory separate from
+canonical/staging files and restored across relaunch (stale if script/canonical fingerprints changed).
+This is still ordinary non-transactional C# state and does not change TIB-01..06. No real Verse
+commit/abort/retry or AutoRTFM exists.

@@ -563,3 +563,51 @@ asset ui/secondary.cui: …` naming the path. Restore files afterward.
 Lead evidence: `evidence/canonical-two-ui-rendered.png`, `canonical-two-ui-spin-1.png`,
 `canonical-two-ui-reset-1.png`, `canonical-two-ui-spin-2.png`, `canonical-two-ui-reset-2.png`,
 `evidence/canonical-cui-two-ui-assets.txt`; docs `CUI-HUD-AND-CSHARP-HOST.md`.
+
+
+## 15. 23 December (tenth pass) — QA checks for runtime component state across relaunch
+
+Lead-verified on the rebuilt Release product; QA should repeat independently.
+
+### CLI checks
+
+Create a disposable one-button project and a separate state directory:
+
+```bash
+CLI=tools/games/canonical/bin/Release/net10.0/GamesCanonicalAcceptance.dll
+BASE=/tmp/opencode/games-state-qa; STATE=/tmp/opencode/games-runtime-state-qa
+rm -rf "$BASE" "$STATE"; mkdir -p "$BASE"
+dotnet "$CLI" create "$BASE" "State QA" 2d
+dotnet "$CLI" add-hud "$BASE/State QA"
+dotnet "$CLI" hud-state "$BASE/State QA" "$STATE" spin   # restored=false, ClickCount 1
+dotnet "$CLI" hud-state "$BASE/State QA" "$STATE" spin   # restored=true,  ClickCount 2
+```
+
+- The state JSON must appear at `$STATE/<projectId>/<componentId>.json`, never inside `$BASE`.
+- Re-running `verify "$BASE/State QA"` must keep the same digest; canonical files must not contain
+  `ClickCount`.
+- Corrupt the state JSON (`{not json`) → `ERROR[state_invalid]`; restore.
+- Append a comment to `scripts/ButtonHandler.cs` → next run `restored=false` with `ClickCount 1` (stale
+  state ignored); restore the script and run twice → first `restored=false`/`ClickCount 1`, second
+  `restored=true`/`ClickCount 2`.
+- With a two-component lifecycle fixture (see §13), `hud-state <root> <stateDir> spin reset` twice must
+  persist `OnReady`/`OnExit`: run 1 ends `ExitCount 1`; run 2 starts `restored=true` with prior values,
+  `OnReady` increments `ReadyCount` to 2, clicks increment counters to 2, exits save `ExitCount 2`.
+
+### UI checks
+
+1. Fresh or existing profile with one rendered HUD button; open the project. Click rendered Spin →
+   notice includes `stateRestored=false` and `ClickCount = 1`. Check
+   `<HAVEN_DATA_DIR>/Games/RuntimeState/<projectId>/<componentId>.json` exists.
+2. Stop and relaunch the app; open the same project and click rendered Spin again → notice includes
+   `stateRestored=true` and `ClickCount = 2`; state JSON shows `ClickCount = 2`; canonical digest and
+   project folder files are unchanged.
+3. Editing the script or a canonical exposed property must make saved state stale (`stateRestored=false`,
+   counter restarts at 1). Recheck §11–§14.
+4. Still not delivered: UE6 editor/Play/Stop, engine Scene Graph/render, Verse/TIB transaction,
+   UE6 SaveGame/engine state or packaging. UE6 build remains gated: no editor binary; 316 GB free disk
+   but shared host RAM/swap headroom insufficient; no Setup/UBT started.
+
+Lead evidence: `evidence/canonical-state-before.png`, `canonical-state-click-1.png`,
+`canonical-state-relaunch-click-2.png`, `canonical-runtime-state-record.json`,
+`evidence/canonical-cui-runtime-state-persistence.txt`; docs `CUI-HUD-AND-CSHARP-HOST.md`.

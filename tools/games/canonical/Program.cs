@@ -199,6 +199,60 @@ internal static class Program
                         }
                     }
                     return 0;
+                case "hud-state":
+                    Require(args, 4, "hud-state <projectRoot> <stateDir> <buttonId> [buttonId...]");
+                    var stateHuds = await store.GetHudButtonsAsync(args[1], token);
+                    if (stateHuds.Count == 0)
+                        throw new GamesHudWiringException("unwired", "This canonical project has no HUD button wiring.");
+                    var stateProject = await store.OpenProjectAsync(args[1], token);
+                    if (stateProject.MainScene is null)
+                        throw new GamesHudWiringException("no_main_scene", "The project has no main scene.");
+                    var stateSceneRef = stateProject.Scenes.First(scene => scene.Id == stateProject.MainScene);
+                    var stateScene = await store.OpenSceneAsync(args[1], stateSceneRef.Path, token);
+                    var stateStore = new GamesCsharpStateStore(args[2]);
+                    var stateSessions = new Dictionary<string, GamesCsharpComponentSession>(StringComparer.Ordinal);
+                    var stateOrder = new List<GamesCanonicalHudButton>();
+                    Console.WriteLine("HUD_STATE dir=" + stateStore.Root + " project=" + stateProject.Id);
+                    try
+                    {
+                        for (var index = 3; index < args.Length; index++)
+                        {
+                            var buttonId = args[index];
+                            var stateHud = stateHuds.FirstOrDefault(item => item.ButtonId == buttonId)
+                                ?? throw new GamesHudWiringException("unknown_button", "The HUD has no wired button '" + buttonId + "'.");
+                            var stateTarget = FindComponent(stateScene, stateHud.TargetComponentId)
+                                ?? throw new GamesHudWiringException("unknown_target", "The wired C# component " + stateHud.TargetComponentId + " is missing from the scene.");
+                            if (!stateSessions.TryGetValue(stateTarget.Id, out var stateSession))
+                            {
+                                stateSession = new GamesCsharpComponentHost(args[1], stateStore, stateProject.Id)
+                                    .StartSession(stateTarget, stateHud.TargetMethod, token);
+                                stateSessions[stateTarget.Id] = stateSession;
+                                stateOrder.Add(stateHud);
+                            }
+                            var stateRun = stateSession.Invoke(stateHud.TargetMethod, token);
+                            Console.WriteLine("HUD_INVOCATION button=" + stateHud.ButtonId + " component=" + stateHud.TargetComponentName +
+                                " method=" + stateHud.TargetMethod + " session=" + stateRun.SessionInvocations +
+                                " reused=" + stateRun.ReusedInstance.ToString().ToLowerInvariant() + " ready=" +
+                                stateRun.ReadyInvoked.ToString().ToLowerInvariant() + " restored=" +
+                                stateRun.StateRestored.ToString().ToLowerInvariant() + " " +
+                                JsonSerializer.Serialize(stateRun.Values, JsonOptions));
+                        }
+                    }
+                    finally
+                    {
+                        foreach (var stated in stateOrder)
+                        {
+                            var stateSession = stateSessions[stated.TargetComponentId];
+                            stateSession.Dispose();
+                            Console.WriteLine("HUD_EXIT component=" + stated.TargetComponentName + " invoked=" +
+                                stateSession.ExitInvoked.ToString().ToLowerInvariant() + " error=" +
+                                (stateSession.ExitError ?? "none") + " stateError=" +
+                                (stateSession.StateSaveError ?? "none"));
+                            if (stateSession.ExitValues is { } exitValues)
+                                Console.WriteLine(JsonSerializer.Serialize(exitValues, JsonOptions));
+                        }
+                    }
+                    return 0;
                 case "tib":
                     RunTibAcceptance();
                     return 0;
@@ -402,6 +456,7 @@ internal static class Program
               hud-session <projectRoot> [invocations]
               hud-assets <projectRoot>
               hud-dispatch <projectRoot> <buttonId> [buttonId...]
+              hud-state <projectRoot> <stateDir> <buttonId> [buttonId...]
               tib
             """);
     }

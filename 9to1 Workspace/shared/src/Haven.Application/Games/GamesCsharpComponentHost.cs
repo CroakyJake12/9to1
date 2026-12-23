@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
@@ -31,6 +32,8 @@ public sealed record GamesCsharpRunResult(
     public int SessionInvocations { get; init; } = 1;
     /// <summary>True when this session already invoked the declared OnReady lifecycle method.</summary>
     public bool ReadyInvoked { get; init; }
+    /// <summary>True when this session restored saved runtime state before its first invocation.</summary>
+    public bool StateRestored { get; init; }
 }
 
 /// <summary>One live component instance in the 9to1 C# host. Start it once,
@@ -43,19 +46,35 @@ public sealed class GamesCsharpComponentSession : IDisposable
     private readonly Type _type;
     private readonly object _instance;
     private readonly HashSet<string> _methods;
+    private readonly GamesCsharpStateStore? _stateStore;
+    private readonly string? _projectId;
+    private readonly string? _componentId;
+    private readonly string? _script;
+    private readonly string? _scriptSha256;
+    private readonly string? _canonicalHash;
     private int _invocations;
     private bool _disposed;
     private bool _readyInvoked;
     private bool _exitInvoked;
+    private bool _stateRestored;
     private string? _exitError;
+    private string? _stateSaveError;
     private IReadOnlyDictionary<string, JsonElement>? _exitValues;
 
-    internal GamesCsharpComponentSession(AssemblyLoadContext context, Type type, object instance, IEnumerable<string> methods)
+    internal GamesCsharpComponentSession(AssemblyLoadContext context, Type type, object instance, IEnumerable<string> methods,
+        GamesCsharpStateStore? stateStore = null, string? projectId = null, string? componentId = null,
+        string? script = null, string? scriptSha256 = null, string? canonicalHash = null)
     {
         _context = context;
         _type = type;
         _instance = instance;
         _methods = new HashSet<string>(methods, StringComparer.Ordinal);
+        _stateStore = stateStore;
+        _projectId = projectId;
+        _componentId = componentId;
+        _script = script;
+        _scriptSha256 = scriptSha256;
+        _canonicalHash = canonicalHash;
     }
 
     public string TypeName => _type.FullName ?? _type.Name;
@@ -70,6 +89,10 @@ public sealed class GamesCsharpComponentSession : IDisposable
     public string? ExitError => _exitError;
     /// <summary>Public scalar values read after OnExit when ExitInvoked is true.</summary>
     public IReadOnlyDictionary<string, JsonElement>? ExitValues => _exitValues;
+    /// <summary>True when saved runtime state was restored before OnReady/first invocation.</summary>
+    public bool StateRestored => _stateRestored;
+    /// <summary>A state-save failure during Dispose (never thrown from Dispose); null otherwise.</summary>
+    public string? StateSaveError => _stateSaveError;
 
     public GamesCsharpRunResult Invoke(string methodName, CancellationToken token)
     {
@@ -81,13 +104,24 @@ public sealed class GamesCsharpComponentSession : IDisposable
         token.ThrowIfCancellationRequested();
         Call(methodName, token);
         _invocations++;
-        var values = GamesCsharpComponentHost.ReadValues(_type, _instance);
-        return new GamesCsharpRunResult(TypeName, methodName, values)
+        SaveState();
+        return new GamesCsharpRunResult(TypeName, methodName, GamesCsharpComponentHost.ReadValues(_type, _instance))
         {
             ReusedInstance = _invocations > 1,
             SessionInvocations = _invocations,
-            ReadyInvoked = _readyInvoked
+            ReadyInvoked = _readyInvoked,
+            StateRestored = _stateRestored
         };
+    }
+
+    /// <summary>Restores saved runtime state (when present and current), runs the
+    /// declared OnReady lifecycle method once after instantiation/canonical
+    /// properties and persists the resulting state.</summary>
+    internal void Initialize(CancellationToken token)
+    {
+        RestoreState();
+        InvokeReady(token);
+        SaveState();
     }
 
     /// <summary>Runs the declared OnReady lifecycle method once after the
@@ -100,12 +134,48 @@ public sealed class GamesCsharpComponentSession : IDisposable
         _readyInvoked = true;
     }
 
-    /// <summary>Unloads a session whose OnReady failed without calling OnExit.</summary>
+    /// <summary>Unloads a session whose initialize/OnReady failed without calling OnExit or saving state.</summary>
     internal void Abandon()
     {
         if (_disposed) return;
         _disposed = true;
         try { _context.Unload(); } catch { }
+    }
+
+    private void RestoreState()
+    {
+        if (_stateStore is null || _projectId is null || _componentId is null || _script is null
+            || _scriptSha256 is null || _canonicalHash is null) return;
+        var values = _stateStore.Load(_projectId, _componentId, _script, _scriptSha256, _canonicalHash);
+        if (values is null) return;
+        foreach (var (key, value) in values)
+        {
+            var property = _type.GetProperty(key, BindingFlags.Public | BindingFlags.Instance);
+            if (property is null || !property.CanRead || property.GetIndexParameters().Length != 0)
+                throw new GamesCsharpHostException("state_invalid", "Saved C# component state refers to unknown property '" + key + "'.");
+            if (property.SetMethod is null) continue;
+            var target = property.PropertyType;
+            if (target != typeof(string) && target != typeof(bool) && target != typeof(int)
+                && target != typeof(long) && target != typeof(double) && target != typeof(float)) continue;
+            try { property.SetValue(_instance, GamesCsharpComponentHost.ConvertScalar(value, target, key)); }
+            catch (GamesCsharpHostException error)
+            {
+                throw new GamesCsharpHostException("state_invalid", "Saved C# component state could not be restored: " + error.Message, error);
+            }
+            catch (Exception error) when (error is TargetInvocationException or ArgumentException or MemberAccessException or NotSupportedException)
+            {
+                throw new GamesCsharpHostException("state_invalid", "Saved C# component state could not be restored: " + error.Message, error);
+            }
+        }
+        _stateRestored = true;
+    }
+
+    private void SaveState()
+    {
+        if (_stateStore is null || _projectId is null || _componentId is null || _script is null
+            || _scriptSha256 is null || _canonicalHash is null) return;
+        _stateStore.Save(_projectId, _componentId, _script, _scriptSha256, _canonicalHash,
+            GamesCsharpComponentHost.ReadValues(_type, _instance));
     }
 
     private void Call(string methodName, CancellationToken token)
@@ -142,6 +212,9 @@ public sealed class GamesCsharpComponentSession : IDisposable
                 _exitError = error.GetType().Name + ": " + error.Message;
             }
         }
+        try { SaveState(); }
+        catch (GamesCsharpHostException error) { _stateSaveError = error.Message; }
+        catch (Exception error) { _stateSaveError = error.GetType().Name + ": " + error.Message; }
         try { _context.Unload(); } catch { }
     }
 }
@@ -163,12 +236,24 @@ public sealed class GamesCsharpComponentHost
     private const int MaximumScriptBytes = 2 * 1024 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly string _projectRoot;
+    private readonly GamesCsharpStateStore? _stateStore;
+    private readonly string? _projectId;
 
-    public GamesCsharpComponentHost(string projectRoot)
+    public GamesCsharpComponentHost(string projectRoot) : this(projectRoot, null, null) { }
+
+    /// <summary>When stateStore and projectId are given, each session loads its
+    /// bounded runtime state from the caller-owned state directory before OnReady
+    /// and saves its public scalar values after every invocation and OnExit. The
+    /// state is separate from the canonical project and staging files.</summary>
+    public GamesCsharpComponentHost(string projectRoot, GamesCsharpStateStore? stateStore, string? projectId)
     {
         if (string.IsNullOrWhiteSpace(projectRoot))
             throw new ArgumentException("The project root is required.", nameof(projectRoot));
+        if (stateStore is not null && string.IsNullOrWhiteSpace(projectId))
+            throw new ArgumentException("The canonical project id is required when runtime state persistence is enabled.", nameof(projectId));
         _projectRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectRoot));
+        _stateStore = stateStore;
+        _projectId = projectId;
     }
 
     public GamesCsharpRunResult Invoke(GamesCanonicalComponent component, string methodName, CancellationToken token)
@@ -192,13 +277,15 @@ public sealed class GamesCsharpComponentHost
 
         var scriptPath = ResolveScript(component.Script);
         string source;
+        byte[] sourceBytes;
         try
         {
             if ((File.GetAttributes(scriptPath) & FileAttributes.ReparsePoint) != 0)
                 throw new GamesCsharpHostException("invalid_script", "The C# component script is a link; the host does not compile linked scripts.");
             if (new FileInfo(scriptPath).Length > MaximumScriptBytes)
                 throw new GamesCsharpHostException("script_too_large", "The C# component script exceeds the 2 MiB host limit.");
-            source = Utf8.GetString(File.ReadAllBytes(scriptPath));
+            sourceBytes = File.ReadAllBytes(scriptPath);
+            source = Utf8.GetString(sourceBytes);
         }
         catch (GamesCsharpHostException) { throw; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or DecoderFallbackException)
@@ -207,6 +294,8 @@ public sealed class GamesCsharpComponentHost
         }
         if (source.Contains('\0'))
             throw new GamesCsharpHostException("invalid_script", "The C# component script contains binary content.");
+        var scriptSha256 = Convert.ToHexStringLower(SHA256.HashData(sourceBytes));
+        var canonicalHash = CanonicalPropertiesHash(component);
 
         token.ThrowIfCancellationRequested();
         var syntax = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest), scriptPath, cancellationToken: token);
@@ -248,8 +337,9 @@ public sealed class GamesCsharpComponentHost
             }
             ApplyExposedProperties(component, componentType, instance);
             token.ThrowIfCancellationRequested();
-            var session = new GamesCsharpComponentSession(context, componentType, instance, component.Methods);
-            try { session.InvokeReady(token); }
+            var session = new GamesCsharpComponentSession(context, componentType, instance, component.Methods,
+                _stateStore, _projectId, component.Id, component.Script, scriptSha256, canonicalHash);
+            try { session.Initialize(token); }
             catch { session.Abandon(); throw; }
             return session;
         }
@@ -261,6 +351,20 @@ public sealed class GamesCsharpComponentHost
             throw new GamesCsharpHostException("load_failed", "The compiled C# component could not be loaded: " + error.Message, error);
         }
         catch { try { context.Unload(); } catch { } throw; }
+    }
+
+    private static string CanonicalPropertiesHash(GamesCanonicalComponent component)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        if (component.Properties is not null)
+            foreach (var (key, value) in component.Properties.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                hash.AppendData(Encoding.UTF8.GetBytes(key));
+                hash.AppendData([0]);
+                hash.AppendData(Encoding.UTF8.GetBytes(value.GetRawText()));
+                hash.AppendData([0]);
+            }
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
     private string ResolveScript(string script)
@@ -289,7 +393,7 @@ public sealed class GamesCsharpComponentHost
         }
     }
 
-    private static object ConvertScalar(JsonElement value, Type target, string key)
+    internal static object ConvertScalar(JsonElement value, Type target, string key)
     {
         if (target == typeof(string))
         {

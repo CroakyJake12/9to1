@@ -1,0 +1,13 @@
+{
+  "schema": "9to1.game-runtime-state",
+  "version": 1,
+  "projectId": "74400761bdc64d2e9883e828fb5663d2",
+  "componentId": "192b03fe411f4373bb806ddbd78f86af",
+  "script": "scripts/ButtonHandler.cs",
+  "scriptSha256": "4c8725b84c112df55ff24e7aebfac30f62d17d9fe1f897d3dee614f6bf7832a8",
+  "canonicalHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "values": {
+    "ClickCount": 2,
+    "LastAction": "Spin clicked"
+  }
+}

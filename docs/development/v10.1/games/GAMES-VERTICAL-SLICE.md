@@ -343,3 +343,16 @@ The 9to1 side now renders every listed CUI HUD asset and dispatches buttons from
 its bound C# component session. It is still not UE6: no editor, Play/Stop, engine Scene Graph/render,
 Verse transaction, TIB-qualified bridge, packaging or state persistence across relaunch. P0 UE6 build
 remains the gate.
+
+
+## 14. 23 December (tenth pass) — runtime C# component state across relaunch
+
+| # | Step | Now |
+| --- | --- | --- |
+| 9 state | Runtime component state | Public scalar component values are saved under the profile-owned `Games/RuntimeState/<projectId>/<componentId>.json`, separate from canonical project/staging files, and restored before `OnReady` on relaunch when the script SHA-256 and canonical exposed-property hash still match. Verified CLI: `ClickCount 1` then `2` (`restored=true`); lifecycle/multi fixture restored `ReadyCount`/`ExitCount` values and ended with `ReadyCount 2`/`ExitCount 2`. Real UI across app relaunch showed `stateRestored=true`, `ClickCount = 2`, unchanged digest. |
+| 9 errors | State refusal | Corrupt state fails closed with `state_invalid`; script/canonical-property edits make saved state stale (ignored, fresh start) so canonical edits never apply old runtime values. |
+| 12–14 | Play / observe / stop on UE6 | **Still blocked**: no UE6 editor binary, Play/Stop, Scene Graph render or UE6 SaveGame/engine state. |
+
+The 9to1 side now keeps ordinary profile-local runtime C# state across relaunch while preserving
+canonical files and staging truth. It is still not UE6: no editor, Play/Stop, engine Scene Graph/render,
+Verse transaction, TIB-qualified bridge or packaging. P0 UE6 build remains the gate.

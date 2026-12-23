@@ -11,9 +11,12 @@ invocation 2). Multiple CUI buttons dispatch to different C# components, with on
 `OnReady` runs once at session start and `OnExit` runs once at release. Every listed CUI HUD asset is
 now loaded with its own `CuiControlLoader` and rendered as one root in a vertical preview stack; a two-UI
 project rendered both roots and clicking a button from each dispatched to its bound component with
-independent sessions. Malformed CUI (now naming the offending UI asset path), a missing `ui/main.cui`
-file, an unlisted UI asset, duplicate UI paths and duplicate button events are refused with visible
-errors. No UE6 editor, Verse runtime, TIB-qualified bridge, engine render or Play/Stop is claimed.
+independent sessions. Public scalar component state can now be saved to a **profile-owned runtime state
+directory separate from the canonical project/staging files** and restored across relaunch; stale state is
+ignored when the script or canonical exposed properties changed. Malformed CUI (now naming the offending
+UI asset path), a missing `ui/main.cui` file, an unlisted UI asset, duplicate UI paths, duplicate button
+events and corrupt saved state are refused with visible errors. No UE6 editor, Verse runtime,
+TIB-qualified bridge, engine render or Play/Stop is claimed.
 
 ## 1. Canonical CUI HUD asset and scene wiring
 
@@ -102,9 +105,34 @@ refuses session creation with `method_missing`; a missing/throwing `OnExit` is r
 (`ExitInvoked = false`, `ExitError`, and `ExitValues` only when it succeeded) and never prevents unload.
 These are not UE6 lifecycle callbacks and carry no engine state.
 
+### Runtime state across relaunch, separate from canonical files
+
+`GamesCsharpStateStore` (`Haven.Application.Games`) stores runtime-only public scalar state under a
+caller-owned state directory as `<stateDir>/<projectId>/<componentId>.json`:
+
+- schema `9to1.game-runtime-state`, version 1, plus `projectId`, `componentId`, `script`,
+  `scriptSha256` (SHA-256 of the script bytes) and `canonicalHash` (SHA-256 of sorted canonical exposed
+  property key/raw-value pairs) and `values`.
+- Scalar values only (string, finite number, boolean), at most 128 properties, 16K string chars, 256 KiB
+  file; atomic temp+rename; strict UTF-8; links refused.
+- When `Load` finds a script or canonical-property hash mismatch it returns null (stale state is ignored
+  and overwritten on the next save), so canonical edits never apply stale runtime values. A missing file
+  returns null; malformed, wrong-project/component or over-limit state fails closed with
+  `state_invalid`/`state_unreadable`; save failures report `state_save_failed`.
+- `StartSession` order becomes: instantiate → apply canonical exposed properties → restore saved state
+  (public scalar properties with any setter, including non-public auto-property setters; computed
+  read-only properties skipped) → `OnReady` → save state. Each `Invoke` saves public scalar values;
+  `Dispose` runs `OnExit` then saves; state-save errors throw from Initialize/Invoke and are recorded in
+  `StateSaveError` during Dispose without preventing unload.
+- `GamesCsharpRunResult.StateRestored` reports whether saved state was restored.
+
+The Games panel uses `<HAVEN_DATA_DIR>/Games/RuntimeState` (profile-owned, outside the project folder).
+`hud-state <projectRoot> <stateDir> <buttonId> [...]` exercises it in the CLI; `hud`, `hud-session` and
+`hud-dispatch` remain state-free process-local checks.
+
 The result has `Transactional = false`. This host is **not** the UE6 editor/Verse runtime and does not
 touch engine-owned state. TIB-01..06 remain the separate fail-closed contract; an ordinary C# call is not
-treated as Verse transaction-aware.
+treated as Verse transaction-aware. Profile runtime state is not UE6 SaveGame/Play state.
 
 ## 4. UI wiring, rendered CUI HUD and pointer click
 
@@ -155,8 +183,9 @@ wired to another component uses that component's separate session; clicking anot
 component reuses the same instance. `ReleaseCanonicalHudSessions` disposes every session (running each
 component's declared `OnExit`) when `ClearCanonicalHudRender` runs — on open, Add HUD, Stage again, any
 canonical property/asset/entity/C# edit, render failure, Close — and on page disposal. Thus each target
-`ButtonHandler` instance survives consecutive HUD clicks, but a relaunch or canonical file edit starts
-fresh sessions; component state is in-memory only and is not persisted.
+`ButtonHandler` instance survives consecutive HUD clicks, and public scalar values are saved under the
+profile runtime state directory; a relaunch restores them when the script/canonical fingerprints still
+match, while a canonical file edit or host error releases the session and starts fresh state.
 
 ### Error paths
 
@@ -389,16 +418,55 @@ Evidence: `evidence/canonical-two-ui-rendered.png`, `canonical-two-ui-spin-1.png
 `canonical-two-ui-reset-1.png`, `canonical-two-ui-spin-2.png`, `canonical-two-ui-reset-2.png`,
 `evidence/canonical-cui-two-ui-assets.txt`.
 
+### Saved runtime state across relaunch — CLI and real UI
+
+CLI on `State Hud` (project id `af685406ecb04522ad82f65e5874fcc2`, state dir
+`/tmp/opencode/games-runtime-state-cli`):
+
+- Run 1: `restored=false`, `ClickCount = 1`; run 2 in a new process: `restored=true`,
+  `ClickCount = 2`. The state JSON lives under the separate state dir; canonical project files and verify
+  digest (`ac49d0f7c780…`) were unchanged.
+
+CLI lifecycle + multi-component on `Multi Hud` (state dir `/tmp/opencode/games-runtime-state-cli-multi`):
+
+- Run 1: Spin `ClickCount 1/ReadyCount 1/ExitCount 0`; Reset `ResetCount 1/ReadyCount 1/ExitCount 0`;
+  exits saved `ExitCount 1/LastAction "Exited"` for both components.
+- Run 2: both `restored=true`; Spin `ClickCount 2/ReadyCount 2/ExitCount 1`; Reset
+  `ResetCount 2/ReadyCount 2/ExitCount 1`; exits `ExitCount 2`. This shows restored runtime values plus
+  one-time `OnReady` increments and `OnExit` persistence across processes.
+
+CLI invalidation/corruption (fixtures restored afterward):
+
+- `{not json` state → `ERROR[state_invalid]: The saved C# component state is not valid JSON: …`.
+- Appending a comment to `scripts/ButtonHandler.cs` → stale state ignored (`restored=false`, fresh
+  `ClickCount 1`), then restored script → edited-hash state stale (`restored=false`, `ClickCount 1`), next
+  run restores `ClickCount 2` (`restored=true`).
+
+Real rebuilt product UI on Xvfb `:88` with profile `games-profile13` (`Hud Render`, digest
+`c1f7035e8667`):
+
+1. Clicked rendered Spin → `session invocation 1, ready=false, stateRestored=false`: `ClickCount = 1`.
+   Profile state file created at `Games/RuntimeState/74400761…/192b03fe….json` with `scriptSha256`,
+   `canonicalHash` and `values`.
+2. Stopped and relaunched the app; `Hud Render` reopened with the same digest. Clicked rendered Spin
+   again → `stateRestored=true`: `ClickCount = 2`, `LastAction = Spin clicked`. State file then read
+   `ClickCount 2`. The state JSON is under the profile, not inside the project folder.
+
+Evidence: `evidence/canonical-state-before.png`, `canonical-state-click-1.png`,
+`canonical-state-relaunch-click-2.png`, `canonical-runtime-state-record.json`,
+`evidence/canonical-cui-runtime-state-persistence.txt`.
+
 ## 6. Limits / next work
 
 - **Rendered HUD is 9to1-side only:** `ui/main.cui` renders in the 9to1 shared CUI runtime inside the
   Games panel; it is not in a UE6 viewport or Play session.
 - **Sessions are per open-project target component:** consecutive clicks on one component reuse its
-  instance; another component gets its own session. A relaunch, Close, failed host call or canonical file
-  action releases the sessions and the next click starts fresh instances (state is in-memory only).
-  The preview renders every listed UI asset as a vertical stack of roots; unlisted UI assets are refused,
-  and session state is in-memory only. No shared component dependencies, state persistence across
-  relaunch, engine lifecycle or UE6-hosted session exists.
+  instance; another component gets its own session. A relaunch or Close releases the session and the next
+  start restores profile-local runtime state for the same canonical script/properties; canonical file
+  edits or a failed host call make saved state stale and start fresh. The preview renders every listed UI
+  asset as a vertical stack of roots; unlisted UI assets are refused. No shared component dependencies,
+  engine lifecycle, UE6 SaveGame or UE6-hosted state exists; runtime state is ordinary 9to1 profile JSON,
+  not engine/Verse state.
 - **No engine state:** no UE6 editor/Scene Graph entity, transform, render or input; no Play/Stop.
 - **No Verse transaction:** C# host calls are ordinary and `transactional=false`; TIB-01..06 remain
   fail-closed. No AutoRTFM or Verse commit/abort/retry exists.
