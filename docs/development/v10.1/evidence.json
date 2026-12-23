@@ -1853,6 +1853,16 @@
       "V10-REQ-01785",
       "V10-REQ-01786",
       "V10-REQ-01787"
+    ],
+    "dev.write-reading-output": [
+      "V10-REQ-01788",
+      "V10-REQ-01789",
+      "V10-REQ-01790",
+      "V10-REQ-01791",
+      "V10-REQ-01792",
+      "V10-REQ-01793",
+      "V10-REQ-01794",
+      "V10-REQ-01795"
     ]
   },
   "product_checks": [

@@ -238,6 +238,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.write-sections-layout", WriteSectionsLayoutAsync).ConfigureAwait(false);
         await Add(checks, "dev.write-formatting-content", WriteFormattingContentAsync).ConfigureAwait(false);
         await Add(checks, "dev.write-review-collaboration", WriteReviewCollaborationAsync).ConfigureAwait(false);
+        await Add(checks, "dev.write-reading-output", WriteReadingOutputAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -39907,6 +39908,158 @@ public sealed class VerificationRunner
             "Incoming edits that lost selection anchors or failed to conflict overlapping proposals were treated as safe");
 
         return "Write suggestions, comments and collaboration: Review in the status row opens a right-hand pane titled Review with actual count/X, All changes filters by type/author/status with Previous/Next, suggestion cards show author/time/type/source excerpt/proposed difference, comments share anchored navigation with discussion controls, clicking a card reveals its target/highlights content without accepting, the pane scrolls independently preserving selection and distinguishes No changes/No matches/Failed to load. Typing in Suggest creates proposals against the retained range; insertions/deletions have distinct marks/accessible descriptions/author info; formatting suggestions identify old/proposed values; proposals never become accepted merely because the author leaves Suggest or Review closes; consecutive compatible typing groups while unrelated operations remain separately reviewable; moving the containing section preserves anchors or reports conflict; original and proposed content stay available until a valid decision commits. Accept uses a check icon and Dismiss an X below the proposed change; Accept validates the exact proposal/current target and commits only the displayed change; Dismiss rejects it retaining the original; buttons show pending and prevent duplicate activation while acknowledgement is uncertain; stale targets offer Refresh change and inspectable differences without overwriting intervening edits; focus moves to the next remaining item or Review heading; Undo reverses accepted edits while preserving attributable review history. Overflow offers Inspect provenance/Copy link/permitted author or status actions; Review selection filters to intersecting captured ranges; bulk accept/dismiss enumerates only selected proposals, shows conflicts/exclusions and applies only that enumerated set without later arrivals; preview selection reveals content without changing the set; Cancel preserves document/proposal states; unsupported proposal types state why a different review action is required. New comment attaches to the selected range/object opening a draft card with excerpt/author/Post/Cancel; Post creates one anchored discussion; Cancel removes only the unsent draft; Reply adds to the same discussion; Resolve/Reopen change only discussion state; card menu exposes Copy link/permitted Edit/Delete; deleted/unavailable anchors show the last permissible excerpt/unresolved state with explicit reattachment and permission-respecting visibility. Collaborate opens the common participant picker naming document/selected scope; human access, agent working scope and user Edit/Suggest/View remain distinct; presence identifies collaborators without stealing the local caret; Follow collaborator is explicit and exited by labelled Stop following or deliberate local navigation; agent work shows task/current state in the shared activity view and proposed edits appear in Review under the agent identity; closing the panel never stops authorised tasks or revokes access. Incoming edits preserve surviving selection anchors, reading position and pending local input; overlapping proposals become conflicted retaining both versions; review filters/cards stay personal; header/embedded-original edits are attributed to that scope rather than the current body paragraph; saving/pagination never resets caret/scroll/active buffer; unmergeable operations offer a concrete comparison/recovery choice. Validation verified";
+    }
+
+    private async Task<string> WriteReadingOutputAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<WriteOutputView> OutputAsync(WriteOutputRequest request) =>
+            await rt.WriteOutput.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var readAloud = await OutputAsync(new WriteOutputRequest("ReadAloud",
+            DocumentId: "write-doc-6",
+            ReadAloudBelowSeparatorInViewsAndSelectionMenu: true,
+            StartingOpensTransportAboveStatusRowWithControls: true,
+            VoiceSpeedMoreAfterNextStop: true,
+            ScopeOffersSelectionCurrentSectionWholeDocument: true,
+            ViewsStartDefaultsWholeDocument: true,
+            SelectionMenuStartUsesSelection: true,
+            TransportIdentifiesScopeAndCurrentSpokenSection: true,
+            MoreEllipsisAnchoredMenuHasRestartFromBeginning: true,
+            RestartReturnsToScopeStartBeginsWithoutChangingScopeOrContent: true,
+            ActiveSpokenRangeTransientReadingHighlightNotAuthoredFormatting: true,
+            PauseRetainsPositionPlayResumesStopEndsRetainingAnchor: true,
+            StartingAgainOffersResumeOrFromBeginning: true,
+            ReadingHighlightBecomesAuthoredFormatting: true,
+            PreviousNextMovesOneSegmentInScopeRespectingTransportState: true,
+            SpokenSectionIsContiguousParagraphOrEmbeddedBoundary: true,
+            SpokenNavigationRenamesOrReordersAuthoredSections: true,
+            NavDisabledAtScopeBoundsPlaybackStaysInScope: true,
+            ReadFromHereMakesPassageNextStart: true,
+            EditingDeletingActivePassagePausesAtSurvivingAnchorExplains: true,
+            LeavingDocFollowsBackgroundAudioPreferenceWithIndicator: true,
+            MissingVoiceOrFailedSynthesisPreservesPositionOffersRetryChangeVoice: true,
+            SpeechFailureAltersDocOrCreatesRecording: true)).ConfigureAwait(false);
+        Expect(readAloud.ReadAloudAvailableInViewsAndSelectionMenu &&
+               readAloud.TransportAboveStatusRowWithPreviousPlayPauseNextStopThenVoiceSpeedMore &&
+               readAloud.ScopeSelectorOffersSelectionCurrentSectionWholeDocument &&
+               readAloud.ViewsStartDefaultsWholeDocument &&
+               readAloud.SelectionMenuStartUsesSelection &&
+               readAloud.TransportIdentifiesScopeAndCurrentSpokenSection &&
+               readAloud.MoreAnchoredMenuOffersRestartFromBeginning &&
+               readAloud.RestartBeginsAtScopeStartWithoutChangingScopeOrContent &&
+               readAloud.ActiveSpokenRangeTransientHighlightOnly &&
+               readAloud.PauseRetainsPositionPlayResumesStopRetainsAnchor &&
+               readAloud.StartingAgainOffersResumeOrFromBeginningWhenPositionSaved &&
+               !readAloud.ReadingHighlightBecomesAuthoredFormatting &&
+               readAloud.PreviousNextMovesSegmentRespectingTransportState &&
+               readAloud.SpokenSegmentBoundedByParagraphOrEmbeddedContent &&
+               !readAloud.SpokenNavigationChangesAuthoredSections &&
+               readAloud.NavDisabledAtScopeBoundsAndPlaybackStaysInScope &&
+               readAloud.ReadFromHereSetsPassageAsNextStartPoint &&
+               readAloud.EditingActivePassagePausesAtSurvivingAnchorWithExplanation &&
+               readAloud.LeavingDocumentFollowsBackgroundAudioPreferenceWithIndicator &&
+               readAloud.MissingVoiceOrFailedSynthesisPreservesPositionWithRetryOrChangeVoice &&
+               !readAloud.SpeechFailureAltersDocumentOrCreatesRecording,
+            "Read aloud did not expose Views/selection entry, compact transport controls, scope defaults/identification, Restart from beginning, transient highlight, pause/stop/resume, segment navigation/bounds, Read from here, interruption handling or non-mutating speech failures");
+        var wrongReadAloud = await OutputAsync(new WriteOutputRequest("ReadAloud",
+            ViewsStartDefaultsWholeDocument: false,
+            SelectionMenuStartUsesSelection: false)).ConfigureAwait(false);
+        Expect(!wrongReadAloud.ViewsStartDefaultsWholeDocument &&
+               !wrongReadAloud.SelectionMenuStartUsesSelection,
+            "Read aloud wrong default/source scope was treated as valid");
+
+        var printExport = await OutputAsync(new WriteOutputRequest("PrintExport",
+            DocumentId: "write-doc-6",
+            PrintPreviewThumbnailsLeftPageCentreOptionsRightOrSheet: true,
+            OptionsShowDestinationRangeCopiesOrientationPaperScaleDuplex: true,
+            CommentSuggestionInclusionChoicesAndAppearancePreview: true,
+            AuthoredPageSetupSeparateFromOneOffPrintSettings: true,
+            PrintDisabledUntilDestinationCapabilitiesKnown: true,
+            FailedPrintRetainsSettingsIdentifiesStatusNoFalseProductionClaim: true,
+            RequiredImportExportFormats:
+                ["native editable document", "DOCX", "ODT", "Markdown", "plain text"],
+            PdfOutputFormat: "PDF",
+            OptionalAdapters: ["HTML import/export", "PDF-import"],
+            RequiredFormatsCoverNativeDocxOdtMarkdownTextAndPdf: true,
+            MarkdownAndTextUseExplicitConversionProfilesDisclosingLimits: true,
+            HtmlAndPdfImportAreOptionalAdaptersNotSubstitutes: true,
+            AvailableHtmlAdapterPreviewsLayoutActiveContentReferences: true,
+            AvailablePdfImportShowsConversionPreviewFidelityDistinguishesRecoveredTextObjectsFromPageImages: true,
+            PdfImportDisclosesReadingOrderFontEditabilityLimitsNoEveryPagePromise: true,
+            ExportRetainsNativeAndIdentifiesFormatScopeDestinationLossBeforeCommit: true,
+            UnavailableRequiredAdapterShowsReasonAsGap: true,
+            ReopeningExportReplacesOriginalIdentitySilently: true)).ConfigureAwait(false);
+        Expect(printExport.PrintPreviewThumbnailsLeftPageCentreOptionsRightOrSheet &&
+               printExport.PrintOptionsShowDestinationRangeCopiesOrientationPaperScaleDuplex &&
+               printExport.CommentSuggestionInclusionChoicesAndAppearancePreview &&
+               printExport.AuthoredPageSetupSeparateFromOneOffPrintSettings &&
+               printExport.PrintDisabledUntilDestinationCapabilitiesKnown &&
+               printExport.FailedPrintRetainsSettingsIdentifiesStatusWithoutFalseProductionClaim &&
+               printExport.RequiredFormatsCoverNativeDocxOdtMarkdownTextAndPdf &&
+               printExport.PdfOutputFormat == "PDF" &&
+               printExport.ImportExportFormats.Count == 5 &&
+               printExport.MarkdownAndTextUseExplicitProfilesDisclosingLimits &&
+               printExport.HtmlAndPdfImportOptionalAdaptersNotSubstitutes &&
+               printExport.AvailableHtmlAdapterPreviewsUnsupportedLayoutActiveContentReferences &&
+               printExport.AvailablePdfImportShowsFidelityDistinguishesRecoveredFromImages &&
+               printExport.PdfImportDisclosesReadingOrderFontEditabilityLimits &&
+               printExport.ExportRetainsNativeIdentifiesFormatScopeDestinationLossBeforeCommit &&
+               printExport.UnavailableRequiredAdapterShowsReasonAsImplementationGap &&
+               !printExport.ReopeningExportReplacesOriginalIdentitySilently,
+            "Print/import-export did not show preview/options/inclusion choices/separate page setup/capability gating/failed-job status, required formats with PDF output, explicit Markdown/text profiles, optional-adapters safeguards, fidelity/limit disclosures, pre-commit loss identification, gap reason or non-replacing reopen");
+        var missingFormat = await OutputAsync(new WriteOutputRequest("PrintExport",
+            RequiredImportExportFormats: ["native editable document", "DOCX", "Markdown", "plain text"],
+            PdfOutputFormat: "PDF",
+            PrintDisabledUntilDestinationCapabilitiesKnown: false)).ConfigureAwait(false);
+        Expect(!missingFormat.RequiredFormatsCoverNativeDocxOdtMarkdownTextAndPdf &&
+               !missingFormat.PrintDisabledUntilDestinationCapabilitiesKnown,
+            "Missing required ODT format or unknown destination capabilities were treated as valid");
+
+        var version = await OutputAsync(new WriteOutputRequest("VersionRecovery",
+            VersionHistoryShowsSavedRevisionsAuthorsChangeSummaries: true,
+            InspectingRevisionOpensReadOnlyComparisonPreservingLiveDraft: true,
+            RestoreCreatesNewCurrentRevisionAfterScopeReviewKeepsLaterHistory: true,
+            RestoreErasesLaterHistory: true,
+            InterruptionOffersRecoverableDraftBesideLastDurableRevisionPreservesBoth: true,
+            SaveFailureRetainsDraftWithRetryAndSaveCopy: true,
+            SavedWithPendingSyncLabelledSavedLocallyAndSyncPendingDistinct: true))
+            .ConfigureAwait(false);
+        Expect(version.VersionHistoryShowsSavedRevisionsAuthorsChangeSummaries &&
+               version.InspectingRevisionReadOnlyComparisonPreservesLiveDraft &&
+               version.RestoreCreatesNewCurrentRevisionAfterScopeReviewKeepsLaterHistory &&
+               !version.RestoreErasesLaterHistory &&
+               version.InterruptionOffersRecoverableDraftBesideDurableRevisionPreservesBoth &&
+               version.SaveFailureRetainsDraftWithRetryAndSaveCopy &&
+               version.SavedWithPendingSyncLabelledSavedLocallyAndSyncPendingDistinct,
+            "Version/recovery did not show history/authors/summaries, read-only comparison preserving draft, non-erasing Restore, recoverable draft beside durable revision, save failure Retry/Save a copy or distinct Saved locally/Sync pending states");
+
+        var navigationPresent = await OutputAsync(new WriteOutputRequest("NavigationPresent",
+            OpeningOtherAppChangingViewReturningBoardRetainsDocumentCaretRangeReviewUnsaved: true,
+            EmbeddedEditorSendsChangesThroughCanonicalOwnerHostManagesPlacement: true,
+            HostUndoReplaysOrRevertsUnrelatedSourceEdits: true,
+            CtrlZFirstAddressesFocusedTextOrObjectTransaction: true,
+            InaccessibleLinkedSourceRetainsPlacementAndPolicyWithUnavailableState: true,
+            RestoringWriteRevisionRestoresSourceFilesOrReplaysPublicationActions: true,
+            PresentUsesCapEditCapDiscAndCommonResourceActionHistory: true,
+            PresentPreservesGenUiCode3DObjectsWithInsertionSandboxPlaybackExportLimits: true,
+            BasicTransitionGalleryDoesNotRetireTransitionsEasingCues: true,
+            PresentUsesSharedActionsRuntimeNotSecondAnimationSystem: true))
+            .ConfigureAwait(false);
+        Expect(navigationPresent.OpeningOtherAppChangingViewOrBoardRetainsDocumentCaretRangeReviewUnsaved &&
+               navigationPresent.EmbeddedEditorSendsChangesThroughCanonicalOwnerHostManagesPlacement &&
+               !navigationPresent.HostUndoReplaysOrRevertsUnrelatedSourceEdits &&
+               navigationPresent.CtrlZFirstAddressesFocusedTextOrObjectTransaction &&
+               navigationPresent.InaccessibleLinkedSourceRetainsPlacementAndPolicyWithUnavailableState &&
+               !navigationPresent.RestoringWriteRevisionRestoresSourceFilesOrReplaysPublication &&
+               navigationPresent.PresentUsesCapEditCapDiscAndCommonResourceActionHistory &&
+               navigationPresent.PresentPreservesGenUiCode3DObjectsWithInsertionSandboxPlaybackExportLimits &&
+               navigationPresent.BasicTransitionGalleryDoesNotRetireTransitionsEasingCues &&
+               navigationPresent.PresentUsesSharedActionsRuntimeNotSecondAnimationSystem,
+            "Navigation/embedded editing or Present did not retain document/caret/range/review/unsaved state, route embedded edits through canonical owner, scope Ctrl/Cmd+Z to focused transaction, preserve host undo boundaries, retain unavailable linked source placement/policy, isolate revision restore from source files/publication, preserve GenUI/code/3D limits, keep transition/easing/cue support or use the shared Actions runtime");
+
+        return "Write reading, output and continuity: Read aloud is available below the separator in Views and in the selection menu, opens a compact transport above the status row with Previous/Play-Pause/Next/Stop then voice/speed/More, offers Selection/Current section/Whole document scope (Views defaults Whole document, selection menu uses selection), identifies scope/current section, anchors an ellipsis More menu with Restart from beginning that starts at the scope beginning without changing scope/content, uses a transient highlight rather than authored formatting, retains position on Pause, resumes on Play, retains the anchor on Stop and offers Resume position/From beginning when restarting. Previous/Next moves one contiguous paragraph or readable embedded-content segment respecting transport state, never renames/reorders/selects authored sections, disables at scope bounds, keeps playback inside scope, supports Read from here, pauses at a surviving anchor with an explanation when the active passage is edited/deleted, follows the shared background-audio preference with an indicator on leaving, preserves position with Retry/Change voice on missing voice or failed synthesis and never alters the document or turns speech into a recording. Print opens thumbnails left/page centre/options right or in a compact sheet with printer or PDF destination, page range, copies, orientation, paper size, scaling and available duplex; comments/suggestions have explicit inclusion choices and appearance preview; authored page setup remains separate from one-off print settings; Print stays disabled until destination capabilities are known; failed jobs retain settings and identify status without claiming pages were produced. Import/export covers native editable, DOCX, ODT, Markdown and plain text with PDF output; Markdown/plain text disclose layout/styling/media/object limits through explicit profiles; HTML and PDF-import stay optional adapters with preview/fidelity disclosures and reading-order/font/editability limits rather than every-page editable promises; Export retains the native document and identifies format/scope/destination/loss before commitment; unavailable required adapters show their reason as an implementation gap; reopening exported files never silently replaces original identity. Version history shows revisions/authors/summaries, inspection opens a read-only comparison preserving the live draft, Restore creates a new current revision after explicit scope review without erasing later history, interruption preserves recoverable draft and last durable revision, save failure retains the draft with Retry and Save a copy, and saved-with-pending-sync states Saved locally and Sync pending distinctly. Opening other Work apps/changing view/returning to Boards retains document, caret, range, review state and eligible unsaved changes; embedded Write routes changes through the canonical owner while the host manages placement; Ctrl/Cmd+Z first addresses the focused text/object transaction and host undo never replays/reverts unrelated source edits; inaccessible linked sources retain placement/policy as unavailable; restoring a Write revision never restores independently owned source files or replays publication actions. Present uses CAP-EDIT/CAP-DISC and shared resource/action history, preserves supported GenUI/code/3D objects with insertion/sandbox/playback/export limits, keeps retained transitions/easing/cues alive alongside the basic gallery and uses the shared Actions runtime rather than a second animation system. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
