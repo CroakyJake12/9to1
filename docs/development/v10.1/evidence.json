@@ -2040,6 +2040,11 @@
       "V10-REQ-01902",
       "V10-REQ-01903",
       "V10-REQ-01904"
+    ],
+    "dev.canvas-colour-fill-output": [
+      "V10-REQ-01905",
+      "V10-REQ-01906",
+      "V10-REQ-01907"
     ]
   },
   "product_checks": [

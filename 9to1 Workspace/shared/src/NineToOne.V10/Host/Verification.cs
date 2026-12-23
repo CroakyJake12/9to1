@@ -273,6 +273,7 @@ public sealed class VerificationRunner
         await Add(checks, "dev.canvas-insert-embeds", CanvasInsertEmbedsAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-agent-clipboard-session", CanvasAgentClipboardSessionAsync).ConfigureAwait(false);
         await Add(checks, "dev.canvas-tools-catalogue-measure", CanvasToolsCatalogueMeasureAsync).ConfigureAwait(false);
+        await Add(checks, "dev.canvas-colour-fill-output", CanvasColourFillOutputAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -44816,6 +44817,151 @@ public sealed class VerificationRunner
             "Incomplete tools/icons/external lists, blank measurement/guide fields, non-finite/zero guide geometry, zero snap threshold or disabled catalogue/measurement/straightedge safeguards were treated as valid");
 
         return "Canvas specialised Tools catalogue: Tools replaces the options host with Measure distance (ruler), Straightedge (straightedge), Colour picker (eyedropper) and Fill closed shape (fill-bucket); rows show name, purpose and availability; unavailable implementations identify failure and never count as completed support; selecting a tool exposes parameters, target scope and gesture hint in the same host; Back to Tools returns to the list and Escape cancels an unfinished gesture before closing options; lines/arrows/geometric shape creation remain under Insert > Shapes; enabled external tools appear in a separate From External App Connectors and Actions group with name, declared inputs, permissions and undo behaviour while undeclared donor capabilities are not built-in; opening the catalogue creates no geometry and repeats no prior operation. Measure distance shows Start X/Y, End X/Y and Unit fields followed by Distance, Copy value and Clear measurement; two clicks/taps set start/end with movement previews; endpoint drags and coordinate edits update the same measurement; Enter commits valid coordinates and Escape cancels unfinished placement; units describe document coordinates/declared scale rather than inferred real-world size; zero shows zero and invalid coordinates retain the last valid result; the ruler overlay is personal state, does not alter scene objects and is omitted from export; Clear/tool closure/reopen removes the transient measurement and copying a value adds no history. Straightedge places one temporary guide through the viewport centre with X/Y/Angle/Length fields in document units plus Draw with Pen and Remove guide; body drag moves and the rotation handle rotates with Shift 15-degree steps; numeric fields reject invalid values and retain the last valid guide; Draw with Pen activates Pen with the existing preset and shows a Straightedge active chip in the single Pen options host; strokes started within the visible snap threshold follow the guide while outside behaviour is normal Pen; chip Remove or another authoring tool removes the guide while temporary panning retains it; moving/dismissing creates no content revision and each completed constrained stroke remains one ordinary editable undoable ink stroke; unfinished gestures cancel on Escape and reopening never silently restores the constraint. Validation certified\";";
+    }
+
+    private async Task<string> CanvasColourFillOutputAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<CanvasColourFillView> CfAsync(CanvasColourFillRequest request) =>
+            await rt.CanvasColourFill.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await CfAsync(new CanvasColourFillRequest("ColourFillOutput",
+            DocumentId: "canvas-doc-1", SampleRgba: "#1F6FEBFF",
+            SampleX: "120", SampleY: "240", PreviousSample: "#202124FF",
+            FooterActions: ["Use for Pen", "Copy value", "Apply to fill", "Apply to outline"],
+            ShowsMagnifiedSamplePreviewRgbaDocumentXYAndTakeSample: true,
+            PointerMovementPreviewsVisibleDocumentColourExcludingHandlesPersonalGuidesAndChrome: true,
+            ClickOrTakeSampleRetainsSampleWithoutChangingDrawing: true,
+            SamplingChangesDrawing: true,
+            FooterOffersUseForPenCopyValueApplyToFillApplyToOutline: true,
+            CapturedSelectedShapes: "shape-1, shape-2", EligibleEditableTarget: true,
+            FillOutlineActionsNameCapturedSelectedShapesAndDisabledWithoutEligibleEditableTarget: true,
+            FillOutlineActionsEnabledWithoutEligibleTarget: true,
+            SourceOwnedContentRequiresOwnerEditingContext: true,
+            SourceOwnedContentEditedWithoutOwnerContext: true,
+            UseForPenChangesFutureStrokeSettingsOnly: true,
+            UseForPenChangesExistingStrokes: true,
+            ApplyingFillOrOutlineChangesOnlyThatPropertyAsOneUndoableOperation: true,
+            ApplyFillOrOutlineChangesMultiplePropertiesOrMultipleUndoSteps: true,
+            UnavailableSampleMessage: "Cannot sample here",
+            MissingAssetOrUnavailableSampleShowsCannotSampleHerePreservingPreviousSample: true,
+            UnavailableSampleClearsPreviousSampleOrShowsFakeValue: true,
+            EscapeOrCloseDiscardsUnacceptedSample: true,
+            CloseKeepsUnacceptedSample: true,
+            CoordinateInputAllowsSamplingWithoutPrecisionPointerUse: true,
+            CoordinateInputRequiresPrecisionPointer: true,
+            IneligibleReasons: ["Open path", "Ink without closed contour", "Raster image",
+                "Locked object", "Linked original outside editing context"],
+            ShowsSharedColourAlphaPickerPreviewSwatchAndChooseObjectDropdownForActiveEditableLayer: true,
+            HoverOutlinesTopmostEligibleTargetAndPreviewsFill: true,
+            ClickTapAppliesFillOnceRetainingTool: true,
+            ToolEndsAfterSingleApplication: true,
+            KeyboardChoosesNamedObjectAndActivatesApplyFill: true,
+            IneligibleTargetsShowVisibleReason: true,
+            IneligibleTargetOrReasonHidden: true,
+            RightClickOpensChooseOverlappingTargetWithoutApplyingFill: true,
+            RightClickAppliesFill: true,
+            EachAcceptedTargetCreatesOneUndoablePropertyChange: true,
+            FlattensObjectOrSkipsUndo: true,
+            EscapeRestoresUncommittedPreviewAndReturnsPriorTool: true,
+            EscapeLeavesUncommittedPreviewOrDefaultToolChanged: true,
+            NeverFlattensObjectFloodFillsPixelsOrRecoloursAdjacentObjects: true,
+            FloodFillsImagePixelsOrRecoloursAdjacentBoundaryObjects: true,
+            ApplyFillToIneligibleObjectOrHideReason: true,
+            OutputMobileAndContinuitySectionDeclared: true)).ConfigureAwait(false);
+        Expect(all.ShowsMagnifiedSamplePreviewRgbaDocumentXYAndTakeSample &&
+               all.PointerMovementPreviewsVisibleDocumentColourExcludingHandlesPersonalGuidesAndChrome &&
+               all.ClickOrTakeSampleRetainsSampleWithoutChangingDrawing &&
+               !all.SamplingChangesDrawing &&
+               all.FooterOffersUseForPenCopyValueApplyToFillApplyToOutline &&
+               all.FooterActions.SequenceEqual(
+                   ["Use for Pen", "Copy value", "Apply to fill", "Apply to outline"],
+                   StringComparer.Ordinal) &&
+               all.FillOutlineActionsNameCapturedSelectedShapesAndDisabledWithoutEligibleEditableTarget &&
+               !all.FillOutlineActionsEnabledWithoutEligibleTarget &&
+               all.SourceOwnedContentRequiresOwnerEditingContext &&
+               !all.SourceOwnedContentEditedWithoutOwnerContext &&
+               all.UseForPenChangesFutureStrokeSettingsOnly && !all.UseForPenChangesExistingStrokes &&
+               all.ApplyingFillOrOutlineChangesOnlyThatPropertyAsOneUndoableOperation &&
+               !all.ApplyFillOrOutlineChangesMultiplePropertiesOrMultipleUndoSteps &&
+               all.MissingAssetOrUnavailableSampleShowsCannotSampleHerePreservingPreviousSample &&
+               !all.UnavailableSampleClearsPreviousSampleOrShowsFakeValue &&
+               all.EscapeOrCloseDiscardsUnacceptedSample && !all.CloseKeepsUnacceptedSample &&
+               all.CoordinateInputAllowsSamplingWithoutPrecisionPointerUse &&
+               !all.CoordinateInputRequiresPrecisionPointer &&
+               all.ShowsSharedColourAlphaPickerPreviewSwatchAndChooseObjectDropdownForActiveEditableLayer &&
+               all.HoverOutlinesTopmostEligibleTargetAndPreviewsFill &&
+               all.ClickTapAppliesFillOnceRetainingTool && !all.ToolEndsAfterSingleApplication &&
+               all.KeyboardChoosesNamedObjectAndActivatesApplyFill &&
+               all.IneligibleTargetsShowVisibleReason && !all.IneligibleTargetOrReasonHidden &&
+               all.IneligibleReasons.SequenceEqual(
+                   ["Open path", "Ink without closed contour", "Raster image",
+                    "Locked object", "Linked original outside editing context"],
+                   StringComparer.Ordinal) &&
+               all.RightClickOpensChooseOverlappingTargetWithoutApplyingFill &&
+               !all.RightClickAppliesFill &&
+               all.EachAcceptedTargetCreatesOneUndoablePropertyChange &&
+               !all.FlattensObjectOrSkipsUndo &&
+               all.EscapeRestoresUncommittedPreviewAndReturnsPriorTool &&
+               !all.EscapeLeavesUncommittedPreviewOrDefaultToolChanged &&
+               all.NeverFlattensObjectFloodFillsPixelsOrRecoloursAdjacentObjects &&
+               !all.FloodFillsImagePixelsOrRecoloursAdjacentBoundaryObjects &&
+               !all.ApplyFillToIneligibleObjectOrHideReason &&
+               all.OutputMobileAndContinuitySectionPresent,
+            "Canvas colour picker/fill did not satisfy sampled preview/RGBA/coordinates, chrome-excluded pointer preview, non-mutating sampling, footer actions, captured-shape target/eligibility/source-context rules, future-Pen/one-property undo semantics, Cannot sample here/previous retention, Escape/Close/coordinate input, shared colour picker/dropdown/hover preview/one-shot fill/keyboard/ineligible reasons/right-click/no-flatten/flood/adjacent recolour/Escape restore or Output section declaration");
+
+        var wrong = await CfAsync(new CanvasColourFillRequest("ColourFillOutput",
+            SampleRgba: "", SampleX: "", SampleY: "", PreviousSample: "",
+            FooterActions: ["Copy value"],
+            ShowsMagnifiedSamplePreviewRgbaDocumentXYAndTakeSample: true,
+            PointerMovementPreviewsVisibleDocumentColourExcludingHandlesPersonalGuidesAndChrome: false,
+            ClickOrTakeSampleRetainsSampleWithoutChangingDrawing: false,
+            FooterOffersUseForPenCopyValueApplyToFillApplyToOutline: true,
+            CapturedSelectedShapes: "", EligibleEditableTarget: false,
+            FillOutlineActionsNameCapturedSelectedShapesAndDisabledWithoutEligibleEditableTarget: true,
+            SourceOwnedContentRequiresOwnerEditingContext: false,
+            UseForPenChangesFutureStrokeSettingsOnly: false,
+            ApplyingFillOrOutlineChangesOnlyThatPropertyAsOneUndoableOperation: false,
+            UnavailableSampleMessage: "No sample",
+            MissingAssetOrUnavailableSampleShowsCannotSampleHerePreservingPreviousSample: true,
+            EscapeOrCloseDiscardsUnacceptedSample: false,
+            CoordinateInputAllowsSamplingWithoutPrecisionPointerUse: false,
+            IneligibleReasons: ["Open path"],
+            ShowsSharedColourAlphaPickerPreviewSwatchAndChooseObjectDropdownForActiveEditableLayer: false,
+            HoverOutlinesTopmostEligibleTargetAndPreviewsFill: false,
+            ClickTapAppliesFillOnceRetainingTool: false,
+            KeyboardChoosesNamedObjectAndActivatesApplyFill: false,
+            IneligibleTargetsShowVisibleReason: true,
+            RightClickOpensChooseOverlappingTargetWithoutApplyingFill: false,
+            EachAcceptedTargetCreatesOneUndoablePropertyChange: false,
+            EscapeRestoresUncommittedPreviewAndReturnsPriorTool: false,
+            NeverFlattensObjectFloodFillsPixelsOrRecoloursAdjacentObjects: false,
+            OutputMobileAndContinuitySectionDeclared: false)).ConfigureAwait(false);
+        Expect(!wrong.ShowsMagnifiedSamplePreviewRgbaDocumentXYAndTakeSample &&
+               !wrong.PointerMovementPreviewsVisibleDocumentColourExcludingHandlesPersonalGuidesAndChrome &&
+               !wrong.ClickOrTakeSampleRetainsSampleWithoutChangingDrawing &&
+               !wrong.FooterOffersUseForPenCopyValueApplyToFillApplyToOutline &&
+               !wrong.FillOutlineActionsNameCapturedSelectedShapesAndDisabledWithoutEligibleEditableTarget &&
+               !wrong.SourceOwnedContentRequiresOwnerEditingContext &&
+               !wrong.UseForPenChangesFutureStrokeSettingsOnly &&
+               !wrong.ApplyingFillOrOutlineChangesOnlyThatPropertyAsOneUndoableOperation &&
+               !wrong.MissingAssetOrUnavailableSampleShowsCannotSampleHerePreservingPreviousSample &&
+               !wrong.EscapeOrCloseDiscardsUnacceptedSample &&
+               !wrong.CoordinateInputAllowsSamplingWithoutPrecisionPointerUse &&
+               !wrong.ShowsSharedColourAlphaPickerPreviewSwatchAndChooseObjectDropdownForActiveEditableLayer &&
+               !wrong.HoverOutlinesTopmostEligibleTargetAndPreviewsFill &&
+               !wrong.ClickTapAppliesFillOnceRetainingTool &&
+               !wrong.KeyboardChoosesNamedObjectAndActivatesApplyFill &&
+               !wrong.IneligibleTargetsShowVisibleReason &&
+               !wrong.RightClickOpensChooseOverlappingTargetWithoutApplyingFill &&
+               !wrong.EachAcceptedTargetCreatesOneUndoablePropertyChange &&
+               !wrong.EscapeRestoresUncommittedPreviewAndReturnsPriorTool &&
+               !wrong.NeverFlattensObjectFloodFillsPixelsOrRecoloursAdjacentObjects &&
+               !wrong.OutputMobileAndContinuitySectionPresent,
+            "Blank sample/coordinate/previous/shape text, incomplete footer/reason lists, wrong unavailable message, ineligible target or disabled colour/fill/output safeguards were treated as valid");
+
+        return "Canvas colour picker: shows a magnified sample preview, RGBA value, document X/Y fields and Take sample; pointer movement previews the visible document colour at that position excluding handles, personal guides and interface chrome; click or Take sample retains the sample without changing the drawing; the footer offers Use for Pen, Copy value, Apply to fill and Apply to outline, with fill/outline actions naming captured selected shapes and disabled without an eligible editable target, while source-owned content requires the owner's editing context; Use for Pen changes future-stroke settings only; applying fill/outline changes only that property as one undoable operation; a missing asset or unavailable pixel sample shows Cannot sample here and preserves the previous sample; Escape/Close discards an unaccepted sample and coordinate input allows sampling without a precision pointer. Fill closed shape shows the shared colour-and-alpha picker, preview swatch and Choose object dropdown for eligible closed vector objects in the active editable layer; hover outlines the topmost eligible target and previews the fill; click/tap applies it once while retaining the tool; keyboard users choose a named object and activate Apply fill; open paths, ink without closed vector contour, raster images, locked objects and linked originals outside editing context are ineligible with visible reasons; right-click opens Choose overlapping target without applying a fill; each accepted target creates one undoable property change; Escape restores an uncommitted preview and prior tool; the operation never flattens objects, flood-fills image pixels or recolours adjacent boundary objects. The Output, mobile use and continuity section is declared. Validation certified\";";
     }
 
     private async Task<string> McpConnectorsAsync()
