@@ -650,22 +650,22 @@
       </Container>
     </Container>
     <Container id="BrowseTabNameOverlay" Type="Overlay" IsVisible="{Binding TabNameOpen}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0 64 0 0" AccessibleName="Name a tab or group">
-      <Container Type="Vertical Stack" Width="360" CellGap="12" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="14">
+      <Container Type="Vertical Stack" Width="360" CellGap="12" Padding="18" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
         <Text Text="{Binding TabNameTitle}" FontSize="18" FontWeight="Bold" />
         <Input id="BrowseTabNameInput" Type="Text" Value="{Binding TabNameText, mode=TwoWay}" AccessibleName="Name" Interactive="{Binding CanEdit}" />
         <Container Type="Horizontal Stack" HorizontalAlignment="Right" CellGap="8">
-          <Button action="9to1.Browse.CancelTabName" Interactive="{Binding Can.CancelTabName}" BorderWidth="0">Cancel</Button>
-          <Button action="9to1.Browse.ApplyTabName" Interactive="{Binding Can.ApplyTabName}" BorderWidth="0">Save</Button>
+          <Button action="9to1.Browse.CancelTabName" Interactive="{Binding Can.CancelTabName}" CornerRadius="9" Padding="14 7">Cancel</Button>
+          <Button action="9to1.Browse.ApplyTabName" Interactive="{Binding Can.ApplyTabName}" AccentRole="Primary" CornerRadius="9" Padding="16 7" FontWeight="600">Save</Button>
         </Container>
       </Container>
     </Container>
     <Container id="BrowseTabGroupMoveOverlay" Type="Overlay" IsVisible="{Binding TabGroupMoveOpen}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0 64 0 0" AccessibleName="Move tab to a group">
-      <Container Type="Vertical Stack" Width="360" MaxHeight="420" VerticalScrolling="True" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="14">
+      <Container Type="Vertical Stack" Width="360" MaxHeight="420" VerticalScrolling="True" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
         <Text Text="Move tab to a group" FontSize="18" FontRole="SectionTitle" />
         <Repeat Source="{Binding TabGroups}" As="group" Key="{Binding group.Key}">
-          <Button id="BrowseJoinContextGroupButton" Text="{Binding group.Name}" action="JoinContextGroup" Interactive="{Binding group.CanJoinContext}" HorizontalContentAlignment="Left" BorderWidth="0" />
+          <Button id="BrowseJoinContextGroupButton" Text="{Binding group.Name}" action="JoinContextGroup" Interactive="{Binding group.CanJoinContext}" HorizontalContentAlignment="Left" BorderWidth="0" CornerRadius="8" Padding="10 8" />
         </Repeat>
-        <Button action="9to1.Browse.CancelTabName" Interactive="{Binding Can.CancelTabName}" HorizontalAlignment="Right" BorderWidth="0">Cancel</Button>
+        <Button action="9to1.Browse.CancelTabName" Interactive="{Binding Can.CancelTabName}" HorizontalAlignment="Right" CornerRadius="9" Padding="14 7">Cancel</Button>
       </Container>
     </Container>
   </Page>
