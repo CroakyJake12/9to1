@@ -2333,6 +2333,24 @@
       "V10-REQ-02121",
       "V10-REQ-02122",
       "V10-REQ-02123"
+    ],
+    "ai-studio.permissions-inspectors": [
+      "V10-REQ-02125",
+      "V10-REQ-02126",
+      "V10-REQ-02127",
+      "V10-REQ-02128",
+      "V10-REQ-02129",
+      "V10-REQ-02130"
+    ],
+    "ai-studio.testing-comparison": [
+      "V10-REQ-02132",
+      "V10-REQ-02133",
+      "V10-REQ-02134",
+      "V10-REQ-02135",
+      "V10-REQ-02136",
+      "V10-REQ-02137",
+      "V10-REQ-02138",
+      "V10-REQ-02139"
     ]
   },
   "product_checks": [
