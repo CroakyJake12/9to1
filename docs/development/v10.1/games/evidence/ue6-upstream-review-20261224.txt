@@ -1,0 +1,116 @@
+Upstream review 2026-12-24
+previous=8c550612d0b46732436a612bab768486ff220838
+current=8ede5b16bcb3164ab015b37edd719b63ac76d69f
+count=1970
+
+=== SceneGraph|Scene Graph|EntityFramework|Entity Framework ===
+73
+fd002b6af5 [EntityFramework] ExecutionGraph.dot: phases as nested boxes, linked graphs inside their link, signal edges and declared orderings
+cba77cf388 [SceneGraph][MassEngine] Preserve editor visualization state when a hidden Mass mesh is shown
+22cf092d63 [EntityFramework] Transform propagation nodes of entities without a world yet join their world's TransformComputation graph
+a245a1f83b [Backout] - CL61805858 [FYI] markus.boberg #rnx Original CL Desc ----------------------------------------------------------------- [NetPhysics] Test suite for networked physics: test kit, Actor and Entity hosts, Cadence drivers, consumer cases and HeadlessChaos resimulation tests
+5677a8a262 [NetPhysics] Test suite for networked physics: test kit, Actor and Entity hosts, Cadence drivers, consumer cases and HeadlessChaos resimulation tests
+92f2308311 [SceneGraph] Fix MSVC static analysis C6011 warnings in SceneGraphMassEditorTest
+97592ab293 [EntityMetaData] The entity metadata tests also require WITH_DEV_AUTOMATION_TESTS
+6b49ba9238 [SceneGraph] Publish Mass typed element on world entry regardless of mesh visibility
+52ba9ea76f [SceneGraph][Mass] Retire the Mass light editor sprite now that ITF visualizers are on by default
+afb0d667dc [SceneGraph][MassEngine] Handle static mesh asset redirect on the Mass path
+aa904467e4 Static mesh callers: use FStaticMeshEngineData for body setup, collision, navigation, light map, import data, thumbnail, vertex colors and LODs (Engine/Plugins/Tests and Engine/Restricted)
+4454440489 [ToolsetRegistry] Agent undo tells a created object of the undo before destroying it
+
+=== Verse|Solaris ===
+211
+2d1386aa38 [Verse] DLC plugin cook: drop what the Verse build's loads would add to the cook, and have asset reflection request the assets it reads
+fe0903017c CollectionManager: send a collection update event when the asset registry adds an asset held at an object path item
+eb49b79f76 Content Browser views: let a content source read and change the items of a collection, with the Verse source as the first one
+7064b2b426 Content Browser views: rename the search badge of a content source to a search filter
+2cbbf8b585 CollectionManager: let static collections hold Verse paths, written after a "verse:" prefix
+5cadc3d002 [UniversalSearch] Name the actors group from IsActorAuthoringEnabled instead of Editor.UE6
+c2141ee64e Lore: Add an `OnDiffFile` delegate to the Lore source control module, and bind it to open Verse files in VS Code for a two-way diff.
+834375f775 Solaris: Added `DiffVerseFilesInVSCode` method that opens the VSCode editor in a diff view to compare two (verse) files.
+a3ca8ba288 VerseTestIncremental:
+6a7b88500c VerseTestIncremental:
+7a659293e7 [Backout] - CL61819633 [FYI] janat.baig #rnx Original CL Desc ----------------------------------------------------------------- [Verse] Remove verse.EnableMapRemoval CVar
+deb9c4f173 [PCG] Runtime generation for the Verse PCG component
+
+=== Slate|UMG|Widget|Content Browser|Editor ===
+452
+d0c2177edd Layer1Project: the missing expression class test uses a class that no cooker can link
+f64e1b2610 MeshBuild: static mesh LOD settings and mesh builder name without Engine
+12ad2c3186 [SlateInspectorToolset] : Remove the plugin, replaced by WidgetFinder + WidgetExecutor
+92dcbd9827 Static mesh derived data state moves to a MeshBuild partial
+1d75681967 [UMGScanner] GetActions lists the input actions a user widget listens for outside CommonUI, with their keys, and its Blueprint OnKeyDown override.
+307ad3eed2 Move the static mesh source models to MeshBuild, and their build settings and bulk data class to RenderAssets
+ed624e7aeb Timeline: linked AnimSequences, and engine Curve Editor filters on Timeline curves
+51d915ab81 Static mesh section conversions move to MeshBuild, and the static mesh builder stops calling Engine for Nanite serialization
+09692de6cb StaticMeshDescription loads GeometryProcessingInterfaces only in targets with Engine
+2d1386aa38 [Verse] DLC plugin cook: drop what the Verse build's loads would add to the cook, and have asset reflection request the assets it reads
+d4049edf64 UStaticMesh moves to RenderAssets
+8e96e3a995 [WidgetFinder] : Fix toolbar widgets missing from the store after a rebuild, keep flushes cheap
+
+=== Python|Scripting|Script ===
+209
+86bc26025a Move the subsurface and specular profiles to RenderAssets so programs without Engine can use them
+e57a04cd29 Move the parameter and attribute material expression classes to MaterialBuild so the cooker without Engine builds them.
+12ad2c3186 [SlateInspectorToolset] : Remove the plugin, replaced by WidgetFinder + WidgetExecutor
+2da473fe80 Substrate expressions: move the classes without Engine-typed members to MaterialBuild
+92dcbd9827 Static mesh derived data state moves to a MeshBuild partial
+5abfde29a0 Move the texture material expression classes to MaterialBuild so the cooker without Engine builds them.
+307ad3eed2 Move the static mesh source models to MeshBuild, and their build settings and bulk data class to RenderAssets
+ed624e7aeb Timeline: linked AnimSequences, and engine Curve Editor filters on Timeline curves
+17d934e60c Move the hair, font and vertex attribute material expression classes to MaterialBuild so the cooker without Engine builds them
+d4049edf64 UStaticMesh moves to RenderAssets
+c1c14226c5 Move the distance field and noise material expression classes to MaterialBuild so the cooker without Engine builds them.
+fd647a7a4d [Python All The Things] No script API to shelve files in a pending Revision Control changelist, unshelve them, or delete the shelved files
+
+=== Undo|Transaction|ScopedTransaction ===
+24
+fd684db6a2 Control Rig: Fix the detach ensure and the control shapes that stop following the actor after an undo
+4454440489 [ToolsetRegistry] Agent undo tells a created object of the undo before destroying it
+c34f7dd117 [CoreUObject] Make FRedirectCollector lock transactionally safe
+937ad610b4 Scene Graph: undo of Create Prefab restores the original entity
+95c33ebf0c SGUI: Clear player viewport widgets when a UEFN game or round ends
+c6e28a51f0 [EntityFramework] Streaming Filters editor: the Scene Graph counterpart of the actor Data Layers Outliner
+476c9eb35b RigVM undo entries no longer show up as "Action" in Undo History
+70e21cfe47 [Backout] - CL61708643 [FYI] vincent.beauchemin Original CL Desc ----------------------------------------------------------------- [EntityFramework] Streaming Filters editor: the Scene Graph counterpart of the actor Data Layers Outliner
+c5f6138f1e UPARTIAL: partials create default subobjects; forward DeclareConstructClasses and IsDataValid
+f9d6e831ec [EntityFramework] Streaming Filters editor: the Scene Graph counterpart of the actor Data Layers Outliner
+f216bb8c71 - AssetOperations: AddEmitterVersion takes an optional version id, which AddNewVersion uses for the version and the renderers, stages and scripts it copies; an id the emitter has is refused. Its header moves to Internal with the function exported for NiagaraUCL - AssetOperations: Add/RemoveParameterDefinitionsToSubscriber for systems, emitters and versioned scripts, each one undo step that broadcasts once. Remove records what synchronizing writes, synchronizes only the removed definitions and refuses subscribers that don't resolve; Add is exported for NiagaraUCL - AssetOperations: SetEmitterTemplate for lightweight emitters, exported for NiagaraUCL; the emitter details use it inside their own transaction, so their undo step, title and lack of a compile request are unchanged - NiagaraUCL: emitter versions are added through AddEmitterVersion with their text id, and a text id matching an earlier version's is an error rather than an assert - NiagaraUCL: definitions subscriptions and the lightweight template go through the new operations - Tests: Niagara.Editor.AssetOperations.ParameterDefinitions and .Stateless, an emitter version id case with Undo and Redo in .Emitter, and a repeated version id case in Niagara.UCL.ParentReplaced
+8c6ab19cb3 [Backout] - CL61700354 [FYI] vincent.beauchemin #rnx Original CL Desc ----------------------------------------------------------------- [EntityFramework] Streaming Filters editor: the Scene Graph counterpart of the actor Data Layers Outliner
+
+=== RHI|Vulkan|Renderer|Render graph|Nanite|Material ===
+306
+86bc26025a Move the subsurface and specular profiles to RenderAssets so programs without Engine can use them
+d0c2177edd Layer1Project: the missing expression class test uses a class that no cooker can link
+5097bf9cb4 [Nanite] ML Deformer morph sets reach the Nanite deformation atlas (experimental).
+e57a04cd29 Move the parameter and attribute material expression classes to MaterialBuild so the cooker without Engine builds them.
+2da473fe80 Substrate expressions: move the classes without Engine-typed members to MaterialBuild
+92dcbd9827 Static mesh derived data state moves to a MeshBuild partial
+474dd1dd03 [Nanite] Deformation build data: cluster group edge lengths, a tile size per mesh, and an unreduced fallback for meshes that support Nanite deformation (experimental).
+5abfde29a0 Move the texture material expression classes to MaterialBuild so the cooker without Engine builds them.
+0c713d63b9 Static mesh render resources partial moves from Engine to RenderScene
+51d915ab81 Static mesh section conversions move to MeshBuild, and the static mesh builder stops calling Engine for Nanite serialization
+09692de6cb StaticMeshDescription loads GeometryProcessingInterfaces only in targets with Engine
+691d14da77 Renderer ensures no scene outlives its extensions at exit
+
+=== Clang|UnrealBuildTool|UBT|Build ===
+289
+d0c2177edd Layer1Project: the missing expression class test uses a class that no cooker can link
+f64e1b2610 MeshBuild: static mesh LOD settings and mesh builder name without Engine
+e57a04cd29 Move the parameter and attribute material expression classes to MaterialBuild so the cooker without Engine builds them.
+12ad2c3186 [SlateInspectorToolset] : Remove the plugin, replaced by WidgetFinder + WidgetExecutor
+2da473fe80 Substrate expressions: move the classes without Engine-typed members to MaterialBuild
+92dcbd9827 Static mesh derived data state moves to a MeshBuild partial
+474dd1dd03 [Nanite] Deformation build data: cluster group edge lengths, a tile size per mesh, and an unreduced fallback for meshes that support Nanite deformation (experimental).
+5abfde29a0 Move the texture material expression classes to MaterialBuild so the cooker without Engine builds them.
+cc3fe7b6b8 UnrealBuildTool: Default to the compiler of the installed engine on Windows
+307ad3eed2 Move the static mesh source models to MeshBuild, and their build settings and bulk data class to RenderAssets
+51d915ab81 Static mesh section conversions move to MeshBuild, and the static mesh builder stops calling Engine for Nanite serialization
+09692de6cb StaticMeshDescription loads GeometryProcessingInterfaces only in targets with Engine
+
+=== files changed summary (name-only commits not blobs) ===
+ README.md                                          |     76 +-
+ .../Utilities/CheckChaosMeshCollision.cpp          |      3 +-
+ .../LyraEditor/Validation/EditorValidator.cpp      |      4 +-
+ .../TP_Puzzle/Source/TP_Puzzle/TP_PuzzlePawn.cpp   |      1 +
+ 12733 files changed, 1930086 insertions(+), 301692 deletions(-)

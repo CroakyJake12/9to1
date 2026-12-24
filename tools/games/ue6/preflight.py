@@ -219,9 +219,17 @@ def engine_preflight(args: argparse.Namespace) -> tuple[list[dict], dict]:
         facts["revision"] = revision
         facts["branch"] = branch if code_branch == 0 else ""
         facts["modified_files"] = [line for line in status.splitlines() if line.strip()] if code_status == 0 else []
-        expected_ok = revision == EXPECTED_REVISION if args.expect_revision else True
-        check("engine.revision", expected_ok,
-              f"{revision or 'unknown'} (expected {EXPECTED_REVISION})")
+        pinned_in_history = False
+        if revision and revision != EXPECTED_REVISION:
+            code_anc, _ = run(["git", "merge-base", "--is-ancestor", EXPECTED_REVISION, revision],
+                              cwd=str(engine), timeout=30)
+            pinned_in_history = code_anc == 0
+        facts["pinned_ancestor"] = pinned_in_history
+        expected_ok = True if not args.expect_revision else (revision == EXPECTED_REVISION or pinned_in_history)
+        revision_detail = f"{revision or 'unknown'} (expected {EXPECTED_REVISION})"
+        if pinned_in_history:
+            revision_detail = (f"{revision} (9to1 fork baseline descending from pinned {EXPECTED_REVISION})")
+        check("engine.revision", expected_ok, revision_detail)
         if code_status != 0:
             check("engine.clean", False, "git status did not complete: " + status[:200], required=False, level="WARN")
         else:
