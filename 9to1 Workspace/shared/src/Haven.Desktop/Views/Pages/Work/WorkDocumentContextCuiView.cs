@@ -117,7 +117,16 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompan
         ? "Write, Present, Boards, Canvas, Flow, Decks and Forms"
         : _activeContext is null
             ? $"Connected to {_snapshot.AppLabel}"
-            : $"{_activeContext.AppLabel} · {_activeContext.ConversationPosition}";
+            : $"{_activeContext.AppLabel} · {FormatPosition(_activeContext.ConversationPosition)}";
+
+    private static string FormatPosition(string? position)
+    {
+        if (string.IsNullOrWhiteSpace(position)) return "Review beside document";
+        if (string.Equals(position, "beside-active-item", StringComparison.OrdinalIgnoreCase))
+            return "Review beside document";
+        var text = position.Replace('-', ' ').Replace('_', ' ').Trim();
+        return char.ToUpperInvariant(text[0]) + text[1..];
+    }
 
     private void RefreshFromActiveDocument(bool tryRestoreExisting)
     {

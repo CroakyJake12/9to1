@@ -27,7 +27,7 @@
                      BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" IsVisible="{Binding Organise.ShowStart}">
             <Text Text="ATTACHED SCOPE" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
             <Text Text="Start an assistant thread beside Files, Planner, Connect or Automations. Moves, calendar updates and drafts always wait for review." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-            <Input Type="Text" Value="{Binding Organise.ItemTitle, mode=TwoWay}" PlaceholderText="Item, folder or event to discuss…" AccessibleName="Context item" MinHeight="34" CornerRadius="12" />
+            <Input Type="Text" Value="{Binding Organise.ItemTitle, mode=TwoWay}" PlaceholderText="Item, folder or event to discuss…" AccessibleName="Context item" HorizontalAlignment="Stretch" MinHeight="34" CornerRadius="12" />
             <Button Action="organise.start" Content="Start Organise thread" AccentRole="Primary" Interactive="{Binding Organise.CanStart}"
                     HorizontalAlignment="Left" MinHeight="34" Padding="14 6" CornerRadius="14" FontSize="12" />
           </Container>
@@ -52,8 +52,8 @@
             <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
                        BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
               <Text Text="PROPOSE MOVE OR RENAME" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-              <Input Type="Text" Value="{Binding Organise.Original, mode=TwoWay}" PlaceholderText="Current location or name" AccessibleName="Original location" MinHeight="32" CornerRadius="12" />
-              <Input Type="Text" Value="{Binding Organise.Destination, mode=TwoWay}" PlaceholderText="Proposed destination or new name" AccessibleName="Destination location" MinHeight="32" CornerRadius="12" />
+              <Input Type="Text" Value="{Binding Organise.Original, mode=TwoWay}" PlaceholderText="Current location or name" AccessibleName="Original location" HorizontalAlignment="Stretch" MinHeight="32" CornerRadius="12" />
+              <Input Type="Text" Value="{Binding Organise.Destination, mode=TwoWay}" PlaceholderText="Proposed destination or new name" AccessibleName="Destination location" HorizontalAlignment="Stretch" MinHeight="32" CornerRadius="12" />
               <Button Action="organise.propose-move" Content="Propose change" AccentRole="Primary" Interactive="{Binding Organise.CanProposeMove}"
                       HorizontalAlignment="Left" MinHeight="30" Padding="12 4" CornerRadius="12" FontSize="12" />
               <Repeat Source="{Binding Organise.MoveProposals}" As="proposal" Key="{Binding proposal.ProposalId}" Panel="Vertical Stack">
@@ -67,8 +67,8 @@
             <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
                        BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
               <Text Text="DRAFT MESSAGE (UNSENT)" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-              <Input Type="Text" Value="{Binding Organise.MessageSubject, mode=TwoWay}" PlaceholderText="Subject" AccessibleName="Draft subject" MinHeight="32" CornerRadius="12" />
-              <Input Type="Text" Value="{Binding Organise.MessageBody, mode=TwoWay}" PlaceholderText="Draft message body…" AccessibleName="Draft body" MinHeight="36" CornerRadius="12" />
+              <Input Type="Text" Value="{Binding Organise.MessageSubject, mode=TwoWay}" PlaceholderText="Subject" AccessibleName="Draft subject" HorizontalAlignment="Stretch" MinHeight="32" CornerRadius="12" />
+              <Input Type="Text" Value="{Binding Organise.MessageBody, mode=TwoWay}" PlaceholderText="Draft message body…" AccessibleName="Draft body" HorizontalAlignment="Stretch" MinHeight="36" CornerRadius="12" />
               <Button Action="organise.open-message" Content="Save draft" Interactive="{Binding Organise.CanOpenMessage}"
                       HorizontalAlignment="Left" MinHeight="30" Padding="12 4" CornerRadius="12" FontSize="12" />
               <Text Text="{Binding Organise.MessageDraftState}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" IsVisible="{Binding Organise.HasDraftState}" />
