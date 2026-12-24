@@ -739,6 +739,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             _emojiOpen = false;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
         }).GetTask().ConfigureAwait(false);
+        if (_focusDraft is not null) await _focusDraft().ConfigureAwait(false);
     }
 
     public bool TryGetItemValue(object item, string path, out object? value)
