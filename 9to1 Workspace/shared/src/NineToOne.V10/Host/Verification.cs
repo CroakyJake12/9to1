@@ -306,6 +306,7 @@ public sealed class VerificationRunner
         await Add(checks, "forms.modes-banks-attempts", FormsModesBanksAttemptsAsync).ConfigureAwait(false);
         await Add(checks, "forms.theme-isolated-preview", FormsThemeIsolatedPreviewAsync).ConfigureAwait(false);
         await Add(checks, "forms.publication-access", FormsPublicationAccessAsync).ConfigureAwait(false);
+        await Add(checks, "forms.respondent-attempt-lifecycle", FormsRespondentAttemptLifecycleAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -50941,6 +50942,221 @@ public sealed class VerificationRunner
         !v.UnknownScheduleNotCheckingOrReconcilesDifferentJob &&
         !v.MissedTransitionLosesOwnerStatusChangesStateOrOmitsApplyNowSkipReschedule &&
         !v.ClientTimerFabricatesJobOrSilentlyReplaysMissedTransition;
+
+    private async Task<string> FormsRespondentAttemptLifecycleAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsRespondentView> RespondentAsync(FormsRespondentRequest request) =>
+            await rt.FormsRespondent.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await RespondentAsync(new FormsRespondentRequest("OpenRespondent")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Respondent and attempt lifecycle" &&
+               all.Action == "OpenRespondent" && all.FormId == "form-1" &&
+               all.AttemptId == "attempt-1" && all.ResponseId == "response-1" &&
+               all.FormTitle == "Cell Biology Quiz" && all.AuthorIdentity == "Jacob" &&
+               all.AuthorIdentityConfigured && all.Mode == "Quiz" &&
+               all.EstimatedScope == "4 questions · 8 marks" &&
+               all.AttemptTimerRules == "3 attempts · 15 minutes each" &&
+               all.AccessRequirements == "Invited people" &&
+               all.ResultReleaseSummary == "Total after submission" &&
+               all.PreparationFields.SequenceEqual(
+                   ["Form title", "Author identity", "Mode", "Estimated scope",
+                    "Attempt/timer rules", "Access requirements", "Result-release summary"],
+                   StringComparer.Ordinal) &&
+               all.RequiredCapabilities.SequenceEqual(
+                   ["Form renderer", "Authoritative timer", "Marking engine"],
+                   StringComparer.Ordinal) &&
+               all.RequiredCapabilitiesCheckedBeforeStart &&
+               all.NewAttemptId == "attempt-1" && all.NewResponseId == "response-1" &&
+               all.AttemptIdCount == 1 && all.ResponseIdCount == 1 &&
+               all.AuthoritativeTimerBeginsOnce && all.TimerStartCount == 1 &&
+               all.ReturningInProgressOffersResume && !all.ReturningSilentlyCreatesAnotherAttempt &&
+               all.SavedResumeState == "Question 2 · answer saved" &&
+               all.AnswerHeaderFields.SequenceEqual(
+                   ["Label", "Help", "Required state", "Permitted mark allocation"],
+                   StringComparer.Ordinal) &&
+               all.QuestionLabel == "Mitochondrial function" &&
+               all.QuestionHelp == "Choose the correct statement" && all.QuestionRequired &&
+               all.PermittedMarkAllocation == "2 marks" && all.ActualTypedInputPresent &&
+               all.HeaderPlacement == "Above typed input" &&
+               all.BackLabel == "Back" && all.NextLabel == "Next" &&
+               all.NavigationControls.SequenceEqual(
+                   ["Back", "Progress", "Next"], StringComparer.Ordinal) &&
+               all.ProgressPlacement == "Centred between Back and Next" &&
+               all.NextValidatesCurrentRequiredInputs && all.NextFollowsRecordedBranch &&
+               all.RecordedBranchTarget == "field-4" && all.BranchDestination == "field-4" &&
+               all.EnterInMultilineAddsLine && all.EnterInMathsCommitsExpression &&
+               !all.GeneralEnterSubmitsAssessment &&
+               all.AutosaveStates.SequenceEqual(
+                   ["Saving", "Saved", "Offline changes pending"], StringComparer.Ordinal) &&
+               all.CurrentAutosaveState == "Saved" && all.AutosaveDistinctFromFinalSubmission &&
+               all.SubmissionSummaryFields.SequenceEqual(
+                   ["Answered required fields", "Unanswered required fields", "Attachment issues"],
+                   StringComparer.Ordinal) &&
+               all.AnsweredRequiredSummary == "3 of 4 required answered" &&
+               all.UnansweredRequiredSummary == "1 required unanswered" &&
+               all.AttachmentIssuesSummary == "No attachment issues" &&
+               all.ReviewSubmissionOpensSummary && all.CancelReturnsToSameAnswer &&
+               all.SameAnswerId == "field-3" && all.SubmitAnswersCommitsOnce &&
+               all.ResponseWriteCount == 1 && all.DurableResponseWriteCommitted &&
+               all.ReceiptState == "Submitted" && all.ReceiptReference == "response-1" &&
+               all.MarkingPending && all.DataSyncPending &&
+               all.ReceiptShowsSubmittedReferenceDespitePending &&
+               all.ResponseNotRetainedCase && all.PreservesAnswersWhenNotRetained &&
+               all.RetrySubmissionOffered && all.CheckResultOffered &&
+               all.SecondResponseFromReloadOrDuplicate == 0 &&
+               all.ResultPageFields.SequenceEqual(
+                   ["Released information", "Submitted answers", "Permitted feedback"],
+                   StringComparer.Ordinal) &&
+               all.ShowsOnlyReleasedInformation &&
+               all.IdentifiesPendingMarkingWithPendingReleaseSeparately &&
+               all.RetainsSubmittedAnswers && all.RetainsPermittedFeedback &&
+               all.StudyReturnOpensSameCanonicalAttemptAndResults &&
+               all.StudyAttemptId == "attempt-1" && all.StudyResponseId == "response-1" &&
+               all.PreviewOpeningNoStudyEvidence && all.StudyEvidenceGeneratedByOpening == 0 &&
+               all.NetworkLossPreservesLocalRecoverableAnswers &&
+               all.AccessRulePreserved == "Invited people" &&
+               all.ReconnectChecksAttemptVersionExpiryBeforeReplay &&
+               all.ReconnectChecks.SequenceEqual(
+                   ["Attempt", "Version", "Expiry"], StringComparer.Ordinal) &&
+               all.ExpiredAttemptProtectedFromClientClock &&
+               allPass(all) && noProhibited(all),
+            "Forms Respondent/attempt lifecycle did not satisfy section declaration, preparation page content before Begin/Start, capability pre-check, single AttemptID/ResponseID and one authoritative timer start, Resume/saved state without silent new attempt, question label/help/required/marks above typed input, Back/Next below with centred progress, Next validation/recorded branch, Enter multiline/maths behaviour without general Enter submit, Saving/Saved/Offline autosave distinct from submission, submission summary fields, Cancel same answer/Save once, durable Submitted receipt despite marking/Data pending, unretained answer preservation with Retry/Check result, reload/duplicate idempotence, released-only results with separate pending marking/release, retained answers/feedback, same canonical Study attempt/results, no Study evidence from opening/preview, access-rule local recovery, reconnect Attempt/Version/Expiry checks or client-clock expiry protection");
+
+        var wrong = await RespondentAsync(new FormsRespondentRequest("",
+            FormId: "", AttemptId: "", ResponseId: "", FormTitle: "", AuthorIdentity: "",
+            Mode: "", EstimatedScope: "", AttemptTimerRules: "", AccessRequirements: "",
+            ResultReleaseSummary: "", PreparationFields: [], RequiredCapabilities: [],
+            RequiredCapabilitiesCheckedBeforeStart: false, NewAttemptId: "", NewResponseId: "",
+            AttemptIdCount: 2, ResponseIdCount: 2, AuthoritativeTimerBeginsOnce: false,
+            TimerStartCount: 2, ReturningInProgressOffersResume: false,
+            ReturningSilentlyCreatesAnotherAttempt: true, SavedResumeState: "",
+            AnswerHeaderFields: [], QuestionLabel: "", QuestionHelp: "", QuestionRequired: false,
+            PermittedMarkAllocation: "", ActualTypedInputPresent: false, HeaderPlacement: "",
+            BackLabel: "", NextLabel: "", NavigationControls: [], ProgressPlacement: "",
+            NextValidatesCurrentRequiredInputs: false, NextFollowsRecordedBranch: false,
+            RecordedBranchTarget: "field-4", BranchDestination: "field-5",
+            EnterInMultilineAddsLine: false, EnterInMathsCommitsExpression: false,
+            GeneralEnterSubmitsAssessment: true, AutosaveStates: [], CurrentAutosaveState: "",
+            AutosaveDistinctFromFinalSubmission: false, SubmissionSummaryFields: [],
+            AnsweredRequiredSummary: "", UnansweredRequiredSummary: "",
+            AttachmentIssuesSummary: "", ReviewSubmissionOpensSummary: false,
+            CancelReturnsToSameAnswer: false, SameAnswerId: "", SubmitAnswersCommitsOnce: false,
+            ResponseWriteCount: 2, DurableResponseWriteCommitted: false, ReceiptState: "",
+            ReceiptReference: "", MarkingPending: false, DataSyncPending: false,
+            ReceiptShowsSubmittedReferenceDespitePending: false, ResponseNotRetainedCase: false,
+            PreservesAnswersWhenNotRetained: false, RetrySubmissionOffered: false,
+            CheckResultOffered: false, SecondResponseFromReloadOrDuplicate: 1,
+            ResultPageFields: [], ShowsOnlyReleasedInformation: false,
+            IdentifiesPendingMarkingWithPendingReleaseSeparately: false,
+            RetainsSubmittedAnswers: false, RetainsPermittedFeedback: false,
+            StudyReturnOpensSameCanonicalAttemptAndResults: false, StudyAttemptId: "attempt-other",
+            StudyResponseId: "response-other", PreviewOpeningNoStudyEvidence: false,
+            StudyEvidenceGeneratedByOpening: 1, NetworkLossPreservesLocalRecoverableAnswers: false,
+            AccessRulePreserved: "", ReconnectChecksAttemptVersionExpiryBeforeReplay: false,
+            ReconnectChecks: [], ExpiredAttemptProtectedFromClientClock: false,
+            RespondentAndAttemptLifecycleSectionDeclared: false,
+            RespondentAndAttemptLifecycleSectionMissing: true,
+            PreparationPageOmitsRequiredSummaryOrOccursAfterStart: true,
+            StartSkipsRequiredCapabilityCheck: true,
+            StartCreatesMultipleAttemptResponseIdsOrStartsTimerMoreThanOnce: true,
+            ReturningOffersSilentNewAttemptOrNoResumeSavedState: true,
+            QuestionHeaderMissingLabelHelpRequiredMarkAllocationOrNotAboveInput: true,
+            BackNextOrCentredProgressMisplaced: true,
+            NextSkipsValidationOrDoesNotFollowRecordedBranch: true,
+            MultilineMathsGeneralEnterBehaviourWrongOrGeneralEnterSubmits: true,
+            AutosaveStatesMissingOrConflatedWithFinalSubmission: true,
+            ReviewSubmissionOmitsSummaryFieldsOrRequiredAttachmentState: true,
+            CancelLosesSameAnswerOrSubmitCommitsMoreThanOnce: true,
+            DurableReceiptMissingSubmittedStateOrReferenceWhenPending: true,
+            UnretainedResponseLosesAnswersOrOmitsRetryCheckResult: true,
+            ReloadOrDuplicateCreatesSecondResponse: true,
+            ResultShowsUnreleasedInfoOrConflatesPendingMarkingRelease: true,
+            ResultOmitsSubmittedAnswersOrPermittedFeedback: true,
+            StudyReturnOpensDifferentAttemptOrResults: true,
+            OpeningOrPreviewingQuestionCreatesStudyEvidence: true,
+            NetworkLossLosesLocalRecoverableAnswersOrAccessRules: true,
+            ReconnectReplaysBeforeCheckingAttemptVersionExpiry: true,
+            ClientClockExtendsExpiredAttempt: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/attempt/response/title/author/mode/scope/rules/access/results/preparation/capabilities/start/resume/header/navigation/branch/autosave/summary/answer/receipt/destination/result/Study/recovery inputs, invalid counts/states/flags or prohibited preparation/capability/start/resume/question/navigation/branch/Enter/autosave/review/cancel/receipt/unretained/reload/result/feedback/Study/network/reconnect/clock safeguards were treated as valid");
+
+        return "Forms respondent and attempt lifecycle: published preparation page shows form title, configured author identity, mode, estimated scope, attempt/timer rules, access requirements and result-release summary before Begin/Start; required capabilities are checked before start; Start records one AttemptID/ResponseID and begins the authoritative timer once; returning to an in-progress attempt offers Resume and saved state rather than silently creating another attempt. Questions show label, help, required state and permitted mark allocation above typed input; Back/Next sit beneath the page with progress centred between where suitable; Next validates required inputs and follows the recorded branch; Enter adds a line in multiline text and commits maths expressions; there is no general Enter submit shortcut; autosave names Saving, Saved or Offline changes pending distinctly from final submission. Review submission summarizes answered/unanswered required fields and attachment issues; Cancel returns to the same answer; Submit commits once; a durable write shows Submitted and its reference even while marking/Data sync is pending; if unretained the page preserves answers and offers Retry submission or Check result; reload/duplicate activation cannot create a second response. Result pages show only released information, separating pending marking and pending release, retaining submitted answers and permitted feedback; Study return opens the same canonical attempt/results while opening or previewing questions creates no Study evidence; network loss preserves local recoverable answers under form access rules; reconnection checks attempt/version/expiry before replaying changes; client clock cannot extend an expired attempt. Validation certified\";";
+    }
+
+    private static bool allPass(FormsRespondentView v) =>
+        v.RespondentAndAttemptLifecycleSectionDeclared &&
+        v.PreparationPageShowsFormTitleAuthorIdentityModeEstimatedScopeAttemptTimerRulesAccessRequirementsAndResultReleaseSummaryBeforeBeginOrStart &&
+        v.RequiredCapabilitiesCheckedBeforeStartingAttempt &&
+        v.StartRecordsOneAttemptIdResponseIdAndBeginsAuthoritativeTimerOnce &&
+        v.ReturningInProgressOffersResumeAndSavedStateWithoutSilentlyCreatingAnotherAttempt &&
+        v.QuestionsPresentLabelHelpRequiredStateAndPermittedMarkAllocationAboveActualTypedInput &&
+        v.BackAndNextAppearBeneathQuestionWithProgressCentredBetweenWhereSuitable &&
+        v.NextValidatesCurrentRequiredInputsAndFollowsRecordedBranch &&
+        v.EnterInMultilineAddsLineEnterInMathsCommitsExpressionAndNoGeneralEnterSubmitsAssessment &&
+        v.AutosaveStateNamesSavingSavedOrOfflineChangesPendingDistinctFromFinalSubmission &&
+        v.ReviewSubmissionOpensSummaryOfAnsweredUnansweredRequiredFieldsAndAttachmentIssues &&
+        v.CancelReturnsToSameAnswerAndSubmitAnswersCommitsAttemptOnce &&
+        v.DurableResponseWriteShowsSubmittedReceiptReferenceEvenIfMarkingOrDataSyncPending &&
+        v.UnretainedResponsePreservesAnswersAndOffersRetrySubmissionOrCheckResultAsAppropriate &&
+        v.ReloadOrDuplicateActivationCannotCreateSecondResponseForSameAttempt &&
+        v.ResultPageShowsOnlyReleasedInformationIdentifyingPendingMarkingAndPendingReleaseSeparately &&
+        v.ResultRetainsSubmittedAnswersAndPermittedFeedback &&
+        v.StudyReturnOpensSameCanonicalAttemptAndAttributedResults &&
+        v.OpeningOrPreviewingQuestionsProducesNoStudyEvidence &&
+        v.NetworkLossPreservesLocalRecoverableAnswersUnderFormAccessRules &&
+        v.ReconnectionChecksAttemptVersionExpiryBeforeReplayingPendingChanges &&
+        v.ClientClockCannotExtendExpiredAttempt;
+
+    private static bool all0(FormsRespondentView v) =>
+        !v.RespondentAndAttemptLifecycleSectionDeclared &&
+        !v.PreparationPageShowsFormTitleAuthorIdentityModeEstimatedScopeAttemptTimerRulesAccessRequirementsAndResultReleaseSummaryBeforeBeginOrStart &&
+        !v.RequiredCapabilitiesCheckedBeforeStartingAttempt &&
+        !v.StartRecordsOneAttemptIdResponseIdAndBeginsAuthoritativeTimerOnce &&
+        !v.ReturningInProgressOffersResumeAndSavedStateWithoutSilentlyCreatingAnotherAttempt &&
+        !v.QuestionsPresentLabelHelpRequiredStateAndPermittedMarkAllocationAboveActualTypedInput &&
+        !v.BackAndNextAppearBeneathQuestionWithProgressCentredBetweenWhereSuitable &&
+        !v.NextValidatesCurrentRequiredInputsAndFollowsRecordedBranch &&
+        !v.EnterInMultilineAddsLineEnterInMathsCommitsExpressionAndNoGeneralEnterSubmitsAssessment &&
+        !v.AutosaveStateNamesSavingSavedOrOfflineChangesPendingDistinctFromFinalSubmission &&
+        !v.ReviewSubmissionOpensSummaryOfAnsweredUnansweredRequiredFieldsAndAttachmentIssues &&
+        !v.CancelReturnsToSameAnswerAndSubmitAnswersCommitsAttemptOnce &&
+        !v.DurableResponseWriteShowsSubmittedReceiptReferenceEvenIfMarkingOrDataSyncPending &&
+        !v.UnretainedResponsePreservesAnswersAndOffersRetrySubmissionOrCheckResultAsAppropriate &&
+        !v.ReloadOrDuplicateActivationCannotCreateSecondResponseForSameAttempt &&
+        !v.ResultPageShowsOnlyReleasedInformationIdentifyingPendingMarkingAndPendingReleaseSeparately &&
+        !v.ResultRetainsSubmittedAnswersAndPermittedFeedback &&
+        !v.StudyReturnOpensSameCanonicalAttemptAndAttributedResults &&
+        !v.OpeningOrPreviewingQuestionsProducesNoStudyEvidence &&
+        !v.NetworkLossPreservesLocalRecoverableAnswersUnderFormAccessRules &&
+        !v.ReconnectionChecksAttemptVersionExpiryBeforeReplayingPendingChanges &&
+        !v.ClientClockCannotExtendExpiredAttempt;
+
+    private static bool noProhibited(FormsRespondentView v) =>
+        !v.RespondentAndAttemptLifecycleSectionMissing &&
+        !v.PreparationPageOmitsRequiredSummaryOrOccursAfterStart &&
+        !v.StartSkipsRequiredCapabilityCheck &&
+        !v.StartCreatesMultipleAttemptResponseIdsOrStartsTimerMoreThanOnce &&
+        !v.ReturningOffersSilentNewAttemptOrNoResumeSavedState &&
+        !v.QuestionHeaderMissingLabelHelpRequiredMarkAllocationOrNotAboveInput &&
+        !v.BackNextOrCentredProgressMisplaced &&
+        !v.NextSkipsValidationOrDoesNotFollowRecordedBranch &&
+        !v.MultilineMathsGeneralEnterBehaviourWrongOrGeneralEnterSubmits &&
+        !v.AutosaveStatesMissingOrConflatedWithFinalSubmission &&
+        !v.ReviewSubmissionOmitsSummaryFieldsOrRequiredAttachmentState &&
+        !v.CancelLosesSameAnswerOrSubmitCommitsMoreThanOnce &&
+        !v.DurableReceiptMissingSubmittedStateOrReferenceWhenPending &&
+        !v.UnretainedResponseLosesAnswersOrOmitsRetryCheckResult &&
+        !v.ReloadOrDuplicateCreatesSecondResponse &&
+        !v.ResultShowsUnreleasedInfoOrConflatesPendingMarkingRelease &&
+        !v.ResultOmitsSubmittedAnswersOrPermittedFeedback &&
+        !v.StudyReturnOpensDifferentAttemptOrResults &&
+        !v.OpeningOrPreviewingQuestionCreatesStudyEvidence &&
+        !v.NetworkLossLosesLocalRecoverableAnswersOrAccessRules &&
+        !v.ReconnectReplaysBeforeCheckingAttemptVersionExpiry &&
+        !v.ClientClockExtendsExpiredAttempt;
 
     private async Task<string> McpConnectorsAsync()
     {

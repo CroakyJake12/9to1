@@ -322,6 +322,7 @@ public sealed class V10Runtime
         FormsModes = new FormsModesService();
         FormsThemePreview = new FormsThemePreviewService();
         FormsPublication = new FormsPublicationService();
+        FormsRespondent = new FormsRespondentService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -608,6 +609,7 @@ public sealed class V10Runtime
     public IFormsModesService FormsModes { get; }
     public IFormsThemePreviewService FormsThemePreview { get; }
     public IFormsPublicationService FormsPublication { get; }
+    public IFormsRespondentService FormsRespondent { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

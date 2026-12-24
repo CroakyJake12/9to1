@@ -2234,6 +2234,13 @@
       "V10-REQ-02033",
       "V10-REQ-02034",
       "V10-REQ-02035"
+    ],
+    "forms.respondent-attempt-lifecycle": [
+      "V10-REQ-02036",
+      "V10-REQ-02037",
+      "V10-REQ-02038",
+      "V10-REQ-02039",
+      "V10-REQ-02040"
     ]
   },
   "product_checks": [
