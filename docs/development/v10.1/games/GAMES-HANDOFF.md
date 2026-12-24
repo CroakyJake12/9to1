@@ -1259,18 +1259,26 @@ product architecture, not extras.
 - Evidence: `evidence/sg-creation-gallery-20261224.png`, `sg-template-chooser-20261224.png`,
   `sg-template-hitscan-selected-20261224.png`, `sg-script-created-20261224.png`,
   `sg-asset-create-form-20261224.png`, `sg-component-directory-20261224.png`,
-  `scene-graph-foundation-acceptance-20261224.txt`.
+  `sg-component-directory-native-20261224.png`, `scene-graph-foundation-acceptance-20261224.txt`.
 
 ### 28.4 Honest remaining gaps in this pass
 
 - **Shared foundation ownership**: `Haven.SceneGraph` is a candidate; `C-0025` awaits
   `platform-engineering` agreement/integration. Build has not yet been wired to it in this worktree.
-- **UE6 native provider / factories in the Directory and gallery**: the shared registry exposes provider
-  and source-kind metadata and native mappings, and the canonical artifact runtime is validated; native
-  Epic UE6 component definitions are not yet registered as separate Directory tiles, and the gallery's
-  asset tiles currently create/import canonical project resources rather than invoking live UE6
-  `AssetTools` factories through the bridge. When a live editor session is connected, wiring those tiles
-  to native UE6 factories and adding Epic/native, third-party and user-authored provider entries is next.
+- **UE6 native provider / factories in the Directory and gallery**: a native Epic provider is now
+  registered from real UE6 reflection (`GamesUe6NativeCapabilities`, 36 native Entity Framework component
+  classes with 0–38 reflected properties captured from the live sandbox editor; provider `unreal-ue6`,
+  feature `unreal-ue6.entity-framework`, plugin `EntityFramework`), and the Directory also discovers
+  user-authored C# scripts directly from `scripts/**/*.cs` with parsed public properties/methods and an
+  **Open source** action. Directory was lead-observed at 87 components (50 built-in + 36 native +
+  1 user script); `Mesh (UE6)` showed 30 reflected properties and native provider labels
+  (`evidence/sg-component-directory-native-20261224.png`). Native components are marked installed and
+  toggleable through the same capability metadata; the existing project profile predates the native
+  feature default and shows them Available until enabled. Remaining: third-party provider entries are
+  supported by the registry API but none are installed; the gallery's asset tiles still create/import
+  canonical project resources rather than invoking live UE6 `AssetTools` factories through the bridge;
+  native methods/events are documented as engine-owned rather than fabricated; and native components are
+  not yet attachable through the canonical store Inspector (only through the UE6 editor bridge).
 - **UE6 runtime execution of 9to1 built-in components**: the shared canonical runtime executes them with
   real state/events/bindings, including prefabs/templates and undo/redo; mapping those behaviours onto
   UE6 native Entity Framework/Verse runtime for PIE remains modular extension work. The PIE commands

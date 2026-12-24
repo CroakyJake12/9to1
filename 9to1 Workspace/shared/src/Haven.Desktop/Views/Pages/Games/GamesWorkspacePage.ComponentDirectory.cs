@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Haven.Application.Games;
+using Haven.Infrastructure.Games.Unreal;
 using Haven.SceneGraph;
 
 namespace Haven.Desktop.Views.Pages.Games;
@@ -61,7 +62,7 @@ internal sealed partial class GamesWorkspacePage
 
     private Control BuildDirectorySurface()
     {
-        var registry = SceneGraphBuiltInCatalog.CreateRegistry();
+        var registry = BuildDirectoryRegistry();
         var capabilities = _studioCapabilities ??= TryLoadStudioCapabilities();
         var enabledFeatures = capabilities?.EnabledFeatures.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var enabledComponents = capabilities?.EnabledComponents.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -70,6 +71,8 @@ internal sealed partial class GamesWorkspacePage
 
         var components = registry.List(includeHidden: false).Where(definition =>
             search.Length == 0 || DirectoryMatchesComponent(definition, search)).ToArray();
+        foreach (var userDefinition in components.Where(definition => definition.SourceKind == SceneGraphSourceKind.UserAuthored))
+            enabledComponents.Add(userDefinition.Id);
         var features = registry.Features.Where(feature => !feature.Hidden).Where(feature =>
             search.Length == 0 || DirectoryMatchesFeature(feature, search)).ToArray();
         var categories = _directoryTab == "components"
@@ -205,7 +208,7 @@ internal sealed partial class GamesWorkspacePage
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (_disposed || !_componentDirectoryOpen) return;
-            var registry = SceneGraphBuiltInCatalog.CreateRegistry();
+            var registry = BuildDirectoryRegistry();
             var name = registry.Resolve(_directorySelectedId ?? "")?.DisplayName
                 ?? registry.FindFeature(_directorySelectedId ?? "")?.DisplayName;
             if (string.IsNullOrWhiteSpace(name)) return;
@@ -261,6 +264,94 @@ internal sealed partial class GamesWorkspacePage
         || feature.Category.Contains(search, StringComparison.OrdinalIgnoreCase)
         || feature.Tags.Any(tag => tag.Contains(search, StringComparison.OrdinalIgnoreCase));
 
+    private async Task OpenUserComponentSourceAsync(string relativePath)
+    {
+        if (_canonicalProjectRoot is null || _busy || _disposed) return;
+        _componentDirectoryOpen = false;
+        _componentDirectoryHost.Content = null;
+        _creationGalleryOpen = true;
+        _creationView = "root";
+        _creationCategory = "";
+        _creationNotice = "";
+        _creationNoticeIsError = false;
+        await OpenStudioResourceAsync(relativePath);
+        Present();
+    }
+
+    private SceneGraphComponentRegistry BuildDirectoryRegistry()
+    {
+        var registry = GamesUe6NativeCapabilities.CreateRegistry();
+        if (_canonicalProjectRoot is null) return registry;
+        var scripts = Path.Combine(_canonicalProjectRoot, "scripts");
+        if (!Directory.Exists(scripts)) return registry;
+        var providers = false;
+        var index = 0;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(scripts, "*.cs", SearchOption.AllDirectories)
+                .Where(path => !path.Split(Path.DirectorySeparatorChar).Any(part => part.StartsWith(".", StringComparison.Ordinal)))
+                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase).Take(64))
+            {
+                var info = new FileInfo(file);
+                if (info.Length <= 0 || info.Length > 256 * 1024) continue;
+                string source;
+                try { source = File.ReadAllText(file); }
+                catch (IOException) { continue; }
+                catch (UnauthorizedAccessException) { continue; }
+                var relative = Path.GetRelativePath(_canonicalProjectRoot, file).Replace(Path.DirectorySeparatorChar, '/');
+                var className = Path.GetFileNameWithoutExtension(file);
+                var classNameMatch = System.Text.RegularExpressions.Regex.Match(source, @"\bclass\s+([A-Za-z_][A-Za-z0-9_]*)");
+                if (classNameMatch.Success) className = classNameMatch.Groups[1].Value;
+                var properties = new List<SceneGraphPropertyDefinition>();
+                foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(source,
+                    @"public\s+(string|bool|int|long|double|float)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{\s*get;\s*(private\s+|protected\s+|internal\s+)?set;\s*\}"))
+                {
+                    var typeName = match.Groups[1].Value;
+                    var type = typeName == "string" ? SceneGraphValueType.String()
+                        : typeName == "bool" ? SceneGraphValueType.Boolean()
+                        : SceneGraphValueType.Number();
+                    var propertyName = match.Groups[2].Value;
+                    var readOnly = match.Groups[3].Success;
+                    properties.Add(new SceneGraphPropertyDefinition(propertyName, type, null,
+                        "Exposed from the user-authored C# source resource " + relative + ".", "User properties") { Editable = !readOnly, Runtime = readOnly });
+                }
+                var methods = new List<SceneGraphMethodDefinition>();
+                var seenMethods = new HashSet<string>(StringComparer.Ordinal);
+                foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(source,
+                    @"\bpublic\s+void\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*\)"))
+                {
+                    var methodName = match.Groups[1].Value;
+                    if (seenMethods.Add(methodName) && methods.Count < 64)
+                        methods.Add(new SceneGraphMethodDefinition(methodName, "Public parameterless method declared in " + relative + ".", []));
+                }
+                if (!providers)
+                {
+                    registry.RegisterProvider(new SceneGraphProviderInfo("project.user", "Project user-authored scripts",
+                        SceneGraphSourceKind.UserAuthored, null, true, true));
+                    providers = true;
+                }
+                var id = "project.user." + className.ToLowerInvariant() + "." + (++index);
+                var definition = new SceneGraphComponentDefinition(
+                    id, className, SceneGraphComponentCategories.GameplaySystems, "1.0.0",
+                    "User-authored C# component source resource in this project.",
+                    "Discovered directly from " + relative + " in the project's scripts folder. Properties and public parameterless methods are parsed from the real source; the script compiles and runs in the 9to1 C# host when attached to an entity. Editing the source and reopening the directory refreshes this metadata.",
+                    SceneGraphSourceKind.UserAuthored, "project.user", relative,
+                    properties.ToArray(), methods.ToArray(), [],
+                    [new SceneGraphComponentDependency("9to1.core.transform", SceneGraphDependencyKind.Optional, null, "Ordinary entity components sit on an entity with a Transform.")],
+                    [SceneGraphExecutionEnvironment.Editor, SceneGraphExecutionEnvironment.Runtime, SceneGraphExecutionEnvironment.EngineIndependent],
+                    [new SceneGraphLanguageBinding(SceneGraphLanguage.CSharp, true, true, false, true, "User-authored C# component compiled and executed by the 9to1 C# host."),
+                     new SceneGraphLanguageBinding(SceneGraphLanguage.Python, false, false, false, false, "No Python binding is claimed for user-authored C# components.")],
+                    ["user-authored", "csharp", "source"], "code")
+                { Examples = ["Attach through the canonical Inspector's C# component flow; source opens from this directory and from Content Browser project source resources."] };
+                try { registry.Register(definition); }
+                catch (SceneGraphException) { }
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return registry;
+    }
+
     private Control BuildDirectoryDetail(SceneGraphComponentRegistry registry, GamesCapabilityState? capabilities,
         HashSet<string> enabledFeatures, HashSet<string> enabledComponents)
     {
@@ -275,7 +366,8 @@ internal sealed partial class GamesWorkspacePage
                 stack.Children.Add(StudioText("The directory is powered by one shared reflection registry. The Inspector, template chooser, Content Browser, script bindings, Automations Graph and Freefall read these same definitions.", 12.5, FontWeight.Normal, "CuiTextSoftBrush"));
                 return StudioSurface(StudioScroll(stack), new Thickness(16), 16);
             }
-            var enabled = enabledComponents.Contains(definition.Id);
+            var userAuthored = definition.SourceKind == SceneGraphSourceKind.UserAuthored;
+            var enabled = enabledComponents.Contains(definition.Id) || userAuthored;
             var provider = registry.FindProvider(definition.ProviderId);
             var installed = provider?.Installed ?? false;
             var header = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
@@ -293,10 +385,20 @@ internal sealed partial class GamesWorkspacePage
             stack.Children.Add(states);
             stack.Children.Add(StudioText(definition.Summary, 13, FontWeight.Normal, "CuiTextBrush"));
             stack.Children.Add(StudioText(definition.Documentation, 13, FontWeight.Normal, "CuiTextSoftBrush"));
-            var toggle = StudioButton(enabled ? "Disable for project" : "Enable for project", !enabled, () => _ = ToggleDirectoryCapabilityAsync(definition.Id, enabled),
-                enabled ? "close" : "check", compact: true, enabled: !_busy && _canonicalProjectRoot is not null);
-            toggle.HorizontalAlignment = HorizontalAlignment.Left;
-            stack.Children.Add(toggle);
+            if (userAuthored)
+            {
+                var openSource = StudioButton("Open source", false, () => _ = OpenUserComponentSourceAsync(definition.CanonicalImplementationKey), "code", compact: true);
+                openSource.HorizontalAlignment = HorizontalAlignment.Left;
+                stack.Children.Add(openSource);
+                stack.Children.Add(StudioText("User-authored source resource in this project. Its properties and methods are parsed from the real C# file; attach it to an entity through the canonical Inspector or the C# component workflow.", 12.5, FontWeight.Normal, "CuiTextSoftBrush"));
+            }
+            else
+            {
+                var toggle = StudioButton(enabled ? "Disable for project" : "Enable for project", !enabled, () => _ = ToggleDirectoryCapabilityAsync(definition.Id, enabled),
+                    enabled ? "close" : "check", compact: true, enabled: !_busy && _canonicalProjectRoot is not null);
+                toggle.HorizontalAlignment = HorizontalAlignment.Left;
+                stack.Children.Add(toggle);
+            }
             stack.Children.Add(DirectorySection("Dependencies"));
             if (definition.Dependencies.Length == 0)
                 stack.Children.Add(StudioText("No component dependencies.", 12.5, FontWeight.Normal, "CuiTextSoftBrush"));
@@ -455,7 +557,7 @@ internal sealed partial class GamesWorkspacePage
             var state = await _canonicalStore.SetCapabilityAsync(root, capabilityId, !currentlyEnabled, _lifetime.Token);
             _studioCapabilities = state;
             await RefreshCanonicalAsync(root, _lifetime.Token);
-            var registry = SceneGraphBuiltInCatalog.CreateRegistry();
+            var registry = GamesUe6NativeCapabilities.CreateRegistry();
             var name = registry.Resolve(capabilityId)?.DisplayName ?? registry.FindFeature(capabilityId)?.DisplayName ?? capabilityId;
             var message = currentlyEnabled
                 ? "Disabled " + name + " for this project. Attach/creation of dependent capabilities is refused until it is enabled again."

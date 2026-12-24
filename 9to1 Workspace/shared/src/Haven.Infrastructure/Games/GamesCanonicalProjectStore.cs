@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Haven.Application.Automations;
 using Haven.Application.Games;
+using Haven.Infrastructure.Games.Unreal;
 using Haven.SceneGraph;
 
 namespace Haven.Infrastructure.Games;
@@ -1395,7 +1396,7 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
     // ---- Shared Scene Graph capability authoring ---------------------------------
     private const string CapabilitiesKey = "sceneGraphCapabilities";
     private const string PrefabsFolder = "assets/prefabs";
-    private static readonly SceneGraphComponentRegistry SharedRegistry = SceneGraphBuiltInCatalog.CreateRegistry(includeHidden: true);
+    private static readonly SceneGraphComponentRegistry SharedRegistry = GamesUe6NativeCapabilities.CreateRegistry(includeHidden: true);
 
     private static void ValidateBuiltInComponent(GamesCanonicalComponent component, GamesCanonicalScene scene)
     {
@@ -1471,8 +1472,8 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
             if (element.TryGetProperty("enabledFeatures", out _) && element.TryGetProperty("enabledComponents", out _))
                 return NormalizeCapabilities(features, components);
         }
-        var defaultFeatures = SceneGraphBuiltInCatalog.DefaultEnabledFeatureIds()
-            .Where(id => SharedRegistry.FindFeature(id) is not null).ToArray();
+        var defaultFeatures = SharedRegistry.Features.Where(feature => feature.DefaultEnabled && !feature.Hidden)
+            .Select(feature => feature.Id).ToArray();
         var defaultComponents = SceneGraphBuiltInCatalog.ProvidedComponentIds(defaultFeatures, SharedRegistry);
         return NormalizeCapabilities(defaultFeatures, defaultComponents);
     }
