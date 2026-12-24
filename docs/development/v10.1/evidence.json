@@ -2213,6 +2213,13 @@
       "V10-REQ-02018",
       "V10-REQ-02019",
       "V10-REQ-02020"
+    ],
+    "forms.modes-banks-attempts": [
+      "V10-REQ-02021",
+      "V10-REQ-02022",
+      "V10-REQ-02023",
+      "V10-REQ-02024",
+      "V10-REQ-02025"
     ]
   },
   "product_checks": [

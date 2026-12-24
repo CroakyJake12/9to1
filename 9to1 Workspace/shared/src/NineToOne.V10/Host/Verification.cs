@@ -303,6 +303,7 @@ public sealed class VerificationRunner
         await Add(checks, "forms.maths-graphs-uploads-structured", FormsMathsGraphsUploadsStructuredAsync).ConfigureAwait(false);
         await Add(checks, "forms.required-marking-rules", FormsRequiredMarkingRulesAsync).ConfigureAwait(false);
         await Add(checks, "forms.branching-logic-hidden-answers", FormsBranchingLogicHiddenAnswersAsync).ConfigureAwait(false);
+        await Add(checks, "forms.modes-banks-attempts", FormsModesBanksAttemptsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -50218,6 +50219,234 @@ public sealed class VerificationRunner
         !v.ReturningDoesNotRestoreRetainedAnswer &&
         !v.HidingTreatsAccessControlOrRevealsWithheldKeysContent &&
         !v.PreviewUsesRealAnswersOrGraphRunsProductionAction;
+
+    private async Task<string> FormsModesBanksAttemptsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsModesView> ModesAsync(FormsModesRequest request) =>
+            await rt.FormsModes.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ModesAsync(new FormsModesRequest("OpenModeSettings")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Modes, question banks and attempt rules" &&
+               all.Action == "OpenModeSettings" && all.FormId == "form-1" &&
+               all.ModeSummaryLabel == "Test · 2 of 3 questions" &&
+               all.ModeDialogSections.SequenceEqual(
+                   ["Mode", "Attempts", "Timing", "Navigation", "Question selection",
+                    "Result release"], StringComparer.Ordinal) &&
+               all.ActiveMode == "Test" &&
+               all.FormModes.SequenceEqual(["Form", "Test", "Quiz"], StringComparer.Ordinal) &&
+               all.FormBehaviour == "Valid typed responses without correctness unless configured" &&
+               all.TestBehaviour == "Collects assessment for later submission/release" &&
+               all.QuizBehaviour == "Evaluates question by question under configured release rule" &&
+               all.SaveAffectsDraftOnly && all.DraftRevisionBefore == 3 &&
+               all.DraftRevisionAfter == 4 && all.PublishedVersionBefore == 2 &&
+               all.PublishedVersionAfter == 2 &&
+               all.ConversionPreviewShowsInactiveConfigurations &&
+               all.ConversionInactiveConfigurations.SequenceEqual(
+                   ["After each question release", "Back navigation"], StringComparer.Ordinal) &&
+               all.ConversionRetainsDataUntilAuthorRemoves && !all.ConversionAutoRemovesData &&
+               all.MaximumAttempts == 3 &&
+               all.AttemptCountingItems.SequenceEqual(
+                   ["Start", "Submission", "Abandoned recovery"], StringComparer.Ordinal) &&
+               all.AttemptCountingPolicy == "Start, submission and abandoned recovery" &&
+               all.DefaultTimingState == "Off" &&
+               all.TimingFieldsWhenEnabled.SequenceEqual(
+                   ["Duration", "Allow pause", "Expiry behaviour"], StringComparer.Ordinal) &&
+               all.EnablingTimingShowsFields && all.Duration == "45 minutes" &&
+               all.AllowPause && all.ExpiryBehaviour == "Submit retained answers" &&
+               all.ExpiryOptions.SequenceEqual(
+                   ["Submit retained answers", "Close without submission"], StringComparer.Ordinal) &&
+               all.ExpiryEvidenceExplanation ==
+                   "Submit retained answers or close without submission; closed attempts record no submitted answers" &&
+               all.NavigationRules.SequenceEqual(["Back", "Answer edits"], StringComparer.Ordinal) &&
+               all.BackAllowed && all.AnswerEditsAllowed &&
+               all.RulesVisibilityTiming == "Before Start" &&
+               all.RespondentSeesRulesBeforeStart && all.OpeningLinkOrPreparationStartsNoTimer &&
+               all.QuestionSelectionOptions.SequenceEqual(
+                   ["Fixed questions", "Sample from bank"], StringComparer.Ordinal) &&
+               all.SelectionMode == "Sample from bank" &&
+               all.ChooseBankLabel == "Choose bank" &&
+               all.BankListFields.SequenceEqual(
+                   ["Question count", "Version"], StringComparer.Ordinal) &&
+               all.BankListSearchableAuthorised && all.BankId == "bank-1" &&
+               all.BankQuestionCount == 25 && all.BankVersion == "bank-v2" &&
+               all.BankEditorColumns.SequenceEqual(
+                   ["Title", "Type", "Topic"], StringComparer.Ordinal) &&
+               all.BankEditorActions.SequenceEqual(
+                   ["Add", "Edit", "Duplicate", "Remove"], StringComparer.Ordinal) &&
+               all.AddToThisFormDistinctFromEditingBank &&
+               all.SamplingConstraintFields.SequenceEqual(
+                   ["Count", "Topic constraint", "Type constraint"], StringComparer.Ordinal) &&
+               all.SampleCount == 5 && all.TopicConstraint == "Cell biology" &&
+               all.TypeConstraint == "Single choice" && all.PreviewSampleSeed == "seed-1234" &&
+               all.SelectedQuestionVersions.SequenceEqual(
+                   ["field-1@v2", "field-2@v1", "field-3@v2", "field-4@v1", "field-5@v2"],
+                   StringComparer.Ordinal) &&
+               all.ResultingMarkTotal == "10 marks" &&
+               all.PreviewSampleShowsSeedVersionsAndMarkTotal &&
+               all.StartAttemptRecordsSelectionOnce &&
+               all.ReconnectCannotRerollQuestionsOrOptions && all.RecordedSelectionId == "selection-1" &&
+               all.ShuffleQuestions && all.ShuffleOptions && all.SeparateShuffleSwitches &&
+               all.PinnedOrderingDependenciesValidatedBeforeSave &&
+               all.ResultReleaseOptions.SequenceEqual(
+                   ["After each question", "After submission", "After review"],
+                   StringComparer.Ordinal) &&
+               all.ResultRelease == "After submission" && all.EligibleQuizAfterEachQuestion &&
+               all.WithholdCriteria && all.WithholdCorrectAnswers &&
+               all.CriteriaCorrectAnswersWithheldIndependentlyOfReleasedTotal &&
+               all.RespondentReleaseSummary ==
+                   "Total released after submission; criteria and correct answers withheld" &&
+               all.ReleaseSummaryFields.SequenceEqual(
+                   ["Total", "Criteria", "Correct answers"], StringComparer.Ordinal) &&
+               all.GradingPolicyState == "Stale" &&
+               all.OutcomesPendingWhenGradingStaleOrUnavailable &&
+               all.SelfReportedConfidenceSeparateFromDemonstratedMarks &&
+               all.SeparateFromStudyProficiency &&
+               allPass(all) && noProhibited(all),
+            "Forms mode settings/timing/banks/release did not satisfy section declaration, mode summary dialog sections, Form/Test/Quiz behaviours, draft-only save, mode-conversion inactive config preview/retention, maximum attempts/start-submission-abandoned recovery counting, Timing Off-by-default revealed Duration/Allow pause/Expiry, Submit/Close expiry options+evidence explanation, Back/edits navigation state, rules before Start and no timer on link/preparation, Fixed/Sample selection, Choose bank authorised searchable count/version list, bank editor columns/actions with distinct Add to this form, sampling count/topic/type, preview seed/versions/mark total, attempt selection recorded once/no reconnect reroll, separate Shuffle switches/pinned validation, release After-each-eligible-Quiz/After-submission/After-review, independent criteria/correct answer withholding, release summary fields/what respondent sees, stale/unavailable grading pending, or confidence separate from marks/Study proficiency");
+
+        var wrong = await ModesAsync(new FormsModesRequest("",
+            FormId: "", ModeSummaryLabel: "", ModeDialogSections: [], ActiveMode: "Unknown",
+            FormModes: [], FormBehaviour: "", TestBehaviour: "", QuizBehaviour: "",
+            SaveAffectsDraftOnly: false, DraftRevisionBefore: 0, DraftRevisionAfter: 5,
+            PublishedVersionBefore: 0, PublishedVersionAfter: 1,
+            ConversionPreviewShowsInactiveConfigurations: false,
+            ConversionInactiveConfigurations: [], ConversionRetainsDataUntilAuthorRemoves: false,
+            ConversionAutoRemovesData: true, MaximumAttempts: 0, AttemptCountingItems: [],
+            AttemptCountingPolicy: "", DefaultTimingState: "On", TimingFieldsWhenEnabled: [],
+            EnablingTimingShowsFields: false, Duration: "", AllowPause: false,
+            ExpiryBehaviour: "", ExpiryOptions: [], ExpiryEvidenceExplanation: "",
+            NavigationRules: [], BackAllowed: false, AnswerEditsAllowed: false,
+            RulesVisibilityTiming: "After Start", RespondentSeesRulesBeforeStart: false,
+            OpeningLinkOrPreparationStartsNoTimer: false, QuestionSelectionOptions: [],
+            SelectionMode: "Unknown", ChooseBankLabel: "", BankListFields: [],
+            BankListSearchableAuthorised: false, BankId: "", BankQuestionCount: 0,
+            BankVersion: "", BankEditorColumns: [], BankEditorActions: [],
+            AddToThisFormDistinctFromEditingBank: false, SamplingConstraintFields: [],
+            SampleCount: 0, TopicConstraint: "", TypeConstraint: "", PreviewSampleSeed: "",
+            SelectedQuestionVersions: [], ResultingMarkTotal: "",
+            PreviewSampleShowsSeedVersionsAndMarkTotal: false,
+            StartAttemptRecordsSelectionOnce: false,
+            ReconnectCannotRerollQuestionsOrOptions: false, RecordedSelectionId: "",
+            ShuffleQuestions: false, ShuffleOptions: false, SeparateShuffleSwitches: false,
+            PinnedOrderingDependenciesValidatedBeforeSave: false, ResultReleaseOptions: [],
+            ResultRelease: "Unknown", EligibleQuizAfterEachQuestion: false,
+            WithholdCriteria: false, WithholdCorrectAnswers: false,
+            CriteriaCorrectAnswersWithheldIndependentlyOfReleasedTotal: false,
+            RespondentReleaseSummary: "", ReleaseSummaryFields: [],
+            GradingPolicyState: "Fresh", OutcomesPendingWhenGradingStaleOrUnavailable: false,
+            SelfReportedConfidenceSeparateFromDemonstratedMarks: false,
+            SeparateFromStudyProficiency: false,
+            ModesQuestionBanksAndAttemptRulesSectionDeclared: false,
+            ModesQuestionBanksAndAttemptRulesSectionMissing: true,
+            ModeSummaryDialogOmitsModeAttemptsTimingNavigationSelectionOrRelease: true,
+            FormModeDoesNotAcceptTypedResponsesOrRequiresCorrectnessUnnecessarily: true,
+            TestModeDoesNotCollectAssessmentForLaterRelease: true,
+            QuizModeDoesNotEvaluateQuestionByQuestionUnderReleaseRule: true,
+            SaveSettingsPublishesOrChangesLiveVersion: true,
+            ModeConversionHidesInactiveConfigOrRemovesDataAutomatically: true,
+            AttemptsOmitMaxAttemptsOrCountingSemantics: true,
+            TimingNotOffByDefaultOrEnablingOmitsFields: true,
+            ExpiryOmitsSubmitCloseOptionsOrEvidenceExplanation: true,
+            NavigationOmitsBackOrEditState: true,
+            RulesHiddenBeforeStartOrOpeningLinkStartsTimer: true,
+            SelectionOmitsFixedOrSampleFromBank: true,
+            ChooseBankOmitsSearchAuthorisationCountOrVersion: true,
+            BankEditorOmitsColumnsActionsOrMergesAddToFormWithEditBank: true,
+            SamplingOmitsCountTopicOrTypeConstraints: true,
+            PreviewSampleOmitsSeedVersionsOrMarkTotal: true,
+            StartingAttemptDoesNotRecordSelectionOnceOrReconnectRerolls: true,
+            ShuffleSwitchesMergedOrPinnedDependenciesNotValidatedBeforeSave: true,
+            ResultReleaseOmitsAfterEachQuestionSubmissionOrReview: true,
+            CriteriaOrCorrectAnswersNotWithheldIndependentlyOfTotal: true,
+            ReleaseSummaryDoesNotStateWhatRespondentWillSee: true,
+            StaleOrUnavailableGradingPolicyDoesNotLeaveOutcomesPending: true,
+            SelfReportedConfidenceMixesWithDemonstratedMarksOrStudyProficiency: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/summary/sections/mode/behaviour/draft/version/config/attempt/timing/expiry/navigation/selection/bank/editor/sampling/preview/selection-record/shuffle/release/withhold/summary/grading/confidence inputs, invalid counts/states/revisions/options or prohibited mode-summary/Form/Test/Quiz/save/conversion/attempt/timing/expiry/navigation/before-start/selection/bank/editor/sampling/preview/attempt-record/shuffle/release/withhold/summary/grading/confidence safeguards were treated as valid");
+
+        return "Forms modes, question banks and attempt rules: outline mode summary opens a dialog with Mode, Attempts, Timing, Navigation, Question selection and Result release; Form accepts valid typed responses without correctness unless configured, Test collects assessment for later submission/release, Quiz evaluates question-by-question under its release rule; Save settings changes the draft only, and mode conversion previews inactive marking/navigation config while retaining data until deliberately removed. Attempts shows max attempts and Start/Submission/Abandoned-recovery counting; Timing is Off by default and enabling reveals Duration, Allow pause and Expiry behaviour; expiry offers Submit retained answers or Close without submission with an evidence explanation; Navigation states Back and edit permissions; respondent sees rules before Start and opening link/preparation starts no timer. Question selection offers Fixed questions and Sample from bank; Choose bank opens a searchable authorised list with count/version; bank editor shows Title/Type/Topic and Add/Edit/Duplicate/Remove with Add to this form distinct; sampling specifies count/topic/type constraints; Preview sample shows seed/selected versions/mark total; a real attempt records its selection once so reconnecting cannot reroll questions/options. Shuffle questions and Shuffle options are separate switches with pinned ordering dependencies validated before save; Result release offers After each question for eligible Quiz fields, After submission and After review; criteria/correct answers can be withheld independently of a released total; the summary states exactly what the respondent sees; stale/unavailable grading leaves outcomes pending; self-reported confidence remains separate from demonstrated marks and Study proficiency. Validation certified\";";
+    }
+
+    private static bool allPass(FormsModesView v) =>
+        v.ModesQuestionBanksAndAttemptRulesSectionDeclared &&
+        v.ModeSummaryOpensDialogWithModeAttemptsTimingNavigationQuestionSelectionAndResultReleaseSections &&
+        v.FormAcceptsValidTypedResponsesWithoutCorrectnessUnlessConfigured &&
+        v.TestCollectsAssessmentForLaterSubmissionRelease &&
+        v.QuizEvaluatesQuestionByQuestionUnderConfiguredReleaseRule &&
+        v.SaveSettingsChangesDraftOnly &&
+        v.ModeConversionPreviewsInactiveMarkingAndNavigationRetainingDataUntilAuthorRemovesIt &&
+        v.AttemptsShowsMaxAttemptsAndStartSubmissionAbandonedRecoveryCounting &&
+        v.TimingOffByDefaultAndEnablingRevealsDurationAllowPauseAndExpiryBehaviour &&
+        v.ExpiryOffersSubmitRetainedAnswersOrCloseWithoutSubmissionWithEvidenceExplanation &&
+        v.NavigationStatesWhetherBackAndAnswerEditsAllowed &&
+        v.RespondentSeesRulesBeforeStartAndOpeningLinkOrPreparationStartsNoTimer &&
+        v.QuestionSelectionOffersFixedQuestionsAndSampleFromBank &&
+        v.ChooseBankOpensSearchableAuthorisedBankListWithQuestionCountAndVersion &&
+        v.BankEditorShowsTitleTypeTopicAndAddEditDuplicateRemoveWithAddToThisFormDistinct &&
+        v.SamplingSettingsSpecifyCountTopicAndTypeConstraints &&
+        v.PreviewSampleShowsSeedSelectedQuestionVersionsAndResultingMarkTotal &&
+        v.StartingRealAttemptRecordsSelectionOnceAndReconnectCannotReroll &&
+        v.ShuffleQuestionsAndShuffleOptionsSeparateSwitchesWithPinnedDependencyValidationBeforeSave &&
+        v.ResultReleaseOffersAfterEachQuestionForEligibleQuizAfterSubmissionAndAfterReview &&
+        v.CriteriaAndCorrectAnswersWithheldIndependentlyOfReleasedTotal &&
+        v.SummaryStatesExactlyWhatRespondentWillSee &&
+        v.StaleOrUnavailableGradingPolicyLeavesOutcomesPending &&
+        v.SelfReportedConfidenceQuestionsSeparateFromDemonstratedMarksAndStudyProficiency;
+
+    private static bool all0(FormsModesView v) =>
+        !v.ModesQuestionBanksAndAttemptRulesSectionDeclared &&
+        !v.ModeSummaryOpensDialogWithModeAttemptsTimingNavigationQuestionSelectionAndResultReleaseSections &&
+        !v.FormAcceptsValidTypedResponsesWithoutCorrectnessUnlessConfigured &&
+        !v.TestCollectsAssessmentForLaterSubmissionRelease &&
+        !v.QuizEvaluatesQuestionByQuestionUnderConfiguredReleaseRule &&
+        !v.SaveSettingsChangesDraftOnly &&
+        !v.ModeConversionPreviewsInactiveMarkingAndNavigationRetainingDataUntilAuthorRemovesIt &&
+        !v.AttemptsShowsMaxAttemptsAndStartSubmissionAbandonedRecoveryCounting &&
+        !v.TimingOffByDefaultAndEnablingRevealsDurationAllowPauseAndExpiryBehaviour &&
+        !v.ExpiryOffersSubmitRetainedAnswersOrCloseWithoutSubmissionWithEvidenceExplanation &&
+        !v.NavigationStatesWhetherBackAndAnswerEditsAllowed &&
+        !v.RespondentSeesRulesBeforeStartAndOpeningLinkOrPreparationStartsNoTimer &&
+        !v.QuestionSelectionOffersFixedQuestionsAndSampleFromBank &&
+        !v.ChooseBankOpensSearchableAuthorisedBankListWithQuestionCountAndVersion &&
+        !v.BankEditorShowsTitleTypeTopicAndAddEditDuplicateRemoveWithAddToThisFormDistinct &&
+        !v.SamplingSettingsSpecifyCountTopicAndTypeConstraints &&
+        !v.PreviewSampleShowsSeedSelectedQuestionVersionsAndResultingMarkTotal &&
+        !v.StartingRealAttemptRecordsSelectionOnceAndReconnectCannotReroll &&
+        !v.ShuffleQuestionsAndShuffleOptionsSeparateSwitchesWithPinnedDependencyValidationBeforeSave &&
+        !v.ResultReleaseOffersAfterEachQuestionForEligibleQuizAfterSubmissionAndAfterReview &&
+        !v.CriteriaAndCorrectAnswersWithheldIndependentlyOfReleasedTotal &&
+        !v.SummaryStatesExactlyWhatRespondentWillSee &&
+        !v.StaleOrUnavailableGradingPolicyLeavesOutcomesPending &&
+        !v.SelfReportedConfidenceQuestionsSeparateFromDemonstratedMarksAndStudyProficiency;
+
+    private static bool noProhibited(FormsModesView v) =>
+        !v.ModesQuestionBanksAndAttemptRulesSectionMissing &&
+        !v.ModeSummaryDialogOmitsModeAttemptsTimingNavigationSelectionOrRelease &&
+        !v.FormModeDoesNotAcceptTypedResponsesOrRequiresCorrectnessUnnecessarily &&
+        !v.TestModeDoesNotCollectAssessmentForLaterRelease &&
+        !v.QuizModeDoesNotEvaluateQuestionByQuestionUnderReleaseRule &&
+        !v.SaveSettingsPublishesOrChangesLiveVersion &&
+        !v.ModeConversionHidesInactiveConfigOrRemovesDataAutomatically &&
+        !v.AttemptsOmitMaxAttemptsOrCountingSemantics &&
+        !v.TimingNotOffByDefaultOrEnablingOmitsFields &&
+        !v.ExpiryOmitsSubmitCloseOptionsOrEvidenceExplanation &&
+        !v.NavigationOmitsBackOrEditState &&
+        !v.RulesHiddenBeforeStartOrOpeningLinkStartsTimer &&
+        !v.SelectionOmitsFixedOrSampleFromBank &&
+        !v.ChooseBankOmitsSearchAuthorisationCountOrVersion &&
+        !v.BankEditorOmitsColumnsActionsOrMergesAddToFormWithEditBank &&
+        !v.SamplingOmitsCountTopicOrTypeConstraints &&
+        !v.PreviewSampleOmitsSeedVersionsOrMarkTotal &&
+        !v.StartingAttemptDoesNotRecordSelectionOnceOrReconnectRerolls &&
+        !v.ShuffleSwitchesMergedOrPinnedDependenciesNotValidatedBeforeSave &&
+        !v.ResultReleaseOmitsAfterEachQuestionSubmissionOrReview &&
+        !v.CriteriaOrCorrectAnswersNotWithheldIndependentlyOfTotal &&
+        !v.ReleaseSummaryDoesNotStateWhatRespondentWillSee &&
+        !v.StaleOrUnavailableGradingPolicyDoesNotLeaveOutcomesPending &&
+        !v.SelfReportedConfidenceMixesWithDemonstratedMarksOrStudyProficiency;
 
     private async Task<string> McpConnectorsAsync()
     {
