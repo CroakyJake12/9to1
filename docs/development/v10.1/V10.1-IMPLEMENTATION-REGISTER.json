@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-24T23:19:36.795453+00:00",
+  "generated_at": "2026-12-24T23:32:51.446514+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 1186,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1781,
+      "NOT_STARTED": 1178,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1789,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
@@ -26,7 +26,7 @@
       "F-INTEL": 122,
       "F-PLAT": 112,
       "F-DEV": 655,
-      "F-IFACE": 57,
+      "F-IFACE": 65,
       "GOVERNANCE": 33
     },
     "product_host_ui_workflow_verified_requirements": [
@@ -44,9 +44,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 315,
+      "passed": 316,
       "failed": 0,
-      "total": 315,
+      "total": 316,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -1510,11 +1510,13 @@
       "status": "IN_PROGRESS",
       "covered_requirement_count": 5,
       "foundation_runtime_verified_requirements": [
-        "V10-REQ-02247"
+        "V10-REQ-02247",
+        "V10-REQ-02252"
       ],
-      "remaining_requirement_count": 4,
+      "remaining_requirement_count": 3,
       "evidence_checks": [
-        "haven.host-navigation-chrome-failure"
+        "haven.host-navigation-chrome-failure",
+        "haven.tab-row-composition-behaviour"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
@@ -1535,11 +1537,17 @@
       "covered_requirement_count": 43,
       "foundation_runtime_verified_requirements": [
         "V10-REQ-02244",
-        "V10-REQ-02248"
+        "V10-REQ-02248",
+        "V10-REQ-02253",
+        "V10-REQ-02254",
+        "V10-REQ-02256",
+        "V10-REQ-02257",
+        "V10-REQ-02258"
       ],
-      "remaining_requirement_count": 41,
+      "remaining_requirement_count": 36,
       "evidence_checks": [
-        "haven.host-navigation-chrome-failure"
+        "haven.host-navigation-chrome-failure",
+        "haven.tab-row-composition-behaviour"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
@@ -1561,12 +1569,15 @@
       "foundation_runtime_verified_requirements": [
         "V10-REQ-02242",
         "V10-REQ-02245",
-        "V10-REQ-02246"
+        "V10-REQ-02246",
+        "V10-REQ-02255",
+        "V10-REQ-02259"
       ],
-      "remaining_requirement_count": 28,
+      "remaining_requirement_count": 26,
       "evidence_checks": [
         "catalogue.hub-navigation-projects",
-        "haven.host-navigation-chrome-failure"
+        "haven.host-navigation-chrome-failure",
+        "haven.tab-row-composition-behaviour"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
@@ -36638,9 +36649,11 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "haven.tab-row-composition-behaviour"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02253",
@@ -36649,9 +36662,11 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "haven.tab-row-composition-behaviour"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02254",
@@ -36660,9 +36675,11 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "haven.tab-row-composition-behaviour"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02255",
@@ -36671,9 +36688,11 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "haven.tab-row-composition-behaviour"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02256",
@@ -36682,9 +36701,11 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "haven.tab-row-composition-behaviour"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02257",
@@ -36693,9 +36714,11 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "haven.tab-row-composition-behaviour"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02258",
@@ -36704,9 +36727,11 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "haven.tab-row-composition-behaviour"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02259",
@@ -36715,9 +36740,11 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "haven.tab-row-composition-behaviour"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02260",

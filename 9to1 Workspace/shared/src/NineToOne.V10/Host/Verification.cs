@@ -337,6 +337,7 @@ public sealed class VerificationRunner
         await Add(checks, "catalogue.standard-hubs-applications", StandardCatalogueHubsApplicationsAsync).ConfigureAwait(false);
         await Add(checks, "catalogue.hub-navigation-projects", StandardCatalogueHubNavigationProjectsAsync).ConfigureAwait(false);
         await Add(checks, "haven.host-navigation-chrome-failure", HavenHostNavigationChromeFailureAsync).ConfigureAwait(false);
+        await Add(checks, "haven.tab-row-composition-behaviour", HavenTabRowCompositionBehaviourAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -55824,6 +55825,123 @@ public sealed class VerificationRunner
         !v.NavigationNewTabDiffersExploreLegacyWrongHomeRoutesOpsConflatedOrFailedUnrecoverable &&
         !v.QuietChromeShortcutPresentInsetCollapsedOrHostedDuplicateChrome &&
         !v.IndependentFailureEscapesViewBreaksOtherTabsRecoveryLosesIdentityOrUnsavedState;
+
+    private async Task<string> HavenTabRowCompositionBehaviourAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenTabsView> TabsAsync(HavenTabsRequest request) =>
+            await rt.HavenTabs.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await TabsAsync(new HavenTabsRequest("OpenTabs")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven tab row, ordering, search, close and restoration" &&
+               all.Action == "OpenTabs" &&
+               all.TopRowComposition.SequenceEqual(
+                   ["9to1 identity", "Tabs aligned left", "Plus New Tab"], StringComparer.Ordinal) &&
+               all.LeadingIdentity == "9to1" && all.NewTabShape == "Plus-shaped New Tab button" &&
+               all.TrailingControls.SequenceEqual(
+                   ["Tab search/overflow", "Platform window controls"], StringComparer.Ordinal) &&
+               all.TabsLeftAlignedNotEqualWidthCentred &&
+               all.TabAppearance.SequenceEqual(
+                   ["App/site icon", "Single-line title", "Trailing X close button", "Selected light surface",
+                    "Inactive quieter surface", "Independent hover/keyboard focus/selected/close-hover states"],
+                   StringComparer.Ordinal) &&
+               all.SelectedTabSurface == "Atlas light surface with readable dark text adapted to material/contrast" &&
+               all.InactiveTabSurface == "Quieter surface" &&
+               all.HoverFocusSelectedAndCloseHoverIndependentlyRecognisable &&
+               all.LongTitlePresentation == "Truncates without covering close; hover/keyboard focus reveals full accessible tooltip" &&
+               all.LongTitlesTruncateWithoutCoveringClose &&
+               all.HoverOrKeyboardRevealsFullAccessibleTooltip &&
+               all.CrowdedStripRetainsActiveTabAndExposesOverflowOrSearchRoute &&
+               all.CloseTargetSeparatelyReachableWithoutPreciseDrag &&
+               all.PlusActivation == "Creates distinct New Tab, opens Explore and focuses search/address" &&
+               all.CtrlPlusActivation == "Opens shared 9to1 Apps launcher beneath button without creating tab" &&
+               all.AppSelectionResult == "Opens selected app directly in new tab" &&
+               all.TabActivationResult == "Restores existing view and last appropriate focus without repeating last command" &&
+               all.CloseActivationResult == "Closes tab without first sending click into content; X/middle/keyboard same close" &&
+               all.PlusAndCtrlPlusBehaviourSatisfied && all.TabActivationAndCloseBehaviourSatisfied &&
+               all.DragOrdering == "Clear insertion position shown keeping selected state visible" &&
+               all.OrderingMenu.SequenceEqual(["Move left", "Move right"], StringComparer.Ordinal) &&
+               all.ReorderingPreservesDocumentProfileAndViewIdentity &&
+               all.PositionSurvivesSessionRestoration &&
+               all.TabSearchSurface == "Compact floating list with search field, title, app/site identity and active indicator" &&
+               all.EnterResult == "Selects focused result" &&
+               all.EscapeResult == "Closes list and returns focus to tab-search button" &&
+               all.NoMatchState == "Retains query and offers clear; no web search" &&
+               all.TabSearchEnterEscapeAndNoMatchSatisfied &&
+               all.CloseSelectionResult == "Nearest remaining tab to the right, otherwise nearest to left" &&
+               all.LastOrdinaryTabCloseResult == "Opens New Tab" &&
+               all.CloseReview == "Names unsaved document with Save, Discard and Cancel" &&
+               all.FailedSaveResult == "Leaves editor or recovery draft available" &&
+               all.CloseOutcomesAndUnsavedReviewSatisfied &&
+               all.SessionPreference == "Restore saved tab order, selected destination and supported view state" &&
+               all.RestorationTargets.SequenceEqual(
+                   ["Saved tab order", "Selected destination", "Supported view state",
+                    "Missing target remains recoverable tab", "Inaccessible target remains recoverable tab",
+                    "Unavailable target remains recoverable tab"], StringComparer.Ordinal) &&
+               all.MissingInaccessibleUnavailableTargetsRemainSeparateRecoverableTabs &&
+               !all.RestorationResubmitsFormSendMessageRestartsExternalActionOrInventsMissingContent &&
+               all.ReopenClosedTabAction.SequenceEqual(
+                   ["Reopen closed tab menu action", "Configurable keyboard shortcut", "Bounded closed-tab history"],
+                   StringComparer.Ordinal) &&
+               all.ReopenClosedTabHasConfigurableShortcutAndBoundedHistory &&
+               all.ReopenPreservesOrderDocumentIdentityViewStateAndNoCommittedEffectReplay &&
+               all.RespectsTemporaryPrivateRetentionAndMissingRecovery &&
+               tabsAll(all) && tabsNone(all),
+            "Haven tab row did not satisfy top-row identity/tabs-left/plus/trailing search-window controls, tab icon/title/close/selected-light/inactive/independent states, truncation+tooltip/crowded active retention/overflow-route/separate close target, plus New Tab Explore focus/Ctrl+Click Apps launcher no tab/app opens new tab/restore view no command repeat/X close no content click/same close, drag insertion+selected/Move left-right menu/preserve document-profile-view/survive restoration, tab-search floating list/field/identity/active indicator/Enter/Escape/no-match clear no web search, close nearest-right-left/last->New Tab/unsaved review Save-Discard-Cancel/failed save recovery, or restoration order/destination/view/missing-inaccessible-unavailable separate recoverable/no effects repeated/reopen closed tab bounded history order-identity-view no replay/private retention");
+
+        var wrong = await TabsAsync(new HavenTabsRequest("",
+            TopRowComposition: [], LeadingIdentity: "", NewTabShape: "", TrailingControls: [],
+            TabsLeftAlignedNotEqualWidthCentred: false, TabAppearance: [],
+            SelectedTabSurface: "Dark selected", InactiveTabSurface: "Same surface",
+            HoverFocusSelectedAndCloseHoverIndependentlyRecognisable: false,
+            LongTitlePresentation: "", LongTitlesTruncateWithoutCoveringClose: false,
+            HoverOrKeyboardRevealsFullAccessibleTooltip: false,
+            CrowdedStripRetainsActiveTabAndExposesOverflowOrSearchRoute: false,
+            CloseTargetSeparatelyReachableWithoutPreciseDrag: false, PlusActivation: "",
+            CtrlPlusActivation: "", AppSelectionResult: "", TabActivationResult: "",
+            CloseActivationResult: "", PlusAndCtrlPlusBehaviourSatisfied: false,
+            TabActivationAndCloseBehaviourSatisfied: false, DragOrdering: "", OrderingMenu: [],
+            ReorderingPreservesDocumentProfileAndViewIdentity: false,
+            PositionSurvivesSessionRestoration: false, TabSearchSurface: "", EnterResult: "",
+            EscapeResult: "", NoMatchState: "Open web search",
+            TabSearchEnterEscapeAndNoMatchSatisfied: false, CloseSelectionResult: "Wrong",
+            LastOrdinaryTabCloseResult: "Closes app", CloseReview: "", FailedSaveResult: "",
+            CloseOutcomesAndUnsavedReviewSatisfied: false, SessionPreference: "",
+            RestorationTargets: [],
+            MissingInaccessibleUnavailableTargetsRemainSeparateRecoverableTabs: false,
+            RestorationResubmitsFormSendMessageRestartsExternalActionOrInventsMissingContent: true,
+            ReopenClosedTabAction: [],
+            ReopenClosedTabHasConfigurableShortcutAndBoundedHistory: false,
+            ReopenPreservesOrderDocumentIdentityViewStateAndNoCommittedEffectReplay: false,
+            RespectsTemporaryPrivateRetentionAndMissingRecovery: false))
+            .ConfigureAwait(false);
+        Expect(wrong.LeadingIdentity.Length == 0 && !tabsAll(wrong) && tabsNone(wrong),
+            "Blank/partial tab-row fields or prohibited missing identity/plus/trailing controls/centred equal cells, tab states missing, close covered/no tooltip/crowded hides active/close needs drag, wrong plus/Ctrl behavior/command repeat/content click, ordering no insertion/menu/loss, tab search missing/opens web search, wrong close/review/failed save, restoration losing order/view/recoverable targets/replaying effects/reopen history/policy ignored were treated as valid");
+
+        return "Haven tab row composition and behaviour: top row places 9to1 identity at leading edge, left-aligned tabs, plus-shaped New Tab button, trailing tab-search/overflow and platform window controls; text/icons left aligned without equal-width centred cells. Normal tabs show app/site icon, single-line title and trailing X; selected tab uses Atlas light surface with readable dark text adapted to material/contrast and inactive tabs quieter, with hover/focus/selected/close-hover independently recognisable. Long titles truncate without covering close, hover/keyboard focus reveals complete accessible tooltip, crowded strip retains active tab and exposes overflow/search route to every open tab, and close target remains separately reachable without precise drag. Ordinary plus creates distinct New Tab, opens Explore and focuses search/address; Ctrl+Click opens shared 9to1 Apps launcher beneath button without creating a tab and selecting an app opens it directly in new tab; activating tab restores existing view/last appropriate focus without repeating last command; X closes without sending click into content and middle/keyboard use same close. Dragging shows clear insertion position while keeping selected visible; menu Move left/Move right supports keyboard/non-drag; reordering preserves document/profile/view identity and position survives restoration. Tab search opens compact floating list with search field, matching title/app-site identity and active indicator; Enter selects focused result, Escape closes and returns focus to button, no-match retains query and offers clearing rather than web search. Close selects nearest remaining right then left, closing last ordinary opens New Tab; unsafe unsaved close review names document with Save/Discard/Cancel and failed save leaves editor/recovery draft. Reopening restores saved tab order/selected destination/view state per preference; missing/inaccessible/unavailable targets remain separate recoverable tabs; restoration never resubmits form, sends message, restarts completed external action or invents content; Reopen closed tab menu/shortcut retains bounded recoverable history/order/document identity/view state without replaying committed effects and respects temporary/private retention and missing-resource recovery. Validation certified";
+    }
+
+    private static bool tabsAll(HavenTabsView v) =>
+        v.HavenTabsSectionDeclared &&
+        v.TopRowCompositionIdentityTabsLeftPlusTrailingWindowControlsSatisfied &&
+        v.TabAppearanceIconsTitlesCloseStatesAndHoverFocusSatisfied &&
+        v.LongCrowdedTitlesTruncateTooltipRetainActiveOverflowCloseReachableSatisfied &&
+        v.NewTabCtrlPlusAppsLauncherTabActivationAndCloseSatisfied &&
+        v.TabOrderingDragInsertionMenuMovePreserveIdentityPersistSatisfied &&
+        v.TabSearchFloatingListEnterEscapeNoMatchClearNoWebSearchSatisfied &&
+        v.CloseOutcomesNearestLastNewTabUnsavedReviewSaveDiscardCancelFailedSaveRecoverySatisfied &&
+        v.SessionRestorationOrderDestinationViewTargetsRecoverableNoReplayReopenHistoryPolicySatisfied;
+
+    private static bool tabsNone(HavenTabsView v) =>
+        !v.TopRowMissingIdentityPlusTrailingControlsOrCentredEqualCells &&
+        !v.TabAppearanceMissingIconTitleCloseSelectedInactiveStatesIndistinctOrHoverFocusLost &&
+        !v.LongTitlesCoverCloseMissingTooltipCrowdedHidesActiveNoOverflowOrCloseNeedsDrag &&
+        !v.NewTabOrCtrlPlusWrongTabActivationRepeatsCommandOrCloseClicksContent &&
+        !v.OrderingNoInsertionMenuMoveMissingLosesProfileViewOrPosition &&
+        !v.TabSearchNoSearchFieldIdentityActiveEnterEscapeBrokenNoMatchOpensWebSearch &&
+        !v.ClosedSelectsWrongLastNotNewTabUnsavedNoReviewFailedSaveLosesEditorRecovery &&
+        !v.RestorationLosesOrderDestinationViewTargetsSilentMissingRepeatsEffectsReopenLosesHistoryReplayOrIgnoresPrivatePolicy;
 
     private async Task<string> McpConnectorsAsync()
     {

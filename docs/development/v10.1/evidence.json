@@ -2468,6 +2468,16 @@
       "V10-REQ-02246",
       "V10-REQ-02247",
       "V10-REQ-02248"
+    ],
+    "haven.tab-row-composition-behaviour": [
+      "V10-REQ-02252",
+      "V10-REQ-02253",
+      "V10-REQ-02254",
+      "V10-REQ-02255",
+      "V10-REQ-02256",
+      "V10-REQ-02257",
+      "V10-REQ-02258",
+      "V10-REQ-02259"
     ]
   },
   "product_checks": [

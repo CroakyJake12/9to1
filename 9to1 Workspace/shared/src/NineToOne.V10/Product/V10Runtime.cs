@@ -353,6 +353,7 @@ public sealed class V10Runtime
         StandardCatalogue = new StandardCatalogueService();
         StandardCatalogueNavigation = new StandardCatalogueNavigationService();
         HavenHost = new HavenHostService();
+        HavenTabs = new HavenTabsService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -670,6 +671,7 @@ public sealed class V10Runtime
     public IStandardCatalogueService StandardCatalogue { get; }
     public IStandardCatalogueNavigationService StandardCatalogueNavigation { get; }
     public IHavenHostService HavenHost { get; }
+    public IHavenTabsService HavenTabs { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
