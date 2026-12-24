@@ -1,91 +1,59 @@
 <Cui id="dev.contextual-agent" version="1">
   <Actions>
-    <Action name="devagent.toggle" command="devagent.toggle" />
     <Action name="devagent.close" command="devagent.close" />
-    <Action name="devagent.start-context" command="devagent.start-context" />
     <Action name="devagent.open-placement" command="devagent.open-placement" />
-    <Action name="devagent.set-permission" command="devagent.set-permission" />
-    <Action name="devagent.add-targets" command="devagent.add-targets" />
-    <Action name="devagent.open-spaces" command="devagent.open-spaces" />
+    <Action name="devagent.set-permission" command="devagent.set-permission" parameter="{Binding perm.Key}" />
     <Action name="devagent.open-design" command="devagent.open-design" />
-    <Action name="devagent.check-data" command="devagent.check-data" />
-    <Action name="devagent.check-stacks" command="devagent.check-stacks" />
+    <Action name="devagent.open-spaces" command="devagent.open-spaces" />
   </Actions>
   <Theme Name="user_preference">
-    <Page id="devagent-page">
-      <Container id="devagent-panel" Type="Vertical Stack" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="6" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding DevAgent.PanelOpen}" AccessibleName="Development contextual agent placement and review boundaries">
-        <Text id="devagent-title" Text="{Binding DevAgent.Title}" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
-        <Text id="devagent-status" Text="{Binding DevAgent.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-        <Container id="devagent-context-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="devagent-context-heading" Text="Development context (Code, Sites, Stacks, Build start; synthetic only)" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
-          <Container id="devagent-context-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="devagent-context-id" Column="0" Type="Text" Value="{Binding DevAgent.ContextId, mode=TwoWay}" placeholdertext="Context identity" accessible-name="Development context identity" MinHeight="28" />
-            <Input id="devagent-project-id" Column="1" Type="Text" Value="{Binding DevAgent.ProjectId, mode=TwoWay}" placeholdertext="Project identity" accessible-name="Project identity" MinHeight="28" />
+    <Page id="devagent-page" OwnsBackdrop="False">
+      <Container id="devagent-panel" Type="Grid" RowSizes="Auto 1fr Auto" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                 Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18"
+                 AccessibleName="Development agent">
+        <Container Row="0" Type="Grid" ColumnSizes="1fr Auto" CellGap="6" Padding="14 12 12 10"
+                   BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+          <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+            <Text Text="Development agent" FontSize="15" FontWeight="750" />
+            <Text Text="Code, Sites, Stacks &amp; Build boundaries" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
-          <Container id="devagent-context-row2" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="devagent-entry-surface" Column="0" Type="Text" Value="{Binding DevAgent.EntrySurface, mode=TwoWay}" placeholdertext="Entry: code, sites, stacks, build-start" accessible-name="Entry surface" MinHeight="28" />
-            <Input id="devagent-project-revision" Column="1" Type="Text" Value="{Binding DevAgent.ProjectRevision, mode=TwoWay}" placeholdertext="Project revision" accessible-name="Project revision" MinHeight="28" />
-          </Container>
-          <Input id="devagent-requested-change" Type="Text" Value="{Binding DevAgent.RequestedChange, mode=TwoWay}" placeholdertext="Requested change" accessible-name="Requested change" MinHeight="28" />
-          <Input id="devagent-conditions" Type="Text" Value="{Binding DevAgent.CompletionConditions, mode=TwoWay}" placeholdertext="Completion conditions: condition-1,condition-2" accessible-name="Completion conditions" MinHeight="28" />
-          <Input id="devagent-selected-files" Type="Text" Value="{Binding DevAgent.SelectedFiles, mode=TwoWay}" placeholdertext="Selected files: fileId|path|revision;..." accessible-name="Selected files" MinHeight="28" />
-          <Input id="devagent-specification" Type="Text" Value="{Binding DevAgent.Specification, mode=TwoWay}" placeholdertext="Specification" accessible-name="Specification" MinHeight="28" />
-          <Input id="devagent-instructions" Type="Text" Value="{Binding DevAgent.ExistingInstructions, mode=TwoWay}" placeholdertext="Existing project instructions" accessible-name="Existing instructions" MinHeight="28" />
-          <Input id="devagent-configuration" Type="Text" Value="{Binding DevAgent.ExistingConfiguration, mode=TwoWay}" placeholdertext="Existing project configuration" accessible-name="Existing configuration" MinHeight="28" />
-          <Button id="devagent-start-context" action="devagent.start-context" content="Start context" HorizontalAlignment="Left" Interactive="{Binding DevAgent.CanStartContext}" MinHeight="32" CornerRadius="10" />
-          <Text id="devagent-context-message" Text="{Binding DevAgent.ContextMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Button Column="1" Action="devagent.close" AccessibleName="Close development agent" Tooltip="Close"
+                  Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent"
+                  Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10" FontSize="16">×</Button>
         </Container>
-        <Container id="devagent-placement-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="devagent-placement-heading" Text="Shared contextual Agent entry, context targets, permission and Spaces" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
-          <Button id="devagent-open-placement" action="devagent.open-placement" content="Open agent entry" HorizontalAlignment="Left" Interactive="{Binding DevAgent.CanOpenPlacement}" MinHeight="32" CornerRadius="10" />
-          <Text id="devagent-placement-message" Text="{Binding DevAgent.PlacementMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-          <Container id="devagent-permission-row" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="devagent-permission-level" Column="0" Type="Text" Value="{Binding DevAgent.PermissionLevel, mode=TwoWay}" placeholdertext="Permission: ask, read-only, allow-actions" accessible-name="Agent permission level" MinHeight="28" />
-            <Button id="devagent-set-permission" Column="1" action="devagent.set-permission" content="Set permission" Interactive="{Binding DevAgent.CanSetPermission}" MinHeight="32" CornerRadius="10" />
+
+        <Container Row="1" Type="Vertical Stack" CellGap="12" Padding="14 12" VerticalScrolling="True" HorizontalScrolling="False">
+          <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
+                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+            <Text Text="APPROVAL MODE" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Choose how changes proposed by the development agent are reviewed inside your project." FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Container Type="Wrap" CellGap="6">
+              <Repeat Source="{Binding DevAgent.Permissions}" As="perm" Key="{Binding perm.Key}">
+                <Button Action="devagent.set-permission" Content="{Binding perm.Label}" Selected="{Binding perm.Selected}"
+                        MinHeight="30" Padding="12 4" CornerRadius="14" FontSize="12" FontWeight="650" />
+              </Repeat>
+            </Container>
           </Container>
-          <Input id="devagent-targets" Type="Text" Value="{Binding DevAgent.TargetsSpec, mode=TwoWay}" placeholdertext="Targets: kind|itemId|label|revision|detail;... (page/component/range/scene-object/machine/model)" accessible-name="Agent context targets" MinHeight="28" />
-          <Container id="devagent-target-actions" Type="Horizontal Stack" CellGap="6">
-            <Button id="devagent-add-targets" action="devagent.add-targets" content="Add targets" Interactive="{Binding DevAgent.CanAddTargets}" MinHeight="32" CornerRadius="10" />
-            <Button id="devagent-open-spaces" action="devagent.open-spaces" content="Open in Spaces" Interactive="{Binding DevAgent.CanOpenSpaces}" MinHeight="32" CornerRadius="10" />
+
+          <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
+                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+            <Text Text="PROJECT CONTEXT" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="{Binding DevAgent.ContextSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Container Type="Wrap" CellGap="6">
+              <Button Action="devagent.open-placement" Content="Inspect placement" Interactive="{Binding DevAgent.CanInspect}" MinHeight="30" Padding="11 4" CornerRadius="12" FontSize="12" />
+              <Button Action="devagent.open-design" Content="Design inputs" Interactive="{Binding DevAgent.CanInspect}" MinHeight="30" Padding="11 4" CornerRadius="12" FontSize="12" />
+              <Button Action="devagent.open-spaces" Content="Continue in Spaces" AccentRole="Primary" Interactive="{Binding DevAgent.CanInspect}" MinHeight="30" Padding="11 4" CornerRadius="12" FontSize="12" />
+            </Container>
           </Container>
-          <Text id="devagent-spaces-message" Text="{Binding DevAgent.SpacesMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+
+          <Container Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiAccentSoftBrush}" CornerRadius="14" IsVisible="{Binding DevAgent.HasDetail}">
+            <Text Text="{Binding DevAgent.DetailHeading}" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="{Binding DevAgent.DetailBody}" FontSize="12" TextWrapping="Wrap" />
+          </Container>
         </Container>
-        <Container id="devagent-design-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="devagent-design-heading" Text="Design, specification and scaffold inputs on the shared Agent surface" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
-          <Button id="devagent-open-design" action="devagent.open-design" content="Open design inputs" HorizontalAlignment="Left" Interactive="{Binding DevAgent.CanOpenDesign}" MinHeight="32" CornerRadius="10" />
-          <Text id="devagent-design-message" Text="{Binding DevAgent.DesignMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-        </Container>
-        <Container id="devagent-data-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="devagent-data-heading" Text="Data exact-action approval boundary (even with general write authority)" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
-          <Container id="devagent-data-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="devagent-data-action" Column="0" Type="Text" Value="{Binding DevAgent.DataAction, mode=TwoWay}" placeholdertext="Data action" accessible-name="Data action" MinHeight="28" />
-            <Input id="devagent-data-revision" Column="1" Type="Text" Value="{Binding DevAgent.DataTargetRevision, mode=TwoWay}" placeholdertext="Target revision" accessible-name="Data target revision" MinHeight="28" />
-          </Container>
-          <Input id="devagent-data-target" Type="Text" Value="{Binding DevAgent.DataTarget, mode=TwoWay}" placeholdertext="Data target" accessible-name="Data target" MinHeight="28" />
-          <Input id="devagent-data-payload" Type="Text" Value="{Binding DevAgent.DataPayload, mode=TwoWay}" placeholdertext="Data payload" accessible-name="Data payload" MinHeight="28" />
-          <Input id="devagent-data-authority" Type="Text" Value="{Binding DevAgent.DataGeneralAuthority, mode=TwoWay}" placeholdertext="Agent has general write authority: true, false" accessible-name="Data general write authority" MinHeight="28" />
-          <Container id="devagent-approval-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="devagent-approval-ref" Column="0" Type="Text" Value="{Binding DevAgent.ApprovalRef, mode=TwoWay}" placeholdertext="Approval reference (blank = none)" accessible-name="Approval reference" MinHeight="28" />
-            <Input id="devagent-approved-action" Column="1" Type="Text" Value="{Binding DevAgent.ApprovedAction, mode=TwoWay}" placeholdertext="Approved action" accessible-name="Approved action" MinHeight="28" />
-          </Container>
-          <Input id="devagent-approved-target" Type="Text" Value="{Binding DevAgent.ApprovedTarget, mode=TwoWay}" placeholdertext="Approved target" accessible-name="Approved target" MinHeight="28" />
-          <Input id="devagent-approved-payload" Type="Text" Value="{Binding DevAgent.ApprovedPayload, mode=TwoWay}" placeholdertext="Approved payload" accessible-name="Approved payload" MinHeight="28" />
-          <Input id="devagent-approved-revision" Type="Text" Value="{Binding DevAgent.ApprovedTargetRevision, mode=TwoWay}" placeholdertext="Approved target revision" accessible-name="Approved target revision" MinHeight="28" />
-          <Button id="devagent-check-data" action="devagent.check-data" content="Check Data write" HorizontalAlignment="Left" Interactive="{Binding DevAgent.CanCheckData}" MinHeight="32" CornerRadius="10" />
-          <Text id="devagent-data-message" Text="{Binding DevAgent.DataMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-        </Container>
-        <Container id="devagent-stacks-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="devagent-stacks-heading" Text="Stacks root and Freeze boundaries (even with general write authority)" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
-          <Container id="devagent-stacks-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="devagent-stacks-action" Column="0" Type="Text" Value="{Binding DevAgent.StackAction, mode=TwoWay}" placeholdertext="Stacks action" accessible-name="Stacks action" MinHeight="28" />
-            <Input id="devagent-stacks-revision" Column="1" Type="Text" Value="{Binding DevAgent.StackTargetRevision, mode=TwoWay}" placeholdertext="Target revision" accessible-name="Stacks target revision" MinHeight="28" />
-          </Container>
-          <Input id="devagent-stacks-target" Type="Text" Value="{Binding DevAgent.StackTarget, mode=TwoWay}" placeholdertext="Stacks target path" accessible-name="Stacks target" MinHeight="28" />
-          <Input id="devagent-stacks-root" Type="Text" Value="{Binding DevAgent.StackRoot, mode=TwoWay}" placeholdertext="Stack root path" accessible-name="Stack root" MinHeight="28" />
-          <Input id="devagent-stacks-freeze" Type="Text" Value="{Binding DevAgent.FreezeBoundaries, mode=TwoWay}" placeholdertext="Freeze boundaries: path-1,path-2" accessible-name="Freeze boundaries" MinHeight="28" />
-          <Input id="devagent-stacks-authority" Type="Text" Value="{Binding DevAgent.StackGeneralAuthority, mode=TwoWay}" placeholdertext="Agent has general write authority: true, false" accessible-name="Stacks general write authority" MinHeight="28" />
-          <Button id="devagent-check-stacks" action="devagent.check-stacks" content="Check Stacks write" HorizontalAlignment="Left" Interactive="{Binding DevAgent.CanCheckStacks}" MinHeight="32" CornerRadius="10" />
-          <Text id="devagent-stacks-message" Text="{Binding DevAgent.StackMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+
+        <Container Row="2" Type="Vertical Stack" Padding="12 10" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0">
+          <Text Text="{Binding DevAgent.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
       </Container>
     </Page>

@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using CakeOS.Cui;
@@ -7,98 +9,219 @@ using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
 using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Chat;
+using HavenOS.Apps.Browse;
 using NineToOne.V10.Contracts;
 
 namespace Haven.Desktop.Views.Pages.Work;
 
-/// <summary>Renders authored WorkDocumentContext.cui through the real CUI scene host.
-/// Active-item conversation and document/selection pills, non-destructive proposed
-/// edits for editor/difference view, original-location inspection and Spaces
-/// continuation are owned by canonical IWorkDocumentContextService.</summary>
-internal sealed class WorkDocumentContextCuiView : ContentControl, ICuiWritableBindingContext,
-    ICuiActionDispatcher, ICuiActionAvailability, ICuiRepeatItemBindingContext, INotifyPropertyChanged, IDisposable
+/// <summary>Snapshot of the active Work document captured directly from its live
+/// editor or tab owner. No synthetic IDs or placeholder document text are invented.</summary>
+internal sealed record WorkDocumentSnapshot(
+    string App,
+    string AppLabel,
+    string DocumentId,
+    string DocumentTitle,
+    string DocumentRevision,
+    string DocumentFormat,
+    string DocumentContent,
+    string SelectionKind,
+    string SelectionId,
+    string SelectionLabel,
+    string SelectionExcerpt,
+    bool HasLiveContent);
+
+internal sealed record WorkEditCardRow(
+    string EditId,
+    string Description,
+    string OriginalText,
+    string ProposedText,
+    string StateLabel,
+    string PreservationSummary);
+
+/// <summary>Editor-integrated Document Assistant for Write, Present, Boards, Canvas,
+/// Flow, Decks and Forms (R-0018 / V10-REQ-00520). Backed exclusively by canonical
+/// <see cref="IWorkDocumentContextService"/> via <see cref="V10WorkDocumentContextService"/>;
+/// automatically hydrates context pills from the active editor document and selection.</summary>
+internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompanionDrawer,
+    ICuiWritableBindingContext, ICuiActionDispatcher, ICuiActionAvailability,
+    ICuiRepeatItemBindingContext, INotifyPropertyChanged, IDisposable
 {
     private readonly V10WorkDocumentContextService? _service;
+    private readonly Func<WorkDocumentSnapshot?>? _captureActiveDocument;
     private readonly CuiSceneHost _host;
-    private bool _disposed, _panelOpen = true;
-    private string _contextId = "work-ctx-1", _app = "write", _documentId = "doc-1", _documentTitle = "Synthetic document", _documentRevision = "rev-1", _documentFormat = "markdown", _documentContent = "Synthetic paragraph with selected synthetic text for non-destructive editing.";
-    private string _selectionKind = "text", _selectionId = "sel-1", _selectionLabel = "Synthetic selection", _selectionRevision = "rev-1", _selectionExcerpt = "selected synthetic text";
-    private string _editId = "edit-1", _editDescription = "Tighten synthetic sentence", _originalText = "selected synthetic text", _proposedText = "refined synthetic text";
-    private string _contextMessage = "No Work document context started yet.", _editMessage = "No proposed edit yet. Document content is never overwritten by the proposal.", _inspectionMessage = "No original-location inspection yet.", _status = "Synthetic-only Work document context. No real document, editor or Spaces conversation is modified.";
+    private WorkDocumentSnapshot? _snapshot;
+    private WorkDocumentContextView? _activeContext;
+    private WorkEditCardRow[] _edits = [];
+    private string _editDescription = string.Empty;
+    private string _originalText = string.Empty;
+    private string _proposedText = string.Empty;
+    private string _inspectionTitle = string.Empty;
+    private string _inspectionDetail = string.Empty;
+    private string _status = "Ready alongside your open document.";
+    private bool _busy;
+    private bool _disposed;
 
-    public WorkDocumentContextCuiView(V10WorkDocumentContextService? service)
+    public WorkDocumentContextCuiView(
+        V10WorkDocumentContextService? service,
+        Func<WorkDocumentSnapshot?>? captureActiveDocument = null)
     {
         _service = service;
+        _captureActiveDocument = captureActiveDocument;
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
         _host = new CuiSceneHost(registry);
         Content = _host;
         InitializeAsync();
     }
 
+    public event EventHandler? CloseRequested;
     public new event PropertyChangedEventHandler? PropertyChanged;
+
+    public void OnDrawerOpened() => RefreshFromActiveDocument(tryRestoreExisting: true);
+    public void OnActiveContextChanged() => RefreshFromActiveDocument(tryRestoreExisting: true);
 
     private async void InitializeAsync()
     {
         try
         {
-            using var stream = typeof(WorkDocumentContextCuiView).Assembly.GetManifestResourceStream("Haven.Desktop.Work.DocumentContext.cui")
-                ?? throw new InvalidDataException("The authored Work document-context CUI is missing.");
+            using var stream = typeof(WorkDocumentContextCuiView).Assembly
+                .GetManifestResourceStream("Haven.Desktop.Work.DocumentContext.cui")
+                ?? throw new InvalidDataException("The authored Document assistant CUI is missing.");
             using var reader = new StreamReader(stream);
             var document = new CuiRichParser().Parse(reader.ReadToEnd(), "WorkDocumentContext.cui");
             await Dispatcher.UIThread.InvokeAsync(() =>
-                _host.ShowAsync(new CuiNativeScene("work.document-context", "Work document content", "Work", document, this, this, ChatComposerReadiness.Instance)));
+                _host.ShowAsync(new CuiNativeScene(
+                    "work.document-context", "Document assistant", "Work",
+                    document, this, this, ChatComposerReadiness.Instance)));
         }
-        catch (Exception exception) { Status = "Work context unavailable: " + exception.Message; Notify(); }
+        catch (Exception exception)
+        {
+            Status = "Document assistant could not start: " + exception.Message;
+        }
     }
 
-    public string Title => "Work document content (synthetic only)";
-    public string Status { get => _status; private set { _status = value; Notify(); } }
-    public bool PanelOpen { get => _panelOpen; set { _panelOpen = value; Notify(); } }
-    public string ContextId { get => _contextId; set { _contextId = value; Notify(); } }
-    public string App { get => _app; set { _app = value; Notify(); } }
-    public string DocumentId { get => _documentId; set { _documentId = value; Notify(); } }
-    public string DocumentTitle { get => _documentTitle; set { _documentTitle = value; Notify(); } }
-    public string DocumentRevision { get => _documentRevision; set { _documentRevision = value; Notify(); } }
-    public string DocumentFormat { get => _documentFormat; set { _documentFormat = value; Notify(); } }
-    public string DocumentContent { get => _documentContent; set { _documentContent = value; Notify(); } }
-    public string SelectionKind { get => _selectionKind; set { _selectionKind = value; Notify(); } }
-    public string SelectionId { get => _selectionId; set { _selectionId = value; Notify(); } }
-    public string SelectionLabel { get => _selectionLabel; set { _selectionLabel = value; Notify(); } }
-    public string SelectionRevision { get => _selectionRevision; set { _selectionRevision = value; Notify(); } }
-    public string SelectionExcerpt { get => _selectionExcerpt; set { _selectionExcerpt = value; Notify(); } }
-    public string EditId { get => _editId; set { _editId = value; Notify(); } }
-    public string EditDescription { get => _editDescription; set { _editDescription = value; Notify(); } }
-    public string OriginalText { get => _originalText; set { _originalText = value; Notify(); } }
-    public string ProposedText { get => _proposedText; set { _proposedText = value; Notify(); } }
-    public string ContextMessage { get => _contextMessage; private set { _contextMessage = value; Notify(); } }
-    public string EditMessage { get => _editMessage; private set { _editMessage = value; Notify(); } }
-    public string InspectionMessage { get => _inspectionMessage; private set { _inspectionMessage = value; Notify(); } }
-    public bool CanStart => _service is not null && ContextId.Trim().Length > 0 && DocumentId.Trim().Length > 0;
-    public bool CanOpen => _service is not null && ContextId.Trim().Length > 0;
-    public bool CanEdit => _service is not null && ContextId.Trim().Length > 0 && EditId.Trim().Length > 0;
-    public bool CanInspect => _service is not null && ContextId.Trim().Length > 0 && EditId.Trim().Length > 0;
+    private string Status { get => _status; set { _status = value; Notify(); } }
+    private bool HasDocument => _snapshot is not null;
+    private bool ShowEmptyState => _snapshot is null;
+    private bool HasActiveContext => _activeContext is not null;
+    private bool NeedsStart => _snapshot is not null && _activeContext is null;
+    private bool HasSelectionExcerpt => !string.IsNullOrWhiteSpace(_snapshot?.SelectionExcerpt);
+    private bool HasEdits => _edits.Length > 0;
+    private bool HasInspection => !string.IsNullOrEmpty(_inspectionTitle);
+    private bool CanRefresh => !_busy && _captureActiveDocument is not null;
+    private bool CanStart => !_busy && _service is not null && _snapshot is not null;
+    private bool CanPropose => !_busy && _service is not null && _activeContext is not null
+        && !string.IsNullOrWhiteSpace(_originalText) && !string.IsNullOrWhiteSpace(_proposedText);
+    private bool CanContinueInSpaces => !_busy && _service is not null && _activeContext is not null;
+
+    private string Subtitle => _snapshot is null
+        ? "Write, Present, Boards, Canvas, Flow, Decks and Forms"
+        : _activeContext is null
+            ? $"Connected to {_snapshot.AppLabel}"
+            : $"{_activeContext.AppLabel} · {_activeContext.ConversationPosition}";
+
+    private void RefreshFromActiveDocument(bool tryRestoreExisting)
+    {
+        if (_disposed) return;
+        var next = _captureActiveDocument?.Invoke();
+        var docChanged = !string.Equals(_snapshot?.App, next?.App, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(_snapshot?.DocumentId, next?.DocumentId, StringComparison.Ordinal);
+
+        _snapshot = next;
+        if (next is null)
+        {
+            _activeContext = null;
+            _edits = [];
+            _inspectionTitle = string.Empty;
+            _inspectionDetail = string.Empty;
+            _originalText = string.Empty;
+            _proposedText = string.Empty;
+            _status = "Open a document tab to attach context.";
+            Notify();
+            return;
+        }
+
+        if (docChanged)
+        {
+            _activeContext = null;
+            _edits = [];
+            _inspectionTitle = string.Empty;
+            _inspectionDetail = string.Empty;
+            _editDescription = string.Empty;
+            _proposedText = string.Empty;
+        }
+
+        if (!string.IsNullOrWhiteSpace(next.SelectionExcerpt) && (docChanged || string.IsNullOrWhiteSpace(_originalText)))
+            _originalText = next.SelectionExcerpt;
+
+        _status = _activeContext is null
+            ? $"Attached to “{next.DocumentTitle}”. Start a review session to propose non-destructive edits."
+            : $"Reviewing “{_activeContext.DocumentTitle}” beside your document.";
+        Notify();
+
+        if (tryRestoreExisting && docChanged && _service is not null)
+            _ = TryOpenPersistedContextAsync(DeriveContextId(next));
+    }
+
+    private async Task TryOpenPersistedContextAsync(string contextId)
+    {
+        if (_service is null || _disposed) return;
+        try
+        {
+            var view = await _service.OpenAsync(contextId);
+            if (_disposed || _snapshot is null || DeriveContextId(_snapshot) != contextId) return;
+            ApplyContextView(view);
+            Status = $"Resumed saved review for “{view.DocumentTitle}”.";
+        }
+        catch
+        {
+            // No persisted context exists for this document yet — leave clean Start state.
+        }
+    }
+
+    private void ApplyContextView(WorkDocumentContextView view)
+    {
+        _activeContext = view;
+        _edits = view.ProposedEdits
+            .Reverse()
+            .Select(ToRow)
+            .ToArray();
+        Notify();
+    }
+
+    private static WorkEditCardRow ToRow(WorkDocumentEditView edit) => new(
+        edit.EditId,
+        edit.Description,
+        edit.OriginalText,
+        edit.ProposedText,
+        string.IsNullOrWhiteSpace(edit.State) ? "Proposed" : Capitalise(edit.State),
+        edit.PreservesSurroundingContent && edit.PreservesFormatting
+            ? "Surrounding content and formatting preserved · non-destructive"
+            : edit.Message);
+
+    private static string Capitalise(string text) =>
+        text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..].Replace('_', ' ');
+
+    private static string DeriveContextId(WorkDocumentSnapshot doc)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{doc.App}:{doc.DocumentId}"));
+        return $"work-{doc.App}-{Convert.ToHexStringLower(hash)[..12]}";
+    }
+
+    private static string TruncateText(string? text, int max)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+        var compact = text.ReplaceLineEndings(" ").Trim();
+        return compact.Length <= max ? compact : compact[..(max - 1)] + "…";
+    }
 
     public bool TrySetValue(string path, object? value)
     {
         var text = value?.ToString() ?? string.Empty;
         switch (path)
         {
-            case "Work.ContextId": ContextId = text; return true;
-            case "Work.App": App = text; return true;
-            case "Work.DocumentId": DocumentId = text; return true;
-            case "Work.DocumentTitle": DocumentTitle = text; return true;
-            case "Work.DocumentRevision": DocumentRevision = text; return true;
-            case "Work.DocumentFormat": DocumentFormat = text; return true;
-            case "Work.DocumentContent": DocumentContent = text; return true;
-            case "Work.SelectionKind": SelectionKind = text; return true;
-            case "Work.SelectionId": SelectionId = text; return true;
-            case "Work.SelectionLabel": SelectionLabel = text; return true;
-            case "Work.SelectionRevision": SelectionRevision = text; return true;
-            case "Work.SelectionExcerpt": SelectionExcerpt = text; return true;
-            case "Work.EditId": EditId = text; return true;
-            case "Work.EditDescription": EditDescription = text; return true;
-            case "Work.OriginalText": OriginalText = text; return true;
-            case "Work.ProposedText": ProposedText = text; return true;
+            case "Work.EditDescription": _editDescription = text; Notify(); return true;
+            case "Work.OriginalText": _originalText = text; Notify(); return true;
+            case "Work.ProposedText": _proposedText = text; Notify(); return true;
             default: return false;
         }
     }
@@ -107,94 +230,167 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, ICuiWritableB
     {
         value = path switch
         {
-            "Work.PanelOpen" => PanelOpen,
-            "Work.Title" => Title,
-            "Work.Status" => Status,
-            "Work.ContextId" => ContextId,
-            "Work.App" => App,
-            "Work.DocumentId" => DocumentId,
-            "Work.DocumentTitle" => DocumentTitle,
-            "Work.DocumentRevision" => DocumentRevision,
-            "Work.DocumentFormat" => DocumentFormat,
-            "Work.DocumentContent" => DocumentContent,
-            "Work.SelectionKind" => SelectionKind,
-            "Work.SelectionId" => SelectionId,
-            "Work.SelectionLabel" => SelectionLabel,
-            "Work.SelectionRevision" => SelectionRevision,
-            "Work.SelectionExcerpt" => SelectionExcerpt,
-            "Work.EditId" => EditId,
-            "Work.EditDescription" => EditDescription,
-            "Work.OriginalText" => OriginalText,
-            "Work.ProposedText" => ProposedText,
-            "Work.ContextMessage" => ContextMessage,
-            "Work.EditMessage" => EditMessage,
-            "Work.InspectionMessage" => InspectionMessage,
+            "Work.Subtitle" => Subtitle,
+            "Work.Status" => _status,
+            "Work.ShowEmptyState" => ShowEmptyState,
+            "Work.HasDocument" => HasDocument,
+            "Work.HasActiveContext" => HasActiveContext,
+            "Work.NeedsStart" => NeedsStart,
+            "Work.AppLabel" => _snapshot?.AppLabel ?? string.Empty,
+            "Work.DocumentTitle" => _snapshot?.DocumentTitle ?? string.Empty,
+            "Work.DocumentRevisionLabel" => _snapshot?.DocumentRevision ?? string.Empty,
+            "Work.SelectionLabel" => _snapshot?.SelectionLabel ?? "Whole document",
+            "Work.SelectionExcerptPreview" => TruncateText(_snapshot?.SelectionExcerpt, 160),
+            "Work.HasSelectionExcerpt" => HasSelectionExcerpt,
+            "Work.EditDescription" => _editDescription,
+            "Work.OriginalText" => _originalText,
+            "Work.ProposedText" => _proposedText,
+            "Work.CanRefresh" => CanRefresh,
             "Work.CanStart" => CanStart,
-            "Work.CanOpen" => CanOpen,
-            "Work.CanEdit" => CanEdit,
-            "Work.CanInspect" => CanInspect,
+            "Work.CanPropose" => CanPropose,
+            "Work.CanContinueInSpaces" => CanContinueInSpaces,
+            "Work.HasInspection" => HasInspection,
+            "Work.InspectionTitle" => _inspectionTitle,
+            "Work.InspectionDetail" => _inspectionDetail,
+            "Work.HasEdits" => HasEdits,
+            "Work.EditsHeading" => $"PROPOSED EDITS ({_edits.Length})",
+            "Work.Edits" => _edits,
             _ => null
         };
         return value is not null;
     }
 
+    public bool TryGetItemValue(object item, string path, out object? value)
+    {
+        if (item is WorkEditCardRow row)
+        {
+            value = path switch
+            {
+                "edit.EditId" => row.EditId,
+                "edit.Description" => row.Description,
+                "edit.OriginalText" => row.OriginalText,
+                "edit.ProposedText" => row.ProposedText,
+                "edit.StateLabel" => row.StateLabel,
+                "edit.PreservationSummary" => row.PreservationSummary,
+                _ => null
+            };
+            return value is not null;
+        }
+        value = null;
+        return false;
+    }
+
+    public bool TrySetItemValue(object item, string path, object? value) => false;
+
     public bool? IsActionAvailable(string command) => command switch
     {
-        "work.toggle" or "work.close" => true,
+        "work.close" => true,
+        "work.refresh" => CanRefresh,
         "work.start" => CanStart,
-        "work.open" => CanOpen,
-        "work.propose-edit" => CanEdit,
-        "work.inspect" or "work.continue-spaces" => CanInspect,
+        "work.propose-edit" => CanPropose,
+        "work.inspect" => !_busy && _service is not null && _activeContext is not null,
+        "work.continue-spaces" => CanContinueInSpaces,
         _ => false
     };
 
-    public bool TryGetItemValue(object item, string path, out object? value) { value = null; return false; }
-    public bool TrySetItemValue(object item, string path, object? value) => false;
-
     public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken token = default)
     {
-        if (_service is null) { Status = "Canonical Work document-context service is not bound."; return; }
+        if (command == "work.close")
+        {
+            CloseRequested?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+        if (command == "work.refresh")
+        {
+            RefreshFromActiveDocument(tryRestoreExisting: true);
+            return;
+        }
+        if (_service is null)
+        {
+            Status = "Document assistant service is unavailable right now.";
+            return;
+        }
+
+        _busy = true;
+        Notify();
         try
         {
-            if (command == "work.toggle") { PanelOpen = !PanelOpen; return; }
-            if (command == "work.close") { PanelOpen = false; return; }
-            var id = ContextId.Trim();
-            if (command == "work.start")
+            if (command == "work.start" && _snapshot is { } doc)
             {
-                var view = await _service.StartAsync(new WorkDocumentContextStartRequest(id, App.Trim(), DocumentId.Trim(), DocumentTitle.Trim(), DocumentRevision.Trim(), DocumentFormat.Trim(), DocumentContent,
-                    new WorkDocumentSelection(SelectionKind.Trim(), SelectionId.Trim(), SelectionLabel.Trim(), SelectionRevision.Trim(), SelectionExcerpt, null)), token);
-                ContextMessage = $"{view.AppLabel} · conversation {view.ConversationId} · {view.ConversationPosition} · pills: document {view.DocumentId}@{view.DocumentRevision} and {view.Selection.Kind} {view.Selection.Label}@{view.Selection.Revision}\n{view.Message}";
-                Status = "Started a synthetic Work document context beside the active item; context pills identify the document and selection, and no real document was changed.";
+                var content = string.IsNullOrEmpty(doc.DocumentContent) ? doc.DocumentTitle : doc.DocumentContent;
+                var request = new WorkDocumentContextStartRequest(
+                    DeriveContextId(doc),
+                    doc.App,
+                    doc.DocumentId,
+                    doc.DocumentTitle,
+                    doc.DocumentRevision,
+                    doc.DocumentFormat,
+                    content,
+                    new WorkDocumentSelection(
+                        doc.SelectionKind,
+                        doc.SelectionId,
+                        doc.SelectionLabel,
+                        doc.DocumentRevision,
+                        string.IsNullOrWhiteSpace(doc.SelectionExcerpt) ? null : doc.SelectionExcerpt));
+                var view = await _service.StartAsync(request, token);
+                ApplyContextView(view);
+                Status = $"Review started beside “{view.DocumentTitle}”.";
             }
-            else if (command == "work.open")
+            else if (command == "work.propose-edit" && _activeContext is { } active)
             {
-                var view = await _service.OpenAsync(id, token);
-                ContextMessage = $"{view.AppLabel} · conversation {view.ConversationId} · document {view.DocumentTitle} ({view.DocumentId}@{view.DocumentRevision}, {view.DocumentFormat}) · selection {view.Selection.Kind} {view.Selection.Label}@{view.Selection.Revision} · edits {view.ProposedEdits.Count}\n{view.Message}";
-                Status = "Opened the persisted synthetic Work document context with document and selection pills.";
+                var original = _originalText.Trim();
+                var proposed = _proposedText.Trim();
+                var description = string.IsNullOrWhiteSpace(_editDescription)
+                    ? "Suggested wording update"
+                    : _editDescription.Trim();
+                var editId = $"edit-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds():x}";
+                var edit = await _service.ProposeEditAsync(
+                    active.ContextId,
+                    new WorkDocumentEditRequest(editId, description, original, proposed),
+                    token);
+                var updated = await _service.OpenAsync(active.ContextId, token);
+                ApplyContextView(updated);
+                _editDescription = string.Empty;
+                _proposedText = string.Empty;
+                Status = edit.PreservesSurroundingContent
+                    ? "Proposed edit added to the review view. Original document is unchanged."
+                    : "Proposed edit recorded for review.";
             }
-            else if (command == "work.propose-edit")
+            else if (command == "work.inspect" && _activeContext is { } inspectCtx)
             {
-                var edit = await _service.ProposeEditAsync(id, new WorkDocumentEditRequest(EditId.Trim(), EditDescription.Trim(), OriginalText.Trim(), ProposedText.Trim()), token);
-                EditMessage = $"{edit.EditId} · {edit.Description} · state {edit.State} · in editor {edit.AppearsInEditor} · in difference view {edit.AppearsInDifferenceView} · surrounding preserved {edit.PreservesSurroundingContent} · formatting preserved {edit.PreservesFormatting}\nDiff: {edit.Difference}\nOriginal: {edit.OriginalText}\nProposed: {edit.ProposedText}";
-                Status = "Proposed a non-destructive edit appearing in editor and difference view; the real document is not overwritten.";
+                var editId = parameter as string ?? _edits.FirstOrDefault()?.EditId;
+                if (string.IsNullOrWhiteSpace(editId)) return;
+                var inspection = await _service.InspectAtOriginalLocationAsync(inspectCtx.ContextId, editId, token);
+                _inspectionTitle = $"Located in “{inspection.DocumentTitle}” ({inspection.OriginalLocation})";
+                _inspectionDetail = $"{inspection.Selection.Label} · {inspection.ProposedEdit.Description}";
+                Status = inspection.CanContinueInSpaces
+                    ? "Verified at the original location. Ready to continue in Spaces."
+                    : "Verified at the original location.";
             }
-            else if (command == "work.inspect")
+            else if (command == "work.continue-spaces" && _activeContext is { } continueCtx)
             {
-                var inspection = await _service.InspectAtOriginalLocationAsync(id, EditId.Trim(), token);
-                InspectionMessage = $"{inspection.DocumentTitle} · {inspection.OriginalLocation} · selection {inspection.Selection.Kind} {inspection.Selection.Label}@{inspection.Selection.Revision} · proposed edit {inspection.ProposedEdit.EditId} · can continue in Spaces: {inspection.CanContinueInSpaces}\n{inspection.Message}";
-                Status = "Inspected the proposed edit at its original location; the same conversation remains available in Spaces.";
-            }
-            else if (command == "work.continue-spaces")
-            {
-                var view = await _service.ContinueInSpacesAsync(id, token);
-                ContextMessage = $"{view.AppLabel} · conversation {view.ConversationId} · {view.ConversationPosition} · continued with {view.ContextPills.Count} pill(s)\n{view.Message}";
-                Status = "Continued the same synthetic Work conversation in Spaces; no real Spaces conversation was changed.";
+                var view = await _service.ContinueInSpacesAsync(continueCtx.ContextId, token);
+                ApplyContextView(view);
+                Status = $"Conversation ready in Spaces with {view.ContextPills.Count} context pill(s).";
             }
         }
-        catch (Exception exception) { Status = command + " could not complete: " + exception.Message; }
-        Notify();
+        catch (Exception exception)
+        {
+            Status = exception.Message;
+        }
+        finally
+        {
+            _busy = false;
+            Notify();
+        }
     }
 
     private void Notify() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
-    public void Dispose() { if (_disposed) return; _disposed = true; _host.Dispose(); }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _host.Dispose();
+    }
 }

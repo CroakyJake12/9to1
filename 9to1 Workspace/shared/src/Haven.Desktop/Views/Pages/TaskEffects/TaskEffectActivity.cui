@@ -1,65 +1,79 @@
 <Cui id="task.effect.activity" version="1">
   <Actions>
-    <Action name="effects.toggle" command="effects.toggle" />
     <Action name="effects.close" command="effects.close" />
-    <Action name="effects.start" command="effects.start" />
-    <Action name="effects.queue" command="effects.queue" />
-    <Action name="effects.open-entry" command="effects.open-entry" />
-    <Action name="effects.confirm" command="effects.confirm" />
-    <Action name="effects.uncertain" command="effects.uncertain" />
-    <Action name="effects.resolve" command="effects.resolve" />
-    <Action name="effects.retry" command="effects.retry" />
-    <Action name="effects.fail" command="effects.fail" />
-    <Action name="effects.correct" command="effects.correct" />
+    <Action name="effects.refresh" command="effects.refresh" />
+    <Action name="effects.filter" command="effects.filter" parameter="{Binding filter.Key}" />
+    <Action name="effects.open-entry" command="effects.open-entry" parameter="{Binding entry.EffectId}" />
+    <Action name="effects.retry" command="effects.retry" parameter="{Binding entry.EffectId}" />
+    <Action name="effects.toggle-lookup" command="effects.toggle-lookup" />
+    <Action name="effects.open-task" command="effects.open-task" />
   </Actions>
   <Theme Name="user_preference">
-    <Page id="task-effects-page">
-      <Container id="task-effects-panel" Type="Vertical Stack" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="6" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Effects.PanelOpen}" AccessibleName="Task effect activity list">
-        <Text id="task-effects-title" Text="{Binding Effects.Title}" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
-        <Text id="task-effects-status" Text="{Binding Effects.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-        <Container id="task-effects-task-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="task-effects-task-form-title" Text="Task effect activity (synthetic only)" FontSize="13" FontWeight="650" />
-          <Input id="effects-task-id" Type="Text" Value="{Binding Effects.TaskId, mode=TwoWay}" placeholdertext="Task identity" accessible-name="Task identity" MinHeight="30" />
-          <Button id="effects-start" action="effects.start" content="Start task" HorizontalAlignment="Left" Interactive="{Binding Effects.CanStart}" MinHeight="32" CornerRadius="10" />
-        </Container>
-        <Container id="task-effects-effect-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="task-effects-effect-form-title" Text="Queue a move effect" FontSize="13" FontWeight="650" />
-          <Container id="task-effects-effect-fields" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto Auto" CellGap="6">
-            <Input id="effects-effect-id" Row="0" Column="0" Type="Text" Value="{Binding Effects.EffectId, mode=TwoWay}" placeholdertext="Effect identity" accessible-name="Effect identity" MinHeight="30" />
-            <Input id="effects-kind" Row="0" Column="1" Type="Text" Value="{Binding Effects.Kind, mode=TwoWay}" placeholdertext="Kind: move" accessible-name="Effect kind" MinHeight="30" />
-            <Input id="effects-owning-service" Row="1" Column="0" Type="Text" Value="{Binding Effects.OwningService, mode=TwoWay}" placeholdertext="Owning service" accessible-name="Owning service" MinHeight="30" />
-            <Input id="effects-item" Row="1" Column="1" Type="Text" Value="{Binding Effects.Item, mode=TwoWay}" placeholdertext="Current item" accessible-name="Effect item" MinHeight="30" />
+    <Page id="task-effects-page" OwnsBackdrop="False">
+      <Container id="task-effects-panel" Type="Grid" RowSizes="Auto Auto 1fr Auto" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                 Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18"
+                 AccessibleName="Task activity and receipts">
+        <Container Row="0" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="6" Padding="14 12 12 10"
+                   BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+          <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+            <Text id="task-effects-title" Text="Task activity" FontSize="15" FontWeight="750" />
+            <Text id="task-effects-subtitle" Text="{Binding Effects.Subtitle}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           </Container>
-          <Input id="effects-description" Type="Text" Value="{Binding Effects.Description, mode=TwoWay}" placeholdertext="Effect description" accessible-name="Effect description" MinHeight="30" />
-          <Input id="effects-destination" Type="Text" Value="{Binding Effects.Destination, mode=TwoWay}" placeholdertext="Destination" accessible-name="Effect destination" MinHeight="30" />
-          <Button id="effects-queue" action="effects.queue" content="Queue effect" HorizontalAlignment="Left" Interactive="{Binding Effects.CanQueue}" MinHeight="32" CornerRadius="10" />
+          <Button id="effects-lookup-toggle" Column="1" Action="effects.toggle-lookup" AccessibleName="Find task activity" Tooltip="Find task by name or ID"
+                  Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="4" Chromeless="True" CornerRadius="10">⌕</Button>
+          <Button id="effects-close" Column="2" Action="effects.close" AccessibleName="Close task activity" Tooltip="Close"
+                  Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent"
+                  Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10" FontSize="16">×</Button>
         </Container>
-        <Container id="task-effects-activities" Type="Vertical Stack" CellGap="4">
-          <Text id="task-effects-activity-summary" Text="{Binding Effects.ActivitySummary}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-          <Text id="task-effects-entries" Text="{Binding Effects.EntriesText}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+
+        <Container Row="1" Type="Vertical Stack" CellGap="8" Padding="12 10" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+          <Container Type="Wrap" CellGap="6">
+            <Repeat Source="{Binding Effects.Filters}" As="filter" Key="{Binding filter.Key}">
+              <Button Action="effects.filter" Content="{Binding filter.Label}" Selected="{Binding filter.Selected}"
+                      MinHeight="28" Padding="10 4" CornerRadius="14" FontSize="11" FontWeight="650" />
+            </Repeat>
+          </Container>
+          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" IsVisible="{Binding Effects.LookupOpen}">
+            <Input id="effects-task-lookup" Type="Text" Value="{Binding Effects.TaskId, mode=TwoWay}"
+                   PlaceholderText="Open task activity…" AccessibleName="Task identifier" MinHeight="32" CornerRadius="12" />
+            <Button id="effects-open-task" Column="1" Action="effects.open-task" Content="Open" AccentRole="Primary"
+                    Interactive="{Binding Effects.CanOpenTask}" MinHeight="32" Padding="12 4" CornerRadius="12" FontSize="12" />
+          </Container>
         </Container>
-        <Container id="task-effects-confirm-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="task-effects-confirm-title" Text="Confirm awaiting entry" FontSize="13" FontWeight="650" />
-          <Input id="effects-confirm-current-item" Type="Text" Value="{Binding Effects.CurrentItem, mode=TwoWay}" placeholdertext="Current item" accessible-name="Confirmation current item" MinHeight="30" />
-          <Input id="effects-confirm-receipt" Type="Text" Value="{Binding Effects.ReceiptId, mode=TwoWay}" placeholdertext="Receipt identity" accessible-name="Receipt identity" MinHeight="30" />
-          <Input id="effects-confirm-undo-label" Type="Text" Value="{Binding Effects.UndoLabel, mode=TwoWay}" placeholdertext="Undo label" accessible-name="Undo label" MinHeight="30" />
-          <Button id="effects-confirm" action="effects.confirm" content="Confirm effect" HorizontalAlignment="Left" Interactive="{Binding Effects.CanConfirm}" MinHeight="32" CornerRadius="10" />
-          <Button id="effects-open-entry" action="effects.open-entry" content="Open entry" HorizontalAlignment="Left" Interactive="{Binding Effects.CanConfirm}" MinHeight="32" CornerRadius="10" />
+
+        <Container Row="2" Type="Vertical Stack" CellGap="10" Padding="14 12" VerticalScrolling="True" HorizontalScrolling="False">
+          <Container Type="Vertical Stack" CellGap="6" Padding="18 24" Background="{Resource CuiSurfaceMaterial}"
+                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" IsVisible="{Binding Effects.ShowEmpty}" Role="status">
+            <Text Text="{Binding Effects.EmptyTitle}" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
+            <Text Text="{Binding Effects.EmptyDetail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          </Container>
+
+          <Repeat Source="{Binding Effects.Entries}" As="entry" Key="{Binding entry.EffectId}" Panel="Vertical Stack">
+            <Container Type="Vertical Stack" CellGap="6" Padding="12" Margin="0 0 0 8" Background="{Resource CuiSurfaceMaterial}"
+                       BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
+                <Text Text="{Binding entry.Description}" FontSize="13" FontWeight="700" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Container Column="1" Type="Horizontal Stack" Padding="8 2" Background="{Resource CuiPanel2Brush}" CornerRadius="10">
+                  <Text Text="{Binding entry.StateLabel}" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+              </Container>
+              <Text Text="{Binding entry.PathSummary}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Text Text="{Binding entry.ReceiptLine}" FontSize="11" TextWrapping="Wrap" IsVisible="{Binding entry.HasReceipt}" />
+              <Text Text="{Binding entry.NoteLine}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" IsVisible="{Binding entry.HasNote}" />
+              <Container Type="Wrap" CellGap="6">
+                <Button Action="effects.open-entry" Content="Details" MinHeight="28" Padding="10 4" CornerRadius="10" FontSize="11" />
+                <Button Action="effects.retry" Content="Retry" IsVisible="{Binding entry.CanRetry}" AccentRole="Primary"
+                        MinHeight="28" Padding="10 4" CornerRadius="10" FontSize="11" />
+              </Container>
+            </Container>
+          </Repeat>
         </Container>
-        <Container id="task-effects-reconcile-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="task-effects-reconcile-title" Text="Uncertain response / reconciliation" FontSize="13" FontWeight="650" />
-          <Input id="effects-uncertain-reason" Type="Text" Value="{Binding Effects.UncertaintyReason, mode=TwoWay}" placeholdertext="Owning service uncertainty reason" accessible-name="Uncertainty reason" MinHeight="30" />
-          <Button id="effects-uncertain" action="effects.uncertain" content="Report uncertain" HorizontalAlignment="Left" Interactive="{Binding Effects.CanUncertain}" MinHeight="32" CornerRadius="10" />
-          <Input id="effects-reconcile-outcome" Type="Text" Value="{Binding Effects.ReconciliationOutcome, mode=TwoWay}" placeholdertext="Outcome: confirmed, failed or retry-required" accessible-name="Reconciliation outcome" MinHeight="30" />
-          <Button id="effects-resolve" action="effects.resolve" content="Resolve reconciliation" HorizontalAlignment="Left" Interactive="{Binding Effects.CanResolve}" MinHeight="32" CornerRadius="10" />
-          <Button id="effects-retry" action="effects.retry" content="Retry after reconciliation" HorizontalAlignment="Left" Interactive="{Binding Effects.CanRetry}" MinHeight="32" CornerRadius="10" />
-        </Container>
-        <Container id="task-effects-failure-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="task-effects-failure-title" Text="Failed entry correction" FontSize="13" FontWeight="650" />
-          <Input id="effects-failure-reason" Type="Text" Value="{Binding Effects.FailureReason, mode=TwoWay}" placeholdertext="Failure reason" accessible-name="Failure reason" MinHeight="30" />
-          <Button id="effects-fail" action="effects.fail" content="Report failed" HorizontalAlignment="Left" Interactive="{Binding Effects.CanFail}" MinHeight="32" CornerRadius="10" />
-          <Input id="effects-correction-note" Type="Text" Value="{Binding Effects.CorrectionNote, mode=TwoWay}" placeholdertext="Correction note" accessible-name="Correction note" MinHeight="30" />
-          <Button id="effects-correct" action="effects.correct" content="Correct failed entry" HorizontalAlignment="Left" Interactive="{Binding Effects.CanCorrect}" MinHeight="32" CornerRadius="10" />
+
+        <Container Row="3" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="12 10"
+                   Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0">
+          <Text id="task-effects-status" Text="{Binding Effects.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+          <Button id="effects-refresh" Column="1" Action="effects.refresh" Content="Refresh"
+                  Interactive="{Binding Effects.CanRefresh}" MinHeight="30" Padding="10 4" CornerRadius="10" FontSize="11" />
         </Container>
       </Container>
     </Page>

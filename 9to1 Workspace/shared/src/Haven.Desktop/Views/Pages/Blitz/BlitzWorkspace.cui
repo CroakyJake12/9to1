@@ -1,62 +1,73 @@
 <Cui id="blitz.computer-use" version="1">
   <Actions>
-    <Action name="blitz.toggle" command="blitz.toggle" />
     <Action name="blitz.close" command="blitz.close" />
-    <Action name="blitz.translate" command="blitz.translate" />
-    <Action name="blitz.execute" command="blitz.execute" />
-    <Action name="blitz.open-session" command="blitz.open-session" />
-    <Action name="blitz.open-no-recording-session" command="blitz.open-no-recording-session" />
-    <Action name="blitz.create-thread" command="blitz.create-thread" />
     <Action name="blitz.observe" command="blitz.observe" />
     <Action name="blitz.takeover" command="blitz.takeover" />
     <Action name="blitz.close-session" command="blitz.close-session" />
-    <Action name="blitz.create-approval" command="blitz.create-approval" />
-    <Action name="blitz.set-recording" command="blitz.set-recording" />
-    <Action name="blitz.deny-policy" command="blitz.deny-policy" />
-    <Action name="blitz.clear-policy" command="blitz.clear-policy" />
+    <Action name="blitz.translate" command="blitz.translate" />
+    <Action name="blitz.execute" command="blitz.execute" />
   </Actions>
   <Theme Name="user_preference">
-    <Page id="blitz-page">
-      <Container id="blitz-panel" Type="Vertical Stack" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="6" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Blitz.PanelOpen}" AccessibleName="Blitz computer-use">
-        <Text id="blitz-title" Text="{Binding Blitz.Title}" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
-        <Text id="blitz-status" Text="{Binding Blitz.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-        <Container id="blitz-donor" Type="Vertical Stack" CellGap="3" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="blitz-donor-title" Text="Pinned Freefall donor (MIT, a6bd2ef7)" FontSize="13" FontWeight="650" />
-          <Text id="blitz-donor-info" Text="{Binding Blitz.DonorInfo}" FontSize="10" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+    <Page id="blitz-page" OwnsBackdrop="False">
+      <Container id="blitz-panel" Type="Grid" RowSizes="Auto 1fr Auto" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                 Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18"
+                 AccessibleName="Computer use">
+        <Container Row="0" Type="Grid" ColumnSizes="1fr Auto" CellGap="6" Padding="14 12 12 10"
+                   BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+          <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+            <Text id="blitz-title" Text="Computer use" FontSize="15" FontWeight="750" />
+            <Text Text="{Binding Blitz.Subtitle}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          </Container>
+          <Button id="blitz-close" Column="1" Action="blitz.close" AccessibleName="Close computer use" Tooltip="Close"
+                  Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent"
+                  Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10" FontSize="16">×</Button>
         </Container>
-        <Container id="blitz-session-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="blitz-session-form-title" Text="Open synthetic Blitz session" FontSize="13" FontWeight="650" />
-          <Input id="blitz-thread-title" Type="Text" Value="{Binding Blitz.ThreadTitle, mode=TwoWay}" placeholdertext="Synthetic thread title" accessible-name="Synthetic thread title" MinHeight="30" />
-          <Button id="blitz-create-thread" action="blitz.create-thread" content="Create synthetic thread" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanCreateThread}" MinHeight="32" CornerRadius="10" />
-          <Input id="blitz-thread-id" Type="Text" Value="{Binding Blitz.ThreadId, mode=TwoWay}" placeholdertext="Thread identity" accessible-name="Blitz thread identity" MinHeight="30" />
-          <Input id="blitz-target-id" Type="Text" Value="{Binding Blitz.TargetId, mode=TwoWay}" placeholdertext="Computer target identity" accessible-name="Blitz computer target identity" MinHeight="30" />
-          <Button id="blitz-open-session" action="blitz.open-session" content="Open synthetic session" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanOpenSession}" MinHeight="32" CornerRadius="10" />
-          <Button id="blitz-open-no-recording-session" action="blitz.open-no-recording-session" content="Open no-recording session" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanOpenNoRecordingSession}" MinHeight="32" CornerRadius="10" />
-          <Button id="blitz-observe" action="blitz.observe" content="Observe session" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanObserve}" MinHeight="32" CornerRadius="10" />
-          <Button id="blitz-takeover" action="blitz.takeover" content="Take over session" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanTakeover}" MinHeight="32" CornerRadius="10" />
-          <Button id="blitz-close-session" action="blitz.close-session" content="Close session" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanTakeover}" MinHeight="32" CornerRadius="10" />
-          <Text id="blitz-session-state" Text="{Binding Blitz.SessionStateMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-          <Text id="blitz-session-status" Text="{Binding Blitz.SessionMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+
+        <Container Row="1" Type="Vertical Stack" CellGap="12" Padding="14 12" VerticalScrolling="True" HorizontalScrolling="False">
+          <Container Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiSurfaceMaterial}"
+                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
+              <Text Text="SESSION STATUS" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+              <Container Column="1" Type="Horizontal Stack" Padding="8 2" Background="{Resource CuiPanel2Brush}" CornerRadius="10">
+                <Text Text="{Binding Blitz.SessionBadge}" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+            </Container>
+            <Text Text="{Binding Blitz.SessionSummary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container Type="Wrap" CellGap="6" IsVisible="{Binding Blitz.HasSession}">
+              <Button id="blitz-observe" Action="blitz.observe" Content="Observe" Interactive="{Binding Blitz.CanObserve}" MinHeight="30" Padding="12 4" CornerRadius="12" FontSize="12" />
+              <Button id="blitz-takeover" Action="blitz.takeover" Content="Take over" Interactive="{Binding Blitz.CanTakeover}" MinHeight="30" Padding="12 4" CornerRadius="12" FontSize="12" />
+              <Button id="blitz-close-session" Action="blitz.close-session" Content="End session" Interactive="{Binding Blitz.CanTakeover}" MinHeight="30" Padding="12 4" CornerRadius="12" FontSize="12" />
+            </Container>
+          </Container>
+
+          <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
+                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+            <Text Text="ACTION PREVIEW &amp; REVIEW" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Preview any command to inspect its typed capability and Guardian review requirement before anything runs." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Input id="blitz-command" Type="Text" Value="{Binding Blitz.Command, mode=TwoWay}"
+                   PlaceholderText="Describe or enter a computer-use command…" AccessibleName="Computer-use command" MinHeight="34" CornerRadius="12" />
+            <Container Type="Wrap" CellGap="6">
+              <Button id="blitz-translate" Action="blitz.translate" Content="Preview action" AccentRole="Primary"
+                      Interactive="{Binding Blitz.CanTranslate}" MinHeight="32" Padding="12 5" CornerRadius="12" FontSize="12" />
+              <Button id="blitz-execute" Action="blitz.execute" Content="Run approved"
+                      Interactive="{Binding Blitz.CanExecute}" MinHeight="32" Padding="12 5" CornerRadius="12" FontSize="12" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="4" Padding="10 8" Background="{Resource CuiPanel2Brush}" CornerRadius="10" IsVisible="{Binding Blitz.HasPreview}">
+              <Text Text="{Binding Blitz.PreviewHeading}" FontSize="12" FontWeight="700" TextWrapping="Wrap" />
+              <Text Text="{Binding Blitz.PreviewDetail}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            </Container>
+          </Container>
+
+          <Container Type="Vertical Stack" CellGap="4" Padding="12" Background="{Resource CuiAccentSoftBrush}"
+                     CornerRadius="14" IsVisible="{Binding Blitz.HasReceipt}">
+            <Text Text="LATEST RECEIPT" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="{Binding Blitz.AckMessage}" FontSize="12" TextWrapping="Wrap" />
+          </Container>
         </Container>
-        <Container id="blitz-command-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="blitz-command-title" Text="Blitz command bridge (synthetic only)" FontSize="13" FontWeight="650" />
-          <Input id="blitz-command" Type="Text" Value="{Binding Blitz.Command, mode=TwoWay}" placeholdertext="Freefall command, e.g. say synthetic ready" accessible-name="Freefall command" MinHeight="30" />
-          <Input id="blitz-revision" Type="Text" Value="{Binding Blitz.ExpectedRevision, mode=TwoWay}" placeholdertext="Expected revision" accessible-name="Expected revision" MinHeight="30" />
-          <Button id="blitz-translate" action="blitz.translate" content="Translate donor command" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanTranslate}" MinHeight="32" CornerRadius="10" />
-          <Text id="blitz-translation" Text="{Binding Blitz.TranslationMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-        </Container>
-        <Container id="blitz-execute-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="blitz-execute-title" Text="Typed dispatch and canonical receipt" FontSize="13" FontWeight="650" />
-          <Input id="blitz-session" Type="Text" Value="{Binding Blitz.SessionId, mode=TwoWay}" placeholdertext="Existing Blitz session identity" accessible-name="Blitz session identity" MinHeight="30" />
-          <Input id="blitz-approval" Type="Text" Value="{Binding Blitz.ApprovalRef, mode=TwoWay}" placeholdertext="Review approval reference" accessible-name="Review approval reference" MinHeight="30" />
-          <Button id="blitz-create-approval" action="blitz.create-approval" content="Create synthetic approval" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanCreateApproval}" MinHeight="32" CornerRadius="10" />
-          <Text id="blitz-approval-message" Text="{Binding Blitz.ApprovalMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-          <Button id="blitz-set-recording" action="blitz.set-recording" content="Start session recording" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanRecord}" MinHeight="32" CornerRadius="10" />
-          <Button id="blitz-deny-policy" action="blitz.deny-policy" content="Set deny policy layer" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanSetPolicy}" MinHeight="32" CornerRadius="10" />
-          <Button id="blitz-clear-policy" action="blitz.clear-policy" content="Clear deny policy layer" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanSetPolicy}" MinHeight="32" CornerRadius="10" />
-          <Text id="blitz-policy-message" Text="{Binding Blitz.PolicyMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-          <Button id="blitz-execute" action="blitz.execute" content="Dispatch typed command" HorizontalAlignment="Left" Interactive="{Binding Blitz.CanExecute}" MinHeight="32" CornerRadius="10" />
-          <Text id="blitz-ack" Text="{Binding Blitz.AckMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+
+        <Container Row="2" Type="Vertical Stack" CellGap="2" Padding="12 10"
+                   Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0">
+          <Text id="blitz-status" Text="{Binding Blitz.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
       </Container>
     </Page>

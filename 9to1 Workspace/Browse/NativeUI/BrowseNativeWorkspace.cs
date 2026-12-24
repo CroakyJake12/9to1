@@ -59,7 +59,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     private int _pendingTabSelections;
     private string _groupName = "Research";
     private string _address, _find = string.Empty, _historyQuery = string.Empty, _status;
-    private bool _addressDraft, _busy, _ready, _disposed, _toolsOpen, _profileMenuOpen, _manageUsersOpen;
+    private bool _addressDraft, _busy, _ready, _disposed, _toolsOpen, _workspaceToolsOpen, _profileMenuOpen, _manageUsersOpen;
     private bool _wideHostChrome, _headerExtrasVisible;
     private (Color Text, Color SecondaryText, Color SelectedSurface, Color SelectedText, Color InactiveSurface)? _hostTabColours;
     private volatile bool _retiring;
@@ -115,6 +115,79 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         _chrome.RetirementStarted += OnChromeRetirementStarted;
         if (_windowControls is not null) _windowControls.StateChanged += OnWindowControlsChanged;
         if (_contextualAgent is not null) _contextualAgent.Changed += OnContextualAgentChanged;
+        AttachCompanionDrawer(_organiseConversationView, () => _organiseConversationOpen = false);
+        AttachCompanionDrawer(_taskEffectsView, () => _taskEffectsOpen = false);
+        AttachCompanionDrawer(_blitzView, () => _blitzOpen = false);
+        AttachCompanionDrawer(_createView, () => _createOpen = false);
+        AttachCompanionDrawer(_workView, () => _workOpen = false);
+        AttachCompanionDrawer(_outputsView, () => _outputsOpen = false);
+        AttachCompanionDrawer(_experimentsView, () => _experimentsOpen = false);
+        AttachCompanionDrawer(_manageView, () => _manageOpen = false);
+        AttachCompanionDrawer(_devAgentView, () => _devAgentOpen = false);
+        AttachCompanionDrawer(_actionsView, () => _actionsOpen = false);
+        AttachCompanionDrawer(_integrationsView, () => _integrationsOpen = false);
+    }
+
+    private readonly List<Action> _companionDetachments = [];
+
+    private void AttachCompanionDrawer(Control? view, Action closeState)
+    {
+        if (view is not IBrowseCompanionDrawer drawer) return;
+        EventHandler handler = (_, _) =>
+        {
+            if (_retiring || _disposed) return;
+            closeState();
+            Changed();
+        };
+        drawer.CloseRequested += handler;
+        _companionDetachments.Add(() => drawer.CloseRequested -= handler);
+    }
+
+    private bool CloseAllCompanionDrawers()
+    {
+        var changed = _organiseConversationOpen || _taskEffectsOpen || _blitzOpen || _createOpen ||
+            _workOpen || _outputsOpen || _experimentsOpen || _manageOpen || _devAgentOpen ||
+            _actionsOpen || _integrationsOpen;
+        _organiseConversationOpen = false;
+        _taskEffectsOpen = false;
+        _blitzOpen = false;
+        _createOpen = false;
+        _workOpen = false;
+        _outputsOpen = false;
+        _experimentsOpen = false;
+        _manageOpen = false;
+        _devAgentOpen = false;
+        _actionsOpen = false;
+        _integrationsOpen = false;
+        return changed;
+    }
+
+    private void ToggleCompanionDrawer(ref bool isOpen, Control? view)
+    {
+        var opening = !isOpen;
+        DismissTransientMenus();
+        CloseAllCompanionDrawers();
+        if (opening && _contextualAgent?.IsOpen == true)
+            _ = _contextualAgent.CloseAsync();
+        isOpen = opening;
+        if (opening && view is IBrowseCompanionDrawer drawer)
+            drawer.OnDrawerOpened();
+        Changed();
+    }
+
+    private void NotifyOpenCompanionDrawerContextChanged()
+    {
+        if (_organiseConversationOpen && _organiseConversationView is IBrowseCompanionDrawer o) o.OnActiveContextChanged();
+        if (_taskEffectsOpen && _taskEffectsView is IBrowseCompanionDrawer t) t.OnActiveContextChanged();
+        if (_blitzOpen && _blitzView is IBrowseCompanionDrawer b) b.OnActiveContextChanged();
+        if (_createOpen && _createView is IBrowseCompanionDrawer c) c.OnActiveContextChanged();
+        if (_workOpen && _workView is IBrowseCompanionDrawer w) w.OnActiveContextChanged();
+        if (_outputsOpen && _outputsView is IBrowseCompanionDrawer p) p.OnActiveContextChanged();
+        if (_experimentsOpen && _experimentsView is IBrowseCompanionDrawer e) e.OnActiveContextChanged();
+        if (_manageOpen && _manageView is IBrowseCompanionDrawer m) m.OnActiveContextChanged();
+        if (_devAgentOpen && _devAgentView is IBrowseCompanionDrawer d) d.OnActiveContextChanged();
+        if (_actionsOpen && _actionsView is IBrowseCompanionDrawer a) a.OnActiveContextChanged();
+        if (_integrationsOpen && _integrationsView is IBrowseCompanionDrawer i) i.OnActiveContextChanged();
     }
 
     public Control ContextualAgentView => _contextualAgent is { } agent ? agent.View : new Border();
@@ -239,6 +312,11 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "SplitSecondaryLabel" => (_snapshot.SplitOrientation == SplitOrientation.Vertical ? "Focus right pane" : "Focus bottom pane") +
                 (_snapshot.PaneTabIds.Count == 2 ? ": " + (_snapshot.Tabs.FirstOrDefault(tab => tab.Id == _snapshot.PaneTabIds[1])?.Title ?? "Tab") : string.Empty),
             "ToolsOpen" => _toolsOpen,
+            "WorkspaceToolsOpen" => _workspaceToolsOpen,
+            "HasAnyWorkspaceTool" => _workView is not null || _taskEffectsView is not null || _manageView is not null ||
+                _organiseConversationView is not null || _outputsView is not null || _actionsView is not null ||
+                _createView is not null || _devAgentView is not null || _experimentsView is not null ||
+                _blitzView is not null || _integrationsView is not null,
             "IsLoading" => selected.IsLoading,
             "IsNotLoading" => !selected.IsLoading,
             "IsWebPage" => selected.Address.IsWeb,
@@ -300,7 +378,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "Haven.ContextAgentAvailable" => _contextualAgent is not null,
             "Haven.ContextAgentOpen" => _contextualAgent?.IsOpen == true,
             "Haven.ContextAgentStatus" => _contextualAgent?.Status ?? string.Empty,
-            "Haven.ContextAgentToggleLabel" => _contextualAgent?.IsOpen == true ? "Close context agent" : "Context agent",
+            "Haven.ContextAgentToggleLabel" => _contextualAgent?.IsOpen == true ? "Close" : "Ask",
             "Haven.OrganiseConversationAvailable" => _organiseConversationView is not null,
             "Haven.OrganiseConversationOpen" => _organiseConversationOpen,
             "Haven.TaskEffectsAvailable" => _taskEffectsView is not null,
@@ -520,7 +598,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 "9to1.Browse.EnableHistory" or "9to1.Browse.DisableHistory" or
                 "9to1.Browse.EnableTabRestore" or "9to1.Browse.DisableTabRestore" => true,
             "9to1.Browse.DiscardAddress" => _addressDraft,
-            "9to1.Browse.ToggleTools" or "9to1.Browse.ToggleTabSearch" => true,
+            "9to1.Browse.ToggleTools" or "9to1.Browse.ToggleWorkspaceTools" or "9to1.Browse.ToggleTabSearch" => true,
             "9to1.Browse.CloseTabSearch" => _tabSearchOpen,
             "9to1.Browse.RunPageCommand" => CanRunPageCommand(_pageCommand),
             "9to1.Browse.CloseTools" => _toolsOpen,
@@ -566,73 +644,64 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         }
         if (command == "9to1.Browse.ToggleOrganiseConversation")
         {
-            _organiseConversationOpen = !_organiseConversationOpen;
-            Changed();
+            ToggleCompanionDrawer(ref _organiseConversationOpen, _organiseConversationView);
             return ValueTask.CompletedTask;
         }
         if (command == "9to1.Browse.ToggleTaskEffects")
         {
-            _taskEffectsOpen = !_taskEffectsOpen;
-            Changed();
+            ToggleCompanionDrawer(ref _taskEffectsOpen, _taskEffectsView);
             return ValueTask.CompletedTask;
         }
         if (command == "9to1.Browse.ToggleBlitz")
         {
-            _blitzOpen = !_blitzOpen;
-            Changed();
+            ToggleCompanionDrawer(ref _blitzOpen, _blitzView);
             return ValueTask.CompletedTask;
         }
         if (command == "9to1.Browse.ToggleCreate")
         {
-            _createOpen = !_createOpen;
-            Changed();
+            ToggleCompanionDrawer(ref _createOpen, _createView);
             return ValueTask.CompletedTask;
         }
         if (command == "9to1.Browse.ToggleWork")
         {
-            _workOpen = !_workOpen;
-            Changed();
+            ToggleCompanionDrawer(ref _workOpen, _workView);
             return ValueTask.CompletedTask;
         }
         if (command == "9to1.Browse.ToggleOutputs")
         {
-            _outputsOpen = !_outputsOpen;
-            Changed();
+            ToggleCompanionDrawer(ref _outputsOpen, _outputsView);
             return ValueTask.CompletedTask;
         }
         if (command == "9to1.Browse.ToggleExperiments")
         {
-            _experimentsOpen = !_experimentsOpen;
-            Changed();
+            ToggleCompanionDrawer(ref _experimentsOpen, _experimentsView);
             return ValueTask.CompletedTask;
         }
         if (command == "9to1.Browse.ToggleManage")
         {
-            _manageOpen = !_manageOpen;
-            Changed();
+            ToggleCompanionDrawer(ref _manageOpen, _manageView);
             return ValueTask.CompletedTask;
         }
         if (command == "9to1.Browse.ToggleDevAgent")
         {
-            _devAgentOpen = !_devAgentOpen;
-            Changed();
+            ToggleCompanionDrawer(ref _devAgentOpen, _devAgentView);
             return ValueTask.CompletedTask;
         }
         if (command == "9to1.Browse.ToggleActions")
         {
-            _actionsOpen = !_actionsOpen;
-            Changed();
+            ToggleCompanionDrawer(ref _actionsOpen, _actionsView);
             return ValueTask.CompletedTask;
         }
         if (command == "9to1.Browse.ToggleIntegrations")
         {
-            _integrationsOpen = !_integrationsOpen;
-            Changed();
+            ToggleCompanionDrawer(ref _integrationsOpen, _integrationsView);
             return ValueTask.CompletedTask;
         }
         if (command is "9to1.Browse.ToggleContextAgent" or "9to1.Browse.CloseContextAgent")
         {
             DismissTransientMenus();
+            if (command == "9to1.Browse.ToggleContextAgent" && _contextualAgent?.IsOpen != true)
+                CloseAllCompanionDrawers();
             lock (_sourceGate) CheckAdmission(_originalOperations);
             var agentStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var agentPrior = LogicalDriver.Value;
@@ -901,6 +970,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     await originalTools; break;
                 case "9to1.Browse.DiscardAddress": _addressDraft = false; break;
                 case "9to1.Browse.ToggleTools": _toolsOpen = !_toolsOpen; break;
+                case "9to1.Browse.ToggleWorkspaceTools": _workspaceToolsOpen = !_workspaceToolsOpen; break;
                 case "9to1.Browse.CloseTools": _toolsOpen = false; break;
                 case "9to1.Browse.ToggleProfileMenu":
                     var wasOpen = _profileMenuOpen || _manageUsersOpen;
@@ -998,6 +1068,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         Dispatcher.UIThread.VerifyAccess();
         if (_retiring || _disposed) return;
         if (_snapshot.SelectedTabId != snapshot.SelectedTabId || _snapshot.SelectedTab.NativePage != snapshot.SelectedTab.NativePage) _find = snapshot.FindQuery;
+        var contextChanged = _snapshot.SelectedTabId != snapshot.SelectedTabId ||
+            _snapshot.SelectedTab.Address != snapshot.SelectedTab.Address ||
+            !string.Equals(_snapshot.SelectedTab.Title, snapshot.SelectedTab.Title, StringComparison.Ordinal);
         if (_snapshot.SelectedTabId != snapshot.SelectedTabId ||
             _snapshot.SelectedTab.Address != snapshot.SelectedTab.Address ||
             _snapshot.SelectedTab.NativePage != snapshot.SelectedTab.NativePage)
@@ -1005,6 +1078,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         _snapshot = snapshot; RefreshNavigationBriefs(); ObservePageCommand(); IssueCurrentRows(); IssueGroupRows(); IssueSavedEntryRows(); IssuePendingDownloadRows();
         if (!_addressDraft) ApplyOmniboxLocation(snapshot.SelectedTab);
         _status = snapshot.Status; Changed();
+        if (contextChanged) NotifyOpenCompanionDrawerContextChanged();
     }
     /// <summary>Resolves the unfocused, readable location for the selected tab. Web addresses keep
     /// their exact canonical text. First-party app/Space/conversation locations show the genuinely
@@ -1171,6 +1245,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         _chrome.StateChanged -= OnChromeStateChanged;
         _chrome.RetirementStarted -= OnChromeRetirementStarted;
         if (_contextualAgent is not null) _contextualAgent.Changed -= OnContextualAgentChanged;
+        foreach (var detach in _companionDetachments) detach();
+        _companionDetachments.Clear();
         if (_windowControls is not null)
         {
             _windowControls.StateChanged -= OnWindowControlsChanged;

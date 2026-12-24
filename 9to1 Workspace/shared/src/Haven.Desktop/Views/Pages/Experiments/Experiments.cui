@@ -1,145 +1,64 @@
 <Cui id="experiments.trials" version="1">
   <Actions>
-    <Action name="experiments.toggle" command="experiments.toggle" />
     <Action name="experiments.close" command="experiments.close" />
     <Action name="experiments.open-trial" command="experiments.open-trial" />
-    <Action name="experiments.record-outcome" command="experiments.record-outcome" />
     <Action name="experiments.compare" command="experiments.compare" />
-    <Action name="experiments.admit-training" command="experiments.admit-training" />
-    <Action name="experiments.run-training" command="experiments.run-training" />
-    <Action name="experiments.checkpoint-training" command="experiments.checkpoint-training" />
-    <Action name="experiments.evaluate-training" command="experiments.evaluate-training" />
-    <Action name="experiments.qualify-training" command="experiments.qualify-training" />
-    <Action name="experiments.promote-training" command="experiments.promote-training" />
-    <Action name="experiments.rollback-training" command="experiments.rollback-training" />
-    <Action name="experiments.get-training" command="experiments.get-training" />
-    <Action name="experiments.select-result" command="experiments.select-result" />
-    <Action name="experiments.open-selection" command="experiments.open-selection" />
-    <Action name="experiments.apply-selection" command="experiments.apply-selection" />
+    <Action name="experiments.open-training" command="experiments.open-training" />
   </Actions>
   <Theme Name="user_preference">
-    <Page id="experiments-page">
-      <Container id="experiments-panel" Type="Vertical Stack" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="6" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Experiments.PanelOpen}" AccessibleName="Experiment trials, comparison and result selection">
-        <Text id="experiments-title" Text="{Binding Experiments.Title}" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
-        <Text id="experiments-status" Text="{Binding Experiments.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-        <Container id="experiments-trial-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="experiments-trial-heading" Text="Open experiment trial record (synthetic only)" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
-          <Container id="experiments-trial-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="experiments-trial-id" Column="0" Type="Text" Value="{Binding Experiments.TrialId, mode=TwoWay}" placeholdertext="Trial identity" accessible-name="Trial identity" MinHeight="28" />
-            <Input id="experiments-surface" Column="1" Type="Text" Value="{Binding Experiments.Surface, mode=TwoWay}" placeholdertext="Surface: ai-studio" accessible-name="Trial surface" MinHeight="28" />
+    <Page id="experiments-page" OwnsBackdrop="False">
+      <Container id="experiments-panel" Type="Grid" RowSizes="Auto 1fr Auto" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                 Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18"
+                 AccessibleName="Experiment trials">
+        <Container Row="0" Type="Grid" ColumnSizes="1fr Auto" CellGap="6" Padding="14 12 12 10"
+                   BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+          <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+            <Text Text="Experiments" FontSize="15" FontWeight="750" />
+            <Text Text="Trials, comparison &amp; Train qualification" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
-          <Input id="experiments-question" Type="Text" Value="{Binding Experiments.Question, mode=TwoWay}" placeholdertext="Experiment question" accessible-name="Experiment question" MinHeight="28" />
-          <Container id="experiments-trial-row2" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="experiments-model" Column="0" Type="Text" Value="{Binding Experiments.EffectiveModel, mode=TwoWay}" placeholdertext="Effective model" accessible-name="Effective model" MinHeight="28" />
-            <Input id="experiments-baseline" Column="1" Type="Text" Value="{Binding Experiments.Baseline, mode=TwoWay}" placeholdertext="Baseline" accessible-name="Trial baseline" MinHeight="28" />
-          </Container>
-          <Input id="experiments-inputs" Type="Text" Value="{Binding Experiments.SelectedInputs, mode=TwoWay}" placeholdertext="Selected inputs: input-1,input-2" accessible-name="Selected inputs" MinHeight="28" />
-          <Input id="experiments-settings" Type="Text" Value="{Binding Experiments.Settings, mode=TwoWay}" placeholdertext="Settings: key=value; key2=value2" accessible-name="Trial settings" MinHeight="28" />
-          <Input id="experiments-measurements" Type="Text" Value="{Binding Experiments.Measurements, mode=TwoWay}" placeholdertext="Measurements: name|value|measured/estimated|evidenceRef;..." accessible-name="Trial measurements" MinHeight="28" />
-          <Button id="experiments-open-trial" action="experiments.open-trial" content="Open trial" HorizontalAlignment="Left" Interactive="{Binding Experiments.CanOpenTrial}" MinHeight="32" CornerRadius="10" />
-          <Text id="experiments-trial-message" Text="{Binding Experiments.TrialMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Button Column="1" Action="experiments.close" AccessibleName="Close experiments" Tooltip="Close"
+                  Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent"
+                  Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10" FontSize="16">×</Button>
         </Container>
-        <Container id="experiments-outcome-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="experiments-outcome-heading" Text="Record trial outcome (completed needs measurements; failed keeps available evidence)" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
-          <Container id="experiments-outcome-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="experiments-outcome-trial" Column="0" Type="Text" Value="{Binding Experiments.OutcomeTrialId, mode=TwoWay}" placeholdertext="Trial identity" accessible-name="Outcome trial identity" MinHeight="28" />
-            <Input id="experiments-outcome-state" Column="1" Type="Text" Value="{Binding Experiments.OutcomeState, mode=TwoWay}" placeholdertext="State: completed, failed" accessible-name="Outcome state" MinHeight="28" />
+
+        <Container Row="1" Type="Vertical Stack" CellGap="12" Padding="14 12" VerticalScrolling="True" HorizontalScrolling="False">
+          <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
+                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+            <Text Text="INSPECT TRIAL" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
+              <Input Type="Text" Value="{Binding Experiments.TrialId, mode=TwoWay}" PlaceholderText="Trial reference" AccessibleName="Trial reference" MinHeight="34" CornerRadius="12" />
+              <Button Column="1" Action="experiments.open-trial" Content="Open" AccentRole="Primary" Interactive="{Binding Experiments.CanOpenTrial}" MinHeight="34" Padding="12 4" CornerRadius="12" FontSize="12" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="4" Padding="10 8" Background="{Resource CuiPanel2Brush}" CornerRadius="10" IsVisible="{Binding Experiments.HasTrial}">
+              <Text Text="{Binding Experiments.TrialTitle}" FontSize="13" FontWeight="700" TextWrapping="Wrap" />
+              <Text Text="{Binding Experiments.TrialSummary}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            </Container>
           </Container>
-          <Input id="experiments-outcome-measurements" Type="Text" Value="{Binding Experiments.OutcomeMeasurements, mode=TwoWay}" placeholdertext="Completed measurements: name|value|measured/estimated|evidenceRef;..." accessible-name="Outcome measurements" MinHeight="28" />
-          <Input id="experiments-outcome-evidence" Type="Text" Value="{Binding Experiments.OutcomeEvidence, mode=TwoWay}" placeholdertext="Additional evidence references (optional)" accessible-name="Outcome evidence" MinHeight="28" />
-          <Input id="experiments-outcome-limitations" Type="Text" Value="{Binding Experiments.OutcomeLimitations, mode=TwoWay}" placeholdertext="Limitations (optional)" accessible-name="Outcome limitations" MinHeight="28" />
-          <Input id="experiments-outcome-failure" Type="Text" Value="{Binding Experiments.OutcomeFailureReason, mode=TwoWay}" placeholdertext="Failure reason (for failed)" accessible-name="Outcome failure reason" MinHeight="28" />
-          <Button id="experiments-record-outcome" action="experiments.record-outcome" content="Record outcome" HorizontalAlignment="Left" Interactive="{Binding Experiments.CanRecordOutcome}" MinHeight="32" CornerRadius="10" />
-          <Text id="experiments-outcome-message" Text="{Binding Experiments.OutcomeMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+
+          <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
+                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+            <Text Text="COMPARE TRIALS" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="6">
+              <Input Type="Text" Value="{Binding Experiments.LeftTrialId, mode=TwoWay}" PlaceholderText="Baseline trial" AccessibleName="Baseline trial" MinHeight="32" CornerRadius="12" />
+              <Input Column="1" Type="Text" Value="{Binding Experiments.RightTrialId, mode=TwoWay}" PlaceholderText="Candidate trial" AccessibleName="Candidate trial" MinHeight="32" CornerRadius="12" />
+            </Container>
+            <Button Action="experiments.compare" Content="Compare" Interactive="{Binding Experiments.CanCompare}" HorizontalAlignment="Left" MinHeight="30" Padding="12 4" CornerRadius="12" FontSize="12" />
+            <Text Text="{Binding Experiments.ComparisonSummary}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" IsVisible="{Binding Experiments.HasComparison}" />
+          </Container>
+
+          <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
+                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+            <Text Text="TRAINING RUN STATUS" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
+              <Input Type="Text" Value="{Binding Experiments.TrainingRunId, mode=TwoWay}" PlaceholderText="Training run reference" AccessibleName="Training run reference" MinHeight="34" CornerRadius="12" />
+              <Button Column="1" Action="experiments.open-training" Content="Check" Interactive="{Binding Experiments.CanOpenTraining}" MinHeight="34" Padding="12 4" CornerRadius="12" FontSize="12" />
+            </Container>
+            <Text Text="{Binding Experiments.TrainingSummary}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" IsVisible="{Binding Experiments.HasTraining}" />
+          </Container>
         </Container>
-        <Container id="experiments-compare-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="experiments-compare-heading" Text="Compare experiment trials" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
-          <Container id="experiments-compare-row" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="experiments-left-trial" Column="0" Type="Text" Value="{Binding Experiments.LeftTrialId, mode=TwoWay}" placeholdertext="Left trial identity" accessible-name="Left trial identity" MinHeight="28" />
-            <Input id="experiments-right-trial" Column="1" Type="Text" Value="{Binding Experiments.RightTrialId, mode=TwoWay}" placeholdertext="Right trial identity" accessible-name="Right trial identity" MinHeight="28" />
-          </Container>
-          <Button id="experiments-compare" action="experiments.compare" content="Compare trials" HorizontalAlignment="Left" Interactive="{Binding Experiments.CanCompare}" MinHeight="32" CornerRadius="10" />
-          <Text id="experiments-compare-message" Text="{Binding Experiments.ComparisonMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-        </Container>
-        <Container id="experiments-train-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="experiments-train-heading" Text="Train qualification workflow (canonical Train run; synthetic bookkeeping only)" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
-          <Container id="experiments-train-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="experiments-base-model" Column="0" Type="Text" Value="{Binding Experiments.BaseModel, mode=TwoWay}" placeholdertext="Base model" accessible-name="Base model" MinHeight="28" />
-            <Input id="experiments-base-hash" Column="1" Type="Text" Value="{Binding Experiments.BaseHash, mode=TwoWay}" placeholdertext="Base hash" accessible-name="Base hash" MinHeight="28" />
-          </Container>
-          <Container id="experiments-train-row2" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="experiments-method" Column="0" Type="Text" Value="{Binding Experiments.Method, mode=TwoWay}" placeholdertext="Training method: lora" accessible-name="Training method" MinHeight="28" />
-            <Input id="experiments-runtime" Column="1" Type="Text" Value="{Binding Experiments.Runtime, mode=TwoWay}" placeholdertext="Runtime label" accessible-name="Training runtime" MinHeight="28" />
-          </Container>
-          <Container id="experiments-train-row3" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="experiments-licence-evidence" Column="0" Type="Text" Value="{Binding Experiments.LicenceEvidence, mode=TwoWay}" placeholdertext="Licence evidence" accessible-name="Licence evidence" MinHeight="28" />
-            <Input id="experiments-dataset-provenance" Column="1" Type="Text" Value="{Binding Experiments.DatasetProvenance, mode=TwoWay}" placeholdertext="Dataset provenance" accessible-name="Dataset provenance" MinHeight="28" />
-          </Container>
-          <Container id="experiments-train-row4" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="experiments-trainable-modules" Column="0" Type="Text" Value="{Binding Experiments.TrainableModules, mode=TwoWay}" placeholdertext="Trainable modules: down,up" accessible-name="Trainable modules" MinHeight="28" />
-            <Input id="experiments-frozen-modules" Column="1" Type="Text" Value="{Binding Experiments.FrozenModules, mode=TwoWay}" placeholdertext="Frozen modules: router,shared-experts" accessible-name="Frozen modules" MinHeight="28" />
-          </Container>
-          <Container id="experiments-train-row5" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="experiments-licence-eligible" Column="0" Type="Text" Value="{Binding Experiments.LicenceEligible, mode=TwoWay}" placeholdertext="Licence eligible: true, false" accessible-name="Licence eligible" MinHeight="28" />
-            <Input id="experiments-hyperparameters" Column="1" Type="Text" Value="{Binding Experiments.Hyperparameters, mode=TwoWay}" placeholdertext="Hyperparameters json" accessible-name="Hyperparameters" MinHeight="28" />
-          </Container>
-          <Container id="experiments-train-row6" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="experiments-artifact-hash" Column="0" Type="Text" Value="{Binding Experiments.ArtifactHash, mode=TwoWay}" placeholdertext="Checkpoint artifact hash" accessible-name="Checkpoint artifact hash" MinHeight="28" />
-            <Input id="experiments-optimizer-state" Column="1" Type="Text" Value="{Binding Experiments.OptimizerState, mode=TwoWay}" placeholdertext="Optimizer state" accessible-name="Optimizer state" MinHeight="28" />
-          </Container>
-          <Container id="experiments-train-row7" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="experiments-baseline-artifact" Column="0" Type="Text" Value="{Binding Experiments.BaselineArtifact, mode=TwoWay}" placeholdertext="Evaluation baseline artifact" accessible-name="Evaluation baseline artifact" MinHeight="28" />
-            <Input id="experiments-evaluation-evidence" Column="1" Type="Text" Value="{Binding Experiments.EvaluationEvidenceRef, mode=TwoWay}" placeholdertext="Evaluation evidence reference" accessible-name="Evaluation evidence reference" MinHeight="28" />
-          </Container>
-          <Container id="experiments-train-row8" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="experiments-baseline-score" Column="0" Type="Text" Value="{Binding Experiments.BaselineScore, mode=TwoWay}" placeholdertext="Baseline score" accessible-name="Baseline score" MinHeight="28" />
-            <Input id="experiments-candidate-score" Column="1" Type="Text" Value="{Binding Experiments.CandidateScore, mode=TwoWay}" placeholdertext="Candidate score" accessible-name="Candidate score" MinHeight="28" />
-          </Container>
-          <Input id="experiments-heldout-tasks" Type="Text" Value="{Binding Experiments.HeldOutTasks, mode=TwoWay}" placeholdertext="Held-out tasks: heldout-1,heldout-2" accessible-name="Held-out tasks" MinHeight="28" />
-          <Input id="experiments-loss-only" Type="Text" Value="{Binding Experiments.LossOnly, mode=TwoWay}" placeholdertext="Loss only: true, false" accessible-name="Loss only evaluation" MinHeight="28" />
-          <Input id="experiments-training-run-id" Type="Text" Value="{Binding Experiments.TrainingRunId, mode=TwoWay}" placeholdertext="Training run identity (admit fills this)" accessible-name="Training run identity" MinHeight="28" />
-          <Container id="experiments-train-actions1" Type="Horizontal Stack" CellGap="6">
-            <Button id="experiments-admit-training" action="experiments.admit-training" content="Admit Train run" Interactive="{Binding Experiments.CanAdmitTraining}" MinHeight="32" CornerRadius="10" />
-            <Button id="experiments-run-training" action="experiments.run-training" content="Run" Interactive="{Binding Experiments.CanUseTrainingRun}" MinHeight="32" CornerRadius="10" />
-            <Button id="experiments-checkpoint-training" action="experiments.checkpoint-training" content="Checkpoint" Interactive="{Binding Experiments.CanUseTrainingRun}" MinHeight="32" CornerRadius="10" />
-          </Container>
-          <Container id="experiments-train-actions2" Type="Horizontal Stack" CellGap="6">
-            <Button id="experiments-evaluate-training" action="experiments.evaluate-training" content="Evaluate" Interactive="{Binding Experiments.CanUseTrainingRun}" MinHeight="32" CornerRadius="10" />
-            <Button id="experiments-qualify-training" action="experiments.qualify-training" content="Qualify serving" Interactive="{Binding Experiments.CanUseTrainingRun}" MinHeight="32" CornerRadius="10" />
-            <Button id="experiments-promote-training" action="experiments.promote-training" content="Promote" Interactive="{Binding Experiments.CanUseTrainingRun}" MinHeight="32" CornerRadius="10" />
-          </Container>
-          <Container id="experiments-train-actions3" Type="Horizontal Stack" CellGap="6">
-            <Button id="experiments-rollback-training" action="experiments.rollback-training" content="Rollback" Interactive="{Binding Experiments.CanUseTrainingRun}" MinHeight="32" CornerRadius="10" />
-            <Button id="experiments-get-training" action="experiments.get-training" content="Inspect Train run" Interactive="{Binding Experiments.CanUseTrainingRun}" MinHeight="32" CornerRadius="10" />
-          </Container>
-          <Text id="experiments-training-message" Text="{Binding Experiments.TrainingMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-        </Container>
-        <Container id="experiments-selection-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="experiments-selection-heading" Text="Select candidate and apply to destination" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
-          <Container id="experiments-selection-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="experiments-selection-id" Column="0" Type="Text" Value="{Binding Experiments.SelectionId, mode=TwoWay}" placeholdertext="Selection identity" accessible-name="Selection identity" MinHeight="28" />
-            <Input id="experiments-selection-trial" Column="1" Type="Text" Value="{Binding Experiments.SelectionTrialId, mode=TwoWay}" placeholdertext="Trial identity" accessible-name="Selection trial identity" MinHeight="28" />
-          </Container>
-          <Container id="experiments-selection-row2" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="experiments-candidate-kind" Column="0" Type="Text" Value="{Binding Experiments.CandidateKind, mode=TwoWay}" placeholdertext="Candidate: experiment-result, model-training" accessible-name="Candidate kind" MinHeight="28" />
-            <Input id="experiments-candidate-version" Column="1" Type="Text" Value="{Binding Experiments.CandidateVersion, mode=TwoWay}" placeholdertext="Candidate version" accessible-name="Candidate version" MinHeight="28" />
-          </Container>
-          <Container id="experiments-selection-row3" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="experiments-destination-kind" Column="0" Type="Text" Value="{Binding Experiments.DestinationKind, mode=TwoWay}" placeholdertext="Destination: artifact, serving-model" accessible-name="Destination kind" MinHeight="28" />
-            <Input id="experiments-destination" Column="1" Type="Text" Value="{Binding Experiments.Destination, mode=TwoWay}" placeholdertext="Destination reference" accessible-name="Destination" MinHeight="28" />
-          </Container>
-          <Text id="experiments-selection-train-run" Text="{Binding Experiments.TrainingRunDisplay}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-          <Container id="experiments-selection-actions" Type="Horizontal Stack" CellGap="6">
-            <Button id="experiments-select-result" action="experiments.select-result" content="Select candidate" Interactive="{Binding Experiments.CanSelectResult}" MinHeight="32" CornerRadius="10" />
-            <Button id="experiments-open-selection" action="experiments.open-selection" content="Open selection" Interactive="{Binding Experiments.CanOpenSelection}" MinHeight="32" CornerRadius="10" />
-          </Container>
-          <Container id="experiments-apply-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="experiments-apply-succeeded" Column="0" Type="Text" Value="{Binding Experiments.ApplySucceeded, mode=TwoWay}" placeholdertext="Destination succeeded: true, false" accessible-name="Destination apply succeeded" MinHeight="28" />
-            <Input id="experiments-acknowledgement" Column="1" Type="Text" Value="{Binding Experiments.Acknowledgement, mode=TwoWay}" placeholdertext="Destination acknowledgement" accessible-name="Destination acknowledgement" MinHeight="28" />
-          </Container>
-          <Input id="experiments-apply-failure" Type="Text" Value="{Binding Experiments.ApplyFailureReason, mode=TwoWay}" placeholdertext="Destination failure reason" accessible-name="Destination failure reason" MinHeight="28" />
-          <Button id="experiments-apply-selection" action="experiments.apply-selection" content="Apply selection" HorizontalAlignment="Left" Interactive="{Binding Experiments.CanApplySelection}" MinHeight="32" CornerRadius="10" />
-          <Text id="experiments-selection-message" Text="{Binding Experiments.SelectionMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+
+        <Container Row="2" Type="Vertical Stack" Padding="12 10" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0">
+          <Text Text="{Binding Experiments.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
       </Container>
     </Page>

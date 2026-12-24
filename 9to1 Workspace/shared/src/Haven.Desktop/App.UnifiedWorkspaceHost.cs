@@ -628,7 +628,8 @@ public sealed partial class App
                 createView: new Haven.Desktop.Views.Pages.Create.CreateWorkspaceCuiView(
                     _services.GetService<V10CreateCandidateService>()),
                 workView: new Haven.Desktop.Views.Pages.Work.WorkDocumentContextCuiView(
-                    _services.GetService<V10WorkDocumentContextService>()),
+                    _services.GetService<V10WorkDocumentContextService>(),
+                    CaptureActiveWorkDocument),
                 outputsView: new Haven.Desktop.Views.Pages.Outputs.EditableOutputsCuiView(
                     _services.GetService<V10EditableOutputService>()),
                 experimentsView: new Haven.Desktop.Views.Pages.Experiments.ExperimentsCuiView(
@@ -665,6 +666,66 @@ public sealed partial class App
             // legacy fallback. It may remain visible in a transient action-status
             // strip; no opacity inference or change to the CUI material is made.
             _actualWindow.UseOriginalUnifiedWorkspaceStaticFallback(this);
+        }
+
+        private Haven.Desktop.Views.Pages.Work.WorkDocumentSnapshot? CaptureActiveWorkDocument()
+        {
+            if (_chrome is null || _workspace is null) return null;
+            var tab = _chrome.State.SelectedTab;
+            var authority = tab.Address.Authority?.ToLowerInvariant() ?? string.Empty;
+            var app = authority switch
+            {
+                "write" or "present" or "boards" or "canvas" or "flow" or "decks" or "forms" => authority,
+                _ => string.Empty
+            };
+            if (app.Length == 0) return null;
+
+            var appLabel = char.ToUpperInvariant(app[0]) + app[1..];
+            var session = _chrome.ObserveOriginalAppContent(tab.Id);
+            if (app == "write" && session is WriteBrowseAppContentSession { IsPublicationCurrent: true } writeSession &&
+                writeSession.OriginalNativeView is Haven.Desktop.Views.Pages.Write.WritePage { Document: { } doc } writePage)
+            {
+                var content = string.Join("\n\n", doc.Sections
+                    .SelectMany(section => section.Pages)
+                    .SelectMany(page => page.Blocks)
+                    .Select(block => block.PlainText)
+                    .Where(text => !string.IsNullOrWhiteSpace(text)));
+                var selectedText = writePage.Route.SelectedText ?? string.Empty;
+                var hasSelection = !string.IsNullOrWhiteSpace(selectedText);
+                var revision = $"v{Math.Max(1, doc.Version)}";
+                var blockId = writePage.Route.SelectedBlockId?.ToString("N") ?? "document";
+                return new(
+                    "write",
+                    "Write",
+                    doc.Id.ToString("N"),
+                    string.IsNullOrWhiteSpace(doc.Title) ? "Untitled document" : doc.Title,
+                    revision,
+                    "rich-text",
+                    content,
+                    hasSelection ? "text" : "document",
+                    hasSelection ? $"sel-{blockId}" : $"doc-{doc.Id:N}",
+                    hasSelection ? "Selected text" : "Whole document",
+                    selectedText,
+                    true);
+            }
+
+            var docId = tab.Address.ResourceSegments.Count > 0
+                ? string.Join("-", tab.Address.ResourceSegments)
+                : $"{app}-{tab.Id:N}";
+            var title = string.IsNullOrWhiteSpace(tab.Title) ? $"{appLabel} document" : tab.Title;
+            return new(
+                app,
+                appLabel,
+                docId,
+                title,
+                "current",
+                app,
+                string.Empty,
+                "view",
+                $"view-{docId}",
+                "Current view",
+                string.Empty,
+                false);
         }
 
         private const string HavenTabLogo = "avares://HavenOS.Apps.Browse.NativeUI/Assets/9to1-logo.png";

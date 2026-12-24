@@ -1,80 +1,80 @@
 <Cui id="outputs.editable" version="1">
   <Actions>
-    <Action name="outputs.toggle" command="outputs.toggle" />
     <Action name="outputs.close" command="outputs.close" />
-    <Action name="outputs.open-result" command="outputs.open-result" />
     <Action name="outputs.open-card" command="outputs.open-card" />
-    <Action name="outputs.link-claim" command="outputs.link-claim" />
-    <Action name="outputs.start-changes" command="outputs.start-changes" />
     <Action name="outputs.open-changes" command="outputs.open-changes" />
-    <Action name="outputs.record-change" command="outputs.record-change" />
   </Actions>
   <Theme Name="user_preference">
-    <Page id="outputs-page">
-      <Container id="outputs-panel" Type="Vertical Stack" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="6" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Outputs.PanelOpen}" AccessibleName="Editable outputs and change review">
-        <Text id="outputs-title" Text="{Binding Outputs.Title}" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
-        <Text id="outputs-status" Text="{Binding Outputs.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-        <Container id="outputs-result-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="outputs-result-heading" Text="Open editable result in its native app (synthetic only)" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
-          <Container id="outputs-result-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="outputs-output-id" Column="0" Type="Text" Value="{Binding Outputs.OutputId, mode=TwoWay}" placeholdertext="Output identity" accessible-name="Output identity" MinHeight="28" />
-            <Input id="outputs-task-id" Column="1" Type="Text" Value="{Binding Outputs.TaskId, mode=TwoWay}" placeholdertext="Task identity" accessible-name="Task identity" MinHeight="28" />
+    <Page id="outputs-page" OwnsBackdrop="False">
+      <Container id="outputs-panel" Type="Grid" RowSizes="Auto 1fr Auto" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                 Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18"
+                 AccessibleName="Editable outputs">
+        <Container Row="0" Type="Grid" ColumnSizes="1fr Auto" CellGap="6" Padding="14 12 12 10"
+                   BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+          <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+            <Text Text="Editable outputs" FontSize="15" FontWeight="750" />
+            <Text Text="Native results, evidence &amp; change sets" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
-          <Container id="outputs-result-row2" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="outputs-native-app" Column="0" Type="Text" Value="{Binding Outputs.NativeApp, mode=TwoWay}" placeholdertext="Native app: write, slides, sheets" accessible-name="Native app" MinHeight="28" />
-            <Input id="outputs-title-input" Column="1" Type="Text" Value="{Binding Outputs.ResultTitle, mode=TwoWay}" placeholdertext="Output title" accessible-name="Output title" MinHeight="28" />
-          </Container>
-          <Container id="outputs-result-row3" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="outputs-native-ref" Column="0" Type="Text" Value="{Binding Outputs.NativeItemReference, mode=TwoWay}" placeholdertext="Saved native item reference" accessible-name="Saved native item reference" MinHeight="28" />
-            <Input id="outputs-native-format" Column="1" Type="Text" Value="{Binding Outputs.NativeFormat, mode=TwoWay}" placeholdertext="Saved native format" accessible-name="Saved native format" MinHeight="28" />
-          </Container>
-          <Input id="outputs-objects" Type="Text" Value="{Binding Outputs.ObjectsSpec, mode=TwoWay}" placeholdertext="Objects: id|kind|label;..." accessible-name="Native objects" MinHeight="28" />
-          <Input id="outputs-sections" Type="Text" Value="{Binding Outputs.SectionsSpec, mode=TwoWay}" placeholdertext="Sections: id|title|obj,obj;..." accessible-name="Native sections" MinHeight="28" />
-          <Input id="outputs-relationships" Type="Text" Value="{Binding Outputs.RelationshipsSpec, mode=TwoWay}" placeholdertext="Relationships: id|kind|from|to;..." accessible-name="Native relationships" MinHeight="28" />
-          <Input id="outputs-preview" Type="Text" Value="{Binding Outputs.PreviewSpec, mode=TwoWay}" placeholdertext="Preview: reference|format|label (optional)" accessible-name="Preview representation" MinHeight="28" />
-          <Input id="outputs-export" Type="Text" Value="{Binding Outputs.ExportSpec, mode=TwoWay}" placeholdertext="Exported file: reference|format|label (optional)" accessible-name="Exported file representation" MinHeight="28" />
-          <Input id="outputs-shared" Type="Text" Value="{Binding Outputs.SharedSpec, mode=TwoWay}" placeholdertext="Shared version: reference|format|label (optional)" accessible-name="Shared version representation" MinHeight="28" />
-          <Container id="outputs-result-actions" Type="Horizontal Stack" CellGap="6">
-            <Button id="outputs-open-result" action="outputs.open-result" content="Open editable result" Interactive="{Binding Outputs.CanOpenResult}" MinHeight="32" CornerRadius="10" />
-            <Button id="outputs-open-card" action="outputs.open-card" content="Open output card" Interactive="{Binding Outputs.CanOpenCard}" MinHeight="32" CornerRadius="10" />
-          </Container>
-          <Text id="outputs-card-message" Text="{Binding Outputs.CardMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Button Column="1" Action="outputs.close" AccessibleName="Close editable outputs" Tooltip="Close"
+                  Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent"
+                  Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10" FontSize="16">×</Button>
         </Container>
-        <Container id="outputs-claim-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="outputs-claim-heading" Text="Link claim to source, calculation or layout evidence" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
-          <Container id="outputs-claim-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="outputs-link-id" Column="0" Type="Text" Value="{Binding Outputs.LinkId, mode=TwoWay}" placeholdertext="Link identity" accessible-name="Claim link identity" MinHeight="28" />
-            <Input id="outputs-claim-kind" Column="1" Type="Text" Value="{Binding Outputs.ClaimKind, mode=TwoWay}" placeholdertext="Kind: source, calculation, layout-check" accessible-name="Claim kind" MinHeight="28" />
+
+        <Container Row="1" Type="Vertical Stack" CellGap="12" Padding="14 12" VerticalScrolling="True" HorizontalScrolling="False">
+          <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
+                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+            <Text Text="OPEN OUTPUT CARD" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
+              <Input Type="Text" Value="{Binding Outputs.OutputId, mode=TwoWay}" PlaceholderText="Output name or reference" AccessibleName="Output reference" MinHeight="34" CornerRadius="12" />
+              <Button Column="1" Action="outputs.open-card" Content="Open" AccentRole="Primary" Interactive="{Binding Outputs.CanOpenCard}" MinHeight="34" Padding="12 4" CornerRadius="12" FontSize="12" />
+            </Container>
           </Container>
-          <Input id="outputs-claim-text" Type="Text" Value="{Binding Outputs.ClaimText, mode=TwoWay}" placeholdertext="Claim text" accessible-name="Claim text" MinHeight="28" />
-          <Input id="outputs-claim-target" Type="Text" Value="{Binding Outputs.ClaimTarget, mode=TwoWay}" placeholdertext="Source or evidence target" accessible-name="Claim target" MinHeight="28" />
-          <Container id="outputs-claim-row2" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="outputs-claim-status" Column="0" Type="Text" Value="{Binding Outputs.ClaimStatus, mode=TwoWay}" placeholdertext="Status: linked, outstanding-limitation" accessible-name="Claim status" MinHeight="28" />
-            <Input id="outputs-claim-limitation" Column="1" Type="Text" Value="{Binding Outputs.ClaimLimitation, mode=TwoWay}" placeholdertext="Outstanding limitation text" accessible-name="Claim limitation" MinHeight="28" />
+
+          <Container Type="Vertical Stack" CellGap="6" Padding="18 24" Background="{Resource CuiSurfaceMaterial}"
+                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" IsVisible="{Binding Outputs.ShowEmpty}" Role="status">
+            <Text Text="No output selected" FontSize="14" FontWeight="700" />
+            <Text Text="Saved native items stay distinct from previews, exported files and shared versions. Open an output or change set to inspect claims and per-item results." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           </Container>
-          <Button id="outputs-link-claim" action="outputs.link-claim" content="Link claim" HorizontalAlignment="Left" Interactive="{Binding Outputs.CanLinkClaim}" MinHeight="32" CornerRadius="10" />
-          <Text id="outputs-claim-message" Text="{Binding Outputs.ClaimMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+
+          <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
+                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" IsVisible="{Binding Outputs.HasCard}">
+            <Text Text="{Binding Outputs.CardTitle}" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
+            <Text Text="{Binding Outputs.CardMeta}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Repeat Source="{Binding Outputs.Artifacts}" As="artifact" Key="{Binding artifact.Key}" Panel="Vertical Stack">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" Padding="8 6" Margin="0 0 0 4" Background="{Resource CuiPanel2Brush}" CornerRadius="10">
+                <Text Text="{Binding artifact.Label}" FontSize="12" FontWeight="650" TextWrapping="Wrap" />
+                <Text Column="1" Text="{Binding artifact.Kind}" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+            </Repeat>
+            <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding Outputs.HasClaims}">
+              <Text Text="EVIDENCE LINKS" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+              <Repeat Source="{Binding Outputs.Claims}" As="claim" Key="{Binding claim.LinkId}" Panel="Vertical Stack">
+                <Container Type="Vertical Stack" CellGap="2" Padding="8 6" Background="{Resource CuiAccentSoftBrush}" CornerRadius="10">
+                  <Text Text="{Binding claim.Claim}" FontSize="12" TextWrapping="Wrap" />
+                  <Text Text="{Binding claim.StatusLine}" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+              </Repeat>
+            </Container>
+          </Container>
+
+          <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
+                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+            <Text Text="MULTI-ITEM CHANGE SET" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
+              <Input Type="Text" Value="{Binding Outputs.ChangeSetId, mode=TwoWay}" PlaceholderText="Change set reference" AccessibleName="Change set reference" MinHeight="34" CornerRadius="12" />
+              <Button Column="1" Action="outputs.open-changes" Content="Inspect" Interactive="{Binding Outputs.CanOpenChanges}" MinHeight="34" Padding="12 4" CornerRadius="12" FontSize="12" />
+            </Container>
+            <Repeat Source="{Binding Outputs.ChangeItems}" As="change" Key="{Binding change.ItemId}" Panel="Vertical Stack">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" Padding="8 6" Background="{Resource CuiPanel2Brush}" CornerRadius="10">
+                <Text Text="{Binding change.Description}" FontSize="12" TextWrapping="Wrap" />
+                <Text Column="1" Text="{Binding change.StateLabel}" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+            </Repeat>
+          </Container>
         </Container>
-        <Container id="outputs-changes-form" Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12" Padding="10">
-          <Text id="outputs-changes-heading" Text="Multi-item change review (related items listed separately)" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
-          <Container id="outputs-changes-row1" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="outputs-change-set-id" Column="0" Type="Text" Value="{Binding Outputs.ChangeSetId, mode=TwoWay}" placeholdertext="Change task identity" accessible-name="Change task identity" MinHeight="28" />
-            <Input id="outputs-change-task-id" Column="1" Type="Text" Value="{Binding Outputs.ChangeTaskId, mode=TwoWay}" placeholdertext="Task identity" accessible-name="Change task task identity" MinHeight="28" />
-          </Container>
-          <Input id="outputs-change-title" Type="Text" Value="{Binding Outputs.ChangeTitle, mode=TwoWay}" placeholdertext="Change task title" accessible-name="Change task title" MinHeight="28" />
-          <Input id="outputs-change-items" Type="Text" Value="{Binding Outputs.ChangeItemsSpec, mode=TwoWay}" placeholdertext="Items: id|kind|description|target;..." accessible-name="Related change items" MinHeight="28" />
-          <Container id="outputs-changes-actions" Type="Horizontal Stack" CellGap="6">
-            <Button id="outputs-start-changes" action="outputs.start-changes" content="Start change task" Interactive="{Binding Outputs.CanStartChanges}" MinHeight="32" CornerRadius="10" />
-            <Button id="outputs-open-changes" action="outputs.open-changes" content="Open change task" Interactive="{Binding Outputs.CanOpenChanges}" MinHeight="32" CornerRadius="10" />
-          </Container>
-          <Container id="outputs-change-result-row" Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto" CellGap="6">
-            <Input id="outputs-change-item-id" Column="0" Type="Text" Value="{Binding Outputs.ChangeItemId, mode=TwoWay}" placeholdertext="Item identity" accessible-name="Change result item identity" MinHeight="28" />
-            <Input id="outputs-change-state" Column="1" Type="Text" Value="{Binding Outputs.ChangeState, mode=TwoWay}" placeholdertext="Result: completed, failed" accessible-name="Change result state" MinHeight="28" />
-          </Container>
-          <Input id="outputs-change-result-ref" Type="Text" Value="{Binding Outputs.ChangeResultReference, mode=TwoWay}" placeholdertext="Result reference (for completed)" accessible-name="Change result reference" MinHeight="28" />
-          <Input id="outputs-change-failure" Type="Text" Value="{Binding Outputs.ChangeFailureReason, mode=TwoWay}" placeholdertext="Failure reason (for failed)" accessible-name="Change failure reason" MinHeight="28" />
-          <Button id="outputs-record-change" action="outputs.record-change" content="Record change result" HorizontalAlignment="Left" Interactive="{Binding Outputs.CanRecordChange}" MinHeight="32" CornerRadius="10" />
-          <Text id="outputs-change-message" Text="{Binding Outputs.ChangeMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+
+        <Container Row="2" Type="Vertical Stack" Padding="12 10" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0">
+          <Text Text="{Binding Outputs.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
       </Container>
     </Page>
