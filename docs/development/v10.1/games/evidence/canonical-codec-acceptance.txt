@@ -1,0 +1,179 @@
+$ create /tmp/opencode/games-canonical-run 'Orbit Foundry' 3d
+created Orbit Foundry (c8e86a0360044d8cbb94880be9b317fa) in /tmp/opencode/games-canonical-run/Orbit Foundry
+{
+  "schema": "9to1.game-project",
+  "version": 2,
+  "id": "c8e86a0360044d8cbb94880be9b317fa",
+  "name": "Orbit Foundry",
+  "engine": {
+    "kind": "unreal-ue6",
+    "revision": "8c550612d0b46732436a612bab768486ff220838",
+    "adapter": "unreal-ue6/1"
+  },
+  "mainScene": "fe2a679828c64c81b5695189c27911a3",
+  "scenes": [
+    {
+      "id": "fe2a679828c64c81b5695189c27911a3",
+      "name": "Main",
+      "path": "scenes/main.scene",
+      "dimension": "3d"
+    }
+  ],
+  "assets": [],
+  "ui": []
+}
+projectId c8e86a0360044d8cbb94880be9b317fa mainScene fe2a679828c64c81b5695189c27911a3 rootEntity f714b2b0a7a0431f9c173eea1efcad9b
+$ add-scene '/tmp/opencode/games-canonical-run/Orbit Foundry' Hangar 2d
+scene 9c1086c1d13a4003b569c05b44690c5b scenes/hangar.scene 2d
+$ add-entity '/tmp/opencode/games-canonical-run/Orbit Foundry' scenes/main.scene Player f714b2b0a7a0431f9c173eea1efcad9b
+entity 137ee1efc34347f68ac02a3374a8f7ac Player parent=f714b2b0a7a0431f9c173eea1efcad9b
+playerEntity 137ee1efc34347f68ac02a3374a8f7ac
+$ attach-csharp '/tmp/opencode/games-canonical-run/Orbit Foundry' scenes/main.scene 137ee1efc34347f68ac02a3374a8f7ac Spinner scripts/Spinner.cs RotationSpeedDegreesPerSecond=180 Label="Orbit" Enabled=true
+component 499a80da54584df985d862a8c8255d03 Spinner script=scripts/Spinner.cs
+{
+  "id": "499a80da54584df985d862a8c8255d03",
+  "type": "csharp",
+  "name": "Spinner",
+  "script": "scripts/Spinner.cs",
+  "properties": {
+    "RotationSpeedDegreesPerSecond": 180,
+    "Label": "Orbit",
+    "Enabled": true
+  }
+}
+spinnerComponent 499a80da54584df985d862a8c8255d03 properties {'RotationSpeedDegreesPerSecond': 180, 'Label': 'Orbit', 'Enabled': True}
+$ set-property '/tmp/opencode/games-canonical-run/Orbit Foundry' scenes/main.scene 137ee1efc34347f68ac02a3374a8f7ac 499a80da54584df985d862a8c8255d03 RotationSpeedDegreesPerSecond 225
+property RotationSpeedDegreesPerSecond set
+propertyAfterSet 225
+$ import-asset '/tmp/opencode/games-canonical-run/Orbit Foundry' /tmp/opencode/games-canonical-run/star.png 'Star Texture' texture
+asset 0b82cbcb4b9241feac62e1ab1f30dfdd assets/star-texture.png sha256=5b5cf2cd8b23e229f0360a051ceb25fa0af288159ab0add7f6e1d603693beeaa
+$ show '/tmp/opencode/games-canonical-run/Orbit Foundry'
+{
+  "schema": "9to1.game-project",
+  "version": 2,
+  "id": "c8e86a0360044d8cbb94880be9b317fa",
+  "name": "Orbit Foundry",
+  "engine": {
+    "kind": "unreal-ue6",
+    "revision": "8c550612d0b46732436a612bab768486ff220838",
+    "adapter": "unreal-ue6/1"
+  },
+  "mainScene": "fe2a679828c64c81b5695189c27911a3",
+  "scenes": [
+    {
+      "id": "fe2a679828c64c81b5695189c27911a3",
+      "name": "Main",
+      "path": "scenes/main.scene",
+      "dimension": "3d"
+    },
+    {
+      "id": "9c1086c1d13a4003b569c05b44690c5b",
+      "name": "Hangar",
+      "path": "scenes/hangar.scene",
+      "dimension": "2d"
+    }
+  ],
+  "assets": [
+    {
+      "id": "0b82cbcb4b9241feac62e1ab1f30dfdd",
+      "name": "Star Texture",
+      "path": "assets/star-texture.png",
+      "kind": "texture",
+      "sha256": "5b5cf2cd8b23e229f0360a051ceb25fa0af288159ab0add7f6e1d603693beeaa"
+    }
+  ],
+  "ui": []
+}
+scene fe2a679828c64c81b5695189c27911a3 Main 3d entities=2 lighting=In World
+  Player [137ee1efc34347f68ac02a3374a8f7ac] csharp Spinner {   "RotationSpeedDegreesPerSecond": 225,   "Label": "Orbit",   "Enabled": true }
+scene 9c1086c1d13a4003b569c05b44690c5b Hangar 2d entities=1 lighting=In World
+$ stage '/tmp/opencode/games-canonical-run/Orbit Foundry'
+canonicalDigest=2c6eae2917f5b6d9f099e90fa731495d9bd5cb20682e980ce7fb2adefa4d6345
+staging=/tmp/opencode/games-canonical-run/Orbit Foundry/.9to1/staging/ue6
+map=7 materialized=false
+asset assets/star-texture.png -> /Game/9to1/Assets/0b82cbcb4b9241feac62e1ab1f30dfdd rev=sha256:5b5cf2cd8b23e229f0360a051ceb25fa0af288159ab0add7f6e1d603693beeaa
+component scenes/main.scene -> /Game/9to1/Scenes/fe2a679828c64c81b5695189c27911a3#entity/137ee1efc34347f68ac02a3374a8f7ac/component/499a80da54584df985d862a8c8255d03 rev=sha256:510fe907e3031b2bd6915383a62a37434b40d65a1330cc9dfed994ed2143af11
+entity scenes/hangar.scene -> /Game/9to1/Scenes/9c1086c1d13a4003b569c05b44690c5b#entity/86500353380246b4b4fad88910d44b40 rev=sha256:cb5be0256854fb88604c8851b7adf244405eb1c8402b56f670f5d465d2ca19c4
+entity scenes/main.scene -> /Game/9to1/Scenes/fe2a679828c64c81b5695189c27911a3#entity/137ee1efc34347f68ac02a3374a8f7ac rev=sha256:510fe907e3031b2bd6915383a62a37434b40d65a1330cc9dfed994ed2143af11
+entity scenes/main.scene -> /Game/9to1/Scenes/fe2a679828c64c81b5695189c27911a3#entity/f714b2b0a7a0431f9c173eea1efcad9b rev=sha256:510fe907e3031b2bd6915383a62a37434b40d65a1330cc9dfed994ed2143af11
+scene scenes/hangar.scene -> /Game/9to1/Scenes/9c1086c1d13a4003b569c05b44690c5b rev=sha256:cb5be0256854fb88604c8851b7adf244405eb1c8402b56f670f5d465d2ca19c4
+scene scenes/main.scene -> /Game/9to1/Scenes/fe2a679828c64c81b5695189c27911a3 rev=sha256:510fe907e3031b2bd6915383a62a37434b40d65a1330cc9dfed994ed2143af11
+firstDigest 2c6eae2917f5b6d9f099e90fa731495d9bd5cb20682e980ce7fb2adefa4d6345 map 7
+--- remove derived staging directory only ---
+$ stage '/tmp/opencode/games-canonical-run/Orbit Foundry'
+canonicalDigest=2c6eae2917f5b6d9f099e90fa731495d9bd5cb20682e980ce7fb2adefa4d6345
+staging=/tmp/opencode/games-canonical-run/Orbit Foundry/.9to1/staging/ue6
+map=7 materialized=false
+asset assets/star-texture.png -> /Game/9to1/Assets/0b82cbcb4b9241feac62e1ab1f30dfdd rev=sha256:5b5cf2cd8b23e229f0360a051ceb25fa0af288159ab0add7f6e1d603693beeaa
+component scenes/main.scene -> /Game/9to1/Scenes/fe2a679828c64c81b5695189c27911a3#entity/137ee1efc34347f68ac02a3374a8f7ac/component/499a80da54584df985d862a8c8255d03 rev=sha256:510fe907e3031b2bd6915383a62a37434b40d65a1330cc9dfed994ed2143af11
+entity scenes/hangar.scene -> /Game/9to1/Scenes/9c1086c1d13a4003b569c05b44690c5b#entity/86500353380246b4b4fad88910d44b40 rev=sha256:cb5be0256854fb88604c8851b7adf244405eb1c8402b56f670f5d465d2ca19c4
+entity scenes/main.scene -> /Game/9to1/Scenes/fe2a679828c64c81b5695189c27911a3#entity/137ee1efc34347f68ac02a3374a8f7ac rev=sha256:510fe907e3031b2bd6915383a62a37434b40d65a1330cc9dfed994ed2143af11
+entity scenes/main.scene -> /Game/9to1/Scenes/fe2a679828c64c81b5695189c27911a3#entity/f714b2b0a7a0431f9c173eea1efcad9b rev=sha256:510fe907e3031b2bd6915383a62a37434b40d65a1330cc9dfed994ed2143af11
+scene scenes/hangar.scene -> /Game/9to1/Scenes/9c1086c1d13a4003b569c05b44690c5b rev=sha256:cb5be0256854fb88604c8851b7adf244405eb1c8402b56f670f5d465d2ca19c4
+scene scenes/main.scene -> /Game/9to1/Scenes/fe2a679828c64c81b5695189c27911a3 rev=sha256:510fe907e3031b2bd6915383a62a37434b40d65a1330cc9dfed994ed2143af11
+secondDigest 2c6eae2917f5b6d9f099e90fa731495d9bd5cb20682e980ce7fb2adefa4d6345
+regenerationByteIdentical True
+$ verify '/tmp/opencode/games-canonical-run/Orbit Foundry'
+verify=ok project=Orbit Foundry scenes=2 sceneEntities=3 assets=1 map=7 digest=2c6eae2917f5b6d9f099e90fa731495d9bd5cb20682e980ce7fb2adefa4d6345
+
+=== canonical files ===
+.9to1/staging/ue6/mapping.json 2799 bytes
+.9to1/staging/ue6/stage.json 3176 bytes
+assets/star-texture.png 74 bytes
+project.9to1game 885 bytes
+scenes/hangar.scene 531 bytes
+scenes/main.scene 1252 bytes
+scripts/Spinner.cs 381 bytes
+
+=== scripts/Spinner.cs ===
+namespace NineToOne.Games.Gameplay;
+
+// Generated starter for the canonical C# component. Games owns this file;
+// the 9to1 C# host compiles it and exposes the scalar properties below.
+public sealed class Spinner
+{
+    public double RotationSpeedDegreesPerSecond { get; set; } = 180;
+    public string Label { get; set; } = "Orbit";
+    public bool Enabled { get; set; } = true;
+}
+
+=== project.9to1game ===
+{
+  "schema": "9to1.game-project",
+  "version": 2,
+  "id": "c8e86a0360044d8cbb94880be9b317fa",
+  "name": "Orbit Foundry",
+  "engine": {
+    "kind": "unreal-ue6",
+    "revision": "8c550612d0b46732436a612bab768486ff220838",
+    "adapter": "unreal-ue6/1"
+  },
+  "mainScene": "fe2a679828c64c81b5695189c27911a3",
+  "scenes": [
+    {
+      "id": "fe2a679828c64c81b5695189c27911a3",
+      "name": "Main",
+      "path": "scenes/main.scene",
+      "dimension": "3d"
+    },
+    {
+      "id": "9c1086c1d13a4003b569c05b44690c5b",
+      "name": "Hangar",
+      "path": "scenes/hangar.scene",
+      "dimension": "2d"
+    }
+  ],
+  "assets": [
+    {
+      "id": "0b82cbcb4b9241feac62e1ab1f30dfdd",
+      "name": "Star Texture",
+      "path": "assets/star-texture.png",
+      "kind": "texture",
+      "sha256": "5b5cf2cd8b23e229f0360a051ceb25fa0af288159ab0add7f6e1d603693beeaa"
+    }
+  ],
+  "ui": []
+}
+
+=== result ===
+ACCEPTANCE=PASS project=Orbit Foundry scenes=2 entities=2 components=1 assets=1 digest=2c6eae2917f5b6d9f099e90fa731495d9bd5cb20682e980ce7fb2adefa4d6345

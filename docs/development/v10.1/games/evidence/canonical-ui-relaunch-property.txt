@@ -1,0 +1,24 @@
+Canonical UI relaunch, listing and property editor — observed 23 December 2026
+profile=/tmp/opencode/games-profile10 HOME=/tmp/opencode/games-home10 display=:92
+project=Canonical Slice id=302d56769afe470b80ec4c9dffdd9dd6
+schema=9to1.game-project version=2 mainScene=fa8a91030be848929b59acc0d00038c3
+scene entity=Root component=Spinner script=scripts/Spinner.cs properties={"Enabled": true, "Label": "Orbit", "RotationSpeedDegreesPerSecond": 225}
+stage canonicalDigest=7f75bf41e30b9e970a146fd1a377286e853172d75a95644efac6299e7841e21b map=3 materialized=false kinds=['component', 'entity', 'scene']
+Files under project:
+  .9to1/staging/ue6/mapping.json 1355 bytes
+  .9to1/staging/ue6/stage.json 1732 bytes
+  project.9to1game 499 bytes
+  scenes/main.scene 853 bytes
+  scripts/Spinner.cs 381 bytes
+
+Observed app interaction sequence:
+1. Fresh product New game: Unreal Engine 6 — canonical only (editor not built); Create game enabled.
+2. Created Canonical Slice; panel showed entities 1 · C# components 0; Staging 2 items.
+3. Add entity -> entities 2; Attach C# component -> Spinner on Root; Stage again -> Staging 4 items.
+4. Check TIB boundary -> code=UnclassifiedSymbol; bridgeQualified=false; manifestEntries=0; deferred=discarded; dispatched=false.
+5. Selected Root · Spinner.RotationSpeedDegreesPerSecond, changed 180 -> 225, Set value -> property=225, digest=7f75bf41e30b, map=3 in relaunch run.
+   (First attempt after attach wrote 180 because a focus-change Present overwrote the typed field; fixed by populating the field only when the selected property object changes. Rebuilt and re-tested: 225 persisted and digest changed.)
+6. Relaunched same profile with CanonicalRoot saved -> panel reopened automatically with list and property=225 (canonical-relaunch-reopened.png).
+7. Clicked Close -> panel hid; prefs CanonicalRoot=None, CanonicalProjects retained. Killed and relaunched same profile -> list shown without panel (canonical-list-after-close-relaunch.png); clicked list item -> project reopened with property=225 (canonical-list-open-reopened.png).
+
+Not verified: any UE6 editor, Play, Scene Graph/engine entity, C# compilation/execution. No project.godot/.tscn/.uproject/engine file exists in this project.

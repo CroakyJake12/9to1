@@ -1,0 +1,88 @@
+Persistent C# component state across relaunch, separate from canonical project/staging files
+Recorded 2026-12-23 on the rebuilt Release product (Haven.Desktop + GamesCanonicalAcceptance 0 errors).
+
+Design:
+- GamesCsharpStateStore (Haven.Application.Games) stores runtime state under a caller-owned state directory,
+  keyed by canonical project id and component id:
+    <stateDir>/<projectId>/<componentId>.json
+- Record schema "9to1.game-runtime-state", version 1, projectId, componentId, script, scriptSha256,
+  canonicalHash (SHA-256 of sorted canonical exposed properties key/value raw text) and scalar values.
+- Values are bounded public scalar JSON (string/bool/finite number), max 128 properties / 256 KiB file /
+  16K string chars; atomic temp+rename; strict UTF-8; links refused.
+- Load returns null when missing or stale (script SHA-256 or canonical properties hash changed). Corrupt,
+  wrong project/component or over-limit state fails closed with state_invalid/state_unreadable.
+- StartSession order: instantiate -> apply canonical exposed properties -> restore saved state (using
+  non-public setters for public auto-properties, skipping computed read-only properties) -> OnReady ->
+  save state. Each Invoke saves public scalar values; Dispose runs OnExit then saves; state-save failures
+  are thrown from Invoke/Initialize but recorded in StateSaveError from Dispose, never block unload.
+- GamesCsharpRunResult.StateRestored reports whether saved state was restored.
+- Panel uses <HAVEN_DATA_DIR>/Games/RuntimeState (profile-owned, outside the project folder). CLI
+  `hud-state <projectRoot> <stateDir> <buttonId> [...]` uses the given state directory. `hud`,
+  `hud-session` and `hud-dispatch` remain state-free one-off/process-local checks.
+
+1. CLI save/restore across separate processes (fixture "State Hud")
+- Fixture /tmp/opencode/games-state-cli/State Hud, project id af685406ecb04522ad82f65e5874fcc2,
+  component id d82727aff31f4e20a036409757dba9b2, 5 staged items, digest ac49d0f7c780...
+- Run 1: dotnet ... hud-state "$ROOT" /tmp/opencode/games-runtime-state-cli spin
+  HUD_INVOCATION button=spin component=ButtonHandler method=OnSpinClicked session=1 reused=false ready=false restored=false
+  { "ClickCount": 1, "LastAction": "Spin clicked" }
+- Run 2 (new process, same state dir):
+  HUD_INVOCATION ... restored=true { "ClickCount": 2, "LastAction": "Spin clicked" }
+- State file: /tmp/opencode/games-runtime-state-cli/af685406ecb04522ad82f65e5874fcc2/d82727aff31f4e20a036409757dba9b2.json
+  (447 bytes, schema 9to1.game-runtime-state, values ClickCount 2/LastAction Spin clicked).
+- Canonical project files remained identical (project.9to1game, scenes/main.scene, scripts/ButtonHandler.cs,
+  ui/main.cui); only derived .9to1/staging files existed after verify; verify digest stayed ac49d0f7c780...
+  No runtime state file was written inside the project folder.
+
+2. CLI lifecycle + multi-component restore across processes (fixture "Multi Hud")
+- Fixture /tmp/opencode/games-multi-ui/Multi Hud, project id d32a4e4ff7ba4a90a7fce34284d719f6.
+- Run 1: hud-state "$ROOT" /tmp/opencode/games-runtime-state-cli-multi spin reset
+  HUD_INVOCATION button=spin  ... session=1 reused=false ready=true restored=false
+    { ClickCount: 1, ExitCount: 0, LastAction: "Spin clicked", ReadyCount: 1 }
+  HUD_INVOCATION button=reset ... session=1 reused=false ready=true restored=false
+    { ExitCount: 0, LastAction: "Reset clicked", ReadyCount: 1, ResetCount: 1 }
+  HUD_EXIT component=ButtonHandler invoked=true error=none stateError=none { ExitCount: 1, LastAction: "Exited", ... }
+  HUD_EXIT component=ResetHandler invoked=true error=none stateError=none { ExitCount: 1, LastAction: "Exited", ... }
+- Run 2 (new process, same state dir):
+  HUD_INVOCATION button=spin  ... ready=true restored=true
+    { ClickCount: 2, ExitCount: 1, LastAction: "Spin clicked", ReadyCount: 2 }
+  HUD_INVOCATION button=reset ... ready=true restored=true
+    { ExitCount: 1, LastAction: "Reset clicked", ReadyCount: 2, ResetCount: 2 }
+  HUD_EXIT component=ButtonHandler ... { ExitCount: 2, LastAction: "Exited", ReadyCount: 2 }
+  HUD_EXIT component=ResetHandler ... { ExitCount: 2, LastAction: "Exited", ReadyCount: 2, ResetCount: 2 }
+- This proves per-component persisted state including OnReady/OnExit lifecycle contributions across
+  separate host processes (ReadyCount 1 -> restored 1 -> OnReady -> 2; ExitCount 1 restored, then exit -> 2).
+
+3. State invalidation / corruption checks (files restored afterward)
+- Overwrite the saved state with `{not json`:
+  ERROR[state_invalid]: The saved C# component state is not valid JSON: 'n' is an invalid start of a
+  property name. Expected a '"'. LineNumber: 0 | BytePositionInLine: 1.
+- Restoring valid state and running again restores ClickCount 3 (restored=true).
+- Appending a comment to scripts/ButtonHandler.cs changes scriptSha256:
+  state is stale and ignored (restored=false, ClickCount 1 fresh) and overwritten with the new script hash.
+- Restoring the original script makes the edited-script state stale (restored=false, ClickCount 1); the next
+  run restores ClickCount 2 (restored=true). Editing canonical files never silently applies stale state.
+
+4. Real rebuilt product UI across relaunch (profile /tmp/opencode/games-profile13, project "Hud Render")
+- State dir is /tmp/opencode/games-profile13/Games/RuntimeState (profile-owned; outside the project folder).
+- Relaunched app auto-reopened Hud Render (digest c1f7035e8667). Clicked the rendered Spin button:
+  "Rendered HUD button clicked. HUD event spin.Clicked ran ButtonHandler.OnSpinClicked in the persistent
+   9to1 C# host (transactional=false, session invocation 1, ready=false, stateRestored=false):
+   ClickCount = 1, LastAction = Spin clicked. No UE6 engine state was touched."
+  (evidence/canonical-state-click-1.png)
+- State file created at
+  /tmp/opencode/games-profile13/Games/RuntimeState/74400761bdc64d2e9883e828fb5663d2/192b03fe411f4373bb806ddbd78f86af.json
+  with scriptSha256 4c8725b84c112df55ff24e7aebfac30f62d17d9fe1f897d3dee614f6bf7832a8,
+  canonicalHash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855,
+  values ClickCount 1 / LastAction "Spin clicked".
+- Stopped the app, relaunched the same profile; Hud Render reopened with digest c1f7035e8667.
+  Clicked the rendered Spin button again (evidence/canonical-state-relaunch-click-2.png):
+  "... session invocation 1, ready=false, stateRestored=true): ClickCount = 2, LastAction = Spin clicked.
+   No UE6 engine state was touched."
+- Saved state file then showed ClickCount 2. Project folder/digest stayed unchanged; the state JSON lives
+  only under the profile RuntimeState directory.
+
+Limits: this is 9to1-side, profile-local runtime state for the ordinary non-transactional C# host. It is
+not UE6/Verse persistence, SaveGame/engine state, or semantic state for a real Play session. Canonical
+script/property edits invalidate saved state by fingerprint (fresh start). No UE6 editor/Play/Stop/Scene
+Graph/Verse/TIB bridge/packaging exists; UE6 build remains gated on a dedicated host with RAM/swap headroom.

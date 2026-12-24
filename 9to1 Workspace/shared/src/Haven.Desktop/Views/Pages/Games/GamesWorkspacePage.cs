@@ -40,8 +40,10 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         bool? SnapRotateEnabled = null, double? SnapRotateIncrement = null,
         bool? SnapScaleEnabled = null, double? SnapScaleIncrement = null,
         double? CameraSpeed = null, double? CameraFieldOfViewDegrees = null,
-        string[]? ContentsPinned = null, string[]? ContentsRecent = null);
+        string[]? ContentsPinned = null, string[]? ContentsRecent = null,
+        string[]? CanonicalProjects = null, string? CanonicalRoot = null);
     private readonly IGodotProjectWorkspace _workspace;
+    private readonly IGameEngineCatalog _engineCatalog;
     private readonly GodotProcessRunner _runner;
     private readonly string _statePath;
     private readonly string _dataDirectory;
@@ -96,9 +98,14 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         Func<string, long>? observeListingVersion = null, Func<string, long>? signalListingChange = null,
         Func<string, GodotSourceSnapshot, Guid, CancellationToken, Task<HomeCompletedGamesHudReview>>? qualifyCompletedHud = null,
         Func<string, GodotSourceSnapshot, string, string, Action, CancellationToken, Task<GodotSourceSnapshot?>>? attachExistingHud = null,
-        Func<string>? managedProjectsParent = null)
+        Func<string>? managedProjectsParent = null,
+        IGameEngineCatalog? engineCatalog = null)
     {
         _managedProjectsParentOverride = managedProjectsParent;
+        // Engine availability is observed from the machine. An unconfigured UE6
+        // root reports unavailable; no UE6 capability is inferred from the spec.
+        _engineCatalog = engineCatalog ?? new DefaultGameEngineCatalog(
+            new Ue6EngineProbe(Environment.GetEnvironmentVariable(UnconfiguredUe6EngineProbe.SourceEnvironmentVariable)));
         _dataDirectory = paths.DataDirectory;
         _workspace = workspace ?? new LocalGodotProjectWorkspace(); _runner = runner ?? new();
         _authorize = authorize; _navigate = navigate; _prepareHelp = prepareHelp; _resolveBuildScript = resolveBuildScript;
@@ -165,6 +172,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         MountAuthoringControls();
         MountSceneCreationControls();
         MountNewProjectControls();
+        MountCanonicalControls();
         MountGraphControls();
         MountProjectTaskControls();
         _loader.SetBindingContext(_bindings);
@@ -208,7 +216,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _preferences = _preferences with { Executable = _preferences.Executable ?? GodotProcessRunner.FindExecutable() };
         RestoreLayoutPreferences();
         _initialized = true;
+        var restoredCanonical = await RestoreCanonicalProjectsAsync(token);
         PresentProjects(); Present();
+        if (restoredCanonical) return;
         if (_levelDocument is not null)
         {
             await OpenLevelDocumentAsync(token);
@@ -1349,7 +1359,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         Select("recent").SelectedItem = projects.FirstOrDefault(x => x.Root == selected) ?? projects.FirstOrDefault();
         _bindings.Set("Games.HasProjectChoices", projects.Length > 0);
         _bindings.Set("Games.MultipleProjectChoices", projects.Length > 1);
-        _bindings.Set("Games.EmptyProjects", projects.Length == 0);
+        // A canonical UE6 project is not a legacy project choice, but it is a
+        // saved project in the view: do not also show the empty-state card.
+        _bindings.Set("Games.EmptyProjects", projects.Length == 0 && _canonicalProjectRoot is null);
         Label("empty-title", query.Length == 0 ? "Create or open a project" : "No matching projects");
         Label("empty-description", query.Length == 0
             ? "Name your game and choose where it lives. Games creates the project folder, main scene, starter C# script and starter CUI HUD for you — or open an existing project to edit its scenes, assets, gameplay and UI."
@@ -1437,6 +1449,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.SettingsView", !pictureDocument && destination == "settings");
         _bindings.Set("Games.ContentsCreate", _showContentsCreate);
         PresentNewProject();
+        PresentCanonical();
         _bindings.Set("Games.HudAttachReview", _pendingHudReview is not null);
         Enabled("hud-attach-apply", _pendingHudReview is not null && !_busy);
         Enabled("hud-attach-cancel", _pendingHudReview is not null && !_busy);
@@ -1526,6 +1539,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _graphCanvas.SetGraph(null, null, new());
         DisposeProjectTaskPresentation();
         ReleaseCsharpExportInspection();
+        ReleaseCanonicalHudSessions();
         _disposed = true; _draftTimer.Stop(); _lifetime.Cancel(); _lifetime.Dispose(); _loader.Dispose();
     }
 }

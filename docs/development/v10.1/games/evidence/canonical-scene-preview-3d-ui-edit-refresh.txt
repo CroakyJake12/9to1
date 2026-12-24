@@ -1,0 +1,33 @@
+3D UI edit refresh re-verification: Yawed Rotation Y and Scale X/Z
+Recorded 2026-12-23 on the rebuilt Release product, Xvfb :88, profile /tmp/opencode/games-profile21.
+
+Fixture: Three D Wrap (3d, 7 entities, 6 parent links). Root (0,0,0); Shared1..Shared5 at (0,5,4);
+Yawed at (4,0,2). Reset via CLI to initial Yawed rotation [10,60,20] and scale [2,1,0.5]; verify
+digest ed32d164e41f2bfafa5340c330a4799112dcf01da3b4a4345a0c9c4533a7e17e; verify ok map=8.
+
+1. Initial UI state (evidence/canonical-preview-3d-edit-initial.png):
+   - Shared1..4 row1 amber shared 1/5..4/5; Shared5 row2 shared 5/5; Root bottom-left.
+   - Yawed box showed "x 4 y 0 z 2 · r 10 60 20 · s 2 1 0.5" and a wide thin marker rotated 60°.
+   - Note: "Main · 3d · 7 entities · 6 parent links · positions mapped X/Z · marker rotation Y / scale X,Z ·
+     5 entities share 1 transform position and wrap side by side at 4 per row (marked shared N/M) into a
+     9to1 canonical data preview. This is not a UE6 render, engine Scene Graph object or Play session."
+2. UI edit Rotation Y 60 -> 0, click Set rotation (evidence/canonical-preview-3d-edit-rotation-y0.png):
+   - Immediate .scene read: Yawed {'position': [4, 0, 2], 'rotation': [10, 0, 20], 'scale': [2, 1, 0.5]}
+     (position and scale preserved).
+   - Preview refreshed: Yawed marker became horizontal thin (yaw 0); box text became "r 10 0 20 · s 2 1 0.5";
+     Rotation inputs showed 10 / 0 / 20; note showed rotation x 10 y 0 z 20. Process alive.
+3. UI edit Scale X 2 -> 1 and Scale Z 0.5 -> 1.5, click Set scale
+   (evidence/canonical-preview-3d-edit-scale-xz.png):
+   - Immediate .scene read: Yawed {'position': [4, 0, 2], 'rotation': [10, 0, 20], 'scale': [1, 1, 1.5]}
+     (position and rotation preserved).
+   - Preview refreshed: Yawed marker became shorter/thicker horizontal (X 1, Z 1.5); box text became
+     "r 10 0 20 · s 1 1 1.5"; Scale inputs showed 1 / 1 / 1.5; note showed scale x 1 y 1 z 1.5.
+     Shared1..5 wrapping and Root remained unchanged. Process alive; no UE6 state touched.
+Final CLI verify: project Three D Wrap scenes=1 sceneEntities=7 assets=0 map=8 digest
+9b0611858d7ccc943c8a228fee855bc3c4a204e31984aabc8a8d5e354ab92649 (restaged byte-identical because panel
+already restaged the same canonical edit).
+
+UE6 readiness recheck: /home/jacob/Documents/GitHub/9to1-games-unreal Engine/Binaries/Linux contains only
+EpicClang, UnrealBuildAccelerator, WhyInclude (no UnrealEditor). Disk 315 GB free; memory 31 GiB total /
+22 GiB available but swap 3.9 GiB of 4 GiB used; other workers active. Not a dedicated host with RAM/swap
+headroom; no UE6 Setup/UBT started. UE6 editor build/launch/Play/Stop remains gated.

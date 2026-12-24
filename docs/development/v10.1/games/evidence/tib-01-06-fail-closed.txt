@@ -1,0 +1,13 @@
+refused code=ToolchainIncompatible :: wrong manifest version
+bridgeQualified=false :: No qualified Verse transactional bridge is registered in this build; engine writes and deferred effects fail closed.
+allowed pure snapshot read inside attempt
+refused code=UnclassifiedSymbol :: Interop symbol 'not.declared' is not in the versioned interop manifest. An unlisted symbol fails closed inside a Verse transaction.
+refused code=IllegalPhase :: Interop symbol 'scene.transform.read' is not allowed in phase OutermostCommit.
+refused code=ToolchainIncompatible :: Interop symbol 'unverified.write' is declared but not verified against the exact pinned UE6 and Epic toolchain.
+refused code=UnqualifiedWrite :: Interop symbol 'entity.transform.write' is a reversible attempt-local or engine-owned write, but no qualified Verse transactional bridge is registered. Ordinary P/Invoke, FFI and C ABI are not transaction-aware.
+refused code=DeferredEffectUncertain :: Interop symbol 'audio.play' is a non-rollbackable effect. It must be captured with DeferEffect and dispatched only after the outermost commit is confirmed; it is not executed inside the attempt.
+refused code=EscapedHandle :: Handle 'native-object-1' escaped its attempt lifetime. Attempt-local references are invalid after abort or commit and in another attempt.
+aborted effect status=Discarded dispatched=false
+refused code=DeferredEffectUncertain :: No qualified Verse transactional bridge is registered, so the outermost commit cannot be confirmed. No deferred effect was dispatched and each pending effect is uncertain.
+unconfirmed commit effect status=Uncertain dispatched=false
+TIB_ACCEPTANCE=PASS codes=UnclassifiedSymbol,IllegalPhase,EscapedHandle,UnqualifiedWrite,DeferredEffectUncertain,ToolchainIncompatible bridgeQualified=false dispatched=0 scope=contract-fail-closed-not-verse-runtime

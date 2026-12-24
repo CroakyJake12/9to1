@@ -1,0 +1,21 @@
+Canonical UI asset import and refusal paths — observed 23 December 2026
+profile=/tmp/opencode/games-profile11 HOME=/tmp/opencode/games-home11 display=:91
+project=Import Slice id=8e346f2e37334bcb980611d746ad4e20
+asset={"id": "c9777eff5bfb4d98baddd21f024b658a", "kind": "texture", "name": "asset-fixture", "path": "assets/asset-fixture.png", "sha256": "02cbe4457af958451f129b1f843af8736bf14318b15b27f6826aa1c7b27d16b7"}
+assetFileSha256=02cbe4457af958451f129b1f843af8736bf14318b15b27f6826aa1c7b27d16b7
+scene entities/components/properties=[["Root", [["Spinner", {"RotationSpeedDegreesPerSecond": 180, "Label": "Orbit", "Enabled": true}]]]]
+stage digest=5ac3b86b8ea4374394fb55d9ba107af335505dc60bc35b6fe8444dfb2f435988 map=4 kinds=['asset', 'component', 'entity', 'scene']
+Files under project:
+  .9to1/staging/ue6/mapping.json 1700 bytes
+  .9to1/staging/ue6/stage.json 2077 bytes
+  assets/asset-fixture.png 74 bytes
+  project.9to1game 740 bytes
+  scenes/main.scene 853 bytes
+  scripts/Spinner.cs 381 bytes
+
+Interaction observations:
+1. Typed /tmp/opencode/asset-fixture.png into Import asset path and clicked Import asset. Panel showed "Imported asset-fixture (texture) as assets/asset-fixture.png with sha256 02cbe4457af9. The original file was retained. Staged 3 items; materialized=false (no engine object)." Project records asset id c9777eff5bfb4d98baddd21f024b658a, kind texture, path assets/asset-fixture.png, sha256 02cbe4457af958451f129b1f843af8736bf14318b15b27f6826aa1c7b27d16b7. Stage map kinds [asset, entity, scene].
+2. After Attach C# component, selected Root · Spinner.RotationSpeedDegreesPerSecond, typed [1] and clicked Set value. Status/panel reported "Exposed properties accept only a string, number or boolean. For text containing JSON punctuation, wrap it in quotes." The scene stayed {RotationSpeedDegreesPerSecond: 180, Label: Orbit, Enabled: true}; digest stayed 5ac3b86b8ea4374394fb55d9ba107af335505dc60bc35b6fe8444dfb2f435988 map=4.
+3. Created disposable malformed v2 folder Games/Broken Canonical/project.9to1game with {"schema":"9to1.game-project","version":2,"name":"Broken Canonical"} and relaunched the same profile. The list showed "Broken Canonical · unreadable: The project identity must be a canonical 32-character GUID." next to the valid Import Slice, and the valid panel reopened. Selecting Broken Canonical showed the same error in the status and panel notice while the Import Slice panel remained open and unchanged; the process stayed alive.
+
+Not verified/implemented here: UE6 editor/Play, C# compilation/execution, authored CUI HUD button/runtime, native Choose file picker (typed path used).

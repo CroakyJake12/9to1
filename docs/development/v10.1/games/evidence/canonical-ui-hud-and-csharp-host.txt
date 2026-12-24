@@ -1,0 +1,67 @@
+Canonical CUI HUD button, event wiring and 9to1 C# host — observed 23 December 2026
+profile=/tmp/opencode/games-profile12 HOME=/tmp/opencode/games-home12 display=:89
+project=Hud Slice id=1f6346100c2d4177b3183bf6e28d01b2
+ui=[{"id": "4cf5120f4fef49f8b514f2bee4de12fe", "name": "Main HUD", "path": "ui/main.cui"}]
+scene components:
+  Root csharp ButtonHandler script=scripts/ButtonHandler.cs resource=None methods=['OnSpinClicked'] bindings=null props=null
+  Root cui Hud script=None resource=ui/main.cui methods=None bindings=[{"sourceId": "spin", "event": "Clicked", "targetComponentId": "5bda8f8079b54309b800a00d17a1a28c", "targetMethod": "OnSpinClicked"}] props=null
+stage digest=757c8d65eb508a79f08620991ad44f920f8bd3ebd1edb3852b0f316177def183 map=5 kinds=['component', 'component', 'entity', 'scene', 'ui']
+
+ui/main.cui:
+<Cui version="1">
+  <Page id="hud-page" accessible-name="Game HUD">
+    <Container id="hud-content" Type="Vertical Stack" margin="16" CellGap="12">
+      <Text id="hud-title" text="Hud Slice" font-size="20" font-weight="Bold" />
+      <Button id="spin" Content="Spin" AccessibleName="Spin the player" MinHeight="34" Padding="14 6" FontWeight="650" />
+    </Container>
+  </Page>
+</Cui>
+
+scripts/ButtonHandler.cs:
+namespace NineToOne.Games.Gameplay;
+
+// Generated starter for the canonical C# component. Games owns this file;
+// the 9to1 C# host compiles it and exposes the scalar properties below.
+public sealed class ButtonHandler
+{
+    // No exposed properties yet. Add them in the Games Inspector.
+    public int ClickCount { get; private set; } = 0;
+    public string LastAction { get; private set; } = "Ready";
+
+    // Invoked by the 9to1 HUD host when the bound HUD button is clicked.
+    public void OnSpinClicked()
+    {
+        ClickCount++;
+        LastAction = "Spin clicked";
+    }
+}
+
+Files under project:
+  .9to1/staging/ue6/mapping.json 2041 bytes
+  .9to1/staging/ue6/stage.json 2418 bytes
+  project.9to1game 610 bytes
+  scenes/main.scene 1191 bytes
+  scripts/ButtonHandler.cs 583 bytes
+  ui/main.cui 385 bytes
+
+CLI host verification (separate disposable project /tmp/opencode/games-hud-cli/Hud Demo):
+$ dotnet GamesCanonicalAcceptance.dll add-hud "/tmp/opencode/games-hud-cli/Hud Demo"
+hud ui=ui/main.cui button=spin (Spin) -> ButtonHandler.OnSpinClicked script=scripts/ButtonHandler.cs
+$ dotnet GamesCanonicalAcceptance.dll hud "/tmp/opencode/games-hud-cli/Hud Demo"
+HUD_EVENT spin.Clicked -> ButtonHandler.OnSpinClicked
+HUD_HOST type=NineToOne.Games.Gameplay.ButtonHandler transactional=false
+{ "ClickCount": 1, "LastAction": "Spin clicked" }
+
+UI verification (rebuilt product, fresh then relaunched profile12):
+1. Created Hud Slice; HUD section showed no HUD button yet; Click HUD button disabled.
+2. Clicked Add HUD button. Panel showed: HUD button spin (Spin) in ui/main.cui: spin.Clicked -> ButtonHandler.OnSpinClicked. Wiring resolved; Click HUD button runs the 9to1 C# host. Files created: ui/main.cui, scripts/ButtonHandler.cs; scene added csharp ButtonHandler (methods [OnSpinClicked]) and cui Hud (binding spin.Clicked -> ButtonHandler.OnSpinClicked); project.ui added Main HUD ui/main.cui; staging map grew to 5 items.
+3. Killed and relaunched same profile. Panel and HUD wiring reopened automatically (C# components 1, assets 0, staging 5 items, digest 757c8d6eb50). Clicked Click HUD button. Panel/status showed: HUD event spin.Clicked ran ButtonHandler.OnSpinClicked in the 9to1 C# host (transactional=false): ClickCount = 1, LastAction = Spin clicked. No UE6 engine state was touched.
+
+Truthful limits: the authored CUI HUD is not rendered by a CUI runtime in this pass. The panel button sends the canonical spin.Clicked event through the explicit host event-wiring contract to the 9to1 C# host. This is an ordinary non-transactional 9to1 host instance (transactional=false), NOT the UE6 editor, Scene Graph, Verse runtime or TIB-qualified bridge. TIB checks remain fail-closed; UE6 Play/Stop remains blocked.
+
+Host event-wiring refusal checks (disposable CLI project, scene temporarily mutated then restored):
+$ dotnet GamesCanonicalAcceptance.dll hud "/tmp/opencode/games-hud-cli/Hud Demo"   # binding event set to Hovered
+ERROR[unsupported_event]: HUD event 'Hovered' is not supported. This host wires the Clicked event only.
+$ dotnet GamesCanonicalAcceptance.dll hud "/tmp/opencode/games-hud-cli/Hud Demo"   # binding sourceId set to spin9
+ERROR[unknown_button]: The HUD binding refers to button 'spin9', which is not in the UI asset ui/main.cui.
+Scene restored; valid hud command again exited 0 with ClickCount=1 and LastAction=Spin clicked.

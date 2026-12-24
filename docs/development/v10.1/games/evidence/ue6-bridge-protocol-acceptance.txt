@@ -1,0 +1,124 @@
+  server: 9to1 editor bridge: listening on 127.0.0.1:37661
+handshake loopback=127.0.0.1 port=37661 mode=0o600 protocol=1 capabilities=['pause', 'play', 'resume', 'save', 'status', 'stop']
+$ bridge /tmp/opencode/games-ue6-bridge-jw9hnpie/Saved/9to1/editor-bridge.json status
+  welcome engine=Unreal Engine 6 (protocol fixture) version=6.0.0-fixture pid=1137455 project=BridgeFixtures capabilities=pause,play,resume,save,status,stop
+  {
+    "engine": "Unreal Engine 6 (protocol fixture)",
+    "isPlaying": false,
+    "isPaused": false,
+    "capabilities": [
+      "status",
+      "play",
+      "stop",
+      "pause",
+      "resume",
+      "save"
+    ]
+  }
+$ bridge /tmp/opencode/games-ue6-bridge-jw9hnpie/Saved/9to1/editor-bridge.json play
+  welcome engine=Unreal Engine 6 (protocol fixture) version=6.0.0-fixture pid=1137455 project=BridgeFixtures capabilities=pause,play,resume,save,status,stop
+  {
+    "requested": "play"
+  }
+$ bridge /tmp/opencode/games-ue6-bridge-jw9hnpie/Saved/9to1/editor-bridge.json status
+  welcome engine=Unreal Engine 6 (protocol fixture) version=6.0.0-fixture pid=1137455 project=BridgeFixtures capabilities=pause,play,resume,save,status,stop
+  {
+    "engine": "Unreal Engine 6 (protocol fixture)",
+    "isPlaying": true,
+    "isPaused": false,
+    "capabilities": [
+      "status",
+      "play",
+      "stop",
+      "pause",
+      "resume",
+      "save"
+    ]
+  }
+$ bridge /tmp/opencode/games-ue6-bridge-jw9hnpie/Saved/9to1/editor-bridge.json pause
+  welcome engine=Unreal Engine 6 (protocol fixture) version=6.0.0-fixture pid=1137455 project=BridgeFixtures capabilities=pause,play,resume,save,status,stop
+  {
+    "paused": true
+  }
+$ bridge /tmp/opencode/games-ue6-bridge-jw9hnpie/Saved/9to1/editor-bridge.json status
+  welcome engine=Unreal Engine 6 (protocol fixture) version=6.0.0-fixture pid=1137455 project=BridgeFixtures capabilities=pause,play,resume,save,status,stop
+  {
+    "engine": "Unreal Engine 6 (protocol fixture)",
+    "isPlaying": true,
+    "isPaused": true,
+    "capabilities": [
+      "status",
+      "play",
+      "stop",
+      "pause",
+      "resume",
+      "save"
+    ]
+  }
+$ bridge /tmp/opencode/games-ue6-bridge-jw9hnpie/Saved/9to1/editor-bridge.json resume
+  welcome engine=Unreal Engine 6 (protocol fixture) version=6.0.0-fixture pid=1137455 project=BridgeFixtures capabilities=pause,play,resume,save,status,stop
+  {
+    "paused": false
+  }
+$ bridge /tmp/opencode/games-ue6-bridge-jw9hnpie/Saved/9to1/editor-bridge.json save
+  welcome engine=Unreal Engine 6 (protocol fixture) version=6.0.0-fixture pid=1137455 project=BridgeFixtures capabilities=pause,play,resume,save,status,stop
+  {
+    "saved": true,
+    "count": 1
+  }
+$ bridge /tmp/opencode/games-ue6-bridge-jw9hnpie/Saved/9to1/editor-bridge.json stop
+  welcome engine=Unreal Engine 6 (protocol fixture) version=6.0.0-fixture pid=1137455 project=BridgeFixtures capabilities=pause,play,resume,save,status,stop
+  {
+    "requested": "stop"
+  }
+$ bridge /tmp/opencode/games-ue6-bridge-jw9hnpie/Saved/9to1/editor-bridge.json status
+  welcome engine=Unreal Engine 6 (protocol fixture) version=6.0.0-fixture pid=1137455 project=BridgeFixtures capabilities=pause,play,resume,save,status,stop
+  {
+    "engine": "Unreal Engine 6 (protocol fixture)",
+    "isPlaying": false,
+    "isPaused": false,
+    "capabilities": [
+      "status",
+      "play",
+      "stop",
+      "pause",
+      "resume",
+      "save"
+    ]
+  }
+$ bridge /tmp/opencode/games-ue6-bridge-jw9hnpie/bad-handshake.json status
+  ERROR[authentication_failed]: The editor bridge token is not valid for this session.
+$ bridge /tmp/opencode/games-ue6-bridge-jw9hnpie/Saved/9to1/editor-bridge.json status
+  welcome engine=Unreal Engine 6 (protocol fixture) version=6.0.0-fixture pid=1137455 project=BridgeFixtures capabilities=pause,play,resume,save,status,stop
+  {
+    "engine": "Unreal Engine 6 (protocol fixture)",
+    "isPlaying": false,
+    "isPaused": false,
+    "capabilities": [
+      "status",
+      "play",
+      "stop",
+      "pause",
+      "resume",
+      "save"
+    ]
+  }
+$ bridge /tmp/opencode/games-ue6-bridge-jw9hnpie/Saved/9to1/editor-bridge.json selection
+  welcome engine=Unreal Engine 6 (protocol fixture) version=6.0.0-fixture pid=1137455 project=BridgeFixtures capabilities=selection,status
+  ERROR[unsupported_command]: The editor bridge does not implement 'selection'.
+$ bridge /tmp/opencode/games-ue6-bridge-jw9hnpie/Saved/9to1/editor-bridge.json status
+  welcome engine=Unreal Engine 6 (protocol fixture) version=6.0.0-fixture pid=1137455 project=BridgeFixtures capabilities=selection,status
+  {
+    "engine": "Unreal Engine 6 (protocol fixture)",
+    "isPlaying": false,
+    "isPaused": false,
+    "capabilities": [
+      "status",
+      "play",
+      "stop",
+      "pause",
+      "resume",
+      "save"
+    ]
+  }
+BRIDGE_ACCEPTANCE=PASS framing=bounded authentication=token correlation=id commands=status/play/pause/resume/save/stop unsupported=refused engine=fixture-not-ue6

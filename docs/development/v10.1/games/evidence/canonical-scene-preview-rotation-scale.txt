@@ -1,0 +1,38 @@
+Scene preview visualizes canonical rotation and scale markers; refresh verified from .scene edits
+Recorded 2026-12-23 on the rebuilt Release product (Haven.Desktop + GamesCanonicalAcceptance 0 errors).
+
+Preview change:
+- Each entity box is 190x100 and now shows position, rotation and scale values on a compact line
+  ("r rx ry rz · s sx sy sz") plus a small marker bar (26x8) inside the box.
+- Marker transform: RenderTransformOrigin=RelativePoint.Center with TransformGroup:
+  ScaleTransform(clamp(scaleX, 0.35, 2.25), clamp(scaleYorZ, 0.35, 2.25)) then RotateTransform(angle).
+  2D shows Z rotation and X/Y scale; 3D shows Y rotation (yaw) and X/Z scale.
+- Marker colour: accent #7AA2F7 for root, #9AA4B2 for child, amber #E5B567 for shared-position group.
+- Preview note now includes "marker rotation Z / scale X,Y" (2D) or "marker rotation Y / scale X,Z" (3D)
+  before the shared-position note; still explicitly "not a UE6 render, engine Scene Graph object or Play session."
+- Rotation X/Y in 2D (or X/Z in 3D) and scale Z (or Y) are canonical data shown in the value line and
+  entity note, not represented in the 2D marker; values are clamped for readability in the marker.
+
+Real rebuilt product UI on Xvfb :88, profile games-profile21, project Position UI (Root unchanged):
+1. Relaunched; auto-reopened Position UI. Child canonical transform was position [2,1,0], rotation [0,90,15],
+   scale [2,0.5,3]. Preview showed:
+   - Root: horizontal blue marker (rotation Z 0, scale 1,1) and text r 0 0 0 · s 1 1 1.
+   - Child: wide thin grey marker rotated ~15 degrees and text r 0 90 15 · s 2 0.5 3.
+   - Note included "positions mapped X/Y · marker rotation Z / scale X,Y".
+   (evidence/canonical-preview-marker-rot15-scale2x05.png)
+2. Selected Child (position 2/1/0, rotation 0/90/15, scale 2/0.5/3 in inputs), changed Rotation Z from
+   15 to 90 and clicked Set rotation:
+   - .scene Child rotation became [0,90,90]; position [2,1,0] and scale [2,0.5,3] preserved.
+   - Preview refreshed: Child marker rotated to vertical 90 degrees; node text became r 0 90 90 · s 2 0.5 3;
+     note updated to rotation x 0 y 90 z 90. Process alive.
+   (evidence/canonical-preview-marker-rot90.png)
+3. Changed Scale X from 2 to 1.5 and Scale Y from 0.5 to 1.5 and clicked Set scale:
+   - .scene Child scale became [1.5,1.5,3]; position [2,1,0] and rotation [0,90,90] preserved.
+   - Preview refreshed: Child vertical marker became shorter/thicker (scale 1.5,1.5 vs 2,0.5); node text
+     became r 0 90 90 · s 1.5 1.5 3; note updated to scale x 1.5 y 1.5 z 3.
+   (evidence/canonical-preview-marker-scale15.png)
+
+Limits: markers show 2D Z rotation and X/Y scale (clamped); 3D shows Y rotation and X/Z scale; other
+components are canonical data only in the text line/note. Still a 9to1 data preview, not a UE6 viewport,
+material/lighting/camera render, engine Scene Graph object, editor or Play session. No UE6 editor binary;
+UE6 build remains gated on a dedicated host with RAM/swap headroom and no Setup/UBT was started.

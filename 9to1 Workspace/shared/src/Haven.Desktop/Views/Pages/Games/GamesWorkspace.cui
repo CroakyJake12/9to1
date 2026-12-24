@@ -60,6 +60,110 @@
               <!-- A refusal or an unavailable native picker is reported beside the project actions. -->
               <Text id="games-project-notice" Text="{Binding Games.ProjectNotice}" IsVisible="{Binding Games.ProjectNoticeVisible}"
                     TextWrapping="Wrap" FontSize="12" FontWeight="600" AccessibleName="Project action status" />
+              <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Games.CanonicalProjectList}" Padding="16 14"
+                         MaxWidth="900" HorizontalAlignment="Stretch" Background="{Resource CuiPanelBrush}"
+                         CornerRadius="{Resource CuiCardRadius}" id="games-canonical-list-panel">
+                <Text Text="Canonical UE6 projects" FontSize="16" FontRole="SectionTitle" id="games-canonical-list-title" />
+                <Input id="games-canonical-projects" Type="List" AccessibleName="Canonical UE6 projects saved on this device; choose one to reopen" MinHeight="60" MaxHeight="150" FontSize="12" />
+                <Text id="games-canonical-list-notice" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Games.CanonicalProject}" Padding="16 14"
+                         MaxWidth="900" HorizontalAlignment="Stretch" Background="{Resource CuiPanelBrush}"
+                         CornerRadius="{Resource CuiCardRadius}" id="games-canonical-panel">
+                <Text Text="UE6 canonical project" FontSize="16" FontRole="SectionTitle" id="games-canonical-title" />
+                <Text id="games-canonical-name" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+                <Text id="games-canonical-path" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="games-canonical-scenes" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="games-canonical-stage" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="games-canonical-notice" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="8" id="games-canonical-scene-row">
+                  <Text Text="Scene" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Input id="games-canonical-scene-select" Column="1" Type="Select" AccessibleName="Canonical scene to preview and edit" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                </Container>
+                <Text Text="Scene graph preview — 9to1 data preview, not UE6 rendering" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-preview-title" />
+                <Container Type="Overlay" MinHeight="220" HorizontalAlignment="Stretch" Background="{Resource CuiPanelBrush}"
+                           CornerRadius="8" ClipToBounds="True" id="games-canonical-scene-preview" />
+                <Text id="games-canonical-preview-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="Entity transform" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-transform-title" />
+                <Input id="games-canonical-entities" Type="List" AccessibleName="Entities in the main scene; choose one to edit its transform position, rotation and scale" MinHeight="44" MaxHeight="110" FontSize="12" />
+                <Container Type="Grid" ColumnSizes="Auto 1fr 1fr 1fr Auto" CellGap="8" id="games-canonical-position-row">
+                  <Text Text="Position" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Input id="games-canonical-position-x" Column="1" Type="Text" AccessibleName="Entity transform position X" PlaceholderText="X" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Input id="games-canonical-position-y" Column="2" Type="Text" AccessibleName="Entity transform position Y" PlaceholderText="Y" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Input id="games-canonical-position-z" Column="3" Type="Text" AccessibleName="Entity transform position Z" PlaceholderText="Z" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-set-position" Column="4" Content="Set position" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected entity's canonical transform position X, Y and Z" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="Auto 1fr 1fr 1fr Auto" CellGap="8" id="games-canonical-rotation-row">
+                  <Text Text="Rotation" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Input id="games-canonical-rotation-x" Column="1" Type="Text" AccessibleName="Entity transform rotation X" PlaceholderText="X" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Input id="games-canonical-rotation-y" Column="2" Type="Text" AccessibleName="Entity transform rotation Y" PlaceholderText="Y" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Input id="games-canonical-rotation-z" Column="3" Type="Text" AccessibleName="Entity transform rotation Z" PlaceholderText="Z" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-set-rotation" Column="4" Content="Set rotation" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected entity's canonical transform rotation X, Y and Z" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="Auto 1fr 1fr 1fr Auto" CellGap="8" id="games-canonical-scale-row">
+                  <Text Text="Scale" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Input id="games-canonical-scale-x" Column="1" Type="Text" AccessibleName="Entity transform scale X" PlaceholderText="X" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Input id="games-canonical-scale-y" Column="2" Type="Text" AccessibleName="Entity transform scale Y" PlaceholderText="Y" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Input id="games-canonical-scale-z" Column="3" Type="Text" AccessibleName="Entity transform scale Z" PlaceholderText="Z" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-set-scale" Column="4" Content="Set scale" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected entity's canonical transform scale X, Y and Z" />
+                </Container>
+                <Text id="games-canonical-transform-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="Entity hierarchy" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-hierarchy-title" />
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-canonical-rename-row">
+                  <Input id="games-canonical-entity-name" Type="Text" AccessibleName="New name for the selected entity" PlaceholderText="New entity name" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-rename-entity" Column="1" Content="Rename entity" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Rename the selected entity without changing its canonical id" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-canonical-reparent-row">
+                  <Input id="games-canonical-entity-parent" Type="Select" AccessibleName="Parent for the selected entity in this scene" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-reparent-entity" Column="1" Content="Set parent" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected entity's parent within this scene" />
+                </Container>
+                <Text id="games-canonical-hierarchy-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="Components on selected entity" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-components-title" />
+                <Input id="games-canonical-components" Type="List" AccessibleName="Components on the selected entity; choose one to inspect or remove" MinHeight="44" MaxHeight="110" FontSize="12" />
+                <Container Type="Wrap" CellGap="8" id="games-canonical-component-actions">
+                  <Button id="games-canonical-remove-component" Content="Remove component" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Remove the selected component from the entity in this canonical scene" />
+                </Container>
+                <Text id="games-canonical-components-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="Add component to selected entity" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-add-component-title" />
+                <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="8" id="games-canonical-component-type-row">
+                  <Input id="games-canonical-component-type" Type="Select" AccessibleName="Supported component type to add to the selected entity" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Input id="games-canonical-component-name" Column="1" Type="Text" AccessibleName="Name for the new component on the selected entity" PlaceholderText="Component name" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-canonical-component-reference-row">
+                  <Input id="games-canonical-component-reference" Type="Text" AccessibleName="C# script path or listed CUI HUD resource path for the new component" PlaceholderText="scripts/Name.cs or ui/main.cui" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-add-component" Column="1" Content="Add component" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add a supported component to the selected entity in this canonical scene" />
+                </Container>
+                <Text id="games-canonical-add-component-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="Exposed C# properties" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-properties-title" />
+                <Input id="games-canonical-properties" Type="List" AccessibleName="Exposed C# component properties; choose one to edit" MinHeight="44" MaxHeight="110" FontSize="12" />
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-auto-57">
+                  <Input id="games-canonical-property-value" Type="Text" AccessibleName="Value for the selected exposed property" PlaceholderText="225, true or text" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-set-property" Column="1" Content="Set value" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected exposed C# property to this value" />
+                </Container>
+                <Text Text="Import asset" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-asset-title" />
+                <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8" id="games-auto-58">
+                  <Input id="games-canonical-asset-path" Type="Text" AccessibleName="Path to an asset file to import" PlaceholderText="/path/to/texture.png" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-choose-asset" Column="1" Content="Choose file…" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Choose an asset file to import" />
+                  <Button id="games-canonical-import-asset" Column="2" Content="Import asset" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Import the asset file into the canonical project" />
+                </Container>
+                <Text Text="HUD button and event wiring" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-hud-title" />
+                <Text id="games-canonical-hud" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container Type="Wrap" CellGap="8" id="games-auto-59">
+                  <Button id="games-canonical-add-hud" Content="Add HUD button" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Create a CUI HUD with a button and wire its Clicked event to a C# component method" />
+                  <Button id="games-canonical-click-hud" Content="Click HUD button" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Send the wired HUD button Clicked event to the 9to1 C# host" />
+                  <Button id="games-canonical-reset-state" Content="Reset runtime state" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Clear saved runtime C# component state for this project from the profile; canonical files stay unchanged" />
+                </Container>
+                <Container Type="Overlay" MinHeight="120" HorizontalAlignment="Stretch" Background="{Resource CuiPanelBrush}"
+                           CornerRadius="8" ClipToBounds="True" id="games-canonical-hud-preview" />
+                <Text id="games-canonical-csharp" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container Type="Wrap" CellGap="8" id="games-auto-56">
+                  <Button id="games-canonical-add-entity" Content="Add entity" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add an entity to the main scene of the canonical UE6 project" />
+                  <Button id="games-canonical-attach" Content="Attach C# component" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Attach a C# source component to an entity in the canonical UE6 project" />
+                  <Button id="games-canonical-stage-again" Content="Stage again" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Regenerate the derived GFA staging from canonical project files" />
+                  <Button id="games-canonical-check-tib" Content="Check TIB boundary" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Check the fail-closed C# interop boundary on this canonical project" />
+                  <Button id="games-canonical-close" Content="Close" MinHeight="32" Padding="12 6" FontWeight="600" Chromeless="True" AccessibleName="Close the canonical UE6 project panel; files stay on disk" />
+                </Container>
+              </Container>
             </Container>
 
             <!-- SCENE EDITOR -->
@@ -904,6 +1008,8 @@
               <Text id="games-new-project-destination" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
               <Button id="games-new-project-browse" Column="1" Content="Choose folder…" FontWeight="600" Padding="11 5" MinHeight="30" AccessibleName="Choose a different folder to create the game in" />
             </Container>
+            <Text Text="Engine" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-new-project-engine-label" />
+            <Input id="games-new-project-engine" Type="Select" AccessibleName="Game engine for the new project" HorizontalAlignment="Stretch" MinWidth="180" MinHeight="30" FontSize="12" />
             <Text Text="Main scene" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-new-project-dimension-label" />
             <Input id="games-new-project-dimension" Type="Select" AccessibleName="New game main scene dimension" HorizontalAlignment="Stretch" MinWidth="180" MinHeight="30" FontSize="12" />
             <Text id="games-new-project-notice" TextWrapping="Wrap" MinHeight="30" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" AccessibleName="New game status" />

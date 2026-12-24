@@ -1,0 +1,1476 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using Haven.Application.Games;
+
+namespace Haven.Infrastructure.Games;
+
+/// <summary>File-backed store for the engine-independent canonical games format.
+/// It owns only 9to1 authored state: .9to1game, .scene, imported assets and the
+/// derived GFA staging map. It never writes project.godot, .tscn, a .uproject or
+/// an engine-native file, and it never starts an engine, editor or compiler.</summary>
+public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
+{
+    private const string ScenesFolder = "scenes";
+    private const string AssetsFolder = "assets";
+    private const string ScriptsFolder = "scripts";
+    private const string UiFolder = "ui";
+    private const string StagingFolder = ".9to1/staging/ue6";
+    private const int MaximumAssetBytes = 64 * 1024 * 1024;
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = false,
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        MaxDepth = 24
+    };
+
+    public async Task<GamesCanonicalProject> CreateAsync(string parentDirectory, string name, string dimension,
+        string engineRevision, CancellationToken token)
+    {
+        ValidateName(name);
+        ValidateDimension(dimension);
+        ValidateRevision(engineRevision);
+        var parent = RequireDirectory(parentDirectory, "The destination folder does not exist. Choose an existing folder.");
+        if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0)
+            throw new GamesCanonicalException("The destination folder is a link. Choose a regular folder inside the project location.");
+
+        var root = Path.Combine(parent, name);
+        if (Directory.Exists(root) || File.Exists(root))
+            throw new GamesCanonicalException("A folder named " + name + " already exists in the destination. Choose another name.");
+
+        var projectId = Guid.NewGuid().ToString("N");
+        var sceneId = Guid.NewGuid().ToString("N");
+        var entityId = Guid.NewGuid().ToString("N");
+        var scenePath = ScenesFolder + "/main.scene";
+        var scene = new GamesCanonicalScene(
+            GamesCanonicalFormat.SceneSchema, GamesCanonicalFormat.SceneVersion, sceneId, "Main", dimension,
+            GamesCanonicalFormat.InWorld,
+            [
+                new GamesCanonicalEntity(entityId, "Root", null, Identity(), [], null)
+            ],
+            null);
+        var project = new GamesCanonicalProject(
+            GamesCanonicalFormat.ProjectSchema, GamesCanonicalFormat.ProjectVersion, projectId, name,
+            new GamesCanonicalEngine(GamesCanonicalFormat.EngineKind, engineRevision, GamesCanonicalFormat.EngineAdapter),
+            sceneId,
+            [new GamesCanonicalSceneRef(sceneId, "Main", scenePath, dimension)],
+            [], [], null);
+
+        var created = false;
+        try
+        {
+            Directory.CreateDirectory(root);
+            created = true;
+            foreach (var folder in new[] { ScenesFolder, AssetsFolder, ScriptsFolder, UiFolder })
+            {
+                token.ThrowIfCancellationRequested();
+                Directory.CreateDirectory(Path.Combine(root, folder));
+            }
+            // The scene is durable before the project entry references it.
+            await WriteAtomicAsync(Path.Combine(root, scenePath), Serialize(scene), token).ConfigureAwait(false);
+            await WriteAtomicAsync(Path.Combine(root, GamesCanonicalFormat.ProjectFileName), Serialize(project), token).ConfigureAwait(false);
+            return project;
+        }
+        catch (OperationCanceledException)
+        {
+            if (created) TryDeleteDirectory(root);
+            throw;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or GamesCanonicalException)
+        {
+            if (created) TryDeleteDirectory(root);
+            throw new GamesCanonicalException("Games could not create the canonical project in " + root +
+                ". The files it wrote there were removed; no project was registered. " + error.Message, error);
+        }
+    }
+
+    public async Task<GamesCanonicalProject> OpenProjectAsync(string projectRoot, CancellationToken token)
+    {
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var projectPath = Path.Combine(root, GamesCanonicalFormat.ProjectFileName);
+        var project = ParseProject(await ReadTextBoundedAsync(projectPath, GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false));
+        ValidateProject(project);
+        foreach (var sceneRef in project.Scenes)
+        {
+            token.ThrowIfCancellationRequested();
+            var scene = ParseScene(await ReadTextBoundedAsync(Path.Combine(root, sceneRef.Path),
+                GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false));
+            ValidateScene(scene);
+            if (!string.Equals(scene.Id, sceneRef.Id, StringComparison.Ordinal)
+                || !string.Equals(scene.Name, sceneRef.Name, StringComparison.Ordinal)
+                || !string.Equals(scene.Dimension, sceneRef.Dimension, StringComparison.Ordinal))
+                throw new GamesCanonicalException("Scene " + sceneRef.Path + " does not match its project entry " + sceneRef.Id +
+                    ". The project manifest and the scene file disagree.");
+        }
+        return project;
+    }
+
+    public async Task<GamesCanonicalScene> OpenSceneAsync(string projectRoot, string scenePath, CancellationToken token)
+    {
+        var project = await OpenProjectAsync(projectRoot, token).ConfigureAwait(false);
+        var relative = ValidateScenePath(scenePath);
+        var sceneRef = project.Scenes.FirstOrDefault(scene => string.Equals(scene.Path, relative, StringComparison.Ordinal))
+            ?? throw new GamesCanonicalException("The scene " + relative + " is not part of this project. Open a scene listed in project.9to1game.");
+        var scene = ParseScene(await ReadTextBoundedAsync(Path.Combine(projectRoot, sceneRef.Path),
+            GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false));
+        ValidateScene(scene);
+        if (!string.Equals(scene.Id, sceneRef.Id, StringComparison.Ordinal))
+            throw new GamesCanonicalException("The scene file identity changed since the project was saved. Reload the project before editing.");
+        return scene;
+    }
+
+    public async Task<GamesCanonicalSceneRef> AddSceneAsync(string projectRoot, string name, string dimension, CancellationToken token)
+    {
+        ValidateName(name);
+        ValidateDimension(dimension);
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        if (project.Scenes.Any(scene => string.Equals(scene.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new GamesCanonicalException("This project already has a scene named " + name + ". Choose another scene name.");
+        if (project.Scenes.Length >= GamesCanonicalFormat.MaximumScenes)
+            throw new GamesCanonicalException("This project has reached the " + GamesCanonicalFormat.MaximumScenes + " scene limit.");
+
+        var relative = UniquePath(root, ScenesFolder, Slug(name), GamesCanonicalFormat.SceneExtension);
+        var sceneId = Guid.NewGuid().ToString("N");
+        var entityId = Guid.NewGuid().ToString("N");
+        var scene = new GamesCanonicalScene(
+            GamesCanonicalFormat.SceneSchema, GamesCanonicalFormat.SceneVersion, sceneId, name, dimension,
+            GamesCanonicalFormat.InWorld,
+            [
+                new GamesCanonicalEntity(entityId, "Root", null, Identity(), [], null)
+            ],
+            null);
+        var sceneRef = new GamesCanonicalSceneRef(sceneId, name, relative, dimension);
+        var updated = project with { Scenes = [.. project.Scenes, sceneRef] };
+        ValidateProject(updated);
+        var sceneAbsolute = Path.Combine(root, relative);
+        var wroteScene = false;
+        try
+        {
+            await WriteNewAsync(sceneAbsolute, Serialize(scene), token).ConfigureAwait(false);
+            wroteScene = true;
+            await WriteAtomicAsync(Path.Combine(root, GamesCanonicalFormat.ProjectFileName), Serialize(updated), token).ConfigureAwait(false);
+            return sceneRef;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or GamesCanonicalException)
+        {
+            if (wroteScene) TryDeleteFile(sceneAbsolute);
+            throw new GamesCanonicalException("Could not add scene " + name + ". The project was not changed. " + error.Message, error);
+        }
+    }
+
+    public async Task<GamesCanonicalEntity> AddEntityAsync(string projectRoot, string scenePath, string name,
+        string? parentEntityId, CancellationToken token)
+    {
+        ValidateName(name);
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var relative = ValidateScenePath(scenePath);
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        var sceneRef = project.Scenes.FirstOrDefault(scene => string.Equals(scene.Path, relative, StringComparison.Ordinal))
+            ?? throw new GamesCanonicalException("The scene " + relative + " is not part of this project.");
+        var scene = await OpenSceneAsync(root, relative, token).ConfigureAwait(false);
+        if (parentEntityId is not null && scene.Entities.All(entity => entity.Id != parentEntityId))
+            throw new GamesCanonicalException("The parent entity " + parentEntityId + " does not exist in " + relative + ".");
+        if (scene.Entities.Length >= GamesCanonicalFormat.MaximumEntities)
+            throw new GamesCanonicalException("This scene has reached the " + GamesCanonicalFormat.MaximumEntities + " entity limit.");
+
+        var entity = new GamesCanonicalEntity(Guid.NewGuid().ToString("N"), name, parentEntityId, Identity(), [], null);
+        var updated = scene with { Entities = [.. scene.Entities, entity] };
+        ValidateScene(updated);
+        await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updated), token).ConfigureAwait(false);
+        return entity;
+    }
+
+    /// <summary>Renames one entity in its scene file while keeping its stable
+    /// canonical entity id, parent, transform and components unchanged. Names are
+    /// validated (1..80 chars, unsafe characters refused) and must be unique in
+    /// the scene (case-insensitive). Writes atomically; other scenes are untouched.</summary>
+    public async Task<GamesCanonicalEntity> SetEntityNameAsync(string projectRoot, string scenePath, string entityId,
+        string newName, CancellationToken token)
+    {
+        var name = newName?.Trim() ?? "";
+        ValidateName(name);
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var relative = ValidateScenePath(scenePath);
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        if (project.Scenes.All(scene => scene.Path != relative))
+            throw new GamesCanonicalException("The scene " + relative + " is not part of this project.");
+        var scene = await OpenSceneAsync(root, relative, token).ConfigureAwait(false);
+        var entity = scene.Entities.FirstOrDefault(item => item.Id == entityId)
+            ?? throw new GamesCanonicalException("The entity " + entityId + " does not exist in " + relative + ".");
+        if (scene.Entities.Any(item => item.Id != entityId
+            && string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new GamesCanonicalException("An entity named " + name + " already exists in " + relative + ".");
+        if (string.Equals(entity.Name, name, StringComparison.Ordinal)) return entity;
+        var updated = entity with { Name = name };
+        var updatedScene = scene with
+        {
+            Entities = scene.Entities.Select(item => item.Id == entityId ? updated : item).ToArray()
+        };
+        ValidateScene(updatedScene);
+        await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updatedScene), token).ConfigureAwait(false);
+        return updated;
+    }
+
+    /// <summary>Changes one entity's parent within the same scene (null makes it a
+    /// scene root) while keeping its stable id, name, transform and all components.
+    /// An unknown parent (including an entity from another scene), self-parenting
+    /// or a cycle (an entity under one of its descendants) is refused. Writes the
+    /// scene atomically; other scenes are untouched.</summary>
+    public async Task<GamesCanonicalEntity> SetEntityParentAsync(string projectRoot, string scenePath, string entityId,
+        string? parentEntityId, CancellationToken token)
+    {
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var relative = ValidateScenePath(scenePath);
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        if (project.Scenes.All(scene => scene.Path != relative))
+            throw new GamesCanonicalException("The scene " + relative + " is not part of this project.");
+        var scene = await OpenSceneAsync(root, relative, token).ConfigureAwait(false);
+        var entity = scene.Entities.FirstOrDefault(item => item.Id == entityId)
+            ?? throw new GamesCanonicalException("The entity " + entityId + " does not exist in " + relative + ".");
+        if (parentEntityId is not null)
+        {
+            if (string.Equals(parentEntityId, entityId, StringComparison.Ordinal))
+                throw new GamesCanonicalException("Entity " + entity.Name + " cannot be its own parent.");
+            var parent = scene.Entities.FirstOrDefault(item => item.Id == parentEntityId)
+                ?? throw new GamesCanonicalException("The parent entity " + parentEntityId +
+                    " does not exist in " + relative + ". Parents must be in the same scene.");
+            var cursor = parent;
+            while (cursor is not null)
+            {
+                if (string.Equals(cursor.Id, entityId, StringComparison.Ordinal))
+                    throw new GamesCanonicalException("Reparenting " + entity.Name + " under " + parent.Name +
+                        " would create a cycle in the scene hierarchy.");
+                cursor = cursor.Parent is null ? null :
+                    scene.Entities.FirstOrDefault(item => item.Id == cursor.Parent);
+            }
+        }
+        if (string.Equals(entity.Parent, parentEntityId, StringComparison.Ordinal)) return entity;
+        var updated = entity with { Parent = parentEntityId };
+        var updatedScene = scene with
+        {
+            Entities = scene.Entities.Select(item => item.Id == entityId ? updated : item).ToArray()
+        };
+        ValidateScene(updatedScene);
+        await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updatedScene), token).ConfigureAwait(false);
+        return updated;
+    }
+
+    /// <summary>Edits one entity's canonical transform position (X, Y, Z) in its
+    /// scene file and writes the scene atomically. Values must be finite within
+    /// ±1,000,000 like every transform read; no engine object, viewport or
+    /// Play state is touched.</summary>
+    public Task<GamesCanonicalEntity> SetEntityPositionAsync(string projectRoot, string scenePath, string entityId,
+        double x, double y, double z, CancellationToken token) =>
+        SetEntityTransformVectorAsync(projectRoot, scenePath, entityId, x, y, z, "position",
+            (transform, vector) => transform with { Position = vector }, token);
+
+    /// <summary>Edits one entity's canonical transform rotation (X, Y, Z) in its
+    /// scene file and writes the scene atomically. Values must be finite within
+    /// ±1,000,000; position and scale are preserved. No engine object, viewport
+    /// or Play state is touched.</summary>
+    public Task<GamesCanonicalEntity> SetEntityRotationAsync(string projectRoot, string scenePath, string entityId,
+        double x, double y, double z, CancellationToken token) =>
+        SetEntityTransformVectorAsync(projectRoot, scenePath, entityId, x, y, z, "rotation",
+            (transform, vector) => transform with { Rotation = vector }, token);
+
+    /// <summary>Edits one entity's canonical transform scale (X, Y, Z) in its
+    /// scene file and writes the scene atomically. Values must be finite within
+    /// ±1,000,000; position and rotation are preserved. No engine object,
+    /// viewport or Play state is touched.</summary>
+    public Task<GamesCanonicalEntity> SetEntityScaleAsync(string projectRoot, string scenePath, string entityId,
+        double x, double y, double z, CancellationToken token) =>
+        SetEntityTransformVectorAsync(projectRoot, scenePath, entityId, x, y, z, "scale",
+            (transform, vector) => transform with { Scale = vector }, token);
+
+    private async Task<GamesCanonicalEntity> SetEntityTransformVectorAsync(string projectRoot, string scenePath,
+        string entityId, double x, double y, double z, string field,
+        Func<GamesCanonicalTransform, double[], GamesCanonicalTransform> update, CancellationToken token)
+    {
+        if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(z)
+            || Math.Abs(x) > 1_000_000d || Math.Abs(y) > 1_000_000d || Math.Abs(z) > 1_000_000d)
+            throw new GamesCanonicalException("Transform " + field + " X, Y and Z must be finite numbers within ±1000000.");
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var relative = ValidateScenePath(scenePath);
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        if (project.Scenes.All(scene => scene.Path != relative))
+            throw new GamesCanonicalException("The scene " + relative + " is not part of this project.");
+        var scene = await OpenSceneAsync(root, relative, token).ConfigureAwait(false);
+        var entity = scene.Entities.FirstOrDefault(item => item.Id == entityId)
+            ?? throw new GamesCanonicalException("The entity " + entityId + " does not exist in " + relative + ".");
+        var current = field switch
+        {
+            "position" => entity.Transform.Position,
+            "rotation" => entity.Transform.Rotation,
+            _ => entity.Transform.Scale
+        };
+        if (current.Length == 3 && current[0] == x && current[1] == y && current[2] == z)
+            return entity;
+        var updated = entity with { Transform = update(entity.Transform, [x, y, z]) };
+        var updatedScene = scene with
+        {
+            Entities = scene.Entities.Select(item => item.Id == entityId ? updated : item).ToArray()
+        };
+        ValidateScene(updatedScene);
+        await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updatedScene), token).ConfigureAwait(false);
+        return updated;
+    }
+
+    /// <summary>Removes one component from one entity in its scene file while
+    /// keeping the entity's stable id, name, parent, transform and all remaining
+    /// components unchanged. A component referenced by CUI HUD bindings is refused
+    /// with a clear error so scene wiring cannot be silently broken. Atomic write;
+    /// other scenes are untouched.</summary>
+    public async Task<GamesCanonicalEntity> RemoveComponentAsync(string projectRoot, string scenePath,
+        string entityId, string componentId, CancellationToken token)
+    {
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var relative = ValidateScenePath(scenePath);
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        if (project.Scenes.All(scene => scene.Path != relative))
+            throw new GamesCanonicalException("The scene " + relative + " is not part of this project.");
+        var scene = await OpenSceneAsync(root, relative, token).ConfigureAwait(false);
+        var entity = scene.Entities.FirstOrDefault(item => item.Id == entityId)
+            ?? throw new GamesCanonicalException("The entity " + entityId + " does not exist in " + relative + ".");
+        var component = entity.Components.FirstOrDefault(item => item.Id == componentId)
+            ?? throw new GamesCanonicalException("The component " + componentId + " does not exist on entity " +
+                entity.Name + " in " + relative + ".");
+        var boundHud = scene.Entities.SelectMany(item => item.Components)
+            .FirstOrDefault(item => item.Type == "cui" && item.Bindings is not null
+                && item.Bindings.Any(binding => string.Equals(binding.TargetComponentId, componentId, StringComparison.Ordinal)));
+        if (boundHud is not null)
+            throw new GamesCanonicalException("Component " + component.Name + " is referenced by HUD " + boundHud.Name +
+                " wiring; remove the HUD binding or HUD component before removing it.");
+        var updatedEntity = entity with
+        {
+            Components = entity.Components.Where(item => item.Id != componentId).ToArray()
+        };
+        var updatedScene = scene with
+        {
+            Entities = scene.Entities.Select(item => item.Id == entityId ? updatedEntity : item).ToArray()
+        };
+        ValidateScene(updatedScene);
+        await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updatedScene), token).ConfigureAwait(false);
+        return updatedEntity;
+    }
+
+    /// <summary>Adds one registered authoring component ("csharp" or "cui") to
+    /// one entity with a fresh stable id. The component name must be a valid
+    /// identifier that is unique on the entity. A "csharp" reference is a
+    /// scripts/*.cs path: an existing script is reused and a missing script gets
+    /// the canonical starter template. A "cui" reference must be an existing UI
+    /// asset listed in project.9to1game and valid CUI. The entity id, name,
+    /// parent, transform and other components are preserved; only the one .scene
+    /// file is written atomically; other entities and scenes are untouched.</summary>
+    public async Task<GamesCanonicalComponent> AddComponentAsync(string projectRoot, string scenePath,
+        string entityId, string type, string name, string reference, CancellationToken token)
+    {
+        var normalizedType = type?.Trim() ?? "";
+        if (normalizedType is not ("csharp" or "cui"))
+            throw new GamesCanonicalException("Component type '" + normalizedType +
+                "' is not supported. Supported authoring component types are csharp and cui.");
+        name = name?.Trim() ?? "";
+        reference = reference?.Trim() ?? "";
+        ValidateIdentifier(name, "component name");
+        if (reference.Length == 0)
+            throw new GamesCanonicalException(normalizedType == "csharp"
+                ? "Enter a C# script path under scripts/ ending in .cs (for example scripts/Spinner.cs)."
+                : "Enter an existing UI resource path under ui/ ending in .cui (for example ui/main.cui).");
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var relative = ValidateScenePath(scenePath);
+        var scriptReference = normalizedType == "csharp" ? ValidateScriptPath(reference) : null;
+        var uiReference = normalizedType == "cui" ? ValidateUiPath(reference) : null;
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        if (project.Scenes.All(scene => scene.Path != relative))
+            throw new GamesCanonicalException("The scene " + relative + " is not part of this project.");
+        if (uiReference is not null)
+        {
+            if (project.Ui.All(ui => !string.Equals(ui.Path, uiReference, StringComparison.Ordinal)))
+                throw new GamesCanonicalException("The UI resource " + uiReference +
+                    " is not listed in project.9to1game. A CUI component must reference an existing listed UI asset; " +
+                    "Add HUD button creates the starter ui/main.cui.");
+            var uiAbsolute = Path.Combine(root, uiReference);
+            if (!File.Exists(uiAbsolute))
+                throw new GamesCanonicalException("The UI resource " + uiReference + " does not exist in this project.");
+            if ((File.GetAttributes(uiAbsolute) & FileAttributes.ReparsePoint) != 0)
+                throw new GamesCanonicalException("The UI resource " + uiReference +
+                    " is a link. Games does not attach a linked UI resource.");
+            var markup = await ReadTextBoundedAsync(uiAbsolute, GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false);
+            try { GamesHudHostContract.ReadButtons(markup); }
+            catch (GamesHudWiringException error)
+            {
+                throw new GamesCanonicalException("The UI resource " + uiReference + " is not valid CUI: " + error.Message, error);
+            }
+        }
+        var scene = await OpenSceneAsync(root, relative, token).ConfigureAwait(false);
+        var entity = scene.Entities.FirstOrDefault(item => item.Id == entityId)
+            ?? throw new GamesCanonicalException("The entity " + entityId + " does not exist in " + relative + ".");
+        if (entity.Components.Length >= GamesCanonicalFormat.MaximumComponentsPerEntity)
+            throw new GamesCanonicalException("This entity has reached the " + GamesCanonicalFormat.MaximumComponentsPerEntity + " component limit.");
+        if (entity.Components.Any(component => string.Equals(component.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new GamesCanonicalException("Entity " + entity.Name + " already has a component named " + name + ". Choose another name.");
+
+        if (uiReference is not null)
+        {
+            var hud = new GamesCanonicalComponent(Guid.NewGuid().ToString("N"), "cui", name, null, uiReference, null, null);
+            var updatedHudEntity = entity with { Components = [.. entity.Components, hud] };
+            var updatedScene = scene with
+            {
+                Entities = scene.Entities.Select(item => item.Id == entityId ? updatedHudEntity : item).ToArray()
+            };
+            ValidateScene(updatedScene);
+            await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updatedScene), token).ConfigureAwait(false);
+            return hud;
+        }
+
+        var script = scriptReference!;
+        var scriptAbsolute = Path.Combine(root, script);
+        var updatedComponentEntity = entity;
+        GamesCanonicalComponent component;
+        if (File.Exists(scriptAbsolute))
+        {
+            if ((File.GetAttributes(scriptAbsolute) & FileAttributes.ReparsePoint) != 0)
+                throw new GamesCanonicalException("The C# script " + script + " is a link. Games does not attach a linked script.");
+            var existingSource = await ReadTextBoundedAsync(scriptAbsolute, GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false);
+            component = new GamesCanonicalComponent(Guid.NewGuid().ToString("N"), "csharp", name, script, null, null, null)
+            { Methods = DetectPublicParameterlessMethods(existingSource) };
+            var updatedExistingEntity = entity with { Components = [.. entity.Components, component] };
+            var updatedExistingScene = scene with
+            {
+                Entities = scene.Entities.Select(item => item.Id == entityId ? updatedExistingEntity : item).ToArray()
+            };
+            ValidateScene(updatedExistingScene);
+            await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updatedExistingScene), token).ConfigureAwait(false);
+            return component;
+        }
+        var scriptClassName = Path.GetFileNameWithoutExtension(script);
+        ValidateIdentifier(scriptClassName, "C# script class name");
+        var template = CsharpTemplate(scriptClassName, new Dictionary<string, JsonElement>());
+        component = new GamesCanonicalComponent(Guid.NewGuid().ToString("N"), "csharp", name, script, null, null, null)
+        { Methods = DetectPublicParameterlessMethods(template) };
+        updatedComponentEntity = entity with { Components = [.. entity.Components, component] };
+        var updatedNewScene = scene with
+        {
+            Entities = scene.Entities.Select(item => item.Id == entityId ? updatedComponentEntity : item).ToArray()
+        };
+        ValidateScene(updatedNewScene);
+        var createdScript = false;
+        try
+        {
+            await WriteNewAsync(scriptAbsolute, template, token).ConfigureAwait(false);
+            createdScript = true;
+            await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updatedNewScene), token).ConfigureAwait(false);
+            return component;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or GamesCanonicalException)
+        {
+            if (createdScript) TryDeleteFile(scriptAbsolute);
+            throw new GamesCanonicalException("Could not add the C# component " + name + ". The scene was not changed. " + error.Message, error);
+        }
+    }
+
+    private static string[]? DetectPublicParameterlessMethods(string source)
+    {
+        var methods = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (Match match in Regex.Matches(source, @"\bpublic\s+void\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*\)"))
+        {
+            var name = match.Groups[1].Value;
+            if (name.Length > 64 || !seen.Add(name)) continue;
+            methods.Add(name);
+            if (methods.Count == 64) break;
+        }
+        return methods.Count == 0 ? null : methods.ToArray();
+    }
+
+    public async Task<GamesCanonicalComponent> AttachCsharpComponentAsync(string projectRoot, string scenePath,
+        string entityId, string name, string scriptPath, IReadOnlyDictionary<string, JsonElement> properties,
+        CancellationToken token)
+    {
+        ValidateIdentifier(name, "component name");
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var relative = ValidateScenePath(scenePath);
+        var script = ValidateScriptPath(scriptPath);
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        if (project.Scenes.All(scene => scene.Path != relative))
+            throw new GamesCanonicalException("The scene " + relative + " is not part of this project.");
+        var scene = await OpenSceneAsync(root, relative, token).ConfigureAwait(false);
+        var entity = scene.Entities.FirstOrDefault(item => item.Id == entityId)
+            ?? throw new GamesCanonicalException("The entity " + entityId + " does not exist in " + relative + ".");
+        if (entity.Components.Length >= GamesCanonicalFormat.MaximumComponentsPerEntity)
+            throw new GamesCanonicalException("This entity has reached the " + GamesCanonicalFormat.MaximumComponentsPerEntity + " component limit.");
+        if (entity.Components.Any(component => string.Equals(component.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new GamesCanonicalException("Entity " + entity.Name + " already has a component named " + name + ". Choose another name.");
+
+        var exposed = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var (key, value) in properties)
+        {
+            ValidateIdentifier(key, "property name");
+            ValidatePropertyValue(value);
+            exposed[key] = value.Clone();
+        }
+        if (exposed.Count > GamesCanonicalFormat.MaximumPropertiesPerComponent)
+            throw new GamesCanonicalException("A component can expose at most " + GamesCanonicalFormat.MaximumPropertiesPerComponent + " properties.");
+
+        var component = new GamesCanonicalComponent(Guid.NewGuid().ToString("N"), "csharp", name, script, null,
+            exposed.Count == 0 ? null : exposed, null) { Methods = ["OnSpinClicked"] };
+        var updatedEntity = entity with { Components = [.. entity.Components, component] };
+        var updated = scene with { Entities = scene.Entities.Select(item => item.Id == entityId ? updatedEntity : item).ToArray() };
+        ValidateScene(updated);
+
+        var scriptAbsolute = Path.Combine(root, script);
+        var createdScript = false;
+        try
+        {
+            if (!File.Exists(scriptAbsolute))
+            {
+                var className = Path.GetFileNameWithoutExtension(script);
+                ValidateIdentifier(className, "C# script class name");
+                await WriteNewAsync(scriptAbsolute, CsharpTemplate(className, exposed), token).ConfigureAwait(false);
+                createdScript = true;
+            }
+            else if ((File.GetAttributes(scriptAbsolute) & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new GamesCanonicalException("The C# script " + script + " is a link. Games does not attach a linked script.");
+            }
+            await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updated), token).ConfigureAwait(false);
+            return component;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or GamesCanonicalException)
+        {
+            if (createdScript) TryDeleteFile(scriptAbsolute);
+            throw new GamesCanonicalException("Could not attach the C# component " + name + ". The scene was not changed. " + error.Message, error);
+        }
+    }
+
+    public async Task SetPropertyAsync(string projectRoot, string scenePath, string entityId, string componentId,
+        string key, JsonElement value, CancellationToken token)
+    {
+        ValidateIdentifier(key, "property name");
+        ValidatePropertyValue(value);
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var relative = ValidateScenePath(scenePath);
+        var scene = await OpenSceneAsync(root, relative, token).ConfigureAwait(false);
+        var entity = scene.Entities.FirstOrDefault(item => item.Id == entityId)
+            ?? throw new GamesCanonicalException("The entity " + entityId + " does not exist in " + relative + ".");
+        var component = entity.Components.FirstOrDefault(item => item.Id == componentId)
+            ?? throw new GamesCanonicalException("The component " + componentId + " does not exist on entity " + entity.Name + ".");
+        if (!string.Equals(component.Type, "csharp", StringComparison.Ordinal))
+            throw new GamesCanonicalException("Only a C# component exposes editable properties. " + component.Name + " is a " + component.Type + " component.");
+        var properties = component.Properties is null
+            ? new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+            : new Dictionary<string, JsonElement>(component.Properties, StringComparer.Ordinal);
+        if (!properties.ContainsKey(key) && properties.Count >= GamesCanonicalFormat.MaximumPropertiesPerComponent)
+            throw new GamesCanonicalException("This component already has " + GamesCanonicalFormat.MaximumPropertiesPerComponent + " exposed properties.");
+        properties[key] = value.Clone();
+        var updatedComponent = component with { Properties = properties };
+        var updatedEntity = entity with { Components = entity.Components.Select(item => item.Id == componentId ? updatedComponent : item).ToArray() };
+        var updated = scene with { Entities = scene.Entities.Select(item => item.Id == entityId ? updatedEntity : item).ToArray() };
+        ValidateScene(updated);
+        await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updated), token).ConfigureAwait(false);
+    }
+
+    public async Task<GamesCanonicalAssetRef> ImportAssetAsync(string projectRoot, string sourceFile, string name,
+        string kind, CancellationToken token)
+    {
+        ValidateDisplayName(name, "asset name");
+        if (string.IsNullOrWhiteSpace(kind) || kind.Length > 32 || !kind.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_'))
+            throw new GamesCanonicalException("Choose an asset kind made of letters, digits, '-' or '_' (for example texture, mesh, audio or material).");
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var source = Path.GetFullPath(sourceFile);
+        if (!File.Exists(source))
+            throw new GamesCanonicalException("The asset to import does not exist: " + sourceFile + ".");
+        if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
+            throw new GamesCanonicalException("Choose an asset file that is not a link.");
+        byte[] bytes;
+        try
+        {
+            var info = new FileInfo(source);
+            if (info.Length > MaximumAssetBytes)
+                throw new GamesCanonicalException("The asset is larger than the 64 MiB import limit.");
+            bytes = await File.ReadAllBytesAsync(source, token).ConfigureAwait(false);
+        }
+        catch (GamesCanonicalException) { throw; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new GamesCanonicalException("The asset could not be read: " + error.Message, error);
+        }
+        if (bytes.LongLength > MaximumAssetBytes)
+            throw new GamesCanonicalException("The asset is larger than the 64 MiB import limit.");
+
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        var extension = Path.GetExtension(source);
+        if (extension.Length > 16 || extension.Any(character => !char.IsAsciiLetterOrDigit(character) && character != '.'))
+            extension = "";
+        var relative = UniquePath(root, AssetsFolder, Slug(name), extension);
+        var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        var asset = new GamesCanonicalAssetRef(Guid.NewGuid().ToString("N"), name, relative, kind, hash);
+        var updated = project with { Assets = [.. project.Assets, asset] };
+        ValidateProject(updated);
+
+        var absolute = Path.Combine(root, relative);
+        try
+        {
+            await WriteNewBytesAsync(absolute, bytes, token).ConfigureAwait(false);
+            await WriteAtomicAsync(Path.Combine(root, GamesCanonicalFormat.ProjectFileName), Serialize(updated), token).ConfigureAwait(false);
+            return asset;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or GamesCanonicalException)
+        {
+            TryDeleteFile(absolute);
+            throw new GamesCanonicalException("Could not import asset " + name + ". The project was not changed. " + error.Message, error);
+        }
+    }
+
+    public async Task<GamesCanonicalStageDocument> StageAsync(string projectRoot, CancellationToken token)
+    {
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        var entries = new List<GamesCanonicalStageEntry>();
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var projectBytes = await ReadBoundedAsync(Path.Combine(root, GamesCanonicalFormat.ProjectFileName),
+                GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false);
+            AppendDigest(digest, GamesCanonicalFormat.ProjectFileName, projectBytes);
+            foreach (var asset in project.Assets.OrderBy(item => item.Path, StringComparer.Ordinal))
+            {
+                token.ThrowIfCancellationRequested();
+                var bytes = await ReadBoundedAsync(Path.Combine(root, asset.Path), MaximumAssetBytes, token).ConfigureAwait(false);
+                AppendDigest(digest, asset.Path, bytes);
+            }
+            foreach (var ui in project.Ui.OrderBy(item => item.Path, StringComparer.Ordinal))
+            {
+                token.ThrowIfCancellationRequested();
+                var bytes = await ReadBoundedAsync(Path.Combine(root, ui.Path), GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false);
+                AppendDigest(digest, ui.Path, bytes);
+            }
+            foreach (var sceneRef in project.Scenes.OrderBy(item => item.Path, StringComparer.Ordinal))
+            {
+                token.ThrowIfCancellationRequested();
+                var bytes = await ReadBoundedAsync(Path.Combine(root, sceneRef.Path), GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false);
+                AppendDigest(digest, sceneRef.Path, bytes);
+                var sceneRevision = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes));
+                entries.Add(new GamesCanonicalStageEntry(sceneRef.Id, "scene", sceneRef.Path,
+                    "/Game/9to1/Scenes/" + sceneRef.Id, sceneRevision, false));
+                var scene = ParseScene(Utf8.GetString(bytes));
+                ValidateScene(scene);
+                foreach (var entity in scene.Entities)
+                {
+                    entries.Add(new GamesCanonicalStageEntry(entity.Id, "entity", sceneRef.Path,
+                        "/Game/9to1/Scenes/" + sceneRef.Id + "#entity/" + entity.Id, sceneRevision, false));
+                    foreach (var component in entity.Components)
+                    {
+                        entries.Add(new GamesCanonicalStageEntry(component.Id, "component", sceneRef.Path,
+                            "/Game/9to1/Scenes/" + sceneRef.Id + "#entity/" + entity.Id + "/component/" + component.Id,
+                            sceneRevision, false));
+                    }
+                }
+            }
+            foreach (var asset in project.Assets)
+                entries.Add(new GamesCanonicalStageEntry(asset.Id, "asset", asset.Path,
+                    "/Game/9to1/Assets/" + asset.Id, "sha256:" + asset.Sha256, false));
+            foreach (var ui in project.Ui)
+                entries.Add(new GamesCanonicalStageEntry(ui.Id, "ui", ui.Path,
+                    "/Game/9to1/Ui/" + ui.Id, "sha256:", false));
+
+        var canonicalDigest = Convert.ToHexStringLower(digest.GetHashAndReset());
+        var map = entries
+            .OrderBy(entry => entry.Kind, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Path, StringComparer.Ordinal)
+            .ThenBy(entry => entry.CanonicalId, StringComparer.Ordinal)
+            .ToArray();
+        var stage = new GamesCanonicalStageDocument(
+            GamesCanonicalFormat.StageSchema, GamesCanonicalFormat.StageVersion, GamesCanonicalFormat.EngineAdapter,
+            project.Id, canonicalDigest, project.Engine.Revision, false,
+            "This is 9to1's derived staging representation for the UE6 editor bridge. It contains no UE6-native file. " +
+            "engineObjectPath values are 9to1 staging keys; no engine object exists until the editor bridge creates it, and nothing here is engine-verified.",
+            map);
+        var mapping = new GamesCanonicalMappingDocument(
+            GamesCanonicalFormat.MappingSchema, GamesCanonicalFormat.StageVersion, project.Id, canonicalDigest, map);
+
+        var stagingRoot = Path.Combine(root, StagingFolder);
+        try
+        {
+            Directory.CreateDirectory(stagingRoot);
+            await WriteAtomicAsync(Path.Combine(stagingRoot, "mapping.json"), Serialize(mapping), token).ConfigureAwait(false);
+            await WriteAtomicAsync(Path.Combine(stagingRoot, "stage.json"), Serialize(stage), token).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or GamesCanonicalException)
+        {
+            throw new GamesCanonicalException("Could not write the derived staging map. Canonical project files were not changed. " + error.Message, error);
+        }
+        return stage;
+    }
+
+    public async Task<GamesCanonicalHudButton?> GetHudButtonAsync(string projectRoot, CancellationToken token) =>
+        (await GetHudButtonsAsync(projectRoot, token).ConfigureAwait(false)).FirstOrDefault();
+
+    public async Task<IReadOnlyList<GamesCanonicalHudButton>> GetHudButtonsAsync(string projectRoot, CancellationToken token) =>
+        (await GetHudAssetsAsync(projectRoot, token).ConfigureAwait(false))
+            .SelectMany(asset => asset.Buttons).ToArray();
+
+    /// <summary>Reads every listed CUI HUD asset in project.9to1game, validates
+    /// each CUI document and resolves every button binding across the scene's CUI
+    /// components. Returns one HUD asset per listed UI file (even without wired
+    /// buttons) in path order. A CUI component may reference only a listed UI
+    /// asset; duplicate button events on one UI asset and more than 256 total
+    /// bindings are refused.</summary>
+    public async Task<IReadOnlyList<GamesCanonicalHudAsset>> GetHudAssetsAsync(string projectRoot, CancellationToken token)
+    {
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        var parsed = new Dictionary<string, (GamesCanonicalUiRef Ui, string Markup, IReadOnlyDictionary<string, string> Buttons)>(StringComparer.Ordinal);
+        foreach (var ui in project.Ui.OrderBy(item => item.Path, StringComparer.Ordinal))
+        {
+            token.ThrowIfCancellationRequested();
+            var markup = await ReadTextBoundedAsync(Path.Combine(root, ui.Path), GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false);
+            IReadOnlyDictionary<string, string> buttons;
+            try { buttons = GamesHudHostContract.ReadButtons(markup); }
+            catch (GamesHudWiringException error)
+            {
+                throw new GamesHudWiringException(error.Code, "HUD asset " + ui.Path + ": " + error.Message, error);
+            }
+            parsed[ui.Path] = (ui, markup, buttons);
+        }
+        var resolved = new Dictionary<string, List<GamesCanonicalHudButton>>(StringComparer.Ordinal);
+        foreach (var path in parsed.Keys) resolved[path] = [];
+        if (project.MainScene is { } mainScene)
+        {
+            var sceneRef = project.Scenes.FirstOrDefault(scene => scene.Id == mainScene);
+            if (sceneRef is not null)
+            {
+                var scene = await OpenSceneAsync(root, sceneRef.Path, token).ConfigureAwait(false);
+                var seenEvents = new HashSet<string>(StringComparer.Ordinal);
+                var total = 0;
+                foreach (var hud in scene.Entities.SelectMany(entity => entity.Components)
+                    .Where(component => component.Type == "cui" && component.Resource is not null && component.Bindings is { Length: > 0 }))
+                {
+                    if (hud.Resource is null || !parsed.TryGetValue(hud.Resource, out var entry))
+                        throw new GamesHudWiringException("ui_not_listed", "The HUD resource " + (hud.Resource ?? "(none)") + " is not listed in project.9to1game.");
+                    foreach (var binding in GamesHudHostContract.ResolveAll(scene, hud, entry.Ui, entry.Buttons))
+                    {
+                        if (!seenEvents.Add(entry.Ui.Id + "\0" + binding.ButtonId + "\0" + GamesHudHostContract.ClickedEvent))
+                            throw new GamesHudWiringException("duplicate_binding", "HUD button '" + binding.ButtonId + "' in " + entry.Ui.Path +
+                                " is wired more than once across the scene's CUI components.");
+                        resolved[entry.Ui.Path].Add(binding);
+                        total++;
+                        if (total > 256)
+                            throw new GamesHudWiringException("invalid_binding", "The scene wires more than 256 HUD button events.");
+                    }
+                }
+            }
+        }
+        return parsed.Values.OrderBy(item => item.Ui.Path, StringComparer.Ordinal)
+            .Select(item => new GamesCanonicalHudAsset(item.Ui.Id, item.Ui.Name, item.Ui.Path, item.Markup,
+                resolved[item.Ui.Path].ToArray()))
+            .ToArray();
+    }
+
+    public async Task<string?> ReadHudMarkupAsync(string projectRoot, CancellationToken token)
+    {
+        var assets = await GetHudAssetsAsync(projectRoot, token).ConfigureAwait(false);
+        return assets.Count == 0 ? null : assets[0].Markup;
+    }
+
+    public async Task<GamesCanonicalHudButton> AddHudButtonAsync(string projectRoot, CancellationToken token)
+    {
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        if (project.MainScene is null)
+            throw new GamesCanonicalException("This canonical project has no main scene.");
+        var sceneRef = project.Scenes.FirstOrDefault(scene => scene.Id == project.MainScene)
+            ?? throw new GamesCanonicalException("The main scene is missing from this project.");
+        var scene = await OpenSceneAsync(root, sceneRef.Path, token).ConfigureAwait(false);
+        if (scene.Entities.Length == 0)
+            throw new GamesCanonicalException("Add an entity before adding a HUD button.");
+        const string uiPath = "ui/main.cui";
+        if (project.Ui.Any(ui => string.Equals(ui.Path, uiPath, StringComparison.Ordinal))
+            || File.Exists(Path.Combine(root, uiPath)))
+            throw new GamesCanonicalException("This project already has " + uiPath + ". Use a new project to create the starter HUD button.");
+        if (scene.Entities.SelectMany(entity => entity.Components).Any(component => component.Type == "cui"
+            && component.Bindings?.Any(binding => binding.SourceId == "spin") == true))
+            throw new GamesCanonicalException("This project already has a HUD button wired as spin.");
+
+        var handler = scene.Entities.SelectMany(entity => entity.Components)
+            .FirstOrDefault(component => component.Type == "csharp" && component.Methods?.Contains("OnSpinClicked", StringComparer.Ordinal) == true);
+        var sceneBefore = scene;
+        var createdHandlerScript = false;
+        string? handlerScriptAbsolute = null;
+        var sceneAfterHandler = scene;
+        try
+        {
+            if (handler is null)
+            {
+                var rootEntity = scene.Entities.FirstOrDefault(entity => entity.Parent is null) ?? scene.Entities[0];
+                var index = 1;
+                var handlerName = "ButtonHandler";
+                while (scene.Entities.Any(entity => entity.Components.Any(component =>
+                    string.Equals(component.Name, handlerName, StringComparison.OrdinalIgnoreCase))))
+                    handlerName = "ButtonHandler" + (++index);
+                var handlerScript = "scripts/" + handlerName + ".cs";
+                handler = await AttachCsharpComponentAsync(root, sceneRef.Path, rootEntity.Id, handlerName,
+                    handlerScript, new Dictionary<string, JsonElement>(), token).ConfigureAwait(false);
+                createdHandlerScript = true;
+                handlerScriptAbsolute = Path.Combine(root, handlerScript);
+                sceneAfterHandler = await OpenSceneAsync(root, sceneRef.Path, token).ConfigureAwait(false);
+            }
+
+            var uiId = Guid.NewGuid().ToString("N");
+            var ui = new GamesCanonicalUiRef(uiId, "Main HUD", uiPath);
+            var indexHud = 1;
+            var hudName = "Hud";
+            while (sceneAfterHandler.Entities.Any(entity => entity.Components.Any(component =>
+                string.Equals(component.Name, hudName, StringComparison.OrdinalIgnoreCase))))
+                hudName = "Hud" + (++indexHud);
+            var cuiText = HudCuiText(project.Name);
+            var buttons = GamesHudHostContract.ReadButtons(cuiText);
+            var binding = new GamesCanonicalUiBinding("spin", GamesHudHostContract.ClickedEvent, handler.Id, "OnSpinClicked");
+            var hud = new GamesCanonicalComponent(Guid.NewGuid().ToString("N"), "cui", hudName, null, uiPath, null, null)
+            { Bindings = [binding] };
+            var hudEntity = sceneAfterHandler.Entities.FirstOrDefault(entity =>
+                entity.Components.Any(component => component.Id == handler!.Id)) ?? sceneAfterHandler.Entities[0];
+            var updatedHudEntity = hudEntity with { Components = [.. hudEntity.Components, hud] };
+            var updatedScene = sceneAfterHandler with
+            {
+                Entities = sceneAfterHandler.Entities.Select(entity => entity.Id == hudEntity.Id ? updatedHudEntity : entity).ToArray()
+            };
+            var resolved = GamesHudHostContract.Resolve(updatedScene, hud, ui, buttons);
+            ValidateScene(updatedScene);
+            var updatedProject = project with { Ui = [.. project.Ui, ui] };
+            ValidateProject(updatedProject);
+
+            var uiAbsolute = Path.Combine(root, uiPath);
+            var projectPath = Path.Combine(root, GamesCanonicalFormat.ProjectFileName);
+            var sceneAbsolute = Path.Combine(root, sceneRef.Path);
+            try
+            {
+                await WriteNewAsync(uiAbsolute, cuiText, token).ConfigureAwait(false);
+                await WriteAtomicAsync(sceneAbsolute, Serialize(updatedScene), token).ConfigureAwait(false);
+                await WriteAtomicAsync(projectPath, Serialize(updatedProject), token).ConfigureAwait(false);
+                return resolved;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException
+                or GamesCanonicalException or GamesHudWiringException)
+            {
+                try
+                {
+                    await WriteAtomicAsync(sceneAbsolute, Serialize(sceneBefore), token).ConfigureAwait(false);
+                    await WriteAtomicAsync(projectPath, Serialize(project), token).ConfigureAwait(false);
+                }
+                catch (Exception) { }
+                TryDeleteFile(uiAbsolute);
+                if (createdHandlerScript && handlerScriptAbsolute is not null) TryDeleteFile(handlerScriptAbsolute);
+                throw new GamesCanonicalException("Could not add the HUD button. The canonical project was restored. " + error.Message, error);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException
+            or GamesCanonicalException or GamesHudWiringException)
+        {
+            if (createdHandlerScript && handlerScriptAbsolute is not null)
+            {
+                try
+                {
+                    await WriteAtomicAsync(Path.Combine(root, sceneRef.Path), Serialize(sceneBefore), token).ConfigureAwait(false);
+                    TryDeleteFile(handlerScriptAbsolute);
+                }
+                catch (Exception) { }
+            }
+            throw;
+        }
+    }
+
+    private static string HudCuiText(string projectName)
+    {
+        var escaped = System.Security.SecurityElement.Escape(projectName) ?? projectName;
+        return "<Cui version=\"1\">\n" +
+               "  <Page id=\"hud-page\" accessible-name=\"Game HUD\">\n" +
+               "    <Container id=\"hud-content\" Type=\"Vertical Stack\" margin=\"16\" CellGap=\"12\">\n" +
+               "      <Text id=\"hud-title\" text=\"" + escaped + "\" font-size=\"20\" font-weight=\"Bold\" />\n" +
+               "      <Button id=\"spin\" Content=\"Spin\" AccessibleName=\"Spin the player\" MinHeight=\"34\" Padding=\"14 6\" FontWeight=\"650\" />\n" +
+               "    </Container>\n" +
+               "  </Page>\n" +
+               "</Cui>\n";
+    }
+
+    public async Task<GamesCanonicalProjectListing?> DescribeAsync(string projectRoot, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(projectRoot)) return null;
+        string root;
+        try { root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectRoot)); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+        if (!Directory.Exists(root)) return null;
+        try
+        {
+            if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) return null;
+            var path = Path.Combine(root, GamesCanonicalFormat.ProjectFileName);
+            if (!File.Exists(path)) return null;
+            var fallbackName = Path.GetFileName(root);
+            if (string.IsNullOrEmpty(fallbackName)) fallbackName = root;
+            string text;
+            try { text = await ReadTextBoundedAsync(path, GamesCanonicalFormat.MaximumDocumentBytes, token).ConfigureAwait(false); }
+            catch (GamesCanonicalException error)
+            {
+                return new GamesCanonicalProjectListing(root, fallbackName, null, false, error.Message);
+            }
+            // A legacy version 1 manifest is a project.9to1game sidecar for a
+            // Godot project, not a canonical UE6 project. It stays with the
+            // legacy path and is not listed here.
+            if (!LooksLikeCanonicalV2(text)) return null;
+            try
+            {
+                var project = ParseProject(text);
+                ValidateProject(project);
+                return new GamesCanonicalProjectListing(root, project.Name, project.Id, true, null);
+            }
+            catch (GamesCanonicalException error)
+            {
+                return new GamesCanonicalProjectListing(root, fallbackName, null, false, error.Message);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or GamesCanonicalException)
+        {
+            return new GamesCanonicalProjectListing(root, Path.GetFileName(root), null, false, error.Message);
+        }
+    }
+
+    public async Task<IReadOnlyList<GamesCanonicalProjectListing>> ListAsync(string parentDirectory, CancellationToken token)
+    {
+        var parent = RequireDirectory(parentDirectory, "The Games folder does not exist.");
+        var listings = new List<GamesCanonicalProjectListing>();
+        try
+        {
+            if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0) return listings;
+            var directories = new DirectoryInfo(parent).EnumerateDirectories()
+                .Where(directory => (directory.Attributes & FileAttributes.ReparsePoint) == 0)
+                .OrderBy(directory => directory.Name, StringComparer.OrdinalIgnoreCase)
+                .Take(128)
+                .ToArray();
+            foreach (var directory in directories)
+            {
+                token.ThrowIfCancellationRequested();
+                var listing = await DescribeAsync(directory.FullName, token).ConfigureAwait(false);
+                if (listing is not null) listings.Add(listing);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new GamesCanonicalException("Could not list the canonical UE6 projects in " + parent + ": " + error.Message, error);
+        }
+        return listings.OrderBy(listing => listing.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(listing => listing.Root, StringComparer.Ordinal).ToArray();
+    }
+
+    private static bool LooksLikeCanonicalV2(string text)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 24 });
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return false;
+            if (!root.TryGetProperty("schema", out var schema) || schema.ValueKind != JsonValueKind.String
+                || schema.GetString() != GamesCanonicalFormat.ProjectSchema) return false;
+            if (!root.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number
+                || !version.TryGetInt32(out var number)) return false;
+            return number == GamesCanonicalFormat.ProjectVersion;
+        }
+        catch (JsonException) { return false; }
+    }
+
+    private static void AppendDigest(IncrementalHash digest, string path, byte[] bytes)
+    {
+        digest.AppendData(Utf8.GetBytes(path + "\n"));
+        digest.AppendData(SHA256.HashData(bytes));
+        digest.AppendData("\n"u8);
+    }
+
+    private static GamesCanonicalTransform Identity() => new([0, 0, 0], [0, 0, 0], [1, 1, 1]);
+
+    private static string Serialize<T>(T value) => JsonSerializer.Serialize(value, JsonOptions) + "\n";
+
+    private static T Deserialize<T>(string text, string description)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<T>(text, JsonOptions)
+                ?? throw new GamesCanonicalException(description + " is empty.");
+        }
+        catch (JsonException error)
+        {
+            throw new GamesCanonicalException(description + " is not valid: " + error.Message, error);
+        }
+        catch (NotSupportedException error)
+        {
+            throw new GamesCanonicalException(description + " has an unsupported value: " + error.Message, error);
+        }
+    }
+
+    private static GamesCanonicalProject ParseProject(string text) =>
+        Deserialize<GamesCanonicalProject>(text, "The 9to1 game project file (project.9to1game)");
+
+    private static GamesCanonicalScene ParseScene(string text) =>
+        Deserialize<GamesCanonicalScene>(text, "The 9to1 game scene file");
+
+    private static void ValidateProject(GamesCanonicalProject project)
+    {
+        if (project.Schema != GamesCanonicalFormat.ProjectSchema || project.Version != GamesCanonicalFormat.ProjectVersion)
+            throw new GamesCanonicalException("The 9to1 game project needs schema " + GamesCanonicalFormat.ProjectSchema +
+                " version " + GamesCanonicalFormat.ProjectVersion + ".");
+        CanonicalId(project.Id, "project identity");
+        ValidateDisplayName(project.Name, "project name");
+        if (project.Engine is null)
+            throw new GamesCanonicalException("The 9to1 game project is missing its engine record.");
+        if (project.Engine.Kind != GamesCanonicalFormat.EngineKind || project.Engine.Adapter != GamesCanonicalFormat.EngineAdapter)
+            throw new GamesCanonicalException("This project is not a UE6 project: its engine kind/adapter is " +
+                project.Engine.Kind + "/" + project.Engine.Adapter + ".");
+        ValidateRevision(project.Engine.Revision);
+        if (project.Scenes is null || project.Assets is null || project.Ui is null)
+            throw new GamesCanonicalException("The 9to1 game project is missing its scenes, assets or UI list.");
+        if (project.Scenes.Length == 0 || project.Scenes.Length > GamesCanonicalFormat.MaximumScenes)
+            throw new GamesCanonicalException("A project needs between 1 and " + GamesCanonicalFormat.MaximumScenes + " scenes.");
+        var sceneIds = new HashSet<string>(StringComparer.Ordinal);
+        var scenePaths = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var scene in project.Scenes)
+        {
+            if (scene is null) throw new GamesCanonicalException("A scene entry is missing.");
+            CanonicalId(scene.Id, "scene identity");
+            ValidateName(scene.Name);
+            ValidateDimension(scene.Dimension);
+            ValidateScenePath(scene.Path);
+            if (!sceneIds.Add(scene.Id)) throw new GamesCanonicalException("Two scenes share the identity " + scene.Id + ".");
+            if (!scenePaths.Add(scene.Path)) throw new GamesCanonicalException("Two scenes share the path " + scene.Path + ".");
+        }
+        if (project.MainScene is not null && !sceneIds.Contains(project.MainScene))
+            throw new GamesCanonicalException("The project's main scene " + project.MainScene + " is not one of its scenes.");
+        var assetIds = new HashSet<string>(StringComparer.Ordinal);
+        var assetPaths = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var asset in project.Assets)
+        {
+            if (asset is null) throw new GamesCanonicalException("An asset entry is missing.");
+            CanonicalId(asset.Id, "asset identity");
+            ValidateDisplayName(asset.Name, "asset name");
+            ValidateAssetPath(asset.Path);
+            ValidateSha256(asset.Sha256, "asset content hash");
+            if (!assetIds.Add(asset.Id)) throw new GamesCanonicalException("Two assets share the identity " + asset.Id + ".");
+            if (!assetPaths.Add(asset.Path)) throw new GamesCanonicalException("Two assets share the path " + asset.Path + ".");
+        }
+        var uiIds = new HashSet<string>(StringComparer.Ordinal);
+        var uiPaths = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var ui in project.Ui)
+        {
+            if (ui is null) throw new GamesCanonicalException("A UI entry is missing.");
+            CanonicalId(ui.Id, "UI identity");
+            ValidateDisplayName(ui.Name, "UI name");
+            ValidateUiPath(ui.Path);
+            if (!uiIds.Add(ui.Id)) throw new GamesCanonicalException("Two UI assets share the identity " + ui.Id + ".");
+            if (!uiPaths.Add(ui.Path)) throw new GamesCanonicalException("Two UI assets share the path " + ui.Path + ".");
+        }
+    }
+
+    private static void ValidateScene(GamesCanonicalScene scene)
+    {
+        if (scene.Schema != GamesCanonicalFormat.SceneSchema || scene.Version != GamesCanonicalFormat.SceneVersion)
+            throw new GamesCanonicalException("The 9to1 game scene needs schema " + GamesCanonicalFormat.SceneSchema +
+                " version " + GamesCanonicalFormat.SceneVersion + ".");
+        CanonicalId(scene.Id, "scene identity");
+        ValidateName(scene.Name);
+        ValidateDimension(scene.Dimension);
+        if (scene.LightingStyle is not (GamesCanonicalFormat.InWorld or GamesCanonicalFormat.Lit))
+            throw new GamesCanonicalException("The scene lighting style must be In World or Lit.");
+        if (scene.Entities is null)
+            throw new GamesCanonicalException("The scene is missing its entity list.");
+        if (scene.Entities.Length > GamesCanonicalFormat.MaximumEntities)
+            throw new GamesCanonicalException("The scene exceeds the " + GamesCanonicalFormat.MaximumEntities + " entity limit.");
+        var entityIds = new HashSet<string>(StringComparer.Ordinal);
+        var entityNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var componentIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entity in scene.Entities)
+        {
+            if (entity is null) throw new GamesCanonicalException("An entity is missing.");
+            CanonicalId(entity.Id, "entity identity");
+            ValidateName(entity.Name);
+            if (!entityIds.Add(entity.Id)) throw new GamesCanonicalException("Two entities share the identity " + entity.Id + ".");
+            if (!entityNames.Add(entity.Name)) throw new GamesCanonicalException("Two entities share the name " + entity.Name + ".");
+            ValidateTransform(entity.Transform);
+            if (entity.Components is null)
+                throw new GamesCanonicalException("Entity " + entity.Name + " is missing its component list.");
+            if (entity.Components.Length > GamesCanonicalFormat.MaximumComponentsPerEntity)
+                throw new GamesCanonicalException("Entity " + entity.Name + " exceeds the " +
+                    GamesCanonicalFormat.MaximumComponentsPerEntity + " component limit.");
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var component in entity.Components)
+            {
+                if (component is null) throw new GamesCanonicalException("A component is missing.");
+                CanonicalId(component.Id, "component identity");
+                ValidateIdentifier(component.Name, "component name");
+                if (!names.Add(component.Name))
+                    throw new GamesCanonicalException("Entity " + entity.Name + " has two components named " + component.Name + ".");
+                if (!componentIds.Add(component.Id))
+                    throw new GamesCanonicalException("Two components share the identity " + component.Id + ".");
+                switch (component.Type)
+                {
+                    case "csharp":
+                        if (component.Script is null) throw new GamesCanonicalException("The C# component " + component.Name + " is missing its script path.");
+                        ValidateScriptPath(component.Script);
+                        if (component.Resource is not null)
+                            throw new GamesCanonicalException("The C# component " + component.Name + " cannot also reference a UI resource.");
+                        if (component.Properties is not null)
+                        {
+                            if (component.Properties.Count > GamesCanonicalFormat.MaximumPropertiesPerComponent)
+                                throw new GamesCanonicalException("The C# component " + component.Name + " has too many exposed properties.");
+                            foreach (var (key, value) in component.Properties)
+                            {
+                                ValidateIdentifier(key, "property name");
+                                ValidatePropertyValue(value);
+                            }
+                        }
+                        if (component.Bindings is not null)
+                            throw new GamesCanonicalException("The C# component " + component.Name + " cannot declare HUD event bindings; bindings belong to a CUI component.");
+                        if (component.Methods is not null)
+                        {
+                            if (component.Methods.Length > 64)
+                                throw new GamesCanonicalException("The C# component " + component.Name + " has too many methods.");
+                            var methodNames = new HashSet<string>(StringComparer.Ordinal);
+                            foreach (var method in component.Methods)
+                            {
+                                ValidateIdentifier(method, "C# method name");
+                                if (!methodNames.Add(method))
+                                    throw new GamesCanonicalException("The C# component " + component.Name + " declares method " + method + " twice.");
+                            }
+                        }
+                        break;
+                    case "cui":
+                        if (component.Resource is null) throw new GamesCanonicalException("The CUI component " + component.Name + " is missing its UI resource path.");
+                        ValidateUiPath(component.Resource);
+                        if (component.Script is not null)
+                            throw new GamesCanonicalException("The CUI component " + component.Name + " cannot also reference a script.");
+                        if (component.Methods is not null)
+                            throw new GamesCanonicalException("The CUI component " + component.Name + " cannot declare C# methods.");
+                        if (component.Bindings is not null)
+                        {
+                            if (component.Bindings.Length > 64)
+                                throw new GamesCanonicalException("The CUI component " + component.Name + " has too many event bindings.");
+                            foreach (var binding in component.Bindings)
+                                if (binding is null || string.IsNullOrWhiteSpace(binding.SourceId)
+                                    || string.IsNullOrWhiteSpace(binding.Event) || string.IsNullOrWhiteSpace(binding.TargetComponentId)
+                                    || string.IsNullOrWhiteSpace(binding.TargetMethod) || binding.SourceId.Length > 128
+                                    || binding.Event.Length > 64 || binding.TargetComponentId.Length > 64
+                                    || binding.TargetMethod.Length > 64)
+                                    throw new GamesCanonicalException("The CUI component " + component.Name +
+                                        " has an event binding without a button id, event, target component and target method.");
+                        }
+                        break;
+                    default:
+                        throw new GamesCanonicalException("Component " + component.Name + " has unknown type '" + component.Type +
+                            "'. Supported authoring component types are csharp and cui.");
+                }
+            }
+        }
+        foreach (var entity in scene.Entities)
+        {
+            if (entity.Parent is null) continue;
+            if (!entityIds.Contains(entity.Parent))
+                throw new GamesCanonicalException("Entity " + entity.Name + " refers to missing parent " + entity.Parent + ".");
+            var seen = new HashSet<string>(StringComparer.Ordinal) { entity.Id };
+            var parent = entity.Parent;
+            while (parent is not null)
+            {
+                if (!seen.Add(parent))
+                    throw new GamesCanonicalException("Entity " + entity.Name + " has a parent cycle in the scene hierarchy.");
+                parent = scene.Entities.First(item => item.Id == parent).Parent;
+            }
+        }
+        foreach (var entity in scene.Entities)
+            foreach (var hud in entity.Components)
+            {
+                if (hud.Type != "cui" || hud.Bindings is null) continue;
+                foreach (var binding in hud.Bindings)
+                {
+                    GamesCanonicalComponent? target = null;
+                    foreach (var candidateEntity in scene.Entities)
+                        foreach (var candidate in candidateEntity.Components)
+                            if (string.Equals(candidate.Id, binding.TargetComponentId, StringComparison.Ordinal))
+                            { target = candidate; break; }
+                    if (target is null)
+                        throw new GamesCanonicalException("The HUD " + hud.Name + " binding targets missing component " + binding.TargetComponentId + ".");
+                    if (!string.Equals(target.Type, "csharp", StringComparison.Ordinal))
+                        throw new GamesCanonicalException("The HUD " + hud.Name + " binding target " + target.Name + " is not a C# component.");
+                    if (target.Methods is null || !target.Methods.Contains(binding.TargetMethod, StringComparer.Ordinal))
+                        throw new GamesCanonicalException("The HUD " + hud.Name + " binds to C# method '" + binding.TargetMethod +
+                            "' which component " + target.Name + " does not declare.");
+                }
+            }
+    }
+
+    private static void ValidateTransform(GamesCanonicalTransform? transform)
+    {
+        if (transform is null) throw new GamesCanonicalException("An entity is missing its transform.");
+        ValidateVector(transform.Position, "position");
+        ValidateVector(transform.Rotation, "rotation");
+        ValidateVector(transform.Scale, "scale");
+    }
+
+    private static void ValidateVector(double[]? vector, string name)
+    {
+        if (vector is null || vector.Length != 3)
+            throw new GamesCanonicalException("The transform " + name + " needs three finite numbers.");
+        foreach (var value in vector)
+            if (!double.IsFinite(value) || Math.Abs(value) > 1_000_000d)
+                throw new GamesCanonicalException("The transform " + name + " contains an invalid or out-of-range number.");
+    }
+
+    private static void ValidatePropertyValue(JsonElement value)
+    {
+        if (value.ValueKind is not (JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False))
+            throw new GamesCanonicalException("Exposed properties accept only scalar string, number or boolean values.");
+        if (value.GetRawText().Length > GamesCanonicalFormat.MaximumPropertyValueBytes)
+            throw new GamesCanonicalException("The exposed property value exceeds the " +
+                GamesCanonicalFormat.MaximumPropertyValueBytes + " byte limit.");
+    }
+
+    private static void ValidateName(string raw)
+    {
+        var name = raw?.Trim() ?? "";
+        if (name.Length == 0 || name.Length > GamesCanonicalFormat.MaximumNameCharacters)
+            throw new GamesCanonicalException("Enter a name from 1 to " + GamesCanonicalFormat.MaximumNameCharacters + " characters.");
+        if (name is "." or ".." || name.StartsWith('.') || name.EndsWith('.'))
+            throw new GamesCanonicalException("A name cannot start or end with a dot.");
+        if (name.Any(character => char.IsControl(character) || character is '/' or '\\' or '"' or '*' or '?' or '<' or '>' or '|' or ':'
+                || Path.GetInvalidFileNameChars().Contains(character)))
+            throw new GamesCanonicalException("The name contains a character that is not allowed in a project or scene name.");
+    }
+
+    private static void ValidateDisplayName(string raw, string description)
+    {
+        var name = raw?.Trim() ?? "";
+        if (name.Length == 0 || name.Length > GamesCanonicalFormat.MaximumNameCharacters
+            || name.Any(char.IsControl))
+            throw new GamesCanonicalException("The " + description + " must be 1 to " +
+                GamesCanonicalFormat.MaximumNameCharacters + " printable characters.");
+    }
+
+    private static void ValidateIdentifier(string value, string description)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length > 64 || !(char.IsAsciiLetter(value[0]) || value[0] == '_')
+            || value.Skip(1).Any(character => !(char.IsAsciiLetterOrDigit(character) || character == '_')))
+            throw new GamesCanonicalException("The " + description + " must start with a letter or '_' and contain only letters, digits or '_'.");
+    }
+
+    private static void ValidateDimension(string dimension)
+    {
+        if (dimension is not ("2d" or "3d"))
+            throw new GamesCanonicalException("A scene dimension must be 2d or 3d.");
+    }
+
+    private static void ValidateRevision(string revision)
+    {
+        if (string.IsNullOrEmpty(revision) || revision.Length != 40 || revision.Any(character => !Uri.IsHexDigit(character)))
+            throw new GamesCanonicalException("The UE6 engine revision must be 40 hexadecimal characters.");
+    }
+
+    private static void CanonicalId(string value, string description)
+    {
+        if (!Guid.TryParse(value, out var id) || !string.Equals(id.ToString("N"), value, StringComparison.Ordinal))
+            throw new GamesCanonicalException("The " + description + " must be a canonical 32-character GUID.");
+    }
+
+    private static void ValidateSha256(string value, string description)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length != 64 || value.Any(character => !Uri.IsHexDigit(character)))
+            throw new GamesCanonicalException("The " + description + " must be 64 hexadecimal characters.");
+    }
+
+    private static string ValidateRelativePath(string value, string description)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Contains('\\') || Path.IsPathRooted(value))
+            throw new GamesCanonicalException("The " + description + " must be a project-relative path using forward slashes.");
+        var parts = value.Split('/');
+        if (parts.Length == 0 || parts.Any(part => part is "" or "." or ".."
+                || part.StartsWith(".9to1-save-", StringComparison.Ordinal)
+                || part.Any(character => char.IsControl(character) || character is ':' or '*' or '?' or '"' or '<' or '>' or '|')))
+            throw new GamesCanonicalException("The " + description + " contains an unsafe path segment.");
+        return string.Join('/', parts);
+    }
+
+    private static string ValidateScenePath(string value)
+    {
+        var path = ValidateRelativePath(value, "scene path");
+        if (!path.StartsWith(ScenesFolder + "/", StringComparison.Ordinal)
+            || !path.EndsWith(GamesCanonicalFormat.SceneExtension, StringComparison.OrdinalIgnoreCase))
+            throw new GamesCanonicalException("A scene path must sit under scenes/ and end in .scene.");
+        return path;
+    }
+
+    private static string ValidateAssetPath(string value)
+    {
+        var path = ValidateRelativePath(value, "asset path");
+        if (!path.StartsWith(AssetsFolder + "/", StringComparison.Ordinal))
+            throw new GamesCanonicalException("An asset path must sit under assets/.");
+        return path;
+    }
+
+    private static string ValidateUiPath(string value)
+    {
+        var path = ValidateRelativePath(value, "UI resource path");
+        if (!path.StartsWith(UiFolder + "/", StringComparison.Ordinal)
+            || !path.EndsWith(GamesCanonicalFormat.UiExtension, StringComparison.OrdinalIgnoreCase))
+            throw new GamesCanonicalException("A UI resource path must sit under ui/ and end in .cui.");
+        return path;
+    }
+
+    private static string ValidateScriptPath(string value)
+    {
+        var path = ValidateRelativePath(value, "C# script path");
+        if (!path.StartsWith(ScriptsFolder + "/", StringComparison.Ordinal)
+            || !path.EndsWith(GamesCanonicalFormat.ScriptExtension, StringComparison.OrdinalIgnoreCase))
+            throw new GamesCanonicalException("A C# script path must sit under scripts/ and end in .cs.");
+        if (path.Split('/').Any(part => part.StartsWith(".", StringComparison.Ordinal)))
+            throw new GamesCanonicalException("A C# script path cannot contain a hidden path segment.");
+        return path;
+    }
+
+    private static string CsharpTemplate(string className, IReadOnlyDictionary<string, JsonElement> properties)
+    {
+        var text = new StringBuilder();
+        text.Append("namespace NineToOne.Games.Gameplay;\n\n");
+        text.Append("// Generated starter for the canonical C# component. Games owns this file;\n");
+        text.Append("// the 9to1 C# host compiles it and exposes the scalar properties below.\n");
+        text.Append("public sealed class ").Append(className).Append("\n{\n");
+        if (properties.Count == 0)
+            text.Append("    // No exposed properties yet. Add them in the Games Inspector.\n");
+        foreach (var (key, value) in properties)
+        {
+            var type = value.ValueKind switch
+            {
+                JsonValueKind.String => "string",
+                JsonValueKind.True or JsonValueKind.False => "bool",
+                _ => "double"
+            };
+            var literal = value.ValueKind switch
+            {
+                JsonValueKind.String => JsonSerializer.Serialize(value.GetString() ?? ""),
+                JsonValueKind.True => "true",
+                JsonValueKind.False => "false",
+                _ => value.GetRawText()
+            };
+            text.Append("    public ").Append(type).Append(' ').Append(key).Append(" { get; set; } = ").Append(literal).Append(";\n");
+        }
+        text.Append("    public int ClickCount { get; private set; } = 0;\n");
+        text.Append("    public string LastAction { get; private set; } = \"Ready\";\n");
+        text.Append("\n    // Invoked by the 9to1 HUD host when the bound HUD button is clicked.\n");
+        text.Append("    public void OnSpinClicked()\n    {\n        ClickCount++;\n        LastAction = \"Spin clicked\";\n    }\n");
+        text.Append("}\n");
+        return text.ToString();
+    }
+
+    private static string RequireDirectory(string? path, string message)
+    {
+        if (string.IsNullOrWhiteSpace(path)) throw new GamesCanonicalException(message);
+        string full;
+        try { full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        { throw new GamesCanonicalException(message + " " + error.Message, error); }
+        if (!Directory.Exists(full)) throw new GamesCanonicalException(message);
+        return full;
+    }
+
+    private static string UniquePath(string root, string folder, string slug, string extension)
+    {
+        for (var suffix = 1; suffix <= 1000; suffix++)
+        {
+            var name = suffix == 1 ? slug : slug + "-" + suffix;
+            var relative = folder + "/" + name + extension;
+            if (!File.Exists(Path.Combine(root, relative)) && !Directory.Exists(Path.Combine(root, relative)))
+                return relative;
+        }
+        throw new GamesCanonicalException("Too many files already use the name " + slug + " in " + folder + ".");
+    }
+
+    private static string Slug(string value)
+    {
+        var text = new StringBuilder();
+        var lastDash = true;
+        foreach (var character in value.Trim().ToLowerInvariant())
+        {
+            if (char.IsAsciiLetterOrDigit(character)) { text.Append(character); lastDash = false; }
+            else if (!lastDash) { text.Append('-'); lastDash = true; }
+        }
+        var slug = text.ToString().Trim('-');
+        return slug.Length == 0 ? "item" : slug.Length > 60 ? slug[..60].TrimEnd('-') : slug;
+    }
+
+    private async Task<string> ReadTextBoundedAsync(string path, int maximum, CancellationToken token)
+    {
+        var bytes = await ReadBoundedAsync(path, maximum, token).ConfigureAwait(false);
+        try { return Utf8.GetString(bytes); }
+        catch (System.Text.DecoderFallbackException error)
+        {
+            throw new GamesCanonicalException("The project file is not valid UTF-8: " + path + ".", error);
+        }
+    }
+
+    private async Task<byte[]> ReadBoundedAsync(string path, int maximum, CancellationToken token)
+    {
+        if (!File.Exists(path)) throw new GamesCanonicalException("The file does not exist: " + path + ".");
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new GamesCanonicalException("Games cannot read a linked project file: " + path + ".");
+        var info = new FileInfo(path);
+        if (info.Length > maximum)
+            throw new GamesCanonicalException("The project file exceeds its " + maximum + " byte limit: " + path + ".");
+        token.ThrowIfCancellationRequested();
+        var bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
+        if (bytes.LongLength > maximum)
+            throw new GamesCanonicalException("The project file exceeds its " + maximum + " byte limit: " + path + ".");
+        return bytes;
+    }
+
+    private static async Task WriteAtomicAsync(string path, string text, CancellationToken token)
+    {
+        await WriteAtomicBytesAsync(path, Utf8.GetBytes(text), token).ConfigureAwait(false);
+    }
+
+    private async Task WriteNewAsync(string path, string text, CancellationToken token)
+    {
+        await WriteNewBytesAsync(path, Utf8.GetBytes(text), token).ConfigureAwait(false);
+    }
+
+    private static async Task WriteNewBytesAsync(string path, byte[] bytes, CancellationToken token)
+    {
+        await using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await stream.WriteAsync(bytes, token).ConfigureAwait(false);
+        await stream.FlushAsync(token).ConfigureAwait(false);
+    }
+
+    private static async Task WriteAtomicBytesAsync(string path, byte[] bytes, CancellationToken token)
+    {
+        var directory = Path.GetDirectoryName(path) ?? throw new GamesCanonicalException("The project file has no directory: " + path + ".");
+        Directory.CreateDirectory(directory);
+        var temp = Path.Combine(directory, "." + Path.GetFileName(path) + ".9to1-save-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            await WriteNewBytesAsync(temp, bytes, token).ConfigureAwait(false);
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temp)) TryDeleteFile(temp);
+        }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
+}

@@ -1,0 +1,158 @@
+Canonical Scene Graph component inspector: add a supported component to the selected entity (9to1 canonical workflow)
+Recorded 2026-12-23 on the rebuilt Release product (Haven.Desktop + GamesCanonicalAcceptance 0 errors).
+
+Spec/Atlas/QA inputs read this pass:
+- docs/specification/9to1 Spec (Latest v7 Draft).md: s5.B.f.ii.2 ("The inspector identifies
+  object name/type, transform fields appropriate to the authored dimension, component-specific
+  properties and Add component using registered purposeful components."); s2.A.xv (reuse shared
+  CUI controls/inspectors); s2.A.xvi (seven UI/UX acceptance tests); s5.B.f.i.2/i.3 (Scene editor
+  identity/integrity); s5.B.f.ii.1 (scene hierarchy of authored objects/components, selected-object
+  inspector).
+- .goal/ATLAS-V6-ACTIVE.md (Atlas V6 active parity pass) and existing canonical component contracts
+  (GamesCanonicalComponent: registered authoring types csharp and cui only; unknown types refused;
+  canonical .9to1game/.scene are the source of truth; GFA staging derived and materialized=false).
+- docs/development/v10.1/games/GAMES-HANDOFF.md, CANONICAL-PROJECT-FORMAT.md. Coordination register
+  showed no open Games-unreal QA defect (last Games update N-00198 for 3658dd799).
+- Chosen bounded generic component-authoring slice: add one supported component (csharp or cui) to
+  the currently selected entity through the existing shared inspector, with a fresh stable component
+  id, validated type/name/reference, atomic persistence and preservation of unrelated entities/scenes.
+- The earlier quick starter buttons Add entity / Attach C# component / Stage again and the existing
+  component removal remain available unchanged.
+
+Implementation:
+- Application contract: IGamesCanonicalProjectStore.AddComponentAsync(projectRoot, scenePath,
+  entityId, type, name, reference, token) -> GamesCanonicalComponent.
+- Store GamesCanonicalProjectStore.AddComponentAsync:
+  * type trimmed; only exact "csharp" or "cui" accepted; other types refused with
+    "Component type '<type>' is not supported. Supported authoring component types are csharp and cui."
+  * name must be a valid identifier (starts letter/_, letters/digits/_ only, <=64) and unique on
+    the entity case-insensitively ("Entity X already has a component named Y. Choose another name.");
+    entity component limit 128 enforced.
+  * csharp reference: project-relative scripts/*.cs (ValidateScriptPath; unsafe segments/links refused).
+    Existing script is reused (read bounded 2 MiB, public parameterless void methods detected for the
+    canonical Methods list); a missing script gets the canonical C# starter template with
+    OnSpinClicked and the class name validated; template is deleted if the scene write fails.
+  * cui reference: project-relative ui/*.cui (ValidateUiPath) that is listed in project.9to1game
+    ("The UI resource <path> is not listed in project.9to1game. A CUI component must reference an
+    existing listed UI asset; Add HUD button creates the starter ui/main.cui."), exists, is not a
+    link, and parses as valid CUI markup.
+  * new component gets its own fresh 32-hex GUID id; entity id/name/parent/transform and all other
+    components are preserved; other entities in the scene and all other scenes are untouched; only
+    the target .scene file is written atomically after ValidateScene.
+- CLI: add-component <projectRoot> <scenePath> <entityId> <type> <name> <reference> prints
+  `component <id> name="<name>" type=<type> reference=<path>` plus the component JSON.
+- Panel (existing shared inspector, shared CUI controls): new section "Add component to selected
+  entity" inside the Components area with a type Selector offering only the registered types
+  ("C# script (csharp)" and "CUI HUD resource (cui)"), a component name field, a reference field
+  (scripts/Name.cs or ui/main.cui), an Add component button and a live note naming the target
+  entity id/scene, the current type's reference rule, stable id/preservation and canonical-only
+  materialized=false statement. Controls are disabled/read-only without a selected entity; the new
+  component is selected in the component list after the refresh, inputs clear on success, and
+  values are retained on refusal for correction.
+
+CLI verification on disposable /tmp/opencode/games-add-component-cli/Add Builder
+(project id 90148bfe104d40dd8c2c711e37607ac3; Main Widget id b7ed963925b7431ba94d732be0695219
+parent Root 7eeb3a6a776542b4b845e842672ed038 transform pos [1.5,0,0]/rot [0,0,20]/scale [1.2,0.8,1],
+existing Mover id af9aa0fc25c44922ab3fa565d4728c96 script scripts/Mover.cs Speed=4; Sibling id
+54a97e52f46540ceb441733b16ed614c; Other scene Root 9a22bde4... + OtherChild e6737aa3...):
+- add-component ... Widget csharp Ticker scripts/Ticker.cs
+  -> component 9d6b131f8f12405d82a1281e25a50571 name="Ticker" type=csharp reference=scripts/Ticker.cs;
+  JSON methods ["OnSpinClicked"]; scripts/Ticker.cs starter created; Widget parent/transform/Mover
+  preserved; Sibling unchanged.
+- add-component ... Widget csharp Reuse scripts/Ticker.cs
+  -> component ef95397315434f33a45eae08f3ab601b name="Reuse" type=csharp reference=scripts/Ticker.cs;
+  existing script reused (no new file), distinct id, methods ["OnSpinClicked"].
+- add-component ... Widget cui OverlayHud ui/main.cui
+  -> component ddee01d7fd134fb2931b6e86682769c5 name="OverlayHud" type=cui reference=ui/main.cui;
+  no bindings; distinct id.
+- Rejections (scene digest and files unchanged; no scripts/t2.cs, scripts/t3.cs, scripts/evil.cs,
+  scripts/V.cs created):
+  * add-component ... Widget verse Bad scripts/V.cs
+    ERROR: Component type 'verse' is not supported. Supported authoring component types are csharp and cui.
+  * add-component ... Widget csharp ticker scripts/t2.cs
+    ERROR: Entity Widget already has a component named ticker. Choose another name.
+  * add-component ... Widget csharp 9Bad scripts/t3.cs
+    ERROR: The component name must start with a letter or '_' and contain only letters, digits or '_'.
+  * add-component ... Widget cui Missing ui/missing.cui
+    ERROR: The UI resource ui/missing.cui is not listed in project.9to1game. A CUI component must
+    reference an existing listed UI asset; Add HUD button creates the starter ui/main.cui.
+  * add-component ... Widget cui Bad scripts/x.cui
+    ERROR: A UI resource path must sit under ui/ and end in .cui.
+  * add-component ... Widget csharp Bad scripts/../evil.cs
+    ERROR: The C# script path contains an unsafe path segment.
+  * add-component ... deadbeef csharp Ghost scripts/Ghost.cs
+    ERROR: The entity deadbeef does not exist in scenes/main.scene.
+- Other-scene preservation: scenes/other.scene sha256 c66475dffdb2fd33... unchanged after Main adds;
+  adding OtherTicker (id a966a975198e48afaf0bcf8f9e582c06, scripts/OtherTicker.cs) to OtherChild in
+  scenes/other.scene left scenes/main.scene byte-identical (sha256 before == after).
+- verify Add Builder: scenes=2 sceneEntities=5 map=15 digest=8ebf33d180b8989aefad81e465a4beeb0a4c475a9875385b11315b1e8123a080.
+- tools/games/canonical/acceptance.py (rebuilt CLI): ACCEPTANCE=PASS.
+
+UI fixture /tmp/opencode/games-home21/Documents/9to1/Games/Add Component UI
+(project id f6def5bcceb341f89e97b0c7af1beaaa):
+- Main: Root 206d7e4745264f65b63728f4b7f88c98 with ButtonHandler cce65658... + Hud 964dee26...
+  bound to ButtonHandler; Widget 29d1038ad6c44867854c2dfa330759c4 parent Root transform
+  pos [1.5,0,0]/rot [0,0,20]/scale [1.2,0.8,1] with Mover 2265aa3301244ac392b848a550d5c172
+  Speed=4; Sibling e3c1b572baab4b11af9ffb89c403ea1b.
+- Other: Root bd0755b0756a40cdb7678c8530dcfcf4 + OtherChild 433d94b35a9c41e69b59b5f84e273f8c.
+- Baseline sha256: main eb63e5ff7f655f7fe671b1908c9045642d4304d005024b4bf58b87999ab0bdcc,
+  other a10b915a51d161c7481417595550bf7e7ed40a98f4251ef5dcfb150e887e7a7f; baseline verify
+  scenes=2 sceneEntities=5 map=11 digest 287642d57c6ffc6550ccb14fe8f3501c5b8ffe8e27747cc8f25da865dbcacd1a.
+
+Real rebuilt product UI on Xvfb :88, profile games-profile21:
+1. Opened Add Component UI from Canonical UE6 projects; selected Widget (evidence
+   canonical-component-add-form.png): Components on selected entity listed Mover; Add component to
+   selected entity showed type "C# script (csharp)", Component name, scripts/Name.cs or ui/main.cui,
+   Add component and the csharp note naming Widget (id 29d1038a...) in scenes/main.scene.
+2. Entered name Ticker and reference scripts/Ticker.cs (evidence canonical-component-add-filled.png);
+   clicked Add component. Result (evidence canonical-component-added-csharp.png):
+   - scenes/main.scene gained Ticker component id 8bca1ab922204037baf8da0572ff9286 type csharp
+     script scripts/Ticker.cs methods ["OnSpinClicked"] on Widget; scripts/Ticker.cs starter created.
+   - Widget id/parent/transform and Mover (id 2265aa33..., Speed=4) unchanged; Root and Sibling
+     unchanged; scene preview updated to "Mover:csharp · Ticker:csharp"; component list showed
+     Mover + Ticker, Ticker selected with note "Component Ticker · id 8bca1ab9... · type csharp ·
+     scripts/Ticker.cs on Widget in scenes/main.scene..."; inputs cleared.
+3. Selected type "CUI HUD resource (cui)" (note changed to "Adds one cui component to Widget ... must
+   be an existing UI asset listed in project.9to1game"); entered name OverlayHud and reference
+   ui/main.cui; clicked Add component (evidence canonical-component-added-cui.png):
+   - scenes/main.scene gained OverlayHud component id ee1565c042a4497b940c827a4efa12d7 type cui
+     resource ui/main.cui on Widget; component list showed Mover, Ticker, OverlayHud; OverlayHud
+     selected with its id/type/resource/entity/scene note. Exposed C# properties stayed Widget ·
+     Mover.Speed = 4; HUD asset rendered once with Spin.
+4. Rejection — duplicate name: type CUI, name Ticker, reference ui/main.cui, clicked Add component
+   (evidence canonical-component-add-duplicate-refused.png). Panel status/notice showed
+   "Entity Widget already has a component named Ticker. Choose another name."; scenes/main.scene
+   sha256 feac9722f5511122e1bd5177f171a58b7a9a7fe5428d9043d4a926df3baa2744 unchanged before/after;
+   scenes/other.scene unchanged a10b915a...; process alive.
+5. Rejection — missing/unlisted UI resource: name GhostHud, reference ui/missing.cui, clicked Add
+   component (evidence canonical-component-add-missing-ui-refused.png). Status/notice showed
+   "The UI resource ui/missing.cui is not listed in project.9to1game. A CUI component must reference
+   an existing listed UI asset; Add HUD button creates the starter ui/main.cui."; both scene hashes
+   unchanged; process alive.
+6. Rejection — invalid component name: type csharp, name 9bad, reference scripts/Bad.cs, clicked Add
+   component (evidence canonical-component-add-invalid-name-refused.png). Status/notice showed
+   "The component name must start with a letter or '_' and contain only letters, digits or '_'.";
+   scripts/Bad.cs was not created; both scene hashes unchanged; process alive.
+7. Closed the project via the panel Close button and reopened Add Component UI from the canonical
+   list; selected Widget (evidence canonical-component-add-reopened.png,
+   canonical-component-add-summary.png): component list persisted Mover, Ticker, OverlayHud; preview
+   showed Widget "Mover:csharp · Ticker:csharp · OverlayHud:cui"; panel summary Scenes 2 (Main 2d,
+   Other 2d) · entities 5 · C# components 3 · assets 0 · Staging 13 items · digest c732cefb · no UE6
+   editor object exists. Process alive.
+8. Final CLI receipts after app/Xvfb stopped:
+   - entities main count=3 (Root components=2, Widget components=3, Sibling components=0);
+     entities other count=2 (Root 0, OtherChild 0).
+   - verify=ok project=Add Component UI scenes=2 sceneEntities=5 assets=0 map=13
+     digest=c732cefbaff31bcfde8d35a7a446494d4c82c07e77af7cc019cc39ce3c587092.
+   - scenes/main.scene sha256 feac9722f5511122e1bd5177f171a58b7a9a7fe5428d9043d4a926df3baa2744;
+     scenes/other.scene sha256 a10b915a51d161c7481417595550bf7e7ed40a98f4251ef5dcfb150e887e7a7f
+     (identical to baseline). Root/ButtonHandler/Hud, Sibling and Other scene entities byte-identical
+     values to baseline; Widget kept id/parent/transform/Mover (Speed=4) and gained Ticker
+     (8bca1ab9...) and OverlayHud (ee1565c0...); scripts are ButtonHandler.cs, Mover.cs, Ticker.cs.
+   - staging map has 13 entries, all materialized=false; component ids 2265aa33..., 8bca1ab9...,
+     964dee26..., cce65658..., ee1565c0....
+
+Scope: 9to1 canonical data workflow only (panel + store + local .scene/.cs); not UE6 editor/engine
+Scene Graph runtime/render, Play/Stop, Verse/TIB bridge or packaging; no UE6 compilation started in
+this VM. No additional workers or large builds; other workers, vendor symlink type changes and
+platform-owned files untouched. UE6 build remains gated on a dedicated host with RAM/swap headroom.
