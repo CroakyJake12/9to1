@@ -424,7 +424,7 @@
             background="{Resource CuiPopupSurfaceBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14"
             IsVisible="{Binding Composer.ShowEmoji}" accessible-name="Emoji panel">
         <Container id="emoji-query" Type="QueryViewport" CellGap="6" Source="{Binding Composer.EmojiCatalogueSource}">
-          <Input id="emoji-search" Type="Text" Value="{Binding Query}" placeholdertext="Search emoji…" MinHeight="34" Padding="10 6" CornerRadius="9" Background="{Resource CuiInputSurfaceBrush}" accessible-name="Search emoji" />
+          <Input id="emoji-search" Type="Text" Value="{Binding Query}" placeholdertext="Search emoji…" MinHeight="34" Padding="10 6" CornerRadius="9" Background="{Resource CuiInputSurfaceBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" accessible-name="Search emoji" />
           <Container id="emoji-grid-viewport" Type="Wrap" CellGap="4" MaxHeight="164" HorizontalAlignment="Stretch"
                 VerticalScrolling="True" HorizontalScrolling="False">
             <Repeat Source="{Binding Items}" As="emoji" Key="{Binding emoji.Text}">

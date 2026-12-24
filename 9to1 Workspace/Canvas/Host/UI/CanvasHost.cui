@@ -36,6 +36,14 @@
             <Text text="Continue editing" font-weight="SemiBold" />
             <Button id="canvas-resume" content="{Binding OpenedName}" action="ResumeCanvas" accessible-name="Resume the retained Canvas document" horizontal-alignment="Left" padding="18,12" Interactive="{Binding CanResume}" />
           </Container>
+          <Container id="canvas-setup-actions" Type="Vertical Stack" CellGap="10" padding="20" corner-radius="18" background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Active="{Binding CanSetup}">
+            <Text text="Set up your Canvases folder" font-size="18" font-weight="SemiBold" />
+            <Text text="Connect Canvases to your Files workspace to create, open and save drawings." font-size="13" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+            <Container Type="Wrap" CellGap="10">
+              <Button content="Set up Canvases" action="canvas.host.setup" padding="18,10" min-height="40" corner-radius="12" AccentRole="Primary" Active="{Binding CanSetup}" Interactive="{Binding CanSetup}" />
+              <Button content="Review Files ownership" action="canvas.host.reviewOwnership" padding="18,10" min-height="40" corner-radius="12" Active="{Binding CanReviewWorkspace}" Interactive="{Binding CanReviewWorkspace}" />
+            </Container>
+          </Container>
           <Container id="canvas-blank-template" Type="Vertical Stack" CellGap="12" padding="20" corner-radius="18" background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Active="{Binding CanCreate}">
             <Container Type="Horizontal Stack" CellGap="12">
               <Container Type="Overlay" Width="48" Height="48" corner-radius="24" background="{Resource CuiAccentPrimaryBrush}">
@@ -70,7 +78,7 @@
           <Container Type="Vertical Stack" CellGap="12" Active="{Binding CanBrowse}">
             <Text text="Recent" font-size="20" font-weight="SemiBold" />
             <Container Type="Wrap" CellGap="10">
-              <Input id="canvas-search-query" accessible-name="Search canvases" Type="Text" Value="{Binding SearchQuery, Mode=TwoWay}" min-width="240" Interactive="{Binding CanSearch}" />
+              <Input id="canvas-search-query" accessible-name="Search canvases" Type="Text" Value="{Binding SearchQuery, Mode=TwoWay}" placeholdertext="Search canvases…" min-width="240" Interactive="{Binding CanSearch}" />
               <Button id="canvas-search" content="Search" action="canvas.host.search" Interactive="{Binding CanSearch}" />
               <Button content="Refresh" action="canvas.host.refresh" Interactive="{Binding CanNavigate}" />
             </Container>
@@ -95,27 +103,25 @@
             </Container>
             <Button content="More canvases" action="canvas.host.page" horizontal-alignment="Left" Active="{Binding HasMoreDocuments}" Interactive="{Binding CanPage}" />
           </Container>
-          <Container Type="Wrap" CellGap="10">
-            <Button content="Set up Canvases" action="canvas.host.setup" Active="{Binding CanSetup}" Interactive="{Binding CanSetup}" />
-            <Button content="Review Files ownership" action="canvas.host.reviewOwnership" Active="{Binding CanReviewWorkspace}" Interactive="{Binding CanReviewWorkspace}" />
-          </Container>
         </Container>
       </Container>
       <Container id="canvas-active-workspace" accessible-name="Canvas editor" Type="Grid" RowSizes="Auto 1fr" Row="0" Column="0" Active="{Binding ShowWorkspace}">
-        <Container Type="Horizontal Stack" CellGap="8" padding="20,8">
-          <Button id="canvas-return-start" content="All canvases" accessible-name="Return to Canvas start without closing this document" action="ShowCanvasStart" corner-radius="24" min-height="38" padding="14,7" Active="{Binding CanReturnStart}" Interactive="{Binding CanReturnStart}" />
+        <Container Type="Horizontal Stack" CellGap="8" padding="16,6,16,0">
+          <Button id="canvas-return-start" content="All canvases" accessible-name="Return to Canvas start without closing this document" action="ShowCanvasStart" corner-radius="16" min-height="32" padding="12,5" font-size="12" font-weight="600" Active="{Binding CanReturnStart}" Interactive="{Binding CanReturnStart}" />
         </Container>
         <Container Type="Vertical Stack" Row="1" margin="24" Active="{Binding HasNoRetainedCanvas}">
           <Text text="This Canvas is no longer available. Return to your canvases to reopen its current version." text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
         </Container>
         <Container id="canvas-native-content" accessible-name="Active Canvas document" Type="Overlay" Row="1" Active="{Binding HasRetainedCanvas}" />
       </Container>
-      <Container id="canvas-approval-review" Type="Grid" RowSizes="Auto 1fr Auto" Row="0" Column="1" width="340" CellGap="10" padding="16" Active="{Binding HasPendingRequest}">
+      <Container id="canvas-approval-review" Type="Grid" RowSizes="Auto 1fr Auto" Row="0" Column="1" width="400" CellGap="10" padding="16" Active="{Binding HasPendingRequest}">
         <Text Row="0" text-wrapping="Wrap" text="Review this Canvas request" font-size="18" font-weight="SemiBold" />
         <Container id="canvas-home-approvals" Row="1" accessible-name="Home approvals" Type="Overlay" />
-        <Button id="canvas-finish-request" Row="2" min-height="44" horizontal-alignment="Stretch" Focusable="True" content="Finish approved request" action="FinishCanvasRequest" Interactive="{Binding CanFinish}" />
+        <Button id="canvas-finish-request" Row="2" min-height="40" horizontal-alignment="Stretch" Focusable="True" AccentRole="Primary" corner-radius="10" content="Finish approved request" action="FinishCanvasRequest" Interactive="{Binding CanFinish}" />
       </Container>
-      <Text text="{Binding Status}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" margin="16,8" Row="1" ColumnSpan="2" />
+      <Container Row="1" ColumnSpan="2" Type="Horizontal Stack" padding="16,6" min-height="32" vertical-alignment="Center">
+        <Text text="{Binding Status}" font-size="12" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" vertical-alignment="Center" />
+      </Container>
     </Container>
   </Page>
 </Cui>
