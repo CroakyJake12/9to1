@@ -2266,6 +2266,11 @@
       "V10-REQ-02055",
       "V10-REQ-02056",
       "V10-REQ-02057"
+    ],
+    "forms.narrow-builder-accessibility": [
+      "V10-REQ-02058",
+      "V10-REQ-02059",
+      "V10-REQ-02060"
     ]
   },
   "product_checks": [

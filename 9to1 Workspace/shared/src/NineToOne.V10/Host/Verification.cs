@@ -311,6 +311,7 @@ public sealed class VerificationRunner
         await Add(checks, "forms.release-export-retention", FormsReleaseExportRetentionAsync).ConfigureAwait(false);
         await Add(checks, "forms.data-bindings-schema", FormsDataBindingsSchemaAsync).ConfigureAwait(false);
         await Add(checks, "forms.hosted-live-sessions", FormsHostedLiveSessionsAsync).ConfigureAwait(false);
+        await Add(checks, "forms.narrow-builder-accessibility", FormsNarrowBuilderAccessibilityAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -52068,6 +52069,132 @@ public sealed class VerificationRunner
         !v.OpeningLinkEditingSharingAppointsOrReassignsHost &&
         !v.ResumeFailsExactStateOrCapabilityRecheckIncludingReleaseResultsForReveal &&
         !v.AuthoritativeSessionLossNotPausedUnavailableOrLacksRecoveryGuidance;
+
+    private async Task<string> FormsNarrowBuilderAccessibilityAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsAccessibilityView> AccessibilityAsync(FormsAccessibilityRequest request) =>
+            await rt.FormsAccessibility.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await AccessibilityAsync(new FormsAccessibilityRequest("OpenResponsive")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Responsive behaviour and acceptance" &&
+               all.Action == "OpenResponsive" && all.FormId == "form-1" &&
+               all.FieldId == "field-2" && all.CaretPosition == "18" &&
+               all.CompactInspectorPresentation == "Right drawer" &&
+               all.CompactInspectorOpener == "Answer settings" &&
+               all.CompactInspectorOpenerPlacement == "Beside selected question heading" &&
+               all.NarrowQuestionsPresentation == "Left sheet" &&
+               all.NarrowSettingsPresentation == "Right sheet" &&
+               all.ActiveSheetCount == 1 &&
+               all.BuildTabs.SequenceEqual(
+                   ["Build", "Logic", "Theme", "Responses"], StringComparer.Ordinal) &&
+               all.BuildTabsHorizontallyNavigable &&
+               all.HeaderOverflowActions.SequenceEqual(
+                   ["Preview", "Publish"], StringComparer.Ordinal) &&
+               all.PreviewPublishReachableWithFullNames &&
+               all.CentralPageRemainsEditingSurface &&
+               all.FieldIdBeforeSheet == "field-2" && all.FieldIdAfterSheet == "field-2" &&
+               all.CaretPositionAfterSheet == "18" && all.TouchGripsSeparateHitTargets &&
+               all.SemanticLabelFields.SequenceEqual(
+                   ["Question headings", "Required indicators", "Progress", "Timing",
+                    "Error summaries"], StringComparer.Ordinal) &&
+               all.SemanticLabelsPresent &&
+               all.TabFollowsLogicalAnswerOrderEvenInColumns &&
+               all.ArrowsOperateChoiceRankingWithoutHijackingText &&
+               all.ErrorSummaryLinkFocusEnabled &&
+               all.TimerAnnouncementThresholds.SequenceEqual(
+                   ["Half time", "One minute remaining", "Time expired"], StringComparer.Ordinal) &&
+               all.TimerAnnouncesOnlyAtThresholdsNotEverySecond &&
+               all.NonPrecisionDragControls.SequenceEqual(
+                   ["Maths keyboard", "Graph coordinate editor", "Upload list", "Table row controls"],
+                   StringComparer.Ordinal) &&
+               all.NoPrecisionDraggingRequired && all.PhoneLayoutsStackFields &&
+               all.PhoneLayoutsExposeFullLabels && all.PhoneDoesNotShrinkEntireDesktopForm &&
+               allPass(all) && noProhibited(all),
+            "Forms narrow-builder/accessibility did not satisfy section declaration, compact right inspector drawer opened by Answer settings beside selected question heading, narrow left Questions/right Settings sheets with one active, horizontally navigable Build/Logic/Theme/Responses labelled tabs, Preview/Publish header overflow with full names, central editing surface retaining FieldID and caret on sheet open, separate touch grip hit targets, semantic labels for headings/required/progress/timing/errors, logical column Tab order and choice/ranking arrows without text hijack, error-summary link focus, meaningful threshold timer announcements, non-precision-drag maths/graph/upload/table controls, or phone stacking/full labels/no desktop shrink");
+
+        var wrong = await AccessibilityAsync(new FormsAccessibilityRequest("",
+            FormId: "", FieldId: "", CaretPosition: "", CompactInspectorPresentation: "",
+            CompactInspectorOpener: "", CompactInspectorOpenerPlacement: "",
+            NarrowQuestionsPresentation: "", NarrowSettingsPresentation: "", ActiveSheetCount: 2,
+            BuildTabs: [], BuildTabsHorizontallyNavigable: false, HeaderOverflowActions: [],
+            PreviewPublishReachableWithFullNames: false, CentralPageRemainsEditingSurface: false,
+            FieldIdBeforeSheet: "field-before", FieldIdAfterSheet: "field-after",
+            CaretPositionAfterSheet: "0", TouchGripsSeparateHitTargets: false,
+            SemanticLabelFields: [], SemanticLabelsPresent: false,
+            TabFollowsLogicalAnswerOrderEvenInColumns: false,
+            ArrowsOperateChoiceRankingWithoutHijackingText: false,
+            ErrorSummaryLinkFocusEnabled: false, TimerAnnouncementThresholds: [],
+            TimerAnnouncesOnlyAtThresholdsNotEverySecond: false,
+            NonPrecisionDragControls: [], NoPrecisionDraggingRequired: false,
+            PhoneLayoutsStackFields: false, PhoneLayoutsExposeFullLabels: false,
+            PhoneDoesNotShrinkEntireDesktopForm: false,
+            FormsResponsiveAndAcceptanceSectionDeclared: false,
+            FormsResponsiveAndAcceptanceSectionMissing: true,
+            CompactInspectorNotRightDrawerOrOpenerWrong: true,
+            NarrowSheetsWrongOrMultipleActiveSheets: true,
+            BuildTabsNotHorizontallyNavigableOrUnlabelled: true,
+            PreviewPublishNotReachableOrNamesShortened: true,
+            CentralEditingLostOrFieldIdCaretNotRetained: true,
+            TouchGripsOverlapQuestionText: true,
+            SemanticLabelsMissingForHeadingsRequiredProgressTimingOrErrors: true,
+            TabOrderNotLogicalOrArrowsHijackText: true,
+            ErrorSummaryLinksDoNotFocusFailingInput: true,
+            TimerAnnouncedEverySecondOrNotAtThresholds: true,
+            PrecisionDraggingRequiredForKeyboardGraphUploadOrTableControls: true,
+            PhoneLayoutShrinksDesktopOrOmitsFullLabels: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/field/caret/presentation/opener/sheets/tabs/overflow/field/caret/semantic/thresholds/non-precision inputs, invalid sheet count/order/phone flags or prohibited responsive/accessibility safeguards were treated as valid");
+
+        return "Forms responsive behaviour and accessibility: in compact Build the inspector becomes a right drawer opened by Answer settings beside the selected question heading; in narrow Build Questions opens a left sheet and Settings a right sheet with one active at a time; Build/Logic/Theme/Responses remain a horizontally navigable labelled tab row; Preview and Publish stay reachable in header overflow with full names; central page remains the editing surface and opening a sheet retains FieldID and caret; touch grips have separate hit targets from question text. Respondent headings, required indicators, progress, timing and error summaries have semantic labels; Tab follows logical answer order even in columns while arrows operate choice/ranking controls without hijacking text; error-summary links focus the failing input; timer announcements occur at meaningful thresholds rather than every second; maths keyboard, graph coordinate editor, upload list and table row controls remain usable without precision dragging; phone layouts stack fields and expose full labels rather than shrinking the desktop form. Validation certified\";";
+    }
+
+    private static bool allPass(FormsAccessibilityView v) =>
+        v.FormsResponsiveAndAcceptanceSectionDeclared &&
+        v.CompactBuildInspectorIsRightDrawerOpenedByAnswerSettingsBesideSelectedQuestionHeading &&
+        v.NarrowBuildQuestionsLeftSheetAndSettingsRightSheetOneActiveSheetAtATime &&
+        v.BuildLogicThemeResponsesRemainHorizontallyNavigableLabelledTabRow &&
+        v.PreviewAndPublishRemainReachableInHeaderOverflowWithFullNames &&
+        v.CentralPageRemainsEditingSurfaceAndOpeningSheetRetainsFieldIdAndCaret &&
+        v.TouchGripsHaveSeparateHitTargetsFromQuestionText &&
+        v.QuestionHeadingsRequiredIndicatorsProgressTimingAndErrorSummariesHaveSemanticLabels &&
+        v.TabFollowsLogicalAnswerOrderEvenInColumnsAndArrowsOperateChoiceRankingWithoutHijackingText &&
+        v.ErrorSummaryLinksFocusFailingInput &&
+        v.TimerAnnouncementsAtMeaningfulThresholdsNotEverySecond &&
+        v.MathsKeyboardGraphCoordinateEditorUploadListAndTableRowControlsUsableWithoutPrecisionDragging &&
+        v.PhoneLayoutsStackFieldsAndExposeFullLabelsRatherThanShrinkingDesktopForm;
+
+    private static bool all0(FormsAccessibilityView v) =>
+        !v.FormsResponsiveAndAcceptanceSectionDeclared &&
+        !v.CompactBuildInspectorIsRightDrawerOpenedByAnswerSettingsBesideSelectedQuestionHeading &&
+        !v.NarrowBuildQuestionsLeftSheetAndSettingsRightSheetOneActiveSheetAtATime &&
+        !v.BuildLogicThemeResponsesRemainHorizontallyNavigableLabelledTabRow &&
+        !v.PreviewAndPublishRemainReachableInHeaderOverflowWithFullNames &&
+        !v.CentralPageRemainsEditingSurfaceAndOpeningSheetRetainsFieldIdAndCaret &&
+        !v.TouchGripsHaveSeparateHitTargetsFromQuestionText &&
+        !v.QuestionHeadingsRequiredIndicatorsProgressTimingAndErrorSummariesHaveSemanticLabels &&
+        !v.TabFollowsLogicalAnswerOrderEvenInColumnsAndArrowsOperateChoiceRankingWithoutHijackingText &&
+        !v.ErrorSummaryLinksFocusFailingInput &&
+        !v.TimerAnnouncementsAtMeaningfulThresholdsNotEverySecond &&
+        !v.MathsKeyboardGraphCoordinateEditorUploadListAndTableRowControlsUsableWithoutPrecisionDragging &&
+        !v.PhoneLayoutsStackFieldsAndExposeFullLabelsRatherThanShrinkingDesktopForm;
+
+    private static bool noProhibited(FormsAccessibilityView v) =>
+        !v.FormsResponsiveAndAcceptanceSectionMissing &&
+        !v.CompactInspectorNotRightDrawerOrOpenerWrong &&
+        !v.NarrowSheetsWrongOrMultipleActiveSheets &&
+        !v.BuildTabsNotHorizontallyNavigableOrUnlabelled &&
+        !v.PreviewPublishNotReachableOrNamesShortened &&
+        !v.CentralEditingLostOrFieldIdCaretNotRetained &&
+        !v.TouchGripsOverlapQuestionText &&
+        !v.SemanticLabelsMissingForHeadingsRequiredProgressTimingOrErrors &&
+        !v.TabOrderNotLogicalOrArrowsHijackText &&
+        !v.ErrorSummaryLinksDoNotFocusFailingInput &&
+        !v.TimerAnnouncedEverySecondOrNotAtThresholds &&
+        !v.PrecisionDraggingRequiredForKeyboardGraphUploadOrTableControls &&
+        !v.PhoneLayoutShrinksDesktopOrOmitsFullLabels;
 
     private async Task<string> McpConnectorsAsync()
     {
