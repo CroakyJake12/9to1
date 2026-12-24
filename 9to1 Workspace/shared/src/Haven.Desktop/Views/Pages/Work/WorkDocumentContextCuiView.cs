@@ -269,12 +269,12 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompan
         {
             value = path switch
             {
-                "edit.EditId" => row.EditId,
-                "edit.Description" => row.Description,
-                "edit.OriginalText" => row.OriginalText,
-                "edit.ProposedText" => row.ProposedText,
-                "edit.StateLabel" => row.StateLabel,
-                "edit.PreservationSummary" => row.PreservationSummary,
+                "EditId" => row.EditId,
+                "Description" => row.Description,
+                "OriginalText" => row.OriginalText,
+                "ProposedText" => row.ProposedText,
+                "StateLabel" => row.StateLabel,
+                "PreservationSummary" => row.PreservationSummary,
                 _ => null
             };
             return value is not null;

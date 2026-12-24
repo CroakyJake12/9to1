@@ -45,7 +45,7 @@
             <Text Text="ACTION PREVIEW &amp; REVIEW" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
             <Text Text="Preview any command to inspect its typed capability and Guardian review requirement before anything runs." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Input id="blitz-command" Type="Text" Value="{Binding Blitz.Command, mode=TwoWay}"
-                   PlaceholderText="Describe or enter a computer-use command…" AccessibleName="Computer-use command" MinHeight="34" CornerRadius="12" />
+                   PlaceholderText="Enter a computer-use command…" AccessibleName="Computer-use command" HorizontalAlignment="Stretch" MinHeight="34" CornerRadius="12" />
             <Container Type="Wrap" CellGap="6">
               <Button id="blitz-translate" Action="blitz.translate" Content="Preview action" AccentRole="Primary"
                       Interactive="{Binding Blitz.CanTranslate}" MinHeight="32" Padding="12 5" CornerRadius="12" FontSize="12" />

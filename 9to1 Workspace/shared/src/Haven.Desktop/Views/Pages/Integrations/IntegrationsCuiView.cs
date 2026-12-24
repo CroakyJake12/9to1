@@ -54,11 +54,18 @@ internal sealed class IntegrationsCuiView : ContentControl, IBrowseCompanionDraw
                 ?? throw new InvalidDataException("The authored Integrations CUI is missing.");
             using var reader = new StreamReader(stream);
             var document = new CuiRichParser().Parse(reader.ReadToEnd(), "Integrations.cui");
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            var availability = await Dispatcher.UIThread.InvokeAsync(() =>
                 _host.ShowAsync(new CuiNativeScene("intel.integration-management", "Integrations", "Integrations",
                     document, this, this, ChatComposerReadiness.Instance)));
+            if (availability.State != CuiSceneAvailabilityState.Ready || _host.Diagnostics.Count > 0)
+                Console.Error.WriteLine($"[Integrations] state={availability.State} code={availability.Code} msg={availability.Message} diags={string.Join("; ", _host.Diagnostics.Select(d => d.ToString()))}");
         }
-        catch (Exception exception) { _status = "Integrations could not start: " + exception.Message; Notify(); }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine($"[Integrations] {exception}");
+            _status = "Integrations could not start: " + exception.Message;
+            Notify();
+        }
     }
 
     private IntegrationTabChip[] Tabs =>
@@ -91,17 +98,17 @@ internal sealed class IntegrationsCuiView : ContentControl, IBrowseCompanionDraw
     {
         if (item is IntegrationTabChip tab)
         {
-            value = path switch { "tab.Key" => tab.Key, "tab.Label" => tab.Label, "tab.Selected" => tab.Selected, _ => null };
+            value = path switch { "Key" => tab.Key, "Label" => tab.Label, "Selected" => tab.Selected, _ => null };
             return value is not null;
         }
         if (item is IntegrationPackageRow pkg)
         {
-            value = path switch { "pkg.PackageId" => pkg.PackageId, "pkg.Name" => pkg.Name, "pkg.StateLabel" => pkg.StateLabel, "pkg.Meta" => pkg.Meta, "pkg.ToggleLabel" => pkg.ToggleLabel, _ => null };
+            value = path switch { "PackageId" => pkg.PackageId, "Name" => pkg.Name, "StateLabel" => pkg.StateLabel, "Meta" => pkg.Meta, "ToggleLabel" => pkg.ToggleLabel, _ => null };
             return value is not null;
         }
         if (item is IntegrationServerRow srv)
         {
-            value = path switch { "srv.ServerId" => srv.ServerId, "srv.Name" => srv.Name, "srv.StateLabel" => srv.StateLabel, "srv.Meta" => srv.Meta, "srv.CanDisconnect" => srv.CanDisconnect, _ => null };
+            value = path switch { "ServerId" => srv.ServerId, "Name" => srv.Name, "StateLabel" => srv.StateLabel, "Meta" => srv.Meta, "CanDisconnect" => srv.CanDisconnect, _ => null };
             return value is not null;
         }
         value = null;

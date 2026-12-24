@@ -20,7 +20,7 @@
             <Text id="task-effects-subtitle" Text="{Binding Effects.Subtitle}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           </Container>
           <Button id="effects-lookup-toggle" Column="1" Action="effects.toggle-lookup" AccessibleName="Find task activity" Tooltip="Find task by name or ID"
-                  Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="4" Chromeless="True" CornerRadius="10">⌕</Button>
+                  Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" Chromeless="True" CornerRadius="10" FontSize="16">⌕</Button>
           <Button id="effects-close" Column="2" Action="effects.close" AccessibleName="Close task activity" Tooltip="Close"
                   Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent"
                   Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10" FontSize="16">×</Button>

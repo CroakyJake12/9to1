@@ -57,12 +57,15 @@ internal sealed class TaskInventoryCuiView : ContentControl, IBrowseCompanionDra
                 ?? throw new InvalidDataException("The authored Task inventory CUI is missing.");
             using var reader = new StreamReader(stream);
             var document = new CuiRichParser().Parse(reader.ReadToEnd(), "TaskInventory.cui");
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            var availability = await Dispatcher.UIThread.InvokeAsync(() =>
                 _host.ShowAsync(new CuiNativeScene("manage.task-inventory", "Tasks", "Tasks",
                     document, this, this, ChatComposerReadiness.Instance)));
+            if (availability.State != CuiSceneAvailabilityState.Ready || _host.Diagnostics.Count > 0)
+                Console.Error.WriteLine($"[TaskInventory] state={availability.State} code={availability.Code} msg={availability.Message} diags={string.Join("; ", _host.Diagnostics.Select(d => d.ToString()))}");
         }
         catch (Exception exception)
         {
+            Console.Error.WriteLine($"[TaskInventory] {exception}");
             _status = "Tasks could not start: " + exception.Message;
             Notify();
         }
@@ -142,9 +145,9 @@ internal sealed class TaskInventoryCuiView : ContentControl, IBrowseCompanionDra
         {
             value = path switch
             {
-                "filter.Key" => chip.Key,
-                "filter.Label" => chip.Label,
-                "filter.Selected" => chip.Selected,
+                "Key" => chip.Key,
+                "Label" => chip.Label,
+                "Selected" => chip.Selected,
                 _ => null
             };
             return value is not null;
@@ -153,11 +156,11 @@ internal sealed class TaskInventoryCuiView : ContentControl, IBrowseCompanionDra
         {
             value = path switch
             {
-                "task.TaskId" => row.TaskId,
-                "task.Title" => row.Title,
-                "task.ObjectiveSummary" => row.ObjectiveSummary,
-                "task.StateLabel" => row.StateLabel,
-                "task.MetaLine" => row.MetaLine,
+                "TaskId" => row.TaskId,
+                "Title" => row.Title,
+                "ObjectiveSummary" => row.ObjectiveSummary,
+                "StateLabel" => row.StateLabel,
+                "MetaLine" => row.MetaLine,
                 _ => null
             };
             return value is not null;
@@ -166,9 +169,9 @@ internal sealed class TaskInventoryCuiView : ContentControl, IBrowseCompanionDra
         {
             value = path switch
             {
-                "step.StepId" => step.StepId,
-                "step.Title" => step.Title,
-                "step.StateLabel" => step.StateLabel,
+                "StepId" => step.StepId,
+                "Title" => step.Title,
+                "StateLabel" => step.StateLabel,
                 _ => null
             };
             return value is not null;
@@ -177,9 +180,9 @@ internal sealed class TaskInventoryCuiView : ContentControl, IBrowseCompanionDra
         {
             value = path switch
             {
-                "output.OutputId" => output.OutputId,
-                "output.Title" => output.Title,
-                "output.Meta" => output.Meta,
+                "OutputId" => output.OutputId,
+                "Title" => output.Title,
+                "Meta" => output.Meta,
                 _ => null
             };
             return value is not null;

@@ -32,6 +32,8 @@ internal sealed partial class OriginalAutomationLibraryBindings
     private object? CreationValue(string path) => path switch
     {
         "HasCreationSource" => _creationSource?.SupportsOriginalDefinitionCreation == true,
+        "ShowCreationCard" => _creationSource?.SupportsOriginalDefinitionCreation == true &&
+            _currentPage is { State: CanonicalAutomationLibraryReadState.Available },
         "NewAutomationName" => _newAutomationName, "CreationStatus" => _creationStatus,
         "CanNameNewAutomation" => CanPrepareCreation && !_creationSubmitted,
         "CanCreateDraft" => CreationActionAvailable("create-draft"),

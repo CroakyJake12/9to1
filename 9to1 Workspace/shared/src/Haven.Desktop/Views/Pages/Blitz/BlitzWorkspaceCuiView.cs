@@ -57,18 +57,21 @@ internal sealed class BlitzWorkspaceCuiView : ContentControl, IBrowseCompanionDr
                 ?? throw new InvalidDataException("The authored Computer use CUI is missing.");
             using var reader = new StreamReader(stream);
             var document = new CuiRichParser().Parse(reader.ReadToEnd(), "BlitzWorkspace.cui");
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            var availability = await Dispatcher.UIThread.InvokeAsync(() =>
                 _host.ShowAsync(new CuiNativeScene("blitz.workspace", "Computer use", "Computer use",
                     document, this, this, ChatComposerReadiness.Instance)));
+            if (availability.State != CuiSceneAvailabilityState.Ready || _host.Diagnostics.Count > 0)
+                Console.Error.WriteLine($"[BlitzWorkspace] state={availability.State} code={availability.Code} msg={availability.Message} diags={string.Join("; ", _host.Diagnostics.Select(d => d.ToString()))}");
             if (_service is not null)
             {
-                var donor = await _service.DonorAsync();
-                _status = $"Freefall engine ready ({donor.FileCount} verified modules).";
+                await _service.DonorAsync();
+                _status = "Computer use ready.";
                 Notify();
             }
         }
         catch (Exception exception)
         {
+            Console.Error.WriteLine($"[BlitzWorkspace] {exception}");
             _status = "Computer use could not start: " + exception.Message;
             Notify();
         }
@@ -89,7 +92,7 @@ internal sealed class BlitzWorkspaceCuiView : ContentControl, IBrowseCompanionDr
     {
         value = path switch
         {
-            "Blitz.Subtitle" => "Guarded Freefall sessions & receipts",
+            "Blitz.Subtitle" => "Guarded sessions & receipts",
             "Blitz.Status" => _status,
             "Blitz.Command" => _command,
             "Blitz.SessionBadge" => _sessionBadge,

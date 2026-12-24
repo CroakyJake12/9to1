@@ -30,7 +30,7 @@ internal sealed partial class OriginalAutomationLibraryBindings : ICuiWritableBi
     private IReadOnlyList<LibraryRow> _rows = [];
     private ICanonicalAutomationLibraryOriginalContinuation? _next;
     private string _search = "", _status, _selectedName = "Select a saved automation", _instruction = "",
-        _selectedSchedule = "", _selectedState = "", _review = "";
+        _selectedSchedule = "", _selectedState = "", _review = "", _setupDetail = "";
     private long _epoch;
     private bool _busy, _includeArchived, _retiring;
     private int _pageNumber;
@@ -85,6 +85,11 @@ internal sealed partial class OriginalAutomationLibraryBindings : ICuiWritableBi
             "CanDisable" => IsActionAvailable("disable") == true,
             "CanArchive" => IsActionAvailable("archive") == true,
             "CanRestore" => IsActionAvailable("restore") == true, "ChangeStatus" => _changeStatus,
+            "IsSetupRequired" => _currentPage is { State: CanonicalAutomationLibraryReadState.SetupRequired },
+            "IsLibraryAvailable" => _currentPage is { State: CanonicalAutomationLibraryReadState.Available },
+            "SetupDetail" => string.IsNullOrWhiteSpace(_setupDetail)
+                ? "Connect your local automation store in Home before viewing or creating automations. No saved settings have changed."
+                : _setupDetail,
             "EditName" => _editName, "EditInstruction" => _editInstruction,
             "EditScheduleValue" => _editScheduleValue, "EditDay" => _editDay,
             "EditScheduleHint" => _editScheduleHint, "EditScheduleKind" => _editScheduleKind,
@@ -261,8 +266,11 @@ internal sealed partial class OriginalAutomationLibraryBindings : ICuiWritableBi
                                     row.Value.ScheduleKind.ToString(), selected);
                             }).ToArray());
                             ClearSelection();
+                            _setupDetail = page.State == CanonicalAutomationLibraryReadState.SetupRequired
+                                ? FormatSetupDetail(page.Detail)
+                                : "";
                             _status = page.State == CanonicalAutomationLibraryReadState.SetupRequired
-                                ? "Allow this saved store in Home before viewing its automations. No saved settings have changed."
+                                ? "Setup required before viewing saved automations."
                                 : _rows.Count == 0 ? "No saved automations match this search."
                                 : _rows.Count + " saved automation" + (_rows.Count == 1 ? "" : "s") + ". Select one to view its settings.";
                         }
@@ -298,6 +306,16 @@ internal sealed partial class OriginalAutomationLibraryBindings : ICuiWritableBi
     }
     private static string DescribeState(AutomationDefinition definition) => definition.ArchivedAt is not null
         ? "Archived" : definition.IsEnabled ? "Enabled in saved settings" : "Disabled in saved settings";
+    private static string FormatSetupDetail(string? detail)
+    {
+        if (string.IsNullOrWhiteSpace(detail))
+            return "Connect your local automation store in Home before viewing or creating automations.";
+        if (detail.Contains("canonical SQLite", StringComparison.OrdinalIgnoreCase))
+            return "Your local automation store isn't connected in Home yet. Connect it through Home to view or create automations.";
+        if (detail.Contains("automation table is unavailable", StringComparison.OrdinalIgnoreCase))
+            return "Your local automation store hasn't been initialized yet. Complete setup in Home before creating automations.";
+        return detail;
+    }
     private void ClearSelection()
     { _selectedTarget = null; _selectedName = "Select a saved automation"; _instruction = _selectedSchedule = _selectedState = _review = ""; ClearEditDraft(); ClearGraphRecovery(); ClearGraphInspection(); ClearGraphEditor(); ClearRunHistory(); }
     private void Changed() => CloudflareOriginalExecutionGuard.InvokeOriginal(this, () =>

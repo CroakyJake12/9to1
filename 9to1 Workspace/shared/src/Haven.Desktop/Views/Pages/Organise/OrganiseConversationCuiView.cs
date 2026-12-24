@@ -126,12 +126,12 @@ internal sealed class OrganiseConversationCuiView : ContentControl, IBrowseCompa
     {
         if (item is OrganiseItemRow row)
         {
-            value = path switch { "item.ItemId" => row.ItemId, "item.Title" => row.Title, "item.SourceIdentity" => row.SourceIdentity, _ => null };
+            value = path switch { "ItemId" => row.ItemId, "Title" => row.Title, "SourceIdentity" => row.SourceIdentity, _ => null };
             return value is not null;
         }
         if (item is OrganiseMoveRow move)
         {
-            value = path switch { "proposal.ProposalId" => move.ProposalId, "proposal.Title" => move.Title, "proposal.ChangeLine" => move.ChangeLine, "proposal.StateLine" => move.StateLine, _ => null };
+            value = path switch { "ProposalId" => move.ProposalId, "Title" => move.Title, "ChangeLine" => move.ChangeLine, "StateLine" => move.StateLine, _ => null };
             return value is not null;
         }
         value = null;
