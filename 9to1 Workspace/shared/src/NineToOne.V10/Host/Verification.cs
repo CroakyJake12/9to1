@@ -307,6 +307,7 @@ public sealed class VerificationRunner
         await Add(checks, "forms.theme-isolated-preview", FormsThemeIsolatedPreviewAsync).ConfigureAwait(false);
         await Add(checks, "forms.publication-access", FormsPublicationAccessAsync).ConfigureAwait(false);
         await Add(checks, "forms.respondent-attempt-lifecycle", FormsRespondentAttemptLifecycleAsync).ConfigureAwait(false);
+        await Add(checks, "forms.responses-workspace-detail-review", FormsResponsesWorkspaceDetailReviewAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -51157,6 +51158,183 @@ public sealed class VerificationRunner
         !v.NetworkLossLosesLocalRecoverableAnswersOrAccessRules &&
         !v.ReconnectReplaysBeforeCheckingAttemptVersionExpiry &&
         !v.ClientClockExtendsExpiredAttempt;
+
+    private async Task<string> FormsResponsesWorkspaceDetailReviewAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsResponseReviewView> ReviewAsync(FormsResponseReviewRequest request) =>
+            await rt.FormsResponseReview.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ReviewAsync(new FormsResponseReviewRequest("OpenResponses")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Response list, review and release" &&
+               all.Action == "OpenResponses" && all.FormId == "form-1" &&
+               all.ResponseId == "response-1" && all.SelectedResponseId == "response-1" &&
+               all.PreviousSurface == "Builder" && all.CurrentSurface == "Responses" &&
+               all.SummaryRow == "12 responses · 4 pending marking · 2 needs review" &&
+               all.SummaryRowPresent &&
+               all.WorkspaceFilters.SequenceEqual(
+                   ["Search responses", "Version", "Response state", "Marking state", "Data status",
+                    "Date range"], StringComparer.Ordinal) &&
+               all.SearchQuery == "mitochondria" && all.VersionFilter == "form-version-3" &&
+               all.ResponseStateFilter == "Accepted" && all.MarkingStateFilter == "Marking pending" &&
+               all.DataStatusFilter == "Data write pending" &&
+               all.DateRangeFilter == "2026-12-01 to 2026-12-31" &&
+               all.TableColumns.SequenceEqual(
+                   ["Response reference", "Permitted respondent identity", "Version", "Submitted time",
+                    "Score/release state", "Data status"], StringComparer.Ordinal) &&
+               all.RowOpensDetail && all.CheckboxSelectsForBulk &&
+               all.ExportResponsesLabel == "Export responses" &&
+               all.HeaderBulkActions.SequenceEqual(
+                   ["Review selected", "Release selected"], StringComparer.Ordinal) &&
+               all.SelectedCount == 2 && all.ContextualBulkActionStatesSelectedCount &&
+               all.PreviewSamplesInTable == 0 &&
+               all.DetailTopFields.SequenceEqual(
+                   ["Respondent", "Attempt", "Version", "Receipt state"], StringComparer.Ordinal) &&
+               all.DetailRespondent == "user:alice" && all.DetailAttemptId == "attempt-1" &&
+               all.DetailVersion == "form-version-3" && all.DetailReceiptState == "Accepted" &&
+               all.DetailPanels.SequenceEqual(
+                   ["Questions and typed answers", "Marking/data receipts inspector"],
+                   StringComparer.Ordinal) &&
+               all.QuestionsRenderedFromOriginalVersion &&
+               all.HistoricOptionLabels.SequenceEqual(
+                   ["Old option A", "Old option B"], StringComparer.Ordinal) &&
+               all.HistoricLabelsPreserved &&
+               all.AssessmentAnswerFields.SequenceEqual(
+                   ["Maximum points", "Awarded points", "Criteria", "Evaluator",
+                    "Rule/model revision"], StringComparer.Ordinal) &&
+               all.MaximumPoints == "4" && all.AwardedPoints == "3" &&
+               all.CriteriaSummary == "Accuracy 3/4" && all.Evaluator == "Human review" &&
+               all.RuleOrModelRevision == "rubric-v3" &&
+               all.ResponseStateLabels.SequenceEqual(
+                   ["Pending submission", "Accepted", "Marking pending", "Needs review",
+                    "Released", "Data write failed"], StringComparer.Ordinal) &&
+               all.ObservedSubmissionReceipt == "Accepted" &&
+               all.ObservedMarkingState == "Marking pending" &&
+               all.ObservedDataState == "Data write pending" &&
+               all.StatesSeparatelyLabelled && all.OneSuccessDoesNotConcealFailure &&
+               all.ReviewAnswerText == "Mitochondria produce ATP" &&
+               all.ReviewRubricVersion == "rubric-v3" && all.ReviewMaximumPoints == "4" &&
+               all.CriterionAward == "3" && all.CriterionExplanation == "Clear reasoning" &&
+               all.CriterionAwardBoundedByMaxima && all.DerivedTotal == "3" &&
+               all.DerivedTotalBelowCriteria && all.ChangingPriorAward &&
+               all.PriorAwardReasonRequired &&
+               all.ChangeReason == "Adjusted for partial reasoning" &&
+               all.ReviewerId == "user:jacob" &&
+               all.ReviewTimestamp == "2026-12-24T12:00:00Z" &&
+               all.ReviewRevision == "mark-review-2" && all.ConcurrentReviewDetected &&
+               all.ConcurrentComparisonBeforeOverwrite && all.ConcurrentProposedAward == "2" &&
+               all.AiProposalAvailable && all.AiProposedAward == "3" &&
+               all.HumanSaveCommitsReviewedResult &&
+               all.ReviewDoesNotRewriteRespondentAnswer &&
+               all.RespondentAnswerBefore == "Mitochondria produce ATP" &&
+               all.RespondentAnswerAfter == all.RespondentAnswerBefore &&
+               allPass(all) && noProhibited(all),
+            "Forms responses workspace/detail/review did not satisfy section declaration, Responses replacing builder with summary/filters/table, ordered Search/Version/Response/Marking/Data filters then date range, table columns, row detail/checkbox bulk selection, header Export responses + contextual Review/Release selected count, preview samples excluded, detail top respondent/attempt/version/receipt + main answers/right receipts inspector, original-version question/historic labels, assessment points/criteria/evaluator/revision, six separate response states without concealing failures, review answer beside versioned rubric, bounded criterion awards/optional explanation/derived total below, reason/reviewer/time/revision for changed marks, concurrent comparison before overwrite, AI proposal with human Save commit, or respondent answer immutability");
+
+        var wrong = await ReviewAsync(new FormsResponseReviewRequest("",
+            FormId: "", ResponseId: "", SelectedResponseId: "", PreviousSurface: "",
+            CurrentSurface: "", SummaryRow: "", SummaryRowPresent: false, WorkspaceFilters: [],
+            SearchQuery: "", VersionFilter: "", ResponseStateFilter: "", MarkingStateFilter: "",
+            DataStatusFilter: "", DateRangeFilter: "", TableColumns: [], RowOpensDetail: false,
+            CheckboxSelectsForBulk: false, ExportResponsesLabel: "", HeaderBulkActions: [],
+            SelectedCount: 0, ContextualBulkActionStatesSelectedCount: false,
+            PreviewSamplesInTable: 1, DetailTopFields: [], DetailRespondent: "",
+            DetailAttemptId: "", DetailVersion: "", DetailReceiptState: "", DetailPanels: [],
+            QuestionsRenderedFromOriginalVersion: false, HistoricOptionLabels: [],
+            HistoricLabelsPreserved: false, AssessmentAnswerFields: [], MaximumPoints: "",
+            AwardedPoints: "", CriteriaSummary: "", Evaluator: "", RuleOrModelRevision: "",
+            ResponseStateLabels: [], ObservedSubmissionReceipt: "", ObservedMarkingState: "",
+            ObservedDataState: "", StatesSeparatelyLabelled: false,
+            OneSuccessDoesNotConcealFailure: false, ReviewAnswerText: "",
+            ReviewRubricVersion: "", ReviewMaximumPoints: "0", CriterionAward: "5",
+            CriterionExplanation: "", CriterionAwardBoundedByMaxima: false, DerivedTotal: "1",
+            DerivedTotalBelowCriteria: false, ChangingPriorAward: false,
+            PriorAwardReasonRequired: false, ChangeReason: "", ReviewerId: "",
+            ReviewTimestamp: "", ReviewRevision: "", ConcurrentReviewDetected: false,
+            ConcurrentComparisonBeforeOverwrite: false, ConcurrentProposedAward: "",
+            AiProposalAvailable: false, AiProposedAward: "",
+            HumanSaveCommitsReviewedResult: false, ReviewDoesNotRewriteRespondentAnswer: false,
+            RespondentAnswerBefore: "changed", RespondentAnswerAfter: "different",
+            ResponseListReviewAndReleaseSectionDeclared: false,
+            ResponseListReviewAndReleaseSectionMissing: true,
+            ResponsesDoesNotReplaceBuilderOrOmitsSummaryFiltersTable: true,
+            FiltersMissingOrMisordered: true, TableColumnsMissingOrWrong: true,
+            RowOrCheckboxMissesDetailBulkSelection: true,
+            HeaderOmitsExportOrContextualSelectedCountAction: true,
+            PreviewSamplesAppearInTable: true,
+            DetailTopPanelsOrRightReceiptInspectorMissing: true,
+            QuestionUsesLatestVersionOrDropsHistoricOptionLabels: true,
+            AssessmentAnswerOmitsPointsCriteriaEvaluatorOrRevision: true,
+            ResponseStatesConflatedOrSuccessConcealsFailure: true,
+            ReviewMarkNotBesideVersionedRubric: true,
+            CriterionAwardUnboundedOrTotalNotDerivedBelow: true,
+            SaveMarkChangeOmitsReasonReviewerTimeOrRevision: true,
+            ConcurrentReviewOverwritesWithoutComparison: true,
+            AiProposalUsurpsHumanSave: true, ReviewRewritesRespondentAnswer: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/response/selected/surface/summary/filter/column/header/detail/assessment/state/review/criterion/change/concurrent/AI/answer inputs, invalid points/state/count/answer equality or prohibited workspace/filter/column/row/header/preview-samples/detail/original-version/assessment/states/review/rubric/criteria/change/concurrent/AI/answer-rewrite safeguards were treated as valid");
+
+        return "Forms response list, review and release: Responses replaces Builder with a summary row, filters and table; filters run Search responses, Version, Response state, Marking state, Data status then date range; columns show response reference, permitted respondent identity, version, submitted time, score/release state and Data status; a row opens detail and its checkbox selects for bulk operations; the header offers Export responses and contextual Review selected/Release selected stating selected count; preview samples never enter the table. Detail places respondent/attempt/version and receipt state at top, questions and typed answers in the main column and marking/data receipts in the right inspector; the question renders from its original version including historic option labels; each assessment answer shows maximum/awarded points, criteria, evaluator and relevant rule/model revision; Pending submission, Accepted, Marking pending, Needs review, Released and Data write failed are separately labelled so one success never conceals another failure. Review mark opens the submitted answer beside the versioned rubric; criteria have numeric awards bounded by maxima, optional explanation and derived total below; Save mark requires a reason when changing a prior award and records reviewer/time/revision; concurrent review produces comparison before overwrite; AI assistance may propose a mark through the configured pipeline but human Save commits the reviewed result; respondent answer is never rewritten. Validation certified\";";
+    }
+
+    private static bool allPass(FormsResponseReviewView v) =>
+        v.ResponseListReviewAndReleaseSectionDeclared &&
+        v.ResponsesReplacesBuilderWithSummaryRowFiltersAndTable &&
+        v.FiltersRunSearchResponsesVersionResponseStateMarkingStateDataStatusThenDateRange &&
+        v.TableColumnsShowResponseReferencePermittedRespondentIdentityVersionSubmittedTimeScoreReleaseStateDataStatus &&
+        v.RowOpensDetailAndCheckboxSelectsForBulkOperations &&
+        v.HeaderOffersExportResponsesAndContextualReviewSelectedOrReleaseSelectedStatingCount &&
+        v.PreviewSamplesNeverEnterTable &&
+        v.DetailTopShowsRespondentAttemptVersionReceiptStateMainAnswersAndRightInspector &&
+        v.QuestionRenderedFromOriginalVersionIncludingHistoricOptionLabels &&
+        v.EachAssessmentAnswerShowsMaximumAwardedPointsCriteriaEvaluatorAndRuleModelRevision &&
+        v.PendingSubmissionAcceptedMarkingPendingNeedsReviewReleasedAndDataWriteFailedSeparatelyLabelledWithoutSuccessConcealingFailure &&
+        v.ReviewMarkOpensSubmittedAnswerBesideVersionedRubric &&
+        v.CriteriaHaveNumericAwardBoundedByMaximaOptionalExplanationAndDerivedTotalBelow &&
+        v.SaveMarkRequiresReasonWhenChangingPriorAwardAndRecordsReviewerTimeRevision &&
+        v.ConcurrentReviewProducesComparisonBeforeOverwritePossible &&
+        v.AiAssistanceMayProposeMarkViaConfiguredPipelineButHumanSaveCommitsReviewedResult &&
+        v.ReviewDoesNotRewriteRespondentAnswerFlag;
+
+    private static bool all0(FormsResponseReviewView v) =>
+        !v.ResponseListReviewAndReleaseSectionDeclared &&
+        !v.ResponsesReplacesBuilderWithSummaryRowFiltersAndTable &&
+        !v.FiltersRunSearchResponsesVersionResponseStateMarkingStateDataStatusThenDateRange &&
+        !v.TableColumnsShowResponseReferencePermittedRespondentIdentityVersionSubmittedTimeScoreReleaseStateDataStatus &&
+        !v.RowOpensDetailAndCheckboxSelectsForBulkOperations &&
+        !v.HeaderOffersExportResponsesAndContextualReviewSelectedOrReleaseSelectedStatingCount &&
+        !v.PreviewSamplesNeverEnterTable &&
+        !v.DetailTopShowsRespondentAttemptVersionReceiptStateMainAnswersAndRightInspector &&
+        !v.QuestionRenderedFromOriginalVersionIncludingHistoricOptionLabels &&
+        !v.EachAssessmentAnswerShowsMaximumAwardedPointsCriteriaEvaluatorAndRuleModelRevision &&
+        !v.PendingSubmissionAcceptedMarkingPendingNeedsReviewReleasedAndDataWriteFailedSeparatelyLabelledWithoutSuccessConcealingFailure &&
+        !v.ReviewMarkOpensSubmittedAnswerBesideVersionedRubric &&
+        !v.CriteriaHaveNumericAwardBoundedByMaximaOptionalExplanationAndDerivedTotalBelow &&
+        !v.SaveMarkRequiresReasonWhenChangingPriorAwardAndRecordsReviewerTimeRevision &&
+        !v.ConcurrentReviewProducesComparisonBeforeOverwritePossible &&
+        !v.AiAssistanceMayProposeMarkViaConfiguredPipelineButHumanSaveCommitsReviewedResult &&
+        !v.ReviewDoesNotRewriteRespondentAnswerFlag;
+
+    private static bool noProhibited(FormsResponseReviewView v) =>
+        !v.ResponseListReviewAndReleaseSectionMissing &&
+        !v.ResponsesDoesNotReplaceBuilderOrOmitsSummaryFiltersTable &&
+        !v.FiltersMissingOrMisordered &&
+        !v.TableColumnsMissingOrWrong &&
+        !v.RowOrCheckboxMissesDetailBulkSelection &&
+        !v.HeaderOmitsExportOrContextualSelectedCountAction &&
+        !v.PreviewSamplesAppearInTable &&
+        !v.DetailTopPanelsOrRightReceiptInspectorMissing &&
+        !v.QuestionUsesLatestVersionOrDropsHistoricOptionLabels &&
+        !v.AssessmentAnswerOmitsPointsCriteriaEvaluatorOrRevision &&
+        !v.ResponseStatesConflatedOrSuccessConcealsFailure &&
+        !v.ReviewMarkNotBesideVersionedRubric &&
+        !v.CriterionAwardUnboundedOrTotalNotDerivedBelow &&
+        !v.SaveMarkChangeOmitsReasonReviewerTimeOrRevision &&
+        !v.ConcurrentReviewOverwritesWithoutComparison &&
+        !v.AiProposalUsurpsHumanSave &&
+        !v.ReviewRewritesRespondentAnswer;
 
     private async Task<string> McpConnectorsAsync()
     {

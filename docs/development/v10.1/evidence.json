@@ -2241,6 +2241,12 @@
       "V10-REQ-02038",
       "V10-REQ-02039",
       "V10-REQ-02040"
+    ],
+    "forms.responses-workspace-detail-review": [
+      "V10-REQ-02041",
+      "V10-REQ-02042",
+      "V10-REQ-02043",
+      "V10-REQ-02044"
     ]
   },
   "product_checks": [
