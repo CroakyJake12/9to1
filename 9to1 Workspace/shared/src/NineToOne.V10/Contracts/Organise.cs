@@ -168,6 +168,8 @@ public interface IOrganiseContextService
         RequestContext ctx, CancellationToken ct = default);
     Task<OrganiseComposerBindingView> ExpandComposerBindingAsync(string conversationId, RequestContext ctx,
         CancellationToken ct = default);
+    Task<OrganiseDomainView> ApplyDomainAsync(OrganiseDomainRequest request, RequestContext ctx,
+        CancellationToken ct = default);
 }
 
 /// <summary>Organisation composer binding. A compact contextual entry sits at

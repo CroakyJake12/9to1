@@ -58,6 +58,9 @@ public sealed class V10Runtime
         DataExporter.Registry = Resources;
         Sandbox = new SandboxService(dataDirectory, Permissions, Audit);
         Operations = new OperationRuntime(dataDirectory, Permissions, Audit);
+        ActionAuthorisation = new ActionAuthorisationService(dataDirectory, Operations, Audit);
+        AgentActionGateway = new AgentActionGatewayService(ActionAuthorisation);
+        Operations.ConfigureActionAuthorisation(ActionAuthorisation, OperationRuntimeActionPolicy(dataDirectory));
         OrganisationActions = new OrganisationActionReviewService(dataDirectory, Permissions, Operations, Audit);
         Integrations = new IntegrationPackageService(dataDirectory, Permissions, Audit);
         IntegrationControls = new IntegrationControlService(dataDirectory, Audit);
@@ -162,6 +165,10 @@ public sealed class V10Runtime
 
         Extensions = new ExtensionHost(dataDirectory, Signatures, Audit);
         Sources = new SourceWorkspace(Resources);
+        Sites = new SitesService(dataDirectory, Sources);
+        Data = new DataService(dataDirectory);
+        Stacks = new StacksService(dataDirectory);
+        Games = new GamesService(dataDirectory, Sources);
         Builds = new BuildService(dataDirectory);
         Tests = new TestService(dataDirectory);
         Deployments = new DeploymentService(dataDirectory, Permissions, [new LocalDeploymentTarget()]);
@@ -176,6 +183,7 @@ public sealed class V10Runtime
         OrganisationAdmin = new OrganisationAdminService(dataDirectory, Audit);
         OrganisationBilling = new OrganisationBillingService(dataDirectory, Audit);
         OrganisationLifecycle = new OrganisationLifecycleService(dataDirectory, Audit);
+        AccessibleManagement = new AccessibleManagementService(dataDirectory);
         DelegatedWork = new DelegatedWorkService(dataDirectory, Audit);
         DevelopmentTeam = new DevelopmentTeamService(dataDirectory, Audit);
         DevelopmentAutonomous = new DevelopmentAutonomousControlService(dataDirectory, Audit);
@@ -187,6 +195,134 @@ public sealed class V10Runtime
         EditableOutputs = new EditableOutputService(dataDirectory, Audit);
         TaskInventory = new TaskInventoryService(dataDirectory, Audit);
         Diagnostics = new DiagnosticsService(dataDirectory);
+        VirtualDevices = new VirtualDeviceService(dataDirectory);
+        Terminal = new TerminalService(dataDirectory);
+        Prototype = new PrototypeService(dataDirectory);
+        FilesBrowser = new FilesBrowserService(dataDirectory);
+        FilesOrganisations = new FilesOrganisationService(dataDirectory);
+        FilesOrganisationTypes = new FilesOrganisationTypesService();
+        FilesSheets = new FilesSheetService();
+        PlannerCalendar = new PlannerCalendarService();
+        PlannerTasks = new PlannerTasksService();
+        PlannerRecurrence = new PlannerRecurrenceService();
+        ConnectIdentities = new ConnectIdentityService();
+        ConnectMail = new ConnectMailService();
+        ConnectSending = new ConnectSendingService();
+        ConnectMessages = new ConnectMessagesService();
+        ConnectCalls = new ConnectCallsService();
+        AutomationLibrary = new AutomationLibraryService();
+        AutomationGraph = new AutomationGraphService();
+        AutomationRuns = new AutomationRunsService();
+        MapsPlaces = new MapsPlacesService();
+        MapsRoutes = new MapsRoutesService();
+        MapsNavigation = new MapsNavigationService();
+        ProjectorGallery = new ProjectorGalleryService();
+        ProjectorSessions = new ProjectorSessionsService();
+        ProjectorControls = new ProjectorControlsService();
+        ProjectorRecovery = new ProjectorRecoveryService();
+        ProjectorLauncher = new ProjectorLauncherService();
+        ProjectorLauncherLayout = new ProjectorLauncherLayoutService();
+        CollectionBrowsing = new CollectionBrowsingService();
+        CollectionAuthoring = new CollectionAuthoringService();
+        FrameWorkspace = new FrameWorkspaceService();
+        FrameTools = new FrameToolsService();
+        FrameLayers = new FrameLayersService();
+        FrameMasks = new FrameMasksService();
+        FrameExport = new FrameExportService();
+        WaveTransport = new WaveTransportService();
+        WaveClipEditing = new WaveClipEditingService();
+        WaveMixer = new WaveMixerService();
+        WaveStemExport = new WaveStemExportService();
+        MotionWorkspace = new MotionWorkspaceService();
+        MotionEditing = new MotionEditingService();
+        MotionProperties = new MotionPropertiesService();
+        MotionRender = new MotionRenderService();
+        SculptWorkspace = new SculptWorkspaceService();
+        SculptEditing = new SculptEditingService();
+        SculptAssets = new SculptAssetsService();
+        MediaAuthoring = new MediaAuthoringService();
+        SharedAuthoring = new SharedAuthoringService();
+        BoardsWorkspace = new BoardsWorkspaceService();
+        BoardsNavigation = new BoardsNavigationService();
+        BoardsLayout = new BoardsLayoutService();
+        BoardsContent = new BoardsContentService();
+        BoardsInk = new BoardsInkService();
+        BoardsDataLink = new BoardsDataLinkService();
+        BoardsExpert = new BoardsExpertService();
+        BoardsSaving = new BoardsSavingService();
+        WriteWorkspace = new WriteWorkspaceService();
+        WriteLayout = new WriteLayoutService();
+        WriteContent = new WriteContentService();
+        WriteReview = new WriteReviewService();
+        WriteOutput = new WriteOutputService();
+        PresentWorkspace = new PresentWorkspaceService();
+        PresentCommands = new PresentCommandsService();
+        PresentSlides = new PresentSlidesService();
+        PresentLayouts = new PresentLayoutsService();
+        PresentProperties = new PresentPropertiesService();
+        PresentInsert = new PresentInsertService();
+        PresentData = new PresentDataService();
+        PresentSemanticInk = new PresentSemanticInkService();
+        PresentTransitions = new PresentTransitionsService();
+        PresentTransitionTiming = new PresentTransitionTimingService();
+        PresentActions = new PresentActionsService();
+        PresentActionsGraph = new PresentActionsGraphService();
+        PresentActionsInspector = new PresentActionsInspectorService();
+        PresentPlayback = new PresentPlaybackService();
+        PresentPlaybackControls = new PresentPlaybackControlsService();
+        PresentVariants = new PresentVariantsService();
+        PresentVariantCompare = new PresentVariantCompareService();
+        PresentVariantMerge = new PresentVariantMergeService();
+        PresentOutputAccessibility = new PresentOutputAccessibilityService();
+        CanvasShell = new CanvasShellService();
+        CanvasTools = new CanvasToolsService();
+        CanvasSettings = new CanvasSettingsService();
+        CanvasDocument = new CanvasDocumentService();
+        CanvasPen = new CanvasPenService();
+        CanvasPenPresets = new CanvasPenPresetsService();
+        CanvasInput = new CanvasInputService();
+        CanvasErase = new CanvasEraseService();
+        CanvasSelection = new CanvasSelectionService();
+        CanvasOrganise = new CanvasOrganiseService();
+        CanvasLayers = new CanvasLayersService();
+        CanvasLayerEditor = new CanvasLayerEditorService();
+        CanvasInsert = new CanvasInsertService();
+        CanvasAgent = new CanvasAgentService();
+        CanvasToolsCatalogue = new CanvasToolsCatalogueService();
+        CanvasColourFill = new CanvasColourFillService();
+        CanvasOutputContinuity = new CanvasOutputContinuityService();
+        FlowWorkspace = new FlowWorkspaceService();
+        FlowOutline = new FlowOutlineService();
+        FlowInsertion = new FlowInsertionService();
+        FlowReference = new FlowReferenceService();
+        FlowBlocks = new FlowBlocksService();
+        FlowPlacement = new FlowPlacementService();
+        FlowSources = new FlowSourcesService();
+        FlowReturnRefresh = new FlowReturnRefreshService();
+        FlowDiscoverySharing = new FlowDiscoverySharingService();
+        FlowDistribution = new FlowDistributionService();
+        Decks = new DecksService();
+        DecksContentReview = new DecksContentReviewService();
+        DecksCollection = new DecksCollectionService();
+        DecksSearch = new DecksSearchService();
+        DecksSession = new DecksSessionService();
+        DecksReviewStack = new DecksReviewStackService();
+        DecksRating = new DecksRatingService();
+        DecksEditor = new DecksEditorService();
+        DecksProperties = new DecksPropertiesService();
+        DecksBulk = new DecksBulkService();
+        DecksResponsive = new DecksResponsiveService();
+        FormsBuilder = new FormsBuilderService();
+        FormsInspector = new FormsInspectorService();
+        FormsContent = new FormsContentService();
+        FormsFields = new FormsFieldsService();
+        FormsResponses = new FormsResponsesService();
+        FormsMarking = new FormsMarkingService();
+        FormsLogic = new FormsLogicService();
+        FormsModes = new FormsModesService();
+        FormsThemePreview = new FormsThemePreviewService();
+        FormsPublication = new FormsPublicationService();
+        FormsRespondent = new FormsRespondentService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -210,6 +346,8 @@ public sealed class V10Runtime
     public ISandboxService Sandbox { get; }
     public ISandboxExecutionSettingsService SandboxSettings => (ISandboxExecutionSettingsService)Sandbox;
     public IOperationRuntime Operations { get; }
+    public IActionAuthorisationService ActionAuthorisation { get; }
+    public IAgentActionGateway AgentActionGateway { get; }
     public IOrganisationActionReviewService OrganisationActions { get; }
     public IIntegrationPackageService Integrations { get; }
     public IIntegrationControlService IntegrationControls { get; }
@@ -306,11 +444,20 @@ public sealed class V10Runtime
     public ITrainingBoundaryService TrainingBoundary { get; }
     public IExtensionHost Extensions { get; }
     public ISourceWorkspace Sources { get; }
+    public ISitesService Sites { get; }
+    public IDataService Data { get; }
+    public IStacksService Stacks { get; }
+    public IGamesService Games { get; }
+    public ICodeWorkspaceService CodeWorkspace => (ICodeWorkspaceService)Sources;
     public IBuildService Builds { get; }
     public ITestService Tests { get; }
     public IDeploymentService Deployments { get; }
     public ISecretRedactor Redactor { get; }
     public IProjectService Projects { get; }
+    public IBuildWorkspaceService BuildWorkspace => (IBuildWorkspaceService)Projects;
+    public IBuildReviewPresentationService BuildReviewPresentation => (IBuildReviewPresentationService)Projects;
+    public IBuildStartExperienceService BuildStartExperience => (IBuildStartExperienceService)Projects;
+    public IBuildSetupFlowService BuildSetupFlow => (IBuildSetupFlowService)Projects;
     public IDevelopmentContextService DevelopmentContexts { get; }
     public IDevelopmentReviewService DevelopmentReviews { get; }
     public IDevelopmentDesignInputsService DevelopmentDesignInputs { get; }
@@ -320,6 +467,7 @@ public sealed class V10Runtime
     public IOrganisationAdminService OrganisationAdmin { get; }
     public IOrganisationBillingService OrganisationBilling { get; }
     public IOrganisationLifecycleService OrganisationLifecycle { get; }
+    public IAccessibleManagementService AccessibleManagement { get; }
     public IOrganisationRolesPoliciesService OrganisationRolesPolicies => (IOrganisationRolesPoliciesService)OrganisationAdmin;
     public IOrganisationPolicyDeliveryService OrganisationPolicyDelivery => (IOrganisationPolicyDeliveryService)OrganisationAdmin;
     public IOrganisationSharedServicesService OrganisationSharedServices => (IOrganisationSharedServicesService)OrganisationAdmin;
@@ -334,12 +482,168 @@ public sealed class V10Runtime
     public IEditableOutputService EditableOutputs { get; }
     public ITaskInventoryService TaskInventory { get; }
     public IDiagnosticsService Diagnostics { get; }
+    public IVirtualDeviceService VirtualDevices { get; }
+    public ITerminalService Terminal { get; }
+    public IPrototypeService Prototype { get; }
+    public IFilesBrowserService FilesBrowser { get; }
+    public IFilesOrganisationService FilesOrganisations { get; }
+    public IFilesOrganisationTypesService FilesOrganisationTypes { get; }
+    public IFilesSheetService FilesSheets { get; }
+    public IPlannerCalendarService PlannerCalendar { get; }
+    public IPlannerTasksService PlannerTasks { get; }
+    public IPlannerRecurrenceService PlannerRecurrence { get; }
+    public IConnectIdentityService ConnectIdentities { get; }
+    public IConnectMailService ConnectMail { get; }
+    public IConnectSendingService ConnectSending { get; }
+    public IConnectMessagesService ConnectMessages { get; }
+    public IConnectCallsService ConnectCalls { get; }
+    public IAutomationLibraryService AutomationLibrary { get; }
+    public IAutomationGraphService AutomationGraph { get; }
+    public IAutomationRunsService AutomationRuns { get; }
+    public IMapsPlacesService MapsPlaces { get; }
+    public IMapsRoutesService MapsRoutes { get; }
+    public IMapsNavigationService MapsNavigation { get; }
+    public IProjectorGalleryService ProjectorGallery { get; }
+    public IProjectorSessionsService ProjectorSessions { get; }
+    public IProjectorControlsService ProjectorControls { get; }
+    public IProjectorRecoveryService ProjectorRecovery { get; }
+    public IProjectorLauncherService ProjectorLauncher { get; }
+    public IProjectorLauncherLayoutService ProjectorLauncherLayout { get; }
+    public ICollectionBrowsingService CollectionBrowsing { get; }
+    public ICollectionAuthoringService CollectionAuthoring { get; }
+    public IFrameWorkspaceService FrameWorkspace { get; }
+    public IFrameToolsService FrameTools { get; }
+    public IFrameLayersService FrameLayers { get; }
+    public IFrameMasksService FrameMasks { get; }
+    public IFrameExportService FrameExport { get; }
+    public IWaveTransportService WaveTransport { get; }
+    public IWaveClipEditingService WaveClipEditing { get; }
+    public IWaveMixerService WaveMixer { get; }
+    public IWaveStemExportService WaveStemExport { get; }
+    public IMotionWorkspaceService MotionWorkspace { get; }
+    public IMotionEditingService MotionEditing { get; }
+    public IMotionPropertiesService MotionProperties { get; }
+    public IMotionRenderService MotionRender { get; }
+    public ISculptWorkspaceService SculptWorkspace { get; }
+    public ISculptEditingService SculptEditing { get; }
+    public ISculptAssetsService SculptAssets { get; }
+    public IMediaAuthoringService MediaAuthoring { get; }
+    public ISharedAuthoringService SharedAuthoring { get; }
+    public IBoardsWorkspaceService BoardsWorkspace { get; }
+    public IBoardsNavigationService BoardsNavigation { get; }
+    public IBoardsLayoutService BoardsLayout { get; }
+    public IBoardsContentService BoardsContent { get; }
+    public IBoardsInkService BoardsInk { get; }
+    public IBoardsDataLinkService BoardsDataLink { get; }
+    public IBoardsExpertService BoardsExpert { get; }
+    public IBoardsSavingService BoardsSaving { get; }
+    public IWriteWorkspaceService WriteWorkspace { get; }
+    public IWriteLayoutService WriteLayout { get; }
+    public IWriteContentService WriteContent { get; }
+    public IWriteReviewService WriteReview { get; }
+    public IWriteOutputService WriteOutput { get; }
+    public IPresentWorkspaceService PresentWorkspace { get; }
+    public IPresentCommandsService PresentCommands { get; }
+    public IPresentSlidesService PresentSlides { get; }
+    public IPresentLayoutsService PresentLayouts { get; }
+    public IPresentPropertiesService PresentProperties { get; }
+    public IPresentInsertService PresentInsert { get; }
+    public IPresentDataService PresentData { get; }
+    public IPresentSemanticInkService PresentSemanticInk { get; }
+    public IPresentTransitionsService PresentTransitions { get; }
+    public IPresentTransitionTimingService PresentTransitionTiming { get; }
+    public IPresentActionsService PresentActions { get; }
+    public IPresentActionsGraphService PresentActionsGraph { get; }
+    public IPresentActionsInspectorService PresentActionsInspector { get; }
+    public IPresentPlaybackService PresentPlayback { get; }
+    public IPresentPlaybackControlsService PresentPlaybackControls { get; }
+    public IPresentVariantsService PresentVariants { get; }
+    public IPresentVariantCompareService PresentVariantCompare { get; }
+    public IPresentVariantMergeService PresentVariantMerge { get; }
+    public IPresentOutputAccessibilityService PresentOutputAccessibility { get; }
+    public ICanvasShellService CanvasShell { get; }
+    public ICanvasToolsService CanvasTools { get; }
+    public ICanvasSettingsService CanvasSettings { get; }
+    public ICanvasDocumentService CanvasDocument { get; }
+    public ICanvasPenService CanvasPen { get; }
+    public ICanvasPenPresetsService CanvasPenPresets { get; }
+    public ICanvasInputService CanvasInput { get; }
+    public ICanvasEraseService CanvasErase { get; }
+    public ICanvasSelectionService CanvasSelection { get; }
+    public ICanvasOrganiseService CanvasOrganise { get; }
+    public ICanvasLayersService CanvasLayers { get; }
+    public ICanvasLayerEditorService CanvasLayerEditor { get; }
+    public ICanvasInsertService CanvasInsert { get; }
+    public ICanvasAgentService CanvasAgent { get; }
+    public ICanvasToolsCatalogueService CanvasToolsCatalogue { get; }
+    public ICanvasColourFillService CanvasColourFill { get; }
+    public ICanvasOutputContinuityService CanvasOutputContinuity { get; }
+    public IFlowWorkspaceService FlowWorkspace { get; }
+    public IFlowOutlineService FlowOutline { get; }
+    public IFlowInsertionService FlowInsertion { get; }
+    public IFlowReferenceService FlowReference { get; }
+    public IFlowBlocksService FlowBlocks { get; }
+    public IFlowPlacementService FlowPlacement { get; }
+    public IFlowSourcesService FlowSources { get; }
+    public IFlowReturnRefreshService FlowReturnRefresh { get; }
+    public IFlowDiscoverySharingService FlowDiscoverySharing { get; }
+    public IFlowDistributionService FlowDistribution { get; }
+    public IDecksService Decks { get; }
+    public IDecksContentReviewService DecksContentReview { get; }
+    public IDecksCollectionService DecksCollection { get; }
+    public IDecksSearchService DecksSearch { get; }
+    public IDecksSessionService DecksSession { get; }
+    public IDecksReviewStackService DecksReviewStack { get; }
+    public IDecksRatingService DecksRating { get; }
+    public IDecksEditorService DecksEditor { get; }
+    public IDecksPropertiesService DecksProperties { get; }
+    public IDecksBulkService DecksBulk { get; }
+    public IDecksResponsiveService DecksResponsive { get; }
+    public IFormsBuilderService FormsBuilder { get; }
+    public IFormsInspectorService FormsInspector { get; }
+    public IFormsContentService FormsContent { get; }
+    public IFormsFieldsService FormsFields { get; }
+    public IFormsResponsesService FormsResponses { get; }
+    public IFormsMarkingService FormsMarking { get; }
+    public IFormsLogicService FormsLogic { get; }
+    public IFormsModesService FormsModes { get; }
+    public IFormsThemePreviewService FormsThemePreview { get; }
+    public IFormsPublicationService FormsPublication { get; }
+    public IFormsRespondentService FormsRespondent { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
     public Session OwnerSession { get; private set; } = new("", "", "", null, default, null, "", new Scope("", "", ""), "");
     public RequestContext OwnerContext { get; private set; } = RequestContext.For(new PrincipalRef("user:jacob", PrincipalKind.User), new Scope("local", "main", "user:jacob"));
     public string? RecoveryCode { get; private set; }
+
+    private static ActionAuthorisationPolicy OperationRuntimeActionPolicy(string dataDirectory) => new(
+        "runtime-operation-policy",
+        "Autonomous",
+        dataDirectory,
+        AllowedCategories:
+        [
+            "operation.pure", "operation.localread", "operation.localwrite",
+            "operation.externalreversible", "operation.externalirreversible",
+            "application.automation", "ai.tool", "automation.background",
+            "shell.command", "powershell", "python", "generated-script",
+            "mcp.tool", "subagent.delegation", "browser", "network",
+            "filesystem.read", "filesystem.write", "filesystem.delete",
+            "docs.read", "build.test", "scheduled.background"
+        ],
+        ExcludedPaths: [$"{dataDirectory.TrimEnd('/', '\\')}/.env", $"{dataDirectory.TrimEnd('/', '\\')}/.git"],
+        ProtectedApplications: ["Easy Anti-Cheat", "FortniteLauncher", "Windows Security"],
+        ProtectedDirectories: [],
+        AllowedDomains: [],
+        DeniedDomains: [],
+        ProhibitedCategories: ["privileged", "security.config", "auth.credential"],
+        ProhibitedKeywords: ["disable antivirus", "disable firewall", "bypass anti-cheat", "patch anti-cheat"],
+        AllowNetwork: true,
+        AllowElevation: false,
+        MaxDeletionCount: 20,
+        MaxWriteBytes: 10_000_000,
+        RequireAuthenticatedApprovalForIrreversible: false,
+        SemanticReviewEnabled: true);
 
     public static async Task<V10Runtime> CreateAsync(string dataDirectory, string ownerPassword, string ownerId = "user:jacob", string tenant = "local", string workspace = "main")
     {

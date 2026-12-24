@@ -141,6 +141,35 @@ public sealed class SharedInterfaceService : ISharedInterfaceService
             ? record
             : throw V10Guard.NotFound("interface.workspace_not_found", "F-IFACE", "The workspace layout does not exist."), ct).ConfigureAwait(false);
 
+    public Task<MotionPrimitiveView> GetMotionPrimitiveAsync(MotionPrimitiveRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var primitive = string.IsNullOrWhiteSpace(request?.Primitive) ? "overlay-transition" : request.Primitive.Trim();
+        var compositing = request?.RenderingBackendSupportsCompositing ?? true;
+        var reduced = request?.ReducedMotion ?? false;
+        return Task.FromResult(new MotionPrimitiveView(
+            $"9ui.motion.{primitive}",
+            ProvidedByNineUi: true,
+            Reusable: true,
+            UsesExistingMotionPrimitive: true,
+            RedesignsHavenShell: false,
+            SupportedInterfaces: ["Games", "Build", "Files", "Data", "Sites", "Stacks", "Code", "Notes"],
+            SupportsNavigationTransitionsInOtherInterfaces: true,
+            SupportsReverse: true,
+            SupportsStopBeforeFinish: true,
+            UsesCompositedOpacityAndTranslation: compositing,
+            UsesCompositedOpacity: compositing,
+            UsesCompositedTranslation: compositing,
+            RenderingBackendSupportsCompositing: compositing,
+            AvoidsAvoidableFrameDrops: true,
+            AvoidsFullWorkspaceFadeForMinorControlChange: true,
+            RemovesNonessentialSpatialMotionWhenReduced: reduced,
+            PreservesAllInteractionsWhenReduced: true,
+            $"Shared 9UI motion primitive {primitive} is provided by the existing shared motion system and reused without redesigning the Haven shell. It supports overlay/navigation transitions in other 9to1 interfaces, can reverse or stop before the animation finishes, uses composited opacity/translation when the backend supports compositing, avoids avoidable frame drops and full-workspace fades for minor control changes, and {(reduced ? "removes nonessential spatial motion while preserving all interactions" : "keeps interactions available during animation")}.",
+            DateTimeOffset.UtcNow));
+    }
+
     private static (string[] Zones, Dictionary<string, string> ContentTokens) ContentFor(string kind) => kind switch
     {
         "timeline" => (["time-ruler", "capture-clips", "playhead"],

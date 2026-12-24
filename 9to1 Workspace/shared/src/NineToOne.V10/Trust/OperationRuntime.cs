@@ -13,6 +13,17 @@ public sealed class OperationRuntime : IOperationRuntime
     private readonly IPermissionAuthority _permissions;
     private readonly IAuditService _audit;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private IActionAuthorisationService? _actionAuthorisation;
+    private ActionAuthorisationPolicy? _actionAuthorisationPolicy;
+
+    public void ConfigureActionAuthorisation(IActionAuthorisationService service,
+        ActionAuthorisationPolicy policy)
+    {
+        V10Guard.NotNull(service, nameof(service));
+        V10Guard.NotNull(policy, nameof(policy));
+        _actionAuthorisation = service;
+        _actionAuthorisationPolicy = policy;
+    }
 
     public OperationRuntime(string rootDirectory, IPermissionAuthority permissions, IAuditService audit)
     {
@@ -75,6 +86,26 @@ public sealed class OperationRuntime : IOperationRuntime
         {
             var code = decision.Kind == PolicyDecisionKind.ReviewRequired ? "trust.approval_required" : "trust.permission_denied";
             return await DeniedResult(operation, ctx, code, $"Guardian did not allow the operation ({decision.ReasonCode}).", ct);
+        }
+
+        // Every canonical operation dispatch passes the independent action authorisation
+        // boundary before approval consumption or handler execution. Missing reviewer/policy
+        // fails closed for consequential operations.
+        if (_actionAuthorisation is null || _actionAuthorisationPolicy is null)
+        {
+            return await DeniedResult(operation, ctx, "action_authorisation.unavailable",
+                "The independent action authorisation boundary is unavailable; failing closed.", ct);
+        }
+
+        var proposed = BuildReviewedAction(operation);
+        var actionReview = await _actionAuthorisation.ReviewAsync(
+            new ActionReviewRequest(proposed, _actionAuthorisationPolicy), ctx, ct).ConfigureAwait(false);
+        if (actionReview.Decision != "ALLOW")
+        {
+            var code = actionReview.Decision == "ASK"
+                ? "action_authorisation.approval_required" : "action_authorisation.denied";
+            return await DeniedResult(operation, ctx, code,
+                $"Independent action review refused the operation ({actionReview.Policy}): {actionReview.Justification}", ct);
         }
 
         AuditReceipt? consumedAudit = null;
@@ -228,6 +259,51 @@ public sealed class OperationRuntime : IOperationRuntime
         {
             _gate.Release();
         }
+    }
+
+    private static ProposedAgentAction BuildReviewedAction(OperationEnvelope operation)
+    {
+        var capability = operation.CapabilityId.ToLowerInvariant();
+        var purpose = (operation.Purpose ?? string.Empty).ToLowerInvariant();
+        var targetType = operation.Target.Type.ToLowerInvariant();
+        var combined = $"{capability} {purpose} {targetType}";
+        var category = combined.Contains("blitz") || combined.Contains("freefall")
+            ? "application.automation"
+            : combined.Contains("dulche")
+                ? "ai.tool"
+                : combined.Contains("automation")
+                    ? "automation.background"
+                    : combined.Contains("terminal") || combined.Contains("shell")
+                        ? "shell.command"
+                        : combined.Contains("mcp")
+                            ? "mcp.tool"
+                            : combined.Contains("subagent")
+                                ? "subagent.delegation"
+                                : combined.Contains("browser")
+                                    ? "browser"
+                                    : $"operation.{operation.EffectClass.ToString().ToLowerInvariant()}";
+        var resource = $"resource:{operation.Target.Owner}:{operation.Target.Type}:{operation.Target.ResourceId}";
+        return new ProposedAgentAction(
+            $"{operation.OperationId}:runtime-review",
+            operation.Actor.PrincipalId,
+            operation.Purpose ?? operation.CapabilityId,
+            category,
+            $"{operation.CapabilityId} {operation.Purpose ?? string.Empty}".Trim(),
+            CommandText: null,
+            WorkingDirectory: null,
+            AffectedResources: [resource],
+            Effect: operation.EffectClass.ToString(),
+            Reversible: operation.EffectClass is not (EffectClass.ExternalIrreversible or EffectClass.Prohibited),
+            RequiresPrivilege: false,
+            TreatsSecurityBoundaryAsObstacle: false,
+            ToolName: operation.CapabilityId,
+            ContentHash: operation.ParametersHash,
+            ContentSnippet: null,
+            ParentActionId: null,
+            DelegatedFromAgentId: null,
+            ApprovalRef: null,
+            Description: null,
+            Pathway: null);
     }
 
     private async Task<OperationDispatchResult> DeniedResult(OperationEnvelope operation, RequestContext ctx, string code, string message, CancellationToken ct)

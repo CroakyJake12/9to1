@@ -227,4 +227,5 @@ public interface ISharedInterfaceService
     Task<WorkspaceLayoutView> RegisterWorkspaceAsync(WorkspaceLayoutRegistration request, RequestContext ctx, CancellationToken ct = default);
     Task<WorkspaceLayoutView> InspectWorkspaceAsync(string appId, RequestContext ctx, CancellationToken ct = default);
     Task<InterfaceAppearanceReceipt> ApplyAppearanceAsync(string themeId, RequestContext ctx, CancellationToken ct = default);
+    Task<MotionPrimitiveView> GetMotionPrimitiveAsync(MotionPrimitiveRequest request, RequestContext ctx, CancellationToken ct = default);
 }
