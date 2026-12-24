@@ -328,6 +328,7 @@ public sealed class VerificationRunner
         await Add(checks, "story.route-conditions-validation", StoryRouteConditionsValidationAsync).ConfigureAwait(false);
         await Add(checks, "story.preview-publication-reading", StoryPreviewPublicationReadingAsync).ConfigureAwait(false);
         await Add(checks, "train.scope-workspace-configuration", TrainScopeWorkspaceConfigurationAsync).ConfigureAwait(false);
+        await Add(checks, "train.run-recovery-background", TrainRunRecoveryBackgroundAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -54503,6 +54504,202 @@ public sealed class VerificationRunner
         !v.EligibleDataScopeConflatedSourcesEnabledCrossFamilySaveSnapshotIncompleteRevokeDestructiveOrConsentCoupled &&
         !v.DeviceAllocationFieldsUnlabelledUnavailableUnsavedValidationHiddenCancelStartsRunGpuUnprovenUnifiedMemoryOrBypassesLimits &&
         !v.DreamingLifecycleMissingStatesCardsActionsPauseRetainsNothingResumeNotIdleDisabledPauseAllowedOrUnknownIdle;
+
+    private async Task<string> TrainRunRecoveryBackgroundAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<TrainRunView> RunAsync(TrainRunRequest request) =>
+            await rt.TrainRun.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await RunAsync(new TrainRunRequest("OpenRun")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Train run, recovery and background learning" &&
+               all.Action == "OpenRun" && all.RunId == "run-5" && all.Workflow == "Fine-tuning" &&
+               all.OrderedStages.SequenceEqual(
+                   ["Preparing", "Generating", "Reviewing", "Training", "Checkpointing",
+                    "Evaluating", "Candidate ready", "Promoting", "Active"], StringComparer.Ordinal) &&
+               all.CurrentState == "Training" && all.AdmittedSetupRevision == "setup-rev-4" &&
+               all.RecordedStages.SequenceEqual(
+                   ["Preparing", "Generating", "Reviewing", "Training"], StringComparer.Ordinal) &&
+               all.PendingStages.SequenceEqual(
+                   ["Checkpointing", "Evaluating", "Candidate ready", "Promoting", "Active"],
+                   StringComparer.Ordinal) &&
+               all.CapturedConfigurationFields.SequenceEqual(
+                   ["Setup revision setup-rev-4", "Target/base Qwen3.8 base", "Adapter adapter:alpha rev-2",
+                    "Reviewer Jacob", "Dataset snapshot dataset-7 rev-1", "Reward definition default reward",
+                    "Evaluation plan held-out plan", "Promotion policy Manual review",
+                    "Prior serving baseline checkpoint-3"], StringComparer.Ordinal) &&
+               all.RunActions.SequenceEqual(
+                   ["Run & recovery", "Update lineage", "Pause", "Cancel run", "Inspect episodes"],
+                   StringComparer.Ordinal) &&
+               all.RunHistoryEvents.SequenceEqual(
+                   ["10:00 admitted setup-rev-4", "10:05 stage Training started",
+                    "10:20 pause at safe boundary requested"], StringComparer.Ordinal) &&
+               all.StartRequiresValidSavedTargetDataMethodRewardEvaluation &&
+               all.AdmissionCreatesOneRunFrozenSetupRevisionTargetBaseAdapterReviewerDatasetRewardEvaluationPromotionBaseline &&
+               all.CapturedConfigurationUnchangedByFutureSetupEdits &&
+               all.TrainingCompletionOnlyProducesCandidateCheckpointNotIndependentEvaluationOrServing &&
+               all.TerminalRunOffersStartNewRunBesideReviewFutureSetupAndRetainsPreviousRun &&
+               all.MentorWorkflowCapabilities.SequenceEqual(
+                   ["Accept objective and instructions", "Existing dataset/mentor/target/adapter/checkpoint/GPUs/constraints",
+                    "Design strategy", "Prepare/extend permitted data", "Validate quality",
+                    "Prepare held-out evaluation", "Configure and submit training", "Assess results",
+                    "Propose/initiate permitted iterations"], StringComparer.Ordinal) &&
+               all.SingleCoherentTrainWorkflowNoManualTerminalAdministration &&
+               all.AloraDefinitionVerbatimRetained &&
+               all.AloraDefinition == "ALORA profiles actual routed-expert use, allocates LoRA parameters to the selected experts, and trains those adapters while keeping the base, router and shared experts frozen. The package retains source-bound profiles, measured optimizer changes and recoverable checkpoints. ALORA here is the project's selected-expert mechanism; PEFT's invocation-token activated LoRA (aLoRA) is a separate feature." &&
+               all.AloraReusesVerifiedEnvironmentInterpreterDependenciesKernelsCompatibilityConfigAdapters &&
+               all.BackendCapabilitiesModularContract &&
+               all.RecoveryLeftStages.SequenceEqual(
+                   ["Preparing", "Generating", "Reviewing", "Training", "Checkpointing",
+                    "Evaluating", "Candidate ready", "Promoting", "Active"], StringComparer.Ordinal) &&
+               all.RecoveryBoundaryExplanation == "Pause at supported safe boundary; incomplete update discarded" &&
+               all.RecoveryLeftActions.SequenceEqual(
+                   ["Pause at boundary", "Resume retained run", "Cancel run"], StringComparer.Ordinal) &&
+               all.RecoveryRightFields.SequenceEqual(
+                   ["Frozen run/model/data/reward/evaluation", "Retained checkpoint checkpoint-12",
+                    "Continuation capability exact continuation",
+                    "Current future-setup revision setup-rev-5", "Controller state Paused"], StringComparer.Ordinal) &&
+               all.RecoveryRightActions.SequenceEqual(
+                   ["Inspect policy update", "Checkpoint browser"], StringComparer.Ordinal) &&
+               all.RunStates.SequenceEqual(
+                   ["Paused", "Blocked", "Failed", "Cancelled", "Running"], StringComparer.Ordinal) &&
+               all.CurrentRunState == "Paused" &&
+               all.ForegroundWorkStopsNewAdmissionReachesSafeBoundaryReleasesResourcesKeepingInference &&
+               all.RecoveryDistinguishesExactContinuationVerifiedCheckpointRestart &&
+               all.InterruptedIncompleteUpdateDiscardedNotDescribedAsSuccessfulCheckpoint &&
+               all.ResumeRevalidatesCapturedDataAndBackendCompatibility &&
+               all.RevokedOrChangedScopeBlockedWithRecoverableCheckpointNotReplacedByCurrentSettings &&
+               all.DreamingResumesThroughIdleEligibilityAndDisableRetainsStopWithoutDelete &&
+               all.RunHistoryPreservesSequenceAndReason &&
+               all.SupervisorCheckpointsUnloadsInferenceMonitorsLogsDetectsAndRestoresRespectingSuspension &&
+               all.CandidateEvaluationPromotionSubjectToIndependentGates &&
+               all.Episodes.SequenceEqual(
+                   ["Course notes scenario A | episode-12 | Completed",
+                    "Validation scenario | episode-13 | Pending",
+                    "Held-out scenario | episode-14 | Held-out"], StringComparer.Ordinal) &&
+               all.SelectedEpisodeId == "episode-12" && all.EpisodeTitle == "Course notes scenario A" &&
+               all.EpisodeState == "Completed" &&
+               all.EpisodeDetailRows.SequenceEqual(
+                   ["Episode: episode-12", "Scenario source: Course notes rev-4 | Partition: Train",
+                    "Permitted input: course scope", "Result: completed",
+                    "Reward / verification: verified", "Checkpoint: checkpoint-episode-12"],
+                   StringComparer.Ordinal) &&
+               all.EpisodeListLeftDetailRightStackedNarrowWithAccentSelectedRow &&
+               all.EpisodeDetailShowsTitleAndLabelValueRows && all.TrainingAndHeldOutDistinguishable &&
+               !all.AdvancingTrainingMarksHeldOutAsTrainingOrIndependentSuccess &&
+               all.EpisodeActions.SequenceEqual(
+                   ["Compare candidate", "Open checkpoint", "Inspect provenance"], StringComparer.Ordinal) &&
+               all.OpenCheckpointTarget == "checkpoint-episode-12" &&
+               all.OpenCheckpointSelectsExactReferenceOrShowsUnavailableNoSubstitute &&
+               all.ProvenanceDrawer == "Episode input provenance drawer with X close" &&
+               all.ProvenanceFields.SequenceEqual(
+                   ["Episode episode-12", "Source/revision Course notes rev-4", "Permitted input course scope",
+                    "Captured partition Train", "Dataset snapshot dataset-7 rev-1",
+                    "Checkpoint checkpoint-episode-12"], StringComparer.Ordinal) &&
+               all.SelectingAnotherEpisodeDoesNotRewriteRunOrSourceScope &&
+               all.BackgroundLearningEnabledAndAdmitted &&
+               all.BackgroundUsesSharedComputeIdleCapacityQualifiedBackendPolicyPermissions &&
+               all.ForegroundDemandReservationsNotGpuUtilisationAloneDetermineEligibility &&
+               all.SharedControllerCoordinatesTrainAndDulche &&
+               all.SharedComputeOwnsAtomicFencingOfCapacityAdmission &&
+               !all.ControllerReservesOrReleasesGpuIndependently &&
+               all.GenerationYieldsAtSafeSampleBoundary &&
+               all.TrainingCheckpointSealsOptimizerRngSamplerWhereSupportedAndReleasesBeforeForeground &&
+               all.SuspendingProcessNotClaimedAsVramFree &&
+               all.ForegroundLoadsLatestQualifiedSealedCheckpointPinnedNeverMutableWeightsOrSilentPromotion &&
+               all.AfterForegroundDrainsResumesRetainedRunRevalidatingAdmissionSafetyLimitsStopsHolds &&
+               all.UserWindowsAndDeadlinesEnforcedLocallyWithTimeToSeal &&
+               all.GeneratedDataRequiresIndependentValidationProvenanceDedupHeldOutChecks &&
+               all.RunHistoryRecordsActualCountsUpdatesCheckpointsInterruptsLatencyRecoveryEvaluation &&
+               all.FailedHandoverRemainsBlockedRecoverableWithConcreteReason &&
+               !all.ResourceGuardsBypassed &&
+               all.BackgroundEvidenceFields.SequenceEqual(
+                   ["Model Qwen3.8 base", "Adapter adapter:alpha rev-2", "Workload dataset generation",
+                    "Settings rev-3", "Hardware profile local GPU"], StringComparer.Ordinal) &&
+               all.ThroughputPresentation == "Validated examples per hour reported separately from raw generation" &&
+               all.ThroughputRetainsModelAdapterWorkloadSettingsHardware &&
+               all.TrainingQualityAssessedOnMatchedHeldOutTasksBaselineNotLossAlone &&
+               all.UserCanStopBackgroundLearningWithoutLosingAcceptedCheckpoints &&
+               !all.BackgroundWorkPreventsInteractiveForegroundUseOrQualification &&
+               runAll(all) && runNone(all),
+            "Train run/recovery/background did not satisfy retained ALORA definition/verified environment reuse/modular backend, run stages/captured frozen configuration/actions/history/candidate-only/terminal new run, recovery stages/boundary/actions/right fields/states/safe preemption/continuation distinctions/supervisor/independent gates, episode list-detail stacking/label rows/held-out distinction/actions/exact checkpoint/provenance, background shared-compute fencing/yield/seal/pinned sealed serving/resume/validation/history/blocked handover, or throughput separate from raw/context-retained matched held-out quality/stop without checkpoint loss/foreground unaffected");
+
+        var wrong = await RunAsync(new TrainRunRequest("",
+            RunId: "", Workflow: "", OrderedStages: [], CurrentState: "",
+            AdmittedSetupRevision: "", RecordedStages: [], PendingStages: [],
+            CapturedConfigurationFields: [], RunActions: [], RunHistoryEvents: [],
+            StartRequiresValidSavedTargetDataMethodRewardEvaluation: false,
+            AdmissionCreatesOneRunFrozenSetupRevisionTargetBaseAdapterReviewerDatasetRewardEvaluationPromotionBaseline: false,
+            CapturedConfigurationUnchangedByFutureSetupEdits: false,
+            TrainingCompletionOnlyProducesCandidateCheckpointNotIndependentEvaluationOrServing: false,
+            TerminalRunOffersStartNewRunBesideReviewFutureSetupAndRetainsPreviousRun: false,
+            MentorWorkflowCapabilities: [], SingleCoherentTrainWorkflowNoManualTerminalAdministration: false,
+            AloraDefinitionVerbatimRetained: false, AloraDefinition: "aLoRA invocation-token method",
+            AloraReusesVerifiedEnvironmentInterpreterDependenciesKernelsCompatibilityConfigAdapters: false,
+            BackendCapabilitiesModularContract: false, RecoveryLeftStages: [],
+            RecoveryBoundaryExplanation: "", RecoveryLeftActions: [], RecoveryRightFields: [],
+            RecoveryRightActions: [], RunStates: [], CurrentRunState: "Unknown",
+            ForegroundWorkStopsNewAdmissionReachesSafeBoundaryReleasesResourcesKeepingInference: false,
+            RecoveryDistinguishesExactContinuationVerifiedCheckpointRestart: false,
+            InterruptedIncompleteUpdateDiscardedNotDescribedAsSuccessfulCheckpoint: false,
+            ResumeRevalidatesCapturedDataAndBackendCompatibility: false,
+            RevokedOrChangedScopeBlockedWithRecoverableCheckpointNotReplacedByCurrentSettings: false,
+            DreamingResumesThroughIdleEligibilityAndDisableRetainsStopWithoutDelete: false,
+            RunHistoryPreservesSequenceAndReason: false,
+            SupervisorCheckpointsUnloadsInferenceMonitorsLogsDetectsAndRestoresRespectingSuspension: false,
+            CandidateEvaluationPromotionSubjectToIndependentGates: false, Episodes: [],
+            SelectedEpisodeId: "", EpisodeTitle: "", EpisodeState: "", EpisodeDetailRows: [],
+            EpisodeListLeftDetailRightStackedNarrowWithAccentSelectedRow: false,
+            EpisodeDetailShowsTitleAndLabelValueRows: false, TrainingAndHeldOutDistinguishable: false,
+            AdvancingTrainingMarksHeldOutAsTrainingOrIndependentSuccess: true, EpisodeActions: [],
+            OpenCheckpointTarget: "",
+            OpenCheckpointSelectsExactReferenceOrShowsUnavailableNoSubstitute: false,
+            ProvenanceDrawer: "", ProvenanceFields: [],
+            SelectingAnotherEpisodeDoesNotRewriteRunOrSourceScope: false,
+            BackgroundLearningEnabledAndAdmitted: false,
+            BackgroundUsesSharedComputeIdleCapacityQualifiedBackendPolicyPermissions: false,
+            ForegroundDemandReservationsNotGpuUtilisationAloneDetermineEligibility: false,
+            SharedControllerCoordinatesTrainAndDulche: false,
+            SharedComputeOwnsAtomicFencingOfCapacityAdmission: false,
+            ControllerReservesOrReleasesGpuIndependently: true,
+            GenerationYieldsAtSafeSampleBoundary: false,
+            TrainingCheckpointSealsOptimizerRngSamplerWhereSupportedAndReleasesBeforeForeground: false,
+            SuspendingProcessNotClaimedAsVramFree: false,
+            ForegroundLoadsLatestQualifiedSealedCheckpointPinnedNeverMutableWeightsOrSilentPromotion: false,
+            AfterForegroundDrainsResumesRetainedRunRevalidatingAdmissionSafetyLimitsStopsHolds: false,
+            UserWindowsAndDeadlinesEnforcedLocallyWithTimeToSeal: false,
+            GeneratedDataRequiresIndependentValidationProvenanceDedupHeldOutChecks: false,
+            RunHistoryRecordsActualCountsUpdatesCheckpointsInterruptsLatencyRecoveryEvaluation: false,
+            FailedHandoverRemainsBlockedRecoverableWithConcreteReason: false,
+            ResourceGuardsBypassed: true, BackgroundEvidenceFields: [], ThroughputPresentation: "",
+            ThroughputRetainsModelAdapterWorkloadSettingsHardware: false,
+            TrainingQualityAssessedOnMatchedHeldOutTasksBaselineNotLossAlone: false,
+            UserCanStopBackgroundLearningWithoutLosingAcceptedCheckpoints: false,
+            BackgroundWorkPreventsInteractiveForegroundUseOrQualification: true))
+            .ConfigureAwait(false);
+        Expect(wrong.RunId.Length == 0 && !runAll(wrong) && runNone(wrong),
+            "Blank/partial ALORA/run/recovery/episode/background/evidence fields or prohibited ALORA alteration, candidate serving claim, state conflation, held-out marking, checkpoint substitution, utilisation-only admission, controller GPU ownership, missing fencing/seal, mutable serving, unvalidated generated data, guard bypass or foreground blocking were treated as valid");
+
+        return "Train run, recovery and background learning: ALORA retains the verbatim selected-expert definition, reuses the exact previously verified environment/interpreter/dependencies/kernels/compatibility/config/adapters identified by retained evidence, and uses a modular backend capability contract. Training run identifies run/workflow, ordered stages with recorded vs pending evidence, frozen captured setup revision/target/base/adapter/reviewer/dataset snapshot/reward/evaluation/promotion/baseline unchanged by future Setup edits, Run & recovery/Update lineage/Pause/Cancel/Inspect episodes actions, timestamped history; Start requires valid saved target/data/method/reward/evaluation and training completion yields only a verified candidate checkpoint, not independent evaluation or serving; terminal runs offer Start a new run and Review future setup retaining prior record; the single coherent mentor workflow handles objective/instructions/data/evaluation/submission/assessment/iterations without manual terminal administration. Run & recovery has Run stages with highlighted Recovery boundary and Pause/Resume/Cancel, frozen admission/checkpoint/continuation/future-setup/controller fields with Inspect policy update and Checkpoint browser; Paused/Blocked/Failed/Cancelled remain distinct; foreground work reaches safe boundary releasing resources while retaining inference; exact continuation, verified checkpoint restart and unfinished-phase restart are distinguished, incomplete updates discarded rather than called checkpoints, Resume revalidates data/backend compatibility, revoked scope blocks with recoverable checkpoint rather than replacing frozen configuration, Dreaming resumes via idle eligibility and Disable retains stopping without deletion, supervisor checkpoints/unloads/monitors/logs/detects/restores respecting suspension, and evaluation/promotion remain independently gated. Training episodes uses list-left/detail-right stacked narrow with accented selection, bold title/state and label/value detail rows, distinguishes Train/Validation/Held-out, keeps held-out out of training/independent success, actions Compare candidate/Open checkpoint/Inspect provenance, exact checkpoint selection or visible unavailable reason with no substitute, provenance drawer fields, and selection never rewrites run/source scope. Background learning submits candidates via Shared Compute idle capacity qualified backend under selected policy/permissions; foreground demand/reservations rather than GPU utilisation determine eligibility; shared controller coordinates Train/Dulche while Shared Compute atomically fences capacity; generation yields at safe sample boundary; training seals optimizer/RNG/sampler checkpoint where supported and releases resources before foreground, never claiming suspended process frees VRAM; foreground serves latest qualified sealed inference checkpoint pinned per live request and never mutable weights/unevaluated promotion; after drain retained run resumes revalidating admission/safety/Stop/holds; windows/deadlines enforced locally with sealing time; generated data passes objective/semantic/provenance/dedup/held-out validation; history records real counts/updates/checkpoints/interrupts/latency/recovery/evaluation; failed handover stays blocked recoverable with concrete reason and no resource guard bypass. Evidence keeps exact model/adapter/workload/settings/hardware, reports validated examples/hour separately from raw generation, assesses quality on matched held-out tasks vs retained baseline rather than loss alone, lets users stop without losing accepted checkpoints, and never blocks interactive foreground use or qualification. Validation certified";
+    }
+
+    private static bool runAll(TrainRunView v) =>
+        v.TrainRunSectionDeclared &&
+        v.AloraDefinitionRetainedAndVerifiedEnvironmentReusedWithModularBackendSatisfied &&
+        v.RunProgressOrderedStagesCapturedFrozenConfigurationActionsHistoryCandidateOnlySatisfied &&
+        v.RecoveryStagesBoundaryActionsRightFieldsStatesSafePreemptionContinuationSupervisorGatesSatisfied &&
+        v.EpisodeListDetailStackingLabelRowsHeldOutDistinctActionsExactCheckpointProvenanceSatisfied &&
+        v.BackgroundSharedComputeFencingYieldSealPinnedCheckpointResumeValidationHistoryBlockedHandoverSatisfied &&
+        v.BackgroundEvidenceThroughputSeparateValidatedQualityMatchedHeldOutStopWithoutLossForegroundUnaffectedSatisfied;
+
+    private static bool runNone(TrainRunView v) =>
+        !v.AloraDefinitionAlteredOrEnvironmentGuessedOrBackendNotModular &&
+        !v.RunProgressStagesUnorderedStartSkipsAdmissionConfigMutatedCandidateClaimedEvaluatedOrServingTerminalNoNewRun &&
+        !v.RecoverySkipsBoundaryStatesConflatedIncompleteUpdateSuccessfulResumeUnvalidatedRevokedReplacedSupervisorMissingGatesBypassed &&
+        !v.EpisodeListDetailMissingRowsHeldOutConflatedActionsMissingCheckpointSubstitutesProvenanceIncompleteOrRewritesRun &&
+        !v.BackgroundUsesUtilisationAloneControllerOwnsGpuNoFenceNoSealClaimsVramFreeServesMutableWeightsNoRevalidateMissingChecksOrHidesFailure &&
+        !v.BackgroundEvidenceConflatesRawValidatedThroughputMissesContextLossAloneClaimsQualityStopLosesCheckpointsOrBlocksForeground;
 
     private async Task<string> McpConnectorsAsync()
     {

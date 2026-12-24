@@ -2406,6 +2406,14 @@
       "V10-REQ-02188",
       "V10-REQ-02189",
       "V10-REQ-02190"
+    ],
+    "train.run-recovery-background": [
+      "V10-REQ-02191",
+      "V10-REQ-02193",
+      "V10-REQ-02194",
+      "V10-REQ-02195",
+      "V10-REQ-02196",
+      "V10-REQ-02197"
     ]
   },
   "product_checks": [

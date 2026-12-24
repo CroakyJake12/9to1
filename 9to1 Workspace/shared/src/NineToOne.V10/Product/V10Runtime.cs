@@ -344,6 +344,7 @@ public sealed class V10Runtime
         StoryRoutes = new StoryRoutesService();
         StoryReader = new StoryReaderService();
         Train = new TrainService();
+        TrainRun = new TrainRunService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -652,6 +653,7 @@ public sealed class V10Runtime
     public IStoryRoutesService StoryRoutes { get; }
     public IStoryReaderService StoryReader { get; }
     public ITrainService Train { get; }
+    public ITrainRunService TrainRun { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
