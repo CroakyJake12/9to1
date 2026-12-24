@@ -349,6 +349,7 @@ public sealed class V10Runtime
         VoiceVision = new VoiceVisionService();
         VoiceVisionModes = new VoiceVisionModesService();
         VoiceVisionSources = new VoiceVisionSourcesService();
+        VoiceVisionContinuity = new VoiceVisionContinuityService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -662,6 +663,7 @@ public sealed class V10Runtime
     public IVoiceVisionService VoiceVision { get; }
     public IVoiceVisionModesService VoiceVisionModes { get; }
     public IVoiceVisionSourcesService VoiceVisionSources { get; }
+    public IVoiceVisionContinuityService VoiceVisionContinuity { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

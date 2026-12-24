@@ -333,6 +333,7 @@ public sealed class VerificationRunner
         await Add(checks, "voice.entry-live-capture", VoiceEntryLiveCaptureAsync).ConfigureAwait(false);
         await Add(checks, "voice.conversation-modes", VoiceConversationModesAsync).ConfigureAwait(false);
         await Add(checks, "voice.sources-retention-saved-notes", VoiceSourcesRetentionSavedNotesAsync).ConfigureAwait(false);
+        await Add(checks, "voice.continuity-overlay", VoiceContinuityOverlayAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -55398,6 +55399,131 @@ public sealed class VerificationRunner
     private static bool sourcesNone(VoiceVisionSourcesView v) =>
         !v.SourcesMissingBackCardsFieldsOrderUnknownFrameOrOldFrameShownCurrentActionsMissingNonDestructiveLost &&
         !v.SavedNotesMissingExplanationCardsRowsColumnsEmptyStateNarrowWrapInputPropertiesHeaderIdentityChanged;
+
+    private async Task<string> VoiceContinuityOverlayAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<VoiceVisionContinuityView> ContinuityAsync(VoiceVisionContinuityRequest request) =>
+            await rt.VoiceVisionContinuity.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ContinuityAsync(new VoiceVisionContinuityRequest("OpenLive")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Voice & Vision continuity, floating controls and Overlay" &&
+               all.Action == "OpenLive" && all.SessionId == "voice-session-3" &&
+               all.ConversationId == "conversation-7" && all.Mode == "Conversational" &&
+               all.Voice == "Hannah" && all.StateBadge == "Source needs attention" &&
+               all.SourceFailureKind == "Denied microphone access" &&
+               all.SourceFailureExplanation == "Microphone access was denied; other permitted modalities continue." &&
+               all.DistinctFailureStates.SequenceEqual(
+                   ["Denied microphone access", "Lost input", "Unavailable voice route", "Reconnecting"],
+                   StringComparer.Ordinal) &&
+               all.SourceAttentionActions.SequenceEqual(
+                   ["Reconnect", "Choose device"], StringComparer.Ordinal) &&
+               all.BadgeBesideSessionModeDuringFailurePauseStopping &&
+               all.SourceProblemShowsFullWidthAttentionCalloutLeftExplanationRightActions &&
+               all.FailureStatesRemainDistinct &&
+               all.SourceChipsIdentifyRemainingActiveSelectedModalities &&
+               all.LosingOneSourceDoesNotStopAnotherPermittedModality &&
+               all.ReconnectRetainsSessionMaterialAndUnsentDraft &&
+               all.UnavailableVoiceRouteBlocksReconnectUntilReplacedOrAvailable &&
+               all.EndButtonLabel == "Stopping…" && all.EndDisablesRepeatStopWhilePending &&
+               all.EndedAppearsOnlyAfterCaptureAndOutputStop && all.EndedExposesStartSession &&
+               all.NonFaultExplanations.SequenceEqual(
+                   ["Paused explanation in callout", "Stopping explanation in callout",
+                    "Ended explanation in callout"], StringComparer.Ordinal) &&
+               all.PausedStoppingEndedExplanationsUseSameCalloutWithoutSourceFault &&
+               all.RetainedNotesAndSelectedRetentionNotDeleted &&
+               all.CollapseTarget == "Originating Space" &&
+               all.CollapseReturnsToOriginKeepingSessionActive &&
+               all.FloatingPanelPlacement == "Lower-right rounded shadowed panel" &&
+               all.GripLabel == "Move voice controls" &&
+               all.FloatingControls.SequenceEqual(
+                   ["Mode button", "Mute/Unmute", "Captions/Hide captions", "Pause/Resume",
+                    "End", "Sources", "Expand"], StringComparer.Ordinal) &&
+               all.PhaseLine == "Listening · microphone active · camera off · screen not selected" &&
+               all.ModeDrawer == "Voice and session mode drawer" &&
+               all.ModeDrawerFields.SequenceEqual(["Mode", "Voice", "Done"], StringComparer.Ordinal) &&
+               all.ModeDrawerDone == "Done" &&
+               all.GripMovesPanelWithinSafeAreaArrowKeysNoCapture &&
+               all.NarrowControlsWrapLowerRowAboveNavigation &&
+               all.ExpandRestoresFullSession &&
+               all.FloatingPanelAbsentAfterEndOrWhenOtherControlsVisible &&
+               all.OverlayHeading == "Voice Overlay" && all.CloseOverlay == "Close Overlay" &&
+               all.OverlayCards.SequenceEqual(
+                   ["Foreground context", "Continue the conversation"], StringComparer.Ordinal) &&
+               all.ExplicitSelectionBlock.SequenceEqual(
+                   ["Selected item title: Research notes", "Excerpt: Key paragraph from selected item"],
+                   StringComparer.Ordinal) &&
+               all.AttachAction == "Attach selection to session" &&
+               all.OverlayPropertyRows.SequenceEqual(
+                   ["Session: voice-session-3", "Mode: Conversational", "Microphone: active"],
+                   StringComparer.Ordinal) &&
+               all.OverlayCaptureControls.SequenceEqual(
+                   ["Mute/Unmute", "Captions/Hide captions", "Pause/Resume", "End"], StringComparer.Ordinal) &&
+               all.OverlayTypedTextarea == "Typed message" && all.OverlaySend == "Send" &&
+               all.OverlayFullAction == "Full Voice & Vision" &&
+               all.OverlayAdjacentCardsExplicitSelectionAttachAndProperties &&
+               all.AttachAddsOnlyExactAuthorisedSelectionOpeningOverlayDoesNotWidenContext &&
+               all.SendDisabledForEmptyDraftAndContinueConversationLayout &&
+               all.FullVoiceVisionExpandsSameSession &&
+               all.CloseOverlayLeavesActiveSessionInFloatingControlsWhileEndTerminates &&
+               all.NarrowOverlaySingleReadingColumn &&
+               all.ReopeningPresentationDoesNotRestartEndedCapture &&
+               all.FreshStartRevalidatesAcquiresNewLiveAdmission &&
+               all.ActiveBackgroundCaptureIndicatorAndReachableStop &&
+               continuityAll(all) && continuityNone(all),
+            "Voice & Vision continuity/overlay did not satisfy source failure badge beside Session mode/full-width attention callout left explanation right Reconnect+Choose device/distinct denied/lost/route/reconnecting/chips remain/other modality continues/reconnect retains session material draft/unavailable route blocks reconnect/Stopping… disable repeat stop/Ended only after stop/start exposed/non-fault explanations same callout/notes retention preserved, floating collapse keeps session active/rounded shadowed lower-right/grip label and safe-area arrow movement without capture/mode chevron button and phase line/capture and camera Sources/Expand controls/mode drawer Mode+Voice+Done/narrow wrap/expand restores full/absent after end or other controls, or Overlay heading Close/highlighted explicit selection attach and property rows/continue conversation capture controls typed textarea Send disabled empty Full Voice & Vision/exact authorised selection only/narrow single column/reopen doesn't restart/fresh start revalidates/background indicator reachable Stop");
+
+        var wrong = await ContinuityAsync(new VoiceVisionContinuityRequest("",
+            SessionId: "", ConversationId: "", Mode: "", Voice: "", StateBadge: "",
+            SourceFailureKind: "", SourceFailureExplanation: "", DistinctFailureStates: [],
+            SourceAttentionActions: [], BadgeBesideSessionModeDuringFailurePauseStopping: false,
+            SourceProblemShowsFullWidthAttentionCalloutLeftExplanationRightActions: false,
+            FailureStatesRemainDistinct: false,
+            SourceChipsIdentifyRemainingActiveSelectedModalities: false,
+            LosingOneSourceDoesNotStopAnotherPermittedModality: false,
+            ReconnectRetainsSessionMaterialAndUnsentDraft: false,
+            UnavailableVoiceRouteBlocksReconnectUntilReplacedOrAvailable: false,
+            EndButtonLabel: "End", EndDisablesRepeatStopWhilePending: false,
+            EndedAppearsOnlyAfterCaptureAndOutputStop: false, EndedExposesStartSession: false,
+            NonFaultExplanations: [],
+            PausedStoppingEndedExplanationsUseSameCalloutWithoutSourceFault: false,
+            RetainedNotesAndSelectedRetentionNotDeleted: false, CollapseTarget: "",
+            CollapseReturnsToOriginKeepingSessionActive: false, FloatingPanelPlacement: "",
+            GripLabel: "", FloatingControls: [], PhaseLine: "", ModeDrawer: "",
+            ModeDrawerFields: [], ModeDrawerDone: "",
+            GripMovesPanelWithinSafeAreaArrowKeysNoCapture: false,
+            NarrowControlsWrapLowerRowAboveNavigation: false, ExpandRestoresFullSession: false,
+            FloatingPanelAbsentAfterEndOrWhenOtherControlsVisible: false, OverlayHeading: "",
+            CloseOverlay: "", OverlayCards: [], ExplicitSelectionBlock: [], AttachAction: "",
+            OverlayPropertyRows: [], OverlayCaptureControls: [], OverlayTypedTextarea: "",
+            OverlaySend: "", OverlayFullAction: "",
+            OverlayAdjacentCardsExplicitSelectionAttachAndProperties: false,
+            AttachAddsOnlyExactAuthorisedSelectionOpeningOverlayDoesNotWidenContext: false,
+            SendDisabledForEmptyDraftAndContinueConversationLayout: false,
+            FullVoiceVisionExpandsSameSession: false,
+            CloseOverlayLeavesActiveSessionInFloatingControlsWhileEndTerminates: false,
+            NarrowOverlaySingleReadingColumn: false,
+            ReopeningPresentationDoesNotRestartEndedCapture: false,
+            FreshStartRevalidatesAcquiresNewLiveAdmission: false,
+            ActiveBackgroundCaptureIndicatorAndReachableStop: false))
+            .ConfigureAwait(false);
+        Expect(wrong.SessionId.Length == 0 && !continuityAll(wrong) && continuityNone(wrong),
+            "Blank/partial continuity/source-failure/floating/overlay fields or prohibited fault conflation, lost chips, other modality stopped, reconnect context loss, unavailable route succeeding, double stop, early Ended, deleted notes, floating stops session/placement wrong/grip captures/drawer missing/wrap broken/expand lost/absent wrong, Overlay auto-widening, empty Send enabled, Full diverging, reopen restarting, fresh start unvalidated or background without indicator/Stop were treated as valid");
+
+        return "Voice & Vision continuity, floating controls and Overlay: live-session state badge stays beside Session mode during failure, pause and stopping; a source problem adds a full-width Source needs attention callout between that row and session panel with explanation left and Reconnect/Choose device actions right; denied microphone access, lost input, unavailable voice route and Reconnecting remain distinct; source chips keep identifying remaining modalities and losing one source never stops another permitted modality; Reconnect retains session/material/unsent draft and unavailable selected voice route must be replaced or restored first; End changes to Stopping… and disables repeat stop until pending completes, Ended appears only after capture/output stop and exposes Start session; Paused/Stopping/Ended explanations use the same callout position without source-fault framing and retained notes/selected retention are never silently deleted. Collapse to floating controls returns to originating app/Space keeping the same session active in a rounded shadowed lower-right panel with labelled Move voice controls grip, mode button with downward chevron, phase/microphone/camera/screen line, adjacent Mute/Unmute, Captions, Pause/Resume, square End, camera Sources and expand-corners Expand; mode button opens Voice and session mode drawer with Mode/Voice selectors and Done; grip moves within visible safe area with arrow-key movement from same handle without starting capture; narrow controls wrap into lower row above navigation; Expand restores full session; floating panel is absent after session end or when full session/entry/source page already provides controls. Voice Overlay page has heading/Close Overlay upper right and two adjacent cards: Foreground context with explicit selection title/excerpt and Attach selection, plus Session/Mode/Microphone rows; Continue the conversation has shared capture controls, Typed message textarea, Send disabled empty and Full Voice & Vision; attaching adds only exact authorised foreground selection and opening Overlay never widens context; Full expands same session; note explains Close Overlay leaves active session in floating controls while End terminates capture/output; narrow cards collapse to one reading column; reopening presentation never restarts ended capture; fresh Start revalidates and acquires new live admission; active background capture has actual indicator and reachable Stop. Validation certified";
+    }
+
+    private static bool continuityAll(VoiceVisionContinuityView v) =>
+        v.VoiceContinuitySectionDeclared &&
+        v.SourceFailureBadgeCalloutDistinctStatesChipsReconnectPendingEndRetentionSatisfied &&
+        v.FloatingCollapsePanelGripModeDrawerControlsWrapAbsentSatisfied &&
+        v.OverlayHeadingCardsSelectionAttachControlsSendFullCloseColumnReopenFreshStartIndicatorSatisfied;
+
+    private static bool continuityNone(VoiceVisionContinuityView v) =>
+        !v.FailureBadgeMissingFaultsConflatedChipsLostOtherStopsReconnectLosesContextRouteUnavailableSucceedsEndDoubleStopEndedEarlyNotesDeleted &&
+        !v.FloatingCollapseStopsSessionWrongPlacementGripStartsCaptureDrawerMissingWrapBrokenExpandLostAbsentWrong &&
+        !v.OverlayMissingHeadingCardsSelectionAutoWidensEmptySendEnabledFullDivergesCloseWrongNarrowBrokenReopenRestartsFreshNotRevalidatedNoIndicator;
 
     private async Task<string> McpConnectorsAsync()
     {

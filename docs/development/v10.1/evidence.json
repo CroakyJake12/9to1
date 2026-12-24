@@ -2438,6 +2438,11 @@
     "voice.sources-retention-saved-notes": [
       "V10-REQ-02220",
       "V10-REQ-02221"
+    ],
+    "voice.continuity-overlay": [
+      "V10-REQ-02223",
+      "V10-REQ-02224",
+      "V10-REQ-02225"
     ]
   },
   "product_checks": [
