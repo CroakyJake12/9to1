@@ -2434,6 +2434,10 @@
       "V10-REQ-02216",
       "V10-REQ-02217",
       "V10-REQ-02218"
+    ],
+    "voice.sources-retention-saved-notes": [
+      "V10-REQ-02220",
+      "V10-REQ-02221"
     ]
   },
   "product_checks": [

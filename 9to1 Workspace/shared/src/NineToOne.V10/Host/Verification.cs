@@ -332,6 +332,7 @@ public sealed class VerificationRunner
         await Add(checks, "train.evaluation-checkpoints-feedback", TrainEvaluationCheckpointsFeedbackAsync).ConfigureAwait(false);
         await Add(checks, "voice.entry-live-capture", VoiceEntryLiveCaptureAsync).ConfigureAwait(false);
         await Add(checks, "voice.conversation-modes", VoiceConversationModesAsync).ConfigureAwait(false);
+        await Add(checks, "voice.sources-retention-saved-notes", VoiceSourcesRetentionSavedNotesAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -55302,6 +55303,101 @@ public sealed class VerificationRunner
         !v.LiveListenerNoDraftExplanationEntriesDrawerMissingUncertaintyConvertedSaveNotAttributableTurnsOnRetention &&
         !v.TranslateSelectorsUnlabelledDirectionMissingLocaleGlossaryInspectWrongAttachedMissingUncertainHiddenOrWidensPermissions &&
         !v.CorrectedTranslationPartialNotReplaceableCommitSkipsRequirementsHypothesisRemainsOutputsMergedNoteDropsSourceHelperWrongOrInventsUnsupported;
+
+    private async Task<string> VoiceSourcesRetentionSavedNotesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<VoiceVisionSourcesView> SourcesAsync(VoiceVisionSourcesRequest request) =>
+            await rt.VoiceVisionSources.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await SourcesAsync(new VoiceVisionSourcesRequest("OpenSessionSources")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Voice & Vision sources, retention and saved notes" &&
+               all.Action == "OpenSessionSources" && all.SessionId == "voice-session-3" &&
+               all.ConversationId == "conversation-7" && all.Heading == "Session sources" &&
+               all.BackAction == "Back to session" &&
+               all.AdjacentCards.SequenceEqual(
+                   ["Devices & live sources", "Material & retention"], StringComparer.Ordinal) &&
+               all.DeviceRows.SequenceEqual(
+                   ["Voice route", "Voice", "Microphone", "Camera source", "Share camera",
+                    "Screen source", "Share selected screen source"], StringComparer.Ordinal) &&
+               all.MicrophoneDeviceHelp == "Built-in microphone available" &&
+               all.CameraSource == "Integrated camera" && all.ScreenSource == "Selected window: browser" &&
+               all.ShareCamera && !all.ShareSelectedScreenSource &&
+               all.SeparateCameraAndScreenSelectorsWithDisplayWindowRegion &&
+               all.SourceValueRows.SequenceEqual(
+                   ["Latest frame: unknown (explicitly unknown)", "Camera source ID: camera:0",
+                    "Screen source ID: screen:win-42"], StringComparer.Ordinal) &&
+               all.LatestFrameAge == "unknown" && all.CameraSourceId == "camera:0" &&
+               all.ScreenSourceId == "screen:win-42" &&
+               all.UnknownFrameAgeExplicitAndOldFrameNotCurrent &&
+               all.VisualActions.SequenceEqual(
+                   ["Stop visual sources", "Reconnect microphone"], StringComparer.Ordinal) &&
+               all.MaterialRows.SequenceEqual(
+                   ["Attached material: notes.md (file)", "Keep transcript", "Record audio"],
+                   StringComparer.Ordinal) &&
+               all.MaterialRetentionSeparatedByRule &&
+               all.KeepTranscriptExplanation == "Keep transcript for this session only" &&
+               all.RecordAudioExplanation == "Record audio only when selected" &&
+               all.MaterialActions.SequenceEqual(
+                   ["Inspect saved notes", "Done"], StringComparer.Ordinal) &&
+               all.DoneReturnsToSameSession &&
+               !all.StoppingCaptureDeletesRetainedRecordingsOrNotes &&
+               all.SavedNotesHeading == "Saved session notes" &&
+               all.RetentionExplanation == "Saved notes retain reviewed content; audio retention stays separate." &&
+               all.SavedNotes.SequenceEqual(
+                   ["Note: Water cycle summary | content: Evaporation begins the cycle | Note ID note-12 | Destination Research / Saved notes | Saved 2026-12-24T20:00Z | Session voice-session-3 | Note revision rev-2",
+                    "Note: Condensation review | content: Vapour cools into clouds | Note ID note-13 | Destination Research / Saved notes | Saved 2026-12-24T20:05Z | Session voice-session-3 | Note revision rev-1"],
+                   StringComparer.Ordinal) &&
+               all.NoteRequiredRows.SequenceEqual(
+                   ["Note ID", "Destination", "Saved", "Session", "Note revision"], StringComparer.Ordinal) &&
+               all.EmptyStateHeading == "No saved notes" &&
+               all.EmptyStateExplanation == "Review and save a note in Live Listener or Live Translate." &&
+               all.SavedNotesTwoColumnsWhereSpacePermits &&
+               all.EmptyStateCentredDirectsToReviewAndSave &&
+               all.NarrowNoteAndSourceGridsOneColumn &&
+               all.NarrowSourceChipsAndCaptureActionsWrap && all.NarrowTypedInputReachable &&
+               all.PropertiesPanelControl == "Properties" &&
+               all.PropertiesPanelHeader == "Session properties" &&
+               all.MobileInspectorViaPropertiesPanelHeaderXMainBehind &&
+               all.DeviceModeLayoutChangesPreserveSameSessionAndConversation &&
+               sourcesAll(all) && sourcesNone(all),
+            "Voice & Vision sources/retention/saved notes did not satisfy Session sources heading/Back action/two adjacent cards/ordered device rows/device help/separate camera+screen selectors/share checkboxes/Latest frame/Camera ID/Screen ID rows/unknown frame age not presented current/Stop visual sources+Reconnect microphone/Material & retention rule/keep transcript+record audio explanations/Inspect saved notes/Done same session/non-destructive stop; or Saved session notes heading+retention/cards/required label rows/two columns/empty state/narrow one-column grids+Draft chips and capture wrap+typed input reachable/mobile Properties panel header X main behind/device-mode-layout preserving identity");
+
+        var wrong = await SourcesAsync(new VoiceVisionSourcesRequest("",
+            SessionId: "", ConversationId: "", Heading: "Other", BackAction: "",
+            AdjacentCards: [], DeviceRows: [], MicrophoneDeviceHelp: "", CameraSource: "",
+            ScreenSource: "", SeparateCameraAndScreenSelectorsWithDisplayWindowRegion: false,
+            SourceValueRows: [], LatestFrameAge: "current", CameraSourceId: "",
+            ScreenSourceId: "", UnknownFrameAgeExplicitAndOldFrameNotCurrent: false,
+            VisualActions: [], MaterialRows: [], MaterialRetentionSeparatedByRule: false,
+            KeepTranscriptExplanation: "", RecordAudioExplanation: "", MaterialActions: [],
+            DoneReturnsToSameSession: false,
+            StoppingCaptureDeletesRetainedRecordingsOrNotes: true, SavedNotesHeading: "",
+            RetentionExplanation: "", SavedNotes: [], NoteRequiredRows: [],
+            EmptyStateHeading: "", EmptyStateExplanation: "",
+            SavedNotesTwoColumnsWhereSpacePermits: false,
+            EmptyStateCentredDirectsToReviewAndSave: false,
+            NarrowNoteAndSourceGridsOneColumn: false,
+            NarrowSourceChipsAndCaptureActionsWrap: false, NarrowTypedInputReachable: false,
+            PropertiesPanelControl: "", PropertiesPanelHeader: "",
+            MobileInspectorViaPropertiesPanelHeaderXMainBehind: false,
+            DeviceModeLayoutChangesPreserveSameSessionAndConversation: false))
+            .ConfigureAwait(false);
+        Expect(wrong.SessionId.Length == 0 && !sourcesAll(wrong) && sourcesNone(wrong),
+            "Blank/partial sources/retention/saved-notes fields or prohibited unknown frame presented current, capture stop deleting retained data, missing card order/selectors/value rows/actions, missing saved-note rows/columns/empty state/narrow layout/mobile Properties header or changed session identity were treated as valid");
+
+        return "Voice & Vision devices, sources, retention and saved notes: Devices & sources opens Session sources with left-arrow Back to session at upper right and two adjacent cards separating Devices & live sources from Material & retention. Left card vertically orders Voice route, Voice, Microphone with device-state help, Camera source, Share camera, Screen source and Share selected screen source; camera and screen source are separate selectors with display/window/region choices in the latter; Latest frame, Camera source ID and Screen source ID appear as label/value rows, unknown frame age remains explicitly unknown and old frames are not presented as current; card ends with Stop visual sources and Reconnect microphone. Right card lists attached material with file icons/add action, separates Keep transcript and Record audio by a rule with own checkbox/explanation, follows with Inspect saved notes, and filled Done beneath returns to the same session; stopping capture never deletes deliberately retained recordings or notes. Saved session notes places title and retention explanation above the saved-note collection with Back to session and left arrow; rounded note cards appear in two columns where space permits with title/readable content and label/value rows Note ID/Destination/Saved/Session/Note revision; empty state shows centred No saved notes heading/explanation directing to Live Listener or Live Translate; narrow layouts reduce note/source grids to one column, wrap source chips/capture actions and keep typed input reachable; mobile workspace inspector opens via sliders-marked Properties control with labelled header and X close while main session remains behind; device/mode/layout changes preserve the same underlying session/conversation. Validation certified";
+    }
+
+    private static bool sourcesAll(VoiceVisionSourcesView v) =>
+        v.VoiceSourcesSectionDeclared &&
+        v.SessionSourcesCardsOrderSelectorsFrameRowsVisualActionsDoneNonDestructiveSatisfied &&
+        v.SavedNotesCardsColumnsEmptyStateNarrowGridsPropertiesPanelPreserveIdentitySatisfied;
+
+    private static bool sourcesNone(VoiceVisionSourcesView v) =>
+        !v.SourcesMissingBackCardsFieldsOrderUnknownFrameOrOldFrameShownCurrentActionsMissingNonDestructiveLost &&
+        !v.SavedNotesMissingExplanationCardsRowsColumnsEmptyStateNarrowWrapInputPropertiesHeaderIdentityChanged;
 
     private async Task<string> McpConnectorsAsync()
     {
