@@ -215,16 +215,19 @@ def engine_preflight(args: argparse.Namespace) -> tuple[list[dict], dict]:
         code, output = run(["git", "rev-parse", "HEAD"], cwd=str(engine))
         revision = output.splitlines()[-1] if code == 0 and output else ""
         code_branch, branch = run(["git", "branch", "--show-current"], cwd=str(engine))
-        code_status, status = run(["git", "status", "--porcelain=v1"], cwd=str(engine))
+        code_status, status = run(["git", "status", "--porcelain=v1"], cwd=str(engine), timeout=45)
         facts["revision"] = revision
         facts["branch"] = branch if code_branch == 0 else ""
-        facts["modified_files"] = [line for line in status.splitlines() if line.strip()]
+        facts["modified_files"] = [line for line in status.splitlines() if line.strip()] if code_status == 0 else []
         expected_ok = revision == EXPECTED_REVISION if args.expect_revision else True
         check("engine.revision", expected_ok,
               f"{revision or 'unknown'} (expected {EXPECTED_REVISION})")
-        check("engine.clean", code_status == 0 and not facts["modified_files"],
-              "clean" if not facts["modified_files"] else "modified: " + ", ".join(facts["modified_files"][:8]),
-              required=False, level="WARN")
+        if code_status != 0:
+            check("engine.clean", False, "git status did not complete: " + status[:200], required=False, level="WARN")
+        else:
+            check("engine.clean", not facts["modified_files"],
+                  "clean" if not facts["modified_files"] else "modified: " + ", ".join(facts["modified_files"][:8]),
+                  required=False, level="WARN")
         code_ls, tracked = run(["git", "ls-files"], cwd=str(engine), timeout=30)
         facts["tracked_files"] = len(tracked.splitlines()) if code_ls == 0 else 0
         check("engine.tracked-files", facts["tracked_files"] >= 250000,
