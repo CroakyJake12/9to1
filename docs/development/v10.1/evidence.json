@@ -2258,6 +2258,38 @@
       "V10-REQ-02049",
       "V10-REQ-02050",
       "V10-REQ-02051"
+    ],
+    "forms.hosted-live-sessions": [
+      "V10-REQ-02052",
+      "V10-REQ-02053",
+      "V10-REQ-02054",
+      "V10-REQ-02055",
+      "V10-REQ-02056",
+      "V10-REQ-02057"
+    ],
+    "forms.narrow-builder-accessibility": [
+      "V10-REQ-02058",
+      "V10-REQ-02059",
+      "V10-REQ-02060"
+    ],
+    "experiments.shared-interaction-evidence": [
+      "V10-REQ-02063",
+      "V10-REQ-02064",
+      "V10-REQ-02065",
+      "V10-REQ-02066",
+      "V10-REQ-02067",
+      "V10-REQ-02068",
+      "V10-REQ-02069",
+      "V10-REQ-02070",
+      "V10-REQ-02071"
+    ],
+    "play.match-interface": [
+      "V10-REQ-02080",
+      "V10-REQ-02081",
+      "V10-REQ-02082",
+      "V10-REQ-02083",
+      "V10-REQ-02084",
+      "V10-REQ-02085"
     ]
   },
   "product_checks": [

@@ -326,6 +326,10 @@ public sealed class V10Runtime
         FormsResponseReview = new FormsResponseReviewService();
         FormsReleaseRetention = new FormsReleaseRetentionService();
         FormsBindings = new FormsBindingsService();
+        FormsHosted = new FormsHostedService();
+        FormsAccessibility = new FormsAccessibilityService();
+        SharedExperiment = new SharedExperimentService();
+        PlayMatch = new PlayMatchService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -616,6 +620,10 @@ public sealed class V10Runtime
     public IFormsResponseReviewService FormsResponseReview { get; }
     public IFormsRetentionService FormsReleaseRetention { get; }
     public IFormsBindingsService FormsBindings { get; }
+    public IFormsHostedService FormsHosted { get; }
+    public IFormsAccessibilityService FormsAccessibility { get; }
+    public ISharedExperimentService SharedExperiment { get; }
+    public IPlayMatchService PlayMatch { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

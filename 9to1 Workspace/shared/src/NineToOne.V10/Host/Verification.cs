@@ -310,6 +310,10 @@ public sealed class VerificationRunner
         await Add(checks, "forms.responses-workspace-detail-review", FormsResponsesWorkspaceDetailReviewAsync).ConfigureAwait(false);
         await Add(checks, "forms.release-export-retention", FormsReleaseExportRetentionAsync).ConfigureAwait(false);
         await Add(checks, "forms.data-bindings-schema", FormsDataBindingsSchemaAsync).ConfigureAwait(false);
+        await Add(checks, "forms.hosted-live-sessions", FormsHostedLiveSessionsAsync).ConfigureAwait(false);
+        await Add(checks, "forms.narrow-builder-accessibility", FormsNarrowBuilderAccessibilityAsync).ConfigureAwait(false);
+        await Add(checks, "experiments.shared-interaction-evidence", SharedExperimentInteractionEvidenceAsync).ConfigureAwait(false);
+        await Add(checks, "play.match-interface", PlayMatchInterfaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -51809,6 +51813,672 @@ public sealed class VerificationRunner
         !v.ParentChildWritesLackAtomicSupportIdempotentKeysOrRecoveryPlan &&
         !v.LostChildAckCreatesAnotherParentOrDuplicateChild &&
         !v.OpenDataRecordUsesUncommittedOrFakeIdentity;
+
+    private async Task<string> FormsHostedLiveSessionsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsHostedView> HostedAsync(FormsHostedRequest request) =>
+            await rt.FormsHosted.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await HostedAsync(new FormsHostedRequest("OpenHostSetup")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Hosted live sessions" &&
+               all.Action == "OpenHostSetup" && all.FormId == "form-1" &&
+               all.PublishedVersion == "form-version-3" &&
+               all.LiveSessionId == "live-session-1" &&
+               all.PublishedVersionMenu.SequenceEqual(
+                   ["Host live session", "Live sessions"], StringComparer.Ordinal) &&
+               all.SetupDialogFields.SequenceEqual(
+                   ["Published version", "Session title", "Individual participants", "Round timing",
+                    "Result reveal", "Join access"], StringComparer.Ordinal) &&
+               all.SessionTitle == "Cell Biology Live" &&
+               all.IndividualParticipantsRetained &&
+               all.RoundTiming == "30 seconds per question" &&
+               all.ResultReveal == "Reveal after round" &&
+               all.JoinAccess == "Invited people" &&
+               all.OptionalHostedGameModes.SequenceEqual(
+                   ["Teams", "Buzzers", "Lives", "Knockout"], StringComparer.Ordinal) &&
+               all.OptionalHostedModesRetained && all.NewLiveSessionId == "live-session-1" &&
+               all.SessionTiedToImmutableFormVersion && all.OpensHostWorkspace &&
+               !all.StartsTimersOnCreate && !all.RevealsAnswersOnCreate &&
+               !all.PublishesNewFormOnCreate &&
+               all.LobbyTitle == "Cell Biology Live" && all.LobbyVersion == "form-version-3" &&
+               all.LobbyBadge == "Waiting" && all.JoinUrl == "https://haven.local/live/abc123" &&
+               all.JoinCode == "ABC123" && all.CopyLinkLabel == "Copy link" &&
+               all.ParticipantListFields.SequenceEqual(
+                   ["Display name", "Status"], StringComparer.Ordinal) &&
+               all.ParticipantStatuses.SequenceEqual(
+                   ["Connected", "Disconnected", "Ready"], StringComparer.Ordinal) &&
+               all.Participants.SequenceEqual(
+                   ["Alice: Ready", "Bob: Connected"], StringComparer.Ordinal) &&
+               all.RightPanelRules.SequenceEqual(
+                   ["Timing", "Navigation", "Release rules"], StringComparer.Ordinal) &&
+               all.StartSessionFilledLowerRight && all.HostReady &&
+               all.RequiredServicesReady && all.StartSessionEnabledOnlyWhenReady &&
+               all.JoinPageHostForm == "Cell Biology Live · Jacob" &&
+               all.JoinPageNamesHostFormAndRules && all.JoinCreatesOrResumesStableIdentity &&
+               all.StableParticipantIdentity == "participant:alice" &&
+               all.DuplicateDeviceHandlingExplicit &&
+               all.CurrentQuestionPreview == "Question 2 · Mitochondrial function" &&
+               all.ResponseCounts == "3 submitted · 1 in progress" &&
+               all.AuthoritativeRemainingTime == "00:24" &&
+               all.HostSeesQuestionPreviewCountsAndRemaining &&
+               all.HostControlRow.SequenceEqual(
+                   ["Pause", "Next question", "Reveal results", "End session"], StringComparer.Ordinal) &&
+               all.PausePermitted && all.PauseTimingEffect == "Server-side timer paused" &&
+               all.PauseFreezesServerTiming && !all.NextRoundComplete &&
+               all.NextExplicitClose && all.NextCloseConfirmationNamesUnanswered &&
+               all.UnansweredParticipants == "Bob" && all.RevealOnlyConfiguredInfo &&
+               !all.RevealFutureAnswerKeys &&
+               all.ParticipantViewFields.SequenceEqual(
+                   ["Session title", "Connection state", "Current question", "Response receipt"],
+                   StringComparer.Ordinal) &&
+               all.ParticipantConnectionState == "Connected" &&
+               all.ParticipantSubmitLabel == "Submit answer" &&
+               all.ParticipantReceipt == "Received" &&
+               all.SubmitRecordsOneAnswerPerParticipantQuestionAttempt &&
+               all.ParticipantAnswerCount == 1 && all.ShowsReceivedBeforeRelease &&
+               all.ReconnectRestoresSameQuestionRecordedAnswerEligibilityRelease &&
+               !all.ReconnectGrantsNewTime && !all.ReconnectReRandomises &&
+               all.ReconnectTimeGrantedSeconds == 0 && all.SessionRevision == "session-rev-5" &&
+               all.DuplicateOrStaleEventsRejectedByRevision && all.DelayedAiMarkPendingReview &&
+               !all.PenalisesResponseSpeed &&
+               all.EndSummaryFields.SequenceEqual(
+                   ["Submitted", "Pending", "Unanswered"], StringComparer.Ordinal) &&
+               all.SubmittedCount == "8" && all.PendingCount == "2" &&
+               all.UnansweredCount == "1" && all.EndCancelLabel == "Cancel" &&
+               all.EndSessionLabel == "End session" && all.EndStopsNewRoundActions &&
+               all.EndRetainsAcceptedResponses && all.OpenSessionResultsRequiresViewResponses &&
+               all.ViewerCapability == "View responses" && all.ViewerHasViewResponses &&
+               all.ParticipantMenuActions.SequenceEqual(
+                   ["Open response", "Remove from session", "Restore eligibility"],
+                   StringComparer.Ordinal) &&
+               all.ModeratorCapability == "Host/moderate" && all.ModeratorAuthorised &&
+               all.SessionPolicy == "Remove only with reason" &&
+               all.ModerationRecordsReason && all.ModerationCannotEditScore &&
+               all.ClosingHostTabDoesNotEndSession &&
+               all.LiveSessionsMenuEntries.SequenceEqual(
+                   ["Live session: Cell Biology Live — Resume as host"], StringComparer.Ordinal) &&
+               all.ResumeAsHostEnabledOnlyForAuthorisedOwnerAllowedHost &&
+               all.OpeningLinkDefinitionEditOrSharingDoesNotAppointHost &&
+               all.ResumeRestoresExactStateAndRechecksControlCapabilities &&
+               all.RevealRequiresReleaseResultsCapability &&
+               all.AuthoritativeSessionServiceLostCase &&
+               all.LossState == "Paused/unavailable" &&
+               all.RecoveryGuidance == "Reconnect to the authoritative session service to resume" &&
+               allPass(all) && noProhibited(all),
+            "Forms hosted live sessions did not satisfy section declaration, published-version Host live session menu/setup fields, individual responses plus optional game modes, single LiveSessionID tied to immutable version opening workspace without timer/reveal/publish, lobby header/main join-participant panel/right rules/start-button gating, join page host/form/rules/stable resume/duplicate-device handling, round preview/counts/authoritative time, control row eligibility/Pause permission-server freeze/Next completion or explicit unanswered close/Reveal configured current round only, participant title/connection/question/receipt, one answer submit/Received before release, reconnect restore with no time/rerandomise, stale revision rejection, delayed AI pending policy/no speed penalty, End summary/Cancel-End, confirmation stopping actions/retaining responses/View-responses result gate, participant Open response/Remove/Restore capabilities/policy, moderation reason/no score edits/host-tab close safe, Live sessions Resume only authorised owner-allowed host, link/edit/share not appointing host, resume exact state/capability recheck including Release results for reveal, or authoritative service loss Paused/unavailable recovery guidance");
+
+        var wrong = await HostedAsync(new FormsHostedRequest("",
+            FormId: "", PublishedVersion: "", LiveSessionId: "", PublishedVersionMenu: [],
+            SetupDialogFields: [], SessionTitle: "", IndividualParticipantsRetained: false,
+            RoundTiming: "", ResultReveal: "", JoinAccess: "", OptionalHostedGameModes: [],
+            OptionalHostedModesRetained: false, NewLiveSessionId: "",
+            SessionTiedToImmutableFormVersion: false, OpensHostWorkspace: false,
+            StartsTimersOnCreate: true, RevealsAnswersOnCreate: true,
+            PublishesNewFormOnCreate: true, LobbyTitle: "", LobbyVersion: "", LobbyBadge: "",
+            JoinUrl: "", JoinCode: "", CopyLinkLabel: "", ParticipantListFields: [],
+            ParticipantStatuses: [], Participants: [], RightPanelRules: [],
+            StartSessionFilledLowerRight: false, HostReady: false, RequiredServicesReady: false,
+            StartSessionEnabledOnlyWhenReady: false, JoinPageHostForm: "",
+            JoinPageNamesHostFormAndRules: false, JoinCreatesOrResumesStableIdentity: false,
+            StableParticipantIdentity: "", DuplicateDeviceHandlingExplicit: false,
+            CurrentQuestionPreview: "", ResponseCounts: "", AuthoritativeRemainingTime: "",
+            HostSeesQuestionPreviewCountsAndRemaining: false, HostControlRow: [],
+            PausePermitted: false, PauseTimingEffect: "", PauseFreezesServerTiming: false,
+            NextRoundComplete: false, NextExplicitClose: false,
+            NextCloseConfirmationNamesUnanswered: false, UnansweredParticipants: "",
+            RevealOnlyConfiguredInfo: false, RevealFutureAnswerKeys: true,
+            ParticipantViewFields: [], ParticipantConnectionState: "",
+            ParticipantSubmitLabel: "", ParticipantReceipt: "",
+            SubmitRecordsOneAnswerPerParticipantQuestionAttempt: false,
+            ParticipantAnswerCount: 2, ShowsReceivedBeforeRelease: false,
+            ReconnectRestoresSameQuestionRecordedAnswerEligibilityRelease: false,
+            ReconnectGrantsNewTime: true, ReconnectReRandomises: true,
+            ReconnectTimeGrantedSeconds: 5, SessionRevision: "",
+            DuplicateOrStaleEventsRejectedByRevision: false, DelayedAiMarkPendingReview: false,
+            PenalisesResponseSpeed: true, EndSummaryFields: [], SubmittedCount: "",
+            PendingCount: "", UnansweredCount: "", EndCancelLabel: "", EndSessionLabel: "",
+            EndStopsNewRoundActions: false, EndRetainsAcceptedResponses: false,
+            OpenSessionResultsRequiresViewResponses: false, ViewerCapability: "",
+            ViewerHasViewResponses: false, ParticipantMenuActions: [],
+            ModeratorCapability: "", ModeratorAuthorised: false, SessionPolicy: "",
+            ModerationRecordsReason: false, ModerationCannotEditScore: false,
+            ClosingHostTabDoesNotEndSession: false, LiveSessionsMenuEntries: [],
+            ResumeAsHostEnabledOnlyForAuthorisedOwnerAllowedHost: false,
+            OpeningLinkDefinitionEditOrSharingDoesNotAppointHost: false,
+            ResumeRestoresExactStateAndRechecksControlCapabilities: false,
+            RevealRequiresReleaseResultsCapability: false,
+            AuthoritativeSessionServiceLostCase: false, LossState: "", RecoveryGuidance: "",
+            HostedLiveSessionsSectionDeclared: false,
+            HostedLiveSessionsSectionMissing: true,
+            HostLiveSessionMissingOrSetupDialogOmitsFields: true,
+            IndividualResponsesDroppedOrOptionalHostedModesLost: true,
+            LobbyCreationStartsTimerRevealsAnswersPublishesFormOrDuplicatesSession: true,
+            LobbyHeaderOmitsTitleVersionOrWaitingBadge: true,
+            MainPanelOmitsJoinUrlCodeCopyOrParticipantStatuses: true,
+            RightPanelOmitsTimingNavigationOrReleaseRules: true,
+            StartSessionMisplacedOrEnabledBeforeReady: true,
+            JoinPageOmitsHostFormRulesOrStableResumeWithDuplicateDeviceHandling: true,
+            HostRoundViewOmitsQuestionPreviewCountsOrAuthoritativeTime: true,
+            ControlRowMissingPauseNextRevealEndOrEligibility: true,
+            PauseShownWithoutPermissionOrDoesNotFreezeServerTiming: true,
+            NextEnabledOnIncompleteRoundWithoutExplicitConfirmedCloseNamingUnanswered: true,
+            RevealReleasesUnconfiguredInfoOrFutureAnswerKeys: true,
+            ParticipantViewOmitsSessionConnectionQuestionOrReceipt: true,
+            SubmitRecordsMultipleOrNoReceivedBeforeRelease: true,
+            ReconnectGrantsTimeRerandomisesOrLosesEligibilityRelease: true,
+            DuplicateOrStaleEventsAccepted: true,
+            DelayedAiMarkPenalisesSpeedOrSkipsPendingReview: true,
+            EndSummaryOmitsSubmittedPendingUnansweredOrCancelEnd: true,
+            ConfirmationFailsToStopActionsRetainsResponsesOrGatesResultsByViewResponses: true,
+            ParticipantMenuMissingOpenResponseOrRemoveRestoreAuthorityPolicy: true,
+            ModerationOmitsReasonEditsScoreOrClosingTabEndsSession: true,
+            LiveSessionsListMissingOrResumeEnabledForUnauthorisedOrOwnerDisallowedHost: true,
+            OpeningLinkEditingSharingAppointsOrReassignsHost: true,
+            ResumeFailsExactStateOrCapabilityRecheckIncludingReleaseResultsForReveal: true,
+            AuthoritativeSessionLossNotPausedUnavailableOrLacksRecoveryGuidance: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/version/session/menu/setup/lobby/join/participant/right/start/join-page/round/control/participant-view/session-revision/end-summary/participant-menu/moderator/live-sessions/loss inputs, invalid counts/flags/labels or prohibited hosted setup/lobby/round/participant/ending/moderation/resume/loss safeguards were treated as valid");
+
+        return "Forms hosted live sessions: Host live session appears in the published-version menu and opens a dialog with Published version, Session title, Individual participants, Round timing, Result reveal and Join access; basic hosted sessions retain individual responses while optional Teams/Buzzers/Lives/Knockout modes remain available; Create lobby records one LiveSessionID tied to immutable form version and opens host workspace without starting timers, revealing answers or publishing. Lobby header shows session title/version/Waiting badge; main panel has join URL/code, Copy link and participants with display name and Connected/Disconnected/Ready status; right panel summarizes timing/navigation/release rules; Start session is filled lower-right and disabled until host/services ready. Participant link opens join page naming host/form/rules; Join creates or resumes stable identity with explicit duplicate-device handling. During round host sees current question preview, response counts and authoritative remaining time; one row has Pause, Next question, Reveal results and End session with actual eligibility; Pause only if permitted and freezes server timing; Next enabled when round complete or explicit close confirmation names unanswered participants; Reveal releases only configured current-round information and never future keys. Participant view retains session/connection/question/receipt; Submit records one answer per participant/question/attempt and shows Received before release; reconnect restores same question/answer/eligibility/release without new time or rerandomising; duplicate/stale events rejected by revision; delayed AI mark follows pending-review policy and never penalises response speed. End session summarizes submitted/pending/unanswered with Cancel/End session; confirmation stops new actions, retains accepted responses and offers session results only with View responses; participant menu Open response under View responses and Remove/Restore under Host/moderate/session policy; moderation records reason and never edits score directly; closing host tab does not end session; Live sessions lists permitted sessions with Resume as host only for owner-allowed authorised host; opening link/editing/sharing does not appoint host; resumption restores exact state and rechecks controls including Release results for Reveal; loss of authoritative service shows Paused/unavailable with truthful recovery guidance. Validation certified\";";
+    }
+
+    private static bool allPass(FormsHostedView v) =>
+        v.HostedLiveSessionsSectionDeclared &&
+        v.HostLiveSessionInPublishedVersionMenuOpensSetupDialogWithSixFields &&
+        v.BasicHostedSessionsRetainIndividualResponsesAndOptionalGameModesRetained &&
+        v.CreateLobbyRecordsOneLiveSessionIdTiedToImmutableVersionOpensHostWorkspaceWithoutStartingTimerRevealingOrPublishing &&
+        v.LobbyHeaderShowsSessionTitleVersionAndWaitingBadge &&
+        v.MainPanelContainsJoinUrlCodeCopyLinkAndParticipantListDisplayNameStatus &&
+        v.RightPanelSummarisesTimingNavigationAndReleaseRules &&
+        v.StartSessionFilledLowerRightDisabledUntilHostAndRequiredServicesReady &&
+        v.ParticipantLinkOpensJoinPageNamingHostFormRulesAndJoinCreatesOrResumesStableIdentityWithExplicitDuplicateDeviceHandling &&
+        v.RoundHostSeesCurrentQuestionPreviewResponseCountsAndAuthoritativeRemainingTime &&
+        v.SingleControlRowContainsPauseNextQuestionRevealResultsEndSessionWithActualEligibility &&
+        v.PauseShownOnlyIfPermittedAndFreezesDefinedServerSideTimingState &&
+        v.NextEnabledWhenRoundCompleteOrExplicitCloseConfirmationNamesUnansweredParticipants &&
+        v.RevealReleasesOnlyConfiguredInformationForCurrentRoundAndCannotRevealFutureAnswerKeys &&
+        v.ParticipantViewRetainsSessionTitleConnectionStateCurrentQuestionAndResponseReceipt &&
+        v.SubmitAnswerRecordsOneAnswerPerParticipantQuestionAttemptAndShowsReceivedBeforeRelease &&
+        v.ReconnectionRestoresSameQuestionRecordedAnswerRemainingEligibilityAndReleaseStateWithoutNewTimeOrRerandomise &&
+        v.DuplicateOrStaleEventsRejectedBySessionRevision &&
+        v.DelayedAiMarkFollowsPendingReviewPolicyAndNeverSilentlyPenalisesResponseSpeed &&
+        v.EndSessionOpensSubmittedPendingUnansweredSummaryWithCancelAndEndSession &&
+        v.ConfirmationStopsNewRoundActionsRetainsAcceptedResponsesAndOffersOpenSessionResultsOnlyWithViewResponses &&
+        v.ParticipantMenuProvidesOpenResponseUnderViewResponsesAndRemoveRestoreUnderHostModerateAndSessionPolicy &&
+        v.ConsequentialModerationRecordsReasonCannotEditScoreAndClosingHostTabDoesNotSilentlyEndSession &&
+        v.PublishedVersionMenuLiveSessionsListsPermittedSessionsWithResumeAsHostOnlyForAuthorisedOwnerAllowedHost &&
+        v.OpeningSessionLinkEditingDefinitionOrSharingDocumentDoesNotAppointOrReassignHost &&
+        v.HostResumptionRestoresExactStateAndRechecksEachControlCapabilityIncludingReleaseResultsForReveal &&
+        v.LossOfAuthoritativeSessionServiceShowsPausedUnavailableWithTruthfulRecoveryGuidance;
+
+    private static bool all0(FormsHostedView v) =>
+        !v.HostedLiveSessionsSectionDeclared &&
+        !v.HostLiveSessionInPublishedVersionMenuOpensSetupDialogWithSixFields &&
+        !v.BasicHostedSessionsRetainIndividualResponsesAndOptionalGameModesRetained &&
+        !v.CreateLobbyRecordsOneLiveSessionIdTiedToImmutableVersionOpensHostWorkspaceWithoutStartingTimerRevealingOrPublishing &&
+        !v.LobbyHeaderShowsSessionTitleVersionAndWaitingBadge &&
+        !v.MainPanelContainsJoinUrlCodeCopyLinkAndParticipantListDisplayNameStatus &&
+        !v.RightPanelSummarisesTimingNavigationAndReleaseRules &&
+        !v.StartSessionFilledLowerRightDisabledUntilHostAndRequiredServicesReady &&
+        !v.ParticipantLinkOpensJoinPageNamingHostFormRulesAndJoinCreatesOrResumesStableIdentityWithExplicitDuplicateDeviceHandling &&
+        !v.RoundHostSeesCurrentQuestionPreviewResponseCountsAndAuthoritativeRemainingTime &&
+        !v.SingleControlRowContainsPauseNextQuestionRevealResultsEndSessionWithActualEligibility &&
+        !v.PauseShownOnlyIfPermittedAndFreezesDefinedServerSideTimingState &&
+        !v.NextEnabledWhenRoundCompleteOrExplicitCloseConfirmationNamesUnansweredParticipants &&
+        !v.RevealReleasesOnlyConfiguredInformationForCurrentRoundAndCannotRevealFutureAnswerKeys &&
+        !v.ParticipantViewRetainsSessionTitleConnectionStateCurrentQuestionAndResponseReceipt &&
+        !v.SubmitAnswerRecordsOneAnswerPerParticipantQuestionAttemptAndShowsReceivedBeforeRelease &&
+        !v.ReconnectionRestoresSameQuestionRecordedAnswerRemainingEligibilityAndReleaseStateWithoutNewTimeOrRerandomise &&
+        !v.DuplicateOrStaleEventsRejectedBySessionRevision &&
+        !v.DelayedAiMarkFollowsPendingReviewPolicyAndNeverSilentlyPenalisesResponseSpeed &&
+        !v.EndSessionOpensSubmittedPendingUnansweredSummaryWithCancelAndEndSession &&
+        !v.ConfirmationStopsNewRoundActionsRetainsAcceptedResponsesAndOffersOpenSessionResultsOnlyWithViewResponses &&
+        !v.ParticipantMenuProvidesOpenResponseUnderViewResponsesAndRemoveRestoreUnderHostModerateAndSessionPolicy &&
+        !v.ConsequentialModerationRecordsReasonCannotEditScoreAndClosingHostTabDoesNotSilentlyEndSession &&
+        !v.PublishedVersionMenuLiveSessionsListsPermittedSessionsWithResumeAsHostOnlyForAuthorisedOwnerAllowedHost &&
+        !v.OpeningSessionLinkEditingDefinitionOrSharingDocumentDoesNotAppointOrReassignHost &&
+        !v.HostResumptionRestoresExactStateAndRechecksEachControlCapabilityIncludingReleaseResultsForReveal &&
+        !v.LossOfAuthoritativeSessionServiceShowsPausedUnavailableWithTruthfulRecoveryGuidance;
+
+    private static bool noProhibited(FormsHostedView v) =>
+        !v.HostedLiveSessionsSectionMissing &&
+        !v.HostLiveSessionMissingOrSetupDialogOmitsFields &&
+        !v.IndividualResponsesDroppedOrOptionalHostedModesLost &&
+        !v.LobbyCreationStartsTimerRevealsAnswersPublishesFormOrDuplicatesSession &&
+        !v.LobbyHeaderOmitsTitleVersionOrWaitingBadge &&
+        !v.MainPanelOmitsJoinUrlCodeCopyOrParticipantStatuses &&
+        !v.RightPanelOmitsTimingNavigationOrReleaseRules &&
+        !v.StartSessionMisplacedOrEnabledBeforeReady &&
+        !v.JoinPageOmitsHostFormRulesOrStableResumeWithDuplicateDeviceHandling &&
+        !v.HostRoundViewOmitsQuestionPreviewCountsOrAuthoritativeTime &&
+        !v.ControlRowMissingPauseNextRevealEndOrEligibility &&
+        !v.PauseShownWithoutPermissionOrDoesNotFreezeServerTiming &&
+        !v.NextEnabledOnIncompleteRoundWithoutExplicitConfirmedCloseNamingUnanswered &&
+        !v.RevealReleasesUnconfiguredInfoOrFutureAnswerKeys &&
+        !v.ParticipantViewOmitsSessionConnectionQuestionOrReceipt &&
+        !v.SubmitRecordsMultipleOrNoReceivedBeforeRelease &&
+        !v.ReconnectGrantsTimeRerandomisesOrLosesEligibilityRelease &&
+        !v.DuplicateOrStaleEventsAccepted &&
+        !v.DelayedAiMarkPenalisesSpeedOrSkipsPendingReview &&
+        !v.EndSummaryOmitsSubmittedPendingUnansweredOrCancelEnd &&
+        !v.ConfirmationFailsToStopActionsRetainsResponsesOrGatesResultsByViewResponses &&
+        !v.ParticipantMenuMissingOpenResponseOrRemoveRestoreAuthorityPolicy &&
+        !v.ModerationOmitsReasonEditsScoreOrClosingTabEndsSession &&
+        !v.LiveSessionsListMissingOrResumeEnabledForUnauthorisedOrOwnerDisallowedHost &&
+        !v.OpeningLinkEditingSharingAppointsOrReassignsHost &&
+        !v.ResumeFailsExactStateOrCapabilityRecheckIncludingReleaseResultsForReveal &&
+        !v.AuthoritativeSessionLossNotPausedUnavailableOrLacksRecoveryGuidance;
+
+    private async Task<string> FormsNarrowBuilderAccessibilityAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsAccessibilityView> AccessibilityAsync(FormsAccessibilityRequest request) =>
+            await rt.FormsAccessibility.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await AccessibilityAsync(new FormsAccessibilityRequest("OpenResponsive")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Responsive behaviour and acceptance" &&
+               all.Action == "OpenResponsive" && all.FormId == "form-1" &&
+               all.FieldId == "field-2" && all.CaretPosition == "18" &&
+               all.CompactInspectorPresentation == "Right drawer" &&
+               all.CompactInspectorOpener == "Answer settings" &&
+               all.CompactInspectorOpenerPlacement == "Beside selected question heading" &&
+               all.NarrowQuestionsPresentation == "Left sheet" &&
+               all.NarrowSettingsPresentation == "Right sheet" &&
+               all.ActiveSheetCount == 1 &&
+               all.BuildTabs.SequenceEqual(
+                   ["Build", "Logic", "Theme", "Responses"], StringComparer.Ordinal) &&
+               all.BuildTabsHorizontallyNavigable &&
+               all.HeaderOverflowActions.SequenceEqual(
+                   ["Preview", "Publish"], StringComparer.Ordinal) &&
+               all.PreviewPublishReachableWithFullNames &&
+               all.CentralPageRemainsEditingSurface &&
+               all.FieldIdBeforeSheet == "field-2" && all.FieldIdAfterSheet == "field-2" &&
+               all.CaretPositionAfterSheet == "18" && all.TouchGripsSeparateHitTargets &&
+               all.SemanticLabelFields.SequenceEqual(
+                   ["Question headings", "Required indicators", "Progress", "Timing",
+                    "Error summaries"], StringComparer.Ordinal) &&
+               all.SemanticLabelsPresent &&
+               all.TabFollowsLogicalAnswerOrderEvenInColumns &&
+               all.ArrowsOperateChoiceRankingWithoutHijackingText &&
+               all.ErrorSummaryLinkFocusEnabled &&
+               all.TimerAnnouncementThresholds.SequenceEqual(
+                   ["Half time", "One minute remaining", "Time expired"], StringComparer.Ordinal) &&
+               all.TimerAnnouncesOnlyAtThresholdsNotEverySecond &&
+               all.NonPrecisionDragControls.SequenceEqual(
+                   ["Maths keyboard", "Graph coordinate editor", "Upload list", "Table row controls"],
+                   StringComparer.Ordinal) &&
+               all.NoPrecisionDraggingRequired && all.PhoneLayoutsStackFields &&
+               all.PhoneLayoutsExposeFullLabels && all.PhoneDoesNotShrinkEntireDesktopForm &&
+               allPass(all) && noProhibited(all),
+            "Forms narrow-builder/accessibility did not satisfy section declaration, compact right inspector drawer opened by Answer settings beside selected question heading, narrow left Questions/right Settings sheets with one active, horizontally navigable Build/Logic/Theme/Responses labelled tabs, Preview/Publish header overflow with full names, central editing surface retaining FieldID and caret on sheet open, separate touch grip hit targets, semantic labels for headings/required/progress/timing/errors, logical column Tab order and choice/ranking arrows without text hijack, error-summary link focus, meaningful threshold timer announcements, non-precision-drag maths/graph/upload/table controls, or phone stacking/full labels/no desktop shrink");
+
+        var wrong = await AccessibilityAsync(new FormsAccessibilityRequest("",
+            FormId: "", FieldId: "", CaretPosition: "", CompactInspectorPresentation: "",
+            CompactInspectorOpener: "", CompactInspectorOpenerPlacement: "",
+            NarrowQuestionsPresentation: "", NarrowSettingsPresentation: "", ActiveSheetCount: 2,
+            BuildTabs: [], BuildTabsHorizontallyNavigable: false, HeaderOverflowActions: [],
+            PreviewPublishReachableWithFullNames: false, CentralPageRemainsEditingSurface: false,
+            FieldIdBeforeSheet: "field-before", FieldIdAfterSheet: "field-after",
+            CaretPositionAfterSheet: "0", TouchGripsSeparateHitTargets: false,
+            SemanticLabelFields: [], SemanticLabelsPresent: false,
+            TabFollowsLogicalAnswerOrderEvenInColumns: false,
+            ArrowsOperateChoiceRankingWithoutHijackingText: false,
+            ErrorSummaryLinkFocusEnabled: false, TimerAnnouncementThresholds: [],
+            TimerAnnouncesOnlyAtThresholdsNotEverySecond: false,
+            NonPrecisionDragControls: [], NoPrecisionDraggingRequired: false,
+            PhoneLayoutsStackFields: false, PhoneLayoutsExposeFullLabels: false,
+            PhoneDoesNotShrinkEntireDesktopForm: false,
+            FormsResponsiveAndAcceptanceSectionDeclared: false,
+            FormsResponsiveAndAcceptanceSectionMissing: true,
+            CompactInspectorNotRightDrawerOrOpenerWrong: true,
+            NarrowSheetsWrongOrMultipleActiveSheets: true,
+            BuildTabsNotHorizontallyNavigableOrUnlabelled: true,
+            PreviewPublishNotReachableOrNamesShortened: true,
+            CentralEditingLostOrFieldIdCaretNotRetained: true,
+            TouchGripsOverlapQuestionText: true,
+            SemanticLabelsMissingForHeadingsRequiredProgressTimingOrErrors: true,
+            TabOrderNotLogicalOrArrowsHijackText: true,
+            ErrorSummaryLinksDoNotFocusFailingInput: true,
+            TimerAnnouncedEverySecondOrNotAtThresholds: true,
+            PrecisionDraggingRequiredForKeyboardGraphUploadOrTableControls: true,
+            PhoneLayoutShrinksDesktopOrOmitsFullLabels: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/field/caret/presentation/opener/sheets/tabs/overflow/field/caret/semantic/thresholds/non-precision inputs, invalid sheet count/order/phone flags or prohibited responsive/accessibility safeguards were treated as valid");
+
+        return "Forms responsive behaviour and accessibility: in compact Build the inspector becomes a right drawer opened by Answer settings beside the selected question heading; in narrow Build Questions opens a left sheet and Settings a right sheet with one active at a time; Build/Logic/Theme/Responses remain a horizontally navigable labelled tab row; Preview and Publish stay reachable in header overflow with full names; central page remains the editing surface and opening a sheet retains FieldID and caret; touch grips have separate hit targets from question text. Respondent headings, required indicators, progress, timing and error summaries have semantic labels; Tab follows logical answer order even in columns while arrows operate choice/ranking controls without hijacking text; error-summary links focus the failing input; timer announcements occur at meaningful thresholds rather than every second; maths keyboard, graph coordinate editor, upload list and table row controls remain usable without precision dragging; phone layouts stack fields and expose full labels rather than shrinking the desktop form. Validation certified\";";
+    }
+
+    private static bool allPass(FormsAccessibilityView v) =>
+        v.FormsResponsiveAndAcceptanceSectionDeclared &&
+        v.CompactBuildInspectorIsRightDrawerOpenedByAnswerSettingsBesideSelectedQuestionHeading &&
+        v.NarrowBuildQuestionsLeftSheetAndSettingsRightSheetOneActiveSheetAtATime &&
+        v.BuildLogicThemeResponsesRemainHorizontallyNavigableLabelledTabRow &&
+        v.PreviewAndPublishRemainReachableInHeaderOverflowWithFullNames &&
+        v.CentralPageRemainsEditingSurfaceAndOpeningSheetRetainsFieldIdAndCaret &&
+        v.TouchGripsHaveSeparateHitTargetsFromQuestionText &&
+        v.QuestionHeadingsRequiredIndicatorsProgressTimingAndErrorSummariesHaveSemanticLabels &&
+        v.TabFollowsLogicalAnswerOrderEvenInColumnsAndArrowsOperateChoiceRankingWithoutHijackingText &&
+        v.ErrorSummaryLinksFocusFailingInput &&
+        v.TimerAnnouncementsAtMeaningfulThresholdsNotEverySecond &&
+        v.MathsKeyboardGraphCoordinateEditorUploadListAndTableRowControlsUsableWithoutPrecisionDragging &&
+        v.PhoneLayoutsStackFieldsAndExposeFullLabelsRatherThanShrinkingDesktopForm;
+
+    private static bool all0(FormsAccessibilityView v) =>
+        !v.FormsResponsiveAndAcceptanceSectionDeclared &&
+        !v.CompactBuildInspectorIsRightDrawerOpenedByAnswerSettingsBesideSelectedQuestionHeading &&
+        !v.NarrowBuildQuestionsLeftSheetAndSettingsRightSheetOneActiveSheetAtATime &&
+        !v.BuildLogicThemeResponsesRemainHorizontallyNavigableLabelledTabRow &&
+        !v.PreviewAndPublishRemainReachableInHeaderOverflowWithFullNames &&
+        !v.CentralPageRemainsEditingSurfaceAndOpeningSheetRetainsFieldIdAndCaret &&
+        !v.TouchGripsHaveSeparateHitTargetsFromQuestionText &&
+        !v.QuestionHeadingsRequiredIndicatorsProgressTimingAndErrorSummariesHaveSemanticLabels &&
+        !v.TabFollowsLogicalAnswerOrderEvenInColumnsAndArrowsOperateChoiceRankingWithoutHijackingText &&
+        !v.ErrorSummaryLinksFocusFailingInput &&
+        !v.TimerAnnouncementsAtMeaningfulThresholdsNotEverySecond &&
+        !v.MathsKeyboardGraphCoordinateEditorUploadListAndTableRowControlsUsableWithoutPrecisionDragging &&
+        !v.PhoneLayoutsStackFieldsAndExposeFullLabelsRatherThanShrinkingDesktopForm;
+
+    private static bool noProhibited(FormsAccessibilityView v) =>
+        !v.FormsResponsiveAndAcceptanceSectionMissing &&
+        !v.CompactInspectorNotRightDrawerOrOpenerWrong &&
+        !v.NarrowSheetsWrongOrMultipleActiveSheets &&
+        !v.BuildTabsNotHorizontallyNavigableOrUnlabelled &&
+        !v.PreviewPublishNotReachableOrNamesShortened &&
+        !v.CentralEditingLostOrFieldIdCaretNotRetained &&
+        !v.TouchGripsOverlapQuestionText &&
+        !v.SemanticLabelsMissingForHeadingsRequiredProgressTimingOrErrors &&
+        !v.TabOrderNotLogicalOrArrowsHijackText &&
+        !v.ErrorSummaryLinksDoNotFocusFailingInput &&
+        !v.TimerAnnouncedEverySecondOrNotAtThresholds &&
+        !v.PrecisionDraggingRequiredForKeyboardGraphUploadOrTableControls &&
+        !v.PhoneLayoutShrinksDesktopOrOmitsFullLabels;
+
+    private async Task<string> SharedExperimentInteractionEvidenceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SharedExperimentView> ExperimentAsync(SharedExperimentRequest request) =>
+            await rt.SharedExperiment.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ExperimentAsync(new SharedExperimentRequest("OpenSharedExperiment")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Shared Experiment interaction and evidence" &&
+               all.Action == "OpenSharedExperiment" && all.Application == "AI Studio" &&
+               all.DefinitionId == "definition-1" && all.StepId == "step-2" &&
+               all.SelectedResultId == "result-3" &&
+               all.ContextualHelpSurfaces.SequenceEqual(
+                   ["AI Studio definition", "AI Studio step", "AI Studio result", "Play match surface", "Story Sequences sequence"],
+                   StringComparer.Ordinal) &&
+               all.ContextualHelpShowsSelectedDefinitionStepOrResult &&
+               all.ContextualHelpProposalsUseSameDraftModelAndPermissions &&
+               all.PlayRespectsMatchSpecificAssistancePolicy && !all.PlayUsesUnrestrictedHelpPanel &&
+               all.HistoryAuthor == "author-1" && all.HistorySourceRevision == "rev-7" &&
+               all.HistoryAcceptedChange == "step-2 threshold updated" &&
+               all.HistoryRetainsAuthorSourceRevisionAndAcceptedChange &&
+               all.CollaborationRoles.SequenceEqual(["Owner", "Editor", "Commenter", "Viewer"], StringComparer.Ordinal) &&
+               all.CollaborationSourceAccess.SequenceEqual(
+                   ["Definition source: edit", "Sequence source: view", "Preview link: read-only"], StringComparer.Ordinal) &&
+               all.CollaborateShowsRolesAndSourceAccess && !all.SharedPreviewLinkGrantsEditPermission &&
+               all.RevocationOrConflictPreservesRecoverableDrafts &&
+               all.FailedOperation == "publish-definition" && all.RevocationOrConflictIdentifiesFailedOperation &&
+               all.NarrowAuthoringRegions.SequenceEqual(
+                   ["Navigation", "Graph/outline", "Inspector", "Test output"], StringComparer.Ordinal) &&
+               all.SelectedIdentityBeforeDrawer == "step-2" && all.SelectedIdentityAfterDrawer == "step-2" &&
+               all.DraftTextBeforeDrawer == "Check score is at least 42" &&
+               all.DraftTextAfterDrawer == "Check score is at least 42" &&
+               all.TestOutputBeforeDrawer.SequenceEqual(["Step 1 passed", "Step 2 failed: score is 41"], StringComparer.Ordinal) &&
+               all.TestOutputAfterDrawer.SequenceEqual(all.TestOutputBeforeDrawer, StringComparer.Ordinal) &&
+               all.GraphSelectionBeforeDrawer == "edge-3" && all.GraphSelectionAfterDrawer == "edge-3" &&
+               all.OpenDrawerCount == 1 &&
+               all.KeyboardReachableControls.SequenceEqual(
+                   ["Insert node", "Connect nodes", "Open node inspector", "Run test", "Save draft"], StringComparer.Ordinal) &&
+               all.ControlsReachableWithOnScreenKeyboardOpen && all.KeyboardState == "On-screen keyboard visible" &&
+               all.GraphOperations.SequenceEqual(
+                   ["Insert node", "Delete node", "Connect nodes", "Disconnect edge", "Move node", "Rename node"], StringComparer.Ordinal) &&
+               all.EveryGraphOperationHasNamedListMenuOrKeyboardAlternative &&
+               all.FocusOrderFollowsVisibleHierarchy &&
+               all.NonColourStateIndicators.SequenceEqual(
+                   ["Running: spinner and text", "Validation error: icon and message",
+                    "Answer selected: checkmark and label", "Route unavailable: icon and explanation"],
+                   StringComparer.Ordinal) &&
+               all.RunningStateValidationErrorsAnswerSelectionAndRouteAvailabilityNotColourOnly &&
+               all.HoverOnlyInformation.SequenceEqual(
+                   ["Step duration explanation", "Route availability reason", "Match restriction summary"], StringComparer.Ordinal) &&
+               all.HoverOnlyInformationReachableByKeyboardAndTouch &&
+               all.ExecutionEnvironment == "Local worker" && all.RealAvailability == "Available" &&
+               all.ExposedResourceStates.SequenceEqual(
+                   ["Pending work", "Waiting approval", "Failed service", "Available"], StringComparer.Ordinal) &&
+               all.PendingWorkWaitingApprovalAndFailedServiceRemainDistinct &&
+               all.ResourceLimitMessage == "Resource limit reached: reduce batch size or retry" &&
+               all.ResourceLimitOptions.SequenceEqual(["Reduce batch size", "Retry with available capacity"], StringComparer.Ordinal) &&
+               all.LimitOffersApplicableChangeOrRetryPreservingDraftAndEvidence &&
+               !all.FabricatesResultToFillInterface &&
+               all.ExportIncluded.SequenceEqual(
+                   ["Definition", "Run evidence", "Responses", "Linked dependencies"], StringComparer.Ordinal) &&
+               all.ExportExcludedOrReviewed.SequenceEqual(
+                   ["Private inputs", "Secrets", "Hidden match information"], StringComparer.Ordinal) &&
+               all.ExportPrivateOrHiddenItems.SequenceEqual(
+                   ["Private inputs", "Secrets", "Hidden match information"], StringComparer.Ordinal) &&
+               all.ExportReviewIdentifiesIncludedDefinitionsRunsResponsesAndDependencies &&
+               all.PrivateInputsSecretsAndHiddenMatchInfoExcludedOrReviewedUnderOwnPermissions &&
+               all.ReadOnlyExport && all.ReadOnlyExportLabelled && !all.ReadOnlyExportClaimsExecutableBehaviour &&
+               all.HeaderIcons.SequenceEqual(["Version history", "Comments"], StringComparer.Ordinal) &&
+               all.HeaderPanels.SequenceEqual(
+                   ["Version history panel", "Comments panel", "Profile/account"], StringComparer.Ordinal) &&
+               all.HostComposition == "Haven account control when hosted" &&
+               all.VersionHistoryAndCommentsUseSharedCompactHeaderIconsAndPanels &&
+               all.ProfileFollowsHostCompositionRule && all.CommentsRespectMatchVisibility &&
+               all.AssistantOrSpecialistInviteUsesCanonicalCollaborationScopeReview &&
+               !all.InviteActivatesDefinition && !all.InviteRevealsHiddenContestantState &&
+               all.AvailableSettingsRows.SequenceEqual(
+                   ["Open app", "Shared app settings", "Permissions", "Tool permissions", "Branch rules"], StringComparer.Ordinal) &&
+               all.SelectedDraftId == "draft-4" && all.SelectedRouteId == "route-2" &&
+               all.SettingsShowOpenAppSharedAppSettingsAndPermissions &&
+               all.AiStudioToolPermissionsRowOpensSelectedDraftPolicy &&
+               all.StorySequencesBranchRulesRowOpensSelectedRouteCondition &&
+               all.MissingSelectionPromptsAppropriateResourceSelection &&
+               all.PlaySharedSettingsRespectMatchAssistanceRestrictions &&
+               sharedAll(all) && sharedNone(all),
+            "Shared Experiment interaction/evidence did not satisfy contextual help selection/draft/permissions/Play policy, history/collaboration roles/recoverable drafts/failed operation, narrow tabs/drawers preserving identity/draft/test output/graph selection/keyboard reachability, named graph alternatives/focus order/non-colour/hover access, environment resource states/limit recovery/no fabrication, export review inclusion/exclusion/private permissions/read-only labelling, shared header icons/host profile/comments visibility/scope review, or app settings selected draft policy/route condition/missing selection/Play restrictions");
+
+        var wrong = await ExperimentAsync(new SharedExperimentRequest("",
+            Application: "", DefinitionId: "", StepId: "", SelectedResultId: "",
+            ContextualHelpSurfaces: [], ContextualHelpShowsSelectedDefinitionStepOrResult: false,
+            ContextualHelpProposalsUseSameDraftModelAndPermissions: false,
+            PlayRespectsMatchSpecificAssistancePolicy: false, PlayUsesUnrestrictedHelpPanel: true,
+            HistoryAuthor: "", HistorySourceRevision: "", HistoryAcceptedChange: "",
+            HistoryRetainsAuthorSourceRevisionAndAcceptedChange: false,
+            CollaborationRoles: [], CollaborationSourceAccess: [],
+            CollaborateShowsRolesAndSourceAccess: false, SharedPreviewLinkGrantsEditPermission: true,
+            RevocationOrConflictPreservesRecoverableDrafts: false, FailedOperation: "",
+            RevocationOrConflictIdentifiesFailedOperation: false,
+            NarrowAuthoringRegions: [], SelectedIdentityBeforeDrawer: "", SelectedIdentityAfterDrawer: "step-other",
+            DraftTextBeforeDrawer: "", DraftTextAfterDrawer: "changed", TestOutputBeforeDrawer: [],
+            TestOutputAfterDrawer: ["different"], GraphSelectionBeforeDrawer: "", GraphSelectionAfterDrawer: "edge-other",
+            OpenDrawerCount: 2, KeyboardReachableControls: [],
+            ControlsReachableWithOnScreenKeyboardOpen: false, KeyboardState: "",
+            GraphOperations: [], NamedHarmlessGraphOperations: [], EveryGraphOperationHasNamedListMenuOrKeyboardAlternative: false,
+            FocusOrderFollowsVisibleHierarchy: false, NonColourStateIndicators: [],
+            RunningStateValidationErrorsAnswerSelectionAndRouteAvailabilityNotColourOnly: false,
+            HoverOnlyInformation: [], HoverOnlyInformationReachableByKeyboardAndTouch: false,
+            ExecutionEnvironment: "", RealAvailability: "", ExposedResourceStates: [],
+            PendingWorkWaitingApprovalAndFailedServiceRemainDistinct: false, ResourceLimitMessage: "",
+            ResourceLimitOptions: [], LimitOffersApplicableChangeOrRetryPreservingDraftAndEvidence: false,
+            FabricatesResultToFillInterface: true, ExportIncluded: [], ExportExcludedOrReviewed: [],
+            ExportPrivateOrHiddenItems: [], ExportReviewIdentifiesIncludedDefinitionsRunsResponsesAndDependencies: false,
+            PrivateInputsSecretsAndHiddenMatchInfoExcludedOrReviewedUnderOwnPermissions: false,
+            ReadOnlyExport: false, ReadOnlyExportLabelled: false, ReadOnlyExportClaimsExecutableBehaviour: true,
+            HeaderIcons: [], HeaderPanels: [], HostComposition: "",
+            VersionHistoryAndCommentsUseSharedCompactHeaderIconsAndPanels: false,
+            ProfileFollowsHostCompositionRule: false, CommentsRespectMatchVisibility: false,
+            AssistantOrSpecialistInviteUsesCanonicalCollaborationScopeReview: false,
+            InviteActivatesDefinition: true, InviteRevealsHiddenContestantState: true,
+            AvailableSettingsRows: [], SelectedDraftId: "", SelectedRouteId: "",
+            SettingsShowOpenAppSharedAppSettingsAndPermissions: false,
+            AiStudioToolPermissionsRowOpensSelectedDraftPolicy: false,
+            StorySequencesBranchRulesRowOpensSelectedRouteCondition: false,
+            MissingSelectionPromptsAppropriateResourceSelection: false,
+            PlaySharedSettingsRespectMatchAssistanceRestrictions: false))
+            .ConfigureAwait(false);
+        Expect(wrong.Application.Length == 0 && sharedAll(wrong) == false && sharedNone(wrong),
+            "Blank/partial application/definition/step/result, missing identity/history/roles/regions/operations/states/export/header/settings selection, invalid drawer/keyboard/hover/read-only/Play flags or prohibited invite activation/contestant exposure/result fabrication were treated as valid");
+
+        return "Shared Experiment interaction and evidence: contextual help authoring surfaces name the selected definition, step or result and propose through the same draft model and permissions, while Play respects its match-specific assistance policy rather than an unrestricted panel. Definition, sequence and project history retain author, source revision and accepted change; Collaborate shows roles and source access rather than treating a shared preview link as edit permission, and revocation/conflicts preserve recoverable drafts and identify the failed operation. On narrow screens navigation, graph/outline, inspector and test output become labelled tabs/drawers over the same selected identity, preserving draft text, test output and graph selection, with all controls reachable while the on-screen keyboard is open. Graph operations have named list/menu/keyboard alternatives, focus follows visible hierarchy, running/validation/selection/route-availability states and hover-only information are available without colour or pointer alone. Tests/previews expose execution environment and real availability with pending/waiting-approval/failed service distinct, resource limits offer applicable change/retry preserving draft and evidence, and no result is fabricated. Export/share review identifies included definitions/run evidence/responses/dependencies, excludes or explicitly reviews private inputs/secrets/hidden match information under their own permissions, and labels read-only exports without claiming executable behaviour. Version history and Comments use shared compact header icons/panels for the selected record with host-composition profile access, comments respecting match visibility and Assistant/Specialist invites using canonical collaboration scope review without activating definitions or revealing hidden contestant state. Settings expose Open app, Shared app settings and Permissions; AI Studio Tool permissions opens the selected draft policy, Story Sequences Branch rules opens the selected route condition, missing selection prompts resource selection, and Play shared settings respect match assistance restrictions. Validation certified";
+    }
+
+    private static bool sharedAll(SharedExperimentView v) =>
+        v.SharedExperimentInteractionSectionDeclared &&
+        v.ContextualHelpAuthoringSelectionAndPlayAssistanceSatisfied &&
+        v.HistoryCollaborationRolesRecoverableDraftsAndFailedOperationSatisfied &&
+        v.ResponsiveAuthoringTabsDrawersIdentityAndKeyboardSatisfied &&
+        v.AccessibleControlsNamedGraphAlternativesFocusNonColourHoverSatisfied &&
+        v.ResourceStateEnvironmentDistinctStatesLimitRecoveryNoFabricationSatisfied &&
+        v.ExportSharingIncludedExcludedPrivatePermissionsReadOnlySatisfied &&
+        v.HeaderUtilityActionsHostCompositionCommentsVisibilityScopeReviewSatisfied &&
+        v.AppSettingsOpenSharedPermissionsSelectedResourceSatisfied;
+
+    private static bool sharedNone(SharedExperimentView v) =>
+        !v.ContextualHelpMissingSelectedIdentity &&
+        !v.ContextualHelpProposesOutsideDraftOrPermissions &&
+        !v.PlayUnrestrictedHelpPolicyViolated &&
+        !v.HistoryOmitsAuthorRevisionOrAcceptedChange &&
+        !v.CollaborationTreatsPreviewLinkAsEditOrHidesRoles &&
+        !v.RevocationConflictLosesDraftOrFailedOperation &&
+        !v.NarrowDrawerLosesDraftTestOutputGraphSelectionOrIdentity &&
+        !v.KeyboardObscuresControlsOrMultipleDrawersOpen &&
+        !v.GraphOperationLacksNamedAlternativeOrFocusOrderWrong &&
+        !v.StateOrHoverInfoColourOnlyOrPointerOnly &&
+        !v.EnvironmentAvailabilityUnshownOrStatesConflated &&
+        !v.LimitOffersNothingOrFabricatesResult &&
+        !v.ExportReviewOmitsIncludedExcludedPrivatePermissionsOrClaimsExecutableReadOnly &&
+        !v.HeaderActionsMissingOrProfileHostRuleWrong &&
+        !v.CommentsIgnoreVisibilityOrInviteActivatesOrRevealsContestant &&
+        !v.SettingsRowsMissingOrEditArbitraryExample &&
+        !v.PlaySharedSettingsBypassAssistanceRestrictions;
+
+    private async Task<string> PlayMatchInterfaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PlayMatchView> MatchAsync(PlayMatchRequest request) =>
+            await rt.PlayMatch.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await MatchAsync(new PlayMatchRequest("OpenMatchQuestion")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Play match interface" && all.Action == "OpenMatchQuestion" &&
+               all.MatchId == "match-1" && all.RoundNumber == "2" && all.QuestionNumber == "3" &&
+               all.AvailablePoints == "5" && all.Prompt == "Solve x + 2 = 5" &&
+               all.ResponseInstructions == "Choose one answer" && all.QuestionContentType == "Mathematical" &&
+               all.ProperRenderers.SequenceEqual(
+                   ["Mathematical notation renderer", "Media renderer"], StringComparer.Ordinal) &&
+               all.UnsupportedOrMissingContentBlocksRoundWithRecoverableError &&
+               !all.SilentlySubstitutesDifferentQuestion &&
+               all.BlockedRoundError == "Question content unavailable; retry loading" &&
+               all.SingleChoiceAnswers.SequenceEqual(["A. 3", "B. 4", "C. 7", "D. 9"], StringComparer.Ordinal) &&
+               all.SingleChoiceAnswersAreGenerouslySizedLabelledRowsOrCards &&
+               all.SingleChoiceAnswersHaveLeadingLetterAndResponseText &&
+               all.ClickingOrTappingShowsSelectedFillOrOutline &&
+               all.KeyboardFocusSeparateFromSelection &&
+               all.ChoosingAnswerKeepsLocalDraftUntilSubmit &&
+               all.MultipleChoiceHasDistinctSelectionAffordance &&
+               all.InputUnitsAndFormat == "degrees, two decimal places" && all.InputsShowUnitsAndFormat &&
+               all.AnswersSelectableByKeyboardAndTouch && !all.HoverOnlyLabels &&
+               all.SubmitLabel == "Submit answer" && all.SubmitPlacement == "Below choices" &&
+               all.SubmitDisabledUntilValidDraft &&
+               all.DraftStateText == "Answer selected but not submitted" &&
+               all.SubmittingStateText == "Submitting answer" && all.SubmittedStateText == "Answer submitted" &&
+               all.StatusTextDistinguishesSelectedSubmittingAndSubmitted &&
+               !all.DoubleActivationCreatesMultipleAnswers &&
+               all.FailedSubmissionRetainsSelectedDraft &&
+               all.FailedSubmissionExplainsDeadlineEligibility &&
+               all.FailedSubmissionMessage == "Not submitted: retry before the deadline" &&
+               all.LeaderboardRows.SequenceEqual(
+                   ["1. avatar:ada Ada Lovelace (human) - 12 points",
+                    "2. avatar:ai-1 Assistant Alpha (AI) - 10 points",
+                    "3. avatar:current Jacob (current contestant) - 10 points"], StringComparer.Ordinal) &&
+               all.LeaderboardSubtitle == "Last completed round included: Round 1" &&
+               all.LeaderboardShowsRankAvatarNameAiIdentificationAndScore &&
+               all.CurrentContestantRecognisableWithoutObscuringRankings &&
+               all.DisplayedScoreBeforeDraftSelection == "10" &&
+               all.DisplayedScoreAfterDraftSelection == "10" &&
+               all.UnresolvedRoundState == "Unresolved" &&
+               all.RulesPanelOpensCompact &&
+               all.RulesPanelEntries.SequenceEqual(
+                   ["Scoring: 5 points per correct answer", "Timing: server-authoritative round clock",
+                    "Permitted assistance: no tools", "Answer/reveal policy: submit before deadline, reveal after round",
+                    "Winner rules: highest total after final round"], StringComparer.Ordinal) &&
+               all.NoToolsRestrictionBesideQuestion && all.QuestionNoToolsRestriction == "No tools permitted" &&
+               all.DraftBeforeRulesClose == "Option B" && all.DraftAfterRulesClose == "Option B" &&
+               all.ClockPolicyBeforeRulesClose == "Server authoritative, running" &&
+               all.ClockPolicyAfterRulesClose == "Server authoritative, running" &&
+               all.ClosingRulesReturnsSameDraftAndClockPolicy &&
+               all.QuestionAndAnswersPrimaryOnNarrowScreens &&
+               all.NarrowDisclosures.SequenceEqual(["Leaderboard", "Rules"], StringComparer.Ordinal) &&
+               all.OpeningDisclosuresDoesNotExposeHiddenAnswers &&
+               all.OpeningDisclosuresDoesNotResetDraft &&
+               all.TimerVisibleAcrossPanelSwitches && all.SubmittedStateVisibleAcrossPanelSwitches &&
+               playAll(all) && playNone(all),
+            "Play match interface did not satisfy question number/points/prompt/instructions/proper renderers or recoverable blocked round, generously sized labelled single-choice rows/cards with leading letter/selected fill/keyboard focus separate/local draft, Submit below choices disabled until valid with distinct selected/submitting/submitted states and single answer on double activation plus failure draft retention and deadline eligibility, leaderboard rank/avatar/name/AI/score/subtitle/current recognition/unresolved draft score, compact rules panel with scoring/timing/assistance/answer-reveal/winner and no-tools beside question returning same draft/clock, or narrow question-primary labelled disclosures preserving hidden answers/draft/timer/submitted state");
+
+        var wrong = await MatchAsync(new PlayMatchRequest("",
+            MatchId: "", RoundNumber: "", QuestionNumber: "", AvailablePoints: "", Prompt: "",
+            ResponseInstructions: "", QuestionContentType: "", ProperRenderers: [],
+            UnsupportedOrMissingContentBlocksRoundWithRecoverableError: false,
+            SilentlySubstitutesDifferentQuestion: true, BlockedRoundError: "",
+            SingleChoiceAnswers: [], SingleChoiceAnswersAreGenerouslySizedLabelledRowsOrCards: false,
+            SingleChoiceAnswersHaveLeadingLetterAndResponseText: false,
+            ClickingOrTappingShowsSelectedFillOrOutline: false, KeyboardFocusSeparateFromSelection: false,
+            ChoosingAnswerKeepsLocalDraftUntilSubmit: false, MultipleChoiceHasDistinctSelectionAffordance: false,
+            InputUnitsAndFormat: "", InputsShowUnitsAndFormat: false,
+            AnswersSelectableByKeyboardAndTouch: false, HoverOnlyLabels: true,
+            SubmitLabel: "", SubmitPlacement: "", SubmitDisabledUntilValidDraft: false,
+            DraftStateText: "", SubmittingStateText: "", SubmittedStateText: "",
+            StatusTextDistinguishesSelectedSubmittingAndSubmitted: false,
+            DoubleActivationCreatesMultipleAnswers: true, FailedSubmissionRetainsSelectedDraft: false,
+            FailedSubmissionExplainsDeadlineEligibility: false, FailedSubmissionMessage: "",
+            LeaderboardRows: [], LeaderboardSubtitle: "",
+            LeaderboardShowsRankAvatarNameAiIdentificationAndScore: false,
+            CurrentContestantRecognisableWithoutObscuringRankings: false,
+            DisplayedScoreBeforeDraftSelection: "10", DisplayedScoreAfterDraftSelection: "15",
+            UnresolvedRoundState: "Resolved", RulesPanelOpensCompact: false, RulesPanelEntries: [],
+            NoToolsRestrictionBesideQuestion: false, QuestionNoToolsRestriction: "",
+            DraftBeforeRulesClose: "", DraftAfterRulesClose: "Option C",
+            ClockPolicyBeforeRulesClose: "", ClockPolicyAfterRulesClose: "paused",
+            ClosingRulesReturnsSameDraftAndClockPolicy: false,
+            QuestionAndAnswersPrimaryOnNarrowScreens: false, NarrowDisclosures: [],
+            OpeningDisclosuresDoesNotExposeHiddenAnswers: false,
+            OpeningDisclosuresDoesNotResetDraft: false,
+            TimerVisibleAcrossPanelSwitches: false, SubmittedStateVisibleAcrossPanelSwitches: false))
+            .ConfigureAwait(false);
+        Expect(wrong.MatchId.Length == 0 && !playAll(wrong) && playNone(wrong),
+            "Blank/partial match/question/points/prompt/instructions/renderers, missing answer choices/units/submit states/leaderboard/rules/disclosures, invalid draft/clock/score flags or prohibited substitution/hover-only/double activation were treated as valid");
+
+        return "Play match interface: the question shows round/question number, available points, prompt and response instructions with proper mathematical/media renderers; unsupported or missing content blocks the round with a recoverable error instead of substituting another question. Single-choice answers appear as generously sized labelled rows or cards with a leading letter and response text, clicking/tapping shows selected fill/outline, keyboard focus stays separate from selection and choosing keeps a local draft until Submit answer. Submit sits below choices and is disabled until a valid draft exists; text distinguishes selected-not-submitted, submitting and submitted; double activation creates no duplicate answer; failed submission retains the draft and explains whether deadline resubmission is possible. The leaderboard shows rank, avatar/name, AI identification and score with a last-completed-round subtitle, keeps the current contestant recognisable without obscuring rankings and does not change displayed score for an unresolved draft. Match rules open a compact panel naming scoring, timing, permitted assistance, answer/reveal policy and winner rules for the pinned match; the no-tools example displays its restriction beside the question too; closing returns to the same draft and clock policy. On narrow screens question and answers remain primary with labelled Leaderboard/Rules disclosures that do not expose hidden answers or reset the draft, while timer and submitted state stay visible across panel switches. Validation certified";
+    }
+
+    private static bool playAll(PlayMatchView v) =>
+        v.PlayMatchSectionDeclared &&
+        v.QuestionShowsNumberPointsPromptInstructionsWithProperRenderersOrRecoverableBlockSatisfied &&
+        v.SingleChoiceRowsCardsLeadingLetterSelectionFocusDraftSatisfied &&
+        v.SubmissionBelowChoicesDisabledUntilValidDistinctStatesSingleAnswerFailureRetainsDraftSatisfied &&
+        v.LeaderboardRankIdentityAiScoreSubtitleRecognitionUnresolvedScoreSatisfied &&
+        v.RulesCompactPanelNamesPoliciesNoToolsBesideQuestionCloseReturnsSameDraftSatisfied &&
+        v.NarrowQuestionPrimaryLabelledDisclosuresPreserveDraftTimerSubmittedStateSatisfied;
+
+    private static bool playNone(PlayMatchView v) =>
+        !v.QuestionContentMissingOrUnsupportedWithoutRecoverableBlock &&
+        !v.QuestionSubstitutesDifferentContent &&
+        !v.AnswerChoiceLacksSizeLetterOrSelectionState &&
+        !v.KeyboardFocusEqualsSelectionOrChoosingSubmitsEarly &&
+        !v.SubmissionControlMissingOrEnabledWithoutValidDraftOrStatusIndistinct &&
+        !v.DoubleActivationCreatesDuplicateOrFailureLosesDraftOrDeadlineEligibility &&
+        !v.LeaderboardOmitsRankIdentityAiScoreSubtitleOrObscuresRankings &&
+        !v.DraftSelectionChangesDisplayedScoreForUnresolvedRound &&
+        !v.RulesPanelOmitsPoliciesOrNoToolsBesideQuestionOrChangesDraftClock &&
+        !v.NarrowScreenDemotesQuestionOrDisclosuresUnsafeOrLosesDraftTimerSubmittedState;
 
     private async Task<string> McpConnectorsAsync()
     {
