@@ -309,6 +309,7 @@ public sealed class VerificationRunner
         await Add(checks, "forms.respondent-attempt-lifecycle", FormsRespondentAttemptLifecycleAsync).ConfigureAwait(false);
         await Add(checks, "forms.responses-workspace-detail-review", FormsResponsesWorkspaceDetailReviewAsync).ConfigureAwait(false);
         await Add(checks, "forms.release-export-retention", FormsReleaseExportRetentionAsync).ConfigureAwait(false);
+        await Add(checks, "forms.data-bindings-schema", FormsDataBindingsSchemaAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -51522,6 +51523,292 @@ public sealed class VerificationRunner
         !v.ResponseTrashOmitsStatusAttachmentsRestoreUntilOrAllowsRestoreExpired &&
         !v.RestoreChangesResponseIdRestoresUnretainedAssetsOrAdvertisesExpiredPermanentRecovery &&
         !v.DeleteOrRestoreMutatesDownstreamDataWithoutReviewedOperation;
+
+    private async Task<string> FormsDataBindingsSchemaAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsBindingsView> BindingsAsync(FormsBindingsRequest request) =>
+            await rt.FormsBindings.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await BindingsAsync(new FormsBindingsRequest("OpenBindings")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Data bindings and schema changes" &&
+               all.Action == "OpenBindings" && all.FormId == "form-1" &&
+               all.FieldId == "field-2" &&
+               all.BindingAccessPoints.SequenceEqual(
+                   ["Form menu", "Selected question Data group"], StringComparer.Ordinal) &&
+               all.BindingPageLayout.SequenceEqual(
+                   ["Source and destination top", "Mapping centre", "Test and Save controls bottom right"],
+                   StringComparer.Ordinal) &&
+               all.BindingPageWidth == "Full-width" &&
+               all.DestinationPickerFields.SequenceEqual(
+                   ["Data artifact", "Table", "Access level"], StringComparer.Ordinal) &&
+               all.DestinationArtifact == "forms-responses" && all.DestinationTable == "responses" &&
+               all.DestinationAccessLevel == "Owner write" &&
+               all.Directions.SequenceEqual(
+                   ["Read/lookup", "Append records", "Update identified records"], StringComparer.Ordinal) &&
+               all.Direction == "Append records" && all.UpdateRequiresStableRecordKey &&
+               all.StableRecordKey == "response_id" &&
+               !all.OrdinaryTextMatchOrRowPositionUsedAsIdentity &&
+               all.MappingRowFields.SequenceEqual(
+                   ["Form field with type", "Data column with type", "Conversion/default policy",
+                    "Validation state"], StringComparer.Ordinal) &&
+               all.FormField == "field-2 · Short text" && all.DataColumn == "response_text · text" &&
+               all.ConversionDefaultPolicy == "Trim; empty → null" && all.ValidationState == "Valid" &&
+               all.DropdownsPrimaryControl && all.ConnectionDiagramOptionalEditsSameMappings &&
+               all.SelectingCandidatePreviewsWithoutWriting && all.WritesFromCandidatePreview == 0 &&
+               all.RepeatingTableMappingExpandsParentAndChildTables &&
+               all.ParentRow == "Responses parent row" &&
+               all.ChildTables.SequenceEqual(
+                   ["Response items child table"], StringComparer.Ordinal) &&
+               all.RelationshipKey == "response_id + item_id" && all.ChildrenPerResponseItem == 1 &&
+               all.UnmappedRequiredColumns.SequenceEqual(["required_col"], StringComparer.Ordinal) &&
+               all.IncompatibleTypePairs.SequenceEqual(["field-2 text -> date"], StringComparer.Ordinal) &&
+               all.UnmappedRequiredOrIncompatibleBlockSaveBinding &&
+               all.FailedMappingShowsRevealFieldColumnActions &&
+               all.SchemaPolicies.SequenceEqual(
+                   ["Manual", "Suggested", "Compatible automatic", "Strict"], StringComparer.Ordinal) &&
+               all.SelectedSchemaPolicy == "Compatible automatic" &&
+               all.PublicationPinsPolicyInImmutableFormVersion &&
+               all.PublishedPolicy == "Compatible automatic" &&
+               all.ManualRequiresExplicitReviewEveryChange && all.SuggestedPresentsProposals &&
+               all.CompatibleAutomaticOnlyDisplayRenamesAndCompatibleAdditionsWithoutTargetConversionRequiredChange &&
+               all.StrictBlocksAffectedWritesOnUnreviewedDrift &&
+               all.RenameFollowsStableColumnId && all.RemovalOrTypeChangeInvalidatesResolution &&
+               all.SchemaReviewFields.SequenceEqual(
+                   ["Old/new fields", "Applicable published policies", "Future-attempt effects",
+                    "Pending writes"], StringComparer.Ordinal) &&
+               all.ReviewBeforeApplyReviewedMapping &&
+               all.ApplyingCreatesSeparateBindingResolutionRevision &&
+               all.OutsidePolicyRequiresNewFormVersion && all.ExistingFormVersion == "form-version-3" &&
+               all.NewBindingResolutionRevision == "binding-res-6" &&
+               all.ExistingAttemptsAnswersReceiptsRetainCapturedRevisions &&
+               all.ReviewDoesNotAutomaticallyRebindQueuedWrites &&
+               all.DifferentResolutionRepairUsesSeparateReview &&
+               all.QueuedWritesNeverSilentlyRetargetTable &&
+               all.TestDryRunFields.SequenceEqual(
+                   ["Target table", "Record count", "Keys", "Conversions", "Expected validation"],
+                   StringComparer.Ordinal) &&
+               all.LabelledSampleAnswers.SequenceEqual(
+                   ["sample-answer-1", "sample-answer-2"], StringComparer.Ordinal) &&
+               all.TestTargetTable == "responses" && all.TestRecordCount == 2 &&
+               all.TestKeys == "response_id" && all.TestConversions == "Trim; empty → null" &&
+               all.TestExpectedValidation == "Pass" && all.ProductionWritesFromTest == 0 &&
+               all.TestWritesNothingToProduction && all.AiMappingsRemainProposalsUntilApplied &&
+               all.AiDataChangeOpensExactActionReview &&
+               all.AiActionReviewFields.SequenceEqual(
+                   ["Artifact", "Table", "Rows", "Columns", "Base revision", "Field values",
+                    "Schema change", "Before/after previews", "Permission decision"],
+                   StringComparer.Ordinal) &&
+               all.AiArtifact == "forms-responses" && all.AiTable == "responses" &&
+               all.AiRows == 2 && all.AiColumns.SequenceEqual(["response_text"], StringComparer.Ordinal) &&
+               all.AiBaseRevision == "data-rev-5" && all.AiFieldValues == "field-2=mitochondria" &&
+               all.AiSchemaChange == "Add column response_text" && all.AiBeforeAfterPreviews &&
+               all.AiPermissionDecision == "Use + write: allowed" &&
+               all.ApprovingExplanationOrAnsweringQuestionIsNotDataMutationApproval &&
+               all.ReceiptFields.SequenceEqual(
+                   ["FormVersionID", "Immutable mapping policy", "Captured binding-resolution revision",
+                    "Parent/child targets", "Outcome"], StringComparer.Ordinal) &&
+               all.ReceiptFormVersion == "form-version-3" &&
+               all.ReceiptMappingPolicy == "mapping-policy-v1" &&
+               all.ReceiptBindingResolution == "binding-res-5" &&
+               all.ReceiptParentTarget == "responses" && all.ReceiptChildTargets == "response_items" &&
+               all.ReceiptOutcome == "Confirmed" &&
+               all.ReceiptOutcomes.SequenceEqual(
+                   ["Confirmed", "Pending", "Failed", "Unknown"], StringComparer.Ordinal) &&
+               all.DataFailurePreservesAcceptedResponseAndMarking &&
+               all.RetryRepeatsOnlyProvenUncommittedWorkUnderSameResolution &&
+               all.ReconcileChecksUnknownReceiptsFirst && all.RepairSitsBesideRetryInReceiptInspector &&
+               all.RepairReviewNamesOriginalReceiptOldNewRevisionsRemainingOpsUnchangedConfirmed &&
+               all.ConfirmRepairCreatesNewReviewedOperationLinkedToReceiptAndNewResolution &&
+               all.RepairNeverRewritesFormVersionAnswerAttemptCaptureOrOriginalReceipt &&
+               all.ParentChildAtomicWhereSupported &&
+               all.OtherwiseOwnIdempotentOperationKeyAndVisibleRecoveryPlan &&
+               all.LostChildAckCannotCreateAnotherParentOrDuplicateChild &&
+               all.DataRecordOpensCommittedIdentity &&
+               allPass(all) && noProhibited(all),
+            "Forms Data bindings/schema did not satisfy section declaration, Form menu/Data group access, full-width layout, artifact/table/access destination, Read/Append/Update directions with stable key only, mapping row types/conversion/validation, dropdown primary/diagram same mapping, candidate preview no write, repeating parent/child expansion, blocking unmapped/incompatible with Reveal, schema policies publication pin and semantics, stable ColumnID rename/invalidation, schema review fields, separate resolution/new version, captured revision preservation/no auto rebind, separate repair/no retarget, dry-run test fields/no production writes, AI proposal/action review/approval scope, or independent receipt outcomes/failure preservation/retry-reconcile/repair review/commit immutability/parent-child idempotence/lost-child safety/open real identity");
+
+        var wrong = await BindingsAsync(new FormsBindingsRequest("",
+            FormId: "", FieldId: "", BindingAccessPoints: [], BindingPageLayout: [],
+            BindingPageWidth: "", DestinationPickerFields: [], DestinationArtifact: "",
+            DestinationTable: "", DestinationAccessLevel: "", Directions: [], Direction: "Unknown",
+            UpdateRequiresStableRecordKey: false, StableRecordKey: "",
+            OrdinaryTextMatchOrRowPositionUsedAsIdentity: true, MappingRowFields: [],
+            FormField: "", DataColumn: "", ConversionDefaultPolicy: "", ValidationState: "",
+            DropdownsPrimaryControl: false, ConnectionDiagramOptionalEditsSameMappings: false,
+            SelectingCandidatePreviewsWithoutWriting: false, WritesFromCandidatePreview: 1,
+            RepeatingTableMappingExpandsParentAndChildTables: false, ParentRow: "",
+            ChildTables: [], RelationshipKey: "", ChildrenPerResponseItem: 2,
+            UnmappedRequiredColumns: [], IncompatibleTypePairs: [],
+            UnmappedRequiredOrIncompatibleBlockSaveBinding: false,
+            FailedMappingShowsRevealFieldColumnActions: false, SchemaPolicies: [],
+            SelectedSchemaPolicy: "Unknown", PublicationPinsPolicyInImmutableFormVersion: false,
+            PublishedPolicy: "Other", ManualRequiresExplicitReviewEveryChange: false,
+            SuggestedPresentsProposals: false,
+            CompatibleAutomaticOnlyDisplayRenamesAndCompatibleAdditionsWithoutTargetConversionRequiredChange: false,
+            StrictBlocksAffectedWritesOnUnreviewedDrift: false, RenameFollowsStableColumnId: false,
+            RemovalOrTypeChangeInvalidatesResolution: false, SchemaReviewFields: [],
+            ReviewBeforeApplyReviewedMapping: false,
+            ApplyingCreatesSeparateBindingResolutionRevision: false,
+            OutsidePolicyRequiresNewFormVersion: false, ExistingFormVersion: "",
+            NewBindingResolutionRevision: "", ExistingAttemptsAnswersReceiptsRetainCapturedRevisions: false,
+            ReviewDoesNotAutomaticallyRebindQueuedWrites: false,
+            DifferentResolutionRepairUsesSeparateReview: false,
+            QueuedWritesNeverSilentlyRetargetTable: false, TestDryRunFields: [],
+            LabelledSampleAnswers: [], TestTargetTable: "", TestRecordCount: 0, TestKeys: "",
+            TestConversions: "", TestExpectedValidation: "", ProductionWritesFromTest: 1,
+            TestWritesNothingToProduction: false, AiMappingsRemainProposalsUntilApplied: false,
+            AiDataChangeOpensExactActionReview: false, AiActionReviewFields: [], AiArtifact: "",
+            AiTable: "", AiRows: 0, AiColumns: [], AiBaseRevision: "", AiFieldValues: "",
+            AiSchemaChange: "", AiBeforeAfterPreviews: false, AiPermissionDecision: "",
+            ApprovingExplanationOrAnsweringQuestionIsNotDataMutationApproval: false,
+            ReceiptFields: [], ReceiptFormVersion: "", ReceiptMappingPolicy: "",
+            ReceiptBindingResolution: "", ReceiptParentTarget: "", ReceiptChildTargets: "",
+            ReceiptOutcome: "Unknown", ReceiptOutcomes: [],
+            DataFailurePreservesAcceptedResponseAndMarking: false,
+            RetryRepeatsOnlyProvenUncommittedWorkUnderSameResolution: false,
+            ReconcileChecksUnknownReceiptsFirst: false, RepairSitsBesideRetryInReceiptInspector: false,
+            RepairReviewNamesOriginalReceiptOldNewRevisionsRemainingOpsUnchangedConfirmed: false,
+            ConfirmRepairCreatesNewReviewedOperationLinkedToReceiptAndNewResolution: false,
+            RepairNeverRewritesFormVersionAnswerAttemptCaptureOrOriginalReceipt: false,
+            ParentChildAtomicWhereSupported: false,
+            OtherwiseOwnIdempotentOperationKeyAndVisibleRecoveryPlan: false,
+            LostChildAckCannotCreateAnotherParentOrDuplicateChild: false,
+            DataRecordOpensCommittedIdentity: false,
+            DataBindingsAndSchemaChangesSectionDeclared: false,
+            DataBindingsAndSchemaChangesSectionMissing: true,
+            DataBindingsMissingFromFormMenuOrQuestionDataGroup: true,
+            FullWidthPageLayoutMisplacedOrMissingTestSave: true,
+            DestinationPickerOmitsArtifactTableOrAccessLevel: true,
+            DirectionsMissingReadAppendOrUpdate: true,
+            UpdateUsesTextMatchOrRowPositionAsStableIdentity: true,
+            MappingRowsOmitFieldColumnTypesConversionOrValidation: true,
+            DropdownsNotPrimaryOrDiagramChangesDifferentMappings: true,
+            CandidateSelectionWritesData: true,
+            RepeatingMappingOmitsParentChildTablesRelationshipKeyOrChildPerItem: true,
+            UnmappedRequiredOrIncompatibleTypesDoNotBlockSaveOrLackReveal: true,
+            SchemaPolicyChoicesMissingOrNotPinnedOnPublication: true,
+            ManualSuggestedCompatibleStrictSemanticsWrong: true,
+            RenameNotStableColumnIdOrRemovalTypeChangeKeepsResolution: true,
+            SchemaReviewOmitsFieldsPoliciesFutureEffectsOrPendingWrites: true,
+            ApplyMutatesFormVersionOrLacksSeparateResolutionOrOutsideVersion: true,
+            ExistingAttemptsAnswersReceiptsReboundOrReviewAutoRebindsQueuedWrites: true,
+            DifferentResolutionRepairNotSeparateOrQueuedWritesRetargetTable: true,
+            TestDryRunOmitsFieldsOrWritesProduction: true,
+            AiMappingsAppliedWithoutProposalState: true,
+            AiDataChangeOmitsExactActionReviewFields: true,
+            ExplanationOrFormAnswerApprovesUnrelatedDataMutation: true,
+            ReceiptOmitsVersionPolicyResolutionTargetsOrOutcomes: true,
+            DataFailureLosesAcceptedResponseOrMarkingState: true,
+            RetryRepeatsCommittedWorkOrReconcileSkipsUnknownFirst: true,
+            RepairNotBesideRetryOrReviewOmitsReceiptRevisionsRemainingUnchanged: true,
+            ConfirmRepairRewritesVersionAnswerCaptureOrOriginalReceipt: true,
+            ParentChildWritesLackAtomicSupportIdempotentKeysOrRecoveryPlan: true,
+            LostChildAckCreatesAnotherParentOrDuplicateChild: true,
+            OpenDataRecordUsesUncommittedOrFakeIdentity: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/field/access/layout/destination/direction/mapping/repeating/schema/review/resolution/test/AI/receipt/repair inputs, invalid counts/IDs/policies/flags or prohibited Data binding/schema safeguards were treated as valid");
+
+        return "Forms Data bindings and schema changes: Data bindings is available from the form menu and selected question's Data group, opening a full-width page with Source/destination top, Mapping centre and Test/Save bottom-right; destination picker shows actual Data artifact, table and access level; Direction offers Read/lookup, Append records or Update identified records, with update requiring a stable record key rather than text match/row position. Mapping rows show Form field/type, Data column/type, conversion/default policy and validation state; dropdowns are primary while an optional connection diagram edits the same mappings; candidate selection previews effect without writing; repeating-group/Table mappings expand to one parent row and named child tables with relationship key and one child per response item; unmapped required columns/incompatible types block Save with Reveal field/column actions. Schema policy selector offers Manual, Suggested, Compatible automatic and Strict pinned on publication; Manual requires review of every change, Suggested proposes, Compatible automatic permits only predeclared display renames/compatible additions that do not change targets/conversions/required inputs, Strict blocks affected writes on unreviewed drift; rename follows stable ColumnID while removal/type change invalidates resolution; schema review lists old/new fields, applicable policies, future-attempt effects and pending writes before Apply reviewed mapping; applying creates a separate binding-resolution revision or requires a new form version outside policy; existing attempts/answers/receipts retain captured revisions, review does not automatically rebind queued writes, different-resolution repair is separately reviewed, and queued writes never silently retarget a table. Test binding dry-run uses labelled sample answers showing target table, record count, keys, conversions and expected validation with no production writes; AI-proposed mappings remain proposals until applied; an AI Data change opens Data's exact action review with artifact/table/rows/columns/base revision/field values/schema change/before-after previews/permission decision; approving an explanation or answering a form question never approves an unrelated Data mutation. Each accepted response has an independent Data receipt listing FormVersionID, immutable mapping policy, captured binding-resolution revision, parent/child targets and Confirmed/Pending/Failed/Unknown outcome; Data failure preserves accepted response and marking state; Retry repeats only proven-uncommitted work under the captured resolution and Reconcile checks unknown receipts first; Repair sits beside Retry and reviews original receipt, old/new revisions, remaining operations and unchanged confirmed writes; Confirm repair creates a new linked reviewed operation/new resolution without rewriting FormVersion, answer, attempt capture or original receipt; parent/child writes use atomic transactions where supported or per-step idempotent keys and visible recovery plan; lost child acknowledgement cannot create another parent or duplicate child, including repair; Open Data record resolves the real committed identity. Validation certified\";";
+    }
+
+    private static bool allPass(FormsBindingsView v) =>
+        v.DataBindingsAndSchemaChangesSectionDeclared &&
+        v.DataBindingsAvailableFromFormMenuAndSelectedQuestionDataGroup &&
+        v.FullWidthBindingPagePlacesSourceDestinationTopMappingCentreTestSaveBottomRight &&
+        v.DestinationPickerShowsArtifactTableAndAccessLevel &&
+        v.DirectionOffersReadLookupAppendRecordsAndUpdateIdentifiedRecords &&
+        v.UpdateRequiresStableRecordKeyAndNeverSilentlyUsesTextMatchOrRowPosition &&
+        v.MappingRowsShowFormFieldTypeDataColumnTypeConversionDefaultPolicyAndValidationState &&
+        v.DropdownsPrimaryWithOptionalConnectionDiagramEditingSameMappings &&
+        v.SelectingCandidatePreviewsEffectWithoutWritingData &&
+        v.RepeatingGroupTableMappingExpandsParentRowNamedChildTablesRelationshipKeyAndChildPerItem &&
+        v.UnmappedRequiredColumnsAndIncompatibleTypesBlockSaveBindingWithRevealFieldColumnActions &&
+        v.DraftSchemaPolicySelectorOffersManualSuggestedCompatibleAutomaticStrictWithPublicationPin &&
+        v.ManualExplicitReviewSuggestedProposalsCompatibleAutomaticLimitedRenamesAndAdditionsStrictBlocksUnreviewedDrift &&
+        v.RenameFollowsStableColumnIdWhileRemovalTypeChangeInvalidatesResolution &&
+        v.SchemaReviewListsOldNewFieldsApplicablePoliciesFutureAttemptEffectsPendingWritesBeforeApply &&
+        v.ApplyCreatesSeparateBindingResolutionRevisionOrRequiresNewFormVersionOutsidePolicy &&
+        v.ExistingAttemptsAnswersReceiptsRetainCapturedRevisionsAndReviewDoesNotRebindQueuedWrites &&
+        v.DifferentResolutionRepairRequiresSeparateReviewAndQueuedWritesNeverSilentlyRetargetTable &&
+        v.TestBindingDryRunPlanShowsTargetTableRecordCountKeysConversionsExpectedValidationWithNoProductionWrites &&
+        v.AiProposedMappingsRemainProposalsUntilApplied &&
+        v.AiDataChangeOpensExactDataActionReviewWithArtifactTableRowsColumnsBaseRevisionValuesSchemaChangePreviewsPermission &&
+        v.ApprovingExplanationOrAnsweringFormQuestionIsNotApprovalForUnrelatedDataMutation &&
+        v.EachAcceptedResponseHasIndependentDataReceiptWithVersionPolicyResolutionParentChildTargetsAndOutcomes &&
+        v.DataFailurePreservesAcceptedResponseAndMarkingState &&
+        v.RetryRepeatsOnlyProvenUncommittedWorkSameResolutionAndReconcileChecksUnknownFirst &&
+        v.RepairBesideRetryNamesOriginalReceiptOldNewRevisionsRemainingOpsUnchangedConfirmed &&
+        v.ConfirmRepairCreatesNewReviewedOperationLinkedToReceiptNewResolutionNeverRewritesVersionsAnswersCapturesReceipt &&
+        v.ParentChildAtomicWhereSupportedOtherwiseIdempotentKeysVisibleRecoveryPlan &&
+        v.LostChildAcknowledgementCannotCreateAnotherParentOrDuplicateChildIncludingRepair &&
+        v.OpenDataRecordResolvesRealCommittedIdentity;
+
+    private static bool all0(FormsBindingsView v) =>
+        !v.DataBindingsAndSchemaChangesSectionDeclared &&
+        !v.DataBindingsAvailableFromFormMenuAndSelectedQuestionDataGroup &&
+        !v.FullWidthBindingPagePlacesSourceDestinationTopMappingCentreTestSaveBottomRight &&
+        !v.DestinationPickerShowsArtifactTableAndAccessLevel &&
+        !v.DirectionOffersReadLookupAppendRecordsAndUpdateIdentifiedRecords &&
+        !v.UpdateRequiresStableRecordKeyAndNeverSilentlyUsesTextMatchOrRowPosition &&
+        !v.MappingRowsShowFormFieldTypeDataColumnTypeConversionDefaultPolicyAndValidationState &&
+        !v.DropdownsPrimaryWithOptionalConnectionDiagramEditingSameMappings &&
+        !v.SelectingCandidatePreviewsEffectWithoutWritingData &&
+        !v.RepeatingGroupTableMappingExpandsParentRowNamedChildTablesRelationshipKeyAndChildPerItem &&
+        !v.UnmappedRequiredColumnsAndIncompatibleTypesBlockSaveBindingWithRevealFieldColumnActions &&
+        !v.DraftSchemaPolicySelectorOffersManualSuggestedCompatibleAutomaticStrictWithPublicationPin &&
+        !v.ManualExplicitReviewSuggestedProposalsCompatibleAutomaticLimitedRenamesAndAdditionsStrictBlocksUnreviewedDrift &&
+        !v.RenameFollowsStableColumnIdWhileRemovalTypeChangeInvalidatesResolution &&
+        !v.SchemaReviewListsOldNewFieldsApplicablePoliciesFutureAttemptEffectsPendingWritesBeforeApply &&
+        !v.ApplyCreatesSeparateBindingResolutionRevisionOrRequiresNewFormVersionOutsidePolicy &&
+        !v.ExistingAttemptsAnswersReceiptsRetainCapturedRevisionsAndReviewDoesNotRebindQueuedWrites &&
+        !v.DifferentResolutionRepairRequiresSeparateReviewAndQueuedWritesNeverSilentlyRetargetTable &&
+        !v.TestBindingDryRunPlanShowsTargetTableRecordCountKeysConversionsExpectedValidationWithNoProductionWrites &&
+        !v.AiProposedMappingsRemainProposalsUntilApplied &&
+        !v.AiDataChangeOpensExactDataActionReviewWithArtifactTableRowsColumnsBaseRevisionValuesSchemaChangePreviewsPermission &&
+        !v.ApprovingExplanationOrAnsweringFormQuestionIsNotApprovalForUnrelatedDataMutation &&
+        !v.EachAcceptedResponseHasIndependentDataReceiptWithVersionPolicyResolutionParentChildTargetsAndOutcomes &&
+        !v.DataFailurePreservesAcceptedResponseAndMarkingState &&
+        !v.RetryRepeatsOnlyProvenUncommittedWorkSameResolutionAndReconcileChecksUnknownFirst &&
+        !v.RepairBesideRetryNamesOriginalReceiptOldNewRevisionsRemainingOpsUnchangedConfirmed &&
+        !v.ConfirmRepairCreatesNewReviewedOperationLinkedToReceiptNewResolutionNeverRewritesVersionsAnswersCapturesReceipt &&
+        !v.ParentChildAtomicWhereSupportedOtherwiseIdempotentKeysVisibleRecoveryPlan &&
+        !v.LostChildAcknowledgementCannotCreateAnotherParentOrDuplicateChildIncludingRepair &&
+        !v.OpenDataRecordResolvesRealCommittedIdentity;
+
+    private static bool noProhibited(FormsBindingsView v) =>
+        !v.DataBindingsAndSchemaChangesSectionMissing &&
+        !v.DataBindingsMissingFromFormMenuOrQuestionDataGroup &&
+        !v.FullWidthPageLayoutMisplacedOrMissingTestSave &&
+        !v.DestinationPickerOmitsArtifactTableOrAccessLevel &&
+        !v.DirectionsMissingReadAppendOrUpdate &&
+        !v.UpdateUsesTextMatchOrRowPositionAsStableIdentity &&
+        !v.MappingRowsOmitFieldColumnTypesConversionOrValidation &&
+        !v.DropdownsNotPrimaryOrDiagramChangesDifferentMappings &&
+        !v.CandidateSelectionWritesData &&
+        !v.RepeatingMappingOmitsParentChildTablesRelationshipKeyOrChildPerItem &&
+        !v.UnmappedRequiredOrIncompatibleTypesDoNotBlockSaveOrLackReveal &&
+        !v.SchemaPolicyChoicesMissingOrNotPinnedOnPublication &&
+        !v.ManualSuggestedCompatibleStrictSemanticsWrong &&
+        !v.RenameNotStableColumnIdOrRemovalTypeChangeKeepsResolution &&
+        !v.SchemaReviewOmitsFieldsPoliciesFutureEffectsOrPendingWrites &&
+        !v.ApplyMutatesFormVersionOrLacksSeparateResolutionOrOutsideVersion &&
+        !v.ExistingAttemptsAnswersReceiptsReboundOrReviewAutoRebindsQueuedWrites &&
+        !v.DifferentResolutionRepairNotSeparateOrQueuedWritesRetargetTable &&
+        !v.TestDryRunOmitsFieldsOrWritesProduction &&
+        !v.AiMappingsAppliedWithoutProposalState &&
+        !v.AiDataChangeOmitsExactActionReviewFields &&
+        !v.ExplanationOrFormAnswerApprovesUnrelatedDataMutation &&
+        !v.ReceiptOmitsVersionPolicyResolutionTargetsOrOutcomes &&
+        !v.DataFailureLosesAcceptedResponseOrMarkingState &&
+        !v.RetryRepeatsCommittedWorkOrReconcileSkipsUnknownFirst &&
+        !v.RepairNotBesideRetryOrReviewOmitsReceiptRevisionsRemainingUnchanged &&
+        !v.ConfirmRepairRewritesVersionAnswerCaptureOrOriginalReceipt &&
+        !v.ParentChildWritesLackAtomicSupportIdempotentKeysOrRecoveryPlan &&
+        !v.LostChildAckCreatesAnotherParentOrDuplicateChild &&
+        !v.OpenDataRecordUsesUncommittedOrFakeIdentity;
 
     private async Task<string> McpConnectorsAsync()
     {
