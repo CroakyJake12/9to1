@@ -312,6 +312,7 @@ public sealed class VerificationRunner
         await Add(checks, "forms.data-bindings-schema", FormsDataBindingsSchemaAsync).ConfigureAwait(false);
         await Add(checks, "forms.hosted-live-sessions", FormsHostedLiveSessionsAsync).ConfigureAwait(false);
         await Add(checks, "forms.narrow-builder-accessibility", FormsNarrowBuilderAccessibilityAsync).ConfigureAwait(false);
+        await Add(checks, "experiments.shared-interaction-evidence", SharedExperimentInteractionEvidenceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -52195,6 +52196,168 @@ public sealed class VerificationRunner
         !v.TimerAnnouncedEverySecondOrNotAtThresholds &&
         !v.PrecisionDraggingRequiredForKeyboardGraphUploadOrTableControls &&
         !v.PhoneLayoutShrinksDesktopOrOmitsFullLabels;
+
+    private async Task<string> SharedExperimentInteractionEvidenceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SharedExperimentView> ExperimentAsync(SharedExperimentRequest request) =>
+            await rt.SharedExperiment.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ExperimentAsync(new SharedExperimentRequest("OpenSharedExperiment")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Shared Experiment interaction and evidence" &&
+               all.Action == "OpenSharedExperiment" && all.Application == "AI Studio" &&
+               all.DefinitionId == "definition-1" && all.StepId == "step-2" &&
+               all.SelectedResultId == "result-3" &&
+               all.ContextualHelpSurfaces.SequenceEqual(
+                   ["AI Studio definition", "AI Studio step", "AI Studio result", "Play match surface", "Story Sequences sequence"],
+                   StringComparer.Ordinal) &&
+               all.ContextualHelpShowsSelectedDefinitionStepOrResult &&
+               all.ContextualHelpProposalsUseSameDraftModelAndPermissions &&
+               all.PlayRespectsMatchSpecificAssistancePolicy && !all.PlayUsesUnrestrictedHelpPanel &&
+               all.HistoryAuthor == "author-1" && all.HistorySourceRevision == "rev-7" &&
+               all.HistoryAcceptedChange == "step-2 threshold updated" &&
+               all.HistoryRetainsAuthorSourceRevisionAndAcceptedChange &&
+               all.CollaborationRoles.SequenceEqual(["Owner", "Editor", "Commenter", "Viewer"], StringComparer.Ordinal) &&
+               all.CollaborationSourceAccess.SequenceEqual(
+                   ["Definition source: edit", "Sequence source: view", "Preview link: read-only"], StringComparer.Ordinal) &&
+               all.CollaborateShowsRolesAndSourceAccess && !all.SharedPreviewLinkGrantsEditPermission &&
+               all.RevocationOrConflictPreservesRecoverableDrafts &&
+               all.FailedOperation == "publish-definition" && all.RevocationOrConflictIdentifiesFailedOperation &&
+               all.NarrowAuthoringRegions.SequenceEqual(
+                   ["Navigation", "Graph/outline", "Inspector", "Test output"], StringComparer.Ordinal) &&
+               all.SelectedIdentityBeforeDrawer == "step-2" && all.SelectedIdentityAfterDrawer == "step-2" &&
+               all.DraftTextBeforeDrawer == "Check score is at least 42" &&
+               all.DraftTextAfterDrawer == "Check score is at least 42" &&
+               all.TestOutputBeforeDrawer.SequenceEqual(["Step 1 passed", "Step 2 failed: score is 41"], StringComparer.Ordinal) &&
+               all.TestOutputAfterDrawer.SequenceEqual(all.TestOutputBeforeDrawer, StringComparer.Ordinal) &&
+               all.GraphSelectionBeforeDrawer == "edge-3" && all.GraphSelectionAfterDrawer == "edge-3" &&
+               all.OpenDrawerCount == 1 &&
+               all.KeyboardReachableControls.SequenceEqual(
+                   ["Insert node", "Connect nodes", "Open node inspector", "Run test", "Save draft"], StringComparer.Ordinal) &&
+               all.ControlsReachableWithOnScreenKeyboardOpen && all.KeyboardState == "On-screen keyboard visible" &&
+               all.GraphOperations.SequenceEqual(
+                   ["Insert node", "Delete node", "Connect nodes", "Disconnect edge", "Move node", "Rename node"], StringComparer.Ordinal) &&
+               all.EveryGraphOperationHasNamedListMenuOrKeyboardAlternative &&
+               all.FocusOrderFollowsVisibleHierarchy &&
+               all.NonColourStateIndicators.SequenceEqual(
+                   ["Running: spinner and text", "Validation error: icon and message",
+                    "Answer selected: checkmark and label", "Route unavailable: icon and explanation"],
+                   StringComparer.Ordinal) &&
+               all.RunningStateValidationErrorsAnswerSelectionAndRouteAvailabilityNotColourOnly &&
+               all.HoverOnlyInformation.SequenceEqual(
+                   ["Step duration explanation", "Route availability reason", "Match restriction summary"], StringComparer.Ordinal) &&
+               all.HoverOnlyInformationReachableByKeyboardAndTouch &&
+               all.ExecutionEnvironment == "Local worker" && all.RealAvailability == "Available" &&
+               all.ExposedResourceStates.SequenceEqual(
+                   ["Pending work", "Waiting approval", "Failed service", "Available"], StringComparer.Ordinal) &&
+               all.PendingWorkWaitingApprovalAndFailedServiceRemainDistinct &&
+               all.ResourceLimitMessage == "Resource limit reached: reduce batch size or retry" &&
+               all.ResourceLimitOptions.SequenceEqual(["Reduce batch size", "Retry with available capacity"], StringComparer.Ordinal) &&
+               all.LimitOffersApplicableChangeOrRetryPreservingDraftAndEvidence &&
+               !all.FabricatesResultToFillInterface &&
+               all.ExportIncluded.SequenceEqual(
+                   ["Definition", "Run evidence", "Responses", "Linked dependencies"], StringComparer.Ordinal) &&
+               all.ExportExcludedOrReviewed.SequenceEqual(
+                   ["Private inputs", "Secrets", "Hidden match information"], StringComparer.Ordinal) &&
+               all.ExportPrivateOrHiddenItems.SequenceEqual(
+                   ["Private inputs", "Secrets", "Hidden match information"], StringComparer.Ordinal) &&
+               all.ExportReviewIdentifiesIncludedDefinitionsRunsResponsesAndDependencies &&
+               all.PrivateInputsSecretsAndHiddenMatchInfoExcludedOrReviewedUnderOwnPermissions &&
+               all.ReadOnlyExport && all.ReadOnlyExportLabelled && !all.ReadOnlyExportClaimsExecutableBehaviour &&
+               all.HeaderIcons.SequenceEqual(["Version history", "Comments"], StringComparer.Ordinal) &&
+               all.HeaderPanels.SequenceEqual(
+                   ["Version history panel", "Comments panel", "Profile/account"], StringComparer.Ordinal) &&
+               all.HostComposition == "Haven account control when hosted" &&
+               all.VersionHistoryAndCommentsUseSharedCompactHeaderIconsAndPanels &&
+               all.ProfileFollowsHostCompositionRule && all.CommentsRespectMatchVisibility &&
+               all.AssistantOrSpecialistInviteUsesCanonicalCollaborationScopeReview &&
+               !all.InviteActivatesDefinition && !all.InviteRevealsHiddenContestantState &&
+               all.AvailableSettingsRows.SequenceEqual(
+                   ["Open app", "Shared app settings", "Permissions", "Tool permissions", "Branch rules"], StringComparer.Ordinal) &&
+               all.SelectedDraftId == "draft-4" && all.SelectedRouteId == "route-2" &&
+               all.SettingsShowOpenAppSharedAppSettingsAndPermissions &&
+               all.AiStudioToolPermissionsRowOpensSelectedDraftPolicy &&
+               all.StorySequencesBranchRulesRowOpensSelectedRouteCondition &&
+               all.MissingSelectionPromptsAppropriateResourceSelection &&
+               all.PlaySharedSettingsRespectMatchAssistanceRestrictions &&
+               sharedAll(all) && sharedNone(all),
+            "Shared Experiment interaction/evidence did not satisfy contextual help selection/draft/permissions/Play policy, history/collaboration roles/recoverable drafts/failed operation, narrow tabs/drawers preserving identity/draft/test output/graph selection/keyboard reachability, named graph alternatives/focus order/non-colour/hover access, environment resource states/limit recovery/no fabrication, export review inclusion/exclusion/private permissions/read-only labelling, shared header icons/host profile/comments visibility/scope review, or app settings selected draft policy/route condition/missing selection/Play restrictions");
+
+        var wrong = await ExperimentAsync(new SharedExperimentRequest("",
+            Application: "", DefinitionId: "", StepId: "", SelectedResultId: "",
+            ContextualHelpSurfaces: [], ContextualHelpShowsSelectedDefinitionStepOrResult: false,
+            ContextualHelpProposalsUseSameDraftModelAndPermissions: false,
+            PlayRespectsMatchSpecificAssistancePolicy: false, PlayUsesUnrestrictedHelpPanel: true,
+            HistoryAuthor: "", HistorySourceRevision: "", HistoryAcceptedChange: "",
+            HistoryRetainsAuthorSourceRevisionAndAcceptedChange: false,
+            CollaborationRoles: [], CollaborationSourceAccess: [],
+            CollaborateShowsRolesAndSourceAccess: false, SharedPreviewLinkGrantsEditPermission: true,
+            RevocationOrConflictPreservesRecoverableDrafts: false, FailedOperation: "",
+            RevocationOrConflictIdentifiesFailedOperation: false,
+            NarrowAuthoringRegions: [], SelectedIdentityBeforeDrawer: "", SelectedIdentityAfterDrawer: "step-other",
+            DraftTextBeforeDrawer: "", DraftTextAfterDrawer: "changed", TestOutputBeforeDrawer: [],
+            TestOutputAfterDrawer: ["different"], GraphSelectionBeforeDrawer: "", GraphSelectionAfterDrawer: "edge-other",
+            OpenDrawerCount: 2, KeyboardReachableControls: [],
+            ControlsReachableWithOnScreenKeyboardOpen: false, KeyboardState: "",
+            GraphOperations: [], NamedHarmlessGraphOperations: [], EveryGraphOperationHasNamedListMenuOrKeyboardAlternative: false,
+            FocusOrderFollowsVisibleHierarchy: false, NonColourStateIndicators: [],
+            RunningStateValidationErrorsAnswerSelectionAndRouteAvailabilityNotColourOnly: false,
+            HoverOnlyInformation: [], HoverOnlyInformationReachableByKeyboardAndTouch: false,
+            ExecutionEnvironment: "", RealAvailability: "", ExposedResourceStates: [],
+            PendingWorkWaitingApprovalAndFailedServiceRemainDistinct: false, ResourceLimitMessage: "",
+            ResourceLimitOptions: [], LimitOffersApplicableChangeOrRetryPreservingDraftAndEvidence: false,
+            FabricatesResultToFillInterface: true, ExportIncluded: [], ExportExcludedOrReviewed: [],
+            ExportPrivateOrHiddenItems: [], ExportReviewIdentifiesIncludedDefinitionsRunsResponsesAndDependencies: false,
+            PrivateInputsSecretsAndHiddenMatchInfoExcludedOrReviewedUnderOwnPermissions: false,
+            ReadOnlyExport: false, ReadOnlyExportLabelled: false, ReadOnlyExportClaimsExecutableBehaviour: true,
+            HeaderIcons: [], HeaderPanels: [], HostComposition: "",
+            VersionHistoryAndCommentsUseSharedCompactHeaderIconsAndPanels: false,
+            ProfileFollowsHostCompositionRule: false, CommentsRespectMatchVisibility: false,
+            AssistantOrSpecialistInviteUsesCanonicalCollaborationScopeReview: false,
+            InviteActivatesDefinition: true, InviteRevealsHiddenContestantState: true,
+            AvailableSettingsRows: [], SelectedDraftId: "", SelectedRouteId: "",
+            SettingsShowOpenAppSharedAppSettingsAndPermissions: false,
+            AiStudioToolPermissionsRowOpensSelectedDraftPolicy: false,
+            StorySequencesBranchRulesRowOpensSelectedRouteCondition: false,
+            MissingSelectionPromptsAppropriateResourceSelection: false,
+            PlaySharedSettingsRespectMatchAssistanceRestrictions: false))
+            .ConfigureAwait(false);
+        Expect(wrong.Application.Length == 0 && sharedAll(wrong) == false && sharedNone(wrong),
+            "Blank/partial application/definition/step/result, missing identity/history/roles/regions/operations/states/export/header/settings selection, invalid drawer/keyboard/hover/read-only/Play flags or prohibited invite activation/contestant exposure/result fabrication were treated as valid");
+
+        return "Shared Experiment interaction and evidence: contextual help authoring surfaces name the selected definition, step or result and propose through the same draft model and permissions, while Play respects its match-specific assistance policy rather than an unrestricted panel. Definition, sequence and project history retain author, source revision and accepted change; Collaborate shows roles and source access rather than treating a shared preview link as edit permission, and revocation/conflicts preserve recoverable drafts and identify the failed operation. On narrow screens navigation, graph/outline, inspector and test output become labelled tabs/drawers over the same selected identity, preserving draft text, test output and graph selection, with all controls reachable while the on-screen keyboard is open. Graph operations have named list/menu/keyboard alternatives, focus follows visible hierarchy, running/validation/selection/route-availability states and hover-only information are available without colour or pointer alone. Tests/previews expose execution environment and real availability with pending/waiting-approval/failed service distinct, resource limits offer applicable change/retry preserving draft and evidence, and no result is fabricated. Export/share review identifies included definitions/run evidence/responses/dependencies, excludes or explicitly reviews private inputs/secrets/hidden match information under their own permissions, and labels read-only exports without claiming executable behaviour. Version history and Comments use shared compact header icons/panels for the selected record with host-composition profile access, comments respecting match visibility and Assistant/Specialist invites using canonical collaboration scope review without activating definitions or revealing hidden contestant state. Settings expose Open app, Shared app settings and Permissions; AI Studio Tool permissions opens the selected draft policy, Story Sequences Branch rules opens the selected route condition, missing selection prompts resource selection, and Play shared settings respect match assistance restrictions. Validation certified";
+    }
+
+    private static bool sharedAll(SharedExperimentView v) =>
+        v.SharedExperimentInteractionSectionDeclared &&
+        v.ContextualHelpAuthoringSelectionAndPlayAssistanceSatisfied &&
+        v.HistoryCollaborationRolesRecoverableDraftsAndFailedOperationSatisfied &&
+        v.ResponsiveAuthoringTabsDrawersIdentityAndKeyboardSatisfied &&
+        v.AccessibleControlsNamedGraphAlternativesFocusNonColourHoverSatisfied &&
+        v.ResourceStateEnvironmentDistinctStatesLimitRecoveryNoFabricationSatisfied &&
+        v.ExportSharingIncludedExcludedPrivatePermissionsReadOnlySatisfied &&
+        v.HeaderUtilityActionsHostCompositionCommentsVisibilityScopeReviewSatisfied &&
+        v.AppSettingsOpenSharedPermissionsSelectedResourceSatisfied;
+
+    private static bool sharedNone(SharedExperimentView v) =>
+        !v.ContextualHelpMissingSelectedIdentity &&
+        !v.ContextualHelpProposesOutsideDraftOrPermissions &&
+        !v.PlayUnrestrictedHelpPolicyViolated &&
+        !v.HistoryOmitsAuthorRevisionOrAcceptedChange &&
+        !v.CollaborationTreatsPreviewLinkAsEditOrHidesRoles &&
+        !v.RevocationConflictLosesDraftOrFailedOperation &&
+        !v.NarrowDrawerLosesDraftTestOutputGraphSelectionOrIdentity &&
+        !v.KeyboardObscuresControlsOrMultipleDrawersOpen &&
+        !v.GraphOperationLacksNamedAlternativeOrFocusOrderWrong &&
+        !v.StateOrHoverInfoColourOnlyOrPointerOnly &&
+        !v.EnvironmentAvailabilityUnshownOrStatesConflated &&
+        !v.LimitOffersNothingOrFabricatesResult &&
+        !v.ExportReviewOmitsIncludedExcludedPrivatePermissionsOrClaimsExecutableReadOnly &&
+        !v.HeaderActionsMissingOrProfileHostRuleWrong &&
+        !v.CommentsIgnoreVisibilityOrInviteActivatesOrRevealsContestant &&
+        !v.SettingsRowsMissingOrEditArbitraryExample &&
+        !v.PlaySharedSettingsBypassAssistanceRestrictions;
 
     private async Task<string> McpConnectorsAsync()
     {

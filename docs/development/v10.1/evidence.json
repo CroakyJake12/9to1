@@ -2271,6 +2271,17 @@
       "V10-REQ-02058",
       "V10-REQ-02059",
       "V10-REQ-02060"
+    ],
+    "experiments.shared-interaction-evidence": [
+      "V10-REQ-02063",
+      "V10-REQ-02064",
+      "V10-REQ-02065",
+      "V10-REQ-02066",
+      "V10-REQ-02067",
+      "V10-REQ-02068",
+      "V10-REQ-02069",
+      "V10-REQ-02070",
+      "V10-REQ-02071"
     ]
   },
   "product_checks": [

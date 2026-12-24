@@ -328,6 +328,7 @@ public sealed class V10Runtime
         FormsBindings = new FormsBindingsService();
         FormsHosted = new FormsHostedService();
         FormsAccessibility = new FormsAccessibilityService();
+        SharedExperiment = new SharedExperimentService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -620,6 +621,7 @@ public sealed class V10Runtime
     public IFormsBindingsService FormsBindings { get; }
     public IFormsHostedService FormsHosted { get; }
     public IFormsAccessibilityService FormsAccessibility { get; }
+    public ISharedExperimentService SharedExperiment { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
