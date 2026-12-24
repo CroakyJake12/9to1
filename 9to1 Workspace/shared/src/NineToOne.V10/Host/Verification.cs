@@ -310,6 +310,7 @@ public sealed class VerificationRunner
         await Add(checks, "forms.responses-workspace-detail-review", FormsResponsesWorkspaceDetailReviewAsync).ConfigureAwait(false);
         await Add(checks, "forms.release-export-retention", FormsReleaseExportRetentionAsync).ConfigureAwait(false);
         await Add(checks, "forms.data-bindings-schema", FormsDataBindingsSchemaAsync).ConfigureAwait(false);
+        await Add(checks, "forms.hosted-live-sessions", FormsHostedLiveSessionsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -51809,6 +51810,264 @@ public sealed class VerificationRunner
         !v.ParentChildWritesLackAtomicSupportIdempotentKeysOrRecoveryPlan &&
         !v.LostChildAckCreatesAnotherParentOrDuplicateChild &&
         !v.OpenDataRecordUsesUncommittedOrFakeIdentity;
+
+    private async Task<string> FormsHostedLiveSessionsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsHostedView> HostedAsync(FormsHostedRequest request) =>
+            await rt.FormsHosted.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await HostedAsync(new FormsHostedRequest("OpenHostSetup")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Hosted live sessions" &&
+               all.Action == "OpenHostSetup" && all.FormId == "form-1" &&
+               all.PublishedVersion == "form-version-3" &&
+               all.LiveSessionId == "live-session-1" &&
+               all.PublishedVersionMenu.SequenceEqual(
+                   ["Host live session", "Live sessions"], StringComparer.Ordinal) &&
+               all.SetupDialogFields.SequenceEqual(
+                   ["Published version", "Session title", "Individual participants", "Round timing",
+                    "Result reveal", "Join access"], StringComparer.Ordinal) &&
+               all.SessionTitle == "Cell Biology Live" &&
+               all.IndividualParticipantsRetained &&
+               all.RoundTiming == "30 seconds per question" &&
+               all.ResultReveal == "Reveal after round" &&
+               all.JoinAccess == "Invited people" &&
+               all.OptionalHostedGameModes.SequenceEqual(
+                   ["Teams", "Buzzers", "Lives", "Knockout"], StringComparer.Ordinal) &&
+               all.OptionalHostedModesRetained && all.NewLiveSessionId == "live-session-1" &&
+               all.SessionTiedToImmutableFormVersion && all.OpensHostWorkspace &&
+               !all.StartsTimersOnCreate && !all.RevealsAnswersOnCreate &&
+               !all.PublishesNewFormOnCreate &&
+               all.LobbyTitle == "Cell Biology Live" && all.LobbyVersion == "form-version-3" &&
+               all.LobbyBadge == "Waiting" && all.JoinUrl == "https://haven.local/live/abc123" &&
+               all.JoinCode == "ABC123" && all.CopyLinkLabel == "Copy link" &&
+               all.ParticipantListFields.SequenceEqual(
+                   ["Display name", "Status"], StringComparer.Ordinal) &&
+               all.ParticipantStatuses.SequenceEqual(
+                   ["Connected", "Disconnected", "Ready"], StringComparer.Ordinal) &&
+               all.Participants.SequenceEqual(
+                   ["Alice: Ready", "Bob: Connected"], StringComparer.Ordinal) &&
+               all.RightPanelRules.SequenceEqual(
+                   ["Timing", "Navigation", "Release rules"], StringComparer.Ordinal) &&
+               all.StartSessionFilledLowerRight && all.HostReady &&
+               all.RequiredServicesReady && all.StartSessionEnabledOnlyWhenReady &&
+               all.JoinPageHostForm == "Cell Biology Live · Jacob" &&
+               all.JoinPageNamesHostFormAndRules && all.JoinCreatesOrResumesStableIdentity &&
+               all.StableParticipantIdentity == "participant:alice" &&
+               all.DuplicateDeviceHandlingExplicit &&
+               all.CurrentQuestionPreview == "Question 2 · Mitochondrial function" &&
+               all.ResponseCounts == "3 submitted · 1 in progress" &&
+               all.AuthoritativeRemainingTime == "00:24" &&
+               all.HostSeesQuestionPreviewCountsAndRemaining &&
+               all.HostControlRow.SequenceEqual(
+                   ["Pause", "Next question", "Reveal results", "End session"], StringComparer.Ordinal) &&
+               all.PausePermitted && all.PauseTimingEffect == "Server-side timer paused" &&
+               all.PauseFreezesServerTiming && !all.NextRoundComplete &&
+               all.NextExplicitClose && all.NextCloseConfirmationNamesUnanswered &&
+               all.UnansweredParticipants == "Bob" && all.RevealOnlyConfiguredInfo &&
+               !all.RevealFutureAnswerKeys &&
+               all.ParticipantViewFields.SequenceEqual(
+                   ["Session title", "Connection state", "Current question", "Response receipt"],
+                   StringComparer.Ordinal) &&
+               all.ParticipantConnectionState == "Connected" &&
+               all.ParticipantSubmitLabel == "Submit answer" &&
+               all.ParticipantReceipt == "Received" &&
+               all.SubmitRecordsOneAnswerPerParticipantQuestionAttempt &&
+               all.ParticipantAnswerCount == 1 && all.ShowsReceivedBeforeRelease &&
+               all.ReconnectRestoresSameQuestionRecordedAnswerEligibilityRelease &&
+               !all.ReconnectGrantsNewTime && !all.ReconnectReRandomises &&
+               all.ReconnectTimeGrantedSeconds == 0 && all.SessionRevision == "session-rev-5" &&
+               all.DuplicateOrStaleEventsRejectedByRevision && all.DelayedAiMarkPendingReview &&
+               !all.PenalisesResponseSpeed &&
+               all.EndSummaryFields.SequenceEqual(
+                   ["Submitted", "Pending", "Unanswered"], StringComparer.Ordinal) &&
+               all.SubmittedCount == "8" && all.PendingCount == "2" &&
+               all.UnansweredCount == "1" && all.EndCancelLabel == "Cancel" &&
+               all.EndSessionLabel == "End session" && all.EndStopsNewRoundActions &&
+               all.EndRetainsAcceptedResponses && all.OpenSessionResultsRequiresViewResponses &&
+               all.ViewerCapability == "View responses" && all.ViewerHasViewResponses &&
+               all.ParticipantMenuActions.SequenceEqual(
+                   ["Open response", "Remove from session", "Restore eligibility"],
+                   StringComparer.Ordinal) &&
+               all.ModeratorCapability == "Host/moderate" && all.ModeratorAuthorised &&
+               all.SessionPolicy == "Remove only with reason" &&
+               all.ModerationRecordsReason && all.ModerationCannotEditScore &&
+               all.ClosingHostTabDoesNotEndSession &&
+               all.LiveSessionsMenuEntries.SequenceEqual(
+                   ["Live session: Cell Biology Live — Resume as host"], StringComparer.Ordinal) &&
+               all.ResumeAsHostEnabledOnlyForAuthorisedOwnerAllowedHost &&
+               all.OpeningLinkDefinitionEditOrSharingDoesNotAppointHost &&
+               all.ResumeRestoresExactStateAndRechecksControlCapabilities &&
+               all.RevealRequiresReleaseResultsCapability &&
+               all.AuthoritativeSessionServiceLostCase &&
+               all.LossState == "Paused/unavailable" &&
+               all.RecoveryGuidance == "Reconnect to the authoritative session service to resume" &&
+               allPass(all) && noProhibited(all),
+            "Forms hosted live sessions did not satisfy section declaration, published-version Host live session menu/setup fields, individual responses plus optional game modes, single LiveSessionID tied to immutable version opening workspace without timer/reveal/publish, lobby header/main join-participant panel/right rules/start-button gating, join page host/form/rules/stable resume/duplicate-device handling, round preview/counts/authoritative time, control row eligibility/Pause permission-server freeze/Next completion or explicit unanswered close/Reveal configured current round only, participant title/connection/question/receipt, one answer submit/Received before release, reconnect restore with no time/rerandomise, stale revision rejection, delayed AI pending policy/no speed penalty, End summary/Cancel-End, confirmation stopping actions/retaining responses/View-responses result gate, participant Open response/Remove/Restore capabilities/policy, moderation reason/no score edits/host-tab close safe, Live sessions Resume only authorised owner-allowed host, link/edit/share not appointing host, resume exact state/capability recheck including Release results for reveal, or authoritative service loss Paused/unavailable recovery guidance");
+
+        var wrong = await HostedAsync(new FormsHostedRequest("",
+            FormId: "", PublishedVersion: "", LiveSessionId: "", PublishedVersionMenu: [],
+            SetupDialogFields: [], SessionTitle: "", IndividualParticipantsRetained: false,
+            RoundTiming: "", ResultReveal: "", JoinAccess: "", OptionalHostedGameModes: [],
+            OptionalHostedModesRetained: false, NewLiveSessionId: "",
+            SessionTiedToImmutableFormVersion: false, OpensHostWorkspace: false,
+            StartsTimersOnCreate: true, RevealsAnswersOnCreate: true,
+            PublishesNewFormOnCreate: true, LobbyTitle: "", LobbyVersion: "", LobbyBadge: "",
+            JoinUrl: "", JoinCode: "", CopyLinkLabel: "", ParticipantListFields: [],
+            ParticipantStatuses: [], Participants: [], RightPanelRules: [],
+            StartSessionFilledLowerRight: false, HostReady: false, RequiredServicesReady: false,
+            StartSessionEnabledOnlyWhenReady: false, JoinPageHostForm: "",
+            JoinPageNamesHostFormAndRules: false, JoinCreatesOrResumesStableIdentity: false,
+            StableParticipantIdentity: "", DuplicateDeviceHandlingExplicit: false,
+            CurrentQuestionPreview: "", ResponseCounts: "", AuthoritativeRemainingTime: "",
+            HostSeesQuestionPreviewCountsAndRemaining: false, HostControlRow: [],
+            PausePermitted: false, PauseTimingEffect: "", PauseFreezesServerTiming: false,
+            NextRoundComplete: false, NextExplicitClose: false,
+            NextCloseConfirmationNamesUnanswered: false, UnansweredParticipants: "",
+            RevealOnlyConfiguredInfo: false, RevealFutureAnswerKeys: true,
+            ParticipantViewFields: [], ParticipantConnectionState: "",
+            ParticipantSubmitLabel: "", ParticipantReceipt: "",
+            SubmitRecordsOneAnswerPerParticipantQuestionAttempt: false,
+            ParticipantAnswerCount: 2, ShowsReceivedBeforeRelease: false,
+            ReconnectRestoresSameQuestionRecordedAnswerEligibilityRelease: false,
+            ReconnectGrantsNewTime: true, ReconnectReRandomises: true,
+            ReconnectTimeGrantedSeconds: 5, SessionRevision: "",
+            DuplicateOrStaleEventsRejectedByRevision: false, DelayedAiMarkPendingReview: false,
+            PenalisesResponseSpeed: true, EndSummaryFields: [], SubmittedCount: "",
+            PendingCount: "", UnansweredCount: "", EndCancelLabel: "", EndSessionLabel: "",
+            EndStopsNewRoundActions: false, EndRetainsAcceptedResponses: false,
+            OpenSessionResultsRequiresViewResponses: false, ViewerCapability: "",
+            ViewerHasViewResponses: false, ParticipantMenuActions: [],
+            ModeratorCapability: "", ModeratorAuthorised: false, SessionPolicy: "",
+            ModerationRecordsReason: false, ModerationCannotEditScore: false,
+            ClosingHostTabDoesNotEndSession: false, LiveSessionsMenuEntries: [],
+            ResumeAsHostEnabledOnlyForAuthorisedOwnerAllowedHost: false,
+            OpeningLinkDefinitionEditOrSharingDoesNotAppointHost: false,
+            ResumeRestoresExactStateAndRechecksControlCapabilities: false,
+            RevealRequiresReleaseResultsCapability: false,
+            AuthoritativeSessionServiceLostCase: false, LossState: "", RecoveryGuidance: "",
+            HostedLiveSessionsSectionDeclared: false,
+            HostedLiveSessionsSectionMissing: true,
+            HostLiveSessionMissingOrSetupDialogOmitsFields: true,
+            IndividualResponsesDroppedOrOptionalHostedModesLost: true,
+            LobbyCreationStartsTimerRevealsAnswersPublishesFormOrDuplicatesSession: true,
+            LobbyHeaderOmitsTitleVersionOrWaitingBadge: true,
+            MainPanelOmitsJoinUrlCodeCopyOrParticipantStatuses: true,
+            RightPanelOmitsTimingNavigationOrReleaseRules: true,
+            StartSessionMisplacedOrEnabledBeforeReady: true,
+            JoinPageOmitsHostFormRulesOrStableResumeWithDuplicateDeviceHandling: true,
+            HostRoundViewOmitsQuestionPreviewCountsOrAuthoritativeTime: true,
+            ControlRowMissingPauseNextRevealEndOrEligibility: true,
+            PauseShownWithoutPermissionOrDoesNotFreezeServerTiming: true,
+            NextEnabledOnIncompleteRoundWithoutExplicitConfirmedCloseNamingUnanswered: true,
+            RevealReleasesUnconfiguredInfoOrFutureAnswerKeys: true,
+            ParticipantViewOmitsSessionConnectionQuestionOrReceipt: true,
+            SubmitRecordsMultipleOrNoReceivedBeforeRelease: true,
+            ReconnectGrantsTimeRerandomisesOrLosesEligibilityRelease: true,
+            DuplicateOrStaleEventsAccepted: true,
+            DelayedAiMarkPenalisesSpeedOrSkipsPendingReview: true,
+            EndSummaryOmitsSubmittedPendingUnansweredOrCancelEnd: true,
+            ConfirmationFailsToStopActionsRetainsResponsesOrGatesResultsByViewResponses: true,
+            ParticipantMenuMissingOpenResponseOrRemoveRestoreAuthorityPolicy: true,
+            ModerationOmitsReasonEditsScoreOrClosingTabEndsSession: true,
+            LiveSessionsListMissingOrResumeEnabledForUnauthorisedOrOwnerDisallowedHost: true,
+            OpeningLinkEditingSharingAppointsOrReassignsHost: true,
+            ResumeFailsExactStateOrCapabilityRecheckIncludingReleaseResultsForReveal: true,
+            AuthoritativeSessionLossNotPausedUnavailableOrLacksRecoveryGuidance: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/version/session/menu/setup/lobby/join/participant/right/start/join-page/round/control/participant-view/session-revision/end-summary/participant-menu/moderator/live-sessions/loss inputs, invalid counts/flags/labels or prohibited hosted setup/lobby/round/participant/ending/moderation/resume/loss safeguards were treated as valid");
+
+        return "Forms hosted live sessions: Host live session appears in the published-version menu and opens a dialog with Published version, Session title, Individual participants, Round timing, Result reveal and Join access; basic hosted sessions retain individual responses while optional Teams/Buzzers/Lives/Knockout modes remain available; Create lobby records one LiveSessionID tied to immutable form version and opens host workspace without starting timers, revealing answers or publishing. Lobby header shows session title/version/Waiting badge; main panel has join URL/code, Copy link and participants with display name and Connected/Disconnected/Ready status; right panel summarizes timing/navigation/release rules; Start session is filled lower-right and disabled until host/services ready. Participant link opens join page naming host/form/rules; Join creates or resumes stable identity with explicit duplicate-device handling. During round host sees current question preview, response counts and authoritative remaining time; one row has Pause, Next question, Reveal results and End session with actual eligibility; Pause only if permitted and freezes server timing; Next enabled when round complete or explicit close confirmation names unanswered participants; Reveal releases only configured current-round information and never future keys. Participant view retains session/connection/question/receipt; Submit records one answer per participant/question/attempt and shows Received before release; reconnect restores same question/answer/eligibility/release without new time or rerandomising; duplicate/stale events rejected by revision; delayed AI mark follows pending-review policy and never penalises response speed. End session summarizes submitted/pending/unanswered with Cancel/End session; confirmation stops new actions, retains accepted responses and offers session results only with View responses; participant menu Open response under View responses and Remove/Restore under Host/moderate/session policy; moderation records reason and never edits score directly; closing host tab does not end session; Live sessions lists permitted sessions with Resume as host only for owner-allowed authorised host; opening link/editing/sharing does not appoint host; resumption restores exact state and rechecks controls including Release results for Reveal; loss of authoritative service shows Paused/unavailable with truthful recovery guidance. Validation certified\";";
+    }
+
+    private static bool allPass(FormsHostedView v) =>
+        v.HostedLiveSessionsSectionDeclared &&
+        v.HostLiveSessionInPublishedVersionMenuOpensSetupDialogWithSixFields &&
+        v.BasicHostedSessionsRetainIndividualResponsesAndOptionalGameModesRetained &&
+        v.CreateLobbyRecordsOneLiveSessionIdTiedToImmutableVersionOpensHostWorkspaceWithoutStartingTimerRevealingOrPublishing &&
+        v.LobbyHeaderShowsSessionTitleVersionAndWaitingBadge &&
+        v.MainPanelContainsJoinUrlCodeCopyLinkAndParticipantListDisplayNameStatus &&
+        v.RightPanelSummarisesTimingNavigationAndReleaseRules &&
+        v.StartSessionFilledLowerRightDisabledUntilHostAndRequiredServicesReady &&
+        v.ParticipantLinkOpensJoinPageNamingHostFormRulesAndJoinCreatesOrResumesStableIdentityWithExplicitDuplicateDeviceHandling &&
+        v.RoundHostSeesCurrentQuestionPreviewResponseCountsAndAuthoritativeRemainingTime &&
+        v.SingleControlRowContainsPauseNextQuestionRevealResultsEndSessionWithActualEligibility &&
+        v.PauseShownOnlyIfPermittedAndFreezesDefinedServerSideTimingState &&
+        v.NextEnabledWhenRoundCompleteOrExplicitCloseConfirmationNamesUnansweredParticipants &&
+        v.RevealReleasesOnlyConfiguredInformationForCurrentRoundAndCannotRevealFutureAnswerKeys &&
+        v.ParticipantViewRetainsSessionTitleConnectionStateCurrentQuestionAndResponseReceipt &&
+        v.SubmitAnswerRecordsOneAnswerPerParticipantQuestionAttemptAndShowsReceivedBeforeRelease &&
+        v.ReconnectionRestoresSameQuestionRecordedAnswerRemainingEligibilityAndReleaseStateWithoutNewTimeOrRerandomise &&
+        v.DuplicateOrStaleEventsRejectedBySessionRevision &&
+        v.DelayedAiMarkFollowsPendingReviewPolicyAndNeverSilentlyPenalisesResponseSpeed &&
+        v.EndSessionOpensSubmittedPendingUnansweredSummaryWithCancelAndEndSession &&
+        v.ConfirmationStopsNewRoundActionsRetainsAcceptedResponsesAndOffersOpenSessionResultsOnlyWithViewResponses &&
+        v.ParticipantMenuProvidesOpenResponseUnderViewResponsesAndRemoveRestoreUnderHostModerateAndSessionPolicy &&
+        v.ConsequentialModerationRecordsReasonCannotEditScoreAndClosingHostTabDoesNotSilentlyEndSession &&
+        v.PublishedVersionMenuLiveSessionsListsPermittedSessionsWithResumeAsHostOnlyForAuthorisedOwnerAllowedHost &&
+        v.OpeningSessionLinkEditingDefinitionOrSharingDocumentDoesNotAppointOrReassignHost &&
+        v.HostResumptionRestoresExactStateAndRechecksEachControlCapabilityIncludingReleaseResultsForReveal &&
+        v.LossOfAuthoritativeSessionServiceShowsPausedUnavailableWithTruthfulRecoveryGuidance;
+
+    private static bool all0(FormsHostedView v) =>
+        !v.HostedLiveSessionsSectionDeclared &&
+        !v.HostLiveSessionInPublishedVersionMenuOpensSetupDialogWithSixFields &&
+        !v.BasicHostedSessionsRetainIndividualResponsesAndOptionalGameModesRetained &&
+        !v.CreateLobbyRecordsOneLiveSessionIdTiedToImmutableVersionOpensHostWorkspaceWithoutStartingTimerRevealingOrPublishing &&
+        !v.LobbyHeaderShowsSessionTitleVersionAndWaitingBadge &&
+        !v.MainPanelContainsJoinUrlCodeCopyLinkAndParticipantListDisplayNameStatus &&
+        !v.RightPanelSummarisesTimingNavigationAndReleaseRules &&
+        !v.StartSessionFilledLowerRightDisabledUntilHostAndRequiredServicesReady &&
+        !v.ParticipantLinkOpensJoinPageNamingHostFormRulesAndJoinCreatesOrResumesStableIdentityWithExplicitDuplicateDeviceHandling &&
+        !v.RoundHostSeesCurrentQuestionPreviewResponseCountsAndAuthoritativeRemainingTime &&
+        !v.SingleControlRowContainsPauseNextQuestionRevealResultsEndSessionWithActualEligibility &&
+        !v.PauseShownOnlyIfPermittedAndFreezesDefinedServerSideTimingState &&
+        !v.NextEnabledWhenRoundCompleteOrExplicitCloseConfirmationNamesUnansweredParticipants &&
+        !v.RevealReleasesOnlyConfiguredInformationForCurrentRoundAndCannotRevealFutureAnswerKeys &&
+        !v.ParticipantViewRetainsSessionTitleConnectionStateCurrentQuestionAndResponseReceipt &&
+        !v.SubmitAnswerRecordsOneAnswerPerParticipantQuestionAttemptAndShowsReceivedBeforeRelease &&
+        !v.ReconnectionRestoresSameQuestionRecordedAnswerRemainingEligibilityAndReleaseStateWithoutNewTimeOrRerandomise &&
+        !v.DuplicateOrStaleEventsRejectedBySessionRevision &&
+        !v.DelayedAiMarkFollowsPendingReviewPolicyAndNeverSilentlyPenalisesResponseSpeed &&
+        !v.EndSessionOpensSubmittedPendingUnansweredSummaryWithCancelAndEndSession &&
+        !v.ConfirmationStopsNewRoundActionsRetainsAcceptedResponsesAndOffersOpenSessionResultsOnlyWithViewResponses &&
+        !v.ParticipantMenuProvidesOpenResponseUnderViewResponsesAndRemoveRestoreUnderHostModerateAndSessionPolicy &&
+        !v.ConsequentialModerationRecordsReasonCannotEditScoreAndClosingHostTabDoesNotSilentlyEndSession &&
+        !v.PublishedVersionMenuLiveSessionsListsPermittedSessionsWithResumeAsHostOnlyForAuthorisedOwnerAllowedHost &&
+        !v.OpeningSessionLinkEditingDefinitionOrSharingDocumentDoesNotAppointOrReassignHost &&
+        !v.HostResumptionRestoresExactStateAndRechecksEachControlCapabilityIncludingReleaseResultsForReveal &&
+        !v.LossOfAuthoritativeSessionServiceShowsPausedUnavailableWithTruthfulRecoveryGuidance;
+
+    private static bool noProhibited(FormsHostedView v) =>
+        !v.HostedLiveSessionsSectionMissing &&
+        !v.HostLiveSessionMissingOrSetupDialogOmitsFields &&
+        !v.IndividualResponsesDroppedOrOptionalHostedModesLost &&
+        !v.LobbyCreationStartsTimerRevealsAnswersPublishesFormOrDuplicatesSession &&
+        !v.LobbyHeaderOmitsTitleVersionOrWaitingBadge &&
+        !v.MainPanelOmitsJoinUrlCodeCopyOrParticipantStatuses &&
+        !v.RightPanelOmitsTimingNavigationOrReleaseRules &&
+        !v.StartSessionMisplacedOrEnabledBeforeReady &&
+        !v.JoinPageOmitsHostFormRulesOrStableResumeWithDuplicateDeviceHandling &&
+        !v.HostRoundViewOmitsQuestionPreviewCountsOrAuthoritativeTime &&
+        !v.ControlRowMissingPauseNextRevealEndOrEligibility &&
+        !v.PauseShownWithoutPermissionOrDoesNotFreezeServerTiming &&
+        !v.NextEnabledOnIncompleteRoundWithoutExplicitConfirmedCloseNamingUnanswered &&
+        !v.RevealReleasesUnconfiguredInfoOrFutureAnswerKeys &&
+        !v.ParticipantViewOmitsSessionConnectionQuestionOrReceipt &&
+        !v.SubmitRecordsMultipleOrNoReceivedBeforeRelease &&
+        !v.ReconnectGrantsTimeRerandomisesOrLosesEligibilityRelease &&
+        !v.DuplicateOrStaleEventsAccepted &&
+        !v.DelayedAiMarkPenalisesSpeedOrSkipsPendingReview &&
+        !v.EndSummaryOmitsSubmittedPendingUnansweredOrCancelEnd &&
+        !v.ConfirmationFailsToStopActionsRetainsResponsesOrGatesResultsByViewResponses &&
+        !v.ParticipantMenuMissingOpenResponseOrRemoveRestoreAuthorityPolicy &&
+        !v.ModerationOmitsReasonEditsScoreOrClosingTabEndsSession &&
+        !v.LiveSessionsListMissingOrResumeEnabledForUnauthorisedOrOwnerDisallowedHost &&
+        !v.OpeningLinkEditingSharingAppointsOrReassignsHost &&
+        !v.ResumeFailsExactStateOrCapabilityRecheckIncludingReleaseResultsForReveal &&
+        !v.AuthoritativeSessionLossNotPausedUnavailableOrLacksRecoveryGuidance;
 
     private async Task<string> McpConnectorsAsync()
     {

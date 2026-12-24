@@ -2258,6 +2258,14 @@
       "V10-REQ-02049",
       "V10-REQ-02050",
       "V10-REQ-02051"
+    ],
+    "forms.hosted-live-sessions": [
+      "V10-REQ-02052",
+      "V10-REQ-02053",
+      "V10-REQ-02054",
+      "V10-REQ-02055",
+      "V10-REQ-02056",
+      "V10-REQ-02057"
     ]
   },
   "product_checks": [
