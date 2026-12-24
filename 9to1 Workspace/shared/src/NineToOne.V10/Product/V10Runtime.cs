@@ -341,6 +341,7 @@ public sealed class V10Runtime
         AiStudioResources = new AiStudioResourcesService();
         StoryAuthoring = new StorySequencesAuthoringService();
         StorySteps = new StoryStepsService();
+        StoryRoutes = new StoryRoutesService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -646,6 +647,7 @@ public sealed class V10Runtime
     public IAiStudioResourcesService AiStudioResources { get; }
     public IStorySequencesAuthoringService StoryAuthoring { get; }
     public IStoryStepsService StorySteps { get; }
+    public IStoryRoutesService StoryRoutes { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

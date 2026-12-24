@@ -2378,6 +2378,15 @@
       "V10-REQ-02162",
       "V10-REQ-02163",
       "V10-REQ-02164"
+    ],
+    "story.route-conditions-validation": [
+      "V10-REQ-02166",
+      "V10-REQ-02167",
+      "V10-REQ-02168",
+      "V10-REQ-02169",
+      "V10-REQ-02170",
+      "V10-REQ-02171",
+      "V10-REQ-02172"
     ]
   },
   "product_checks": [

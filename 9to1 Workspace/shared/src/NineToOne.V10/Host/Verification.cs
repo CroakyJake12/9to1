@@ -325,6 +325,7 @@ public sealed class VerificationRunner
         await Add(checks, "ai-studio.resources-release", AiStudioResourcesReleaseAsync).ConfigureAwait(false);
         await Add(checks, "story.authoring-workspace", StoryAuthoringWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "story.steps-linked-activities", StoryStepsLinkedActivitiesAsync).ConfigureAwait(false);
+        await Add(checks, "story.route-conditions-validation", StoryRouteConditionsValidationAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -53956,6 +53957,153 @@ public sealed class VerificationRunner
         !v.CheckpointLosesStateResubmitsOrPreviewCreatesRealAttempt &&
         !v.OutcomeAmbiguousTerminalNoKindsNotRecordedOrInfersPercentage &&
         !v.SourceStatesMissingRevokedUnboundedNoRepairOrGrantsReaderAuthorAccess;
+
+    private async Task<string> StoryRouteConditionsValidationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<StoryRoutesView> RoutesAsync(StoryRoutesRequest request) =>
+            await rt.StoryRoutes.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await RoutesAsync(new StoryRoutesRequest("OpenRoutePanel")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Story Sequences route conditions and validation" &&
+               all.Action == "OpenRoutePanel" && all.SequenceId == "sequence-1" &&
+               all.StepId == "step-2-choice" && all.ChoiceId == "choice-A" &&
+               all.DraftRevision == "rev-5" && all.ChoiceLabel == "Path one" &&
+               all.TargetStep == "step-5" &&
+               all.ActualSteps.SequenceEqual(
+                   ["step-1-start", "step-2-choice", "step-5", "step-8"], StringComparer.Ordinal) &&
+               all.TargetSelectorUsesActualStepsNotFreeText &&
+               all.ConditionValueName == "score" && all.ConditionValueType == "Numeric" &&
+               all.ConditionValueRange == "0..100" &&
+               all.AvailableComparisons.SequenceEqual(
+                   ["is present", "= (equals)", ">= (at least)", "<= (at most)", "< (less than)", "> (greater than)"],
+                   StringComparer.Ordinal) &&
+               all.SelectedComparison == ">= (at least)" && all.ThresholdValue == "60" &&
+               all.UnsupportedComparisonExplanation == "Comparison 'contains text' unavailable for Numeric" &&
+               all.ConditionIdentifiesValueTypeAndRange && all.AvailableComparisonsMatchType &&
+               all.NumericThresholdValidatedAgainstDeclaredRange &&
+               all.UnsupportedComparisonsUnavailableWithExplanation &&
+               all.MissingValueChoices.SequenceEqual(
+                   ["Stay here and ask for a response", "Show an unavailable state", "Use authored fallback route"],
+                   StringComparer.Ordinal) &&
+               all.SelectedMissingValueBehaviour == "Stay here and ask for a response" &&
+               all.DistinctInputs.SequenceEqual(
+                   ["missing", "false", "unavailable", "error"], StringComparer.Ordinal) &&
+               all.MissingFalseUnavailableErrorRemainDistinct &&
+               !all.MissingChosenRandomlyOrTreatedAsAffirmative &&
+               all.SampleValues.SequenceEqual(
+                   ["score=75", "score=40", "score missing"], StringComparer.Ordinal) &&
+               all.AffectedChoicesTestResults.SequenceEqual(
+                   ["choice-A Available (75 >= 60)", "choice-B Unavailable (40 < 60)",
+                    "choice-C Unavailable (missing handled by Stay here and ask for a response)"],
+                   StringComparer.Ordinal) &&
+               all.TestRoutePreviewState == "Disposable preview state only" &&
+               all.TestRouteChangesOnlyDisposablePreviewState &&
+               all.TestRouteStatesNoRealReaderAttemptChanged &&
+               all.TestRouteFallbackChoice == "Fallback: ask for support -> step-8" &&
+               all.FallbackChoiceRemainsIdentified &&
+               all.MissingTargetError == "Target step is required (field: route.target)" &&
+               all.InvalidThresholdError == "Threshold 120 outside range 0..100 (field: route.threshold)" &&
+               all.ConditionError == "Condition incomplete (field: route.condition)" &&
+               all.FallbackError == "Fallback missing (field: route.fallback)" &&
+               all.ValidateAndSaveChecksTargetConditionFallbackBeforeCommit &&
+               all.ErrorsStayInPanelWithEditedFieldsIntact &&
+               all.GraphEdgeLabelAndChoiceListReflectSameSavedRule &&
+               all.DismissingUncommittedEditLeavesBothViewsUnchanged &&
+               all.SavedGraphEdgeLabel == "Path one -> step-5 when score >= 60" &&
+               all.SavedChoiceListRule == "Path one -> step-5 when score >= 60" &&
+               all.ValidationChecksPerformed.SequenceEqual(
+                   ["Starting step", "Missing targets", "Unreachable required outcomes",
+                    "Incompatible activity results", "Uncontrolled automatic loops"],
+                   StringComparer.Ordinal) &&
+               all.ValidationResults.SequenceEqual(
+                   ["step-1-start: valid start", "step-2-choice -> step-9: missing target",
+                    "Outcome step-7 unreachable from start",
+                    "Activity step-4 result incompatible with Choice condition",
+                    "Unintended cycle shown separately from authored bounded retry"], StringComparer.Ordinal) &&
+               all.ClickToFocusLinks.SequenceEqual(
+                   ["focus:step-2-choice", "focus:edge:step-2-choice->step-9", "focus:step-7",
+                    "focus:step-4", "focus:cycle:information-a-choice-b"], StringComparer.Ordinal) &&
+               all.BoundedAuthoredRetry == "Authored retry: attempt support step up to 2 times" &&
+               all.UnintendedCycle == "Unintended cycle: Information A -> Choice B -> Information A" &&
+               all.WholeValidationChecksStartTargetsOutcomesActivityResultsAndLoops &&
+               all.ResultsListExactStepsEdgesWithClickToFocus &&
+               all.BoundedAuthoredRetriesDistinguishableFromCycles &&
+               all.EligibleAutomaticRoutes.SequenceEqual(
+                   ["route-1 score >= 60 priority 1", "route-2 fallback priority 2"], StringComparer.Ordinal) &&
+               all.SelectionRule == "Priority order: highest authored priority then earliest route order" &&
+               all.DefinitionContainsClearSelectionRule &&
+               all.NoEligibleRouteResult == "Recoverable blocked state: no eligible route; author fallback offered" &&
+               all.RecoverableBlockedStateOrAuthoredFallback &&
+               all.AiExplanation == "AI suggests another route" &&
+               all.CommittedTargetAfterAiExplanation == "step-5" &&
+               !all.AiExplanationChangesCommittedTarget &&
+               all.RetainedTransitionRule == "Rule: score >= 60 priority 1" &&
+               all.RetainedTransitionRevision == "rev-5" &&
+               all.TransitionRetainsRuleAndRevisionUsed &&
+               routesAll(all) && routesNone(all),
+            "Story Sequences route conditions/validation did not satisfy route panel choice/draft/label/actual-step target/Show when value comparison threshold missing behaviour, typed condition value type/range/type-matched comparisons/range-validated threshold/unsupported explanation, explicit missing-value choices/distinct missing-false-unavailable-error/no random or affirmative, test route samples/Available-Unavailable results/disposable state/no real attempt statement/fallback identification, validate-and-save checks/panel errors keeping fields/graph-choice consistency/dismiss unchanged, whole-sequence validation checks/exact click-to-focus links/bounded retry distinct from cycle, or routing result selection rule/blocked or fallback/AI cannot change target/rule and revision retained");
+
+        var wrong = await RoutesAsync(new StoryRoutesRequest("",
+            SequenceId: "", StepId: "", ChoiceId: "", DraftRevision: "", ChoiceLabel: "",
+            TargetStep: "similar-name-free-text", ActualSteps: [],
+            TargetSelectorUsesActualStepsNotFreeText: false, ConditionValueName: "",
+            ConditionValueType: "", ConditionValueRange: "0..100", AvailableComparisons: [],
+            SelectedComparison: "contains text", ThresholdValue: "120",
+            UnsupportedComparisonExplanation: "",
+            ConditionIdentifiesValueTypeAndRange: false, AvailableComparisonsMatchType: false,
+            NumericThresholdValidatedAgainstDeclaredRange: false,
+            UnsupportedComparisonsUnavailableWithExplanation: false, MissingValueChoices: [],
+            SelectedMissingValueBehaviour: "random", DistinctInputs: [],
+            MissingFalseUnavailableErrorRemainDistinct: false,
+            MissingChosenRandomlyOrTreatedAsAffirmative: true, SampleValues: [],
+            AffectedChoicesTestResults: [], TestRoutePreviewState: "",
+            TestRouteChangesOnlyDisposablePreviewState: false,
+            TestRouteStatesNoRealReaderAttemptChanged: false, TestRouteFallbackChoice: "",
+            FallbackChoiceRemainsIdentified: false, MissingTargetError: "",
+            InvalidThresholdError: "", ConditionError: "", FallbackError: "",
+            ValidateAndSaveChecksTargetConditionFallbackBeforeCommit: false,
+            ErrorsStayInPanelWithEditedFieldsIntact: false,
+            GraphEdgeLabelAndChoiceListReflectSameSavedRule: false,
+            DismissingUncommittedEditLeavesBothViewsUnchanged: false,
+            SavedGraphEdgeLabel: "edge", SavedChoiceListRule: "choice",
+            ValidationChecksPerformed: [], ValidationResults: [], ClickToFocusLinks: [],
+            BoundedAuthoredRetry: "cycle", UnintendedCycle: "cycle",
+            WholeValidationChecksStartTargetsOutcomesActivityResultsAndLoops: false,
+            ResultsListExactStepsEdgesWithClickToFocus: false,
+            BoundedAuthoredRetriesDistinguishableFromCycles: false,
+            EligibleAutomaticRoutes: [], SelectionRule: "",
+            DefinitionContainsClearSelectionRule: false, NoEligibleRouteResult: "",
+            RecoverableBlockedStateOrAuthoredFallback: false, AiExplanation: "",
+            CommittedTargetAfterAiExplanation: "step-9",
+            AiExplanationChangesCommittedTarget: true, RetainedTransitionRule: "",
+            RetainedTransitionRevision: "", TransitionRetainsRuleAndRevisionUsed: false))
+            .ConfigureAwait(false);
+        Expect(wrong.SequenceId.Length == 0 && !routesAll(wrong) && routesNone(wrong),
+            "Blank/partial route/typed-condition/missing-value/test/save/whole-validation/routing fields or prohibited free-text target/out-of-range threshold/missing affirmative/real-state test/partial save/retry-cycle conflation/AI target change/rule revision drop were treated as valid");
+
+        return "Story Sequences route conditions and validation: selecting a choice route opens a compact panel naming choice and draft revision with Choice label, actual-step Target step and Show when value/comparison/threshold/missing-value behaviour; target selection uses actual steps rather than free text. The condition editor identifies the response/state value and type/range, offers only type-matched comparisons, validates numeric thresholds against the declared range and disables unsupported comparisons with an explanation beside the control. Missing values use an explicit choice (Stay here and ask for a response / Show an unavailable state / authored fallback), keeping missing, false, unavailable and error distinct and never choosing randomly or treating missing as affirmative. Test this draft accepts sample values, shows each affected choice as Available or Unavailable with condition result using only disposable preview state, states no real reader attempt changed and keeps any authored fallback identified. Validate & save checks target, condition and fallback before committing; errors remain in the panel with edited fields intact, and graph edge label plus choice list reflect the same saved rule; dismissing an uncommitted edit partially updates neither view. Validate checks starting step, missing targets, unreachable required outcomes, incompatible activity results and uncontrolled automatic loops, listing exact steps/edges with click-to-focus links and distinguishing bounded authored retries from unintended cycles. Routing results use a clear selection rule when several automatic routes are eligible, expose recoverable blocked state or authored fallback when none is eligible, never let an AI explanation change the committed target and retain the rule and revision used. Validation certified";
+    }
+
+    private static bool routesAll(StoryRoutesView v) =>
+        v.StoryRoutesSectionDeclared &&
+        v.RoutePanelChoiceDraftLabelTargetShowWhenValueComparisonThresholdMissingActualStepsSatisfied &&
+        v.TypedConditionValueTypeRangeComparisonsThresholdUnsupportedExplanationSatisfied &&
+        v.MissingValueExplicitChoiceDistinctInputsNoRandomOrAffirmativeSatisfied &&
+        v.TestRouteSamplesAffectedChoicesPreviewOnlyNoRealAttemptFallbackIdentifiedSatisfied &&
+        v.SaveRouteValidationPanelErrorsGraphChoiceConsistencyDismissUnchangedSatisfied &&
+        v.WholeValidationStartTargetsOutcomesActivityLoopsFocusLinksBoundedRetrySatisfied &&
+        v.RoutingResultSelectionRuleBlockedOrFallbackAiCannotChangeRuleRevisionRetainedSatisfied;
+
+    private static bool routesNone(StoryRoutesView v) =>
+        !v.RoutePanelMissingChoiceDraftFieldsActualTargetorShowWhenDetails &&
+        !v.TypedConditionConflatesTypesMismatchedComparisonsThresholdOutOfRangeOrUnsupportedAvailable &&
+        !v.MissingValueNoExplicitChoiceConflatesInputsRandomOrAffirmative &&
+        !v.TestRouteNoSamplesAffectedResultsRealStateChangeNoStatementOrFallbackHidden &&
+        !v.SaveRouteSkipsChecksDropsFieldsPartialUpdatesOrDismissChangesOneView &&
+        !v.WholeValidationMissingChecksNoExactLinksOrRetriesConflatedWithCycles &&
+        !v.RoutingResultNoSelectionRuleNoBlockedFallbackAiChangesTargetOrDropsRuleRevision;
 
     private async Task<string> McpConnectorsAsync()
     {
