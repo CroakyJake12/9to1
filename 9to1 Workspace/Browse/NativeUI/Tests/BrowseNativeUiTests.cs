@@ -671,6 +671,29 @@ public sealed partial class BrowseNativeUiTests
             if (button.Name != "BrowseWebToolsHeader" &&
                 AuthoredContains(Authored(window, "BrowseWebToolsGroup"), button) && !IsTrue(workspace, "ToolsOpen"))
                 await ClickCore(window, workspace, FindMounted(window, "BrowseWebToolsHeader"));
+            if (button.Name != "BrowseManagePageHeader" &&
+                AuthoredContains(Authored(window, "BrowseManagePageGroup"), button) && !IsTrue(workspace, "ManagePageOpen"))
+                await ClickCore(window, workspace, FindMounted(window, "BrowseManagePageHeader"));
+            Settle(window);
+            if (TopLevel.GetTopLevel(button) is null || !button.IsEffectivelyVisible)
+            {
+                foreach (var (sectionName, headerName, flagName) in new[]
+                {
+                    ("BrowseEngineOptionsSection", "BrowseEngineOptionsHeader", "EngineOptionsOpen"),
+                    ("BrowseDiagnosticsSection", "BrowseDiagnosticsHeader", "DiagnosticsOpen"),
+                    ("BrowseFindPageSection", "BrowseFindPageHeader", "FindPageOpen"),
+                    ("BrowseTabLayoutSection", "BrowseTabLayoutHeader", "TabLayoutOpen"),
+                    ("BrowseSplitOptionsSection", "BrowseSplitOptionsHeader", "SplitOptionsOpen"),
+                    ("BrowseTabActionsSection", "BrowseTabActionsHeader", "TabActionsOpen"),
+                })
+                {
+                    if (button.Name != headerName && AuthoredContains(Authored(window, sectionName), button) && !IsTrue(workspace, flagName))
+                    {
+                        await ClickCore(window, workspace, FindMounted(window, headerName));
+                        break;
+                    }
+                }
+            }
             Settle(window);
         }
         await ClickCore(window, workspace, button);

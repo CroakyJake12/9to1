@@ -13,7 +13,9 @@
     <Action name="V10ShareGrantViewer" command="V10ShareGrantViewer" />
     <Action name="V10ShareGrantEditor" command="V10ShareGrantEditor" />
     <Action name="V10ShareRevokeLatest" command="V10ShareRevokeLatest" />
+    <Action name="ToggleMoreFolderTypes"><Toggle Target="MoreFolderTypesOpen" /></Action>
   </Actions>
+  <Variable Type="bool" ID="MoreFolderTypesOpen">False</Variable>
   <Page OwnsBackdrop="True">
     <Container id="files-browser-shell" Type="Grid" RowSizes="1fr Auto" Background="{Resource CuiWorkspaceBrush}" AccessibleName="Files browser">
       <Container id="files-shell-split" Type="Grid" ColumnSizes="{Binding ShellColumns}">
@@ -108,7 +110,12 @@
                 <Text id="files-name-hint" Text="{Binding NameEditorHint}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Container id="files-name-editor-controls" Type="Wrap" CellGap="8">
                   <Input id="files-name-input" AccessibleName="Folder or item name" PlaceholderText="Folder or item name" Type="Text" IsEnabled="{Binding CanEditItemName}" />
-                  <Button id="files-create-folder" content="Create folder" action="9to1.Files.CreateFolder" accessible-name="{Binding CreateAccessibleName}" Interactive="{Binding CanCreateFolder}" />
+                  <Button id="files-create-folder" content="Create folder" action="9to1.Files.CreateFolder" accessible-name="{Binding CreateAccessibleName}" Interactive="{Binding CanCreateFolder}" AccentRole="Primary" />
+                  <Button id="files-rename" content="Rename" action="9to1.Files.Rename" accessible-name="{Binding RenameAccessibleName}" Interactive="{Binding CanRename}" />
+                  <Button id="files-cancel-name" Content="Discard name" Action="9to1.Files.Name.Cancel" Interactive="{Binding CanCancelName}" />
+                  <Button id="files-more-types-toggle" Action="ToggleMoreFolderTypes" Selected="{Binding MoreFolderTypesOpen}" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="8 6" FontSize="12" FontWeight="600" Color="{Resource CuiTextSoftBrush}">More folder types ›</Button>
+                </Container>
+                <Container id="files-more-folder-types" Type="Wrap" CellGap="8" IsVisible="{Binding MoreFolderTypesOpen}">
                   <Button id="files-create-project" content="Create project" action="9to1.Files.CreateProject" accessible-name="Review creating a project in Home" Interactive="{Binding CanCreateProject}" />
                   <Button id="files-create-tree" content="Create tree" action="9to1.Files.CreateTree" accessible-name="Review creating a tree in Home" Interactive="{Binding CanCreateTree}" />
                   <Button id="files-create-smart" content="Create smart" action="9to1.Files.CreateSmart" accessible-name="Review creating a smart in Home" Interactive="{Binding CanCreateSmart}" />
@@ -118,9 +125,6 @@
                   <Button id="files-create-stash" content="Create stash" action="9to1.Files.CreateStash" accessible-name="Review creating a stash in Home" Interactive="{Binding CanCreateStash}" />
                   <Button id="files-create-matrix" content="Create matrix" action="9to1.Files.CreateMatrix" accessible-name="Review creating a matrix in Home" Interactive="{Binding CanCreateMatrix}" />
                   <Button id="files-create-sheet" content="Create sheet" action="9to1.Files.CreateSheet" accessible-name="Review creating a sheet in Home" Interactive="{Binding CanCreateSheet}" />
-
-                  <Button id="files-rename" content="Rename" action="9to1.Files.Rename" accessible-name="{Binding RenameAccessibleName}" Interactive="{Binding CanRename}" />
-                  <Button id="files-cancel-name" Content="Discard name" Action="9to1.Files.Name.Cancel" Interactive="{Binding CanCancelName}" />
                 </Container>
               </Container>
               <Container id="files-review-panel" Row="1" Type="Vertical Stack" IsVisible="{Binding ReviewVisible}" CellGap="10" Padding="18 14" Margin="22 8 22 0" CornerRadius="10" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanel2Brush}" AccessibleName="Retained Files change">
