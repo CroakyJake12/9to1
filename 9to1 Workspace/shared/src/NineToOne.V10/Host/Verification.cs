@@ -329,6 +329,7 @@ public sealed class VerificationRunner
         await Add(checks, "story.preview-publication-reading", StoryPreviewPublicationReadingAsync).ConfigureAwait(false);
         await Add(checks, "train.scope-workspace-configuration", TrainScopeWorkspaceConfigurationAsync).ConfigureAwait(false);
         await Add(checks, "train.run-recovery-background", TrainRunRecoveryBackgroundAsync).ConfigureAwait(false);
+        await Add(checks, "train.evaluation-checkpoints-feedback", TrainEvaluationCheckpointsFeedbackAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -54700,6 +54701,314 @@ public sealed class VerificationRunner
         !v.EpisodeListDetailMissingRowsHeldOutConflatedActionsMissingCheckpointSubstitutesProvenanceIncompleteOrRewritesRun &&
         !v.BackgroundUsesUtilisationAloneControllerOwnsGpuNoFenceNoSealClaimsVramFreeServesMutableWeightsNoRevalidateMissingChecksOrHidesFailure &&
         !v.BackgroundEvidenceConflatesRawValidatedThroughputMissesContextLossAloneClaimsQualityStopLosesCheckpointsOrBlocksForeground;
+
+    private async Task<string> TrainEvaluationCheckpointsFeedbackAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<TrainReviewFeedbackView> ReviewAsync(TrainReviewFeedbackRequest request) =>
+            await rt.TrainReviewFeedback.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ReviewAsync(new TrainReviewFeedbackRequest("OpenCandidateReview")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Train evaluation, promotion, checkpoints and feedback" &&
+               all.Action == "OpenCandidateReview" && all.CandidateId == "candidate-2" &&
+               all.CandidateMethod == "ALORA" && all.CandidateBase == "Qwen3.8 base" &&
+               all.CandidateRun == "run-5" && all.CandidateStateBadge == "Evaluation pending" &&
+               all.CandidateStripFields.SequenceEqual(
+                   ["Candidate candidate-2", "Method ALORA", "Exact base Qwen3.8 base",
+                    "Admitted run run-5", "State Evaluation pending"], StringComparer.Ordinal) &&
+               all.GateRows.SequenceEqual(
+                   ["Recorded plan eval-plan-rev-2", "Independent verifier verifier-rev-3",
+                    "Sample count 120", "Baseline checkpoint-3 results",
+                    "Candidate candidate-2 results", "Privacy check passed",
+                    "Tool-schema check passed", "Serving check passed"], StringComparer.Ordinal) &&
+               all.GateOutcomeFields.SequenceEqual(
+                   ["Outcome Pending", "Failures none recorded", "Limitations small held-out sample",
+                    "Inspect declared gates"], StringComparer.Ordinal) &&
+               all.CandidateReviewStripAndEvaluationGatesSideBySide &&
+               all.EvaluationPlanFields.SequenceEqual(
+                   ["Target sample count", "Minimum tasks passed", "Maximum tolerated regression",
+                    "Independent verifier revision"], StringComparer.Ordinal) &&
+               all.RequiredGateCheckboxes.SequenceEqual(
+                   ["Required privacy", "Instruction/tool-schema", "Serving", "Independent evidence"],
+                   StringComparer.Ordinal) &&
+               all.FutureSampleCount == "120" && all.FutureMinTasksPassed == "95" &&
+               all.FutureMaxRegression == "2%" && all.VerifierRevision == "verifier-rev-3" &&
+               all.PlanActions.SequenceEqual(
+                   ["Save evaluation revision", "Discard changes"], StringComparer.Ordinal) &&
+               all.EvaluationPlanTwoColumnFutureAndEvidence &&
+               all.MissingGatesOrInvalidCountsRetainDraftWithExplanation &&
+               all.SavingPlanChangesFutureDefaultsNotSelectedRunPlan &&
+               all.SelectedCapturedPlanRevision == "eval-plan-rev-2" &&
+               all.SelectedCapturePlanEvidence == "Captured plan rev-2; candidate candidate-2; source eligibility eligible" &&
+               all.CurrentReportId == "eval-report-9" && all.CurrentReportTime == "2026-12-24T18:00Z" &&
+               all.EarlierEvaluations.SequenceEqual(
+                   ["eval-report-7: failed privacy gate; limitation low sample",
+                    "eval-report-8: passed with regression 1%"], StringComparer.Ordinal) &&
+               all.EachAttemptRetainsOwnReportIdAndTime &&
+               all.EarlierEvaluationDisclosureDoesNotChangePromotionDecision &&
+               all.ComparisonOutputCards.SequenceEqual(
+                   ["Baseline checkpoint-3 output", "Candidate candidate-2 output"], StringComparer.Ordinal) &&
+               all.ResultsTableColumns.SequenceEqual(
+                   ["Check", "Baseline", "Candidate", "Change"], StringComparer.Ordinal) &&
+               all.ResultsTableRows.SequenceEqual(
+                   ["Privacy | pass | pass | unchanged", "Tool schema | pass | pass | unchanged",
+                    "Tasks passed | 96% | 97% | +1%",
+                    "Unknown metric | unavailable | unavailable | unavailable"], StringComparer.Ordinal) &&
+               all.ComparisonUsesAdmittedBaselineAndDeclaredSampleNotCurrentModel &&
+               all.UnknownOrUnmeasuredRemainUnavailable &&
+               !all.TrainingRewardOrReviewerAloneEstablishesImprovement &&
+               all.ServingRevision == "checkpoint-3-serving" &&
+               all.CapturedPromotionPolicy == "Manual review" &&
+               all.PromotionCandidateState == "Evaluation pending" &&
+               all.PromotionActionRow.SequenceEqual(
+                   ["Promote candidate", "Reject candidate", "Roll back / checkpoints"], StringComparer.Ordinal) &&
+               all.PromotionDisabledUntilVerifiedCheckpointEligibleDatasetPassingEvaluationServingValidation &&
+               all.QuarantinedRejectedActiveCannotBePromotedBySelection &&
+               all.RejectDrawerTitle == "Reject candidate-2" &&
+               all.CurrentServingCheckpointDuringReject == "checkpoint-3-serving" &&
+               all.RejectReasonLabel == "Reason" &&
+               all.RejectDrawerActions.SequenceEqual(["Reject candidate", "Cancel"], StringComparer.Ordinal) &&
+               all.SavingReasonRejectsWithoutChangingEvidenceOrActiveBaseline &&
+               all.AcceptedPromotionEntersDistinctPromotingStateKeepingConfirmedServingUntilAck &&
+               all.AutomaticPolicyUsesSameGatesAndCapturedDestination &&
+               all.FailedActivationRestoresKnownGoodBaselineOrReportsRecoveryRetainingCandidate &&
+               !all.OpeningDecisionTypingOrFutureSetupActivatesWeights &&
+               all.CheckpointList.SequenceEqual(
+                   ["checkpoint-4 (candidate)", "checkpoint-3-serving (serving)"], StringComparer.Ordinal) &&
+               all.SelectedCheckpointId == "checkpoint-4" &&
+               all.CheckpointDetailFields.SequenceEqual(
+                   ["Identity checkpoint-4", "Revision rev-2", "Creation 2026-12-24T19:00Z",
+                    "Compatibility Qwen3.8 base", "Serving state not serving",
+                    "Dependencies adapter:alpha rev-2"], StringComparer.Ordinal) &&
+               all.CheckpointActions.SequenceEqual(
+                   ["Review rollback", "Delete", "Inspect / export metadata"], StringComparer.Ordinal) &&
+               all.CheckpointListLeftDetailRightWithIdentityRevisionCreationCompatibilityServingDeps &&
+               all.RollbackReview == "Review rollback: future eligible sessions use checkpoint-3; historical responses/effects unchanged" &&
+               all.RollbackActions.SequenceEqual(["Confirm rollback", "Cancel"], StringComparer.Ordinal) &&
+               all.RollbackRequiresConfirmOrCancelAndLeavesHistoryUnchanged &&
+               all.RetentionPolicyFields.SequenceEqual(
+                   ["Unreferenced candidate count", "Unreferenced checkpoint count",
+                    "Rejected-candidate retention days", "Protect serving and admitted baselines"],
+                   StringComparer.Ordinal) &&
+               all.RetentionTwoCardsPolicyAndKinds && all.ProtectServingAndAdmittedBaselinesChecked &&
+               all.RetentionActions.SequenceEqual(
+                   ["Save retention policy", "Discard changes"], StringComparer.Ordinal) &&
+               all.ProtectedRecordKinds.SequenceEqual(
+                   ["Active serving checkpoint", "Admitted baselines", "Retained-run references",
+                    "Unfinished-work recovery dependencies", "Unresolved quarantines"], StringComparer.Ordinal) &&
+               all.ProtectedRegardlessOfLowerCount && all.SavingPolicyDoesNotDeleteRecords &&
+               all.CheckpointKinds.SequenceEqual(
+                   ["Serving material: serving-only checkpoint checkpoint-3-serving | bytes unavailable",
+                    "Resumable training state: checkpoint-4 | bytes 12 GiB | optimizer/scheduler/random/progress/verification/originating run present"],
+                   StringComparer.Ordinal) &&
+               all.CheckpointKindsDistinguishServingAndResumableAndReportBytesTruthfully &&
+               all.ProtectionCleanupTable.SequenceEqual(
+                   ["checkpoint-4 | Retain | referenced by unfinished run",
+                    "checkpoint-old-1 | Eligible for cleanup | unreferenced candidate",
+                    "checkpoint-3-serving | Protected | active serving"], StringComparer.Ordinal) &&
+               all.CleanupReview == "Inline review: remove named still-eligible records only after recheck" &&
+               all.CleanupReviewActions.SequenceEqual(
+                   ["Cancel", "Apply reviewed cleanup"], StringComparer.Ordinal) &&
+               all.ApplyCleanupRechecksReferencesRemovesNamedEligibleOnlyRetainsNewlyActiveReferencedUnreviewed &&
+               all.CleanupReceipt == "Receipt: policy rev-4; removed cp-old-1, cp-old-2; protected checkpoint-3-serving" &&
+               all.DeletingSingleUnreferencedCheckpointUsesOwnReviewPreservesRest &&
+               all.InspectExportMetadataRemainsAfterRollbackDeletion &&
+               all.MetadataDrawerTitle == "Checkpoint metadata — checkpoint-4" &&
+               all.MetadataRecordFields.SequenceEqual(
+                   ["checkpoint checkpoint-4", "base Qwen3.8 base", "method ALORA",
+                    "adapter adapter:alpha rev-2", "dependencies Source registry, adapter rev-2"],
+                   StringComparer.Ordinal) &&
+               all.ResumableMetadataFields.SequenceEqual(
+                   ["optimizer AdamW state", "scheduler cosine", "random-state RNG sampler",
+                    "progress 1200/2000", "verification verified", "originating run run-5"],
+                   StringComparer.Ordinal) &&
+               all.ServingOnlyAndExactContinuationDistinguishable &&
+               !all.AbsentStateInventedFromFriendlyName &&
+               all.DownloadMetadataAction == "Download metadata JSON" &&
+               all.ExportedMetadataExcludesModelWeightBytes &&
+               all.WeightExportSeparateRequiresRetainedBytesFormatDestinationLicenceScope &&
+               !all.UnknownVerificationUnavailableWeightsCanExportSuccessfully &&
+               all.ActivationRechecksSelectedCheckpointBaseAndServingEligibility &&
+               all.ClosingMetadataDrawerReturnsSameSelection &&
+               all.FeedbackPropertyRows.SequenceEqual(
+                   ["Pair pair-7", "Prompt Explain why the sky is blue",
+                    "Alternative A revision alt-A rev-2", "Alternative B revision alt-B rev-5",
+                    "Training eligibility Eligible for preference feedback"], StringComparer.Ordinal) &&
+               all.FeedbackPrompt == "Explain why the sky is blue" &&
+               all.AlternativeARevision == "alt-A rev-2" && all.AlternativeBRevision == "alt-B rev-5" &&
+               all.TrainingEligibility == "Eligible for preference feedback" &&
+               all.FeedbackAnswerCards.SequenceEqual(
+                   ["Response A: Rayleigh scattering | saved rev alt-A rev-2",
+                    "Response B: Sky reflects ocean | saved rev alt-B rev-5"], StringComparer.Ordinal) &&
+               all.FeedbackOutcomeOptions.SequenceEqual(
+                   ["Prefer A", "Prefer B", "Both useful", "Neither useful"], StringComparer.Ordinal) &&
+               all.SelectedFeedbackOutcome == "Neither useful" &&
+               all.SkipComparisonAction == "Skip this comparison" && all.WhyTextarea == "Why? (optional)" &&
+               all.SaveState == "Unsaved selected outcome" && all.SavedOutcome == "None saved" &&
+               all.FeedbackActions.SequenceEqual(
+                   ["Save feedback", "Change saved choice", "Learning policy"], StringComparer.Ordinal) &&
+               all.FeedbackPreferenceLayoutAndPropertyRows &&
+               all.SavingRequiresUnsavedSelectedOutcomeAndRecordsExactDisplayedResponses &&
+               all.ChangingSavedVoteCreatesSupersedingRevisionPreservesEarlierEvidence &&
+               all.SkipIsDistinctNonTrainingWithoutInventedWinnerOrOverwrite &&
+               all.BothNeitherDistinctFromAb &&
+               all.EarlierFeedbackRevisions.SequenceEqual(
+                   ["rev-1: Prefer A (earlier evidence)", "rev-2: Both useful (superseded)"], StringComparer.Ordinal) &&
+               !all.VoteImmediatelyAltersWeightsOrSourceOrExecutesAnswers &&
+               all.ExcludePairCheckboxSeparateBelowWhy &&
+               all.EligibilityRowStates.SequenceEqual(
+                   ["Disabled learning", "Explicit exclusion", "Pending dataset admission",
+                    "Admitted evidence: dataset-7 rev-1 / checkpoint-4 lineage; future exclusion does not erase completed parameter influence"],
+                   StringComparer.Ordinal) &&
+               all.AdmittedEvidenceNamesDatasetCheckpointLineageAndFutureExclusionDoesNotEraseInfluence &&
+               all.RewardDefinitionFields.SequenceEqual(
+                   ["Saved revision reward-rev-3", "Missing-signal policy Missing signal handled as unavailable, not zero",
+                    "Objective verification 50%", "Preference reward 30%", "Format 10%", "Permission/policy 10%",
+                    "Verifier revision verifier-rev-3", "Missing evidence Hold for evidence"],
+                   StringComparer.Ordinal) &&
+               all.RewardDefinitionRevision == "reward-rev-3" &&
+               all.MissingSignalPolicy == "Missing signal handled as unavailable, not zero" &&
+               all.ObjectiveVerificationWeight == "50%" && all.PreferenceRewardWeight == "30%" &&
+               all.FormatWeight == "10%" && all.PermissionPolicyWeight == "10%" &&
+               all.RewardVerifierRevision == "verifier-rev-3" &&
+               all.MissingEvidenceChoice == "Hold for evidence" &&
+               all.RewardActions.SequenceEqual(
+                   ["Save reward revision", "Discard changes"], StringComparer.Ordinal) &&
+               all.RewardDefinitionTwoSideCardsAndLabelledFields &&
+               all.SaveRewardRevisionValidatesNonNegativeWeightsSum100 &&
+               all.DiscardRestoresSavedDefinition &&
+               all.FixedPermissionBoundaryRejectsDisallowedPractice &&
+               all.PreferenceRewardModelFields.SequenceEqual(
+                   ["Stage Preference reward training (not validation)",
+                    "Captured feedback dataset feedback-dataset-3", "Model revision reward-model-rev-2",
+                    "Held-out validation pending", "Status waiting for sufficient evidence"],
+                   StringComparer.Ordinal) &&
+               all.PreferenceRewardActions.SequenceEqual(
+                   ["Start reward learning", "Review exact responses"], StringComparer.Ordinal) &&
+               all.PreferenceRewardWaitsWhenInsufficientAndDistinguishesTrainingFromValidation &&
+               all.FreezesAcceptedVersionQuarantinesConstantContradictoryOrMissing &&
+               !all.PreferenceRunCanUseStaleOrRevokedFeedback &&
+               all.LineageSections.SequenceEqual(
+                   ["Frozen admission", "Update evidence"], StringComparer.Ordinal) &&
+               all.LineageChain.SequenceEqual(
+                   ["Authorised input -> frozen reward/reviewer -> policy update/checkpoint -> independent evaluation/serving"],
+                   StringComparer.Ordinal) &&
+               all.FrozenAdmissionBesideUpdateEvidenceAndChainLinks &&
+               all.UpdateEvidenceFields.SequenceEqual(
+                   ["Completed update count 1", "Trainable set adapter:alpha", "Measured loss 0.21",
+                    "Measured reward 0.74", "Parameter-change verification verified"], StringComparer.Ordinal) &&
+               all.UpdateCountsTrainableSetLossRewardParamChangeSeparateFromFeedbackAndComments &&
+               all.UnavailableMeasurementsRemainUnavailable &&
+               all.OnlyActualSupportedParameterUpdatesProduceTrainedResult &&
+               !all.RelabellingRuntimeMetadataMemoryCritiqueDpoAloneOrEvaluationLoopAsRlUpdate &&
+               all.HostedWeightsUnavailableAndNoSilentCloudMove &&
+               reviewAll(all) && reviewNone(all),
+            "Train evaluation/checkpoints/feedback did not satisfy candidate review strip/gates/two-column evaluation plan/captured evidence/earlier evaluations/comparison table baseline+sample/unknown unavailable/no reward or reviewer shortcut, promotion disabled gates/quarantine/reject drawer preserving serving/promoting state/baseline recovery/no side-effect activation, checkpoint list/detail/rollback preserving history/retention protected records/cleanup recheck receipt/single delete review, metadata record/resumable state/excludes weights/separate weight export/recheck/selection preserved, feedback properties/cards/outcomes/skip/superseding history/no side effects, or exclusion states/lineage/reward weights sum/permission boundary/preference model waits/freeze quarantine/no stale labels/lineage chain/actual update evidence/no relabel or cloud move");
+
+        var wrong = await ReviewAsync(new TrainReviewFeedbackRequest("",
+            CandidateId: "", CandidateMethod: "", CandidateBase: "", CandidateRun: "",
+            CandidateStateBadge: "", CandidateStripFields: [], GateRows: [], GateOutcomeFields: [],
+            CandidateReviewStripAndEvaluationGatesSideBySide: false, EvaluationPlanFields: [],
+            RequiredGateCheckboxes: [], FutureSampleCount: "", FutureMinTasksPassed: "",
+            FutureMaxRegression: "", VerifierRevision: "", PlanActions: [],
+            EvaluationPlanTwoColumnFutureAndEvidence: false,
+            MissingGatesOrInvalidCountsRetainDraftWithExplanation: false,
+            SavingPlanChangesFutureDefaultsNotSelectedRunPlan: false,
+            SelectedCapturedPlanRevision: "", SelectedCapturePlanEvidence: "",
+            CurrentReportId: "", CurrentReportTime: "", EarlierEvaluations: [],
+            EachAttemptRetainsOwnReportIdAndTime: false,
+            EarlierEvaluationDisclosureDoesNotChangePromotionDecision: false,
+            ComparisonOutputCards: [], ResultsTableRows: [], ResultsTableColumns: [],
+            ComparisonUsesAdmittedBaselineAndDeclaredSampleNotCurrentModel: false,
+            UnknownOrUnmeasuredRemainUnavailable: false,
+            TrainingRewardOrReviewerAloneEstablishesImprovement: true, ServingRevision: "",
+            CapturedPromotionPolicy: "", PromotionCandidateState: "", PromotionActionRow: [],
+            PromotionDisabledUntilVerifiedCheckpointEligibleDatasetPassingEvaluationServingValidation: false,
+            QuarantinedRejectedActiveCannotBePromotedBySelection: false,
+            RejectDrawerTitle: "", CurrentServingCheckpointDuringReject: "",
+            RejectReasonLabel: "", RejectDrawerActions: [],
+            SavingReasonRejectsWithoutChangingEvidenceOrActiveBaseline: false,
+            AcceptedPromotionEntersDistinctPromotingStateKeepingConfirmedServingUntilAck: false,
+            AutomaticPolicyUsesSameGatesAndCapturedDestination: false,
+            FailedActivationRestoresKnownGoodBaselineOrReportsRecoveryRetainingCandidate: false,
+            OpeningDecisionTypingOrFutureSetupActivatesWeights: true, CheckpointList: [],
+            SelectedCheckpointId: "", CheckpointDetailFields: [], CheckpointActions: [],
+            CheckpointListLeftDetailRightWithIdentityRevisionCreationCompatibilityServingDeps: false,
+            RollbackReview: "", RollbackActions: [],
+            RollbackRequiresConfirmOrCancelAndLeavesHistoryUnchanged: false,
+            RetentionPolicyFields: [], RetentionTwoCardsPolicyAndKinds: false,
+            ProtectServingAndAdmittedBaselinesChecked: false, RetentionActions: [],
+            ProtectedRecordKinds: [], ProtectedRegardlessOfLowerCount: false,
+            SavingPolicyDoesNotDeleteRecords: false, CheckpointKinds: [],
+            CheckpointKindsDistinguishServingAndResumableAndReportBytesTruthfully: false,
+            ProtectionCleanupTable: [], CleanupReview: "", CleanupReviewActions: [],
+            ApplyCleanupRechecksReferencesRemovesNamedEligibleOnlyRetainsNewlyActiveReferencedUnreviewed: false,
+            CleanupReceipt: "",
+            DeletingSingleUnreferencedCheckpointUsesOwnReviewPreservesRest: false,
+            InspectExportMetadataRemainsAfterRollbackDeletion: false, MetadataDrawerTitle: "",
+            MetadataRecordFields: [], ResumableMetadataFields: [],
+            ServingOnlyAndExactContinuationDistinguishable: false,
+            AbsentStateInventedFromFriendlyName: true, DownloadMetadataAction: "",
+            ExportedMetadataExcludesModelWeightBytes: false,
+            WeightExportSeparateRequiresRetainedBytesFormatDestinationLicenceScope: false,
+            UnknownVerificationUnavailableWeightsCanExportSuccessfully: true,
+            ActivationRechecksSelectedCheckpointBaseAndServingEligibility: false,
+            ClosingMetadataDrawerReturnsSameSelection: false, FeedbackPropertyRows: [],
+            FeedbackPrompt: "", AlternativeARevision: "", AlternativeBRevision: "",
+            TrainingEligibility: "", FeedbackAnswerCards: [], FeedbackOutcomeOptions: [],
+            SelectedFeedbackOutcome: "", SkipComparisonAction: "", WhyTextarea: "",
+            SaveState: "", SavedOutcome: "", FeedbackActions: [],
+            FeedbackPreferenceLayoutAndPropertyRows: false,
+            SavingRequiresUnsavedSelectedOutcomeAndRecordsExactDisplayedResponses: false,
+            ChangingSavedVoteCreatesSupersedingRevisionPreservesEarlierEvidence: false,
+            SkipIsDistinctNonTrainingWithoutInventedWinnerOrOverwrite: false,
+            BothNeitherDistinctFromAb: false, EarlierFeedbackRevisions: [],
+            VoteImmediatelyAltersWeightsOrSourceOrExecutesAnswers: true,
+            ExcludePairCheckboxSeparateBelowWhy: false, EligibilityRowStates: [],
+            AdmittedEvidenceNamesDatasetCheckpointLineageAndFutureExclusionDoesNotEraseInfluence: false,
+            RewardDefinitionFields: [], RewardDefinitionRevision: "", MissingSignalPolicy: "",
+            ObjectiveVerificationWeight: "", PreferenceRewardWeight: "", FormatWeight: "",
+            PermissionPolicyWeight: "", RewardVerifierRevision: "", MissingEvidenceChoice: "",
+            RewardActions: [], RewardDefinitionTwoSideCardsAndLabelledFields: false,
+            SaveRewardRevisionValidatesNonNegativeWeightsSum100: false,
+            DiscardRestoresSavedDefinition: false,
+            FixedPermissionBoundaryRejectsDisallowedPractice: false,
+            PreferenceRewardModelFields: [], PreferenceRewardActions: [],
+            PreferenceRewardWaitsWhenInsufficientAndDistinguishesTrainingFromValidation: false,
+            FreezesAcceptedVersionQuarantinesConstantContradictoryOrMissing: false,
+            PreferenceRunCanUseStaleOrRevokedFeedback: true, LineageSections: [],
+            LineageChain: [], FrozenAdmissionBesideUpdateEvidenceAndChainLinks: false,
+            UpdateEvidenceFields: [],
+            UpdateCountsTrainableSetLossRewardParamChangeSeparateFromFeedbackAndComments: false,
+            UnavailableMeasurementsRemainUnavailable: false,
+            OnlyActualSupportedParameterUpdatesProduceTrainedResult: false,
+            RelabellingRuntimeMetadataMemoryCritiqueDpoAloneOrEvaluationLoopAsRlUpdate: true,
+            HostedWeightsUnavailableAndNoSilentCloudMove: false))
+            .ConfigureAwait(false);
+        Expect(wrong.CandidateId.Length == 0 && !reviewAll(wrong) && reviewNone(wrong),
+            "Blank/partial evaluation/promotion/checkpoint/metadata/feedback/exclusion/reward/lineage fields or prohibited reward shortcut, ungated/quarantined promotion, baseline loss, side-effect activation, history mutation, protected cleanup deletion, weight export success on unavailable, invented checkpoint state, overwriting votes, invalid reward sum, permission bypass, stale labels or relabelling were treated as valid");
+
+        return "Train evaluation, checkpoints and feedback: Candidate review shows candidate identity/method/base/admitted run/state strip beside Evaluation gates with recorded plan, independent verifier, sample count, baseline/candidate results, privacy/tool-schema/serving checks, outcome, failures, limitations and Inspect declared gates; Evaluation plan opens two-column Future plan and Selected candidate evidence with labelled sample/min/max/verifier fields and required gate checkboxes, Save evaluation revision/Discard, invalid gates/counts retaining draft with explanation, future-default changes not altering the selected run's captured plan; evidence identifies captured revision/candidate/current source eligibility and each attempt retains report identity/time with earlier evaluations disclosure not changing current promotion decision; Candidate comparison keeps adjacent baseline/candidate outputs and Results & limitations table columns Check/Baseline/Candidate/Change using admitted baseline/declared sample with unknown/unmeasured unavailable, and training reward/reviewer agreement alone never establishes improvement or passes the independent gate. Promotion & rollback shows serving revision, captured promotion policy and candidate state above Promote candidate (filled upward arrow), Reject candidate (X) and Roll back / checkpoints (undo); promotion stays disabled until verified checkpoint, eligible dataset, passing independent evaluation and serving validation; quarantined/rejected/active candidates cannot promote; Reject opens a right drawer naming exact candidate, retaining serving checkpoint, with Reason field and Reject candidate/Cancel; reject preserves evidence and active baseline; accepted promotion enters distinct Promoting state keeping last confirmed serving configuration until acknowledged boundary; automatic policy uses same gates/destination; failed activation restores known-good baseline or reports recovery retaining candidate/provenance; decision/reason/future setup never activates weights. Model checkpoints has selectable list left/detail right with exact identity/revision/creation/compatibility/serving/dependencies above rollback/delete/metadata; Review rollback names future eligible session config and requires Confirm rollback/Cancel leaving historical responses/effects unchanged; Retention has policy and kinds cards with positive-number fields/Protect checkbox/Save/Discard; active serving checkpoint/admitted baselines/retained-run refs/unfinished recovery deps/unresolved quarantines protected regardless of lower count; saving does not delete; kinds distinguish serving material/resumable training state with truthful unknown/unavailable bytes; Current protection and cleanup table lists each record with decision/reason and Review cleanup opens inline Cancel/Apply reviewed cleanup that rechecks references, removes only named still-eligible records, retains newly active/referenced/unreviewed, records receipt policy/removed/protected identities; single delete uses own review preserving rest. Checkpoint metadata/export remains after rollback/deletion via document-code icon and right-side drawer with title/X Close/monospace record/Download metadata JSON; record identifies checkpoint/base/method/adapter/dependencies and when resumable additionally optimizer/scheduler/random-state/progress/verification/originating run; serving-only vs exact continuation distinct; absent state not invented; exported metadata excludes model-weight bytes and weight export is separate requiring actual retained bytes/format/destination/licence scope; unknown verification/unavailable weights cannot become success; activation rechecks selected checkpoint/base/serving eligibility; closing drawer preserves selection. Response preference has property rows pair/prompt/Alternative A and B revisions/training eligibility, adjacent answer cards with revisions, Your feedback card with Prefer A/Prefer B/Both useful/Neither useful filled selection plus unfilled Skip comparison, Why? optional textarea, Save state/Saved outcome before Save feedback/Change saved choice/Learning policy; saving requires unsaved outcome and records exact displayed responses; changed vote creates superseding revision preserving earlier evidence; Skip is distinct non-training without winner/overwrite; Both/Neither distinct from A/B; earlier revisions inspectable; voting never alters weights/source or executes answers. Exclude-pair checkbox sits separately below Why with eligibility states disabled learning/explicit exclusion/pending admission/admitted lineage explaining future exclusion does not erase completed influence. Rewards has Versioned reward definition with saved revision/missing-signal policy/labelled percentage fields/verifier revision/missing-evidence choice, Save validates non-negative weights summing 100%, Discard restores saved, permission boundary rejects disallowed practice; Preference reward model shows stage/captured feedback dataset/model revision/held-out validation/status beside Start reward learning/Review exact responses, waits for sufficient evidence, distinguishes training/validation, freezes accepted version, quarantines constant/contradictory/missing and prevents stale/revoked labels. Update lineage places Frozen admission beside Update evidence and shows authorised input/frozen reward-reviewer/policy update-checkpoint/independent evaluation-serving chain with record links; update counts/trainable set/loss/reward/parameter verification stay separate from feedback/comments, unavailable measurements remain unavailable, only actual supported parameter updates produce trained results, and runtime metadata/memory/critique/DPO alone/evaluation-only loops cannot be relabelled as RL update or silently move to cloud. Validation certified";
+    }
+
+    private static bool reviewAll(TrainReviewFeedbackView v) =>
+        v.TrainReviewFeedbackSectionDeclared &&
+        v.CandidateReviewStripGatesPlanEvidenceReportsComparisonSatisfied &&
+        v.PromotionRejectionDisabledRulesPromotingStateBaselineRecoveryHistorySatisfied &&
+        v.CheckpointListDetailRollbackRetentionProtectionCleanupDeleteSatisfied &&
+        v.CheckpointMetadataRecordResumableDistinctionsExcludeWeightsSeparateWeightExportSatisfied &&
+        v.ResponsePairPropertyCardsOutcomesSkipSupersedingHistoryNoSideEffectSatisfied &&
+        v.ExclusionStatesRewardWeightsPreferenceLearningLineageActualUpdateEvidenceSatisfied;
+
+    private static bool reviewNone(TrainReviewFeedbackView v) =>
+        !v.CandidateStripGatesPlanMissingCasesDraftLostOrRunPlanChanged &&
+        !v.ComparisonUsesCurrentModelMissingAsZeroTrainingRewardReviewerAlonePassesGate &&
+        !v.PromotionEnabledWithoutGatesQuarantinePromotedRejectAltersBaselinePromotionNotDistinctFailureLosesBaselineOrActivationSideEffect &&
+        !v.CheckpointMissingDetailRollbackMutatesHistoryPolicyDeletesProtectedCleanupNoRecheckReceiptMissingOrDeleteAll &&
+        !v.MetadataMissingFieldsInventedStateExportsWeightsUnknownVerificationSuccessDrawerSelectionLost &&
+        !v.FeedbackPropertyCardsOutcomesSkipIndistinctOverwritesEarlierVoteWeightChangeOrSideEffect &&
+        !v.ExclusionConflatedAdmittedLineageHiddenRewardsInvalidSumDiscardBrokenPermissionBypassedStaleLabelsUsedOrLineageRelabel;
 
     private async Task<string> McpConnectorsAsync()
     {

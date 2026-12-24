@@ -2414,6 +2414,14 @@
       "V10-REQ-02195",
       "V10-REQ-02196",
       "V10-REQ-02197"
+    ],
+    "train.evaluation-checkpoints-feedback": [
+      "V10-REQ-02199",
+      "V10-REQ-02200",
+      "V10-REQ-02202",
+      "V10-REQ-02203",
+      "V10-REQ-02205",
+      "V10-REQ-02206"
     ]
   },
   "product_checks": [
