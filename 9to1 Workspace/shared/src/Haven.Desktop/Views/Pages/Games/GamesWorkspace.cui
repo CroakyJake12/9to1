@@ -12,6 +12,8 @@
             <Button id="games-projects" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Projects" Selected="{Binding Games.Projects}" AccessibleName="Open saved game projects" />
             <Button id="games-scene" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Scene" Selected="{Binding Games.Scene}" AccessibleName="Open the project scene workspace" />
             <Button id="games-contents" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Contents" Selected="{Binding Games.ContentsView}" AccessibleName="Open the project contents browser" />
+            <Button id="games-open-creation" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Create" Selected="{Binding Games.CreationGallery}" IsVisible="{Binding Games.CanonicalProject}" AccessibleName="Open the Content Browser creation gallery" />
+            <Button id="games-open-components" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Components" Selected="{Binding Games.ComponentDirectory}" IsVisible="{Binding Games.CanonicalProject}" AccessibleName="Open the Component and Feature Directory" />
             <Button id="games-settings" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Project Settings" Selected="{Binding Games.SettingsView}" AccessibleName="Open project input, rendering, physics, dependency and export settings" />
           </Container>
         </Container>
@@ -124,6 +126,15 @@
                   <Button id="games-canonical-remove-component" Content="Remove component" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Remove the selected component from the entity in this canonical scene" />
                 </Container>
                 <Text id="games-canonical-components-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="Event bindings on selected component" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-bindings-title" />
+                <Input id="games-canonical-bindings" Type="List" AccessibleName="Typed event bindings on the selected shared Scene Graph component" MinHeight="44" MaxHeight="110" FontSize="12" />
+                <Container Type="Grid" ColumnSizes="1fr 1fr 1fr Auto" CellGap="8" id="games-canonical-binding-row">
+                  <Input id="games-canonical-binding-event" Type="Select" AccessibleName="Source event on the selected component" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Input id="games-canonical-binding-target" Column="1" Type="Select" AccessibleName="Target component on the same entity" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Input id="games-canonical-binding-method" Column="2" Type="Select" AccessibleName="Target method to invoke" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-add-binding" Column="3" Content="Add binding" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add a typed event binding from the selected component to a target method" />
+                </Container>
+                <Text id="games-canonical-bindings-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Text Text="Add component to selected entity" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-add-component-title" />
                 <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="8" id="games-canonical-component-type-row">
                   <Input id="games-canonical-component-type" Type="Select" AccessibleName="Supported component type to add to the selected entity" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
@@ -157,6 +168,8 @@
                            CornerRadius="8" ClipToBounds="True" id="games-canonical-hud-preview" />
                 <Text id="games-canonical-csharp" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
                 <Container Type="Wrap" CellGap="8" id="games-auto-56">
+                  <Button id="games-canonical-open-creation" Content="Content Browser" MinHeight="32" Padding="12 6" FontWeight="650" AccentRole="Primary" AccessibleName="Open the Content Browser creation gallery for this canonical UE6 project" />
+                  <Button id="games-canonical-open-components" Content="Components &amp; Features" MinHeight="32" Padding="12 6" FontWeight="650" AccessibleName="Open the Component and Feature Directory for this canonical UE6 project" />
                   <Button id="games-canonical-add-entity" Content="Add entity" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add an entity to the main scene of the canonical UE6 project" />
                   <Button id="games-canonical-attach" Content="Attach C# component" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Attach a C# source component to an entity in the canonical UE6 project" />
                   <Button id="games-canonical-stage-again" Content="Stage again" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Regenerate the derived GFA staging from canonical project files" />
@@ -1019,6 +1032,12 @@
               <Button id="games-project-create" Content="Create game" AccentRole="Primary" FontWeight="650" Padding="14 6" MinHeight="32" AccessibleName="Create the new game project" />
             </Container>
           </Container>
+        </Container>
+        <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.CreationGallery}" Background="#99000000" id="games-creation-gallery-layer">
+          <Container id="games-creation-gallery-host" Margin="22" IsHitTestVisible="True" />
+        </Container>
+        <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.ComponentDirectory}" Background="#99000000" id="games-component-directory-layer">
+          <Container id="games-component-directory-host" Margin="22" IsHitTestVisible="True" />
         </Container>
       </Container>
     </Page>

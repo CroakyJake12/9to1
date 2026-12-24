@@ -173,6 +173,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         MountSceneCreationControls();
         MountNewProjectControls();
         MountCanonicalControls();
+        MountAuthoringStudioControls();
         MountGraphControls();
         MountProjectTaskControls();
         _loader.SetBindingContext(_bindings);

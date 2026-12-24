@@ -664,3 +664,37 @@ above Exposed C# properties. `scene-graph <projectRoot>` prints the same main-sc
   `canonical-component-add-summary.png`, `evidence/canonical-component-author.txt`.
 - Scope: 9to1 canonical data workflow only; not UE6 editor/Scene Graph runtime/render, Play/Stop,
   Verse/TIB bridge or packaging. UE6 build remains gated on dedicated host RAM/swap headroom.
+
+## 24 December — shared Scene Graph components, templates, prefabs, scripts, assets and capabilities
+
+The version 2 canonical format now accepts a third component type:
+
+- `"component"` references a versioned shared Scene Graph definition (`definition`, `definitionVersion`)
+  from `Haven.SceneGraph`; `properties` are validated against rich shared property metadata and
+  `eventBindings` store typed `sourceEvent -> targetComponentId.targetMethod` bindings with argument
+  mappings (`$`, `$payload.<field>`, `literal:<json>`, `property:<component>.<property>`). The source
+  component must be `component`; targets are shared components. Built-in capabilities are referenced,
+  never copied as generated C# source into the project. `csharp` and `cui` are unchanged.
+- `project.9to1game` metadata may contain `sceneGraphCapabilities` with `enabledFeatures` and
+  `enabledComponents`. Feature enablement resolves dependencies and enables provided components; disabling
+  a feature required by another enabled feature is refused. Creating a template/component enables missing
+  required capabilities and reports them.
+- Templates (`main.blank`, `main.object`, `main.player`, `main.user-interface`, `systems.npc`,
+  `systems.creature`, `systems.physics-object`, `systems.vehicle`, `inventory.system`, `inventory.item`,
+  `inventory.ranged-hitscan`, `inventory.ranged-projectile`, `inventory.ranged-pellet`,
+  `inventory.melee-weapon`, `utilities.object-spawner`, `utilities.trigger-zone`,
+  `utilities.audio-player`, `utilities.sequence-player`, `utilities.barrier`) expand to ordinary entities
+  and typed bindings via `apply-template`. The hidden `systems.fort-character` template is refused until
+  its Epic capability exists.
+- `create-prefab` writes a reusable shared Scene Graph prefab JSON asset at
+  `assets/prefabs/<name>.prefab` and lists it in `assets` with kind `prefab` and its SHA-256.
+- Scripts created by `create-script` live under `scripts/` with their real language extension
+  (`.9s`, `.verse`, `.cpp`, `.rs`, `.py`, `.9to1graph.json` for the shared Automations Graph, `.cs`).
+  Runtime capability is reported per language; a file is never claimed compiled or executed merely
+  because it exists.
+- Assets created by `create-asset` live under `assets/<kind>/`: imports for imported mesh/video/font/
+  optional texture/sound/animation sources, and real generated files otherwise (structured JSON
+  descriptors for materials, MetaSound, Niagara, animations/sequences/data/physical materials, a valid
+  OBJ cube for modelled mesh, a valid 32×32 PNG for 2D texture, valid PCM WAV for sound effect/looping
+  audio). `create-script`/`create-asset` are canonical project resources, not live UE6 native package
+  creation yet.

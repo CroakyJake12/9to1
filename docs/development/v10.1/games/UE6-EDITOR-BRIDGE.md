@@ -87,3 +87,13 @@ unsupported command was refused. Python files passed `python3 -m py_compile`.
 fallback. Real editor verification requires a built UE6 editor, the plugin enabled in a disposable
 project, and actual `play` → `status` → `pause` → `resume` → `save` → `stop` observations on the real
 `ULevelEditorSubsystem`. That remains blocked by the build environment.
+
+## 24 December — property names and verified real-editor authoring
+
+Live UE6 verification on the sandbox editor confirmed `property.get`/`property.set` now accept the
+descriptor logical names shown by `scene.describe` (for example `radius`, `enabled`) and resolve them to
+the reflected Verse UPROPERTY names (for example `__verse_0x..._Radius`). Editing `capsule_mesh_component`
+`radius` 34 → 60 and toggling `enabled` round-tripped through the real editor. Scene Graph entity
+create/transform (with Quat→Euler conversion)/selection/component add-remove/undo-redo, level save/reopen
+and PIE play/pause/resume/stop were re-verified against the same real UE6 editor session. The editor was
+restarted only at its own PID; the app's bridge handshake remained `Saved/9to1/editor-bridge.json`.

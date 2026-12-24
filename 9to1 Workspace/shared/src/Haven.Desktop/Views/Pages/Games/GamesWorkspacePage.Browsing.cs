@@ -217,6 +217,14 @@ internal sealed partial class GamesWorkspacePage
         if (key == Key.F5) { await ActAsync(shift ? "stop-preview" : "preview-toggle"); return true; }
         if (key == Key.F6) { await ActAsync("preview-restart"); return true; }
         if (key != Key.Escape) return false;
+        if (_componentDirectoryOpen) { CloseComponentDirectory(); return true; }
+        if (_creationGalleryOpen)
+        {
+            if (_creationView == "resource") { _creationView = "root"; BuildCreationGallery(); }
+            else if (_creationView == "root") CloseCreationGallery();
+            else NavigateCreationBack();
+            return true;
+        }
         if (_pendingHudReview is not null) { CancelPreparedHudReview(); return true; }
         if (_showNewProject) { CloseNewProjectDialog(); return true; }
         if (_cameraSettingsVisible) { DismissCameraSettingsPanel(); return true; }

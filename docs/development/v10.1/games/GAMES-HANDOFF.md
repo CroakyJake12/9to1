@@ -1092,3 +1092,196 @@ the P0 UE6 editor build. No UE6 Setup.sh, UBT build, editor launch or Play was s
 - Unchanged acceptance status: UE6 steps 2–14 remain blocked; prior canonical authoring commits
   (`f8472c44b`) are engine-independent data workflows, not UE6 editor/render/Play evidence. The
   P1 bridge plugin remains source/contract-only until loaded in a real UE6 editor.
+
+## 28. 24 December (twenty-second pass) — shared Scene Graph foundation, Content Browser creation gallery, template chooser and Component & Feature Directory
+
+**Direction incorporated:** the 24 December clarifications treat the Scene Graph as a shared 9to1
+foundation used by both Build's CUI editor and Games, with Games integrating Epic's Entity Framework;
+built-in components are registered, versioned canonical capabilities (not generated C# copies per
+project); and the Content Browser creation experience and Component & Feature Directory are core
+product architecture, not extras.
+
+### 28.1 Shared Scene Graph foundation (R-0035 / C-0025)
+
+- Filed coordination request `R-0035` (`foundation-request`, critical, owner `platform-engineering`,
+  requester `games-unreal`) and interface proposal `C-0025` (`interface-proposal`, CONTRACT_READY)
+  proposing shared `Haven.SceneGraph` contracts, versioned registry, reflection, prefabs/templates,
+  typed event bindings, serialisation and engine provider adapters. Notified `platform-engineering`,
+  `deepseek`, `product-engineering`, `qa-engineering` (`N-00233`). Awaiting Foundations agreement on
+  ownership/namespace; the candidate lives in a new shared assembly outside platform-owned
+  `NineToOne.V10` files.
+- New shared assembly `9to1 Workspace/shared/src/Haven.SceneGraph` (no engine, CUI, Avalonia or Games
+  dependency) contains:
+  - engine-independent documents: `SceneGraphDocument`, `SceneGraphEntity`,
+    `SceneGraphComponentInstance`, `SceneGraphEventBinding`, `SceneGraphPrefab`, transforms and rich
+    property value types (primitives, enums, arrays, nested structs, asset/entity/component refs,
+    optional, vector, colour, validation ranges);
+  - versioned `SceneGraphComponentDefinition` metadata (methods, typed events with payload fields,
+    configurable/runtime properties, defaults, required/optional dependencies, environments, language
+    bindings with truthful capability flags, native mappings, docs/examples) and `SceneGraphFeatureDefinition`
+    bundles (provided components, dependencies, real UE6 plugin names);
+  - `SceneGraphComponentRegistry`: provider registration, version resolution (`exact`, `>=`, `^`, `~`),
+    dependency and feature resolution with missing/conflict reporting, provider/source-kind tracking;
+  - `SceneGraphTemplateBuilder`: expands templates into ordinary entities and prefabs, resolves
+    definitions, validates overrides and remaps bindings;
+  - `SceneGraphDocumentValidator` + `SceneGraphBindingPlanner`: document/entity/cycle/property/binding
+    validation, payload/parameter type compatibility, argument planning (`$`, `$payload.<field>`,
+    `literal:`, `property:`);
+  - `SceneGraphSerialization`: bounded canonical JSON for documents/prefabs and prefab instantiation
+    with fresh ids and remapped binding targets;
+  - `SceneGraphRuntime`: a real engine-independent canonical runtime implementing methods, typed event
+    dispatch through bindings, time advancement, transforms/hierarchy, projectiles, hitscan/pellet/melee
+    resolution, vehicle drive/drift/jump, character movement, AI/nav/perception, inventory/equipment/pickup,
+    health/shield/damage receiver, physics/wind, trigger/spawner/timer/barrier/teleporter/sequence,
+    camera/reticle/sound/animation/VFX/UI, capabilities, prefabs/templates, property edits, undo/redo
+    and document export. Its capability flags truthfully report that it does not render frames or play audio.
+- Built-in 9to1 provider: **50 components** across 19 visible categories (20th Fort Character category
+  hidden and empty), **19 features**, and **20 templates** (19 visible; Fort Character hidden).
+  - Categories: Core (2), Rendering (2), Character (1), Vehicle (7), Inventory (5), Combat (7),
+    Physics (2), AI (2), Navigation (1), Input (2), Animation (2), Sound (2), VFX (1), UI (2), Camera (1),
+    Networking (1), Utilities (6), Environment (1), Gameplay Systems (3). Fort Character is hidden and
+    exposes zero components until Epic APIs exist.
+  - APIs include the required depth for `Hitscan_Weapon` (fire mode/rate/range, magazine/starting
+    ammunition/infinite/automatic reload/reload duration, damage + per-entity-type overrides + falloff +
+    critical options, burst count/interval/cooldown, hip/ADS/movement spread + first-shot accuracy,
+    recoil pattern/behaviour/recovery, runtime state and all listed methods/events), equivalent depth for
+    projectile/pellet/melee weapons, health/shield/damage receiver, modular vehicle body/wheels/suspension/
+    drive/window/drift/jump, inventory/item/item stack/pickup/equipment, input actions/configuration,
+    animation/animation graph, sound/MetaSound PGC audio, Niagara effects, reticle/UI element, camera,
+    networked identity, utilities and gameplay systems.
+  - Native mappings are declared for real UE6 class paths observed in the live editor (transform,
+    mesh, directional light, physics, replication, vehicle body/suspension/drive).
+  - Built-in components are canonical capability references (`type: "component"`, `definition`,
+    `definitionVersion`, `properties`, `eventBindings`); no source is copied into projects. User-authored
+    C# components remain source resources.
+- Templates: Main (`Blank` default, `Object`, `Player`, `User Interface`), Systems (`NPC`, `Creature`,
+  hidden `Fort Character`, `Physics Object`, `Vehicle`), Inventory (`Inventory System`, `Item`,
+  `Ranged Weapon (Hitscan)`, `Ranged Weapon (Projectile)`, `Ranged Weapon (Pellet)`, `Melee Weapon`),
+  Utilities (`Object Spawner`, `Trigger Zone`, `Audio Player`, `Sequence Player`, `Barrier`). Every template
+  expands to ordinary components + typed bindings; the chooser's preview lists the actual resolved
+  components/bindings, not hardcoded text.
+- Verification (`evidence/scene-graph-foundation-acceptance-20261224.txt`):
+  - `scene-graph-foundation check`: registry 1 provider / 50 components / 19 features / 20 categories /
+    20 templates; all 19 visible templates instantiate and validate with 0 issues; Fort Character hidden;
+    `SCENE_GRAPH_CHECK=PASS failures=0`.
+  - `scene-graph-foundation runtime`: 59 runtime checks across hitscan, projectile, pellet, melee,
+    vehicle, player, NPC, spawner, audio, sequence, teleport, inventory/equipment/pickup, prefab and
+    undo/redo; `RUNTIME_CHECK=PASS failures=0`, no diagnostics.
+  - `python3 tools/games/canonical/scene_graph_acceptance.py`: creates a disposable project, applies all
+    19 visible templates and rejects hidden Fort Character, creates/parses a prefab asset, creates all 7
+    script languages and all asset tile resources (including imported/generated real PNG/WAV/OBJ/JSON),
+    attaches built-in components, edits properties, rejects runtime-property writes/dependency-unsafe
+    feature disable, adds a typed binding, toggles capabilities and verifies reopen:
+    `SCENE_GRAPH_ACCEPTANCE=PASS scenes=1 entities=20 assets=19`.
+  - Baseline `tools/games/canonical/acceptance.py`: `ACCEPTANCE=PASS`.
+
+### 28.2 Canonical project store additions
+
+- `GamesCanonicalComponent` now supports type `component` with `definition`, `definitionVersion` and
+  `eventBindings`; validation resolves the shared registry, validates rich property types and validates
+  bindings through the shared planner. Existing `csharp`/`cui` validation is unchanged.
+- New store operations (and CLI commands): `AttachBuiltInComponentAsync` (`attach-builtin`),
+  `ApplyEntityTemplateAsync` (`apply-template`), `CreateEntityPrefabAsync` (`create-prefab`),
+  `AddEventBindingAsync` (`bind-event`), `GetCapabilitiesAsync` / `SetCapabilityAsync`
+  (`capabilities`/`enable-capability`/`disable-capability` with required-dependency refusal),
+  `CreateScriptAsync` (`create-script` for 9#, Verse, C++, Rust, Python, Visual and C#),
+  `CreateAssetResourceAsync` (`create-asset` for every gallery asset tile: imports where a source is
+  required; otherwise real generated material/animation/data JSON, a valid modelled OBJ cube, a valid
+  32×32 PNG, and valid PCM WAV tones), `ReadResourceAsync` / `WriteResourceAsync` for source resources.
+- Capability state is persisted in `project.9to1game` metadata `sceneGraphCapabilities`
+  (`enabledFeatures`, `enabledComponents`), seeded from default-enabled features. Creating a component or
+  template enables missing required capabilities and returns the list of what was enabled. Disabling a
+  feature required by another feature (for example Core by User Interface/Vehicle) is refused with the
+  dependents. Fort Character remains hidden/unavailable.
+- `SetPropertyAsync` now supports shared component properties, validates against shared property metadata
+  and refuses read-only runtime state.
+- UI template creation creates real starter `ui/main.cui` and lists it in `project.Ui`; prefabs are stored
+  as reusable `.prefab` assets under `assets/prefabs/`.
+
+### 28.3 Product CUI: Content Browser creation gallery, template chooser and Component & Feature Directory
+
+- `GamesWorkspace.cui`: new header destinations **Create** and **Components** (visible when a canonical
+  UE6 project is open), canonical-panel actions **Content Browser** and **Components & Features**, and
+  full-page overlay hosts for the gallery and directory. All existing views unchanged.
+- `GamesWorkspacePage.CreationGallery.cs`, `GamesWorkspacePage.AuthoringStudio.cs`,
+  `GamesTemplateIllustration.cs`, `GamesWorkspacePage.ComponentDirectory.cs`:
+  - **Creation gallery** with exact primary headings `Scene Graph` and `Assets`; searchable responsive
+    tile grid; Scene Graph tiles (Scene, Entity Prefab, Entity, Component, Script); Assets categories
+    (Material → Base Material/Object of Material; Sound → Sound Effect/Looping Audio/PGC Audio (MetaSound);
+    Visual Effect (Niagara); Mesh → Imported Mesh/Modelled Mesh; Animation & Sequences → Skeletal/Object
+    Animation, Animation Graph, Sequence; Data; 2D Texture; Other Asset Types → Video, Font, Data Asset,
+    Physical Material). Categories with children open secondary tile galleries with Back, not a cascading
+    context menu. Every tile has iconography, title, description and a real creation action.
+  - Project source resources section lists real scripts/CUI/text assets and opens them in the Games code
+    editor (`GamesCodeEditor`, shared source editing path) with atomic Save through the store.
+  - **Template chooser** for Entity and Entity Prefab: large bold `Create Entity` / `Create Entity Prefab`
+    headings, search, visible Main/Systems/Inventory/Utilities headings, illustrated 3D isometric template
+    cards, right preview with large illustration, name, description, actual constituent components resolved
+    from the shared registry, actual typed bindings and required capabilities, name/destination inputs,
+    Cancel/Create, Blank selected by default, double-click detection (500 ms) to advance directly to
+    creation, Fort Character completely filtered out, selected/hover/focus/pressed visuals.
+  - **Component & Feature Directory** with Components/Features tabs, category filters, search over
+    definitions/properties/methods/events, tile grid, details panel with Available/Installed/Enabled states,
+    provider/source kind, docs, properties (config vs runtime), public methods, typed events, language
+    bindings with truthful capability flags, native mapping, dependencies, plugin requirements, examples
+    and Enable/Disable for project persisted through the canonical store with dependency refusals.
+  - All controls bind to shared CUI theme resources (`CuiPanelBrush`, `CuiLineBrush`, `CuiTextBrush`,
+    `CuiTextSoftBrush`, `CuiAccentPrimaryBrush`, `CuiAccentPrimaryForegroundBrush`, `CuiAccentSoftBrush`,
+    `CuiButtonHoverBrush`, `CuiButtonPressedBrush`, `CuiInputSurfaceBrush`, `CuiFocusBrush`, etc.) so
+    Professional, Glow and custom themes apply.
+  - Canonical panel Inspector: shared component properties now list editable configuration only, accept
+    typed JSON values, and a new typed event-binding section lets authors select source event, target
+    shared component and target method and add a validated binding (`AddEventBindingAsync`). (Backend and
+    store path exercised by CLI; the new panel controls load in the rebuilt product, but interactive
+    add/remove from the Inspector was not yet lead-observed.)
+- Real graphical editor session on private Xvfb `:91` with fresh HOME/data and the built Release product
+  (no other worker display or profile touched):
+  1. First-run `Continue locally` → Apps → Games → **New game project** → named `Orbit Forge` →
+     canonical UE6 project created with scaffold and staged.
+  2. Header **Create** opens the gallery; search `Texture` filters to the 2D Texture tile; selecting it
+     opens a real creation form; **Create** wrote `assets/textures/new-2d-texture.png` (valid 32×32 RGBA
+     PNG), listed the asset in `project.9to1game`, closed the gallery and updated the canonical panel notice.
+  3. **Create → Entity** opens `Create Entity`, shows Main/Systems/Inventory headings with distinct
+     illustrations, Blank selected by default; search `Hitscan` filters to Ranged Weapon (Hitscan);
+     selecting updates the preview, component breakdown and auto-fills the entity name `Rifle`; **Create**
+     wrote 12 ordinary shared components and 17 typed event bindings to `scenes/main.scene`, refreshed the
+     canonical preview to show `Rifle`, and reopened correctly after an app relaunch.
+  4. **Create → Script** opens the Script secondary gallery with 9#, Verse, C++, Rust, Python, Visual and
+     C#; selecting Verse and clicking **Create** wrote `scripts/newscript.verse` and reported runtime
+     capability truthfully; the resource appeared in the gallery's Project source resources.
+  5. **Components** opens the Component & Feature Directory with 50 components; selecting Transform showed
+     details, state pills and **Disable for project**; switching to Features showed 19 features (18
+     enabled); searching `PGC` and clicking **Enable for project** on PGC Audio (MetaSound) persisted
+     `9to1.feature.metasound` and `9to1.sound.pgc-audio` in `project.9to1game`.
+  6. Relaunched the product from the same profile and confirmed the canonical project, its created entity
+     and staged resources were restored. A previous UI click sequence exposed a crash in
+     `ColumnDefinitions` parsing (`1.65*`); fixed to integer star weights and verified on relaunch.
+- Evidence: `evidence/sg-creation-gallery-20261224.png`, `sg-template-chooser-20261224.png`,
+  `sg-template-hitscan-selected-20261224.png`, `sg-script-created-20261224.png`,
+  `sg-asset-create-form-20261224.png`, `sg-component-directory-20261224.png`,
+  `scene-graph-foundation-acceptance-20261224.txt`.
+
+### 28.4 Honest remaining gaps in this pass
+
+- **Shared foundation ownership**: `Haven.SceneGraph` is a candidate; `C-0025` awaits
+  `platform-engineering` agreement/integration. Build has not yet been wired to it in this worktree.
+- **UE6 native provider / factories in the Directory and gallery**: the shared registry exposes provider
+  and source-kind metadata and native mappings, and the canonical artifact runtime is validated; native
+  Epic UE6 component definitions are not yet registered as separate Directory tiles, and the gallery's
+  asset tiles currently create/import canonical project resources rather than invoking live UE6
+  `AssetTools` factories through the bridge. When a live editor session is connected, wiring those tiles
+  to native UE6 factories and adding Epic/native, third-party and user-authored provider entries is next.
+- **UE6 runtime execution of 9to1 built-in components**: the shared canonical runtime executes them with
+  real state/events/bindings, including prefabs/templates and undo/redo; mapping those behaviours onto
+  UE6 native Entity Framework/Verse runtime for PIE remains modular extension work. The PIE commands
+  (`play/pause/resume/stop`) were previously verified on the sandbox editor, but the new templates were
+  not yet played inside UE6.
+- **Inspector interaction**: typed binding add/remove and built-in property edit UI were added/updated and
+  compiled; their interactive paths were not yet lead-observed end to end (CLI covers the store paths).
+- **Themes/accessibility**: controls use shared CUI theme resources, but the new gallery/directory were
+  observed only in the default Professional preset; Glow/custom-theme visual verification and full
+  keyboard traversal audit remain.
+- **Glow/Pro themes and localisation**: strings are English-only as elsewhere in Games.
+- **Known interaction rough edges**: hover tooltips can overlap the detail panel while the pointer rests
+  on a tile; modal overlays sit inside the content area leaving the app header visible; production
+  promoted fixed overlay/accessible naming can follow from QA feedback.
