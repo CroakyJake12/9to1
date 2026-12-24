@@ -717,7 +717,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
                 sections.AddRange(children.Select(DestinationRow));
             }
             if (sections.Count == 0) continue;
-            var expanded = IsGroupExpanded(group.Key);
+            var expanded = terms.Length > 0 || IsGroupExpanded(group.Key);
             rows.Add(new(group.Key, null, group.Label, group.Subtitle, null, expanded, false));
             if (expanded) rows.AddRange(sections);
         }
