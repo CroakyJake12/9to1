@@ -2387,6 +2387,15 @@
       "V10-REQ-02170",
       "V10-REQ-02171",
       "V10-REQ-02172"
+    ],
+    "story.preview-publication-reading": [
+      "V10-REQ-02174",
+      "V10-REQ-02175",
+      "V10-REQ-02176",
+      "V10-REQ-02177",
+      "V10-REQ-02178",
+      "V10-REQ-02179",
+      "V10-REQ-02180"
     ]
   },
   "product_checks": [

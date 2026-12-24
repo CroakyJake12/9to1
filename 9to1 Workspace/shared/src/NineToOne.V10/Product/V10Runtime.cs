@@ -342,6 +342,7 @@ public sealed class V10Runtime
         StoryAuthoring = new StorySequencesAuthoringService();
         StorySteps = new StoryStepsService();
         StoryRoutes = new StoryRoutesService();
+        StoryReader = new StoryReaderService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -648,6 +649,7 @@ public sealed class V10Runtime
     public IStorySequencesAuthoringService StoryAuthoring { get; }
     public IStoryStepsService StorySteps { get; }
     public IStoryRoutesService StoryRoutes { get; }
+    public IStoryReaderService StoryReader { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
