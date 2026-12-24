@@ -1,0 +1,11 @@
+<!--
+  FILE DOCUMENTATION
+  Where: src/Haven.SceneGraph/Haven.SceneGraph.csproj in the shared foundations layer.
+  What: Engine-independent shared Scene Graph contracts, versioned component registry,
+        reflection metadata, prefab/template semantics, typed event bindings, validation
+        and canonical serialisation.
+  Why: Build's CUI editor and Games' CUI editor consume one shared Scene Graph foundation;
+       engine-specific providers (including Unreal Engine 6's Entity Framework) adapt to it.
+       This assembly never references an engine, CUI, Avalonia or Haven.Desktop.
+-->
+<Project Sdk="Microsoft.NET.Sdk" />

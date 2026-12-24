@@ -16,6 +16,9 @@
     <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" IncludeAssets="none"
                       PrivateAssets="analyzers;build;buildMultitargeting;buildTransitive;contentFiles" />
   </ItemGroup>
-  <ItemGroup><ProjectReference Include="..\Haven.Core\Haven.Core.csproj" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Haven.Core\Haven.Core.csproj" />
+    <ProjectReference Include="..\Haven.SceneGraph\Haven.SceneGraph.csproj" />
+  </ItemGroup>
   <ItemGroup><ProjectReference Include="../../../../framework/CUI/AI/NineToOne.Cui.AI.csproj" /></ItemGroup>
 </Project>

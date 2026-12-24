@@ -372,6 +372,26 @@ internal static class Program
                         }
                     }
                     return 0;
+                case "scene-graph-foundation":
+                    Require(args, 2, "scene-graph-foundation <check|template|runtime> [arguments]");
+                    if (args.Length >= 2 && args[1] == "check") return RunSceneGraphCheck();
+                    if (args.Length >= 2 && args[1] == "runtime") return SceneGraphRuntimeCheck.Run();
+                    if (args.Length >= 3 && args[1] == "template")
+                    {
+                        var templateArg = Haven.SceneGraph.SceneGraphBuiltInTemplates.Find(args[2])
+                            ?? throw new GamesCanonicalException("Template '" + args[2] + "' is not registered.");
+                        var registry = Haven.SceneGraph.SceneGraphBuiltInCatalog.CreateRegistry(includeHidden: true);
+                        var instance = Haven.SceneGraph.SceneGraphTemplateBuilder.InstantiateEntity(templateArg, registry,
+                            args.Length > 3 ? args[3] : templateArg.DefaultEntityName ?? templateArg.Name);
+                        Console.WriteLine(Haven.SceneGraph.SceneGraphSerialization.WriteDocument(new Haven.SceneGraph.SceneGraphDocument
+                        {
+                            Name = templateArg.Name,
+                            Entities = [instance]
+                        }));
+                        return 0;
+                    }
+                    Console.WriteLine("scene-graph-foundation check|template <id> [name]");
+                    return 0;
                 case "tib":
                     RunTibAcceptance();
                     return 0;
@@ -453,6 +473,77 @@ internal static class Program
             });
             return 1;
         }
+    }
+
+    private static int RunSceneGraphCheck()
+    {
+        var registry = Haven.SceneGraph.SceneGraphBuiltInCatalog.CreateRegistry(includeHidden: true);
+        var categories = Haven.SceneGraph.SceneGraphComponentCategories.All;
+        Console.WriteLine("registry providers=" + registry.Providers.Count + " components=" + registry.All.Count +
+            " features=" + registry.Features.Count + " categories=" + categories.Count + " templates=" +
+            Haven.SceneGraph.SceneGraphBuiltInTemplates.All.Count + " visibleTemplates=" + Haven.SceneGraph.SceneGraphBuiltInTemplates.Visible().Count);
+        var failures = new List<string>();
+        foreach (var category in categories)
+        {
+            var count = registry.All.Count(definition => definition.Category == category.Id);
+            Console.WriteLine("category " + category.Id + " hidden=" + category.Hidden.ToString().ToLowerInvariant() + " components=" + count);
+            if (category.Hidden && count > 0) failures.Add("Hidden category " + category.Id + " exposes " + count + " components.");
+        }
+        foreach (var feature in registry.Features)
+        {
+            var resolution = registry.ResolveFeatures([feature.Id]);
+            if (!resolution.IsComplete) failures.Add("Feature " + feature.Id + " does not resolve: " + string.Join("; ", resolution.MissingRequired.Concat(resolution.Conflicts)));
+            var resolvedFeature = registry.FindFeature(feature.Id)!;
+            foreach (var componentId in resolvedFeature.ProvidedComponents)
+                if (registry.Resolve(componentId) is null) failures.Add("Feature " + feature.Id + " provides unregistered component " + componentId + ".");
+        }
+        foreach (var definition in registry.All)
+        {
+            var resolution = registry.ResolveDependencies([definition.Id]);
+            if (!resolution.IsComplete) failures.Add("Component " + definition.Id + " does not resolve: " + string.Join("; ", resolution.MissingRequired.Concat(resolution.Conflicts)));
+            if (!registry.Providers.Any(provider => provider.ProviderId == definition.ProviderId))
+                failures.Add("Component " + definition.Id + " refers to unregistered provider " + definition.ProviderId + ".");
+            if (definition.Methods.Length == 0 && definition.Properties.Length <= 2)
+                Console.WriteLine("thin-component " + definition.Id + " methods=" + definition.Methods.Length + " properties=" + definition.Properties.Length);
+        }
+        foreach (var template in Haven.SceneGraph.SceneGraphBuiltInTemplates.All)
+        {
+            if (template.Hidden)
+            {
+                var hasHiddenCategory = template.Id == "systems.fort-character";
+                if (hasHiddenCategory) Console.WriteLine("hidden-template " + template.Id);
+                continue;
+            }
+            try
+            {
+                var entity = Haven.SceneGraph.SceneGraphTemplateBuilder.InstantiateEntity(template, registry,
+                    template.DefaultEntityName ?? template.Name);
+                var document = new Haven.SceneGraph.SceneGraphDocument { Name = template.Name, Entities = [entity] };
+                var issues = Haven.SceneGraph.SceneGraphDocumentValidator.ValidateDocument(document, registry);
+                foreach (var issue in issues) failures.Add("Template " + template.Id + " (" + issue.Code + "): " + issue.Message);
+                var bindings = entity.Components.Sum(component => component.Bindings?.Count ?? 0);
+                Console.WriteLine("template " + template.Id + " components=" + entity.Components.Count + " bindings=" + bindings + " issues=" + issues.Count);
+                if (template.CreatesPrefab || template.Id.StartsWith("inventory.ranged-", StringComparison.Ordinal) || template.Id == "systems.vehicle")
+                {
+                    var prefab = Haven.SceneGraph.SceneGraphTemplateBuilder.InstantiatePrefab(template with { CreatesPrefab = true }, registry, (template.DefaultEntityName ?? template.Name) + " Prefab", template.Description);
+                    var prefabRoundTrip = Haven.SceneGraph.SceneGraphSerialization.ReadPrefab(Haven.SceneGraph.SceneGraphSerialization.WritePrefab(prefab));
+                    var prefabDoc = new Haven.SceneGraph.SceneGraphDocument { Name = prefabRoundTrip.Name, Entities = prefabRoundTrip.Entities };
+                    var prefabIssues = Haven.SceneGraph.SceneGraphDocumentValidator.ValidateDocument(prefabDoc, registry);
+                    foreach (var issue in prefabIssues) failures.Add("Prefab template " + template.Id + " (" + issue.Code + "): " + issue.Message);
+                }
+            }
+            catch (Exception error)
+            {
+                failures.Add("Template " + template.Id + " threw " + error.GetType().Name + ": " + error.Message);
+            }
+        }
+        if (Haven.SceneGraph.SceneGraphBuiltInTemplates.Visible().Any(template => template.Id == "systems.fort-character" || template.Hidden))
+            failures.Add("Fort Character template must remain hidden while Epic APIs are unavailable.");
+        if (registry.All.Any(definition => definition.Category == Haven.SceneGraph.SceneGraphComponentCategories.FortCharacter))
+            failures.Add("Fort Character category must remain hidden and empty while Epic APIs are unavailable.");
+        foreach (var failure in failures) Console.WriteLine("FAIL " + failure);
+        Console.WriteLine("SCENE_GRAPH_CHECK=" + (failures.Count == 0 ? "PASS" : "FAIL") + " failures=" + failures.Count);
+        return failures.Count == 0 ? 0 : 2;
     }
 
     private static void Require(string[] args, int count, string usage)
