@@ -9,6 +9,10 @@ Keep native handle ownership and release in the bridge. Verify ABI compatibility
 python ./test-abi.py <isolated-build-directory>/9to1-write-lok.dll
 ```
 
+## Shared runtime baseline
+
+The bridge pins LibreOfficeKit headers/source for ABI checks, but rendering through the host engine still requires a maintained runtime containing tdf#168910: LibreOffice 26.2.7.2+ or 26.8.2.2+. Check the host program directory with `9to1 Workspace/Present/present-engine/tests/check_libreoffice_engine.py` before rendering regression tests; do not replace the host package for a test.
+
 ## ABI check boundaries
 
 The public bridge obtains optional functions from the upstream LibreOfficeKit header and document vtable rather than copying offsets into a second declaration. Handle a missing symbol or mismatched build cleanly. Keep the document pointer and exported buffer under their defined owners throughout close. `test-abi.py` checks the local interface; shipping Write still needs its actual host and engine together.

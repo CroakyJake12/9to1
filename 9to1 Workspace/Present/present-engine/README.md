@@ -99,6 +99,27 @@ The CI build enables `-Wall -Wextra -Wpedantic -Werror` for the engine, worker, 
 
 ## Version strategy
 
+Present rendering requires a maintained LibreOffice release containing the upstream
+tdf#168910 fix ("drawinglayer: Disable CairoSDPR by default", gerrit change 212059):
+**26.2.7.2 or newer on the 26.2 branch**, or **26.8.2.2 or newer on the 26.8 branch**.
+The earlier 26.2.6.3 reproduction and older packages are not accepted for Present
+rendering, preview/export or adjacent engine regression tests; use a compatible
+maintained upstream release rather than a local fork.
+
+```sh
+python3 "9to1 Workspace/Present/present-engine/tests/check_libreoffice_engine.py" \
+  --program-dir /usr/lib/libreoffice/program \
+  --soffice /usr/lib/libreoffice/program/soffice --json /tmp/present-engine-version.json
+python3 "9to1 Workspace/Present/present-engine/tests/make_visual_regression_fixture.py" /tmp/cakeos-present-visual-source.odp
+python3 "9to1 Workspace/Present/present-engine/tests/visual_regression.py" \
+  build/present-engine/cakeos-present-worker /tmp/cakeos-present-normalized/cakeos-present-visual-source.odp /tmp/present-visual
+```
+
+`visual_regression.py` renders the gradient/transparent/clipped fixture at
+320x180, 640x360, 1280x720 and 1920x1080, verifies pixel regions and render
+timings, and checks PDF and ODP export persistence. CI runs the engine version
+gate before the runtime proofs; the compile-compatibility job remains header/ABI only.
+
 Tiled LibreOfficeKit APIs require `LOK_USE_UNSTABLE_API`. That dependency stops at the worker/engine boundary; HUI must never consume the LOK ABI directly. Newer slideshow-layer APIs should likewise be added behind this boundary and version-gated rather than raising HUI's dependency on LibreOffice internals.
 
 The next UI-facing integration should consume the worker protocol, not instantiate `PresentEngine` inside HUI.

@@ -1,0 +1,49 @@
+{
+  "recorded_at": "2026-12-24",
+  "requirement": "tdf#168910 CairoSDPR disable-by-default shared LibreOffice engine maintenance",
+  "host_engine": {
+    "soffice": "/snap/bin/libreoffice",
+    "version": "26.8.3.1",
+    "build_id": "a4fd6e86cd619179930a2f492a627308c395aa49",
+    "snap_revision": 388,
+    "runtime_library": "/snap/libreoffice/current/lib/libreoffice/program/libmergedlo.so",
+    "distro_program_dir_present": false,
+    "libreofficekit_headers_present": false,
+    "version_gate": "PASS"
+  },
+  "upstream_fix": {
+    "gerrit_change": "https://gerrit.libreoffice.org/c/core/+/212059",
+    "gerrit_fetch": "blocked by Anubis JavaScript challenge",
+    "commit_subject": "drawinglayer: Disable CairoSDPR by default (tdf#168910)",
+    "author": "Jonathan Clark",
+    "fixed_releases": ["26.2.7.2", "26.8.2.2", "26.8.3.1", "26.8.4.1"],
+    "unfixed_release_reproduced_by_owner": "26.2.6.3",
+    "release_log_evidence": [
+      "https://mirror.wayne.edu/tdf/libreoffice/src/commits-libreoffice-26-2-7-release-26.2.7.2.log",
+      "https://hlzmel.fsmg.org.nz/pub/tdf/libreoffice/src/commits-libreoffice-26-8-2-release-26.8.2.2.log",
+      "https://mirror.plusline.net/tdf/libreoffice/src/commits-libreoffice-26-8-4-release-26.8.4.1.log"
+    ],
+    "causal_attribution": "not yet proven; requires multi-zoom fixture render comparison on 26.2.6.3 and fixed release"
+  },
+  "checks": {
+    "engine_gate_selftest": "passed",
+    "python_compile": "passed",
+    "visual_fixture_generation": "passed",
+    "write_engine_options_tests": "4 passed, 0 failed",
+    "packaging_admission_metadata": "passed",
+    "present_worker_visual_regression_local": "NOT RUN: no LibreOfficeKit headers/distro runtime; snap headless conversion unavailable",
+    "write_abi_native_test_local": "NOT RUN: no compiled bridge binary",
+    "data_calc_live_tests_local": "NOT RUN: python3-uno and headless runtime unavailable"
+  },
+  "added": [
+    ".github/workflows/present-engine.yml engine gate and visual regression step",
+    ".github/workflows/present-selection.yml engine gate",
+    ".github/workflows/present-geometry-probe.yml engine gate",
+    "9to1 Workspace/Present/present-engine/tests/check_libreoffice_engine.py",
+    "9to1 Workspace/Present/present-engine/tests/make_visual_regression_fixture.py",
+    "9to1 Workspace/Present/present-engine/tests/visual_regression.py",
+    "docs updates in Present/present-engine/README.md, shared/docs/architecture/write-libreoffice-engine.md, Write/Native/README.md and Data/README.md"
+  ],
+  "host_packages_changed": false,
+  "fork_created": false
+}
