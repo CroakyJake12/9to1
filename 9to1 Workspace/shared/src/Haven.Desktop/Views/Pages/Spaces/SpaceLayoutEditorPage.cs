@@ -166,14 +166,14 @@ internal sealed class SpaceLayoutEditorPage : UserControl, IDisposable
         previewPanel.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         previewPanel.SetValue(HavenProperties.Gap, HavenLength.Px(6));
         previewPanel.Accessibility.AccessibleName = "User-message graph sample preview";
-        previewPanel.Add(new HavenText("Sample preview · synthetic input only · no model, Files, app or external action is called.")
+        previewPanel.Add(new HavenText("Sample preview · uses a sample message only; nothing is sent, saved or changes your apps.")
             { Level = TextLevel.Caption });
-        _previewSampleInput = new HavenInput { Name = "Spaces.Layout.SamplePreview.Input", Placeholder = "Synthetic sample user message" };
-        _previewSampleInput.Accessibility.AccessibleName = "Synthetic sample user message; this is not sent or saved";
+        _previewSampleInput = new HavenInput { Name = "Spaces.Layout.SamplePreview.Input", Placeholder = "Sample message" };
+        _previewSampleInput.Accessibility.AccessibleName = "Sample message; not sent or saved";
         _previewSampleInput.Text = "The sample contains 12, 34.5 and -6e2.";
         previewPanel.Add(_previewSampleInput);
         _previewButton = ActionButton("Spaces.Layout.SamplePreview.Run", "play", "Preview sample", ButtonVariant.Secondary);
-        _previewButton.Accessibility.Description = "Run the current draft graph against the synthetic sample input only. No model or external service is called.";
+        _previewButton.Accessibility.Description = "Preview the current draft graph with sample input. Nothing is sent, saved or calls an external service.";
         _previewButton.Invoked += OnPreviewSample;
         previewPanel.Add(_previewButton);
         _previewOutput = new HavenText("No sample preview has run.") { Name = "Spaces.Layout.SamplePreview.Output", Level = TextLevel.Paragraph };
@@ -386,7 +386,7 @@ internal sealed class SpaceLayoutEditorPage : UserControl, IDisposable
         var sample = _previewSampleInput.Text;
         if (string.IsNullOrEmpty(sample))
         {
-            _previewOutput.Content = "Enter a synthetic sample message first.";
+            _previewOutput.Content = "Enter a sample message first.";
             _previewTrace.Content = string.Empty;
             return;
         }
@@ -399,7 +399,7 @@ internal sealed class SpaceLayoutEditorPage : UserControl, IDisposable
         _previewing = true;
         _previewButton.SetValue(HavenProperties.Enabled, false);
         _previewButton.SetState(HavenElementState.Disabled, true);
-        _previewOutput.Content = "Running the current draft against the synthetic sample…";
+        _previewOutput.Content = "Running the current draft with sample input…";
         _previewTrace.Content = string.Empty;
         try
         {
@@ -417,7 +417,7 @@ internal sealed class SpaceLayoutEditorPage : UserControl, IDisposable
                 return;
             }
 
-            _previewOutput.Content = $"Synthetic sample derived output · {result.OmittedTextElements} Unicode text element(s) omitted:\n" +
+            _previewOutput.Content = $"Sample output · {result.OmittedTextElements} Unicode text element(s) omitted:\n" +
                 LimitPreviewDisplay(result.DerivedText);
             _previewTrace.Content = LimitPreviewDisplay("Sample-only node trace:\n" + string.Join("\n", result.Trace.Select(item =>
             {

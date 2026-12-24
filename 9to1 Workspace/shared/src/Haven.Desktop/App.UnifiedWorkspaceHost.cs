@@ -697,7 +697,7 @@ public sealed partial class App
 
             var appLabel = char.ToUpperInvariant(app[0]) + app[1..];
             var session = _chrome.ObserveOriginalAppContent(tab.Id);
-            if (app == "write" && session is WriteBrowseAppContentSession { IsPublicationCurrent: true } writeSession &&
+            if (app == "write" && session is IBrowseNativeAppContentSession { IsPublicationCurrent: true } writeSession &&
                 writeSession.OriginalNativeView is Haven.Desktop.Views.Pages.Write.WritePage writePage &&
                 (writePage.Route.Document ?? writePage.Document) is { } doc)
             {

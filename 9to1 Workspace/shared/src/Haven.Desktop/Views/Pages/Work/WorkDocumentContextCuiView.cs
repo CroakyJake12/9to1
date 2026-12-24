@@ -152,6 +152,9 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompan
 
         if (!string.IsNullOrWhiteSpace(next.SelectionExcerpt) && (docChanged || string.IsNullOrWhiteSpace(_originalText)))
             _originalText = next.SelectionExcerpt;
+        else if ((docChanged || string.IsNullOrWhiteSpace(_originalText)) &&
+            string.IsNullOrWhiteSpace(next.DocumentContent))
+            _originalText = next.DocumentTitle;
 
         _status = _activeContext is null
             ? $"Attached to “{next.DocumentTitle}”. Start a review session to propose non-destructive edits."
@@ -318,6 +321,8 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompan
             if (command == "work.start" && _snapshot is { } doc)
             {
                 var content = string.IsNullOrEmpty(doc.DocumentContent) ? doc.DocumentTitle : doc.DocumentContent;
+                var selectionKind = doc.SelectionKind is "text" or "range" ? doc.SelectionKind : "text";
+                var excerpt = string.IsNullOrWhiteSpace(doc.SelectionExcerpt) ? content : doc.SelectionExcerpt;
                 var request = new WorkDocumentContextStartRequest(
                     DeriveContextId(doc),
                     doc.App,
@@ -327,11 +332,11 @@ internal sealed class WorkDocumentContextCuiView : ContentControl, IBrowseCompan
                     doc.DocumentFormat,
                     content,
                     new WorkDocumentSelection(
-                        doc.SelectionKind,
+                        selectionKind,
                         doc.SelectionId,
                         doc.SelectionLabel,
                         doc.DocumentRevision,
-                        string.IsNullOrWhiteSpace(doc.SelectionExcerpt) ? null : doc.SelectionExcerpt));
+                        excerpt));
                 var view = await _service.StartAsync(request, token);
                 ApplyContextView(view);
                 Status = $"Review started beside “{view.DocumentTitle}”.";

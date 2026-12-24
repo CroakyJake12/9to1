@@ -225,7 +225,7 @@ public sealed class SpaceLayoutEditorAdapterTests
         Assert.Equal("1000", activeSpace.LayoutDocument!.Nodes.Single(node => node.TypeId == SpaceUserMessageGraph.TruncateType)
             .Metadata["maximumTextElements"]);
         Assert.Equal(1, activeSpace.ActiveConfigurationRevision);
-        Assert.Contains("Synthetic sample derived output", page.PreviewOutput.Content, StringComparison.Ordinal);
+        Assert.Contains("Sample output", page.PreviewOutput.Content, StringComparison.Ordinal);
         Assert.Contains("3 Unicode text element(s) omitted", page.PreviewOutput.Content, StringComparison.Ordinal);
         Assert.Contains("abc", page.PreviewOutput.Content, StringComparison.Ordinal);
         Assert.Contains(SpaceUserMessageGraph.TruncateType, page.PreviewTrace.Content, StringComparison.Ordinal);
