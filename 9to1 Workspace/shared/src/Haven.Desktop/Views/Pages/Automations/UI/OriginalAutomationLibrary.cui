@@ -28,7 +28,7 @@
           <Button id="automation-library-refresh" action="refresh" Interactive="{Binding CanRefresh}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Search and refresh</Button>
           <Button id="automation-library-archives" action="archives" Text="{Binding ArchiveLabel}" Interactive="{Binding CanRefresh}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600" />
           <Text Text="{Binding PageLabel}" FontWeight="SemiBold" TextWrapping="Wrap" />
-          <Text id="automation-library-status" Text="{Binding Status}" TextWrapping="Wrap" AccessibleName="Saved library status" FontWeight="550" />
+          <Text id="automation-library-status" Text="{Binding Status}" TextWrapping="Wrap" AccessibleName="Saved library status" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
         <Repeat Source="{Binding Rows}" As="automation" Key="{Binding automation.Key}">
           <Container Type="Vertical Stack" Margin="0,0,0,6" CellGap="5" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="10">
@@ -51,7 +51,7 @@
             <Button id="automation-library-refresh-creations" action="refresh-creations" Interactive="{Binding CanRefreshCreations}" HorizontalAlignment="Left" MinHeight="38" CornerRadius="12" Padding="14,8" FontSize="13" FontWeight="600">Check creations</Button>
           </Container>
           <Text id="automation-library-creation-status" Text="{Binding CreationStatus}" TextWrapping="Wrap" AccessibleName="Automation creation status" FontWeight="550" />
-          <Button id="automation-library-recovery-toggle" action="ToggleCreationRecovery" Selected="{Binding CreationRecoveryOpen}" HorizontalAlignment="Left" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="4 2" FontSize="12" FontWeight="600" Color="{Resource CuiTextSoftBrush}">Creation recovery</Button>
+          <Button id="automation-library-recovery-toggle" action="ToggleCreationRecovery" Selected="{Binding CreationRecoveryOpen}" HorizontalAlignment="Left" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="4 2" FontSize="12" FontWeight="600" Color="{Resource CuiTextSoftBrush}">Creation recovery ›</Button>
           <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding CreationRecoveryOpen}">
             <Text Text="After an interruption, refresh the saved library, then check the original creation. Recovery observes the same IDs and receipts; it does not repeat graph publication or run the Automation." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" FontWeight="500" />
             <Repeat Source="{Binding CreationRows}" As="creation" Key="{Binding creation.Key}">
@@ -72,7 +72,7 @@
             <Text id="automation-library-graph-recovery-status" Text="{Binding GraphPublicationRecoveryStatus}" TextWrapping="Wrap" AccessibleName="Graph publication recovery status" FontWeight="550" />
             <Button id="automation-library-recover-published-graph" action="RecoverPublishedAutomationGraph" Interactive="{Binding CanRecoverGraphPublication}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Review binding recovery for published graph</Button>
           </Container>
-          <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding HasRunHistorySource}" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="16">
+          <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding ShowRunHistoryCard}" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="16">
             <Text Text="Saved run history" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
             <Container Type="Wrap" CellGap="8">
               <Button id="automation-library-refresh-runs" action="refresh-runs" Interactive="{Binding CanRefreshRuns}" HorizontalAlignment="Left" MinHeight="38" CornerRadius="12" Padding="14,8" FontSize="13" FontWeight="600">Refresh history</Button>
@@ -225,7 +225,7 @@
           </Container>
           <Text id="automation-graph-publication-status" Text="{Binding GraphPublicationStatus}" TextWrapping="Wrap" AccessibleName="Automation graph publication status" FontWeight="550" />
           <Text Text="{Binding Review}" TextWrapping="Wrap" FontWeight="550" />
-          <Button id="automation-library-lifecycle-toggle" action="ToggleLifecycleActions" Selected="{Binding LifecycleActionsOpen}" HorizontalAlignment="Left" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="4 2" FontSize="12" FontWeight="600" Color="{Resource CuiTextSoftBrush}">Recovery &amp; archive actions</Button>
+          <Button id="automation-library-lifecycle-toggle" action="ToggleLifecycleActions" Selected="{Binding LifecycleActionsOpen}" HorizontalAlignment="Left" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="4 2" FontSize="12" FontWeight="600" Color="{Resource CuiTextSoftBrush}">Recovery &amp; archive actions ›</Button>
           <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding LifecycleActionsOpen}" Padding="12" CornerRadius="12" Background="{Resource CuiPanelBrush}">
             <Text Text="Recovering, saving, disabling, archiving and restoring each require individual Home approval and keep execution disabled." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" FontWeight="500" />
             <Container Type="Wrap" CellGap="8">

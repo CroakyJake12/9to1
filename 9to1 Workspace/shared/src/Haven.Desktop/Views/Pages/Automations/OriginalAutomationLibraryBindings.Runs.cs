@@ -28,7 +28,7 @@ internal sealed partial class OriginalAutomationLibraryBindings
     }
     private object? RunsValue(string path) => path switch
     {
-        "HasRunHistorySource" => _runSource is not null, "RunHistoryRows" => HasCurrentRunPage ? _runRows : Array.Empty<RunRow>(),
+        "HasRunHistorySource" => _runSource is not null, "ShowRunHistoryCard" => _runSource is not null && IsCurrentSelection, "RunHistoryRows" => HasCurrentRunPage ? _runRows : Array.Empty<RunRow>(),
         "RunHistoryStatus" => _runObservation is not null && !HasCurrentRunPage
             ? "Refresh the saved library and reopen an Automation to view its run history." : _runStatus,
         "CanRefreshRuns" => RunsActionAvailable("refresh-runs"),

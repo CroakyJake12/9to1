@@ -1,65 +1,78 @@
 <Cui>
   <Page>
     <Container Type="Overlay" VerticalScrolling="True" HorizontalScrolling="False">
-      <Container margin="24" max-width="900" Type="Vertical Stack">
-        <Text id="approval-management-title" Active="{Binding ShowManagementChrome}" text="Permissions" font-size="26" font-weight="SemiBold" />
-        <Text id="approval-hud-title" Active="{Binding HudAttachReview}" text="Attach HUD to this scene?" font-size="24" font-weight="Bold" />
-        <Text id="approval-status" text="{Binding Status}" text-wrapping="Wrap" accessible-name="Permission status" />
-        <Button id="approval-refresh" Active="{Binding ShowManagementChrome}" action="Refresh" content="Refresh" min-height="44" />
-        <Button id="approval-close" Active="{Binding ShowManagementChrome}" action="Close" content="Close" min-height="44" />
-        <Text id="approval-pending-count" Active="{Binding ShowManagementChrome}" text="{Binding PendingCount}" margin="0,16,0,8" />
-        <Container Type="Vertical Stack" Active="{Binding HasPending}">
-          <Text text="{Binding Caller}" font-weight="SemiBold" />
-          <Text id="approval-identity" Active="{Binding ShowGeneralReviewDetails}" text="{Binding Identity}" text-wrapping="Wrap" />
-          <Text id="approval-target" Active="{Binding ShowGeneralReviewDetails}" text="{Binding Target}" text-wrapping="Wrap" />
-          <Text id="approval-action" Active="{Binding ShowGeneralReviewDetails}" text="{Binding Action}" text-wrapping="Wrap" />
-          <Text id="approval-scope" Active="{Binding ShowGeneralReviewDetails}" text="{Binding Scope}" text-wrapping="Wrap" />
-          <Text id="approval-preview" text="{Binding Preview}" text-wrapping="Wrap" />
-          <Text Active="{Binding ShowGeneralReviewDetails}" text="{Binding Impact}" text-wrapping="Wrap" />
-          <Text Active="{Binding ShowGeneralReviewDetails}" text="{Binding Risk}" text-wrapping="Wrap" />
-          <Container Type="Wrap" Active="{Binding ShowManagementChrome}">
-            <Button id="approval-previous" action="PreviousRequest" content="Previous" min-height="44" />
-            <Button id="approval-next" action="NextRequest" content="Next" min-height="44" />
+      <Container margin="16" max-width="900" Type="Vertical Stack" CellGap="12">
+        <Container id="approval-header-row" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Active="{Binding ShowManagementChrome}">
+          <Text id="approval-management-title" text="Permissions" font-size="22" font-weight="Bold" vertical-alignment="Center" />
+          <Container id="approval-header-actions" Column="1" Type="Horizontal Stack" CellGap="6" vertical-alignment="Center">
+            <Button id="approval-refresh" action="Refresh" content="Refresh" min-height="34" padding="10,6" corner-radius="9" font-size="12" />
+            <Button id="approval-close" action="Close" content="Close" min-height="34" padding="10,6" corner-radius="9" font-size="12" />
           </Container>
-          <Container Type="Wrap">
-            <Button id="approval-decline" action="Decline" content="Decline" min-height="44" />
-            <Button id="approval-block" Active="{Binding ShowGeneralReviewDetails}" action="DeclineBlock" content="Decline and block caller" min-height="44" />
-            <Button id="approval-accept" action="Accept" content="Accept once" min-height="44" />
-            <Button id="approval-trust" Active="{Binding ShowGeneralReviewDetails}" action="Trust" content="Accept and trust for 30 days" min-height="44" />
+        </Container>
+        <Text id="approval-hud-title" Active="{Binding HudAttachReview}" text="Attach HUD to this scene?" font-size="22" font-weight="Bold" />
+        <Text id="approval-status" text="{Binding Status}" font-size="12" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" accessible-name="Permission status" />
+        <Text id="approval-pending-count" Active="{Binding ShowManagementChrome}" text="{Binding PendingCount}" font-size="12" font-weight="SemiBold" foreground="{Resource CuiTextSoftBrush}" />
+        <Container id="approval-request-card" Type="Vertical Stack" CellGap="10" padding="14" corner-radius="14" background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Active="{Binding HasPending}">
+          <Text text="{Binding Caller}" font-size="14" font-weight="SemiBold" text-wrapping="Wrap" />
+          <Text id="approval-preview" text="{Binding Preview}" font-size="14" text-wrapping="Wrap" />
+          <Container id="approval-impact-meta" Type="Vertical Stack" CellGap="2" Active="{Binding ShowGeneralReviewDetails}">
+            <Text text="{Binding Impact}" font-size="12" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+            <Text text="{Binding Risk}" font-size="12" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
           </Container>
-          <Button id="approval-warning" Active="{Binding ShowGeneralReviewDetails}" action="ShowTrustWarning" content="Review extended trust options" min-height="44" />
-          <Container margin="0,12,0,0" Type="Vertical Stack" Active="{Binding WarningVisible}">
-            <Text id="approval-trust-warning" text="Always Trust can allow this caller to read, modify or destroy user data within the displayed action and scope without asking again. Review the caller and affected objects carefully. You can go back without granting trust, and revoke granted trust below." font-weight="SemiBold" text-wrapping="Wrap" />
-            <Button id="approval-warning-back" action="BackFromTrustWarning" content="Go back" min-height="44" />
-            <Button id="approval-always" action="ConfirmAlwaysTrust" content="I understand — accept and always trust" min-height="44" />
-            <Text text="Temporary trust: choose a duration or an action limit." text-wrapping="Wrap" />
+          <Container id="approval-primary-decisions" Type="Wrap" CellGap="8">
+            <Button id="approval-accept" action="Accept" content="Accept once" AccentRole="Primary" min-height="38" padding="16,8" corner-radius="10" font-size="13" font-weight="700" />
+            <Button id="approval-decline" action="Decline" content="Decline" min-height="38" padding="16,8" corner-radius="10" font-size="13" font-weight="600" />
+          </Container>
+          <Container id="approval-secondary-decisions" Type="Wrap" CellGap="6" Active="{Binding ShowGeneralReviewDetails}">
+            <Button id="approval-trust" action="Trust" content="Accept and trust for 30 days" min-height="34" padding="10,6" corner-radius="9" font-size="12" />
+            <Button id="approval-block" action="DeclineBlock" content="Decline and block caller" min-height="34" padding="10,6" corner-radius="9" font-size="12" />
+            <Button id="approval-warning" action="ShowTrustWarning" content="Review extended trust options" min-height="34" padding="10,6" corner-radius="9" font-size="12" />
+          </Container>
+          <Container id="approval-request-nav" Type="Horizontal Stack" CellGap="6" Active="{Binding ShowManagementChrome}">
+            <Button id="approval-previous" action="PreviousRequest" content="Previous" min-height="32" padding="10,4" corner-radius="8" font-size="12" />
+            <Button id="approval-next" action="NextRequest" content="Next" min-height="32" padding="10,4" corner-radius="8" font-size="12" />
+          </Container>
+          <Container id="approval-technical-details" Type="Vertical Stack" CellGap="3" padding="10" corner-radius="10" background="{Resource CuiInputSurfaceBrush}" Active="{Binding ShowGeneralReviewDetails}">
+            <Text id="approval-technical-heading" text="Request details" font-size="12" font-weight="SemiBold" foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="approval-identity" text="{Binding Identity}" font-size="12" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+            <Text id="approval-target" text="{Binding Target}" font-size="12" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+            <Text id="approval-action" text="{Binding Action}" font-size="12" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+            <Text id="approval-scope" text="{Binding Scope}" font-size="12" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+          </Container>
+          <Container margin="0,6,0,0" Type="Vertical Stack" CellGap="8" padding="12" corner-radius="12" background="{Resource CuiInputSurfaceBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Active="{Binding WarningVisible}">
+            <Text id="approval-trust-warning" text="Always Trust can allow this caller to read, modify or destroy user data within the displayed action and scope without asking again. Review the caller and affected objects carefully. You can go back without granting trust, and revoke granted trust below." font-size="12" font-weight="SemiBold" text-wrapping="Wrap" />
+            <Container Type="Wrap" CellGap="6">
+              <Button id="approval-warning-back" action="BackFromTrustWarning" content="Go back" min-height="36" padding="12,6" corner-radius="9" />
+              <Button id="approval-always" action="ConfirmAlwaysTrust" content="I understand — accept and always trust" min-height="36" padding="12,6" corner-radius="9" />
+            </Container>
+            <Text text="Temporary trust: choose a duration or an action limit." font-size="12" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
             <Input id="approval-minutes" accessible-name="Temporary trust duration in minutes" placeholder-text="Minutes" Type="Text" Value="{Binding Minutes, Mode=TwoWay}" />
-            <Button id="approval-duration" action="TemporaryDuration" content="Accept with this duration" min-height="44" />
+            <Button id="approval-duration" action="TemporaryDuration" content="Accept with this duration" min-height="36" padding="12,6" corner-radius="9" />
             <Input id="approval-action-count" accessible-name="Temporary trust action limit" placeholder-text="Action count" Type="Text" Value="{Binding Actions, Mode=TwoWay}" />
-            <Button id="approval-actions" action="TemporaryActions" content="Accept with this action limit" min-height="44" />
+            <Button id="approval-actions" action="TemporaryActions" content="Accept with this action limit" min-height="36" padding="12,6" corner-radius="9" />
             <Input id="approval-fallback" content="After temporary access ends, retain 30-day trust instead of returning to manual approval" Type="Checkbox" Checked="{Binding RetainTrust, Mode=TwoWay}" />
           </Container>
         </Container>
-        <Container Type="Vertical Stack" Active="{Binding ShowManagementChrome}">
-          <Text id="approval-grant-count" text="{Binding GrantCount}" margin="0,20,0,8" font-weight="SemiBold" />
-          <Container Type="Vertical Stack" Active="{Binding HasGrant}">
-            <Text text="{Binding GrantSummary}" text-wrapping="Wrap" />
-            <Container Type="Wrap">
-              <Button action="PreviousGrant" content="Previous grant" min-height="44" />
-              <Button action="NextGrant" content="Next grant" min-height="44" />
-              <Button id="approval-revoke" action="RevokeGrant" content="Revoke access" min-height="44" />
+        <Container id="approval-management-footer" Type="Vertical Stack" CellGap="8" padding="12" corner-radius="12" background="{Resource CuiPanelBrush}" Active="{Binding ShowManagementChrome}">
+          <Text id="approval-grant-count" text="{Binding GrantCount}" font-size="12" font-weight="SemiBold" />
+          <Container Type="Vertical Stack" CellGap="6" Active="{Binding HasGrant}">
+            <Text text="{Binding GrantSummary}" font-size="12" text-wrapping="Wrap" />
+            <Container Type="Wrap" CellGap="6">
+              <Button action="PreviousGrant" content="Previous grant" min-height="34" padding="10,6" corner-radius="9" font-size="12" />
+              <Button action="NextGrant" content="Next grant" min-height="34" padding="10,6" corner-radius="9" font-size="12" />
+              <Button id="approval-revoke" action="RevokeGrant" content="Revoke access" min-height="34" padding="10,6" corner-radius="9" font-size="12" />
             </Container>
           </Container>
-          <Text id="approval-blocked-count" text="{Binding BlockedCount}" margin="0,20,0,8" font-weight="SemiBold" />
-          <Container Type="Vertical Stack" Active="{Binding HasBlocked}">
-            <Text text="{Binding BlockedSummary}" text-wrapping="Wrap" />
-            <Container Type="Wrap">
-              <Button action="PreviousBlocked" content="Previous caller" min-height="44" />
-              <Button action="NextBlocked" content="Next caller" min-height="44" />
-              <Button id="approval-unblock" action="UnblockCaller" content="Unblock caller" min-height="44" />
+          <Text id="approval-blocked-count" text="{Binding BlockedCount}" font-size="12" font-weight="SemiBold" margin="0,6,0,0" />
+          <Container Type="Vertical Stack" CellGap="6" Active="{Binding HasBlocked}">
+            <Text text="{Binding BlockedSummary}" font-size="12" text-wrapping="Wrap" />
+            <Container Type="Wrap" CellGap="6">
+              <Button action="PreviousBlocked" content="Previous caller" min-height="34" padding="10,6" corner-radius="9" font-size="12" />
+              <Button action="NextBlocked" content="Next caller" min-height="34" padding="10,6" corner-radius="9" font-size="12" />
+              <Button id="approval-unblock" action="UnblockCaller" content="Unblock caller" min-height="34" padding="10,6" corner-radius="9" font-size="12" />
             </Container>
           </Container>
-          <Text id="approval-audit" text="{Binding AuditSummary}" margin="0,20,0,0" text-wrapping="Wrap" />
+          <Text id="approval-audit" text="{Binding AuditSummary}" font-size="12" foreground="{Resource CuiTextSoftBrush}" margin="0,6,0,0" text-wrapping="Wrap" />
         </Container>
       </Container>
     </Container>

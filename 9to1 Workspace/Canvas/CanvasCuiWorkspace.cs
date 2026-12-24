@@ -79,12 +79,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             }
             if (path == definition.DisplayName + "ToolLabel")
             {
-                var glyph = definition.Tool switch
-                {
-                    CanvasPrimaryTool.Select => "↖", CanvasPrimaryTool.Pan => "↔", CanvasPrimaryTool.Pen => "✎",
-                    CanvasPrimaryTool.Eraser => "⌫", CanvasPrimaryTool.Insert => "+", CanvasPrimaryTool.Tools => "⚒", _ => "✦",
-                };
-                value = (_tools?.Selected == definition.Tool ? "● " : "") + glyph + " " + definition.DisplayName;
+                value = definition.DisplayName;
                 return true;
             }
         }
@@ -331,12 +326,12 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
     private string OptionsSummary() => _tools?.Selected switch
     {
         CanvasPrimaryTool.Select => _selectionInput?.TargetSummary ?? "No stroke selected",
-        CanvasPrimaryTool.Pen => $"{_tools.InkStyle.Kind}; colour {_tools.InkStyle.Color}; width {_tools.InkStyle.BaseWidth}; opacity {_tools.InkStyle.Opacity}",
-        CanvasPrimaryTool.Eraser => $"{_tools.EraserOptions.Mode}; {_tools.EraserOptions.NaturalStyle}; width {_tools.EraserOptions.Width}",
+        CanvasPrimaryTool.Pen => $"{_tools.InkStyle.Kind} · {_tools.InkStyle.BaseWidth}px · {(int)Math.Round(_tools.InkStyle.Opacity * 100)}%",
+        CanvasPrimaryTool.Eraser => $"{_tools.EraserOptions.Mode} · {_tools.EraserOptions.NaturalStyle} · {_tools.EraserOptions.Width}px",
         // s8.B.d.vii.1/vii.6: name the catalogue and the actual capability
         // reason; never present an empty panel as if it were the tool.
-        CanvasPrimaryTool.Insert => $"Insert: Text, Shapes, Media, Table, Other. {_tools.Capability(CanvasPrimaryTool.Insert).Reason}",
-        CanvasPrimaryTool.Tools => $"Tools: Measure distance, Straightedge, Colour picker, Fill closed shape. {_tools.Capability(CanvasPrimaryTool.Tools).Reason}",
+        CanvasPrimaryTool.Insert => $"Text, Shapes, Media, Table, Other. {_tools.Capability(CanvasPrimaryTool.Insert).Reason}",
+        CanvasPrimaryTool.Tools => $"Measure distance, Straightedge, Colour picker, Fill closed shape. {_tools.Capability(CanvasPrimaryTool.Tools).Reason}",
         CanvasPrimaryTool.Pan => _tools.Capability(CanvasPrimaryTool.Pan).Reason,
         _ => _tools is null ? "" : _tools.Capability(_tools.Selected).Reason,
     };

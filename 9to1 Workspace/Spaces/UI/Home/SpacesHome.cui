@@ -264,12 +264,12 @@
               </Container>
             </If>
           </Container>
-            <Container id="space-sidebar-status-footer" Row="1" Type="Vertical Stack" Padding="24 16 24 16" CellGap="6">
+            <Container id="space-sidebar-status-footer" Row="1" Type="Vertical Stack" Padding="24 10 24 14" CellGap="4">
               <Container Type="Grid" ColumnSizes="12 1fr" CellGap="7">
                 <Image Source="icon:space-chat" Width="12" Height="12" VerticalAlignment="Center" />
-                <Text Column="1" id="space-sidebar-model-policy" Text="{Binding spaces.sidebarModelPolicy}" FontSize="14" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Space default model policy" />
+                <Text Column="1" id="space-sidebar-model-policy" Text="{Binding spaces.sidebarModelPolicy}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Space default model policy" />
               </Container>
-                  <Text id="space-history-notice" text="{Binding spaces.conversationHistoryNotice}" font-size="14" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" accessible-name="Chat history search status" IsVisible="{Binding spaces.conversationNoticeVisible}" />
+                  <Text id="space-history-notice" text="{Binding spaces.conversationHistoryNotice}" font-size="12" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" accessible-name="Chat history search status" IsVisible="{Binding spaces.conversationNoticeVisible}" />
             </Container>
           </Container>
 
