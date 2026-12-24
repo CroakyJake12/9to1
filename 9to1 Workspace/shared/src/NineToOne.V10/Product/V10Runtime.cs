@@ -346,6 +346,7 @@ public sealed class V10Runtime
         Train = new TrainService();
         TrainRun = new TrainRunService();
         TrainReviewFeedback = new TrainReviewFeedbackService();
+        VoiceVision = new VoiceVisionService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -656,6 +657,7 @@ public sealed class V10Runtime
     public ITrainService Train { get; }
     public ITrainRunService TrainRun { get; }
     public ITrainReviewFeedbackService TrainReviewFeedback { get; }
+    public IVoiceVisionService VoiceVision { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

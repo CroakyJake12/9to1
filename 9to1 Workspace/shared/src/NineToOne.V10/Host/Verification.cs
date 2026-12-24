@@ -330,6 +330,7 @@ public sealed class VerificationRunner
         await Add(checks, "train.scope-workspace-configuration", TrainScopeWorkspaceConfigurationAsync).ConfigureAwait(false);
         await Add(checks, "train.run-recovery-background", TrainRunRecoveryBackgroundAsync).ConfigureAwait(false);
         await Add(checks, "train.evaluation-checkpoints-feedback", TrainEvaluationCheckpointsFeedbackAsync).ConfigureAwait(false);
+        await Add(checks, "voice.entry-live-capture", VoiceEntryLiveCaptureAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -55009,6 +55010,130 @@ public sealed class VerificationRunner
         !v.MetadataMissingFieldsInventedStateExportsWeightsUnknownVerificationSuccessDrawerSelectionLost &&
         !v.FeedbackPropertyCardsOutcomesSkipIndistinctOverwritesEarlierVoteWeightChangeOrSideEffect &&
         !v.ExclusionConflatedAdmittedLineageHiddenRewardsInvalidSumDiscardBrokenPermissionBypassedStaleLabelsUsedOrLineageRelabel;
+
+    private async Task<string> VoiceEntryLiveCaptureAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<VoiceVisionView> VoiceAsync(VoiceVisionRequest request) =>
+            await rt.VoiceVision.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await VoiceAsync(new VoiceVisionRequest("OpenStart")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Voice & Vision entry, live session and capture" &&
+               all.Action == "OpenStart" && all.ConversationId == "conversation-7" &&
+               all.SessionId == "voice-session-3" && all.Mode == "Conversational" &&
+               all.VoiceRoute == "Local voice route" && all.Voice == "Hannah" &&
+               all.ModelAvailability == "Qwen3.8 available" &&
+               all.EntryCards.SequenceEqual(["Session", "Sources & retention"], StringComparer.Ordinal) &&
+               all.EntrySelectors.SequenceEqual(
+                   ["Mode", "Voice route", "Voice"], StringComparer.Ordinal) &&
+               all.EntryPropertyRows.SequenceEqual(
+                   ["Conversation conversation-7", "Model availability Qwen3.8 available"],
+                   StringComparer.Ordinal) &&
+               all.SourceRetentionCheckboxes.SequenceEqual(
+                   ["Microphone", "Camera", "Selected screen source", "Keep transcript", "Record audio"],
+                   StringComparer.Ordinal) &&
+               all.ChooseDevicesLabel == "Choose devices and exact sources" &&
+               all.EntryLabelTitleExplanationAndConversationReturn &&
+               all.EntryTwoEqualCardsSessionAndSourcesRetention &&
+               all.EntrySelectorsStackedWithLabelsAndAvailabilityRows &&
+               all.EntrySourceRetentionCheckboxesIndependent &&
+               all.EntryActions.SequenceEqual(
+                   ["Start session", "Return to conversation"], StringComparer.Ordinal) &&
+               all.EntryOpeningDoesNotBeginCapture &&
+               !all.ChangingSourceOrRetentionSilentlySelectsOthers &&
+               all.SessionSelectors.SequenceEqual(["Session mode"], StringComparer.Ordinal) &&
+               all.LiveHeading == "A live conversation" &&
+               all.LiveSubtitle == "Conversational · session voice-session-3" &&
+               all.ConversationAction == "Conversation" && all.CurrentStateBadge == "Listening" &&
+               all.DevicesButton == "Devices & sources" &&
+               all.SourceChips.SequenceEqual(["Microphone", "Camera", "Screen"], StringComparer.Ordinal) &&
+               all.InspectorCards.SequenceEqual(
+                   ["Session context", "Shared sources", "Keep this session with you"], StringComparer.Ordinal) &&
+               all.SessionContextRows.SequenceEqual(
+                   ["Space Research", "Session voice-session-3", "Model route Qwen3.8 available",
+                    "Voice Hannah", "Capture state Listening"], StringComparer.Ordinal) &&
+               all.SharedSourceRows.SequenceEqual(
+                   ["File notes.md | Remove", "Add a source"], StringComparer.Ordinal) &&
+               all.SessionActions.SequenceEqual(
+                   ["Collapse to floating controls", "Open Overlay", "Saved notes"], StringComparer.Ordinal) &&
+               all.ProcessingRetentionFooter == "Processing local · Recording off · Transcript retained" &&
+               all.LiveSessionHeadingSubtitleConversationActionAndSelectors &&
+               all.LivePanelLeftInspectorRightWithCentredChips &&
+               all.LiveModeCentredCaptionsInsetCaptureControlsInputFooter &&
+               all.LiveInspectorContextSharedSourcesAndSessionCards &&
+               all.LiveSameSessionIdentityInspectableThroughout &&
+               all.CaptureControlOrder.SequenceEqual(
+                   ["Mute/Unmute", "Captions/Hide captions", "Pause/Resume", "Camera / screen", "End"],
+                   StringComparer.Ordinal) &&
+               all.MuteLabel == "Mute" && all.CaptionsLabel == "Captions" &&
+               all.PauseLabel == "Pause" && all.CamerasScreenLabel == "Camera / screen" &&
+               all.EndLabel == "End" && all.CaptionsVisible && !all.Paused && !all.Stopping &&
+               !all.SessionEnded && all.AfterEndMuteReplacedByStartSession &&
+               all.SourceChipStates.SequenceEqual(
+                   ["Microphone: acknowledged active", "Camera: acknowledged off", "Screen: not selected"],
+                   StringComparer.Ordinal) &&
+               all.TypedInputLabel == "Type into this conversation" &&
+               all.TypedInputPlaceholder == "Add a name, correction or message…" &&
+               all.DraftText == "Check the second paragraph" && all.SendAction == "Send" &&
+               all.SendDisabledForEmptyDraft && all.SendAddsMessageToSameConversation &&
+               all.CaptureFailurePreservesDraftAndAttachments &&
+               all.FooterIndicators.SequenceEqual(
+                   ["Processing locality: local", "Recording: off", "Transcript retention: kept"],
+                   StringComparer.Ordinal) &&
+               all.CaptionVisibilityDoesNotEnableRetention &&
+               all.OverlayUsesSameComposerAndDraftRevision &&
+               !all.CaptionsModalityChangesOrReconnectsSubmitTextOrResumeInvalidGrant &&
+               all.DraftRevision == "draft-rev-4" &&
+               voiceAll(all) && voiceNone(all),
+            "Voice & Vision entry/live/capture did not satisfy Start Voice & Vision label/title/explanation/conversation return, two equal Session and Sources & retention cards, stacked Mode/Voice route/Voice selectors and conversation/model availability rows, independent Microphone/Camera/Screen/Keep transcript/Record audio checkboxes, Choose devices action, Start session/Return conversation actions and no capture on open; A live conversation heading/subtitle/Conversation action, Session mode selector/state badge/Devices & sources, panel left inspector right with centred chips, mode/captions/controls/input/footer and Session context/Shared sources/Keep this session cards with Add/Remove; or capture control order/states/icons, independent acknowledged chip states, typed input label/placeholder/Send disabled-empty/same conversation, draft preservation on failure, separate processing/recording/retention indicators, caption visibility not enabling retention, same overlay composer/draft and no text submit/invalid grant resume on captions/modality/reconnect");
+
+        var wrong = await VoiceAsync(new VoiceVisionRequest("",
+            ConversationId: "", SessionId: "", Mode: "", VoiceRoute: "", Voice: "",
+            ModelAvailability: "", EntryCards: [], EntrySelectors: [], EntryPropertyRows: [],
+            SourceRetentionCheckboxes: [], ChooseDevicesLabel: "",
+            EntryLabelTitleExplanationAndConversationReturn: false,
+            EntryTwoEqualCardsSessionAndSourcesRetention: false,
+            EntrySelectorsStackedWithLabelsAndAvailabilityRows: false,
+            EntrySourceRetentionCheckboxesIndependent: false, EntryActions: [],
+            EntryOpeningDoesNotBeginCapture: false,
+            ChangingSourceOrRetentionSilentlySelectsOthers: true, SessionSelectors: [],
+            LiveHeading: "", LiveSubtitle: "", ConversationAction: "", CurrentStateBadge: "",
+            DevicesButton: "", SourceChips: [], InspectorCards: [], SessionContextRows: [],
+            SharedSourceRows: [], SessionActions: [], ProcessingRetentionFooter: "",
+            LiveSessionHeadingSubtitleConversationActionAndSelectors: false,
+            LivePanelLeftInspectorRightWithCentredChips: false,
+            LiveModeCentredCaptionsInsetCaptureControlsInputFooter: false,
+            LiveInspectorContextSharedSourcesAndSessionCards: false,
+            LiveSameSessionIdentityInspectableThroughout: false, CaptureControlOrder: [],
+            MuteLabel: "", CaptionsLabel: "", PauseLabel: "", CamerasScreenLabel: "",
+            EndLabel: "", CaptionsVisible: true, Paused: true, Stopping: true,
+            SessionEnded: true, AfterEndMuteReplacedByStartSession: false,
+            SourceChipStates: [], TypedInputLabel: "", TypedInputPlaceholder: "",
+            DraftText: "", SendAction: "", SendDisabledForEmptyDraft: false,
+            SendAddsMessageToSameConversation: false,
+            CaptureFailurePreservesDraftAndAttachments: false, FooterIndicators: [],
+            CaptionVisibilityDoesNotEnableRetention: false,
+            OverlayUsesSameComposerAndDraftRevision: false,
+            CaptionsModalityChangesOrReconnectsSubmitTextOrResumeInvalidGrant: true,
+            DraftRevision: ""))
+            .ConfigureAwait(false);
+        Expect(wrong.ConversationId.Length == 0 && !voiceAll(wrong) && voiceNone(wrong),
+            "Blank/partial Voice entry/live/capture fields or prohibited capture on open, silent checkbox coupling, missing heading/panel/inspector/chips, wrong control order/states, empty send enabled, draft loss on failure, retention implied by captions, overlay divergence or caption/reconnect side effects were treated as valid");
+
+        return "Voice & Vision entry, live session and capture: Starting Voice opens Start Voice & Vision with small Voice & Vision label above title/explanation, conversation as return destination, two equal rounded Session and Sources & retention cards; Session stacks full-width labelled Mode/Voice route/Voice selectors followed by Conversation and Model availability rows; Sources & retention stacks independent Microphone/Camera/Selected screen source/Keep transcript/Record audio checkboxes with Choose devices and exact sources below; Start session is filled primary with microphone icon and Return to conversation follows with left arrow; opening entry begins no capture and changing one checkbox never silently selects others. Live session is headed A live conversation with mode and session identity subtitle and left-arrow Conversation action at upper right; Session mode labelled selector, current-state badge and Devices & sources button share the row above broad left session panel and narrower right inspector; Microphone/Camera/Screen chips centre across panel top, current mode fills central content, live captions appear in separate inset block below with capture controls, typed input and processing/retention footer; inspector stacks Session context (Space/Session/Model route/Voice/Capture state rows), Shared sources (file icon/name/Remove plus Add a source) and Keep this session with you (Collapse to floating controls/Open Overlay/Saved notes) with same identity/config inspectable. Capture row reads Mute/Unmute, Captions/Hide captions (filled while visible), Pause/Resume (play Resume when paused), Camera / screen (opens exact source controls), End (square stop; Stopping… while awaiting ack; unavailable once stopping/ended; microphone Start session replaces mute after end); chips report acknowledged source states independently; typed input labelled Type into this conversation with Add a name, correction or message… placeholder and filled upward-arrow Send aligned right, disabled for empty draft and adding non-empty text to the same conversation; capture failure preserves draft/attachments; separate footer indicators report processing locality, Recording and Transcript retention; captions do not enable retention; full and overlay use same THR-01/AI-01 composer and acknowledged draft revision; captions/modality changes/reconnects never submit text or resume a modality whose grant is invalid. Validation certified";
+    }
+
+    private static bool voiceAll(VoiceVisionView v) =>
+        v.VoiceSectionDeclared &&
+        v.EntryExplicitStartLayoutCardsSelectorsCheckboxesActionsStatementSatisfied &&
+        v.LiveSessionCompositionHeadingSelectorBadgePanelInspectorCardsIdentitySatisfied &&
+        v.IndependentCaptureControlOrderStatesDraftSendFooterRetentionOverlaySafetySatisfied;
+
+    private static bool voiceNone(VoiceVisionView v) =>
+        !v.EntryMissingLabelConversationReturnCardsSelectorsCheckboxesActionsOrStartsCapture &&
+        !v.LiveMissingHeadingSelectorsBadgePanelsInspectorCardsSameIdentityOrSideEffect &&
+        !v.CaptureControlsWrongOrderStateIconsSendEnabledEmptyFailureLosesDraftRetentionImpliedOverlayDivergesOrInvalidGrantResumed;
 
     private async Task<string> McpConnectorsAsync()
     {

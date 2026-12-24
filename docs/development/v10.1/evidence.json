@@ -2422,6 +2422,11 @@
       "V10-REQ-02203",
       "V10-REQ-02205",
       "V10-REQ-02206"
+    ],
+    "voice.entry-live-capture": [
+      "V10-REQ-02209",
+      "V10-REQ-02211",
+      "V10-REQ-02212"
     ]
   },
   "product_checks": [
