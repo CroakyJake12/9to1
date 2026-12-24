@@ -352,6 +352,7 @@ public sealed class V10Runtime
         VoiceVisionContinuity = new VoiceVisionContinuityService();
         StandardCatalogue = new StandardCatalogueService();
         StandardCatalogueNavigation = new StandardCatalogueNavigationService();
+        HavenHost = new HavenHostService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -668,6 +669,7 @@ public sealed class V10Runtime
     public IVoiceVisionContinuityService VoiceVisionContinuity { get; }
     public IStandardCatalogueService StandardCatalogue { get; }
     public IStandardCatalogueNavigationService StandardCatalogueNavigation { get; }
+    public IHavenHostService HavenHost { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

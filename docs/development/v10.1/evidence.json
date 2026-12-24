@@ -2461,6 +2461,13 @@
       "V10-REQ-02240",
       "V10-REQ-02241",
       "V10-REQ-02242"
+    ],
+    "haven.host-navigation-chrome-failure": [
+      "V10-REQ-02244",
+      "V10-REQ-02245",
+      "V10-REQ-02246",
+      "V10-REQ-02247",
+      "V10-REQ-02248"
     ]
   },
   "product_checks": [

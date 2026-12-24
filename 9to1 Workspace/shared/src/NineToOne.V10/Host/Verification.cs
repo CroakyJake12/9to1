@@ -336,6 +336,7 @@ public sealed class VerificationRunner
         await Add(checks, "voice.continuity-overlay", VoiceContinuityOverlayAsync).ConfigureAwait(false);
         await Add(checks, "catalogue.standard-hubs-applications", StandardCatalogueHubsApplicationsAsync).ConfigureAwait(false);
         await Add(checks, "catalogue.hub-navigation-projects", StandardCatalogueHubNavigationProjectsAsync).ConfigureAwait(false);
+        await Add(checks, "haven.host-navigation-chrome-failure", HavenHostNavigationChromeFailureAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -55729,6 +55730,100 @@ public sealed class VerificationRunner
         !v.MembershipConflatedDuplicateContentChangesPermissionsOrOpsUnnamed &&
         !v.CustomModeDefaultEditingMissingKeyboardMenuMissingOrNormalActionsMutateMembership &&
         !v.RestoreLosesCustomUnavailableHiddenResetUnreviewedMutatesInstallsOrSearchScopeQueryLost;
+
+    private async Task<string> HavenHostNavigationChromeFailureAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenHostView> HostAsync(HavenHostRequest request) =>
+            await rt.HavenHost.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await HostAsync(new HavenHostRequest("OpenHost")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven common host, navigation and independent failure" &&
+               all.Action == "OpenHost" &&
+               all.Tabs.SequenceEqual(
+                   ["tab-1 Explore", "tab-2 Write water-cycle.md", "tab-3 Browser example.org"],
+                   StringComparer.Ordinal) &&
+               all.SelectedTab == "tab-2" && all.TabApplication == "Write" &&
+               all.TabDocument == "water-cycle.md" &&
+               all.AppOpenedWithoutDocumentShowsStartViewNoBlankSaved &&
+               all.HostedContentStore == "Canonical owner store records" &&
+               all.StandaloneObjectAndViewState.SequenceEqual(
+                   ["Requested object water-cycle.md", "Supported view state revision rev-4"],
+                   StringComparer.Ordinal) &&
+               all.HostedAndStandaloneAddressSameSavedContentPreferencesPermissions &&
+               all.MovingPreservesRequestedObjectAndSupportedViewState &&
+               !all.PrivateDuplicateDocumentStoreOrSecondEditableCopy &&
+               all.NewTabDestination == "Explore" && all.ExploreDestination == "Explore" &&
+               all.LegacyRouteResolutions.SequenceEqual(
+                   ["old://newtab -> Explore", "old://explore -> Explore"], StringComparer.Ordinal) &&
+               all.NewTabAndExploreShareOneDestinationLegacyResolvesToExplore &&
+               all.HomeCanonicalRoutes.SequenceEqual(
+                   ["app://Write/water-cycle?rev=4", "app://Decks/deck-2"], StringComparer.Ordinal) &&
+               all.NavigationOperations.SequenceEqual(
+                   ["Back", "Forward", "Switch tab", "Open destination", "Search within app"],
+                   StringComparer.Ordinal) &&
+               all.FailedDestination == "app://Write/document/water-cycle?rev=4" &&
+               all.FailedDestinationRecovery == "Retry open destination" &&
+               all.NavigationOperationsRemainDistinctAndFailedDestinationRecoverable &&
+               all.DefaultHostRows.SequenceEqual(["Tab row", "Address row"], StringComparer.Ordinal) &&
+               !all.ShortcutStripBeneathAddressRow &&
+               all.ContentInset == "Content inset preserved below address row for heading and controls" &&
+               all.NoDuplicateTitleBarAvatarOrAddressInHostedViews &&
+               all.TabRowAndAddressRowWithoutShortcutWithPreservedInset &&
+               all.FailureKind == "Web renderer failure" &&
+               all.FailureKinds.SequenceEqual(
+                   ["Web renderer failure", "Unavailable network", "Denied document", "Failed widget"],
+                   StringComparer.Ordinal) &&
+               all.FailedViewIsolation.SequenceEqual(
+                   ["Affected tab/view only", "Other native tabs remain usable", "Locally saved work remains usable"],
+                   StringComparer.Ordinal) &&
+               all.FailureMessage == "Failed destination app://Write/document/water-cycle?rev=4; unsent text preserved; editor state recoverable" &&
+               all.OtherNativeTabsAndLocalWorkRemainUsable && all.FailureConfinedToAffectedView &&
+               all.RecoveryIdentifiesFailedDestinationAndPreservesTextOrEditorState &&
+               hostAll(all) && hostNone(all),
+            "Haven host did not satisfy common tab workspace identifying app/website/document, app without document showing start view/no saved blank, one owning application same content/preferences/permissions preserve object/no duplicate store, clear navigation New Tab=Explore/legacy resolve/canonical Home/distinct ops/recoverable failed destination, quiet chrome tab+address rows/no shortcut/preserved inset/no duplicate hosted chrome, or independent failure confined with other tabs usable and recovery naming destination/preserving unsent/editor state");
+
+        var wrong = await HostAsync(new HavenHostRequest("",
+            Tabs: [], SelectedTab: "", TabApplication: "", TabDocument: "",
+            AppOpenedWithoutDocumentShowsStartViewNoBlankSaved: false, HostedContentStore: "",
+            StandaloneObjectAndViewState: [],
+            HostedAndStandaloneAddressSameSavedContentPreferencesPermissions: false,
+            MovingPreservesRequestedObjectAndSupportedViewState: false,
+            PrivateDuplicateDocumentStoreOrSecondEditableCopy: true, NewTabDestination: "New Tab",
+            ExploreDestination: "Explore", LegacyRouteResolutions: [],
+            NewTabAndExploreShareOneDestinationLegacyResolvesToExplore: false,
+            HomeCanonicalRoutes: [], NavigationOperations: [],
+            FailedDestination: "", FailedDestinationRecovery: "",
+            NavigationOperationsRemainDistinctAndFailedDestinationRecoverable: false,
+            DefaultHostRows: [], ShortcutStripBeneathAddressRow: true, ContentInset: "",
+            NoDuplicateTitleBarAvatarOrAddressInHostedViews: false,
+            TabRowAndAddressRowWithoutShortcutWithPreservedInset: false,
+            FailureKind: "", FailureKinds: [], FailedViewIsolation: [], FailureMessage: "",
+            OtherNativeTabsAndLocalWorkRemainUsable: false,
+            FailureConfinedToAffectedView: false,
+            RecoveryIdentifiesFailedDestinationAndPreservesTextOrEditorState: false))
+            .ConfigureAwait(false);
+        Expect(wrong.SelectedTab.Length == 0 && !hostAll(wrong) && hostNone(wrong),
+            "Blank/partial host fields or prohibited blank saved doc, duplicate store/content divergence, New Tab differing Explore, legacy unresolved, ops conflated/failed destination unrecoverable, shortcut strip/inset collapsed/duplicate hosted chrome, or failure escaping view/breaking tabs/recovery losing identity or unsaved state were treated as valid");
+
+        return "Haven common host, navigation and failure isolation: Haven opens native 9to1 applications and web pages in one tab workspace; each tab identifies the application or website and actual document where applicable; opening an app without a selected document shows its start view and creates no saved blank document. A hosted application and standalone presentation address the same saved content, preferences and permissions; moving preserves requested object and supported view state and Haven maintains no private duplicate document store or second editable copy. New Tab and Explore share one destination with legacy routes resolving to Explore, Home destinations retain canonical routes, and Back/Forward/tab switching/opening a destination/searching within app remain distinct; a failed destination stays identifiable with recovery action. Default desktop host has a tab row and address row with no shortcut strip beneath and content inset preserved for page heading/controls while hosted views add no duplicate title bar, account avatar or global address bar. Web renderer/network/document/widget failures stay confined to the affected view, leaving other native tabs and locally saved work usable while recovery names the failed destination and preserves unsent text or recoverable editor state. Validation certified";
+    }
+
+    private static bool hostAll(HavenHostView v) =>
+        v.HavenHostSectionDeclared &&
+        v.CommonHostTabsIdentifyAppWebsiteDocumentStartViewNoBlankSaveSatisfied &&
+        v.OneOwningApplicationSameContentPreferencesPermissionsPreserveObjectNoDuplicateSatisfied &&
+        v.ClearNavigationNewTabExploreLegacyCanonicalHomeDistinctOperationsRecoverySatisfied &&
+        v.QuietChromeTabAddressNoShortcutInsetNoDuplicateChromeSatisfied &&
+        v.IndependentFailureConfinedOtherTabsUsableRecoveryPreservesUnsavedSatisfied;
+
+    private static bool hostNone(HavenHostView v) =>
+        !v.CommonHostMissingTabIdentityAppNoDocCreatesBlankSaved &&
+        !v.OwningAppDuplicateStoreDifferentContentOrMoveLosesObject &&
+        !v.NavigationNewTabDiffersExploreLegacyWrongHomeRoutesOpsConflatedOrFailedUnrecoverable &&
+        !v.QuietChromeShortcutPresentInsetCollapsedOrHostedDuplicateChrome &&
+        !v.IndependentFailureEscapesViewBreaksOtherTabsRecoveryLosesIdentityOrUnsavedState;
 
     private async Task<string> McpConnectorsAsync()
     {
