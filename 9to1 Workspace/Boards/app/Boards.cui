@@ -22,11 +22,11 @@
     <Action name="RestoreTrashedPage" command="RestoreTrashedPage" parameter="{Binding entry.Target}" />
   </Actions>
   <Page>
-    <Container Type="Grid" ColumnSizes="256 1fr" RowSizes="Auto 1fr" Background="{Resource CuiWorkspaceMaterial}">
+    <Container Type="Grid" ColumnSizes="284 1fr" RowSizes="Auto 1fr" Background="{Resource CuiWorkspaceMaterial}">
       <!-- One document identity menu on both standalone and embedded Boards. -->
       <Container Type="Overlay" ID="TopBar" Row="0" Column="0" ColumnSpan="2" Padding="24 8" Background="Transparent" BorderWidth="0">
         <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="14">
-          <Container Type="Grid" ID="TopBarLeft" Column="0" ColumnSizes="Auto 1fr Auto Auto" CellGap="4" Width="232" MaxWidth="232" HorizontalAlignment="Left" VerticalAlignment="Center">
+          <Container Type="Grid" ID="TopBarLeft" Column="0" ColumnSizes="Auto 1fr Auto Auto" CellGap="4" Width="260" MaxWidth="260" HorizontalAlignment="Left" VerticalAlignment="Center">
             <Image ID="BoardsAppIcon" Column="0" Source="ownerbrand:boards" Width="24" Height="24" VerticalAlignment="Center" AccessibleName="Boards" />
             <Container Type="Vertical Stack" Column="1" CellGap="1">
               <Container Type="Menu" ID="BoardSwitcherMenu" HorizontalAlignment="Left">
@@ -103,7 +103,7 @@
             <Container Type="Vertical Stack" ID="NavHost" />
           </Container>
           <Container Type="Menu" Row="4" Margin="0 8 0 4" Padding="0">
-            <Button Type="Menu Item" Content="+ Add" Width="184" HorizontalAlignment="Center" HorizontalContentAlignment="Center" Interactive="{Binding CanEdit}" FontWeight="SemiBold" FontSize="14" AccessibleName="Add page or section" ID="AddNewButton" Padding="16 10" Background="{Resource CuiAccentBrush}" Foreground="{Resource CuiAccentInkBrush}" BorderWidth="0" CornerRadius="18">
+            <Button Type="Menu Item" Content="+ Add" Width="220" HorizontalAlignment="Center" HorizontalContentAlignment="Center" Interactive="{Binding CanEdit}" FontWeight="SemiBold" FontSize="14" AccessibleName="Add page or section" ID="AddNewButton" Padding="16 10" Background="{Resource CuiAccentBrush}" Foreground="{Resource CuiAccentInkBrush}" BorderWidth="0" CornerRadius="18">
               <Button Type="Menu Item" Content="New page in this section" Action="AddPage" AccessibleName="Create a page in the current section" />
               <Button Type="Menu Item" Content="New section" Action="AddSection" AccessibleName="Create a new section in this Board" />
               <Button Type="Menu Item" Content="Attach existing Write document…" Action="AddWritePage" Interactive="{Binding CanAddWritePage}" AccessibleName="Attach an existing Write document as a page" />
