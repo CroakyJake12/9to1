@@ -97,11 +97,11 @@ public sealed class PresentPageTests
         {
             window.Show(); window.UpdateLayout();
             var router = new HavenInputRouter(page.SceneRoot);
-            var addShape = page.SceneRoot.DescendantsAndSelf().First(element => element.Name == "Present.Object.AddShape");
-            page.Route.EditorHost.ScrollY = page.Route.EditorHost.MaxScrollY;
+            page.Route.SetInspectorVisible(true);
             window.UpdateLayout();
+            var addShape = page.SceneRoot.DescendantsAndSelf().First(element => element.Name == "Present.Object.AddShape");
             Click(router, addShape);
-            page.Route.EditorHost.ScrollY = 0;
+            page.Route.SetInspectorVisible(false);
             window.UpdateLayout();
 
             var shape = Assert.Single(page.Editor!.SelectedElements);

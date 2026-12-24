@@ -409,7 +409,9 @@ public sealed class PresentFullParityTests
             window.UpdateLayout();
             var buttons = scene.ObjectToolbar.DescendantsAndSelf().OfType<HavenButton>()
                 .Where(button => button.Bounds.Width > 0).ToList();
-            Assert.True(buttons.Count >= 15, $"Expected merged workspace/object toolbar buttons, got {buttons.Count}");
+            Assert.True(buttons.Count >= 7, $"Expected calm abstracted workspace toolbar buttons, got {buttons.Count}");
+            Assert.True(scene.InspectorPane.DescendantsAndSelf().OfType<HavenButton>().Count(button => button.Name?.StartsWith("Present.Object.", StringComparison.Ordinal) == true) >= 15,
+                "Expected object actions to remain accessible inside Properties inspector.");
             for (var i = 0; i + 1 < buttons.Count; i++)
             {
                 var a = buttons[i];

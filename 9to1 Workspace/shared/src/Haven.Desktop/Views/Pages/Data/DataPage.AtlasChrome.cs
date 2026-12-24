@@ -110,6 +110,8 @@ public sealed partial class DataPage
         AddMenuButton("Data.Menu.File", "File",
         [
             new("New workbook", () => _ = RunBusyAsync(() => CreateWorkbookAsync(CancellationToken.None), "create a workbook")),
+            new("Previous workbook", () => OpenWorkbookOffset(-1)),
+            new("Next workbook", () => OpenWorkbookOffset(1)),
             new("Save workbook", () => _ = SaveAsync()),
             new("Save As managed copy (.9to1d)…", () => _ = RunBusyAsync(PickSaveAsAsync, "save a managed workbook copy")),
             new("Import .xlsx…", () => _ = RunBusyAsync(PickImportAsync, "import an XLSX workbook")),
@@ -141,10 +143,12 @@ public sealed partial class DataPage
         [
             new("Sort A→Z", () => SortSpreadsheet(true)),
             new("Sort Z→A", () => SortSpreadsheet(false)),
+            new("Filter & table options", ToggleGridToolbar),
             new("Apply filter", ApplySpreadsheetFilter),
             new("Clear filter", ClearSpreadsheetFilter),
             new("Create table", CreateSpreadsheetTable),
             new("Remove table", RemoveSpreadsheetTable),
+            new("Sheet options (rename / delete)", ToggleSheetHeader),
         ]);
         AddMenuButton("Data.Menu.Tools", "Tools",
         [
@@ -209,6 +213,7 @@ public sealed partial class DataPage
         foreach (var child in ordered) toolbar.Remove(child);
         if (_spreadsheetUndoButton is not null) toolbar.Add(_spreadsheetUndoButton);
         if (_spreadsheetRedoButton is not null) toolbar.Add(_spreadsheetRedoButton);
+        toolbar.Add(AtlasButton("Data.Toolbar.Format", "Format", ToggleFormatToolbar));
         foreach (var child in ordered) toolbar.Add(child);
 
         // The chart entry created by InitializeCharting joins the trailing
@@ -221,7 +226,7 @@ public sealed partial class DataPage
         }
 
         toolbar.Add(AtlasButton("Data.Toolbar.Functions", "∑ Functions", OpenFormulaEditor));
-        toolbar.Add(AtlasButton("Data.Toolbar.Filter", "Filter", ScrollToFilter));
+        toolbar.Add(AtlasButton("Data.Toolbar.Filter", "Filter", ToggleGridToolbar));
         toolbar.Add(AtlasButton("Data.Toolbar.Sql", "SQL", ScrollToSql));
         var review = new HavenButton { Name = "Data.Toolbar.ReviewAi", Content = "Review AI edit", Variant = ButtonVariant.Secondary };
         review.Accessibility.AccessibleName = "Review AI edit";
@@ -243,11 +248,33 @@ public sealed partial class DataPage
         return button;
     }
 
-    private void ScrollToFilter()
+    private void OpenWorkbookOffset(int delta) =>
+        _ = RunBusyAsync(() => MoveWorkbookAsync(delta), delta < 0 ? "open the previous workbook" : "open the next workbook");
+
+    private void ToggleFormatToolbar() => ToggleDataStrip("Data.Format.Toolbar", "Data.Grid.Toolbar", "Data.Sheet.Header",
+        "Format: adjust fonts, alignment, borders, number format or validation.");
+
+    private void ToggleGridToolbar() => ToggleDataStrip("Data.Grid.Toolbar", "Data.Format.Toolbar", "Data.Sheet.Header",
+        "Filter & table: sort, create tables, filter the active column, freeze panes or zoom.");
+
+    private void ToggleSheetHeader() => ToggleDataStrip("Data.Sheet.Header", "Data.Format.Toolbar", "Data.Grid.Toolbar",
+        "Sheet options: rename, add or delete sheets.");
+
+    private void ToggleDataStrip(string targetName, string other1, string other2, string openedStatus)
     {
-        var toolbar = _route.Root.DescendantsAndSelf().OfType<Container>().FirstOrDefault(element => element.Name == "Data.Grid.Toolbar");
-        if (toolbar is not null) ScrollEditorToDeferred(toolbar);
-        _route.SetStatus("Filter: type a value in the grid toolbar filter box for the active column, then Apply filter. Underlying cell data is unchanged.");
+        var target = _route.Root.DescendantsAndSelf().OfType<Container>().FirstOrDefault(element => element.Name == targetName);
+        if (target is null) return;
+        var nextOpen = target.GetValue(HavenProperties.Visibility) != HavenVisibility.Visible;
+        target.SetValue(HavenProperties.Visibility, nextOpen ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        if (nextOpen)
+        {
+            foreach (var name in new[] { other1, other2 })
+            {
+                var other = _route.Root.DescendantsAndSelf().OfType<Container>().FirstOrDefault(element => element.Name == name);
+                other?.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+            }
+            _route.SetStatus(openedStatus);
+        }
     }
 
     private void ScrollToSql()

@@ -60,58 +60,79 @@ internal sealed partial class WordWriteHavenScene
         RibbonContent.Add(Format("Write.Home.Underline", "U", run?.Underline == true, WriteCharacterFormat.Underline));
         RibbonContent.Add(Format("Write.Home.Strike", "S", run?.StrikeThrough == true, WriteCharacterFormat.StrikeThrough));
 
-        var textColour = Btn("Write.Home.TextColourMenu", "Colour");
+        var textColour = Btn("Write.Home.TextColourMenu", "A");
+        textColour.Accessibility.AccessibleName = "Text colour";
         textColour.Accessibility.Description = "Choose a text colour for the selected text";
+        textColour.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 7px"));
         textColour.Invoked += (_, _) => OwnOriginalCallback(() => OpenColourMenu(
             textColour, "Text colour",
             [("Black", "#FF1C222A"), ("Blue", "#FF246BCE"), ("Red", "#FFD64545"), ("Green", "#FF238B57")],
             value => editor.SetForeground(value)));
         RibbonContent.Add(textColour);
 
-        var highlight = Btn("Write.Home.HighlightMenu", "Highlight");
-        highlight.Accessibility.Description = "Choose a highlight colour for the selected text";
-        highlight.Invoked += (_, _) => OwnOriginalCallback(() => OpenColourMenu(
-            highlight, "Highlight",
-            [("No highlight", "#00000000"), ("Yellow", "#FFFFE66D"), ("Mint", "#FFBCEFD0"), ("Pink", "#FFFFC8DD")],
-            value => editor.SetBackground(value)));
-        RibbonContent.Add(highlight);
-
-        foreach (var alignment in new[] { NotesTextAlignment.Left, NotesTextAlignment.Center, NotesTextAlignment.Right, NotesTextAlignment.Justify })
+        var alignLabel = block?.Paragraph.Alignment switch
         {
-            var shortLabel = alignment switch
-            {
-                NotesTextAlignment.Left => "L",
-                NotesTextAlignment.Center => "C",
-                NotesTextAlignment.Right => "R",
-                _ => "J"
-            };
-            var button = Btn("Write.Align." + alignment, shortLabel, block?.Paragraph.Alignment == alignment ? ButtonVariant.Primary : ButtonVariant.Ghost);
-            button.Accessibility.AccessibleName = "Align " + alignment;
-            button.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 6px"));
-            button.Invoked += (_, _) => OwnOriginalCallback(() => { editor.SetAlignment(alignment); });
-            RibbonContent.Add(button);
-        }
+            NotesTextAlignment.Center => "Align C",
+            NotesTextAlignment.Right => "Align R",
+            NotesTextAlignment.Justify => "Justify",
+            _ => "Align"
+        };
+        var alignMenu = Btn("Write.Home.AlignMenu", alignLabel);
+        alignMenu.Accessibility.AccessibleName = "Text alignment";
+        alignMenu.Invoked += (_, _) => OwnOriginalCallback(() => OpenAlignmentMenu(alignMenu));
+        RibbonContent.Add(alignMenu);
 
         var lists = Btn("Write.Home.ListsMenu", "Lists");
         lists.Accessibility.Description = "Insert a bulleted, numbered or checklist list";
         lists.Invoked += (_, _) => OwnOriginalCallback(() => OpenListsMenu(lists));
         RibbonContent.Add(lists);
 
+        var paragraph = Btn("Write.Home.ParagraphMenu", "Paragraph");
+        paragraph.Accessibility.AccessibleName = "Paragraph formatting: highlight, line spacing and indent";
+        paragraph.Invoked += (_, _) => OwnOriginalCallback(() => OpenParagraphMenu(paragraph, block));
+        RibbonContent.Add(paragraph);
+
         var link = Field("Write.Home.Link", "Link for selected text", "Link…");
-        link.SetValue(HavenProperties.Width, HavenLength.Px(64));
+        link.SetValue(HavenProperties.Width, HavenLength.Px(62));
         link.SetValue(HavenProperties.MinHeight, HavenLength.Px(30));
         link.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 6px"));
         link.Invalidated += (_, _) => OwnOriginalCallback(() => { if (!_suppress && link.Text.Length > 0) editor.SetLink(link.Text); });
         RibbonContent.Add(link);
-
-        var spacingValues = new[] { "1.0", "1.15", "1.5", "2.0" };
-        var spacing = Choice("Write.Home.LineSpacing", "Line spacing", spacingValues, 0);
-        spacing.SetValue(HavenProperties.MinWidth, HavenLength.Px(46));
-        spacing.SelectionChanged += (_, _) => OwnOriginalCallback(() => { if (double.TryParse(spacing.SelectedItem, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value)) editor.SetLineSpacing(value); });
-        RibbonContent.Add(spacing);
-        var outdent = Btn("Write.Home.Outdent", "Outdent"); outdent.Invoked += (_, _) => OwnOriginalCallback(() => { editor.SetLeftIndent(Math.Max(0, (block?.Paragraph.IndentLeft ?? 0) - 24)); }); RibbonContent.Add(outdent);
-        var indent = Btn("Write.Home.Indent", "Indent"); indent.Invoked += (_, _) => OwnOriginalCallback(() => { editor.SetLeftIndent((block?.Paragraph.IndentLeft ?? 0) + 24); }); RibbonContent.Add(indent);
         AddContextualAuthoringControls(block);
+    }
+
+    private void OpenAlignmentMenu(HavenElement anchor)
+    {
+        if (_editor is null) return;
+        DismissPopup();
+        var items = new[]
+        {
+            new PopupMenuItem("Align left", () => OwnOriginalCallback(() => _editor.SetAlignment(NotesTextAlignment.Left))),
+            new PopupMenuItem("Align center", () => OwnOriginalCallback(() => _editor.SetAlignment(NotesTextAlignment.Center))),
+            new PopupMenuItem("Align right", () => OwnOriginalCallback(() => _editor.SetAlignment(NotesTextAlignment.Right))),
+            new PopupMenuItem("Justify", () => OwnOriginalCallback(() => _editor.SetAlignment(NotesTextAlignment.Justify)))
+        };
+        ShowPopup(anchor, items, "Write.Toolbar.AlignMenu", "Alignment");
+    }
+
+    private void OpenParagraphMenu(HavenElement anchor, NotesBlock? block)
+    {
+        if (_editor is null) return;
+        DismissPopup();
+        var items = new[]
+        {
+            new PopupMenuItem("Highlight · None", () => OwnOriginalCallback(() => _editor.SetBackground("#00000000"))),
+            new PopupMenuItem("Highlight · Yellow", () => OwnOriginalCallback(() => _editor.SetBackground("#FFFFE66D"))),
+            new PopupMenuItem("Highlight · Mint", () => OwnOriginalCallback(() => _editor.SetBackground("#FFBCEFD0"))),
+            new PopupMenuItem("Highlight · Pink", () => OwnOriginalCallback(() => _editor.SetBackground("#FFFFC8DD"))),
+            new PopupMenuItem("Line spacing · 1.0", () => OwnOriginalCallback(() => _editor.SetLineSpacing(1.0))),
+            new PopupMenuItem("Line spacing · 1.15", () => OwnOriginalCallback(() => _editor.SetLineSpacing(1.15))),
+            new PopupMenuItem("Line spacing · 1.5", () => OwnOriginalCallback(() => _editor.SetLineSpacing(1.5))),
+            new PopupMenuItem("Line spacing · 2.0", () => OwnOriginalCallback(() => _editor.SetLineSpacing(2.0))),
+            new PopupMenuItem("Outdent", () => OwnOriginalCallback(() => _editor.SetLeftIndent(Math.Max(0, (block?.Paragraph.IndentLeft ?? 0) - 24)))),
+            new PopupMenuItem("Indent", () => OwnOriginalCallback(() => _editor.SetLeftIndent((block?.Paragraph.IndentLeft ?? 0) + 24)))
+        };
+        ShowPopup(anchor, items, "Write.Toolbar.ParagraphMenu", "Paragraph");
     }
 
     private void OpenColourMenu(HavenElement anchor, string title, (string Label, string Value)[] colours, Action<string> apply)

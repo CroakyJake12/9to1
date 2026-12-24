@@ -342,9 +342,11 @@
             </Container>
           </Button>
         </Container>
-        <Input ID="LandingSearchBox" Type="Text" PlaceholderText="Search boards and recent pages" AccessibleName="Search boards and recent pages" MaxWidth="420" HorizontalAlignment="Left" Width="300" Height="36" MinHeight="36" VerticalContentAlignment="Center" Value="{Binding LandingSearchQuery}" WriteBack="True" />
         <Text Text="{Binding RecentBoardStatus}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Recent boards status" />
-        <Text Text="Recent boards" FontSize="20" FontWeight="SemiBold" Margin="0 14 0 0" />
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="16" Margin="0 14 0 0">
+          <Text Text="Recent boards" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <Input ID="LandingSearchBox" Column="1" Type="Text" PlaceholderText="Search boards and recent pages" AccessibleName="Search boards and recent pages" Width="280" Height="36" MinHeight="36" VerticalContentAlignment="Center" VerticalAlignment="Center" Value="{Binding LandingSearchQuery}" WriteBack="True" />
+        </Container>
         <If Condition="{Binding RecentBoardsLoaded, fallback=false}">
         <If Condition="{Binding HasRecentBoards}">
           <Container Type="Wrap" CellGap="12" Role="list" AccessibleName="Recent boards">

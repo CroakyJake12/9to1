@@ -242,7 +242,8 @@ public sealed class DataPageTests
             Assert.Same(spreadsheet, Assert.Single(page.Route.GridHost.Children.OfType<DataSpreadsheetSurface>()));
             Assert.Same(late, sheet.Cells[0]); Assert.Same(early, sheet.Cells[1]);
             Assert.Equal("early", page.Route.CellValueInput.Text);
-            Assert.Equal("Selected cell · A4", page.Route.SelectedCellText.Content);
+            Assert.Equal("A4", page.Route.SelectedCellText.Content);
+            Assert.Equal("Selected cell A4", page.Route.SelectedCellText.Accessibility.AccessibleName);
         }
         finally { window.Content = null; window.Close(); }
     }
@@ -260,6 +261,7 @@ public sealed class DataPageTests
             window.Show(); window.UpdateLayout(); var router = new HavenInputRouter(page.SceneRoot);
             Assert.Equal("6", summary.GetCell(0, 0)!.Value); page.Route.SheetNameInput.Text = "Tax Rates";
             Assert.Equal("='Tax Rates'!A1*3", summary.GetCell(0, 0)!.Formula); Assert.Equal("'Tax Rates'!$A$1", workbook.NamedRanges[0].RefersTo); Assert.Equal("6", summary.GetCell(0, 0)!.Value); Assert.Equal("Tax Rates", workbook.Queries[0].Visual.Source); Assert.Contains("Tax Rates", workbook.Queries[0].Sql, StringComparison.Ordinal);
+            page.SceneRoot.DescendantsAndSelf().OfType<Container>().Single(element => element.Name == "Data.Sheet.Header").SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
             window.UpdateLayout(); Click(router, page.Route.DeleteSheetButton);
             Assert.Single(workbook.Sheets); Assert.Equal("Summary", workbook.Sheets[0].Name); Assert.Equal("#REF!", workbook.Sheets[0].GetCell(0, 0)!.Value); Assert.Contains(page.FormulaReport.Issues, issue => issue.Code == DataFormulaErrorCode.Reference);
         }
@@ -319,6 +321,8 @@ public sealed class DataPageTests
         {
             window.Show(); window.UpdateLayout(); var router = new HavenInputRouter(page.SceneRoot);
             var surface = Assert.Single(page.Route.GridHost.Children.OfType<DataSpreadsheetSurface>()); surface.SelectRange(0, 0, 3, 1);
+            Click(router, Assert.IsType<HavenButton>(page.SceneRoot.DescendantsAndSelf().Single(element => element.Name == "Data.Toolbar.Filter")));
+            window.UpdateLayout();
             Click(router, Assert.IsType<HavenButton>(page.SceneRoot.DescendantsAndSelf().Single(element => element.Name == "Data.Grid.Table.Create")));
             var definition = Assert.Single(page.Workbook!.Tables); Assert.Equal(0, definition.Range.StartRow); Assert.Equal(3, definition.Range.EndRow); Assert.True(definition.HasHeaders);
 

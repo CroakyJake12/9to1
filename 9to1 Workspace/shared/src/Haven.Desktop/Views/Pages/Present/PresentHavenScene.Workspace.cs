@@ -419,6 +419,10 @@ internal sealed partial class PresentHavenScene
         WorkspacePill.Add(AdvancedButton);
         PropertiesButton = ActionButton("Present.Workspace.Properties", "Properties", ButtonVariant.Ghost, ToggleInspector);
         PropertiesButton.Accessibility.AccessibleName = "Toggle Properties inspector";
+        HavenButton arrange = null!;
+        arrange = ActionButton("Present.Workspace.Arrange", "Arrange", ButtonVariant.Ghost, () => ShowArrangeMenu(arrange));
+        arrange.Accessibility.AccessibleName = "Arrange selected objects";
+        WorkspacePill.Add(arrange);
         WorkspacePill.Add(PropertiesButton);
         MoreButton = ActionButton("Present.Workspace.More", "More", ButtonVariant.Ghost, () => ShowMoreMenu(MoreButton));
         MoreButton.Accessibility.AccessibleName = "More commands";
@@ -665,16 +669,17 @@ internal sealed partial class PresentHavenScene
         StatusBar.Add(ZoomFitButton);
         StageHost.Add(StatusBar);
         InspectorPane.Remove(ObjectToolbar);
-        // Atlas has a single editing toolbar row (spec s8.B.c.i.1/i.7), so the
-        // workspace pill's real buttons move into the object toolbar row and
-        // the pill container stays in the chrome collapsed. This also returns
-        // 44px of vertical space to the stage at short window heights.
+        // Atlas has a calm single editing toolbar row (spec s8.B.c.i.1/i.7):
+        // only the high-frequency workspace controls stay in the top toolbar;
+        // object commands (Text, Shape, Copy, Paste, Group, layer order, B/I/U, Fit)
+        // live abstracted inside the Insert/Arrange/More menus and the right Properties panel.
         var objectToolbarChildren = ObjectToolbar.Children.ToArray();
         foreach (var child in objectToolbarChildren) ObjectToolbar.Remove(child);
         var workspacePillChildren = WorkspacePill.Children.ToArray();
         foreach (var child in workspacePillChildren) WorkspacePill.Remove(child);
         foreach (var child in workspacePillChildren) ObjectToolbar.Add(child);
-        foreach (var child in objectToolbarChildren) ObjectToolbar.Add(child);
+        var objectActions = NewObjectActionsWrap("Present.Inspector.ObjectActions", objectToolbarChildren);
+        InspectorPane.Add(objectActions);
         WorkspacePill.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         ObjectToolbar.SetValue(HavenProperties.Row, 2);
         EditorChrome.Add(ObjectToolbar);
@@ -2000,6 +2005,15 @@ internal sealed partial class PresentHavenScene
             return;
         }
         SetStatus("Enter a zoom percentage from 10% to 400%, or Fit.");
+    }
+
+    private static Container NewObjectActionsWrap(string name, IReadOnlyList<HavenElement> children)
+    {
+        var wrap = new Container { Name = name, Layout = HavenLayout.Wrap };
+        wrap.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        wrap.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        foreach (var child in children) wrap.Add(child);
+        return wrap;
     }
 
     private void ShowInsertMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Insert menu",
