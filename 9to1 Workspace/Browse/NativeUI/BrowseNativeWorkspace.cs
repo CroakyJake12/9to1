@@ -59,7 +59,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     private int _pendingTabSelections;
     private string _groupName = "Research";
     private string _address, _find = string.Empty, _historyQuery = string.Empty, _status;
-    private bool _addressDraft, _busy, _ready, _disposed, _toolsOpen, _managePageOpen, _storagePanelOpen, _workspaceToolsOpen, _profileMenuOpen, _manageUsersOpen;
+    private bool _addressDraft, _busy, _ready, _disposed, _toolsOpen, _managePageOpen, _storagePanelOpen, _workspaceToolsOpen, _engineOptionsOpen, _diagnosticsOpen, _findPageOpen, _tabLayoutOpen, _splitOptionsOpen, _tabActionsOpen, _profileMenuOpen, _manageUsersOpen;
     private bool _wideHostChrome, _headerExtrasVisible;
     private (Color Text, Color SecondaryText, Color SelectedSurface, Color SelectedText, Color InactiveSurface)? _hostTabColours;
     private volatile bool _retiring;
@@ -315,6 +315,12 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "ManagePageOpen" => _managePageOpen,
             "StoragePanelOpen" => _storagePanelOpen,
             "WorkspaceToolsOpen" => _workspaceToolsOpen,
+            "EngineOptionsOpen" => _engineOptionsOpen,
+            "DiagnosticsOpen" => _diagnosticsOpen,
+            "FindPageOpen" => _findPageOpen,
+            "TabLayoutOpen" => _tabLayoutOpen,
+            "SplitOptionsOpen" => _splitOptionsOpen,
+            "TabActionsOpen" => _tabActionsOpen,
             "HasAnyWorkspaceTool" => _workView is not null || _taskEffectsView is not null || _manageView is not null ||
                 _organiseConversationView is not null || _outputsView is not null || _actionsView is not null ||
                 _createView is not null || _devAgentView is not null || _experimentsView is not null ||
@@ -453,6 +459,13 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "WebToolsChevron" => _toolsOpen ? "▾" : "›",
             "ManagePageChevron" => _managePageOpen ? "▾" : "›",
             "StorageChevron" => _storagePanelOpen ? "▾" : "›",
+            "WorkspaceToolsChevron" => _workspaceToolsOpen ? "▾" : "›",
+            "EngineOptionsChevron" => _engineOptionsOpen ? "▾" : "›",
+            "DiagnosticsChevron" => _diagnosticsOpen ? "▾" : "›",
+            "FindPageChevron" => _findPageOpen ? "▾" : "›",
+            "TabLayoutChevron" => _tabLayoutOpen ? "▾" : "›",
+            "SplitOptionsChevron" => _splitOptionsOpen ? "▾" : "›",
+            "TabActionsChevron" => _tabActionsOpen ? "▾" : "›",
             "DownloadOpenStatus" => _downloadFilesStatus,
             "DownloadStatus" => _snapshot.Downloads.Status,
             "CanBack" => IsActionAvailable("9to1.Browse.Back") == true,
@@ -609,7 +622,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 "9to1.Browse.EnableHistory" or "9to1.Browse.DisableHistory" or
                 "9to1.Browse.EnableTabRestore" or "9to1.Browse.DisableTabRestore" => true,
             "9to1.Browse.DiscardAddress" => _addressDraft,
-            "9to1.Browse.ToggleTools" or "9to1.Browse.ToggleManagePage" or "9to1.Browse.ToggleStoragePanel" or "9to1.Browse.ToggleWorkspaceTools" or "9to1.Browse.ToggleTabSearch" => true,
+            "9to1.Browse.ToggleTools" or "9to1.Browse.ToggleManagePage" or "9to1.Browse.ToggleStoragePanel" or "9to1.Browse.ToggleWorkspaceTools" or "9to1.Browse.ToggleEngineOptions" or "9to1.Browse.ToggleDiagnostics" or "9to1.Browse.ToggleFindPage" or "9to1.Browse.ToggleTabLayout" or "9to1.Browse.ToggleSplitOptions" or "9to1.Browse.ToggleTabActions" or "9to1.Browse.ToggleTabSearch" => true,
             "9to1.Browse.CloseTabSearch" => _tabSearchOpen,
             "9to1.Browse.RunPageCommand" => CanRunPageCommand(_pageCommand),
             "9to1.Browse.CloseTools" => _toolsOpen,
@@ -993,6 +1006,12 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     if (_storagePanelOpen) { _toolsOpen = false; _managePageOpen = false; }
                     break;
                 case "9to1.Browse.ToggleWorkspaceTools": _workspaceToolsOpen = !_workspaceToolsOpen; break;
+                case "9to1.Browse.ToggleEngineOptions": _engineOptionsOpen = !_engineOptionsOpen; break;
+                case "9to1.Browse.ToggleDiagnostics": _diagnosticsOpen = !_diagnosticsOpen; break;
+                case "9to1.Browse.ToggleFindPage": _findPageOpen = !_findPageOpen; break;
+                case "9to1.Browse.ToggleTabLayout": _tabLayoutOpen = !_tabLayoutOpen; break;
+                case "9to1.Browse.ToggleSplitOptions": _splitOptionsOpen = !_splitOptionsOpen; break;
+                case "9to1.Browse.ToggleTabActions": _tabActionsOpen = !_tabActionsOpen; break;
                 case "9to1.Browse.CloseTools": _toolsOpen = false; break;
                 case "9to1.Browse.ToggleProfileMenu":
                     var wasOpen = _profileMenuOpen || _manageUsersOpen;
@@ -1150,7 +1169,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (!HasOpenTransientMenu) return;
         var backToProfile = returnFromSubmenu && _manageUsersOpen;
         _manageUsersOpen = false; _profileMenuOpen = backToProfile; _windowMenuOpen = false; _tabNameEdit = null; _tabGroupMoveTabId = null;
-        if (!backToProfile) { _toolsOpen = false; _managePageOpen = false; _storagePanelOpen = false; _workspaceToolsOpen = false; }
+        if (!backToProfile) { _toolsOpen = false; _managePageOpen = false; _storagePanelOpen = false; _workspaceToolsOpen = false; _engineOptionsOpen = false; _diagnosticsOpen = false; _findPageOpen = false; _tabLayoutOpen = false; _splitOptionsOpen = false; _tabActionsOpen = false; }
         RestoreFocusAfterTabSearch = returnFromSubmenu && _tabSearchOpen;
         _tabSearchOpen = false;
         Changed();

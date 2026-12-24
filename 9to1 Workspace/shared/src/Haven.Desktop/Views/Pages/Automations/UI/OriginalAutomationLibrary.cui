@@ -9,7 +9,11 @@
     <Action name="DeleteDraftGraphConnection" command="disconnect-graph-link" parameter="{Binding draftConnection.Target}" />
     <Action name="FollowSavedGraphConnection" command="graph-node" parameter="{Binding graphConnection.Target}" />
     <Action name="RecoverPublishedAutomationGraph" command="recover-graph-publication" />
+    <Action name="ToggleCreationRecovery"><Toggle Target="CreationRecoveryOpen" /></Action>
+    <Action name="ToggleLifecycleActions"><Toggle Target="LifecycleActionsOpen" /></Action>
   </Actions>
+  <Variable Type="bool" ID="CreationRecoveryOpen">False</Variable>
+  <Variable Type="bool" ID="LifecycleActionsOpen">False</Variable>
   <Page id="saved-automation-library" AccessibleName="Saved automation library" Background="{Resource CuiWorkspaceBrush}">
     <Container Type="Grid" ColumnSizes="232 1fr" RowSizes="Auto 1fr" id="automation-library-atlas-layout">
       <Container Type="Vertical Stack" Column="1" MinHeight="64" Padding="20,10" CellGap="4" Background="{Resource CuiPanelBrush}">
@@ -39,7 +43,7 @@
       <Container Type="Vertical Stack" Row="1" Column="1" id="automation-library-atlas-detail" Padding="20,16" CellGap="14" VerticalScrolling="True" HorizontalScrolling="False">
         <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding HasCreationSource}" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="16">
           <Text Text="Create an Automation Draft" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
-          <Text Text="Save the first step: a named, disabled Automation with an empty canonical graph Draft. Home reviews the graph and saved definition separately. This does not configure a schedule or run the Automation." TextWrapping="Wrap" FontWeight="550" />
+          <Text Text="Save a disabled draft for Home review. No schedule is configured or started." TextWrapping="Wrap" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" />
           <Input id="automation-library-new-name" Type="Text" PlaceholderText="Name your new Automation" Value="{Binding NewAutomationName, Mode=TwoWay}" Interactive="{Binding CanNameNewAutomation}" AccessibleName="New Automation name" MinHeight="36" />
           <Container Type="Wrap" CellGap="8">
             <Button id="automation-library-create-draft" action="create-draft" Interactive="{Binding CanCreateDraft}" HorizontalAlignment="Left" MinHeight="38" CornerRadius="12" Padding="16,8" FontSize="13" FontWeight="700" AccentRole="Primary">Create Draft</Button>
@@ -47,14 +51,17 @@
             <Button id="automation-library-refresh-creations" action="refresh-creations" Interactive="{Binding CanRefreshCreations}" HorizontalAlignment="Left" MinHeight="38" CornerRadius="12" Padding="14,8" FontSize="13" FontWeight="600">Check creations</Button>
           </Container>
           <Text id="automation-library-creation-status" Text="{Binding CreationStatus}" TextWrapping="Wrap" AccessibleName="Automation creation status" FontWeight="550" />
-          <Text Text="After an interruption, refresh the saved library, then check the original creation. Recovery observes the same IDs and receipts; it does not repeat graph publication or run the Automation." TextWrapping="Wrap" FontWeight="550" />
-          <Repeat Source="{Binding CreationRows}" As="creation" Key="{Binding creation.Key}">
-            <Container Type="Vertical Stack" CellGap="4" Margin="0,0,0,8">
-              <Text Text="{Binding creation.Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
-              <Text Text="{Binding creation.Identity}" TextWrapping="Wrap" FontWeight="550" />
-              <Button action="RecoverOriginalAutomationCreation" Interactive="{Binding creation.CanRecover}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Review original creation recovery</Button>
-            </Container>
-          </Repeat>
+          <Button id="automation-library-recovery-toggle" action="ToggleCreationRecovery" Selected="{Binding CreationRecoveryOpen}" HorizontalAlignment="Left" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="4 2" FontSize="12" FontWeight="600" Color="{Resource CuiTextSoftBrush}">Creation recovery</Button>
+          <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding CreationRecoveryOpen}">
+            <Text Text="After an interruption, refresh the saved library, then check the original creation. Recovery observes the same IDs and receipts; it does not repeat graph publication or run the Automation." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" FontWeight="500" />
+            <Repeat Source="{Binding CreationRows}" As="creation" Key="{Binding creation.Key}">
+              <Container Type="Vertical Stack" CellGap="4" Margin="0,0,0,8">
+                <Text Text="{Binding creation.Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <Text Text="{Binding creation.Identity}" TextWrapping="Wrap" FontWeight="550" />
+                <Button action="RecoverOriginalAutomationCreation" Interactive="{Binding creation.CanRecover}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Review original creation recovery</Button>
+              </Container>
+            </Repeat>
+          </Container>
         </Container>
         <Container Type="Vertical Stack" CellGap="14">
           <Text id="automation-library-selected-name" Text="{Binding SelectedName}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -218,12 +225,16 @@
           </Container>
           <Text id="automation-graph-publication-status" Text="{Binding GraphPublicationStatus}" TextWrapping="Wrap" AccessibleName="Automation graph publication status" FontWeight="550" />
           <Text Text="{Binding Review}" TextWrapping="Wrap" FontWeight="550" />
-          <Text Text="Recovering legacy settings marks them for attention and disables execution. Saving edits or disabling also requires individual Home approval. Running requires separate setup and approval." TextWrapping="Wrap" FontWeight="550" />
-          <Button id="automation-library-recover" action="recover" Interactive="{Binding CanRecover}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Review saved settings</Button>
-          <Button id="automation-library-disable" action="disable" Interactive="{Binding CanDisable}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Disable saved automation</Button>
-          <Button id="automation-library-archive" action="archive" Interactive="{Binding CanArchive}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Archive disabled automation</Button>
-          <Button id="automation-library-restore" action="restore" Interactive="{Binding CanRestore}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Restore as disabled</Button>
-          <Text Text="Archive and Restore each require individual Home review. They preserve the Automation identity, graph and run history. Restore keeps execution disabled and does not schedule a run." TextWrapping="Wrap" FontWeight="550" />
+          <Button id="automation-library-lifecycle-toggle" action="ToggleLifecycleActions" Selected="{Binding LifecycleActionsOpen}" HorizontalAlignment="Left" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="4 2" FontSize="12" FontWeight="600" Color="{Resource CuiTextSoftBrush}">Recovery &amp; archive actions</Button>
+          <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding LifecycleActionsOpen}" Padding="12" CornerRadius="12" Background="{Resource CuiPanelBrush}">
+            <Text Text="Recovering, saving, disabling, archiving and restoring each require individual Home approval and keep execution disabled." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" FontWeight="500" />
+            <Container Type="Wrap" CellGap="8">
+              <Button id="automation-library-recover" action="recover" Interactive="{Binding CanRecover}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Review saved settings</Button>
+              <Button id="automation-library-disable" action="disable" Interactive="{Binding CanDisable}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Disable saved automation</Button>
+              <Button id="automation-library-archive" action="archive" Interactive="{Binding CanArchive}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Archive disabled automation</Button>
+              <Button id="automation-library-restore" action="restore" Interactive="{Binding CanRestore}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Restore as disabled</Button>
+            </Container>
+          </Container>
           <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding HasEditSelection}" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="16">
             <Text Text="Edit saved settings" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
             <Text Text="Edit a recovered, disabled automation. Save sends these exact changes to Home for review and keeps execution disabled. Discard unsaved edits before switching rows or refreshing." TextWrapping="Wrap" FontWeight="550" />

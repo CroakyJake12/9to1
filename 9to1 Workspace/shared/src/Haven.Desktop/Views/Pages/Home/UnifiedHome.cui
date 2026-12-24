@@ -25,7 +25,7 @@
           </Button>
           <Container id="home-rail-nav" Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="0" Padding="0 3 0 0">
             <Button id="home-explore" Action="home.explore" AccessibleName="Explore" Tooltip="{Binding rail.exploreTooltip}" Selected="{Binding rail.exploreSelected}" IsEnabled="{Binding rail.exploreAvailable, fallback=false}"
-                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="38" Padding="{Binding rail.itemPadding}" Margin="0 1"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
@@ -35,7 +35,7 @@
               </Container>
             </Button>
             <Button id="home-dashboard" Action="home.dashboard" AccessibleName="Dashboard" Tooltip="Dashboard" Selected="{Binding rail.dashboardSelected}"
-                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="38" Padding="{Binding rail.itemPadding}" Margin="0 1"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
@@ -45,7 +45,7 @@
               </Container>
             </Button>
             <Button id="home-newtab" Action="home.newtab" AccessibleName="New Tab" Tooltip="New Tab" Selected="{Binding rail.newtabSelected}"
-                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="38" Padding="{Binding rail.itemPadding}" Margin="0 1"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
@@ -55,9 +55,9 @@
               </Container>
             </Button>
             <Text id="home-rail-workspace" Text="Workspace" FontSize="14" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}"
-                  Margin="14 22 0 11" IsVisible="{Binding rail.showLabels, fallback=false}" />
+                  Margin="14 10 0 6" IsVisible="{Binding rail.showLabels, fallback=false}" />
             <Button id="home-library" Action="home.files" AccessibleName="Files" Tooltip="Files" IsEnabled="{Binding rail.filesAvailable, fallback=false}"
-                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="38" Padding="{Binding rail.itemPadding}" Margin="0 1"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
@@ -67,7 +67,7 @@
               </Container>
             </Button>
             <Button id="home-assistants" Action="home.assistants" AccessibleName="Assistants" Tooltip="Assistants" Selected="{Binding rail.assistantsSelected}" IsEnabled="{Binding rail.assistantsAvailable, fallback=false}"
-                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="38" Padding="{Binding rail.itemPadding}" Margin="0 1"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
@@ -77,7 +77,7 @@
               </Container>
             </Button>
             <Button id="home-specialists" Action="home.specialists" AccessibleName="Specialists" Tooltip="{Binding rail.specialistsTooltip}" Selected="{Binding rail.specialistsSelected}" IsEnabled="{Binding rail.specialistsAvailable, fallback=false}"
-                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="38" Padding="{Binding rail.itemPadding}" Margin="0 1"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
@@ -87,9 +87,9 @@
               </Container>
             </Button>
             <Text id="home-rail-discover" Text="Discover" FontSize="14" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}"
-                  Margin="14 22 0 11" IsVisible="{Binding rail.showLabels, fallback=false}" />
+                  Margin="14 10 0 6" IsVisible="{Binding rail.showLabels, fallback=false}" />
             <Button id="home-apps" Action="home.apps" AccessibleName="9to1 Apps" Tooltip="9to1 Apps" Selected="{Binding rail.appsSelected}"
-                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="38" Padding="{Binding rail.itemPadding}" Margin="0 1"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
@@ -99,7 +99,7 @@
               </Container>
             </Button>
             <Button id="home-models" Action="home.models" AccessibleName="Models" Tooltip="Models" Selected="{Binding rail.modelsSelected}"
-                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="38" Padding="{Binding rail.itemPadding}" Margin="0 1"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
@@ -109,7 +109,7 @@
               </Container>
             </Button>
             <Button id="home-mesh" Action="home.mesh" AccessibleName="Mesh" Tooltip="Mesh"
-                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="38" Padding="{Binding rail.itemPadding}" Margin="0 1"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
@@ -121,7 +121,7 @@
           </Container>
           <Container id="home-rail-footer" Row="2" Type="Vertical Stack" CellGap="0" Padding="0 14 0 0">
             <Button id="home-account" Action="home.account" AccessibleName="Account" Tooltip="Account" IsEnabled="{Binding rail.settingsAvailable, fallback=false}"
-                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="38" Padding="{Binding rail.itemPadding}" Margin="0 1"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
@@ -131,7 +131,7 @@
               </Container>
             </Button>
             <Button id="home-settings" Action="home.settings" AccessibleName="Settings" Tooltip="Settings" Selected="{Binding rail.settingsSelected}" IsEnabled="{Binding rail.settingsAvailable, fallback=false}"
-                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="40" Padding="{Binding rail.itemPadding}" Margin="0 3"
+                    MaxWidth="{Binding rail.itemWidth, fallback=52}" MinWidth="0" MinHeight="38" Padding="{Binding rail.itemPadding}" Margin="0 1"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="{Binding rail.itemContentAlignment, fallback=Left}" AccentRole="Primary"
                     Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0" CornerRadius="13">
               <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">

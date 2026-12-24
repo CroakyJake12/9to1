@@ -4,7 +4,9 @@
     <Action name="ToggleInferenceGpu" command="dulche.gpu.toggle" parameter="{Binding gpu.target}" />
     <Action name="ChooseModernGpu" command="dulche.gpu.modern" parameter="{Binding gpu.target}" />
     <Action name="ChooseV100Gpu" command="dulche.gpu.v100" parameter="{Binding gpu.target}" />
+    <Action name="ToggleAgentConcurrency"><Toggle Target="AgentConcurrencyOpen" /></Action>
   </Actions>
+  <Variable Type="bool" ID="AgentConcurrencyOpen">False</Variable>
   <Theme Name="user_preference">
     <Page AccessibleName="Dulche local inference" Background="{Resource CuiTransparentBrush}">
       <Container id="dulche-root" Type="Vertical Stack" CellGap="8" MinWidth="0" Background="{Resource CuiTransparentBrush}">
@@ -102,8 +104,9 @@
                     <Input id="dulche-profile-context" Type="Text" PlaceholderText="Number of tokens" AccessibleName="Profile context length" HorizontalAlignment="Stretch" />
                   </Container>
                 </Container>
-                <Text Text="Agent concurrency (requested; confirmed only after the service measures the budget)" FontSize="12" FontWeight="700" TextWrapping="Wrap" Margin="0 6 0 0" />
-                <Text Text="Mode: single, fixed or dynamic. Minimum context per worker is a guaranteed floor and is never shrunk to fit more workers. Leave all fields empty for the legacy single-worker profile." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Button id="dulche-agent-concurrency-toggle" Action="ToggleAgentConcurrency" Selected="{Binding AgentConcurrencyOpen}" HorizontalContentAlignment="Left" Padding="8 6" Margin="0 6 0 0" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0" FontSize="13" FontWeight="SemiBold">Agent concurrency ›</Button>
+                <Container id="dulche-agent-concurrency-section" Type="Vertical Stack" CellGap="8" IsVisible="{Binding AgentConcurrencyOpen}" Padding="8 4 0 4">
+                <Text Text="Mode: single, fixed or dynamic. Minimum context per worker is a guaranteed floor. Leave empty for single-worker." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Container Type="Wrap" CellGap="8">
                   <Container Type="Vertical Stack" Width="150" CellGap="4">
                     <Text Text="Agent concurrency mode" FontSize="12" TextWrapping="Wrap" />
@@ -141,6 +144,7 @@
                   <Button id="dulche-profile-agent-restore" Content="Restore previous allocation" AccessibleName="Restore the allocation before the last successful agent concurrency application" />
                 </Container>
                 <Text id="dulche-agent-apply-status" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Agent concurrency application status" />
+                </Container>
                 <Text id="dulche-profile-name-label" Text="New profile name" FontSize="12" TextWrapping="Wrap" />
                 <Container Type="Wrap" CellGap="8">
                   <Input id="dulche-profile-name" Type="Text" Width="210" PlaceholderText="Name this profile" AccessibleName="Profile name" />

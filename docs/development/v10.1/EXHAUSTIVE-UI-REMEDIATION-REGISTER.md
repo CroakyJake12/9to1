@@ -2,8 +2,8 @@
 
 **Owner:** `interface-engineering` (Interface Engineering & Atlas Fidelity Lead)  
 **Worktree:** `/home/jacob/Documents/GitHub/9to1-worktrees/interface-atlas-v10.1`  
-**Branch:** `interface/v10.1-atlas-fidelity` (HEAD after Wave 15: `ead7c3806`; Wave 16 committing)  
-**Consolidated review build:** `/home/jacob/Documents/GitHub/9to1-worktrees/consolidated-review-20261224` (`review/consolidated-20261224`, HEAD `55039b0f1`, running live on `:0` as `task-2450` with isolated `0600` profile `/home/jacob/.local/share/9to1-review-20261224-r2`)  
+**Branch:** `interface/v10.1-atlas-fidelity` (HEAD after Waves 17–18b: `05ba2e481`)  
+**Consolidated review build:** `/home/jacob/Documents/GitHub/9to1-worktrees/consolidated-review-20261224` (`review/consolidated-20261224`, HEAD `f2e8e63c1`, running live on `:0` with isolated `0600` profile `/home/jacob/.local/share/9to1-review-20261224-r3`)  
 **Last updated:** 2026-12-24
 
 ## 1. Authoritative Reference Notes & Discrepancies
@@ -20,8 +20,8 @@
 
 - **Bundled font verification:** `framework/CUI/Runtime/CakeOS.Cui.Runtime.csproj:26-29` links all 11 static TTF weights from `9to1 Workspace/shared/src/Haven.Desktop/Assets/Fonts/MontserratStatic/*.ttf` (`Regular`, `Medium`, `SemiBold`, `Bold`, `ExtraBold`, `Black`, plus Italics) as `AvaloniaResource`. Confirmed live on Linux (`repro-p0/01-start.png`, `repro-p0-3/01-home.png`): Montserrat renders crisply with strong heading weights.
 - **Shared role tokens:** `CuiAtlasDensityRoles.cs` defines `PageTitle=900`, `SectionTitle=900`, `SectionLabel=750`, `Command=700`, `Navigation=700`, `SelectedNavigation=800`, `FieldLabel=700`, `DialogHeading=850`. `CuiThemeResourceApplier.cs:291-293` sets `CuiButtonFontSize=13d`, `CuiButtonFontWeight=750`.
-- **Global typography audit progress (Wave 13):**
-  1. **`251` literal `FontSize="8..11"` overrides eliminated** across 41 owned `.cui` files (including `Discover.cui` 41, `ModelPicker.cui` 24, `ChatComposer.cui` 22, `WorkDocumentContext.cui` 18, `TaskInventory.cui` 13, `ChatConversationTools.cui` 10, `Integrations.cui` 10, `OrganiseConversation.cui` 10, `TaskEffectActivity.cui` 10, `EditableOutputs.cui` 9, `CreateWorkspace.cui` 9, `Experiments.cui` 8, `BlitzWorkspace.cui` 8, `SpaceTaskWidget.cui` 8, `Home.cui` 7, `Boards.cui` 6, `CanvasWorkspace.cui` 6, `DevelopmentAgent.cui` 6, `ActionsReview.cui` 6, `FilesBrowser.cui` 5, etc.). Remaining literal `<= 11` hits are scoped to `GamesWorkspace.cui` (157 — coordinate w/ `games-unreal`), `Dev/UI/Developer*.cui` (87 — coordinate w/ `product-engineering`), and the `action-shelf-position` dot indicator (`font-size="9"` in `ChatComposer.cui`).
+- **Global typography audit progress (Waves 13–19):**
+  1. **`269` literal `FontSize="8..11"` overrides eliminated** (`251` across 41 owned `.cui` files + `18` across 12 `.hui` files including `ChatAddMenu.hui`, `ChatAssistantMessage.hui`, `ChatToolActivity.hui`, `Plan*.hui`, `Imagine*.hui`, `Studio*.hui`, `AgentCatalogCard.hui`). Remaining literal `<= 11` hits are scoped to `GamesWorkspace.cui` (157 — `R-0033`), `Dev/UI/Developer*.cui` (87 — `R-0034`), and the `action-shelf-position` dot indicator (`font-size="9"` in `ChatComposer.cui`).
   2. Muddy low-contrast **disabled primary button pills** fixed globally via `CuiDisabledPrimaryBrush` / `CuiDisabledPrimaryForegroundBrush` (`CuiThemeResourceApplier.cs`, `CuiPropertyPresentation.cs`), preserving `CuiComicDisabledBrush` and High Contrast (`97/97` tests passing).
   3. Bundled `Montserrat` added to `BoardsAdaptiveToolbar.cui` & `AdaptiveToolbar.cs`; `SliderDefaults` refined (`18/34px` -> `6/16px`) across `Haven.UI`.
 - **Zero literal `FontWeight="100|200|300|Thin|ExtraLight|UltraLight|Light"`** found in `9to1 Workspace/`.
@@ -189,18 +189,18 @@ Permitted statuses: `Discovered`, `Reproduced`, `In progress`, `Awaiting depende
 | `UI-009` | Chat | Chat Groups empty | Bare `"No saved Chat groups are available."` text without icon/explanation/CTA | P2 | 03 | **Verified** (`verify-w13/05-chat-groups.png`) | `interface-engineering` |
 | `UI-010` | Chat | Focused composer | Harsh bright-blue outer focus ring; tight top padding around `"Ask anything"` | P2 | 04 | **Verified** (`verify-w17b/07a-chat-focused.png` — `composer-input` `FontWeight="500"` crisp placeholder) | `interface-engineering` |
 | `UI-011` | Chat | Emoji trigger | Cat/weather emoji button (note: `EmojiIconCandidates` `RandomOnce` preserved per owner tests `ChatComposerNativeEmojiFontTests` & `ChatComposerCompiledTransportTests`) | P3 | 04, 26 | Owner-approved deferral | `interface-engineering` (owner test contract) |
-| `UI-012` | Chat | Permissions popover | Slight overlap with composer top-right; plain small `x` close button | P2 | 05 | Discovered | `interface-engineering` |
-| `UI-013` | Chat | Attach popover | Tiny blue `x`; tight bottom edge against composer | P2 | 06 | Implemented (`haven-context-attach-close` `16px`/`28×28`) | `interface-engineering` |
+| `UI-012` | Chat | Permissions popover | Slight overlap with composer top-right; plain small `x` close button | P2 | 05 | **Verified** (`verify-w19b/05-chat-permissions.png` — crisp white `×`, zero overlap) | `interface-engineering` |
+| `UI-013` | Chat | Attach popover | Tiny blue `x`; tight bottom edge against composer | P2 | 06 | **Verified** (`verify-w20/01-chat-attach.png` — `ChatAddMenu.hui` `Variant="Ghost"`, crisp white `18px` `×`, clean spacing above composer) | `interface-engineering` |
 | `UI-014` | Chat | Formatting toolbar | Thin/slanted `I`, tiny `×`, tight blue `Aa` outline | P3 | 07 | **Verified** (`verify-w18b/02-chat-format.png` — crisp `B`, SemiBold `I`, `{ }`, `×`) | `interface-engineering` |
 | `UI-015` | Chat | Emoji picker | Expands inline inside `composer-body` (~40% viewport height!) instead of floating popover | P1 | 08 | Reproduced (`ChatComposer.cui:277`; compact width verified, moving to floating portal deferred pending viewport test check) | `interface-engineering` |
 | `UI-016` | Chat | Emoji picker | Opening emoji leaves formatting toolbar open above it (`Effects` missing mutual exclusion) | P1 | 08 | **Verified** (`verify-w18b/02-chat-format.png` -> `03-chat-emoji.png` — `emoji-closes-formatting` & `formatting-closes-emoji`) | `interface-engineering` |
 | `UI-017` | Chat | Emoji picker | `MaxWidth="320"` grid leaves huge empty margin; stale `"Permissions: Ask for approval"` tooltip | P2 | 08 | **Verified** (`verify-w18b/03-chat-emoji.png` — compact `420px` left-aligned 6-column grid + pager) | `interface-engineering` |
-| `UI-018` | Chat | Pinned Summary | Tight `Pin`/`×`, sparse copy | P3 | 09 | Implemented (`chat-tools-close` `16px`) | `interface-engineering` |
+| `UI-018` | Chat | Pinned Summary | Tight `Pin`/`×`, sparse copy | P3 | 09 | **Verified** (`verify-w19b/02-chat-pinned.png` — crisp `Pin` + white `×`, clean copy) | `interface-engineering` |
 | `UI-019` | Chat | Options | Cramped rows; low-contrast disabled `Compact context` & `Save permissions` | P2 | 10 | **Verified** (`verify-w16/05-chat-options.png` — `AccentRole="Primary"`, crisp slate disabled pill & `×`) | `interface-engineering` |
-| `UI-020` | Chat | Advanced Options | Thick/blurry `Outputs` icon, dim `Task workspace` | P3 | 11 | Discovered | `interface-engineering` |
+| `UI-020` | Chat | Advanced Options | Thick/blurry `Outputs` icon, dim `Task workspace` | P3 | 11 | **Verified** (`verify-w19b/03-chat-more.png` — all 6 vector icons crisp, unavailable `Task workspace` appropriately muted) | `interface-engineering` |
 | `UI-021` | Shell | Notifications (1 unread) | Lowercase `chat` metadata, generous card gap, missing app icon | P3 | 12 | **Verified** (`verify-w12d/05-notifications.png`; source capitalized + `12px`/`28px`) | `interface-engineering` |
 | `UI-022` | Shell | Top bar `Ask` button | Label changes from `"Ask"` to raw `"Close"` when panel is open | P1 | 13, 14, 21 | **Verified** (`verify-w12b/04-ask-open.png`) | `interface-engineering` |
-| `UI-023` | Shell | Haven contextual agent | `"Ask about this page."` lacks input box border/hint; controls pushed far right; cramped `Spaces Details ×` pills | P2 | 13 | Implemented (`BrowseContextAgentCloseButton` `16px`, `haven-context-pill` `Padding="10 5"` `CellGap="6"`) | `interface-engineering` |
+| `UI-023` | Shell | Haven contextual agent | `"Ask about this page."` lacks input box border/hint; controls pushed far right; cramped `Spaces Details ×` pills | P2 | 13 | **Verified** (`verify-w19b/01-context-agent.png` — roomier pills, `FontWeight=500` placeholder, crisp `×`) | `interface-engineering` |
 | `UI-024` | Shell | Profile menu | `"Account/User"` placeholder text when signed out | P3 | 15 | **Verified** (`verify-w14/03-profile.png` — `"Local profile"`) | `interface-engineering` |
 | `UI-025` | Shell | Profile menu > Browser Tools | Bright focus ring on `Browser Tools`, chunky engine/site pills inside 300px popover | P2 | 15 | **Verified** (`verify-w17/04-profile-tools.png` — concise `Firefox`/`Chromium`/`Reset` labels & cleaner padding) | `interface-engineering` |
 | `UI-026` | Shell | Compact Model Picker | Duplicate outer grey `"Close"` button (`PanelShowHeaderClose` excludes only `_isNotificationPopover`, not `IsCompactModelPicker`) | P1 | 16 | **Verified** (`verify-w12b/03-model-picker.png`) | `interface-engineering` |
@@ -215,7 +215,7 @@ Permitted statuses: `Discovered`, `Reproduced`, `In progress`, `Awaiting depende
 | `UI-035` | Translate | Main workspace | Renders generic Chat clone instead of dedicated language-pair translation UI | P1 | 26 | **Awaiting dependency (`R-0032`)** | `interface-engineering` / `product-engineering` |
 | `UI-036` | Spaces | Space selector popover | Detached centered menu; mixed center-aligned & left-aligned rows | P1 | 27 | **Verified** (`verify-w18b/01-spaces-overflow.png` — `Overlay Float` + removed `<If>` wrapper; anchored flush `RightOf` trigger, all rows left-aligned; `Manage Spaces` card buttons baseline-aligned in `verify-w18/03-manage-spaces.png`) | `interface-engineering` |
 | `UI-037` | Apps | Work group grid | `Canvas` orphaned on row 5 alone under `Work` | P3 | 28 | **Verified** (`verify-w18/01-apps-1920.png` — 4 columns at `>1360px`; `Write`/`Present`/`Boards`/`Canvas` balanced on 1 row) | `interface-engineering` |
-| `UI-038` | Settings | Installed Apps | Sparse right pane (`Home app library` + unavailable copy) | P3 | 29 | Implemented (`HomeSettingsCatalog.cs` links to Models, Notifications, Files, Automations) | `interface-engineering` |
+| `UI-038` | Settings | Installed Apps | Sparse right pane (`Home app library` + unavailable copy) | P3 | 29 | **Verified** (`verify-w26/04-installed-apps-page.png` — 5 aligned links + honest footer; `14/14` Settings tests pass) | `interface-engineering` |
 | `UI-039` | Explore | Landing | Large empty center void | P2 | 30 | **Verified** (`verify-w14/01-explore.png` — grounded heading, bordered pills, no redundant eyebrow) | `interface-engineering` |
 | `UI-040` | Shared | Disabled primary pills | Muddy low-contrast disabled blue pills (`Find an app`, `Ask AI`, `Create Specialist`, `Check and create`, etc.) | P2 | 30, 32, 34, 41 | **Verified** (`CuiDisabledPrimaryBrush`, `97/97` tests, `verify-w12d/01-automations.png`, `06-explore.png`) | `interface-engineering` |
 | `UI-041` | Dashboard | `audio.cpp-gguf` / Glance | Narrow card width, dense 2-line hardware string, `Your day at a glance` peek clipped | P2 | 31 | **Verified** (`verify-w17b/01b-dashboard-scroll.png` — `ItemRow`/`ItemColumn` on `<Repeat>`; all 3 cards side-by-side + clean GPU summary; anti-stacking assertion added to `HomeDashboardCuiRenderTests`) | `interface-engineering` |
@@ -242,11 +242,11 @@ Permitted statuses: `Discovered`, `Reproduced`, `In progress`, `Awaiting depende
 | `UI-062` | Boards | Board menu | Slight overlap on toolbar `+ Add` | P3 | 51 | **Verified** (`verify-scale/01-boards-menu-clear.png` — sits cleanly inside sidebar) | `interface-engineering` |
 | `UI-063` | Boards | Highlight color menu | Missing color swatch dots beside color names | P2 | 53 | **Verified** (`verify-swatches/01-boards-highlight.png` — crisp `⊘ None` + 7 colored vector dots) | `interface-engineering` |
 | `UI-064` | Boards | Font dropdown | Lists Windows fonts (`Segoe UI`, `Times New Roman`, `Cascadia Mono`, `Inter`) and omits bundled `Montserrat` | P2 | 54 | **Verified** (`verify-w13b/04-boards-fonts.png`) | `interface-engineering` |
-| `UI-065` | Shared | Literal small `FontSize<=11` | `251` of `518` literal `FontSize="8..11"` overrides upgraded to `12` across 41 owned `.cui` files (`0` build errors; verified in `verify-w13/08-models.png`). Remaining: `GamesWorkspace.cui` (157), `Dev/UI/Developer*.cui` (87), `action-shelf-position` dots (1). | P2 | All | In progress (owned clean files complete; coord `games-unreal` & `product-engineering`) | `interface-engineering` |
+| `UI-065` | Shared | Literal small `FontSize<=11` | `269` literal `FontSize="8..11"` overrides upgraded to `12` across 53 owned `.cui`/`.hui` files (`0` build errors; verified zero remaining non-Donor/non-Games/non-Dev hits). Remaining: `GamesWorkspace.cui` (157, `R-0033`), `Dev/UI/Developer*.cui` (87, `R-0034`), `action-shelf-position` dots (1). | P2 | All | In progress (owned clean files complete; coord `games-unreal` & `product-engineering`) | `interface-engineering` |
 | `UI-066` | Work | `CaptureActiveWorkDocument()` | Fallback reports `"Write · Write | current | Current view"` | P2 | — | Implemented (`App.UnifiedWorkspaceHost.cs:715` returns `null` for Write Start) | `interface-engineering` |
 | `UI-067` | Games | Manage Game empty card | Centered empty card misaligned with left-aligned buttons (`GamesWorkspace.cui:50`) | P3 | — | Discovered | `interface-engineering` + `games-unreal` |
-| `UI-068` | Settings | Sandbox (`D-0063`) | Missing direct links to Agent test permissions, command review, Virtual Device, permission registry (`HomeSettingsCatalog.cs:64-66`) | P3 | — | Implemented (`HomeSettingsCatalog.cs:64-68`) | `interface-engineering` |
-| `UI-069` | Shell | 125%/150% scale (`D-0067`) | Needs live verification across 100%, 125%, 150% after Waves 11–15 | P2 | — | In progress (`125%`/`150%` Welcome verified in `verify-scale/02-03.png`; inner apps pending second pass) | `interface-engineering` |
+| `UI-068` | Settings | Sandbox (`D-0063`) | Missing direct links to Agent test permissions, command review, Virtual Device, permission registry (`HomeSettingsCatalog.cs:64-66`) | P3 | — | **Verified** (`verify-w26/02-sandbox-page.png` — Files/Commands/Browser/Device use controls verified; `R-0028` `Deny` mode still pending platform-engineering) | `interface-engineering` |
+| `UI-069` | Shell | 125%/150% scale (`D-0067`) | Needs live verification across 100%, 125%, 150% after Waves 11–18b | P2 | — | **Verified** (`verify-scale/02-03.png` Welcome + `verify-scale-inner/01-04.png` Apps & Spaces at 125%/150%, zero clipping/stderr) | `interface-engineering` |
 | `UI-070` | Settings | `D-0064`, `D-0066`, `D-0071` | Appearance Layout hub, Create Theme split view, generic Settings app pages | P3 | — | Awaiting dependency / Discovered | `interface-engineering` / `product-engineering` |
 | `UI-071` | Automations | Library rail | Search placeholder `"Search automations"` clipped in narrow rail | P3 | — | **Verified** (`verify-w12d/01-automations.png`) | `interface-engineering` |
 | `UI-072` | Automations | Library rail | Full-width stacked draft/history action buttons | P3 | — | **Verified** (`verify-w12d/01-automations.png`) | `interface-engineering` |
@@ -260,37 +260,35 @@ Permitted statuses: `Discovered`, `Reproduced`, `In progress`, `Awaiting depende
 
 | Application | Discovered Screens | Inspected | Visually Verified (Post-Fix) | Atlas Compared | Defects Open (Unblocked) | Defects Blocked | Defects Verified | Themes Verified | Responsive Verified | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Haven Shared Shell | 12 | 12 | 6 (Waves 11–12) | 6 | 3 | 0 | 6 (`UI-021`, `022`, `026` + W11) | Pending | Pending | In progress |
-| Home / New Tab | 3 | 2 | 1 (`verify-w12e`) | 1 | 0 (`UI-040` verified) | 0 | 1 | Pending | Pending | Needs theme/scale pass |
-| Explore | 2 | 2 | 1 (`verify-w12d/06`) | 1 | 1 (`UI-039`) | 0 | 1 (`UI-040`) | Pending | Pending | In progress |
-| Dashboard | 2 | 1 | 0 | 0 | 1 (`UI-041`) | 0 | 0 | Pending | Pending | In progress |
-| Apps | 3 | 3 | 1 | 1 | 2 (`UI-037`, `043`) | 0 | 0 | Pending | Pending | In progress |
-| Models | 3 | 2 | 1 (`verify-w13/08`) | 1 | 1 (`UI-044`) | 0 | 0 (fonts upgraded) | Pending | Pending | In progress |
-| Specialists | 2 | 1 | 0 | 0 | 0 (`UI-040` verified) | 0 | 1 | Pending | Pending | Needs theme/scale pass |
-| Settings | 10 | 2 | 0 | 0 | 3 (`UI-038`, `068` impl, `070`) | 1 (`R-0028`) | 0 | Pending | Pending | In progress |
-| Files | 4 | 1 | 0 | 0 | 1 (`UI-042`) | 0 | 0 | Pending | Pending | In progress |
-| Chat / Spaces | 14 | 12 | 3 (`04-spaces`, `05-groups`, `06-spec`) | 3 | 13 | 1 (`UI-011` deferral) | 2 (`UI-008`, `009`) | Pending | Pending | In progress |
-| Agent | 3 | 1 | 0 | 0 | 1 (`UI-027`) | 0 | 0 | Pending | Pending | In progress |
-| Study | 5 | 5 | 4 (`w12f/07`, `w13/02-04`, `w13b/02`) | 4 | 0 | 0 | 5 (`UI-028..032`) | Pending | Pending | Needs theme/scale/2nd pass |
-| Research | 4 | 2 | 1 (`verify-w12e/05`) | 1 | 1 (`UI-034`) | 0 | 1 (`UI-033`) | Pending | Pending | In progress |
-| Shopping | 3 | 1 | 1 (`verify-w12f/08`) | 1 | 0 | 0 | 1 (`UI-075`) | Pending | Pending | Needs theme/scale/2nd pass |
+| Haven Shared Shell | 12 | 12 | 9 (Waves 11–18) | 9 | 1 (`UI-023` impl) | 0 | 8 (`UI-021`, `022`, `024`, `025`, `026`, `069` + W11) | 4/4 (Pro/Glow × Dark/Light) | 4/4 + 125%/150% | Second-pass clean (verify `UI-023` live) |
+| Home / New Tab | 3 | 2 | 1 (`verify-w12e`) | 1 | 0 | 0 | 1 (`UI-040`) | 4/4 | 4/4 | Needs tablet/2nd-pass spot check |
+| Explore | 2 | 2 | 2 (`verify-w14/01`) | 2 | 0 | 0 | 2 (`UI-039`, `040`) | 4/4 | 4/4 | Verified |
+| Dashboard | 2 | 2 | 1 (`verify-w17b/01b`) | 1 | 0 | 0 | 1 (`UI-041`) | 4/4 | 4/4 | Verified (3-card row + anti-stacking test) |
+| Apps | 3 | 3 | 3 (`verify-w17/01`, `w18/01`) | 3 | 0 | 0 | 2 (`UI-037`, `043`) | 4/4 | 4/4 + 125%/150% | Verified |
+| Models | 3 | 2 | 2 (`verify-w13/08`, `w17b/02`) | 2 | 0 | 1 (`R-0034` `Hf`) | 1 (`UI-044` badge) | 4/4 | 4/4 | Awaiting `R-0034` for raw `Hf` |
+| Specialists | 2 | 2 | 1 (`verify-w17/03`) | 1 | 0 | 0 | 1 (`UI-040`) | 4/4 | 4/4 | Verified |
+| Settings | 10 | 6 | 4 (`verify-w16/06`, `w17b/03`, `w26/01-04`) | 4 | 0 | 2 (`R-0028`, `UI-070`) | 2 (`UI-038`, `068`) | 4/4 | 4/4 + 768×1024 | Search auto-expand + `UI-038`/`068` Verified (`14/14` tests) |
+| Files | 4 | 1 | 1 (`verify-w16/07`) | 1 | 0 (setup) | 0 | 1 (`UI-042` setup) | Pending | Pending | Post-setup browser pending |
+| Chat / Spaces | 14 | 12 | 9 (`w16/05`, `w17b/07a`, `w18/03`, `w18b/01-03`) | 9 | 7 (`UI-004..007`, `012`, `013` impl, `015`, `018` impl, `020`) | 1 (`UI-011` deferral) | 8 (`UI-008..010`, `014`, `016`, `017`, `019`, `036`) | 4/4 | 4/4 + 125%/150% | In progress |
+| Agent | 3 | 2 | 1 (`verify-w14b/01`) | 1 | 0 | 0 | 1 (`UI-027`) | 4/4 | 4/4 | Verified |
+| Study | 5 | 5 | 4 (`w12f/07`, `w13/02-04`, `w13b/02`, `w17/06`) | 4 | 0 | 0 | 5 (`UI-028..032`) | 4/4 | 4/4 | Verified |
+| Research | 4 | 2 | 2 (`w12e/05`, `w18b/05`) | 2 | 0 | 0 | 2 (`UI-033`, `034`) | 4/4 | 4/4 | Verified |
+| Shopping | 3 | 1 | 1 (`verify-w12f/08`) | 1 | 0 | 0 | 1 (`UI-075`) | 4/4 | 4/4 | Verified |
 | Translate | 2 | 1 | 0 | 0 | 0 | 1 (`R-0032`) | 0 | Pending | Pending | Awaiting dependency |
-| Assistants | 5 | 0 | 0 | 0 | 0 | 1 (`R-0030`) | 0 | Pending | Pending | Awaiting dependency (P0) |
-| Automations | 5 | 1 | 1 (`verify-w12d/01`) | 1 | 1 (`UI-074` impl) | 1 (`R-0031` review) | 4 (`UI-002` launch, `071..073`) | Pending | Pending | Post-approval editor pending |
-| Canvas | 4 | 1 | 1 (`verify-canvas/01`) | 1 | 0 (launch) | 0 | 1 (`UI-001` launch) | Pending | Pending | Post-setup editor pending |
-| Data | 5 | 2 | 1 (`verify-w13b/01`) | 1 | 1 (`UI-047` impl) | 0 | 1 (`UI-046`) | Pending | Pending | Needs theme/scale/2nd pass |
-| Write | 4 | 2 | 0 | 0 | 4 (`UI-051..053`, `066` impl) | 0 | 0 | Pending | Pending | In progress |
-| Present | 4 | 2 | 1 (`verify-w12f/04`) | 1 | 1 (`UI-059`) | 0 | 5 (`UI-054..058`) | Pending | Pending | In progress |
-| Boards | 7 | 7 | 2 (`verify-w13b/03-04`) | 2 | 4 (`UI-060..063`) | 0 | 1 (`UI-064`) | Pending | Pending | In progress |
-| Build | 4 | 3 | 0 | 0 | 3 (`UI-048..050`) | 0 | 0 | Pending | Pending | In progress (dirty coord) |
-| Mesh | 3 | 1 | 1 (`verify-w12f/02`) | 1 | 0 | 0 | 1 (`UI-045`) | Pending | Pending | Needs theme/scale/2nd pass |
-| Games | 3 | 1 | 0 | 0 | 1 (`UI-067`) | 0 | 0 | Pending | Pending | In progress (coord `games-unreal`) |
+| Assistants | 5 | 1 | 1 (`second-pass-r1/07`) | 1 | 0 | 1 (`R-0030`) | 0 | Pending | Pending | Awaiting dependency (P0 honest refusal verified) |
+| Automations | 5 | 1 | 2 (`w12d/01`, `second-pass-r1/05`) | 1 | 1 (`UI-074` impl) | 1 (`R-0031` review) | 4 (`UI-002` launch, `071..073`) | 4/4 | 4/4 | Post-approval editor pending |
+| Canvas | 4 | 1 | 2 (`verify-canvas/01`, `w16/01`) | 1 | 0 (launch) | 0 | 1 (`UI-001` launch) | Pending | Pending | Post-setup editor pending |
+| Data | 5 | 2 | 2 (`w13b/01`, `w16/02`) | 2 | 0 | 0 | 2 (`UI-046`, `047`) | 4/4 | 4/4 | Verified |
+| Write | 4 | 2 | 2 (`w14/06`, `w18b/06`) | 2 | 1 (`UI-066` impl) | 0 | 3 (`UI-051..053`) | 4/4 | 4/4 | Verified (verify `UI-066` live) |
+| Present | 4 | 2 | 3 (`w12f/04`, `w16/03`, `second-pass-r1/04`) | 2 | 0 | 0 | 6 (`UI-054..059`) | 4/4 | 4/4 | Verified |
+| Boards | 7 | 7 | 6 (`w13b/03-04`, `w14b/02`, `swatches/01`, `scale/01`, `second-pass-r1/03`) | 6 | 0 | 0 | 5 (`UI-060..064`) | 4/4 | 4/4 | Verified |
+| Build | 4 | 3 | 1 (`second-pass-r1/06`) | 1 | 0 | 3 (`R-0034` `UI-048..050`) | 0 | Pending | Pending | Awaiting `R-0034` |
+| Mesh | 3 | 1 | 2 (`w12f/02`, `second-pass-r1/01`) | 2 | 0 | 0 | 1 (`UI-045`) | 4/4 | 4/4 | Verified |
+| Games | 3 | 1 | 0 | 0 | 0 | 1 (`R-0033` `UI-067`) | 0 | Pending | Pending | Awaiting `R-0033` |
 
 ## 7. Continuation State
 
-- **Completed commits:** `d4258dbaa` (Waves 1–3), `ba28d42cc` (Waves 4–6), `8918ccd75` (Waves 7–8), `577a97f9d` (Wave 9), `d53aa30be` (Wave 10), `f5dff29f9` (Wave 11), `b6693c4d3` (Wave 12a), `f87fbee5f` (Waves 12b–13b), `08a3636de` (Wave 14).
-- **Theme matrix verified (`verify-themes/`):** Professional Dark, Professional Light (`pro-light-apps.png`, `pro-light-spaces.png`), Glow Dark (`glow-dark-apps.png`, `glow-dark-spaces.png`), Glow Light (`glow-light-apps.png`, `glow-light-spaces.png`) — all 4 clean, legible, zero stderr.
-- **Responsive matrix verified (`verify-responsive/`):** `1280×720`, `1366×768`, `1920×1080` (full uncollapsed Boards toolbar verified!), `2560×1440` — zero clipping/overflow, zero stderr. Display scaling (`100%`/`125%`/`150%`, `UI-069`) and tablet viewports remain queued.
-- **Immediate next action:** Rebuild & verify `UI-062` (Boards menu clearance), commit Wave 15, refresh consolidated review build on `:0` with a new `0600` review profile (`9to1-review-20261224-r2`), then continue remaining Wave 16 items (`Chat` `UI-004..020`, `Shell` `UI-023/025`, `Dashboard` `UI-041` Grid rebind, `Present` `UI-059`, `Research` `UI-034`, `Apps` `UI-037/043`, `Settings` `UI-038/070`, `Files` `UI-042`, `Build` dirty coord, `Games` coord, `Canvas`/`Automations` post-setup editors, `125%`/`150%` scaling, and formal second-pass inspection).
-- **Pending upstream integration:** `v10.1-shared-foundations` `03fce4b2c` (shared experiment interaction & evidence contracts; includes `55ea0a463` Forms narrow builder).
-- **Responsive/Scaling/Theme matrix & Second-pass audit:** Not yet executed (required after Wave 14–15 remediation completes).
+- **Completed commits:** `d4258dbaa` (Waves 1–3), `ba28d42cc` (Waves 4–6), `8918ccd75` (Waves 7–8), `577a97f9d` (Wave 9), `d53aa30be` (Wave 10), `f5dff29f9` (Wave 11), `b6693c4d3` (Wave 12a), `f87fbee5f` (Waves 12b–13b), `08a3636de` (Wave 14), `ead7c3806` (Wave 15), `7b34aa6c9` (Wave 16), `05ba2e481` (Waves 17–18b), `720505f63` (Wave 19 `.hui` `FontSize<=11` + `ChatAddMenu` ghost close), `870783dd3` (Wave 20c Profile menu progressive disclosure, `BrowseSettingsPage` polish, Automations/Dulche/Files declutter, `768px` Home rail `Mesh`), `ca22cec16` (Wave 20d remove internal `R-0030` ID from Assistants banner + trim Pinned reorder copy), Wave 20e (Settings search auto-expand + `UI-038`/`068` Verified).
+- **Theme, responsive, and scaling verification:** 4 themes (`Professional`/`Glow` × `Dark`/`Light`, `verify-themes/`), 4 desktop viewports (`1280×720`, `1366×768`, `1920×1080`, `2560×1440`, `verify-responsive/`), tablet landscape `1024×768` (`verify-w22g/05-apps-tablet-land.png` — `Mesh` visible unclipped), tablet portrait `768×1024` (`verify-w24/06-apps-768x1024.png` — Settings stacks cleanly), `100%`/`125%`/`150%` scaling (`verify-scale/`, `verify-scale-inner/`). Second-pass sweep (`second-pass-r1/`): zero regressions, zero stderr across `Mesh`, `Boards`, `Present`, `Automations`, `Build`, `Assistants`.
+- **Remaining unblocked work before final sign-off:** Live verification of `UI-004` (multi-action `ActionShelf`), `UI-006`/`007` (active conversation response/recovery), `UI-015` (floating emoji portal vs inline), `UI-023` (contextual agent composer), `UI-066` (`Work` Write Start returns `null`), `ChatAddMenuComposerQueryTests` `900×760` `2.86px` non-deterministic shift investigation, `PictureWorkspace.cui` progressive disclosure (with test helper updates), and post-setup interactive workflows (`Files` browser, `Canvas` Rnote editor, `Automations` graph editor).
+- **Open upstream blockers (`REQUESTED`, excluded from Verified):** `R-0028` (`PermissionMode.Deny`), `R-0029` (Professional theme test contract), `R-0030` (Linux `OriginalAssistantSpacesDependencyOwner` — P0 `Assistants`), `R-0031` (`SqliteDatabase.cs` `0600` security review — `Automations`), `R-0032` (canonical `Translate` service), `R-0033` (`GamesWorkspace.cui` 157 hits + `UI-067` + `UI-049` Godot copy), `R-0034` (`Dev/UI/Developer*.cui` 87 hits + `UI-048/050` + raw `Hf` name).

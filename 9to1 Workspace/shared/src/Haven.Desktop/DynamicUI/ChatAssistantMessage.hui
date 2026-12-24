@@ -3,7 +3,7 @@
     <Container Name="AssistantIdentity" Layout="Wrap" Gap="9px">
       <Image Name="Avatar" Source="{{AVATAR}}" Width="24px" Height="24px" Radius="12px" Visibility="{{AVATARVISIBILITY}}" />
       <Text Name="Role" Content="{{AGENT}}" FontSize="14" FontWeight="650" Foreground="TextPrimary" VerticalAlignment="Center" />
-      <Text Name="Model" Content="{{MODEL}}" FontSize="11" Foreground="TextSecondary" VerticalAlignment="Center" Visibility="{{MODELVISIBILITY}}" />
+      <Text Name="Model" Content="{{MODEL}}" FontSize="12" Foreground="TextSecondary" VerticalAlignment="Center" Visibility="{{MODELVISIBILITY}}" />
     </Container>
     <Container Name="MessageBody" Layout="Vertical" Width="100%" Gap="10px">
       <Text Name="Thinking" Content="{{THINKING}}" FontSize="12" FontWeight="500" Foreground="TextSecondary" Visibility="{{THINKINGVISIBILITY}}" />

@@ -61,7 +61,7 @@
         <Container id="home-apps-pinned-section" Type="Vertical Stack" CellGap="12" IsVisible="{Binding apps.hasPinned}">
           <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="16">
             <Text Text="PINNED" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
-            <Text Column="1" Text="Drag or use the arrow controls to reorder" FontSize="12" TextWrapping="Wrap"
+            <Text Column="1" Text="Drag to reorder" FontSize="12" TextWrapping="Wrap" Margin="0 0 12 0"
                   TextAlignment="Right" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Container id="home-apps-pinned-grid" Type="Grid" CellGap="13"
