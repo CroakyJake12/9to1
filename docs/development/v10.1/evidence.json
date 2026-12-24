@@ -2290,6 +2290,27 @@
       "V10-REQ-02083",
       "V10-REQ-02084",
       "V10-REQ-02085"
+    ],
+    "play.setup-contestant-state": [
+      "V10-REQ-02087",
+      "V10-REQ-02088",
+      "V10-REQ-02089",
+      "V10-REQ-02090",
+      "V10-REQ-02091",
+      "V10-REQ-02092"
+    ],
+    "play.rounds-reveal-recovery": [
+      "V10-REQ-02094",
+      "V10-REQ-02095",
+      "V10-REQ-02096",
+      "V10-REQ-02097",
+      "V10-REQ-02098",
+      "V10-REQ-02099"
+    ],
+    "play.results-replay": [
+      "V10-REQ-02101",
+      "V10-REQ-02102",
+      "V10-REQ-02103"
     ]
   },
   "product_checks": [

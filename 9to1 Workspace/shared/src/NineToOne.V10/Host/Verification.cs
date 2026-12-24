@@ -314,6 +314,9 @@ public sealed class VerificationRunner
         await Add(checks, "forms.narrow-builder-accessibility", FormsNarrowBuilderAccessibilityAsync).ConfigureAwait(false);
         await Add(checks, "experiments.shared-interaction-evidence", SharedExperimentInteractionEvidenceAsync).ConfigureAwait(false);
         await Add(checks, "play.match-interface", PlayMatchInterfaceAsync).ConfigureAwait(false);
+        await Add(checks, "play.setup-contestant-state", PlaySetupContestantStateAsync).ConfigureAwait(false);
+        await Add(checks, "play.rounds-reveal-recovery", PlayRoundsRevealRecoveryAsync).ConfigureAwait(false);
+        await Add(checks, "play.results-replay", PlayResultsReplayAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -52479,6 +52482,341 @@ public sealed class VerificationRunner
         !v.DraftSelectionChangesDisplayedScoreForUnresolvedRound &&
         !v.RulesPanelOmitsPoliciesOrNoToolsBesideQuestionOrChangesDraftClock &&
         !v.NarrowScreenDemotesQuestionOrDisclosuresUnsafeOrLosesDraftTimerSubmittedState;
+
+    private async Task<string> PlaySetupContestantStateAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PlaySetupView> SetupAsync(PlaySetupRequest request) =>
+            await rt.PlaySetup.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await SetupAsync(new PlaySetupRequest("OpenPlayEntry")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Play setup and contestant state" &&
+               all.Action == "OpenPlayEntry" && all.MatchId == "match-1" &&
+               all.EntryGroups.SequenceEqual(
+                   ["Available match definitions", "Resumable matches", "Completed results"], StringComparer.Ordinal) &&
+               all.AvailableDefinitions.SequenceEqual(["Quiz: 10 rounds", "No-tools quiz: 5 rounds"], StringComparer.Ordinal) &&
+               all.ResumableMatches.SequenceEqual(["match-1 resume at round 2"], StringComparer.Ordinal) &&
+               all.CompletedResults.SequenceEqual(["match-0 winner: Jacob, 12 points"], StringComparer.Ordinal) &&
+               all.EntryFields.SequenceEqual(
+                   ["Title", "Mode", "Participant capacity", "Rules summary", "Actual availability"], StringComparer.Ordinal) &&
+               all.EntryAvailability == "Available" &&
+               all.EntryViewSeparatesDefinitionsResumableAndCompleted &&
+               all.EntryShowsTitleModeCapacityRulesAndActualAvailability &&
+               all.StartOpensSetupReview && all.ResumeOpensExistingMatchWithoutCreatingAnother &&
+               all.RulesRevision == "rules-rev-4" &&
+               all.HumanContestants.SequenceEqual(["Jacob (human)"], StringComparer.Ordinal) &&
+               all.AiContestants.Count == 10 &&
+               all.AiContestants.SequenceEqual(
+                   Enumerable.Range(1, 10).Select(i => $"Agent {i} (AI Assistant)").ToArray(), StringComparer.Ordinal) &&
+               all.Rounds == 10 && all.Timing == "30 seconds per round, server authoritative" &&
+               all.SetupShowsRulesRevisionContestantsRoundsAndTiming &&
+               all.OneHumanTenAgentQuizSupportedExample && !all.HardCodedParticipantLimit &&
+               all.RequiredUnavailableContestantsOrCapabilities.Count == 0 &&
+               all.ShowsRequiredUnavailableBeforeStartAvailable && all.StartMatchAvailable &&
+               all.ContestantIdentities.SequenceEqual(
+                   ["Assistant alpha (canonical id assistant:alpha)", "Specialist beta (canonical id specialist:beta)",
+                    "Temporary contestant for match-1 (belongs to this match)"], StringComparer.Ordinal) &&
+               all.ExistingAssistantsAndSpecialistsRetainCanonicalIdentity &&
+               all.TemporaryContestantLabelledBelongsToMatch &&
+               all.TemporaryContestantLabel == "Temporary contestant for match-1" &&
+               all.SavingTemporaryRequiresSeparateNamedOperation &&
+               all.SeparateSaveOperation == "Save contestant as persistent resource" &&
+               !all.ResumeOrReplaySavesTemporaryContestant &&
+               all.ContestantRole == "Contestant" && all.ContestantRound == "Round 2" &&
+               all.PermittedInformation.SequenceEqual(
+                   ["Current question prompt", "Own submitted draft", "Round timing"], StringComparer.Ordinal) &&
+               all.HiddenInformation.SequenceEqual(
+                   ["Opponent answers", "Future questions", "Judge-only information"], StringComparer.Ordinal) &&
+               all.EachContestantReceivesOnlyPermittedRoleRoundInformation &&
+               all.OpponentAnswersFutureQuestionsAndJudgeOnlyHiddenUntilRulesPermit &&
+               all.UiGeneratedPanelsAndAiContextShareSameVisibilityPolicy &&
+               all.ToolPolicy == "No tools permitted" &&
+               all.ToolPolicyConstrainsActualCapabilitiesAndVisibleControls &&
+               !all.NoToolsMatchExposesContextualAiAssistance &&
+               all.ContextualAssistancePanel == "Hidden for no-tools match" &&
+               all.BlockedToolRequestRecordedAsDenial &&
+               all.BlockedToolDenialRecord == "Denied: match tool policy does not permit web search" &&
+               !all.BlockedToolRequestWidensRules &&
+               all.StartCreatesSingleMatchPinnedToReviewedRevisionAndRoster &&
+               all.ValidationFailurePreservesSetupDraft &&
+               all.SetupDraftAfterValidationFailure == "10 rounds, rules-rev-4, roster preserved" &&
+               !all.SourceDefinitionEditRewritesRunningMatch &&
+               all.MateriallyChangedSetupRequiresNewMatch &&
+               all.StartedMatchRevision == "rules-rev-4" &&
+               all.EditedSourceDefinitionRevision == "rules-rev-5" &&
+               setupAll(all) && setupNone(all),
+            "Play setup/contestant state did not satisfy entry separation/fields/start review/resume existing, setup rules revision/contestants/rounds/timing/one-human-ten-Agent example without hard limit/unavailable before Start, canonical contestant identity/temporary match label/separate persistent save, role/round information boundaries across UI/generated panels/AI context, actual tool policy/no-tools blocking assistance/recorded denial without widening, or single pinned start match with validation draft preservation and no source-edit rewrite");
+
+        var wrong = await SetupAsync(new PlaySetupRequest("",
+            MatchId: "", EntryGroups: [], AvailableDefinitions: [], ResumableMatches: [],
+            CompletedResults: [], EntryFields: [], EntryAvailability: "",
+            EntryViewSeparatesDefinitionsResumableAndCompleted: false,
+            EntryShowsTitleModeCapacityRulesAndActualAvailability: false,
+            StartOpensSetupReview: false, ResumeOpensExistingMatchWithoutCreatingAnother: false,
+            RulesRevision: "", HumanContestants: [], AiContestants: [], Rounds: 0, Timing: "",
+            SetupShowsRulesRevisionContestantsRoundsAndTiming: false,
+            OneHumanTenAgentQuizSupportedExample: false, HardCodedParticipantLimit: true,
+            RequiredUnavailableContestantsOrCapabilities: ["Required Assistant offline"],
+            ShowsRequiredUnavailableBeforeStartAvailable: false, StartMatchAvailable: true,
+            ContestantIdentities: [], ExistingAssistantsAndSpecialistsRetainCanonicalIdentity: false,
+            TemporaryContestantLabelledBelongsToMatch: false, TemporaryContestantLabel: "",
+            SavingTemporaryRequiresSeparateNamedOperation: false, SeparateSaveOperation: "",
+            ResumeOrReplaySavesTemporaryContestant: true, ContestantRole: "", ContestantRound: "",
+            PermittedInformation: [], HiddenInformation: [],
+            EachContestantReceivesOnlyPermittedRoleRoundInformation: false,
+            OpponentAnswersFutureQuestionsAndJudgeOnlyHiddenUntilRulesPermit: false,
+            UiGeneratedPanelsAndAiContextShareSameVisibilityPolicy: false, ToolPolicy: "",
+            ToolPolicyConstrainsActualCapabilitiesAndVisibleControls: false,
+            NoToolsMatchExposesContextualAiAssistance: true, ContextualAssistancePanel: "",
+            BlockedToolRequestRecordedAsDenial: false, BlockedToolDenialRecord: "",
+            BlockedToolRequestWidensRules: true,
+            StartCreatesSingleMatchPinnedToReviewedRevisionAndRoster: false,
+            ValidationFailurePreservesSetupDraft: false, SetupDraftAfterValidationFailure: "",
+            SourceDefinitionEditRewritesRunningMatch: true,
+            MateriallyChangedSetupRequiresNewMatch: false, StartedMatchRevision: "rules-rev-5",
+            EditedSourceDefinitionRevision: "rules-rev-5"))
+            .ConfigureAwait(false);
+        Expect(wrong.MatchId.Length == 0 && !setupAll(wrong) && setupNone(wrong),
+            "Blank/partial entry/setup/contestant/boundary/tool/start fields, hard-coded participant limit, unavailable hidden before Start, temporary saved on resume/replay, leaked hidden information, exposed no-tools assistance, denial widening rules or source-edit rewrite were treated as valid");
+
+        return "Play setup and contestant state: Play's entry view separates available match definitions, resumable matches and completed results; each entry shows title, mode, participant capacity, rules summary and actual availability; Start opens setup review while Resume opens the existing match without creating another. Setup shows the chosen rules revision, human and AI contestants, number of rounds and timing; the one-human/ten-Agent quiz works as a supported example rather than a hard-coded platform limit, and required unavailable contestants or capabilities are shown before Start match becomes available. Existing Assistants and Specialists retain canonical contestant identity; a temporary contestant is labelled as belonging to this match and saving it as a persistent resource requires a separate named operation rather than happening on resume or replay. Each contestant receives only game information permitted for its role and round; opponent answers, future questions and judge-only information stay hidden until rules permit disclosure, with UI, generated panels and AI context applying the same visibility policy. Tool policy constrains actual capabilities and visible controls; a no-tools match does not expose ordinary contextual AI assistance that could answer the current question, and a blocked tool request produces a recorded denial without widening rules. Start match creates one match pinned to the reviewed rules revision and roster; validation failure preserves the setup draft; editing the source definition does not rewrite a running match, and materially changed setup requires a new match. Validation certified";
+    }
+
+    private static bool setupAll(PlaySetupView v) =>
+        v.PlaySetupSectionDeclared &&
+        v.ChooseMatchEntrySeparationAndStartResumeSatisfied &&
+        v.SetupReviewRevisionContestantsRoundsTimingAndUnavailableSatisfied &&
+        v.ContestantIdentityCanonicalTemporaryLabelledSeparateSaveSatisfied &&
+        v.InformationBoundariesRoleRoundHiddenAndSharedPolicySatisfied &&
+        v.AllowedToolsActualCapabilitiesNoToolsAssistanceDenialNoWideningSatisfied &&
+        v.StartOutcomeSinglePinnedMatchDraftPreservedSourceEditNotRewriteSatisfied;
+
+    private static bool setupNone(PlaySetupView v) =>
+        !v.EntryOmitsRequiredFieldsOrSeparatesWrongly &&
+        !v.StartCreatesMatchDirectlyOrResumeCreatesNewMatch &&
+        !v.SetupOmitsRulesRevisionOrContestantsOrRoundsOrTiming &&
+        !v.ParticipantLimitHardCodedOrUnavailableHiddenBeforeStart &&
+        !v.CanonicalIdentityLostOrTemporaryNotLabelledOrSavedOnResumeReplay &&
+        !v.InformationBoundaryLeaksOpponentFutureOrJudgeOnlyOrPoliciesDiverge &&
+        !v.ToolPolicyOnlyVisibleOrNoToolsExposesAssistanceOrDenialWidensRules &&
+        !v.StartCreatesMultipleMatchesOrValidationLosesDraftOrSourceEditRewritesMatch;
+
+    private async Task<string> PlayRoundsRevealRecoveryAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PlayRoundsView> RoundsAsync(PlayRoundsRequest request) =>
+            await rt.PlayRounds.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await RoundsAsync(new PlayRoundsRequest("OpenRound")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Play rounds, reveal and recovery" && all.Action == "OpenRound" &&
+               all.MatchId == "match-1" && all.RoundId == "round-2" &&
+               all.ContestantId == "contestant-1" && all.AuthoritativeClockState == "Running" &&
+               all.AuthoritativeRemaining == "00:30" &&
+               all.DeclaredPauseOrDisconnectRule == "Timer continues during disconnect unless host pauses" &&
+               all.ClockReflectsAuthoritativeMatchClockAndState &&
+               all.PauseDisconnectFollowsDeclaredRule &&
+               all.ReconnectSynchronisesClockBeforeTimedAction &&
+               all.ExpiredInputReason == "Expired: round deadline has passed; answer cannot be accepted" &&
+               all.ExpiredInputExplainsWhyNotAccepted &&
+               all.SubmissionContestant == "contestant-1" && all.SubmissionRound == "round-2" &&
+               all.SubmissionLegalAction == "Submit answer" &&
+               all.SubmissionChecksContestantRoundLegalActionAndTiming &&
+               all.AcceptedAnswer == "Option B" && all.AcceptedAnswerSealedUnderRules &&
+               all.SubmissionReceiptId == "receipt-7" &&
+               all.SecondAttemptResult == "Existing receipt receipt-7; second answer rejected" &&
+               all.SecondAttemptShowsReceiptOrRuleDefinedRejection &&
+               all.NetworkRetryIdempotencyKey == "retry-key-7" && all.AcceptedAnswerCount == 1 &&
+               all.NetworkRetryCreatesNoDuplicate &&
+               all.RevealTransition == "Not yet revealed" &&
+               all.RevealOnlyAfterCompletionOrDeadlineCondition &&
+               all.RevealedAcceptedResponses.SequenceEqual(
+                   ["contestant-1: Option B", "contestant-2: Option B", "contestant-3: Option A"], StringComparer.Ordinal) &&
+               all.RevealedCorrectOutcome == "Option B is correct" && all.AwardedPoints == "5" &&
+               all.RevealShowsResponsesOutcomeAndAwardedPoints &&
+               all.PreRevealVisualAndAccessibilityText.SequenceEqual(
+                   ["Your draft: Option B", "Round in progress", "Waiting for round completion"], StringComparer.Ordinal) &&
+               all.SealedOtherContestantSubmissions.SequenceEqual(
+                   ["contestant-2 sealed submission", "contestant-3 sealed submission"], StringComparer.Ordinal) &&
+               !all.PreRevealLeaksSealedSubmissions &&
+               all.ScoringRule == "Deterministic: 5 points for exact correct answer, 0 otherwise" &&
+               all.JudgingMethod == "Objective quiz" && all.JudgeAndRubric == "Not applicable" &&
+               all.ObjectiveScoringDeterministicRuleShown &&
+               all.NonObjectiveJudgingIdentifiesJudgeAndRubric &&
+               all.PendingEvaluationStates.SequenceEqual(
+                   ["Pending: awaiting judge evaluation", "Pending evaluation"], StringComparer.Ordinal) &&
+               all.EvaluatorFailureState == "Failed evaluator: no points awarded" &&
+               all.PendingAwaitingEvaluationLabelledPending && !all.FailedEvaluatorAwardsFictionalPoints &&
+               all.CurrentRoundResolution == "Unresolved" &&
+               all.NextRoundOnlyWhenCurrentRoundResolved &&
+               all.EarlierRoundViewState == "Historical" &&
+               all.EarlierRoundShowsHistoricalStateWithoutReopeningAnswerControls &&
+               all.BackNavigationResult == "Screen returns to round 2; no resubmission or score deduction" &&
+               all.BackNavigationDoesNotResubmitOrDeductPoints &&
+               all.CheckpointMatchRevision == "rules-rev-4" &&
+               all.CheckpointAcceptedAnswers.SequenceEqual(
+                   ["contestant-1 round-1: Option A", "contestant-1 round-2: Option B"], StringComparer.Ordinal) &&
+               all.CheckpointResolvedRounds.SequenceEqual(["round-1"], StringComparer.Ordinal) &&
+               all.CheckpointScore == "5" &&
+               all.CheckpointClockPolicy == "Server authoritative; disconnect follows declared rule" &&
+               all.CheckpointRetainsRevisionAcceptedAnswersResolvedRoundsScoreAndClockPolicy &&
+               all.ResumeUnavailableDependencies.Count == 0 &&
+               all.ResumeReconstructsStateAndIdentifiesUnavailableDependencies &&
+               all.IncompleteCheckpointExplanation == "Recovery limit: saved checkpoint incomplete; missing round data not reconstructed" &&
+               all.IncompleteCheckpointExplainedAsRecoveryLimit &&
+               !all.FabricatesCheckpointFromLatestQuestionScreen &&
+               roundsAll(all) && roundsNone(all),
+            "Play rounds/reveal/recovery did not satisfy authoritative clock/declared pause-disconnect/reconnect sync/expired reason, submission checks/sealed answer/receipt or rule rejection/retry idempotence, post-condition reveal with responses/outcome/points and no pre-reveal sealed leaks, accepted-result scoring/deterministic rule/judge rubric/Pending/failed evaluator no fictional points, resolved-only Next round/historical earlier round/no back resubmission or deduction, or checkpoint retention/resume reconstruction/unavailable dependencies/incomplete recovery limit");
+
+        var wrong = await RoundsAsync(new PlayRoundsRequest("",
+            MatchId: "", RoundId: "", ContestantId: "", AuthoritativeClockState: "",
+            AuthoritativeRemaining: "", DeclaredPauseOrDisconnectRule: "",
+            ClockReflectsAuthoritativeMatchClockAndState: false,
+            PauseDisconnectFollowsDeclaredRule: false,
+            ReconnectSynchronisesClockBeforeTimedAction: false,
+            ExpiredInputReason: "", ExpiredInputExplainsWhyNotAccepted: false,
+            SubmissionContestant: "other", SubmissionRound: "round-other", SubmissionLegalAction: "",
+            SubmissionChecksContestantRoundLegalActionAndTiming: false, AcceptedAnswer: "",
+            AcceptedAnswerSealedUnderRules: false, SubmissionReceiptId: "", SecondAttemptResult: "",
+            SecondAttemptShowsReceiptOrRuleDefinedRejection: false,
+            NetworkRetryIdempotencyKey: "", AcceptedAnswerCount: 2,
+            NetworkRetryCreatesNoDuplicate: false, RevealTransition: "",
+            RevealOnlyAfterCompletionOrDeadlineCondition: false,
+            RevealedAcceptedResponses: [], RevealedCorrectOutcome: "", AwardedPoints: "",
+            RevealShowsResponsesOutcomeAndAwardedPoints: false,
+            PreRevealVisualAndAccessibilityText: [],
+            SealedOtherContestantSubmissions: ["contestant-2 sealed submission"],
+            PreRevealLeaksSealedSubmissions: true, ScoringRule: "", JudgingMethod: "",
+            JudgeAndRubric: "", ObjectiveScoringDeterministicRuleShown: false,
+            NonObjectiveJudgingIdentifiesJudgeAndRubric: false, PendingEvaluationStates: [],
+            EvaluatorFailureState: "", PendingAwaitingEvaluationLabelledPending: false,
+            FailedEvaluatorAwardsFictionalPoints: true, CurrentRoundResolution: "",
+            NextRoundOnlyWhenCurrentRoundResolved: false, EarlierRoundViewState: "",
+            EarlierRoundShowsHistoricalStateWithoutReopeningAnswerControls: false,
+            BackNavigationResult: "", BackNavigationDoesNotResubmitOrDeductPoints: false,
+            CheckpointMatchRevision: "", CheckpointAcceptedAnswers: [],
+            CheckpointResolvedRounds: [], CheckpointScore: "", CheckpointClockPolicy: "",
+            CheckpointRetainsRevisionAcceptedAnswersResolvedRoundsScoreAndClockPolicy: false,
+            ResumeUnavailableDependencies: null,
+            ResumeReconstructsStateAndIdentifiesUnavailableDependencies: false,
+            IncompleteCheckpointExplanation: "",
+            IncompleteCheckpointExplainedAsRecoveryLimit: false,
+            FabricatesCheckpointFromLatestQuestionScreen: true))
+            .ConfigureAwait(false);
+        Expect(wrong.MatchId.Length == 0 && !roundsAll(wrong) && roundsNone(wrong),
+            "Blank/partial clock/submission/reveal/scoring/navigation/checkpoint fields or prohibited leak/pre-reveal/fictional points/fabrication were treated as valid");
+
+        return "Play rounds, reveal and recovery: the round clock reflects the authoritative match clock and state; pause or disconnection follows the declared rule rather than assuming time stops; a reconnecting client synchronises its clock before timed actions and expired input explains why it cannot be accepted. Submission checks contestant, round, legal action and timing before commitment; the accepted answer becomes sealed where required; further attempts show the existing receipt or rule-defined rejection, and a network retry creates no duplicate. Reveal is a distinct transition only after the relevant completion or deadline condition, showing accepted responses, correct outcome/judging result and awarded points; before reveal neither visual previews nor accessibility text leak other contestants' sealed submissions. Scores derive from completed accepted round results; objective quizzes show the deterministic rule, other judging identifies judge and rubric, awaiting evaluation is Pending, and a failed evaluator awards no fictional points. Next round is available only when the current round is resolved; reviewing an earlier round shows a historical state without reopening answer controls, and back navigation does not resubmit or deduct points. A saved checkpoint retains match revision, accepted answers, resolved rounds, score and clock policy; Resume reconstructs state and identifies unavailable dependencies, and an incomplete checkpoint is explained as a recovery limit rather than fabricated. Validation certified";
+    }
+
+    private static bool roundsAll(PlayRoundsView v) =>
+        v.PlayRoundsSectionDeclared &&
+        v.AuthoritativeClockPauseReconnectSyncAndExpiredReasonSatisfied &&
+        v.AcceptedAnswerChecksSealingReceiptRejectionAndRetryIdempotenceSatisfied &&
+        v.RevealTransitionDisclosureAndNoPreRevealLeakSatisfied &&
+        v.ScoringAcceptedResultsDeterministicOrJudgeRubricPendingFailNoFictionSatisfied &&
+        v.RoundNavigationResolutionHistoricalBackNoResubmitOrDeductionSatisfied &&
+        v.ResumeCheckpointRetainsStateReconstructsDependenciesAndExplainsIncompleteSatisfied;
+
+    private static bool roundsNone(PlayRoundsView v) =>
+        !v.ClockNotAuthoritativeOrPauseDisconnectAssumesTimeStopsOrReconnectUnsyncedOrExpiredUnexplained &&
+        !v.SubmissionSkipsChecksOrUnsealedOrSecondAttemptNoReceiptOrRetryDuplicates &&
+        !v.RevealBeforeConditionOrOmitsResponsesOutcomePointsOrPreRevealLeaks &&
+        !v.ScoringNotFromAcceptedResultsOrMissingRuleJudgeRubricOrPendingNotLabelledOrFictionalPoints &&
+        !v.NextRoundBeforeResolutionOrHistoricalReopensAnswersOrBackResubmitsDeducts &&
+        !v.CheckpointLosesStateUnavailableDependenciesHiddenOrIncompleteFabricated;
+
+    private async Task<string> PlayResultsReplayAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PlayResultsView> ResultsAsync(PlayResultsRequest request) =>
+            await rt.PlayResults.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ResultsAsync(new PlayResultsRequest("OpenResults")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Play results, replay and play again" && all.Action == "OpenResults" &&
+               all.MatchId == "match-1" && all.MatchState == "Completed" &&
+               all.FinalRanks.SequenceEqual(
+                   ["1. Ada Lovelace", "2. Jacob", "3. Assistant Alpha (AI)"], StringComparer.Ordinal) &&
+               all.FinalScores.SequenceEqual(["12 points", "10 points", "8 points"], StringComparer.Ordinal) &&
+               all.DeclaredTieOrWinnerResult == "Winner: Jacob (12 points); no tie" &&
+               all.CompletedRoundHistory.SequenceEqual(
+                   ["Round 1: accepted Option A, 5 points", "Round 2: accepted Option B, 5 points",
+                    "Round 3: wrong answer, 0 points"], StringComparer.Ordinal) &&
+               all.ResultsShowRanksScoresWinnerAndRoundHistory &&
+               all.DistinguishedMatchStates.SequenceEqual(["Complete", "Abandoned", "Interrupted"], StringComparer.Ordinal) &&
+               all.CompleteAbandonedAndInterruptedMatchesDistinguished &&
+               all.OpenedRoundOutcome == "Round 1: Option A accepted and awarded 5 points; contributed to score" &&
+               all.OpenedRoundShowsOutcomeContributedToScore &&
+               all.ReplayIndicator == "Historical replay: recorded match match-1" &&
+               all.ReplayTimelineOrRoundList.SequenceEqual(
+                   ["Round 1 recorded", "Round 2 recorded", "Round 3 gap: event missing"], StringComparer.Ordinal) &&
+               all.ReplayShowsTimelineOrRoundListWithHistoricalIndicator &&
+               all.SeekTargetRound == "round-1" &&
+               all.ReconstructedRecordedState.SequenceEqual(
+                   ["Current round: round-1", "Recorded question: 1 + 1",
+                    "Recorded accepted answer: Option A", "Recorded score: 5"], StringComparer.Ordinal) &&
+               all.SeekingReconstructsRecordedStateWithoutInvokingContestants &&
+               !all.ReplayRepeatsExternalActions &&
+               all.MissingReplayEventsAsGaps.SequenceEqual(
+                   ["Round 3: missing recorded event shown as gap"], StringComparer.Ordinal) &&
+               all.MissingEventsAppearAsGaps &&
+               all.ReplayRulesRevision == "rules-rev-4" && all.NewerAvailableRulesRevision == "rules-rev-5" &&
+               !all.ReplaySilentlyUsesNewerRulesRevision &&
+               all.PlayAgainDefinitionRevision == "rules-rev-5" &&
+               all.PlayAgainReviewedRoster.SequenceEqual(
+                   ["Jacob (human)", "Assistant Alpha (AI, canonical id assistant:alpha)"], StringComparer.Ordinal) &&
+               all.PlayAgainReviewsCurrentDefinitionAndRoster && all.PlayAgainStartsSeparateMatch &&
+               all.NewMatchId == "match-2" &&
+               all.PreservedOriginalResult == "match-1 winner Jacob 12 points" &&
+               all.PreservedOriginalHistory.SequenceEqual(
+                   ["Round 1: Option A, 5 points", "Round 2: Option B, 5 points", "Final winner: Jacob, 12 points"],
+                   StringComparer.Ordinal) &&
+               all.PlayAgainPreservesOriginalResultAndHistory &&
+               all.FailedCreationRetryKey == "play-again-key-1" && all.CreatedMatchCount == 1 &&
+               all.FailedCreationRetryCreatesNoMultipleMatches &&
+               all.SavedScoreBeforeReturningToResults == "12" && all.SavedScoreAfterReturningToResults == "12" &&
+               all.ReturningToResultsDoesNotChangeSavedScore &&
+               resultsAll(all) && resultsNone(all),
+            "Play results/replay did not satisfy final ranks/scores/tie-winner/completed history, complete vs abandoned vs interrupted distinction, opened round actual contributed outcome, replay timeline/round list historical indicator, seek reconstruction without invoking contestants or repeating external actions, missing events as gaps, pinned rules revision without newer recalculation, or Play again current review/roster/separate match/preserved original result/retry idempotence/stable saved score");
+
+        var wrong = await ResultsAsync(new PlayResultsRequest("",
+            MatchId: "", MatchState: "", FinalRanks: [], FinalScores: [], DeclaredTieOrWinnerResult: "",
+            CompletedRoundHistory: [], ResultsShowRanksScoresWinnerAndRoundHistory: false,
+            DistinguishedMatchStates: [], CompleteAbandonedAndInterruptedMatchesDistinguished: false,
+            OpenedRoundOutcome: "", OpenedRoundShowsOutcomeContributedToScore: false,
+            ReplayIndicator: "", ReplayTimelineOrRoundList: [],
+            ReplayShowsTimelineOrRoundListWithHistoricalIndicator: false, SeekTargetRound: "",
+            ReconstructedRecordedState: [],
+            SeekingReconstructsRecordedStateWithoutInvokingContestants: false,
+            ReplayRepeatsExternalActions: true, MissingReplayEventsAsGaps: [],
+            MissingEventsAppearAsGaps: false, ReplayRulesRevision: "rules-rev-5",
+            NewerAvailableRulesRevision: "rules-rev-5", ReplaySilentlyUsesNewerRulesRevision: true,
+            PlayAgainDefinitionRevision: "", PlayAgainReviewedRoster: [],
+            PlayAgainReviewsCurrentDefinitionAndRoster: false, PlayAgainStartsSeparateMatch: false,
+            NewMatchId: "match-1", PreservedOriginalResult: "", PreservedOriginalHistory: [],
+            PlayAgainPreservesOriginalResultAndHistory: false, FailedCreationRetryKey: "",
+            CreatedMatchCount: 2, FailedCreationRetryCreatesNoMultipleMatches: false,
+            SavedScoreBeforeReturningToResults: "12", SavedScoreAfterReturningToResults: "15",
+            ReturningToResultsDoesNotChangeSavedScore: false))
+            .ConfigureAwait(false);
+        Expect(wrong.MatchId.Length == 0 && !resultsAll(wrong) && resultsNone(wrong),
+            "Blank/partial results/replay/play-again fields or prohibited external repeat, hidden gaps, newer-rules recalculation, reused match or changed score were treated as valid");
+
+        return "Play results, replay and play again: at completion Results shows final ranks, scores, the declared tie/winner result and completed round history; complete, abandoned and interrupted matches are distinguished, and opening a round shows the outcome that actually contributed to the score. Replay opens the recorded match with a timeline or round list and an explicit historical indicator; seeking reconstructs recorded state without invoking contestants or repeating external actions, missing events appear as gaps, and replay does not silently use a newer rules revision to recalculate the result. Play again reviews the current definition and roster and starts a separate match while preserving the original result and history; retrying failed match creation does not create multiple matches, and returning to results does not change the saved score. Validation certified";
+    }
+
+    private static bool resultsAll(PlayResultsView v) =>
+        v.PlayResultsSectionDeclared &&
+        v.ResultsRanksScoresTieWinnerRoundHistoryStatesAndOpenedRoundOutcomeSatisfied &&
+        v.ReplayTimelineHistoricalSeekNoInvocationNoExternalRepeatGapsPinnedRulesSatisfied &&
+        v.PlayAgainReviewRosterSeparateMatchPreservedResultRetryIdempotenceScoreStableSatisfied;
+
+    private static bool resultsNone(PlayResultsView v) =>
+        !v.ResultsOmitsRanksScoresWinnerHistoryOrConflatesStatesOrOpenedRoundNotContributedOutcome &&
+        !v.ReplayMissingIndicatorTimelineInvokesContestantsRepeatsEffectsHidesGapsOrRecalculatesNewerRules &&
+        !v.PlayAgainSkipsReviewReusesMatchLosesOriginalResultDuplicatesRetryOrChangesScore;
 
     private async Task<string> McpConnectorsAsync()
     {
