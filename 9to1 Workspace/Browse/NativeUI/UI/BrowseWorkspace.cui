@@ -63,20 +63,20 @@
                     <Button Type="Menu Item" Content="Reload" action="TabContextReload" Interactive="{Binding tab.CanContextReload}" />
                     <Button Type="Menu Item" Content="Rename tab…" action="TabContextRename" Interactive="{Binding tab.CanContextRename}" />
                     <Button Type="Menu Item" Content="Duplicate tab" action="TabContextDuplicate" Interactive="{Binding tab.CanContextDuplicate}" />
-                    <Button Type="Menu Item" Content="Move tab left" action="TabContextMoveLeft" Interactive="{Binding tab.CanContextMoveLeft}" />
-                    <Button Type="Menu Item" Content="Move tab right" action="TabContextMoveRight" Interactive="{Binding tab.CanContextMoveRight}" />
-                    <Button Type="Menu Item" Content="Open in split view" action="TabContextSplit" Interactive="{Binding tab.CanContextSplit}" />
-                    <Button Type="Menu Item" Content="Separate split tabs" action="TabContextUnsplit" Interactive="{Binding tab.CanContextUnsplit}" />
-                    <Button Type="Menu Item" Content="Create group…" action="TabContextCreateGroup" Interactive="{Binding tab.CanContextCreateGroup}" />
-                    <Button Type="Menu Item" Content="Move to group…" action="TabContextMoveGroup" Interactive="{Binding tab.CanContextMoveGroup}" />
-                    <Button Type="Menu Item" Content="Remove from group" action="TabContextUngroup" Interactive="{Binding tab.CanContextUngroup}" />
-                    <Button Type="Menu Item" Content="Rename group…" action="TabContextRenameGroup" Interactive="{Binding tab.CanContextRenameGroup}" />
-                    <Button Type="Menu Item" Content="{Binding tab.ContextGroupLabel}" action="TabContextToggleGroup" Interactive="{Binding tab.CanContextToggleGroup}" />
-                    <Button Type="Menu Item" Content="Dissolve group" action="TabContextDissolveGroup" Interactive="{Binding tab.CanContextDissolveGroup}" />
+                    <Button Type="Menu Item" Content="Move tab left" action="TabContextMoveLeft" IsVisible="{Binding tab.CanContextMoveLeft}" Interactive="{Binding tab.CanContextMoveLeft}" />
+                    <Button Type="Menu Item" Content="Move tab right" action="TabContextMoveRight" IsVisible="{Binding tab.CanContextMoveRight}" Interactive="{Binding tab.CanContextMoveRight}" />
+                    <Button Type="Menu Item" Content="Open in split view" action="TabContextSplit" IsVisible="{Binding tab.CanContextSplit}" Interactive="{Binding tab.CanContextSplit}" />
+                    <Button Type="Menu Item" Content="Separate split tabs" action="TabContextUnsplit" IsVisible="{Binding tab.CanContextUnsplit}" Interactive="{Binding tab.CanContextUnsplit}" />
+                    <Button Type="Menu Item" Content="Create group…" action="TabContextCreateGroup" IsVisible="{Binding tab.CanContextCreateGroup}" Interactive="{Binding tab.CanContextCreateGroup}" />
+                    <Button Type="Menu Item" Content="Move to group…" action="TabContextMoveGroup" IsVisible="{Binding tab.CanContextMoveGroup}" Interactive="{Binding tab.CanContextMoveGroup}" />
+                    <Button Type="Menu Item" Content="Remove from group" action="TabContextUngroup" IsVisible="{Binding tab.CanContextUngroup}" Interactive="{Binding tab.CanContextUngroup}" />
+                    <Button Type="Menu Item" Content="Rename group…" action="TabContextRenameGroup" IsVisible="{Binding tab.CanContextRenameGroup}" Interactive="{Binding tab.CanContextRenameGroup}" />
+                    <Button Type="Menu Item" Content="{Binding tab.ContextGroupLabel}" action="TabContextToggleGroup" IsVisible="{Binding tab.CanContextToggleGroup}" Interactive="{Binding tab.CanContextToggleGroup}" />
+                    <Button Type="Menu Item" Content="Dissolve group" action="TabContextDissolveGroup" IsVisible="{Binding tab.CanContextDissolveGroup}" Interactive="{Binding tab.CanContextDissolveGroup}" />
                     <Button Type="Menu Item" Content="Reopen closed tab" action="9to1.Browse.ReopenClosedTab" Interactive="{Binding Can.ReopenClosedTab}" />
-                    <Button Type="Menu Item" Content="Close other tabs" action="TabContextCloseOthers" Interactive="{Binding tab.CanContextCloseOthers}" />
-                    <Button Type="Menu Item" Content="Close tabs to the left" action="TabContextCloseLeft" Interactive="{Binding tab.CanContextCloseLeft}" />
-                    <Button Type="Menu Item" Content="Close tabs to the right" action="TabContextCloseRight" Interactive="{Binding tab.CanContextCloseRight}" />
+                    <Button Type="Menu Item" Content="Close other tabs" action="TabContextCloseOthers" IsVisible="{Binding tab.CanContextCloseOthers}" Interactive="{Binding tab.CanContextCloseOthers}" />
+                    <Button Type="Menu Item" Content="Close tabs to the left" action="TabContextCloseLeft" IsVisible="{Binding tab.CanContextCloseLeft}" Interactive="{Binding tab.CanContextCloseLeft}" />
+                    <Button Type="Menu Item" Content="Close tabs to the right" action="TabContextCloseRight" IsVisible="{Binding tab.CanContextCloseRight}" Interactive="{Binding tab.CanContextCloseRight}" />
                     <Button Type="Menu Item" Content="Close tab" action="CloseTabRow" Interactive="{Binding tab.ContextCanClose}" />
                   </Container>
                 <If Condition="{Binding tab.HasIcon}">

@@ -277,31 +277,6 @@
       </Container>
     </If>
 
-    <Container id="emoji-panel" Type="Vertical Stack" CellGap="6" padding="8" MaxWidth="420" HorizontalAlignment="Left"
-          background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14"
-          IsVisible="{Binding Composer.ShowEmoji}" accessible-name="Emoji panel">
-      <Container id="emoji-query" Type="QueryViewport" CellGap="6" Source="{Binding Composer.EmojiCatalogueSource}">
-        <Input id="emoji-search" Type="Text" Value="{Binding Query}" placeholdertext="Search emoji…" MinHeight="34" accessible-name="Search emoji" />
-        <Container id="emoji-grid-viewport" Type="Wrap" CellGap="4" MaxHeight="136" HorizontalAlignment="Stretch"
-              VerticalScrolling="True" HorizontalScrolling="False">
-          <Repeat Source="{Binding Items}" As="emoji" Key="{Binding emoji.Text}">
-            <Button action="composer.emoji-insert.Text" content="{Binding emoji.Text}" font-size="18"
-                    font-family="{Binding Composer.EmojiFontFamily}" accessible-name="Insert {Binding emoji.Name}" />
-          </Repeat>
-        </Container>
-        <Container id="emoji-pager" Type="Horizontal Stack" CellGap="8" padding="2">
-          <Button id="emoji-prev" action="composer.emoji-prev" content="‹" MinWidth="30" MinHeight="30"
-                  IsVisible="{Binding HasPrevious}" accessible-name="Previous emoji page" />
-          <Text id="emoji-page-start" text="{Binding PageStart}" font-size="12" VerticalAlignment="Center" />
-          <Text id="emoji-page-sep" text="–" font-size="12" VerticalAlignment="Center" />
-          <Text id="emoji-page-end" text="{Binding PageEnd}" font-size="12" VerticalAlignment="Center" />
-          <Text id="emoji-page-of" text="/" font-size="12" VerticalAlignment="Center" />
-          <Text id="emoji-total" text="{Binding TotalCount}" font-size="12" VerticalAlignment="Center" />
-          <Button id="emoji-next" action="composer.emoji-next" content="›" MinWidth="30" MinHeight="30"
-                  IsVisible="{Binding HasNext}" accessible-name="Next emoji page" />
-        </Container>
-      </Container>
-    </Container>
     </Container>
 
     <Container id="options-popup-slot" Type="Vertical Stack" IsVisible="False">
@@ -435,12 +410,41 @@
       <Button action="composer.format.Bold" content="B" font-weight="Bold" MinWidth="36" MinHeight="36" accessible-name="Bold" tooltip="Bold" />
       <Button action="composer.format.Italic" content="I" font-weight="SemiBold" font-style="Italic" MinWidth="36" MinHeight="36" accessible-name="Italic" tooltip="Italic" />
       <Button action="composer.format.Code" content="{ }" MinWidth="36" MinHeight="36" accessible-name="Inline code" tooltip="Inline code" />
-      <Button action="composer.format.Link" content="🔗" MinWidth="36" MinHeight="36" accessible-name="Link" tooltip="Link" />
+      <Button action="composer.format.Link" Width="36" Height="36" MinWidth="36" MinHeight="36" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" accessible-name="Link" tooltip="Link">
+        <Image Source="avares://Haven/Assets/composer-link.svg" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+      </Button>
       <Button action="composer.format.Quote" content="❝" MinWidth="36" MinHeight="36" accessible-name="Quote" tooltip="Quote" />
       <Button action="composer.format.Bullet" content="•" MinWidth="36" MinHeight="36" accessible-name="Bullet list" tooltip="Bullet list" />
       <Button id="format-close" action="composer.close-formatting-and-focus" content="×" font-size="16" MinWidth="36" MinHeight="36"
               Chromeless="True" accessible-name="Close formatting" tooltip="Close formatting" />
     </Container>
+    </Container>
+    <Container id="emoji-floating-layer" Type="Floating" Target="composer-body" Placement="Above" action="composer.close-emoji">
+      <Container id="emoji-panel" Type="Vertical Stack" CellGap="6" padding="8" Margin="0 0 0 8" Width="340" MaxWidth="360" HorizontalAlignment="Left"
+            background="{Resource CuiPopupSurfaceBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14"
+            IsVisible="{Binding Composer.ShowEmoji}" accessible-name="Emoji panel">
+        <Container id="emoji-query" Type="QueryViewport" CellGap="6" Source="{Binding Composer.EmojiCatalogueSource}">
+          <Input id="emoji-search" Type="Text" Value="{Binding Query}" placeholdertext="Search emoji…" MinHeight="34" Padding="10 6" CornerRadius="9" Background="{Resource CuiInputSurfaceBrush}" accessible-name="Search emoji" />
+          <Container id="emoji-grid-viewport" Type="Wrap" CellGap="4" MaxHeight="164" HorizontalAlignment="Stretch"
+                VerticalScrolling="True" HorizontalScrolling="False">
+            <Repeat Source="{Binding Items}" As="emoji" Key="{Binding emoji.Text}">
+              <Button action="composer.emoji-insert.Text" content="{Binding emoji.Text}" font-size="18"
+                      font-family="{Binding Composer.EmojiFontFamily}" accessible-name="Insert {Binding emoji.Name}" />
+            </Repeat>
+          </Container>
+          <Container id="emoji-pager" Type="Horizontal Stack" CellGap="8" padding="2">
+            <Button id="emoji-prev" action="composer.emoji-prev" content="‹" MinWidth="30" MinHeight="30"
+                    IsVisible="{Binding HasPrevious}" accessible-name="Previous emoji page" />
+            <Text id="emoji-page-start" text="{Binding PageStart}" font-size="12" VerticalAlignment="Center" />
+            <Text id="emoji-page-sep" text="–" font-size="12" VerticalAlignment="Center" />
+            <Text id="emoji-page-end" text="{Binding PageEnd}" font-size="12" VerticalAlignment="Center" />
+            <Text id="emoji-page-of" text="/" font-size="12" VerticalAlignment="Center" />
+            <Text id="emoji-total" text="{Binding TotalCount}" font-size="12" VerticalAlignment="Center" />
+            <Button id="emoji-next" action="composer.emoji-next" content="›" MinWidth="30" MinHeight="30"
+                    IsVisible="{Binding HasNext}" accessible-name="Next emoji page" />
+          </Container>
+        </Container>
+      </Container>
     </Container>
   </Container>
 </Cui>
