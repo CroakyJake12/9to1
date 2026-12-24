@@ -41,11 +41,11 @@ internal sealed class DataSpreadsheetChromeController
 
     private void ConfigureChrome()
     {
-        _nameBox.Accessibility.AccessibleName = "Name box"; _nameBox.SetValue(HavenProperties.Width, HavenLength.Px(64)); _nameBox.SetValue(HavenProperties.MinWidth, HavenLength.Px(64)); _nameBox.SetValue(HavenProperties.Height, HavenLength.Px(26)); _nameBox.SetValue(HavenProperties.MinHeight, HavenLength.Px(26)); _nameBox.SetValue(HavenProperties.FontSize, 12d); _nameBox.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 6px")); _nameBox.SetValue(HavenProperties.Background, "Transparent"); _nameBox.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
+        _nameBox.Accessibility.AccessibleName = "Name box"; _nameBox.SetValue(HavenProperties.Width, HavenLength.Px(108)); _nameBox.SetValue(HavenProperties.MinWidth, HavenLength.Px(108)); _nameBox.SetValue(HavenProperties.Height, HavenLength.Px(26)); _nameBox.SetValue(HavenProperties.MinHeight, HavenLength.Px(26)); _nameBox.SetValue(HavenProperties.FontSize, 12d); _nameBox.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 6px")); _nameBox.SetValue(HavenProperties.Background, "Transparent"); _nameBox.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
         _formulaBar.SetValue(HavenProperties.Background, "SurfaceRaised"); _formulaBar.SetValue(HavenProperties.BorderColor, "Border"); _formulaBar.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1)); _formulaBar.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(0))); _formulaBar.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px")); _formulaBar.SetValue(HavenProperties.Gap, HavenLength.Px(0));
         foreach (var element in new HavenElement[] { _route.SelectedCellText, _route.CellValueInput, _route.CellFormulaInput, _route.FormulaStatusText }) if (element.Parent is not null) element.Parent.Remove(element);
         // Native retained controls keep their original input/change handlers. Atlas: name box, fx, expression, active cell.
-        var inputs = new Container { Name = "Data.Grid.FormulaInputs", Layout = HavenLayout.Grid, Columns = "64px Auto 1fr 2fr Auto", Rows = "Auto" };
+        var inputs = new Container { Name = "Data.Grid.FormulaInputs", Layout = HavenLayout.Grid, Columns = "108px Auto 1fr 2fr Auto", Rows = "Auto" };
         inputs.SetValue(HavenProperties.Gap, HavenLength.Px(6));
         inputs.SetValue(HavenProperties.Padding, HavenThickness.Parse("2px 22px"));
         inputs.SetValue(HavenProperties.MinHeight, HavenLength.Px(32));
