@@ -346,11 +346,12 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             "SidebarHeading" => "Folders in " + (_page?.FolderTitle ?? "Files"),
             "SidebarFolders" => _page is { IsTrash: false } sidebarPage ? sidebarPage.Items.Where(item => item.Kind == HostedItemKind.Folder).ToArray() : Array.Empty<HostedItemMetadata>(),
             "FolderTitle" => _page?.FolderTitle ?? "Files",
+            "ShowHeaderCaption" => _page?.FolderTitle is { Length: > 0 } ft && !string.Equals(ft, "Files", StringComparison.OrdinalIgnoreCase),
             "AccessPanelVisible" => SharingVisible || CanonicalSharingVisible,
             "CanonicalSharingVisible" => CanonicalSharingVisible,
             "CanonicalGrantSummary" => _canonicalGrantSummary,
             "CanonicalGrantLatest" => CanonicalSharingVisible && _canonicalGrantItemId == SelectedShareableId
-                ? (_latestCanonicalGrantId is null ? "" : $"Latest V10 grant for this item: {_latestCanonicalGrantId}")
+                ? (_latestCanonicalGrantId is null ? "" : $"Latest sharing grant: {_latestCanonicalGrantId}")
                 : "",
             "CanGrantV10Share" => Available && _pendingMutation is null && CanonicalSharingVisible && !string.IsNullOrWhiteSpace(_v10ShareRecipient.Text),
             "CanRevokeV10Share" => Available && _pendingMutation is null && CanonicalSharingVisible && _latestCanonicalGrantId is not null && _canonicalGrantItemId == SelectedShareableId,

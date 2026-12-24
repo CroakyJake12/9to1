@@ -58,7 +58,7 @@
   <Variable Type="bool" ID="OptionsPolicyOpen">False</Variable>
   <Variable Type="string" ID="EmojiIcon" Source="{Binding Composer.EmojiIconCandidates}" Selection="RandomOnce" />
   <Container id="composer-surface" Type="Overlay Float" Padding="{Binding Composer.SurfacePadding}"
-        Background="{Resource CuiPanelBrush}" CornerRadius="{Binding Composer.SurfaceRadius}" accessible-name="Message composer"
+        Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="{Binding Composer.SurfaceRadius}" accessible-name="Message composer"
         compound-focus="true" owns-backdrop="true">
     <Container id="composer-body" Type="Vertical Stack" CellGap="8">
     <!-- Atlas sp-composer: a single draft in the middle column when compact,

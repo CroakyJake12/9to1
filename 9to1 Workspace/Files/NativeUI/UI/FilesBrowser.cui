@@ -47,7 +47,7 @@
           <Container id="files-app-header" Type="Grid" MinHeight="64" Padding="20 8" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
             <Container id="files-address" Type="Vertical Stack" CellGap="3" ClipToBounds="True" AccessibleName="Current Files location">
               <Text id="files-current-folder-title" Text="{Binding FolderTitle}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
-              <Text id="files-header-caption" Text="Files" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="files-header-caption" Text="Files" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding ShowHeaderCaption}" />
             </Container>
           </Container>
           <Container id="files-navigation" Row="1" Type="Grid" RowSizes="Auto Auto" ColumnSizes="{Binding NavigationColumns}" MinHeight="49" Padding="22 8" CellGap="8" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
