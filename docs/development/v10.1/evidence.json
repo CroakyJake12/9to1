@@ -2448,6 +2448,19 @@
       "V10-REQ-02228",
       "V10-REQ-02229",
       "V10-REQ-02230"
+    ],
+    "catalogue.hub-navigation-projects": [
+      "V10-REQ-02231",
+      "V10-REQ-02232",
+      "V10-REQ-02233",
+      "V10-REQ-02234",
+      "V10-REQ-02235",
+      "V10-REQ-02237",
+      "V10-REQ-02238",
+      "V10-REQ-02239",
+      "V10-REQ-02240",
+      "V10-REQ-02241",
+      "V10-REQ-02242"
     ]
   },
   "product_checks": [

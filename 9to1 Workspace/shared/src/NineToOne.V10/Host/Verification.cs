@@ -335,6 +335,7 @@ public sealed class VerificationRunner
         await Add(checks, "voice.sources-retention-saved-notes", VoiceSourcesRetentionSavedNotesAsync).ConfigureAwait(false);
         await Add(checks, "voice.continuity-overlay", VoiceContinuityOverlayAsync).ConfigureAwait(false);
         await Add(checks, "catalogue.standard-hubs-applications", StandardCatalogueHubsApplicationsAsync).ConfigureAwait(false);
+        await Add(checks, "catalogue.hub-navigation-projects", StandardCatalogueHubNavigationProjectsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -55608,6 +55609,126 @@ public sealed class VerificationRunner
         !v.AgentMissingAppsOrCoreSpacesFormerNamesOrSpaceIsExtraApp &&
         !v.BuildMissingAppsPrototypeSeparateConnectedViewsOrOwnModelsDropped &&
         !v.OrganiseMissingAppsConnectRoutesLegacySecondOwnerOrPlatformAvailabilityIgnored;
+
+    private async Task<string> StandardCatalogueHubNavigationProjectsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<StandardCatalogueNavigationView> NavAsync(StandardCatalogueNavigationRequest request) =>
+            await rt.StandardCatalogueNavigation.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await NavAsync(new StandardCatalogueNavigationRequest("OpenHub")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Standard catalogue hub navigation and projects" &&
+               all.Action == "OpenHub" && all.SelectedHub == "Work" &&
+               all.CreateApps.SequenceEqual(["Frame", "Wave", "Motion", "Sculpt"], StringComparer.Ordinal) &&
+               all.WorkApps.SequenceEqual(
+                   ["Boards", "Write", "Present", "Canvas", "Flow", "Decks", "Forms"], StringComparer.Ordinal) &&
+               all.ExperimentApps.SequenceEqual(
+                   ["Play", "AI Studio", "Story Sequences"], StringComparer.Ordinal) &&
+               all.ManageApps.SequenceEqual(
+                   ["Admin organisation administration", "Personal/Local/Shared management surfaces"],
+                   StringComparer.Ordinal) &&
+               all.StandardHubLabels.SequenceEqual(
+                   ["Coordinate", "Create", "Develop", "Organise", "Work", "Experiment", "Admin"],
+                   StringComparer.Ordinal) &&
+               all.ChapterMappings.SequenceEqual(
+                   ["Coordinate -> Agent", "Create -> Create", "Develop -> Build", "Organise -> Organise",
+                    "Work -> Work", "Experiment -> Experiment", "Admin -> Manage"], StringComparer.Ordinal) &&
+               all.Aliases.SequenceEqual(
+                   ["Cards alias -> Decks", "Paths alias -> Story Sequences",
+                    "Tasks/Experiences legacy names -> Agent/Roleplay"], StringComparer.Ordinal) &&
+               all.CreateOwnsFrameWaveMotionSculptWithGamesReferences &&
+               all.WorkSharesRenderingEditingModelAndRetainsAppPurposeAndCardsAlias &&
+               all.ExperimentContainsPlayAiStudioStorySequencesWithTrainOwnershipAndPathsMigration &&
+               all.ManageAdminOrgPersonalLocalSharedOsIntegrationsReplaySharedAssistantsSpecialists &&
+               all.NamesMapChaptersWithoutRenamingInstalledHubsAndPreserveAliases &&
+               all.HubHeadingLabel == "Develop" && all.HubIcon == "build-icon" &&
+               all.HubNavigation.SequenceEqual(
+                   ["Overview", "Projects", "Applications", "Activity"], StringComparer.Ordinal) &&
+               all.HubHeadingActions.SequenceEqual(
+                   ["New project", "Open resource"], StringComparer.Ordinal) &&
+               all.RecentPinnedActivity.SequenceEqual(
+                   ["Work project water-cycle (app: Write)", "Pinned resource Notes (app: Write)",
+                    "Activity: Write opened revision r4 (app: Write)"], StringComparer.Ordinal) &&
+               all.HubLandingWorkspaceNameIconLeftNavActionRecentOwnersOpenResourceNoLaunchAll &&
+               all.ProjectRows.SequenceEqual(
+                   ["Write document water-cycle.md | status saved | app icon Write",
+                    "Flow canvas flow-2 | status unavailable: owner offline | app icon Flow"], StringComparer.Ordinal) &&
+               all.ProjectOpenPolicy == "Opens owning editor with expected revision policy; project retained in navigation" &&
+               all.CrossAppProjectReferencesRowsStatusUnavailableIdentityOwningEditorNavigationRetained &&
+               all.MembershipOperations.SequenceEqual(
+                   ["Add to project", "Remove from project", "Copy", "Move", "Delete", "Uninstall"],
+                   StringComparer.Ordinal) &&
+               all.MembershipAddRemoveChangesMembershipSeparateNamedOperationsCanonicalNoDuplicateNoPermissionChange &&
+               all.StandardCatalogueDefault && all.CustomiseHubsEnablesEditingControls &&
+               all.CustomEditingOperations.SequenceEqual(
+                   ["Create hub", "Name hub", "Order hubs", "Cross-list hubs and apps"], StringComparer.Ordinal) &&
+               all.DragHandlesHaveKeyboardAndMenuEquivalents &&
+               !all.NormalTabProjectDocumentActionsChangeHubMembership &&
+               all.TurningCustomisationOffShowsStandardRetainingCustom &&
+               all.TurningBackOnRestoresCustomWithUnavailableIdentified &&
+               all.ResetToDefaultsSeparateReviewedAffectsPresentationMembershipOnlyPreservesInstallsProjectsFiles &&
+               all.SearchScope == "Current hub Work: all authorised resources" &&
+               all.SearchQuery == "water cycle" && all.SearchRetainsQueryAcrossViewChange &&
+               all.SearchResults.SequenceEqual(
+                   ["Write document water-cycle.md | owner Jacob | matching excerpt",
+                    "Lexical exact match available"], StringComparer.Ordinal) &&
+               all.SearchFilters.SequenceEqual(
+                   ["Documents", "Media", "Code", "Tasks", "Forms"], StringComparer.Ordinal) &&
+               all.AiSearchAssistsWithoutInventingAccessOrReplacingExactSearchOrNavigation &&
+               navAll(all) && navNone(all),
+            "Standard catalogue hub navigation/projects did not satisfy Create/Work/Experiment/Manage app ownership and legacy aliases, standard labels/chapter mapping without renaming installed hubs, hub landing workspace/name/icon/left nav/actions/recent owned resources/no launch-all, cross-app project rows with unavailable identity and owning editor/revision/navigation retention, membership operations separate named canonical no duplicate/no permission change, standard default/customise editing/keyboard-menu drag/cross-list/no normal-action membership mutation, restore standard retaining custom/unavailable/reset reviewed preserving installs-projects-files, or hub search scope/query retained/results owner/filters/AI assists without inventing access or replacing exact search");
+
+        var wrong = await NavAsync(new StandardCatalogueNavigationRequest("",
+            SelectedHub: "", CreateApps: [], WorkApps: [], ExperimentApps: [], ManageApps: [],
+            StandardHubLabels: [], ChapterMappings: [], Aliases: [],
+            CreateOwnsFrameWaveMotionSculptWithGamesReferences: false,
+            WorkSharesRenderingEditingModelAndRetainsAppPurposeAndCardsAlias: false,
+            ExperimentContainsPlayAiStudioStorySequencesWithTrainOwnershipAndPathsMigration: false,
+            ManageAdminOrgPersonalLocalSharedOsIntegrationsReplaySharedAssistantsSpecialists: false,
+            NamesMapChaptersWithoutRenamingInstalledHubsAndPreserveAliases: false,
+            HubHeadingLabel: "", HubIcon: "", HubNavigation: [], HubHeadingActions: [],
+            RecentPinnedActivity: [],
+            HubLandingWorkspaceNameIconLeftNavActionRecentOwnersOpenResourceNoLaunchAll: false,
+            ProjectRows: [], ProjectOpenPolicy: "",
+            CrossAppProjectReferencesRowsStatusUnavailableIdentityOwningEditorNavigationRetained: false,
+            MembershipOperations: [],
+            MembershipAddRemoveChangesMembershipSeparateNamedOperationsCanonicalNoDuplicateNoPermissionChange: false,
+            StandardCatalogueDefault: false, CustomiseHubsEnablesEditingControls: false,
+            CustomEditingOperations: [], DragHandlesHaveKeyboardAndMenuEquivalents: false,
+            NormalTabProjectDocumentActionsChangeHubMembership: true,
+            TurningCustomisationOffShowsStandardRetainingCustom: false,
+            TurningBackOnRestoresCustomWithUnavailableIdentified: false,
+            ResetToDefaultsSeparateReviewedAffectsPresentationMembershipOnlyPreservesInstallsProjectsFiles: false,
+            SearchScope: "", SearchQuery: "", SearchRetainsQueryAcrossViewChange: false,
+            SearchResults: [], SearchFilters: [],
+            AiSearchAssistsWithoutInventingAccessOrReplacingExactSearchOrNavigation: false))
+            .ConfigureAwait(false);
+        Expect(wrong.SelectedHub.Length == 0 && !navAll(wrong) && navNone(wrong),
+            "Blank/partial catalogue navigation fields or prohibited missing ownership/aliases, renamed installed hubs, landing missing workspace/actions/owners or launching all, project losing unavailable identity/editor/navigation, conflated membership operations, custom mode not default/protected, restore losing custom/unavailable/reset scope, or search scope/query/owner/filters/AI mistreatment were treated as valid");
+
+        return "Standard catalogue hub definitions, names and navigation: Create contains Frame/Wave/Motion/Sculpt with Frame owning image/layered composition, Wave audio, Motion video, Sculpt full Blender-derived 3D scope, and Games referencing/importing outputs without owning source projects. Work contains Boards/Write/Present/Canvas/Flow/Decks/Forms sharing rendering/editing model while retaining purpose/structure/saving/domain controls, with Cards alias preserved while Decks is visible name. Experiment contains Play/AI Studio/Story Sequences while Train retains training/Dreaming/evaluation/checkpoints and Story Sequences replaces Paths preserving routes/progress through compatible migration. Manage/Admin provides organisation administration alongside personal/local/shared management surfaces, OS integrations remain platform integrations not hub apps, Replay remains shared history/checkpoint feature and Assistants/Specialists shared resources. Standard labels Coordinate/Create/Develop/Organise/Work/Experiment/Admin map to Agent/Create/Build/Organise/Work/Experiment/Manage chapters without chapter headings renaming installed hubs; approved name changes preserve routes/formats/identities and aliases retain targets with explained destinations. Hub landing opens useful workspace with name/icon above content, left navigation where space permits, creation/opening action beside heading, recent projects/pinned resources/activity identifying owning apps; clicking opens resource and selecting hub never launches all apps. Cross-app project collects references with app/type icon/title/status; unavailable items retain identity with scoped explanation; opening uses owning editor/expected revision policy with project retained in navigation. Adding/removing resource changes membership; Copy/Move/Delete/Uninstall are separately named operations with own consequences; resources may belong to multiple projects/hubs without duplicating canonical content or changing permissions. Standard catalogue shows by default; Customise hubs deliberately enables editing create/name/order/cross-list with keyboard/menu equivalents for drag handles, and normal tab/project/document actions never mutate membership. Turning customisation off shows standard catalogue retaining custom arrangement; turning it back on restores it with unavailable apps identified; Reset to defaults is a separate reviewed action affecting hub presentation/membership only and preserving installations/projects/files. Hub search states scope, retains query across view changes, shows matching resource/owner/context with applicable type filters; AI search assists discovery without inventing access to unavailable sources or replacing exact search/direct navigation. Validation certified";
+    }
+
+    private static bool navAll(StandardCatalogueNavigationView v) =>
+        v.StandardCatalogueNavigationSectionDeclared &&
+        v.StandardHubDefinitionsCreateWorkExperimentManageSatisfied &&
+        v.NamesAliasesChapterMappingPreserveRoutesSatisfied &&
+        v.HubLandingWorkspaceNavigationActionsRecentOpenNoLaunchAllSatisfied &&
+        v.CrossAppProjectReferencesRowsStatusUnavailableOwningEditorNavigationSatisfied &&
+        v.MembershipOperationsCanonicalMultiMembershipNoDuplicateNoPermissionChangeSatisfied &&
+        v.CustomHubModeDefaultEditingKeyboardMenuEquivalenceNonSideEffectsSatisfied &&
+        v.RestoreStandardRetainsCustomUnavailableResetReviewedPreservesInstallationsSatisfied &&
+        v.HubSearchScopeQueryRetainedResultsOwnerFiltersAiAssistsNoInventedAccessSatisfied;
+
+    private static bool navNone(StandardCatalogueNavigationView v) =>
+        !v.HubDefinitionsMissingAppsOwnershipOrAliasesBroken &&
+        !v.NamesUnaliasedRenamedInstalledHubOrAliasDropsTargetOrExplanation &&
+        !v.HubLandingMissingHeadingNavActionRecentOwnersLaunchesAll &&
+        !v.ProjectRowsMissingIdentityStatusUnavailableOrOpensWrongEditorOrDropsNavigation &&
+        !v.MembershipConflatedDuplicateContentChangesPermissionsOrOpsUnnamed &&
+        !v.CustomModeDefaultEditingMissingKeyboardMenuMissingOrNormalActionsMutateMembership &&
+        !v.RestoreLosesCustomUnavailableHiddenResetUnreviewedMutatesInstallsOrSearchScopeQueryLost;
 
     private async Task<string> McpConnectorsAsync()
     {
