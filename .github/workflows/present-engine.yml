@@ -65,6 +65,13 @@ jobs:
             libreoffice-impress-nogui \
             nlohmann-json3-dev
 
+      - name: Verify LibreOffice engine contains tdf#168910 fix
+        run: |
+          python3 "9to1 Workspace/Present/present-engine/tests/check_libreoffice_engine.py" \
+            --program-dir /usr/lib/libreoffice/program \
+            --soffice /usr/lib/libreoffice/program/soffice \
+            --json /tmp/present-engine-version.json
+
       - name: Configure
         run: cmake -S "9to1 Workspace/Present/present-engine" -B build/present-engine -DCMAKE_BUILD_TYPE=Release
 
@@ -78,6 +85,7 @@ jobs:
         run: |
           python3 "9to1 Workspace/Present/present-engine/tests/make_smoke_fixture.py" /tmp/cakeos-present-source.odp
           python3 "9to1 Workspace/Present/present-engine/tests/make_reorder_fixture.py" /tmp/cakeos-present-reorder-source.odp
+          python3 "9to1 Workspace/Present/present-engine/tests/make_visual_regression_fixture.py" /tmp/cakeos-present-visual-source.odp
 
       - name: Normalize fixtures through LibreOffice Impress
         run: |
@@ -92,8 +100,14 @@ jobs:
             --convert-to odp \
             --outdir /tmp/cakeos-present-normalized \
             /tmp/cakeos-present-reorder-source.odp
+          /usr/lib/libreoffice/program/soffice \
+            --headless \
+            --convert-to odp \
+            --outdir /tmp/cakeos-present-normalized \
+            /tmp/cakeos-present-visual-source.odp
           test -s /tmp/cakeos-present-normalized/cakeos-present-source.odp
           test -s /tmp/cakeos-present-normalized/cakeos-present-reorder-source.odp
+          test -s /tmp/cakeos-present-normalized/cakeos-present-visual-source.odp
 
       - name: Prove exact geometry and LibreOfficeKit Impress rendering
         run: |
@@ -123,6 +137,18 @@ jobs:
           print(f'validated_extent_twips={width}x{height}')
           print(f'unique_rgb_values={len(pixels)}')
           PY
+
+      - name: Prove tdf#168910 gradient, transparency and clipping at multiple zooms
+        run: |
+          rm -rf /tmp/cakeos-present-visual-output
+          mkdir -p /tmp/cakeos-present-visual-output
+          python3 "9to1 Workspace/Present/present-engine/tests/visual_regression.py" \
+            build/present-engine/cakeos-present-worker \
+            /tmp/cakeos-present-normalized/cakeos-present-visual-source.odp \
+            /tmp/cakeos-present-visual-output | tee /tmp/present-visual.log
+          grep -q '^visual_regression=passed$' /tmp/present-visual.log
+          grep -q '^pdf_export=passed' /tmp/present-visual.log
+          grep -q '^odp_roundtrip=passed' /tmp/present-visual.log
 
       - name: Prove semantic lifecycle, persistence, and PPTX round trip
         run: |

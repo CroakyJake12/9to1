@@ -1,0 +1,133 @@
+{
+  "recorded_at": "2026-12-24",
+  "requirement": "tdf#168910 CairoSDPR disable-by-default shared LibreOffice engine maintenance",
+  "host_engine": {
+    "soffice": "/snap/bin/libreoffice",
+    "version": "26.8.3.1",
+    "build_id": "a4fd6e86cd619179930a2f492a627308c395aa49",
+    "snap_revision": 388,
+    "runtime_library": "/snap/libreoffice/current/lib/libreoffice/program/libmergedlo.so",
+    "distro_program_dir_present": false,
+    "libreofficekit_headers_present": false,
+    "version_gate": "PASS"
+  },
+  "upstream_fix": {
+    "gerrit_change": "https://gerrit.libreoffice.org/c/core/+/212059",
+    "gerrit_fetch": "blocked by Anubis JavaScript challenge",
+    "commit_subject": "drawinglayer: Disable CairoSDPR by default (tdf#168910)",
+    "author": "Jonathan Clark",
+    "fixed_releases": [
+      "26.2.7.2",
+      "26.8.2.2",
+      "26.8.3.1",
+      "26.8.4.1"
+    ],
+    "unfixed_release_reproduced_by_owner": "26.2.6.3",
+    "release_log_evidence": [
+      "https://mirror.wayne.edu/tdf/libreoffice/src/commits-libreoffice-26-2-7-release-26.2.7.2.log",
+      "https://hlzmel.fsmg.org.nz/pub/tdf/libreoffice/src/commits-libreoffice-26-8-2-release-26.8.2.2.log",
+      "https://mirror.plusline.net/tdf/libreoffice/src/commits-libreoffice-26-8-4-release-26.8.4.1.log"
+    ],
+    "causal_attribution": "not yet proven; requires multi-zoom fixture render comparison on 26.2.6.3 and fixed release"
+  },
+  "checks": {
+    "engine_gate_selftest": "passed",
+    "python_compile": "passed",
+    "visual_fixture_generation": "passed",
+    "write_engine_options_tests": "4 passed, 0 failed",
+    "packaging_admission_metadata": "passed",
+    "present_worker_visual_regression_local": "passed on snap LibreOffice 26.8.3.1 build a4fd6e86... (worker binary built locally from present-engine with headers from the matching upstream tag; fixed engine loading via temporary program-dir override)",
+    "write_abi_native_test_local": "passed (9 native ABI assertions; Linux bridge compiled locally against pinned d3fca73f headers)",
+    "data_calc_live_tests_local": "passed (test_calc on snap pyuno + snap LibreOffice 26.8.3.1)",
+    "present_worker_visual_regression_26_8_2_2": "passed on snap LibreOffice 26.8.2.2",
+    "write_writer_probe_local": "passed on 26.8.3.1 (512x512x4 tile 1,048,576 bytes; marker persisted in roundtrip ODT)",
+    "packaging_verify_debs": "passed (retired source-carrier verifier delegates to verify-admission.py)"
+  },
+  "added": [
+    ".github/workflows/present-engine.yml engine gate and visual regression step",
+    ".github/workflows/present-selection.yml engine gate",
+    ".github/workflows/present-geometry-probe.yml engine gate",
+    "9to1 Workspace/Present/present-engine/tests/check_libreoffice_engine.py",
+    "9to1 Workspace/Present/present-engine/tests/make_visual_regression_fixture.py",
+    "9to1 Workspace/Present/present-engine/tests/visual_regression.py",
+    "docs updates in Present/present-engine/README.md, shared/docs/architecture/write-libreoffice-engine.md, Write/Native/README.md and Data/README.md"
+  ],
+  "host_packages_changed": false,
+  "fork_created": false,
+  "executed_evidence": {
+    "present_visual_26_8_3_1": {
+      "zoom_320x180": {
+        "unique_rgba": 399,
+        "overlay_green_lead": 33.7,
+        "render_seconds": 0.024
+      },
+      "zoom_640x360": {
+        "unique_rgba": 695,
+        "overlay_green_lead": 33.7,
+        "render_seconds": 0.002
+      },
+      "zoom_1280x720": {
+        "unique_rgba": 870,
+        "overlay_green_lead": 33.5,
+        "render_seconds": 0.006
+      },
+      "zoom_1920x1080": {
+        "unique_rgba": 963,
+        "overlay_green_lead": 33.5,
+        "render_seconds": 0.013
+      },
+      "pdf_export_bytes": 15434,
+      "odp_roundtrip_bytes": 17848,
+      "result": "visual_regression=passed"
+    },
+    "present_visual_26_8_2_2": {
+      "zoom_320x180": {
+        "unique_rgba": 399,
+        "overlay_green_lead": 33.7,
+        "render_seconds": 0.032
+      },
+      "zoom_640x360": {
+        "unique_rgba": 695,
+        "overlay_green_lead": 33.7,
+        "render_seconds": 0.002
+      },
+      "zoom_1280x720": {
+        "unique_rgba": 870,
+        "overlay_green_lead": 33.5,
+        "render_seconds": 0.006
+      },
+      "zoom_1920x1080": {
+        "unique_rgba": 963,
+        "overlay_green_lead": 33.5,
+        "render_seconds": 0.013
+      },
+      "pdf_export_bytes": 15434,
+      "odp_roundtrip_bytes": 17851,
+      "result": "visual_regression=passed"
+    },
+    "write_abi": "PASS: 9 native ABI assertions; actual bridge loaded, invalid inputs and missing donor fail explicitly.",
+    "write_writer_probe": {
+      "build_id": "a4fd6e86cd619179930a2f492a627308c395aa49",
+      "version": "26.8.3.1",
+      "tile_bytes": 1048576,
+      "edit_marker_persisted": true,
+      "roundtrip_bytes": 9210,
+      "result": "PASS: LibreOfficeKit Writer render/edit/save/reopen probe completed"
+    },
+    "data_calc_live": "Calc worker integration checks passed.",
+    "packaging": "Cohort admission metadata passed; verify-debs delegated to retired source-carrier verifier.",
+    "write_engine_options_tests": "4 passed, 0 failed",
+    "present_visual_normalized_26_8_3_1": {
+      "fixture_normalized_via_impress8": true,
+      "normalized_bytes": 17343,
+      "zoom_320x180_seconds": 0.046,
+      "zoom_640x360_seconds": 0.003,
+      "zoom_1280x720_seconds": 0.006,
+      "zoom_1920x1080_seconds": 0.014,
+      "pdf_export_bytes": 15434,
+      "odp_roundtrip_bytes": 18316,
+      "result": "visual_regression=passed"
+    }
+  },
+  "causal_attribution": "not re-run on unfixed 26.2.6.3 because no unfixed runtime was available locally; fixed releases 26.8.2.2 and 26.8.3.1 passed the multi-zoom visual regression"
+}

@@ -35,6 +35,12 @@ jobs:
             libreoffice-impress-nogui \
             nlohmann-json3-dev
 
+      - name: Verify LibreOffice engine contains tdf#168910 fix
+        run: |
+          python3 "9to1 Workspace/Present/present-engine/tests/check_libreoffice_engine.py" \
+            --program-dir /usr/lib/libreoffice/program \
+            --soffice /usr/lib/libreoffice/program/soffice
+
       - name: Configure
         run: cmake -S "9to1 Workspace/Present/present-engine" -B build/present-engine -DCMAKE_BUILD_TYPE=Release
 

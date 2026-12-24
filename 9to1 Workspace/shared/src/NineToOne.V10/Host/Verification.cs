@@ -322,6 +322,9 @@ public sealed class VerificationRunner
         await Add(checks, "ai-studio.logic-validation", AiStudioLogicValidationAsync).ConfigureAwait(false);
         await Add(checks, "ai-studio.permissions-inspectors", AiStudioPermissionsInspectorsAsync).ConfigureAwait(false);
         await Add(checks, "ai-studio.testing-comparison", AiStudioTestingComparisonAsync).ConfigureAwait(false);
+        await Add(checks, "ai-studio.resources-release", AiStudioResourcesReleaseAsync).ConfigureAwait(false);
+        await Add(checks, "story.authoring-workspace", StoryAuthoringWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "story.steps-linked-activities", StoryStepsLinkedActivitiesAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -53523,6 +53526,436 @@ public sealed class VerificationRunner
         !v.TestSuitesUnnamedAssertionsFailureMissingExpectedObservedOrEditingMutatesOlderResults &&
         !v.CompareMissingNamedRevisionsOmitsChangesTreatsMissingAsZeroOrSideMutable &&
         !v.ReplayMissingIndicatorEventsActivityCheckpointsSeekReExecutesOrCheckpointRunUnreviewed;
+
+    private async Task<string> AiStudioResourcesReleaseAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<AiStudioResourcesView> ResourcesAsync(AiStudioResourcesRequest request) =>
+            await rt.AiStudioResources.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ResourcesAsync(new AiStudioResourcesRequest("OpenResources")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "AI Studio resources and release" &&
+               all.Action == "OpenResources" && all.DefinitionId == "definition-1" &&
+               all.SchemaVersions.SequenceEqual(["Input schema v3", "Output schema v2"], StringComparer.Ordinal) &&
+               all.SchemaEditorKind == "Typed input/output structure editor" &&
+               all.SchemaValidationError == "input.properties.source: required field missing" &&
+               all.SchemaValidationPath == "input.properties.source" &&
+               all.SchemasValidateRequiredFieldsAndReferencesAtPath &&
+               all.SchemaDependants.SequenceEqual(["Tool gamma depends on Input schema v3"], StringComparer.Ordinal) &&
+               all.DependantsShownBeforeIncompatibleUpdateAdopted &&
+               all.RouterPolicies.SequenceEqual(["Local-first policy v2"], StringComparer.Ordinal) &&
+               all.RouterEligibleRoutes.SequenceEqual(
+                   ["qwen3.8 (Model group)", "qwen3.8-cpu (Specific route)"], StringComparer.Ordinal) &&
+               all.RouterSelectionConditions.SequenceEqual(
+                   ["Require local residency", "Context window >= 8k"], StringComparer.Ordinal) &&
+               all.RouterFallbackOrder.SequenceEqual(["1. qwen3.8-cpu", "2. local fallback"], StringComparer.Ordinal) &&
+               all.RouterCapabilityConstraints.SequenceEqual(
+                   ["Local residency required", "No destination outside local device"], StringComparer.Ordinal) &&
+               all.RouterTestCase == "Local residency required, 8k context" &&
+               all.RouterTestChosenRoute == "qwen3.8-cpu (first eligible fallback)" &&
+               all.RouterTestExplanation == "qwen3.8 group ineligible: remote; qwen3.8-cpu chosen by fallback order" &&
+               all.RouterUnavailableRoute == "remote-gpt (unavailable)" &&
+               all.UnavailableRouteRemainsExplicit && !all.FallbackChangesDestinationBeyondPermittedScope &&
+               all.RouterTestExplainsChosenRoute &&
+               all.GenerativeUiInterfaceDefinition == "{ title: text, submit: action }" &&
+               all.GenerativeUiBindings.SequenceEqual(
+                   ["title -> response.title (text)", "submit -> action.submit"], StringComparer.Ordinal) &&
+               all.GenerativeUiActionReferences.SequenceEqual(
+                   ["action:submit (registered, permission resource.write)"], StringComparer.Ordinal) &&
+               all.GenerativeUiPreviewDataSource == "Named sample data" &&
+               all.PreviewUsesNamedSampleOrAuthorisedLiveData &&
+               all.ControlsInvokeRegisteredActionsUnderCallerPermissions &&
+               !all.VisuallyEnabledButtonEstablishesExecution &&
+               all.RunProfiles.SequenceEqual(["Mock tools profile v2", "Live tools profile v1"], StringComparer.Ordinal) &&
+               all.RunProfileUsedBy.SequenceEqual(["Mock tools profile v2 used by definition-1 tests"], StringComparer.Ordinal) &&
+               all.SelectedRunProfile == "Mock tools profile v2" && all.ChangedRunProfile == "Mock tools profile v3" &&
+               all.CompletedRunCapturedProfile == "Mock tools profile v2" &&
+               all.FutureRunSelectedProfile == "Mock tools profile v3" &&
+               all.RunProfilesVersionedWithPolicyFixtureToolModePermissionsBudgets &&
+               all.ListShowsWhereEachProfileIsUsed &&
+               all.ProfileChangeAffectsFutureRunsNotCompletedCapturedConfiguration &&
+               all.SavedVersions.SequenceEqual(
+                   ["rev-4 saved 2026-12-24T10:00Z author Jacob validation Valid test Passed",
+                    "rev-3-active saved 2026-12-23T15:00Z author Jacob validation Valid test Passed"],
+                   StringComparer.Ordinal) &&
+               all.OpenedVersionMode == "Read-only" && all.OpenVersionReadOnlyUntilRestore &&
+               all.RestoredDraftSourceRevision == "rev-4" &&
+               all.CurrentActiveRevisionBeforeRestore == "rev-3-active" &&
+               all.RestoringCreatesCurrentDraftPreservesHistoryAndActive &&
+               all.ActivationDraftRevision == "rev-5" &&
+               all.ActivationChangesFromActive.SequenceEqual(
+                   ["Instructions changed", "Knowledge source added"], StringComparer.Ordinal) &&
+               all.ActivationDependencies.SequenceEqual(
+                   ["Model route qwen3.8 available", "Source registry available"], StringComparer.Ordinal) &&
+               all.ActivationEffectivePolicy.SequenceEqual(
+                   ["Permissions: resource.read Ask", "Permissions: resource.write Ask"], StringComparer.Ordinal) &&
+               all.ActivationTestEvidence.SequenceEqual(
+                   ["Validation Valid at rev-5", "Test run-7 Passed at rev-5"], StringComparer.Ordinal) &&
+               all.ActivationReviewShowsExactDraftChangesDependenciesPolicyEvidence &&
+               !all.ActivationBlockingValidation && !all.ActivationMissingAuthority &&
+               all.ActivationRepairLinks.SequenceEqual(["Fix validation: field instructions"], StringComparer.Ordinal) &&
+               all.ActivationAvailableWhenNoBlocks &&
+               all.ConfirmedActiveRevision == "rev-5-active" &&
+               all.PreviousValidActiveRevision == "rev-3-active" &&
+               all.ActiveRevisionAfterActivation == "rev-5-active" &&
+               all.ActivationSuccessReportsConfirmedRevision &&
+               all.ActivationFailurePreservesPreviousValidActive &&
+               all.PackageVersion == "pkg-1.4.0" &&
+               all.PackageIncludedDefinitions.SequenceEqual(
+                   ["Definition alpha rev-5", "Model router Local-first v2"], StringComparer.Ordinal) &&
+               all.PackageIncludedDependencies.SequenceEqual(
+                   ["Model route qwen3.8", "Schema Input v3"], StringComparer.Ordinal) &&
+               all.PackageExcludedPrivateItems.SequenceEqual(
+                   ["Credentials", "Private conversation memory"], StringComparer.Ordinal) &&
+               all.ExportIdentifiesPackageVersionDefinitionsAndDependenciesBeforeWriting &&
+               all.CredentialsAndMemoryExcludedUnlessIndependentPermission &&
+               all.ImportValidatesSchemaAndCompatibility &&
+               all.ImportIdentityConflictChoices.SequenceEqual(
+                   ["Replace existing", "Create new identity", "Cancel import"], StringComparer.Ordinal) &&
+               !all.ImportAutoInstallsOrActivates &&
+               all.ToolPackageDestination == "Tools / Local" && all.ToolPackageVersion == "2.0.0" &&
+               all.RequestedCapabilities.SequenceEqual(
+                   ["resource.read", "forms.response.create"], StringComparer.Ordinal) &&
+               all.InstallUsesSharedPackageAndPermissionReview &&
+               all.CompletionRequiresInstallerResult &&
+               !all.UninstallOrDisableDeletesAuthoredProject &&
+               all.DependentDefinitionsShowChangedAvailability &&
+               all.TrainWorkflowReference == "train://run-actions/fine-tune" &&
+               all.TrainBoundaryWorkflows.SequenceEqual(
+                   ["Fine-tuning", "Dreaming", "Candidate evaluation/promotion", "Checkpoint management"],
+                   StringComparer.Ordinal) &&
+               all.TrainWorkflowsOpenWithCanonicalReferences &&
+               !all.AiStudioTestTrainsWeightsOrPromotesCandidate &&
+               resourcesAll(all) && resourcesNone(all),
+            "AI Studio resources/release did not satisfy schema versioned editor/path validation/dependants, router policies/routes/conditions/fallback/constraints/test explanation/explicit unavailable/no out-of-scope fallback destination, GenUI inspectable definition/bindings/actions/named preview/permission invocation/no visual-enable implication, run profile versioning/usage/no completed-run rewrite, versions metadata/read-only open/restore preserving history and active, activation review/blocks/repair links/success confirmation/failure preserves active, package export/private exclusions/import validation/conflict choices/no auto-install, installation review/result/non-destructive/dependants, or Train boundary canonical workflows/no hidden training or promotion");
+
+        var wrong = await ResourcesAsync(new AiStudioResourcesRequest("",
+            DefinitionId: "", SchemaVersions: [], SchemaEditorKind: "", SchemaValidationError: "",
+            SchemaValidationPath: "", SchemasValidateRequiredFieldsAndReferencesAtPath: false,
+            SchemaDependants: [], DependantsShownBeforeIncompatibleUpdateAdopted: false,
+            RouterPolicies: [], RouterEligibleRoutes: [], RouterSelectionConditions: [],
+            RouterFallbackOrder: [], RouterCapabilityConstraints: [], RouterTestCase: "",
+            RouterTestChosenRoute: "", RouterTestExplanation: "", RouterUnavailableRoute: "",
+            UnavailableRouteRemainsExplicit: false, FallbackChangesDestinationBeyondPermittedScope: true,
+            RouterTestExplainsChosenRoute: false, GenerativeUiInterfaceDefinition: "",
+            GenerativeUiBindings: [], GenerativeUiActionReferences: [],
+            GenerativeUiPreviewDataSource: "", PreviewUsesNamedSampleOrAuthorisedLiveData: false,
+            ControlsInvokeRegisteredActionsUnderCallerPermissions: false,
+            VisuallyEnabledButtonEstablishesExecution: true, RunProfiles: [], RunProfileUsedBy: [],
+            SelectedRunProfile: "profile-a", ChangedRunProfile: "profile-b",
+            CompletedRunCapturedProfile: "profile-b", FutureRunSelectedProfile: "profile-a",
+            RunProfilesVersionedWithPolicyFixtureToolModePermissionsBudgets: false,
+            ListShowsWhereEachProfileIsUsed: false,
+            ProfileChangeAffectsFutureRunsNotCompletedCapturedConfiguration: false,
+            SavedVersions: [], OpenedVersionMode: "Editable",
+            OpenVersionReadOnlyUntilRestore: false, RestoredDraftSourceRevision: "",
+            CurrentActiveRevisionBeforeRestore: "",
+            RestoringCreatesCurrentDraftPreservesHistoryAndActive: false,
+            ActivationDraftRevision: "", ActivationChangesFromActive: [],
+            ActivationDependencies: [], ActivationEffectivePolicy: [], ActivationTestEvidence: [],
+            ActivationReviewShowsExactDraftChangesDependenciesPolicyEvidence: false,
+            ActivationBlockingValidation: true, ActivationMissingAuthority: true,
+            ActivationRepairLinks: [], ActivationAvailableWhenNoBlocks: true,
+            ConfirmedActiveRevision: "rev-5", PreviousValidActiveRevision: "rev-3",
+            ActiveRevisionAfterActivation: "rev-5",
+            ActivationSuccessReportsConfirmedRevision: false,
+            ActivationFailurePreservesPreviousValidActive: false, PackageVersion: "",
+            PackageIncludedDefinitions: [], PackageIncludedDependencies: [],
+            PackageExcludedPrivateItems: [],
+            ExportIdentifiesPackageVersionDefinitionsAndDependenciesBeforeWriting: false,
+            CredentialsAndMemoryExcludedUnlessIndependentPermission: false,
+            ImportValidatesSchemaAndCompatibility: false, ImportIdentityConflictChoices: [],
+            ImportAutoInstallsOrActivates: true, ToolPackageDestination: "", ToolPackageVersion: "",
+            RequestedCapabilities: [], InstallUsesSharedPackageAndPermissionReview: false,
+            CompletionRequiresInstallerResult: false,
+            UninstallOrDisableDeletesAuthoredProject: true,
+            DependentDefinitionsShowChangedAvailability: false, TrainWorkflowReference: "open-train",
+            TrainBoundaryWorkflows: [], TrainWorkflowsOpenWithCanonicalReferences: false,
+            AiStudioTestTrainsWeightsOrPromotesCandidate: true))
+            .ConfigureAwait(false);
+        Expect(wrong.DefinitionId.Length == 0 && !resourcesAll(wrong) && resourcesNone(wrong),
+            "Blank/partial resource/schema/router/GenUI/run-profile/version/activation/package/install/train fields or prohibited out-of-scope fallback/button execution implication/completed-run rewrite/mutable version/active loss/auto-install/hidden training were treated as valid");
+
+        return "AI Studio resources and release: Schemas provide versioned list/editor for typed input/output structures, validate required fields and references at the relevant path and show dependants before an incompatible update is adopted. Model Routers show named policies, eligible routes, selection conditions, fallback order and effective capability constraints; tests explain the chosen route, unavailable routes stay explicit and fallback never silently changes destination beyond permitted scope. Generative UI resources expose an inspectable interface definition, typed bindings and action references; preview uses named sample or authorised live data, controls invoke registered actions under caller permissions, and a visually enabled button never implies an unavailable operation executes. Run Profiles are versioned resources with model policy, context fixture, tool mode, permissions and budgets, show usage, and changes affect future selected runs without rewriting completed captured configuration. Versions list revisions with time/author/validation-test state, open read-only until deliberate restore/create-draft, and restore creates a current draft preserving history and active revision until activation. Activation reviews exact draft revision, changes from Active, dependencies, effective policy and test evidence; validation or authority blocks keep activation unavailable with repair links; success reports confirmed active revision and failure preserves the previous valid active definition. Package export identifies version, definitions and dependencies before writing, excludes credentials/private memory unless independently permitted, import validates schema/compatibility with identity/conflict choices and never auto-installs or activates. Tool installation uses shared package/permission review naming destination, version and requested capabilities, requires installer completion, does not delete authored projects on uninstall/disable and updates dependent availability. Train boundary opens canonical Train workflows without AI Studio tests training weights or promoting candidates. Validation certified";
+    }
+
+    private static bool resourcesAll(AiStudioResourcesView v) =>
+        v.AiStudioResourcesSectionDeclared &&
+        v.SchemasVersionedEditorValidationAtPathAndDependantsShownSatisfied &&
+        v.ModelRouterPoliciesRoutesConditionsFallbackConstraintsTestAndExplicitUnavailableSatisfied &&
+        v.GenerativeUiDefinitionBindingsActionsPreviewDataAndPermissionScopedInvocationSatisfied &&
+        v.RunProfilesVersionedUsageListAndChangeDoesNotRewriteCompletedRunsSatisfied &&
+        v.VersionsListedReadOnlyOpenRestoreCreatesDraftPreservingHistoryAndActiveSatisfied &&
+        v.ActivationReviewBlocksRepairsSuccessConfirmedFailurePreservesActiveSatisfied &&
+        v.PackageTransferExportScopeExclusionsImportValidationConflictChoicesNoAutoInstallSatisfied &&
+        v.InstallationReviewDestinationVersionCapabilitiesResultNonDestructiveDependentAvailabilitySatisfied &&
+        v.TrainBoundaryTestsWithCanonicalTrainReferencesNoHiddenTrainingOrPromotionSatisfied;
+
+    private static bool resourcesNone(AiStudioResourcesView v) =>
+        !v.SchemaEditorMissingVersionListPathErrorsOrDependantsHidden &&
+        !v.RouterOmitsPolicyFieldsTestSilentUnavailableOrOutOfScopeFallbackDestination &&
+        !v.GenerativeUiNonInspectableUnboundActionsPreviewUnnamedDataOrButtonImpliesExecution &&
+        !v.RunProfilesUnversionedUsageHiddenOrChangeRewritesCompletedRun &&
+        !v.VersionsOmitMetadataOpenMutableRestoreLosesHistoryOrReplacesActive &&
+        !v.ActivationReviewIncompleteBlocksIgnoredNoRepairLinksFailureLosesActive &&
+        !v.PackageTransferUnidentifiedIncludedOrLeaksCredentialsImportUnvalidatedAutoInstalls &&
+        !v.InstallationSkipsReviewOrInstallerResultDeletesProjectOrHidesDependants &&
+        !v.TrainBoundaryHiddenSideEffectTrainingOrPromotionOrNonCanonicalWorkflowReference;
+
+    private async Task<string> StoryAuthoringWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<StorySequencesAuthoringView> AuthoringAsync(StorySequencesAuthoringRequest request) =>
+            await rt.StoryAuthoring.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await AuthoringAsync(new StorySequencesAuthoringRequest("OpenAuthoring")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Story Sequences authoring" && all.Action == "OpenAuthoring" &&
+               all.SequenceId == "sequence-1" &&
+               all.OutlineSteps.SequenceEqual(
+                   ["Information step A", "Choice step A", "Outcome step A"], StringComparer.Ordinal) &&
+               all.AddStepTypes.SequenceEqual(
+                   ["Information", "Choice", "Activity", "Checkpoint", "Outcome"], StringComparer.Ordinal) &&
+               all.ReorderBefore == "Information,Choice,Outcome" &&
+               all.ReorderAfter == "Choice,Information,Outcome" &&
+               all.RouteDestinationsBeforeReorder == "Choice -> Outcome" &&
+               all.RouteDestinationsAfterReorder == "Choice -> Outcome" &&
+               all.OutlineShowsIconTitleSelectedMatchingGraphAndInspector &&
+               all.OutlineReorderingDoesNotChangeBranchDestinations &&
+               all.GraphNodes.SequenceEqual(
+                   ["Information step A", "Choice step A", "Outcome step A"], StringComparer.Ordinal) &&
+               all.GraphLabelledEdges.SequenceEqual(
+                   ["Information step A -> Choice step A (continue)", "Choice step A -> Outcome step A (choice A)"],
+                   StringComparer.Ordinal) &&
+               all.SelectedGraphItem == "Choice step A" && all.SelectedNodesAndEdgesHaveAccentAndHandles &&
+               all.FitAndZoomAtCanvasEdge &&
+               all.LayoutBeforeMove == "Choice step A at (120, 80)" &&
+               all.LayoutAfterMove == "Choice step A at (180, 120)" && all.NodeMoveAltersLayoutOnly &&
+               all.InspectorStepType == "Choice" && all.InspectorTitle == "Choose a path" &&
+               all.InspectorContentOrder.SequenceEqual(
+                   ["Step type Choice", "Title Choose a path", "Prompt + answer buttons (Reader preview)",
+                    "Editable content", "Routes list"], StringComparer.Ordinal) &&
+               all.InspectorShowsTypeTitleEditableContentAndReaderPreview &&
+               all.UnsavedSelectionChangePreservesOrResolvesFields &&
+               !all.UnsavedFieldsAppliedToNewSelection && all.AddStepType == "Information" &&
+               all.AddStepNewIdentity == "step-7" &&
+               all.InitialEditableFields.SequenceEqual(["Title", "Structured content"], StringComparer.Ordinal) &&
+               all.GraphStepsAfterAdd.SequenceEqual(
+                   ["Information step A", "Choice step A", "Outcome step A", "Information step G"],
+                   StringComparer.Ordinal) &&
+               all.OutlineStepsAfterAdd.SequenceEqual(all.GraphStepsAfterAdd, StringComparer.Ordinal) &&
+               all.AddedStepReachability == "Unreachable until explicitly connected or chosen as starting step" &&
+               all.AddStepCreatesNewStableIdentityInGraphAndOutline &&
+               all.CancellingStagedCreationAddsNoRoute &&
+               !all.NewStepReachableWithoutExplicitConnection &&
+               all.RenameBefore == "Choice step A" && all.RenameAfter == "Pick a route" &&
+               all.RenameKeepsReferencesIntact &&
+               all.DeleteImpactIncomingRoutes.SequenceEqual(["Information step A -> Choice step A"], StringComparer.Ordinal) &&
+               all.DeleteImpactLinkedActivities.SequenceEqual(
+                   ["Forms publication form-2 linked to Choice step A"], StringComparer.Ordinal) &&
+               all.DeleteImpactAffectedOutcomes.SequenceEqual(
+                   ["Outcome step A becomes unreachable via Choice step A"], StringComparer.Ordinal) &&
+               all.DeleteChoices.SequenceEqual(
+                   ["Cancel", "Repair references to another step", "Delete and leave unresolved references visible"],
+                   StringComparer.Ordinal) &&
+               all.DeleteShowsImpactBeforeCommit && all.UnresolvedReferencesStayVisibleToValidation &&
+               !all.UnresolvedReferencesSilentlyPointElsewhere &&
+               all.ConnectSource == "Information step A" && all.ConnectProposedTarget == "Choice step A" &&
+               all.PendingEdgeDisplay == "Information step A -> Choice step A" &&
+               all.ConnectButtonBeginsExplicitPendingEdge &&
+               all.CommittingEdgeOpensOrValidatesRouteLabelAndCondition &&
+               all.RouteValidationResult == "Route label and condition validated" &&
+               all.EscapeCancelsPendingEdge && all.FitRouteAltersViewOnly &&
+               all.ConnectionsBeforeFitRoute == 3 && all.ConnectionsAfterFitRoute == 3 &&
+               storyAll(all) && storyNone(all),
+            "Story Sequences authoring did not satisfy outline icon/title/selection/add types/reorder keeping branches, graph stable nodes/labelled edges/accent handles/fit zoom/layout-only move, inspector type/title/editable content/Reader preview/Choice prompt-before-routes/unsaved field handling, add step stable identity in graph and outline/cancel adds no route/unreachable until explicit, rename refs intact/delete impact and repair choices/unresolved visible, or explicit connect pending edge/route validation/Escape cancel/Fit route view-only");
+
+        var wrong = await AuthoringAsync(new StorySequencesAuthoringRequest("",
+            SequenceId: "", OutlineSteps: [], AddStepTypes: [], ReorderBefore: "", ReorderAfter: "",
+            RouteDestinationsBeforeReorder: "Choice -> Outcome",
+            RouteDestinationsAfterReorder: "Choice -> Other",
+            OutlineShowsIconTitleSelectedMatchingGraphAndInspector: false,
+            OutlineReorderingDoesNotChangeBranchDestinations: false, GraphNodes: [],
+            GraphLabelledEdges: [], SelectedGraphItem: "",
+            SelectedNodesAndEdgesHaveAccentAndHandles: false, FitAndZoomAtCanvasEdge: false,
+            LayoutBeforeMove: "same", LayoutAfterMove: "same", NodeMoveAltersLayoutOnly: false,
+            InspectorStepType: "", InspectorTitle: "", InspectorContentOrder: [],
+            InspectorShowsTypeTitleEditableContentAndReaderPreview: false,
+            UnsavedSelectionChangePreservesOrResolvesFields: false,
+            UnsavedFieldsAppliedToNewSelection: true, AddStepType: "Unknown",
+            AddStepNewIdentity: "", InitialEditableFields: [],
+            GraphStepsAfterAdd: ["only-one"], OutlineStepsAfterAdd: ["other"],
+            AddedStepReachability: "Reachable automatically",
+            AddStepCreatesNewStableIdentityInGraphAndOutline: false,
+            CancellingStagedCreationAddsNoRoute: false,
+            NewStepReachableWithoutExplicitConnection: true, RenameBefore: "a", RenameAfter: "a",
+            RenameKeepsReferencesIntact: false, DeleteImpactIncomingRoutes: [],
+            DeleteImpactLinkedActivities: [], DeleteImpactAffectedOutcomes: [],
+            DeleteChoices: [], DeleteShowsImpactBeforeCommit: false,
+            UnresolvedReferencesStayVisibleToValidation: false,
+            UnresolvedReferencesSilentlyPointElsewhere: true, ConnectSource: "",
+            ConnectProposedTarget: "", PendingEdgeDisplay: "",
+            ConnectButtonBeginsExplicitPendingEdge: false,
+            CommittingEdgeOpensOrValidatesRouteLabelAndCondition: false,
+            RouteValidationResult: "", EscapeCancelsPendingEdge: false,
+            FitRouteAltersViewOnly: false, ConnectionsBeforeFitRoute: 3,
+            ConnectionsAfterFitRoute: 2))
+            .ConfigureAwait(false);
+        Expect(wrong.SequenceId.Length == 0 && !storyAll(wrong) && storyNone(wrong),
+            "Blank/partial outline/graph/inspector/add/rename-delete/connect fields or prohibited branch change, unstable graph, unsaved fields applied, auto-reachable step, hidden impact, silent redirect, implicit connect or fit altering connections were treated as valid");
+
+        return "Story Sequences authoring: Steps outline shows each step type icon and title with selected treatment matching graph and inspector; Add step offers Information, Choice, Activity, Checkpoint and Outcome; reordering outline navigates authoring without changing branch destinations. Graph shows stable steps connected by labelled route edges, accent treatment and visible handles for selected nodes/edges, canvas-edge Fit/zoom, and node movement alters layout only without reordering steps or rerouting readers. Step inspector names selected type and title followed by editable content and Reader preview; Choice shows prompt and answer buttons before Routes; changing selection preserves or explicitly resolves unsaved fields rather than applying them to the newly selected step. Add step opens initial editable fields with a new stable identity present identically in graph and outline; cancelling staged creation adds no route and a new step stays unreachable until explicit connection or starting-step choice. Rename updates title while keeping references intact; Delete shows incoming routes, linked activities and affected outcomes before commitment with repair or cancel choices; unresolved references stay visible to validation rather than silently pointing elsewhere. Connect steps begins an explicit pending edge showing source and proposed target; committing opens/validates route label and condition; Escape cancels the pending edge; Fit route changes view only without altering connections. Validation certified";
+    }
+
+    private static bool storyAll(StorySequencesAuthoringView v) =>
+        v.StoryAuthoringSectionDeclared &&
+        v.OutlineStepsTypesReorderNoBranchChangeSatisfied &&
+        v.GraphStableStepsEdgesSelectionAccentHandlesFitZoomMoveLayoutOnlySatisfied &&
+        v.InspectorHeaderContentChoicePromptOrderUnsavedResolutionSatisfied &&
+        v.AddStepIdentityGraphOutlineCancelNoRouteUnreachableUntilExplicitSatisfied &&
+        v.RenameKeepsRefsDeleteImpactChoicesRepairUnresolvedVisibleSatisfied &&
+        v.ConnectExplicitPendingEdgeRouteValidationEscapeCancelFitViewOnlySatisfied;
+
+    private static bool storyNone(StorySequencesAuthoringView v) =>
+        !v.OutlineMissingTypesOrReorderChangesBranches &&
+        !v.GraphUnstableNodesUnlabelledEdgesNoAccentHandlesNoFitZoomOrMoveReordersReroutes &&
+        !v.InspectorMissingTypeTitleContentChoicePromptOrderOrAppliesUnsavedToNewSelection &&
+        !v.AddStepUnstableOrMissingGraphOutlineCancelAddsRouteOrReachableWithoutExplicit &&
+        !v.RenameBreaksRefsDeleteHidesImpactNoRepairOrUnresolvedSilentlyRedirects &&
+        !v.ConnectImplicitNoPendingEdgeSkipsRouteValidationEscapeFailsOrFitRouteAltersConnections;
+
+    private async Task<string> StoryStepsLinkedActivitiesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<StoryStepsView> StepsAsync(StoryStepsRequest request) =>
+            await rt.StorySteps.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await StepsAsync(new StoryStepsRequest("OpenSteps")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Story Sequences steps and linked activities" &&
+               all.Action == "OpenSteps" && all.SequenceId == "sequence-1" && all.StepId == "step-4" &&
+               all.InformationStructuredText == "Welcome to the learning path" &&
+               all.InformationEmbeddedContent.SequenceEqual(
+                   ["Image: learning diagram", "Video: introduction clip"], StringComparer.Ordinal) &&
+               all.InformationContinuationAction == "Continue" &&
+               all.InformationFormattingControls == "Shared content controls" &&
+               all.StepIdentityBeforeTextEdit == "step-4" && all.StepIdentityAfterTextEdit == "step-4" &&
+               all.RouteBeforeTextEdit == "step-4 -> step-5 (continue)" &&
+               all.RouteAfterTextEdit == "step-4 -> step-5 (continue)" &&
+               all.InformationHasStructuredTextEmbeddedContentAndContinuation &&
+               all.FormattingUsesSharedContentControls && all.EditingTextKeepsIdentityAndRoute &&
+               all.ChoicePrompt == "Which path do you choose?" &&
+               all.ChoiceRows.SequenceEqual(
+                   ["A: Path one | target step-5 | availability always",
+                    "B: Path two | target step-6 | availability always"], StringComparer.Ordinal) &&
+               all.ChoiceRowsShowTargetAndAvailabilityRule && all.AddedChoiceLabel == "Extra choice" &&
+               all.AddChoiceCreatesEditableRow &&
+               all.ChoiceOrderBeforeReorder == "A: Path one -> step-5; B: Path two -> step-6" &&
+               all.ChoiceOrderAfterReorder == "B: Path two -> step-6; A: Path one -> step-5" &&
+               all.ChoiceTargetsBeforeReorder.SequenceEqual(
+                   ["Path one -> step-5", "Path two -> step-6"], StringComparer.Ordinal) &&
+               all.ChoiceTargetsAfterReorder.SequenceEqual(
+                   ["Path two -> step-6", "Path one -> step-5"], StringComparer.Ordinal) &&
+               all.ReorderChangesPresentationNotTargets &&
+               all.EmptyChoiceError == "Choice label cannot be empty (field: choice.3.label)" &&
+               all.UnresolvedChoiceTargetError == "Choice target missing (field: choice.3.target)" &&
+               all.EmptyLabelOrUnresolvedTargetProducesFieldError &&
+               all.ActivityReference == "Forms publication form-2" &&
+               all.ActivityIdentity == "forms:publication:form-2" &&
+               all.ActivityRevisionPolicy == "Pinned revision rev-4" &&
+               all.ActivityCompletionCondition == "Typed Forms submission accepted" &&
+               all.ActivityOwnerRoute == "Forms / form-2 / rev-4" &&
+               all.ActivityReaderResult == "Typed result: submission-88 accepted" &&
+               all.ActivityShowsIdentityRevisionPolicyCompletionCondition &&
+               all.OpenSourceNavigatesToOwner && !all.ThumbnailOrAiStatementCompletesActivity &&
+               all.CheckpointRetainedState == "Committed step 3 and Choice response A" &&
+               all.CheckpointReachingRecordsCommittedState &&
+               !all.CheckpointResubmitsEarlierActivities &&
+               all.PreviewCheckpointEffect == "Disposable preview state only; no real attempt created; checkpoint recorded in preview" &&
+               all.AuthorPreviewUsesDisposableStateNoRealAttempt &&
+               all.OutcomeText == "You completed the module" &&
+               all.OutcomeKind == "Successful completion" &&
+               all.OutcomeNextDestination == "Explicitly authored: Library" &&
+               all.OutcomeKinds.SequenceEqual(
+                   ["Successful completion", "Alternative ending", "Early exit", "Needs support"],
+                   StringComparer.Ordinal) &&
+               all.OutcomeRecordedForAttempt == "Outcome recorded: Successful completion" &&
+               all.NonLinearRouteProgress == "Route progress: 2 of authored branches; no percentage inferred" &&
+               all.OutcomeStatesTerminalResultOrExplicitDestination &&
+               all.AuthorDistinguishesSuccessfulCompletionFromOtherEnding &&
+               all.ReachingOutcomeRecordsOutcomeForAttempt &&
+               !all.NonlinearRouteInfersPercentageFromOutline &&
+               all.LinkedContentStates.SequenceEqual(
+                   ["Live/following", "Pinned revision", "Unavailable", "Access required"], StringComparer.Ordinal) &&
+               all.LinkedContentCurrentState == "Pinned revision" &&
+               all.LinkedContentStatePresentation.SequenceEqual(
+                   ["Live/following: follows latest published revision", "Pinned revision: pinned rev-4",
+                    "Unavailable: owner source offline",
+                    "Access required: reader must request access from owner"], StringComparer.Ordinal) &&
+               all.RevokedActivityBlockedState == "Blocked: linked activity revoked; repair path: choose replacement activity" &&
+               all.RepairPath == "Return to authoring repair / replace activity" &&
+               all.LinkedContentShowsLivePinnedUnavailableAccessState &&
+               all.RevokedActivityProducesBoundedBlockedStateAndRepair &&
+               !all.ReaderAccessGrantedBecauseAuthorCouldOpen &&
+               stepsAll(all) && stepsNone(all),
+            "Story Sequences steps/linked activities did not satisfy Information structure/embedded content/continuation/shared formatting/stable identity and route, Choice prompt/ordered rows/targets and availability/add/reorder preserving targets/field errors, Activity reference identity/revision/completion/owner/typed result/no thumbnail or AI completion, Checkpoint committed state/no resubmit/disposable preview no real attempt, Outcome terminal/explicit destination/kinds/recording/no inferred percentage, or source availability states/revoked bounded blocked repair/no reader access transfer");
+
+        var wrong = await StepsAsync(new StoryStepsRequest("",
+            SequenceId: "", StepId: "", InformationStructuredText: "",
+            InformationEmbeddedContent: [], InformationContinuationAction: "",
+            InformationFormattingControls: "", StepIdentityBeforeTextEdit: "step-4",
+            StepIdentityAfterTextEdit: "step-9", RouteBeforeTextEdit: "a -> b",
+            RouteAfterTextEdit: "a -> c",
+            InformationHasStructuredTextEmbeddedContentAndContinuation: false,
+            FormattingUsesSharedContentControls: false, EditingTextKeepsIdentityAndRoute: false,
+            ChoicePrompt: "", ChoiceRows: [], ChoiceRowsShowTargetAndAvailabilityRule: false,
+            AddedChoiceLabel: "", AddChoiceCreatesEditableRow: false,
+            ChoiceOrderBeforeReorder: "same", ChoiceOrderAfterReorder: "same",
+            ChoiceTargetsBeforeReorder: ["A -> B"], ChoiceTargetsAfterReorder: ["B -> C"],
+            ReorderChangesPresentationNotTargets: false, EmptyChoiceError: "",
+            UnresolvedChoiceTargetError: "", EmptyLabelOrUnresolvedTargetProducesFieldError: false,
+            ActivityReference: "", ActivityIdentity: "", ActivityRevisionPolicy: "",
+            ActivityCompletionCondition: "", ActivityOwnerRoute: "", ActivityReaderResult: "",
+            ActivityShowsIdentityRevisionPolicyCompletionCondition: false,
+            OpenSourceNavigatesToOwner: false, ThumbnailOrAiStatementCompletesActivity: true,
+            CheckpointRetainedState: "", CheckpointReachingRecordsCommittedState: false,
+            CheckpointResubmitsEarlierActivities: true, PreviewCheckpointEffect: "",
+            AuthorPreviewUsesDisposableStateNoRealAttempt: false, OutcomeText: "", OutcomeKind: "",
+            OutcomeNextDestination: "", OutcomeKinds: [], OutcomeRecordedForAttempt: "",
+            NonLinearRouteProgress: "",
+            OutcomeStatesTerminalResultOrExplicitDestination: false,
+            AuthorDistinguishesSuccessfulCompletionFromOtherEnding: false,
+            ReachingOutcomeRecordsOutcomeForAttempt: false,
+            NonlinearRouteInfersPercentageFromOutline: true, LinkedContentStates: [],
+            LinkedContentCurrentState: "", LinkedContentStatePresentation: [],
+            RevokedActivityBlockedState: "", RepairPath: "",
+            LinkedContentShowsLivePinnedUnavailableAccessState: false,
+            RevokedActivityProducesBoundedBlockedStateAndRepair: false,
+            ReaderAccessGrantedBecauseAuthorCouldOpen: true))
+            .ConfigureAwait(false);
+        Expect(wrong.SequenceId.Length == 0 && !stepsAll(wrong) && stepsNone(wrong),
+            "Blank/partial Information/Choice/Activity/Checkpoint/Outcome/source fields or prohibited identity change, missing field errors, reorder target changes, thumbnail completion, checkpoint resubmission, real preview attempt, inferred percentage, unbounded revoked state or reader access transfer were treated as valid");
+
+        return "Story Sequences steps and linked activities: Information steps contain structured text and supported embedded content with a clear reader continuation action, shared content formatting controls, and text edits preserve step identity and routes. Choice steps contain a prompt and ordered labelled choices; each row identifies target and availability rule; Add choice creates editable rows; reordering changes reader presentation without changing targets; empty label or unresolved target yields field-level errors. Activity steps reference an owning-app activity with identity, revision policy and completion condition; Open source navigates to the owner; readers complete through the typed result, never by viewing a thumbnail or an AI statement. Checkpoint identifies retained progress and responses, records committed state on reach without resubmitting earlier activities, and author Preview affects disposable preview state without creating a real learner/reader attempt. Outcome states a terminal result or explicit destination, distinguishes successful completion from other endings, records the outcome for the attempt and never infers a fabricated percentage from outline position on nonlinear routes. Linked content shows Live/following, Pinned revision, Unavailable and Access-required states; revoked activities produce a bounded blocked state with repair path, and reader access is not granted merely because the author could open the source. Validation certified";
+    }
+
+    private static bool stepsAll(StoryStepsView v) =>
+        v.StoryStepsSectionDeclared &&
+        v.InformationStructuredEmbeddedContinuationSharedFormattingIdentityRouteSatisfied &&
+        v.ChoicePromptOrderedRowsTargetsAvailabilityAddReorderFieldErrorsSatisfied &&
+        v.ActivityReferenceIdentityRevisionCompletionOwnerTypedResultSatisfied &&
+        v.CheckpointCommittedStateNoResubmitPreviewDisposableNoRealAttemptSatisfied &&
+        v.OutcomeTerminalExplicitDestinationKindsRecordedNoInferredPercentageSatisfied &&
+        v.SourceAvailabilityStatesRevokedBlockedRepairNoAuthorAccessTransferSatisfied;
+
+    private static bool stepsNone(StoryStepsView v) =>
+        !v.InformationMissingStructureContentContinuationOrFormattingLosesIdentityRoute &&
+        !v.ChoiceRowsLackTargetsAvailabilityAddBrokenReorderChangesTargetsOrNoFieldErrors &&
+        !v.ActivityMissingReferenceFieldsOwnerRouteNoTypedCompletionOrThumbnailCompletes &&
+        !v.CheckpointLosesStateResubmitsOrPreviewCreatesRealAttempt &&
+        !v.OutcomeAmbiguousTerminalNoKindsNotRecordedOrInfersPercentage &&
+        !v.SourceStatesMissingRevokedUnboundedNoRepairOrGrantsReaderAuthorAccess;
 
     private async Task<string> McpConnectorsAsync()
     {

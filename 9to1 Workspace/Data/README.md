@@ -1,5 +1,7 @@
 # Data workbooks, database queries and engine workers
 
+Shared LibreOffice rendering baseline: Calc/UNO and DuckDB runtime evidence must use a maintained LibreOffice release containing tdf#168910 (26.2.7.2+ on 26.2 or 26.8.2.2+ on 26.8) when rendering gradients, backgrounds or transparency. Older 26.2.6.3/24.2 runtimes remain historical evidence only.
+
 Data belongs to Develop. Preserve workbook, sheet, cell, table and query identities through edits and exchanges between the spreadsheet and database surfaces. The app couples its CUI controller to the owning services and separates Calc/UNO operations from DuckDB worker requests.
 
 ## Canonical desktop route (reconciliation, 2026-12-11)

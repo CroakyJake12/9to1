@@ -8,6 +8,15 @@ Keep the LibreOffice program directory, build identity, headers and runtime vers
 
 The path passed to `lok_init_2` must be the directory that directly contains `libsofficeapp.so` or `libmergedlo.so`; LibreOfficeKit appends one of those filenames to the supplied path. Ubuntu packages place these libraries below `/usr/lib/libreoffice/program`, which is therefore the default `LibreOfficeProgramPath` used by this PoC. Do not pass `/usr/lib/libreoffice` unless that package layout changes and direct runtime evidence confirms it.
 
+## Shared engine release baseline
+
+Write, Present and Data share the host LibreOffice runtime. Rendering validation
+requires a maintained release containing tdf#168910 (CairoSDPR disabled by default):
+26.2.7.2+ on the 26.2 branch or 26.8.2.2+ on the 26.8 branch. The shared version
+gate is `9to1 Workspace/Present/present-engine/tests/check_libreoffice_engine.py`.
+The pinned Writer snapshot/headers remain a source and ABI reference; they do not
+make an older installed runtime acceptable for gradient/transparency/clipping rendering.
+
 ## Security boundary
 
 The engine must fail closed. Enabling the feature is not enough to make it available: the Linux host, helper executable, LibreOffice program directory, and required native libraries must all be present. A future helper process must run with an isolated profile, minimal filesystem mounts, no network by default, and no unrestricted UNO-command escape hatch exposed to generated UI or model output.

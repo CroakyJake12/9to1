@@ -2351,6 +2351,33 @@
       "V10-REQ-02137",
       "V10-REQ-02138",
       "V10-REQ-02139"
+    ],
+    "ai-studio.resources-release": [
+      "V10-REQ-02141",
+      "V10-REQ-02142",
+      "V10-REQ-02143",
+      "V10-REQ-02144",
+      "V10-REQ-02145",
+      "V10-REQ-02146",
+      "V10-REQ-02147",
+      "V10-REQ-02148",
+      "V10-REQ-02149"
+    ],
+    "story.authoring-workspace": [
+      "V10-REQ-02152",
+      "V10-REQ-02153",
+      "V10-REQ-02154",
+      "V10-REQ-02155",
+      "V10-REQ-02156",
+      "V10-REQ-02157"
+    ],
+    "story.steps-linked-activities": [
+      "V10-REQ-02159",
+      "V10-REQ-02160",
+      "V10-REQ-02161",
+      "V10-REQ-02162",
+      "V10-REQ-02163",
+      "V10-REQ-02164"
     ]
   },
   "product_checks": [
