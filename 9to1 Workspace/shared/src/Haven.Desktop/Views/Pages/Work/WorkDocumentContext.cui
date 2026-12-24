@@ -64,19 +64,19 @@
               <Text Text="SUGGEST AN EDIT" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
               <Text Text="Changes stay as proposals in the review view until you accept them. Surrounding content and formatting are preserved." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Input id="work-edit-description" Type="Text" Value="{Binding Work.EditDescription, mode=TwoWay}"
-                     PlaceholderText="Summary of the edit (e.g. Tighten opening sentence)" AccessibleName="Edit summary"
-                     MinHeight="34" CornerRadius="12" />
+                     PlaceholderText="Summary of the edit…" AccessibleName="Edit summary"
+                     HorizontalAlignment="Stretch" MinHeight="34" CornerRadius="12" />
               <Container Type="Vertical Stack" CellGap="3">
                 <Text Text="Original passage" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
                 <Input id="work-original-text" Type="Text" Value="{Binding Work.OriginalText, mode=TwoWay}"
-                       PlaceholderText="Select text in the document or paste a passage" AccessibleName="Original passage"
-                       MinHeight="34" CornerRadius="12" />
+                       PlaceholderText="Select or paste a passage…" AccessibleName="Original passage"
+                       HorizontalAlignment="Stretch" MinHeight="34" CornerRadius="12" />
               </Container>
               <Container Type="Vertical Stack" CellGap="3">
                 <Text Text="Proposed replacement" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
                 <Input id="work-proposed-text" Type="Text" Value="{Binding Work.ProposedText, mode=TwoWay}"
                        PlaceholderText="Write the suggested wording" AccessibleName="Proposed replacement"
-                       MinHeight="38" CornerRadius="12" />
+                       HorizontalAlignment="Stretch" MinHeight="38" CornerRadius="12" />
               </Container>
               <Button id="work-propose-edit" Action="work.propose-edit" Content="Propose edit" AccentRole="Primary"
                       Interactive="{Binding Work.CanPropose}" HorizontalAlignment="Left" MinHeight="34" Padding="14 6" CornerRadius="14" />
