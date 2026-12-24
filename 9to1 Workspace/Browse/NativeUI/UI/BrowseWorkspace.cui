@@ -133,7 +133,7 @@
                 <Button Type="Menu Item" id="BrowseSearchAskMode" Content="Ask" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/mode-ask.svg" IconSize="16" Tooltip="Ask about the current page or tab" action="9to1.Browse.ToggleContextAgent" Interactive="{Binding Can.ToggleContextAgent}" />
               </Button>
             </Container>
-            <Input Type="Text" id="BrowseAddressBox" Column="1" Interactive="{Binding CanEdit}" AccessibleName="{Binding AddressHint}" PlaceholderText="{Binding AddressHint}" Value="{Binding Address, mode=TwoWay}" DisplayValue="{Binding AddressDisplay}" Height="34" MinHeight="34" MinWidth="64" Padding="8 4" FontSize="12" FontWeight="600" VerticalContentAlignment="Center" Background="Transparent" BorderWidth="0" CornerRadius="17" />
+            <Input Type="Text" id="BrowseAddressBox" Column="1" Interactive="{Binding CanEdit}" AccessibleName="{Binding AddressHint}" PlaceholderText="{Binding AddressHint}" Value="{Binding Address, mode=TwoWay}" DisplayValue="{Binding AddressDisplay}" Height="34" MinHeight="34" MinWidth="64" Padding="8 4" FontSize="13" FontWeight="600" VerticalContentAlignment="Center" Background="Transparent" BorderWidth="0" CornerRadius="17" />
             <Button id="BrowseNavigateButton" action="9to1.Browse.Navigate" Column="2" AccessibleName="Go to address or search" Tooltip="Go to address or search" Interactive="{Binding Can.Navigate}" Height="30" MinHeight="30" Width="30" MinWidth="30" Padding="6" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="15"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-forward.svg" Width="16" Height="16" /></Button>
           </Container>
           <Button id="BrowsePrimaryPageCommand" Column="4" Action="RunPageCommand" AccessibleName="{Binding PageCommandLabel}" IsVisible="{Binding PageCommandInBar}" Interactive="{Binding Can.RunPageCommand}" AccentRole="Primary" Padding="14 4" CornerRadius="18" Height="36">
@@ -589,7 +589,7 @@
 
         <Button id="BrowseAiModelsButton" action="9to1.Haven.OpenModel" IsVisible="{Binding Haven.Embedded}" Interactive="{Binding Haven.ModelAvailable}" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
-            <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-tools.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
+            <Image Source="avares://Haven/Assets/haven-model.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="AI &amp; models" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
             <Text Column="2" Text="›" FontSize="15" Color="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
           </Container>

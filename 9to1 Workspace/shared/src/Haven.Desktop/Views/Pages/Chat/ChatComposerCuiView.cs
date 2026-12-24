@@ -994,6 +994,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         // No input reparenting, focus change, or measured-size feedback.
         var scale = ComposerResizeStart(args.PreviousSize.Height, args.NewSize.Height,
             Haven.Desktop.Services.MotionPreferencesService.Current.ReduceAnimations ||
+            _bindings.Source.IsAttachOpen ||
             this.TryFindResource("CuiReduceMotion", out var reduced) && reduced is true ||
             this.TryFindResource("CuiHighContrast", out var contrast) && contrast is true ||
             this.TryFindResource("CuiMotionDurationScale", out var motionScale) && motionScale is double durationScale && durationScale <= 0);
@@ -1004,6 +1005,14 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         {
             new DoubleTransition { Property = ScaleTransform.ScaleYProperty, Duration = TimeSpan.FromMilliseconds(140), Easing = new CubicEaseOut() }
         };
+        _composerResize.ScaleY = 1;
+    }
+
+    internal void SettleResizeAnimation()
+    {
+        // Anchored native popups must measure the settled layout box rather than an
+        // in-flight ScaleY resize transform that shifts TranslatePoint each frame.
+        _composerResize.Transitions = null;
         _composerResize.ScaleY = 1;
     }
 

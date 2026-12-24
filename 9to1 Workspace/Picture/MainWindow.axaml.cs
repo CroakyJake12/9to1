@@ -22,7 +22,7 @@ public sealed partial class MainWindow : Window, ICuiActionDispatcher, ICuiActio
     private Button _applyCropButton = null!, _exportCropButton = null!, _infoButton = null!;
     private PictureMetadataExportMode _metadataExportMode;
     private readonly Image _previewImage = new() { Stretch = Stretch.Uniform };
-    private StackPanel _emptyState = null!;
+    private Control _emptyState = null!;
     private NumericUpDown _widthBox = null!, _heightBox = null!;
     private CheckBox _compareButton = null!;
     private readonly ImageViewportState _viewport = new();
@@ -67,6 +67,7 @@ public sealed partial class MainWindow : Window, ICuiActionDispatcher, ICuiActio
         RefreshComparisonLayout();
         RefreshOperationRows();
         RefreshCompositionRows();
+        PrepareInspectorSectionsForMount();
         SizeChanged += (_, _) => UpdateResponsiveLayout();
         Closing += OnClosing;
         Closed += (_, _) => { _bitmap?.Dispose(); CloseComparisonBitmaps(); };
@@ -107,7 +108,7 @@ public sealed partial class MainWindow : Window, ICuiActionDispatcher, ICuiActio
         _metadataText = Find<TextBlock>("MetadataText"); _zoomText = Find<TextBlock>("ZoomText");
         _cropBoundsBox = Find<TextBox>("CropBoundsBox"); _applyCropButton = Find<Button>("ApplyCropButton");
         _exportCropButton = Find<Button>("ExportCropButton"); _infoButton = Find<Button>("InfoButton");
-        _emptyState = Find<StackPanel>("EmptyState");
+        _emptyState = Find<Control>("EmptyState");
         _widthBox = Find<NumericUpDown>("WidthBox"); _heightBox = Find<NumericUpDown>("HeightBox");
         _compareButton = Find<CheckBox>("CompareButton");
         _imageTransform.Children.Add(_scaleTransform); _imageTransform.Children.Add(_translateTransform);
@@ -140,6 +141,7 @@ public sealed partial class MainWindow : Window, ICuiActionDispatcher, ICuiActio
         ConfigureCropRatioInputs();
         ConfigurePixelationInputs();
         ConfigureBlurInputs();
+        CollapseInspectorSectionsAfterMount();
         _initialized = true;
         // Publish final availability only after the actual CUI controls and
         // input subscriptions are installed. The loader does not cache it.
@@ -160,6 +162,7 @@ public sealed partial class MainWindow : Window, ICuiActionDispatcher, ICuiActio
 
     private T Find<T>(string name) where T : Control => this.GetLogicalDescendants().OfType<T>()
         .SingleOrDefault(control => control.Name == name)
+        ?? (_mountedControls.TryGetValue(name, out var cached) && cached is T typed ? typed : null)
         ?? throw new InvalidOperationException($"{name} was not created from the original CUI scene.");
 
     public bool? IsActionAvailable(string command) => !_retiring && !_closing && _initialized && !_busy && !_commandActive;
@@ -200,6 +203,7 @@ public sealed partial class MainWindow : Window, ICuiActionDispatcher, ICuiActio
             token.ThrowIfCancellationRequested();
         switch (command)
         {
+            case var toggle when TryToggleInspectorSection(toggle): break;
             case "9to1.Picture.SelectLayer" when parameter is PictureCompositionTarget layer: SelectLayer(layer); break;
             case "9to1.Picture.SelectVector" when parameter is PictureCompositionTarget vector: SelectVector(vector); break;
             case "9to1.Picture.SelectVectorPath" when parameter is PictureVectorPathTarget path: SelectVectorPath(path); break;

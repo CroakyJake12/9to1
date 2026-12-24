@@ -75,7 +75,9 @@
           <Text TextWrapping="Wrap">Use the x, y, width and height above. Pixelation stays editable; the original image is preserved.</Text>
           <Input Type="Number" id="PixelationBlockSizeBox" Value="8" AccessibleName="Pixelation block size in whole pixels, two to five hundred twelve" />
           <Button id="ApplyPixelationButton" action="9to1.Picture.Pixelate" Interactive="False">Pixelate rectangle</Button>
-          <Text FontSize="18" FontWeight="SemiBold">Blur rectangle</Text>
+          <Container id="BlurSectionDivider" Type="Vertical Stack" Height="1" Background="{Resource CuiLineBrush}" Margin="0,4,0,0" />
+          <Button id="ToggleBlurSectionButton" action="9to1.Picture.ToggleBlurSection" Content="{Binding BlurSectionLabel}" Selected="{Binding BlurSectionOpen}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="8,8" CornerRadius="8" FontSize="15" FontWeight="SemiBold" />
+          <Container id="BlurSectionBody" Type="Vertical Stack" CellGap="8" IsVisible="{Binding BlurSectionOpen}">
           <Text TextWrapping="Wrap">Soften this area while keeping the original and the pixels outside it. Enter x, y, width, height in image pixels.</Text>
           <Input Type="Text" id="BlurBoundsBox" AccessibleName="Blur rectangle in pixels, x, y, width, height" Value="0, 0, 1, 1" />
           <Text>Blur radius · pixels</Text>
@@ -84,6 +86,10 @@
           <Button id="ApplyBlurButton" action="9to1.Picture.Blur" Interactive="False">Add blur to rectangle</Button>
           <Button id="ResetBlurDraftButton" action="9to1.Picture.ResetBlurDraft" Interactive="False">Use current image or selected blur values</Button>
           <Text TextWrapping="Wrap" Active="{Binding SelectedIsBlur}">Change these values, then apply values to the selected edit.</Text>
+          </Container>
+          <Container id="ImageSizeSectionDivider" Type="Vertical Stack" Height="1" Background="{Resource CuiLineBrush}" Margin="0,2,0,0" />
+          <Button id="ToggleImageSizeSectionButton" action="9to1.Picture.ToggleImageSizeSection" Content="{Binding ImageSizeSectionLabel}" Selected="{Binding ImageSizeSectionOpen}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="8,8" CornerRadius="8" FontSize="15" FontWeight="SemiBold" />
+          <Container id="ImageSizeSectionBody" Type="Vertical Stack" CellGap="8" IsVisible="{Binding ImageSizeSectionOpen}">
           <Text>Image size · width × height</Text>
           <Container Type="Grid" ColumnSizes="1fr 1fr">
             <Input Type="Number" id="WidthBox" Value="1200" AccessibleName="Image width in pixels" Margin="0,0,4,0" />
@@ -94,7 +100,10 @@
             <Text VerticalAlignment="Center" Column="1">Keep aspect ratio</Text>
           </Container>
           <Button id="ResizeButton" action="9to1.Picture.Resize" Interactive="False">Resize image</Button>
-          <Text FontSize="18" FontWeight="SemiBold">Canvas size</Text>
+          </Container>
+          <Container id="CanvasSizeSectionDivider" Type="Vertical Stack" Height="1" Background="{Resource CuiLineBrush}" Margin="0,2,0,0" />
+          <Button id="ToggleCanvasSizeSectionButton" action="9to1.Picture.ToggleCanvasSizeSection" Content="{Binding CanvasSizeSectionLabel}" Selected="{Binding CanvasSizeSectionOpen}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="8,8" CornerRadius="8" FontSize="15" FontWeight="SemiBold" />
+          <Container id="CanvasSizeSectionBody" Type="Vertical Stack" CellGap="8" IsVisible="{Binding CanvasSizeSectionOpen}">
           <Text TextWrapping="Wrap">Add transparent space or trim the canvas without resizing the image. The original remains editable.</Text>
           <Text>Canvas width × height</Text>
           <Container Type="Grid" ColumnSizes="1fr 1fr">
@@ -109,8 +118,11 @@
           <Button id="CenterCanvasContentButton" action="9to1.Picture.CenterCanvasContent" Interactive="False">Center image in new canvas</Button>
           <Button id="ResizeCanvasButton" action="9to1.Picture.ResizeCanvas" Interactive="False">Apply canvas size</Button>
           <Text TextWrapping="Wrap" Active="{Binding SelectedIsCanvasResize}">Edit the canvas size and placement above, then apply values to the selected edit.</Text>
+          </Container>
           <Button id="RevertButton" action="9to1.Picture.Revert" Interactive="False">Revert to original</Button>
-          <Text FontSize="18" FontWeight="SemiBold">Light and colour</Text>
+          <Container id="ColorSectionDivider" Type="Vertical Stack" Height="1" Background="{Resource CuiLineBrush}" Margin="0,2,0,0" />
+          <Button id="ToggleColorSectionButton" action="9to1.Picture.ToggleColorSection" Content="{Binding ColorSectionLabel}" Selected="{Binding ColorSectionOpen}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="8,8" CornerRadius="8" FontSize="15" FontWeight="SemiBold" />
+          <Container id="ColorSectionBody" Type="Vertical Stack" CellGap="8" IsVisible="{Binding ColorSectionOpen}">
           <Text TextWrapping="Wrap">Choose a working colour space for these adjustments. sRGB creates a standard-range image.</Text>
           <Input id="ColorWorkingSpaceBox" AccessibleName="Working colour space for raster adjustments" Type="Select" />
           <Text>Exposure · EV</Text>
@@ -126,14 +138,20 @@
           <Button id="ApplyColorAdjustmentButton" action="9to1.Picture.ApplyColorAdjustment" Interactive="False">Apply light and colour</Button>
           <Button id="ResetColorDraftButton" action="9to1.Picture.ResetColorDraft" Interactive="False">Reset adjustment values</Button>
           <Text TextWrapping="Wrap" Active="{Binding SelectedIsColorAdjustment}">Edit these values, then apply values to the selected edit.</Text>
-          <Text FontSize="18" FontWeight="SemiBold">Export</Text>
+          </Container>
+          <Container id="ExportSectionDivider" Type="Vertical Stack" Height="1" Background="{Resource CuiLineBrush}" Margin="0,2,0,0" />
+          <Button id="ToggleExportSectionButton" action="9to1.Picture.ToggleExportSection" Content="{Binding ExportSectionLabel}" Selected="{Binding ExportSectionOpen}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="8,8" CornerRadius="8" FontSize="15" FontWeight="SemiBold" />
+          <Container id="ExportSectionBody" Type="Vertical Stack" CellGap="8" IsVisible="{Binding ExportSectionOpen}">
           <Text id="MetadataExportModeText" TextWrapping="Wrap" AccessibleName="Export metadata privacy">Preserve supported metadata</Text>
           <Button id="MetadataPreserveButton" action="9to1.Picture.MetadataPreserve">Preserve supported metadata</Button>
           <Button id="MetadataRemoveLocationButton" action="9to1.Picture.MetadataRemoveLocation">Remove location metadata</Button>
           <Button id="MetadataRemoveAllButton" action="9to1.Picture.MetadataRemoveAll">Remove all metadata</Button>
           <Button id="ExportCropButton" action="9to1.Picture.Export" Interactive="False">Export PNG…</Button>
           <Text TextWrapping="Wrap">Save keeps the editable document. Export creates a rendered copy.</Text>
-          <Text FontSize="18" FontWeight="SemiBold">Layers and shapes</Text>
+          </Container>
+          <Container id="LayersSectionDivider" Type="Vertical Stack" Height="1" Background="{Resource CuiLineBrush}" Margin="0,2,0,0" />
+          <Button id="ToggleLayersSectionButton" action="9to1.Picture.ToggleLayersSection" Content="{Binding LayersSectionLabel}" Selected="{Binding LayersSectionOpen}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="8,8" CornerRadius="8" FontSize="15" FontWeight="SemiBold" />
+          <Container id="LayersSectionBody" Type="Vertical Stack" CellGap="8" IsVisible="{Binding LayersSectionOpen}">
           <Container Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto Auto Auto">
             <Button id="AddRectangleButton" action="9to1.Picture.AddRectangle" Margin="0,0,4,4" Interactive="{Binding CanInsertShape}">Rectangle</Button>
             <Button id="AddEllipseButton" action="9to1.Picture.AddEllipse" Margin="4,0,0,4" Interactive="{Binding CanInsertShape}" Column="1">Ellipse</Button>
@@ -258,10 +276,14 @@
           </Container>
           <Button id="ApplyVectorControl2Button" action="9to1.Picture.ApplyVectorControl2" Interactive="{Binding CanChangeVectorControl2}">Apply second curve control</Button>
           <Text Text="{Binding CompositionRetainedProperties}" TextWrapping="Wrap" />
-          <Text FontSize="18" FontWeight="SemiBold">History</Text>
+          </Container>
+          <Container id="HistorySectionDivider" Type="Vertical Stack" Height="1" Background="{Resource CuiLineBrush}" Margin="0,2,0,0" />
+          <Button id="ToggleHistorySectionButton" action="9to1.Picture.ToggleHistorySection" Content="{Binding HistorySectionLabel}" Selected="{Binding HistorySectionOpen}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="8,8" CornerRadius="8" FontSize="15" FontWeight="SemiBold" />
+          <Container id="HistorySectionBody" Type="Vertical Stack" CellGap="8" IsVisible="{Binding HistorySectionOpen}">
+          <Text FontSize="15" FontWeight="SemiBold">History</Text>
           <Text id="HistoryStateText" Text="{Binding HistoryState}" TextWrapping="Wrap" />
           <Text id="HistoryRetentionNoticeText" Text="{Binding HistoryRetentionNotice}" TextWrapping="Wrap" Active="{Binding HasHistoryRetentionNotice}" />
-          <Text FontSize="18" FontWeight="SemiBold">Raster adjustments</Text>
+          <Text FontSize="15" FontWeight="SemiBold">Raster adjustments</Text>
           <Text id="HistoryText" TextWrapping="Wrap">No edits yet</Text>
           <Repeat Source="{Binding OperationRows}" As="edit" Key="{Binding edit.Key}">
             <Button action="SelectEdit" Content="{Binding edit.Label}" Interactive="{Binding CanChooseOperation}" />
@@ -282,6 +304,7 @@
             <Button id="MoveEditLaterButton" action="9to1.Picture.MoveEditLater" Margin="4,0,0,0" Interactive="{Binding CanMoveOperationLater}" Column="1">Move later</Button>
           </Container>
           <Button id="RemoveSelectedEditButton" action="9to1.Picture.RemoveSelectedEdit" Interactive="{Binding CanChangeOperation}">Remove selected edit</Button>
+          </Container>
         </Container>
       </Container>
       <Text id="StatusText" TextWrapping="Wrap" AccessibleName="Picture operation status">Open an image or create a canvas to begin.</Text>
