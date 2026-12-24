@@ -302,6 +302,7 @@ public sealed class VerificationRunner
         await Add(checks, "forms.field-catalogue-typed-answers", FormsFieldCatalogueTypedAnswersAsync).ConfigureAwait(false);
         await Add(checks, "forms.maths-graphs-uploads-structured", FormsMathsGraphsUploadsStructuredAsync).ConfigureAwait(false);
         await Add(checks, "forms.required-marking-rules", FormsRequiredMarkingRulesAsync).ConfigureAwait(false);
+        await Add(checks, "forms.branching-logic-hidden-answers", FormsBranchingLogicHiddenAnswersAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -49993,6 +49994,230 @@ public sealed class VerificationRunner
         !v.TestsRunAgainstCommittedRulesCreateResponsesReleaseResultsOrUpdateStudy &&
         !v.SaveRulesOmitsValidatedRevisionOrChangesQuestion &&
         !v.CancelDoesNotRestorePriorCommittedRules;
+
+    private async Task<string> FormsBranchingLogicHiddenAnswersAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsLogicView> LogicAsync(FormsLogicRequest request) =>
+            await rt.FormsLogic.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await LogicAsync(new FormsLogicRequest("OpenLogic")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Branching and logic" &&
+               all.Action == "OpenLogic" && all.FormId == "form-1" &&
+               all.FieldId == "field-2" &&
+               all.BranchAfterAnswerLabel == "Branch after answer" &&
+               all.BranchTargetTypes.SequenceEqual(
+                   ["Next question", "Named question", "Named section", "Finish"],
+                   StringComparer.Ordinal) &&
+               all.SelectedBranchTargetType == "Named question" &&
+               all.SelectedBranchTargetId == "field-3" &&
+               all.ConditionRowControls.SequenceEqual(
+                   ["Answer/source", "Operator", "Value", "Destination"], StringComparer.Ordinal) &&
+               all.AddConditionLabel == "Add condition" &&
+               all.DefaultFallback == "Next question" && all.DefaultFallbackVisibleBelowRules &&
+               all.OrderedRules.SequenceEqual(["rule-1", "rule-2"], StringComparer.Ordinal) &&
+               all.ConditionBehaviours.SequenceEqual(
+                   ["Blank", "Missing", "Invalid"], StringComparer.Ordinal) &&
+               all.BlankConditionBehaviour == "Next question" &&
+               all.MissingConditionBehaviour == "Next question" &&
+               all.InvalidConditionBehaviour == "Next question" &&
+               all.FieldOrderBefore.SequenceEqual(
+                   ["field-1", "field-2", "field-3"], StringComparer.Ordinal) &&
+               all.FieldOrderAfter.SequenceEqual(
+                   ["field-3", "field-1", "field-2"], StringComparer.Ordinal) &&
+               all.BranchBindingsBefore.SequenceEqual(
+                   ["rule-1=field-3", "rule-2=finish"], StringComparer.Ordinal) &&
+               all.BranchBindingsAfter.SequenceEqual(all.BranchBindingsBefore, StringComparer.Ordinal) &&
+               all.CommonBranchingVisibilityCalculatedWithoutGraph &&
+               all.LogicTabs.SequenceEqual(["Rules", "Graph"], StringComparer.Ordinal) &&
+               all.ActiveLogicTab == "Rules" && all.ValidateLogicOnRight &&
+               all.RuleTableColumns.SequenceEqual(
+                   ["Trigger", "Condition", "Action", "Target"], StringComparer.Ordinal) &&
+               all.RuleTableActions.SequenceEqual(
+                   ["Edit", "Duplicate", "Disable", "Delete"], StringComparer.Ordinal) &&
+               all.LogicRevision == 4 && all.GraphRuleRevision == 4 &&
+               all.RuleIds.SequenceEqual(["rule-1", "rule-2"], StringComparer.Ordinal) &&
+               all.GraphRuleIds.SequenceEqual(all.RuleIds, StringComparer.Ordinal) &&
+               all.OpenInGraphRuleId == "rule-1" && all.SelectedGraphNodeRuleId == "rule-1" &&
+               all.AdvancedRuleLabel == "Custom rule" &&
+               all.AdvancedGraphUnrepresentableBySimpleEditor && all.AdvancedRulePreserved &&
+               !all.ArbitraryCustomRuntimeModeIntroduced &&
+               all.SelectedNodeId == "node-1" && all.InspectorOpenedNodeId == "node-1" &&
+               all.NodeOpenTrigger == "Enter" && all.TypedParameterInspector &&
+               all.DragNodeId == "node-1" &&
+               all.NodeLayoutBefore == "x=100,y=100" && all.NodeLayoutAfter == "x=200,y=150" &&
+               all.LogicRevisionBeforeDrag == 4 && all.LogicRevisionAfterDrag == 4 &&
+               all.OutputPortNodeId == "node-1" && all.CompatibleEdgePreviewTarget == "node-2" &&
+               all.OutputPortDragPreviewsCompatibleEdge &&
+               all.ConnectSourceNodeId == "node-1" && all.ConnectTargetNodeId == "node-2" &&
+               all.ConnectDropdownsKeyboardTouchAccessible && all.ConnectionCommitCount == 1 &&
+               all.GraphBeforeFailedConnection == "graph-v4" &&
+               all.GraphAfterEscapeOrIncompatibleDrop == all.GraphBeforeFailedConnection &&
+               all.EscapeKeepsPreviousGraph && all.IncompatibleDropKeepsPreviousGraph &&
+               all.ValidationIssueTypes.SequenceEqual(
+                   ["Missing target", "Incompatible types", "Unreachable required field",
+                    "Uncontrolled cycle"], StringComparer.Ordinal) &&
+               all.ValidationMessages.SequenceEqual(
+                   ["Missing target: field-9", "Incompatible types: rule-1 -> field-2",
+                    "Unreachable required field: field-3",
+                    "Uncontrolled cycle: rule-4 -> rule-5 -> rule-4"], StringComparer.Ordinal) &&
+               all.RevealTargetIds.SequenceEqual(
+                   ["field-9", "rule-1", "field-3", "rule-4"], StringComparer.Ordinal) &&
+               all.ValidateLogicListsIssuesWithRevealActions &&
+               all.RevealFocusesActualRuleAndField &&
+               all.VisibilityDefaultPolicy == "Retain answers and exclude ineligible" &&
+               all.VisibilityPolicyOptions.SequenceEqual(
+                   ["Retain answers and exclude ineligible", "Retain answers and include in scoring",
+                    "Remove answers on hide"], StringComparer.Ordinal) &&
+               all.AlternatePolicy == "Remove answers on hide" &&
+               all.AlternatePolicyExplicitlySelected &&
+               all.AlternatePolicyExplanation == "Your answer will be removed if this field is hidden" &&
+               all.AlternatePolicyExplainedToRespondents &&
+               all.PreviouslyVisitedFieldId == "field-2" && all.ReturnedFieldId == "field-2" &&
+               all.RetainedAnswerBeforeHide == "answer-2" &&
+               all.RetainedAnswerAfterReturn == "answer-2" &&
+               all.AnswerKeysWithheldUntilEligible &&
+               all.RestrictedLaterContentWithheldUntilEligible &&
+               all.PreviewLogicUsesSampleAnswersOnly && !all.PreviewCreatesRealResponses &&
+               all.ProductionActionsRunByGraphSelection == 0 &&
+               all.ProductionActionsRunByRightClick == 0 && !all.HidingUsedAsAccessControl &&
+               allPass(all) && noProhibited(all),
+            "Forms branching/logic did not satisfy section declaration, Branch after answer target picker and condition row/Add condition, visible Next question fallback below ordered rules, explicit blank/missing/invalid behaviours, stable branch identities through reorder, common branching/visibility/calculated config without graph, Rules/Graph tabs + Validate logic right, Rules columns/actions, same graph version/server bindings, Open in graph selecting node, Custom rule preservation without arbitrary runtime mode, node selection/Enter or double-click typed inspector, layout-only drag, compatible output-port preview and Connect dropdown alternative, single commit with Escape/incompatible restore, Validate logic issue classes + Reveal focussing actual rule/field, visibility default retention/exclusion, explicit explained alternate removal policy, returning answer restoration, withheld keys/later content not access control, or sample-only preview/no production graph actions");
+
+        var wrong = await LogicAsync(new FormsLogicRequest("",
+            FormId: "", FieldId: "", BranchAfterAnswerLabel: "", BranchTargetTypes: [],
+            SelectedBranchTargetType: "Unknown", SelectedBranchTargetId: "",
+            ConditionRowControls: [], AddConditionLabel: "", DefaultFallback: "",
+            DefaultFallbackVisibleBelowRules: false, OrderedRules: [], ConditionBehaviours: [],
+            BlankConditionBehaviour: "", MissingConditionBehaviour: "",
+            InvalidConditionBehaviour: "", FieldOrderBefore: [], FieldOrderAfter: [],
+            BranchBindingsBefore: ["changed"], BranchBindingsAfter: ["other"],
+            CommonBranchingVisibilityCalculatedWithoutGraph: false, LogicTabs: [],
+            ActiveLogicTab: "Unknown", ValidateLogicOnRight: false, RuleTableColumns: [],
+            RuleTableActions: [], LogicRevision: 0, GraphRuleRevision: 1, RuleIds: [],
+            GraphRuleIds: [], OpenInGraphRuleId: "rule-1", SelectedGraphNodeRuleId: "rule-2",
+            AdvancedRuleLabel: "", AdvancedGraphUnrepresentableBySimpleEditor: false,
+            AdvancedRulePreserved: false, ArbitraryCustomRuntimeModeIntroduced: true,
+            SelectedNodeId: "", InspectorOpenedNodeId: "node-2", NodeOpenTrigger: "Click",
+            TypedParameterInspector: false, DragNodeId: "", NodeLayoutBefore: "x=1",
+            NodeLayoutAfter: "x=1", LogicRevisionBeforeDrag: 5, LogicRevisionAfterDrag: 4,
+            OutputPortNodeId: "node-1", CompatibleEdgePreviewTarget: "node-1",
+            OutputPortDragPreviewsCompatibleEdge: false, ConnectSourceNodeId: "node-2",
+            ConnectTargetNodeId: "node-1", ConnectDropdownsKeyboardTouchAccessible: false,
+            ConnectionCommitCount: 2, GraphBeforeFailedConnection: "graph-v4",
+            GraphAfterEscapeOrIncompatibleDrop: "graph-v5", EscapeKeepsPreviousGraph: false,
+            IncompatibleDropKeepsPreviousGraph: false, ValidationIssueTypes: [],
+            ValidationMessages: [], RevealTargetIds: [],
+            ValidateLogicListsIssuesWithRevealActions: false,
+            RevealFocusesActualRuleAndField: false, VisibilityDefaultPolicy: "Unknown",
+            VisibilityPolicyOptions: [], AlternatePolicy: "Unknown",
+            AlternatePolicyExplicitlySelected: false, AlternatePolicyExplanation: "",
+            AlternatePolicyExplainedToRespondents: false, PreviouslyVisitedFieldId: "",
+            ReturnedFieldId: "field-other", RetainedAnswerBeforeHide: "a",
+            RetainedAnswerAfterReturn: "b", AnswerKeysWithheldUntilEligible: false,
+            RestrictedLaterContentWithheldUntilEligible: false,
+            PreviewLogicUsesSampleAnswersOnly: false, PreviewCreatesRealResponses: true,
+            ProductionActionsRunByGraphSelection: 1, ProductionActionsRunByRightClick: 1,
+            HidingUsedAsAccessControl: true, BranchingAndLogicSectionDeclared: false,
+            BranchingAndLogicSectionMissing: true,
+            BranchPickerMissingTargetTypesOrConditionRowControls: true,
+            DefaultFallbackHiddenOrNotBelowRules: true,
+            BlankMissingInvalidBehaviourUnexplicit: true,
+            BranchBindingsRetargetOnReorderOrChangeIdentity: true,
+            CommonConfigurationRequiresGraphOnly: true,
+            LogicTabsOrValidateButtonMisplaced: true,
+            RulesOmitsColumnsOrActions: true,
+            GraphUsesDifferentVersionOrSecondLogic: true,
+            OpenInGraphDoesNotSelectCorrespondingNode: true,
+            SimpleEditorDropsAdvancedRuleOrIntroducesArbitraryCustomRuntimeMode: true,
+            NodeClickOrOpenGestureMissesSelectionTypedInspector: true,
+            NodeDragChangesLogicNotOnlyLayout: true,
+            PortDragOrConnectDropdownAlternativeMissing: true,
+            ConnectionCommitsMultipleTimesOrFailedDropEscapeChangesGraph: true,
+            ValidateLogicOmitsIssueClassesOrRevealActions: true,
+            VisibilityDefaultLosesAnswersOrIncludesIneligibleInSubmissionScoring: true,
+            DifferentPolicyNotSelectedOrUnexplained: true,
+            ReturningDoesNotRestoreRetainedAnswer: true,
+            HidingTreatsAccessControlOrRevealsWithheldKeysContent: true,
+            PreviewUsesRealAnswersOrGraphRunsProductionAction: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/field/branch target/condition/fallback/rules/behaviours/order/bindings/tabs/columns/actions/version/rule IDs/node/inspector/trigger/layout/port/connect/graph/issue/message/reveal/visibility/alternate/answer/withheld/preview/action inputs, invalid target/trigger/version/commit/restore or prohibited branch/picker/fallback/behaviour/reorder/common/logic/rules/graph/node/drag/port/connection/validation/visibility/policy/restore/access-control/preview safeguards were treated as valid");
+
+        return "Forms branching and logic: Branch after answer opens a picker with Next question, named questions/sections and Finish; Add condition expands Answer/source, Operator, Value and Destination controls; Next question fallback remains visible below ordered rules; blank, missing and invalid answers have explicit condition behaviour; saving targets stable identities so question reordering does not retarget branches, and common branching/visibility/calculated-field configuration works without a graph canvas. Logic starts with Rules/Graph tabs left and Validate logic right; Rules shows Trigger/Condition/Action/Target with Edit/Duplicate/Disable/Delete; Graph shows the same versioned rules/bindings rather than another logic system; Open in graph selects the corresponding node; an advanced rule a simple editor cannot represent shows Custom rule and is preserved without introducing arbitrary custom runtime modes. Clicking a node selects it and Enter/double-click opens its typed parameter inspector; drag moves layout only; output-port drag previews compatible edges while Connect dropdowns provide keyboard/touch access; successful connection commits once and Escape/incompatible drop keeps the previous graph; Validate logic lists missing targets, incompatible types, unreachable required fields and uncontrolled cycles with Reveal actions focusing actual rule/field. Visibility defaults retain previous answers while excluding ineligible fields from submission/scoring; alternate removal policy is explicitly selected per rule and explained; returning to an eligible field restores its retained answer; hiding is not access control—keys/restricted later content stay withheld until eligible; preview logic uses sample answers only and graph selection/right-click never runs production actions. Validation certified\";";
+    }
+
+    private static bool allPass(FormsLogicView v) =>
+        v.BranchingAndLogicSectionDeclared &&
+        v.BranchAfterAnswerPickerHasNextQuestionNamedQuestionsSectionsAndFinish &&
+        v.AddConditionExpandsAnswerSourceOperatorValueDestinationRow &&
+        v.DefaultFallbackNextQuestionVisibleBelowOrderedRules &&
+        v.BlankMissingInvalidAnswersHaveExplicitConditionBehaviour &&
+        v.SavingTargetsStableIdentitiesSoReorderingDoesNotRetargetBranches &&
+        v.CommonBranchingVisibilityAndCalculatedFieldConfigurationRemainsPossibleWithoutGraphCanvas &&
+        v.LogicStartsWithRulesAndGraphTabsLeftAndValidateLogicRight &&
+        v.RulesDisplaysTriggerConditionActionTargetWithEditDuplicateDisableDelete &&
+        v.GraphDisplaysSameVersionedRulesAndBindingsNotSecondLogicSystem &&
+        v.OpenInGraphFromRuleSelectsCorrespondingNode &&
+        v.SimpleEditorShowsCustomRuleAndPreservesAdvancedSupportedGraphWithoutArbitraryCustomRuntimeModes &&
+        v.ClickingNodeSelectsAndEnterOrDoubleClickOpensTypedParameterInspector &&
+        v.DraggingNodeMovesLayoutOnlyNotLogic &&
+        v.OutputPortDragPreviewsCompatibleEdgeAndConnectDropdownsGiveKeyboardTouchAlternative &&
+        v.SuccessfulConnectionCommitsOnceEscapeOrIncompatibleDropKeepsPreviousGraph &&
+        v.ValidateLogicListsMissingTargetsIncompatibleTypesUnreachableRequiredFieldsUncontrolledCyclesWithRevealActionsFocusingActualRuleAndField &&
+        v.VisibilityDefaultsRetainAnswersWhileExcludingIneligibleFromSubmissionAndScoring &&
+        v.DifferentPolicyExplicitlySelectedPerRuleAndExplainedWhereItRemovesWork &&
+        v.ReturningToPreviouslyVisitedEligibleFieldRestoresRetainedAnswer &&
+        v.HidingIsNotAccessControlWithAnswerKeysAndRestrictedContentWithheldUntilEligible &&
+        v.PreviewLogicUsesSampleAnswersOnlyAndGraphSelectionOrRightClickNeverRunsProductionActions;
+
+    private static bool all0(FormsLogicView v) =>
+        !v.BranchingAndLogicSectionDeclared &&
+        !v.BranchAfterAnswerPickerHasNextQuestionNamedQuestionsSectionsAndFinish &&
+        !v.AddConditionExpandsAnswerSourceOperatorValueDestinationRow &&
+        !v.DefaultFallbackNextQuestionVisibleBelowOrderedRules &&
+        !v.BlankMissingInvalidAnswersHaveExplicitConditionBehaviour &&
+        !v.SavingTargetsStableIdentitiesSoReorderingDoesNotRetargetBranches &&
+        !v.CommonBranchingVisibilityAndCalculatedFieldConfigurationRemainsPossibleWithoutGraphCanvas &&
+        !v.LogicStartsWithRulesAndGraphTabsLeftAndValidateLogicRight &&
+        !v.RulesDisplaysTriggerConditionActionTargetWithEditDuplicateDisableDelete &&
+        !v.GraphDisplaysSameVersionedRulesAndBindingsNotSecondLogicSystem &&
+        !v.OpenInGraphFromRuleSelectsCorrespondingNode &&
+        !v.SimpleEditorShowsCustomRuleAndPreservesAdvancedSupportedGraphWithoutArbitraryCustomRuntimeModes &&
+        !v.ClickingNodeSelectsAndEnterOrDoubleClickOpensTypedParameterInspector &&
+        !v.DraggingNodeMovesLayoutOnlyNotLogic &&
+        !v.OutputPortDragPreviewsCompatibleEdgeAndConnectDropdownsGiveKeyboardTouchAlternative &&
+        !v.SuccessfulConnectionCommitsOnceEscapeOrIncompatibleDropKeepsPreviousGraph &&
+        !v.ValidateLogicListsMissingTargetsIncompatibleTypesUnreachableRequiredFieldsUncontrolledCyclesWithRevealActionsFocusingActualRuleAndField &&
+        !v.VisibilityDefaultsRetainAnswersWhileExcludingIneligibleFromSubmissionAndScoring &&
+        !v.DifferentPolicyExplicitlySelectedPerRuleAndExplainedWhereItRemovesWork &&
+        !v.ReturningToPreviouslyVisitedEligibleFieldRestoresRetainedAnswer &&
+        !v.HidingIsNotAccessControlWithAnswerKeysAndRestrictedContentWithheldUntilEligible &&
+        !v.PreviewLogicUsesSampleAnswersOnlyAndGraphSelectionOrRightClickNeverRunsProductionActions;
+
+    private static bool noProhibited(FormsLogicView v) =>
+        !v.BranchingAndLogicSectionMissing &&
+        !v.BranchPickerMissingTargetTypesOrConditionRowControls &&
+        !v.DefaultFallbackHiddenOrNotBelowRules &&
+        !v.BlankMissingInvalidBehaviourUnexplicit &&
+        !v.BranchBindingsRetargetOnReorderOrChangeIdentity &&
+        !v.CommonConfigurationRequiresGraphOnly &&
+        !v.LogicTabsOrValidateButtonMisplaced &&
+        !v.RulesOmitsColumnsOrActions &&
+        !v.GraphUsesDifferentVersionOrSecondLogic &&
+        !v.OpenInGraphDoesNotSelectCorrespondingNode &&
+        !v.SimpleEditorDropsAdvancedRuleOrIntroducesArbitraryCustomRuntimeMode &&
+        !v.NodeClickOrOpenGestureMissesSelectionTypedInspector &&
+        !v.NodeDragChangesLogicNotOnlyLayout &&
+        !v.PortDragOrConnectDropdownAlternativeMissing &&
+        !v.ConnectionCommitsMultipleTimesOrFailedDropEscapeChangesGraph &&
+        !v.ValidateLogicOmitsIssueClassesOrRevealActions &&
+        !v.VisibilityDefaultLosesAnswersOrIncludesIneligibleInSubmissionScoring &&
+        !v.DifferentPolicyNotSelectedOrUnexplained &&
+        !v.ReturningDoesNotRestoreRetainedAnswer &&
+        !v.HidingTreatsAccessControlOrRevealsWithheldKeysContent &&
+        !v.PreviewUsesRealAnswersOrGraphRunsProductionAction;
 
     private async Task<string> McpConnectorsAsync()
     {

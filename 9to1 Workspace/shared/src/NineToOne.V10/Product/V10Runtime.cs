@@ -318,6 +318,7 @@ public sealed class V10Runtime
         FormsFields = new FormsFieldsService();
         FormsResponses = new FormsResponsesService();
         FormsMarking = new FormsMarkingService();
+        FormsLogic = new FormsLogicService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -600,6 +601,7 @@ public sealed class V10Runtime
     public IFormsFieldsService FormsFields { get; }
     public IFormsResponsesService FormsResponses { get; }
     public IFormsMarkingService FormsMarking { get; }
+    public IFormsLogicService FormsLogic { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

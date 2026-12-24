@@ -2206,6 +2206,13 @@
       "V10-REQ-02013",
       "V10-REQ-02014",
       "V10-REQ-02015"
+    ],
+    "forms.branching-logic-hidden-answers": [
+      "V10-REQ-02016",
+      "V10-REQ-02017",
+      "V10-REQ-02018",
+      "V10-REQ-02019",
+      "V10-REQ-02020"
     ]
   },
   "product_checks": [
