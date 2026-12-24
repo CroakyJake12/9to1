@@ -423,14 +423,25 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 ExceptionDispatchInfo.Capture(decision.Causes[0]).Throw();
             }
 
+            var configuredFailureHome = await ResolveConfiguredHomeAsync(original.Token);
             await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
             {
                 if (catalogueGeneration != Volatile.Read(ref _modelCatalogueGeneration)) return;
-                _modelAvailability = ChatModelAvailability.Unavailable;
                 _modelAvailabilityCause = decision.Cause;
                 _modelSelectionRevision++;
+                if (configuredFailureHome is not null && TryHomeModelName(configuredFailureHome, out var configuredFailureName))
+                {
+                    // Keep the saved route name visible in the header/top-bar even when model
+                    // discovery itself failed; send stays unavailable because no catalogue
+                    // admitted this configured model.
+                    ApplyConfiguredHomeFallbackOriginalUi(configuredFailureHome, configuredFailureName);
+                }
+                else
+                {
+                    _modelAvailability = ChatModelAvailability.Unavailable;
+                    SetProjectionStatus(ModelUnavailableStatus);
+                }
                 ModelChanged?.Invoke(this, EventArgs.Empty);
-                SetProjectionStatus(ModelUnavailableStatus);
                 PublishOriginalModelGateVisual();
             }));
             return;
@@ -438,15 +449,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
         var models = outcome.Value ?? [];
         string? homeDefault = null;
-        if (_homeModels is not null && _selectedModel is null && models.Count > 0)
-        {
-            var observed = await AwaitChatOriginalAsync(_homeModels.ResolveAsync(_originalPresentationGeneration, original.Token));
-            if (observed is { ScopeName: "User", Actor: { } actor, ProviderId: { } providerId, ModelId: { } modelId } &&
-                !string.IsNullOrWhiteSpace(providerId) && !string.IsNullOrWhiteSpace(modelId) &&
-                string.Equals(observed.ScopeId, actor.ProfileId, StringComparison.Ordinal))
-                homeDefault = string.Equals(providerId, "ollama", StringComparison.OrdinalIgnoreCase)
-                    ? modelId : $"{providerId}:{modelId}";
-        }
+        var configuredHome = await ResolveConfiguredHomeAsync(original.Token);
+        if (configuredHome is not null) TryHomeModelName(configuredHome, out homeDefault);
         await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
         {
             if (catalogueGeneration != Volatile.Read(ref _modelCatalogueGeneration)) return;
@@ -456,18 +460,32 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             _modelCatalogueCurrent = true;
             _modelSelectionRevision++;
             if (_hasCommittedHomeRoute)
-                _selectedModel = models.FirstOrDefault(model => string.Equals(model.Name, _committedHomeModelName, StringComparison.Ordinal));
+            {
+                _selectedModel = models.FirstOrDefault(model => string.Equals(model.Name, _committedHomeModelName, StringComparison.Ordinal)) ??
+                    (string.IsNullOrWhiteSpace(_committedHomeModelName) || _appliedHomeModelProjection is null
+                        ? null : ConfiguredModelDescriptor(_committedHomeModelName, _appliedHomeModelProjection));
+            }
             else if (_selectedModel is null && homeDefault is not null)
-                _selectedModel = models.FirstOrDefault(model => string.Equals(model.Name, homeDefault, StringComparison.Ordinal));
+            {
+                var admittedHome = models.FirstOrDefault(model => string.Equals(model.Name, homeDefault, StringComparison.Ordinal));
+                if (admittedHome is not null) _selectedModel = admittedHome;
+                else if (configuredHome is not null)
+                    ApplyConfiguredHomeFallbackOriginalUi(configuredHome, homeDefault);
+            }
             else
             {
                 var selectedName = _selectedModel?.Name ?? _preferences.DefaultModel;
                 _selectedModel = models.FirstOrDefault(model => model.Name.Equals(selectedName, StringComparison.OrdinalIgnoreCase)) ??
                     (string.IsNullOrWhiteSpace(selectedName) ? models.FirstOrDefault() : null);
             }
-            _modelAvailability = _selectedModel is null ? ChatModelAvailability.Unavailable : ChatModelAvailability.Available;
+            var admittedSelected = _selectedModel is null ? null : AdmittedCatalogueEntry(_selectedModel);
+            _modelAvailability = admittedSelected is null ? ChatModelAvailability.Unavailable : ChatModelAvailability.Available;
             _modelAvailabilityCause = null;
-            SetProjectionStatus(_selectedModel is null ? NoLocalModelStatus : null);
+            SetProjectionStatus(_selectedModel is null ? NoLocalModelStatus
+                : _modelAvailability == ChatModelAvailability.Unavailable
+                    ? "The selected model is unavailable. Refresh the model list or choose another model."
+                    : null);
+            _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
             ModelChanged?.Invoke(this, EventArgs.Empty);
             // A catalogue read changes only the model-backed send gate. The transcript is
             // unchanged, so re-syncing it here would queue unrelated background scroll

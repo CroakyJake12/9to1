@@ -238,6 +238,43 @@ public sealed class HomeModelSelectionSource
             isLocal, localityKnown, advertised, selectedId);
     }
 
+    /// <summary>Reads the persisted personal route preference without requiring the selected
+    /// provider/model to be currently resolvable/available. Presentation uses this only to retain
+    /// the user's configured route name when the model cannot load; the snapshot still carries the
+    /// real actor, route identity/revision and provider/model identities and never invents reasoning
+    /// metadata or an available selection. It returns null when no authorised saved route/candidate
+    /// exists or the actor/route changed while reading.</summary>
+    public async Task<HavenModelProjectionSnapshot?> ResolveConfiguredAsync(long generation, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var actor0 = _actorSource is null ? null : await _actorSource(token);
+        var route0 = await ResolveCurrentRouteAsync(token);
+        if (route0 is null) return null;
+        var candidate0 = route0.Candidates.Where(item => item.Enabled)
+            .OrderBy(item => item.Order).FirstOrDefault();
+        if (candidate0 is null) return null;
+        var descriptor = _providers.Find(candidate0.Model.ProviderId);
+        var localityKnown = descriptor is not null;
+        var isLocal = descriptor?.IsLocal ?? false;
+
+        token.ThrowIfCancellationRequested();
+        var actor1 = _actorSource is null ? null : await _actorSource(token);
+        var route1 = await ResolveCurrentRouteAsync(token);
+        if (route1 is null || !CoherentActor(actor0, actor1) || !CoherentRoute(route0, route1)) return null;
+        var candidate1 = route1.Candidates.Where(item => item.Enabled)
+            .OrderBy(item => item.Order).FirstOrDefault();
+        if (candidate1 is null ||
+            !StringComparer.OrdinalIgnoreCase.Equals(candidate0.Model.ProviderId, candidate1.Model.ProviderId) ||
+            !StringComparer.OrdinalIgnoreCase.Equals(candidate0.Model.ModelId, candidate1.Model.ModelId)) return null;
+        var actor = actor1;
+        var route = route1;
+        return HavenModelProjectionSnapshot.CreateValidated(
+            actor, actor?.AuthenticationRevision, ScopeName(route.Scope), route.ScopeId,
+            route.RouteId, route.Revision, generation,
+            candidate1.Model.ProviderId, candidate1.Model.ModelId,
+            isLocal, localityKnown, [], null);
+    }
+
     /// <summary>Reads the saved candidate-bound reasoning-level default from the selected candidate of the
     /// resolved route, using the same real provider/model/artifact matcher as the resolver (exact Ordinal
     /// provider/model, and artifact revision when the candidate pins one — never candidate zero, never a

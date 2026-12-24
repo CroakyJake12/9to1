@@ -1385,6 +1385,10 @@ public sealed partial class App
             try
             {
                 var snapshot = await source.ResolveAsync(commit, token);
+                // A saved route whose provider/model cannot currently resolve still owns the
+                // configured presentation identity; keep its name visible without enabling Send.
+                if (snapshot is null && hasConfiguredModel)
+                    snapshot = await source.ResolveConfiguredAsync(commit, token);
                 // A temporary provider/catalogue failure is not an explicit clear.
                 // Keep the original selection when a committed candidate still exists.
                 if (snapshot is null && hasConfiguredModel) return;

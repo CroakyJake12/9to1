@@ -95,6 +95,29 @@ public sealed class HomeModelSelectionSourceTests
     }
 
     [Fact]
+    public async Task Configured_route_retains_saved_candidate_when_model_is_unavailable()
+    {
+        var registry = new ModelProviderRegistry([new FakeProvider("local-a", true, "m1")]);
+        var route = Route(new ModelRouteCandidate(new ModelIdentity("missing", "ghost"), Enabled: true, Order: 0));
+        var source = Source(registry, route);
+        Assert.Null(await source.ResolveAsync(1, CancellationToken.None));
+        var configured = await source.ResolveConfiguredAsync(7, CancellationToken.None);
+        Assert.NotNull(configured);
+        Assert.Equal("missing", configured!.ProviderId);
+        Assert.Equal("ghost", configured.ModelId);
+        Assert.Equal("User", configured.ScopeName);
+        Assert.Equal("p1", configured.ScopeId);
+        Assert.Equal(1, configured.RouteRevision);
+        Assert.Equal(7, configured.Generation);
+        Assert.False(configured.IsLocal);
+        Assert.False(configured.LocalityKnown);
+        Assert.Empty(configured.AdvertisedReasoningIds);
+        Assert.Null(configured.SelectedReasoningId);
+        Assert.Null(configured.SelectedReasoningOrdinal);
+        Assert.Equal(string.Empty, configured.ToPresentation().EffortPercent);
+    }
+
+    [Fact]
     public async Task Policy_blocked_candidate_is_skipped_and_no_selection_when_none_eligible()
     {
         var registry = new ModelProviderRegistry([new FakeProvider("local-a", true, "m1")]);

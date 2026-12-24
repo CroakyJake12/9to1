@@ -1,6 +1,7 @@
 using Avalonia.Threading;
 using Haven.Application;
 using Haven.Application.Haven;
+using Haven.Core;
 
 namespace Haven.Desktop.Views.Pages.Chat;
 
@@ -17,13 +18,21 @@ public sealed partial class NewChatPage
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_disposed || _originalWork.IsRetiring || _modelSelectionRevision != expectedSelectionRevision ||
-            !_modelCatalogueCurrent || !CanUseSelectedModel || _selectedModel is not { } selected ||
-            AdmittedCatalogueEntry(selected) is not { } admitted) return null;
+            _selectedModel is not { } selected) return null;
+        var admitted = _modelCatalogueCurrent ? AdmittedCatalogueEntry(selected) : null;
+        if (admitted is null &&
+            (!_hasCommittedHomeRoute ||
+             _appliedHomeModelProjection is not { ProviderId: { Length: > 0 } configuredProvider, ModelId: { Length: > 0 } configuredModel } ||
+             selected.ProviderIdentity is not { } configuredIdentity ||
+             !string.Equals(configuredIdentity.ProviderId, configuredProvider, StringComparison.OrdinalIgnoreCase) ||
+             !string.Equals(configuredIdentity.ModelId, configuredModel, StringComparison.OrdinalIgnoreCase)))
+            return null;
 
-        var identity = admitted.ProviderIdentity;
+        var identity = admitted?.ProviderIdentity ?? selected.ProviderIdentity;
         var known = identity is not null && !string.IsNullOrWhiteSpace(identity.ProviderId) &&
             !string.IsNullOrWhiteSpace(identity.ModelId);
-        var presentation = new HavenTopBarModelInfo(admitted.Label, false, 0, string.Empty,
+        var label = admitted?.Label ?? selected.Label;
+        var presentation = new HavenTopBarModelInfo(label, false, 0, string.Empty,
             known && identity!.IsLocal, false, null, null, false, null, LocalityKnown: known);
         var applied = _appliedHomeModelProjection;
         if (!_hasCommittedHomeRoute || applied is null || currentHome is null ||
@@ -39,7 +48,7 @@ public sealed partial class NewChatPage
             currentHome.SelectedReasoningId != applied.SelectedReasoningId ||
             currentHome.AdvertisedReasoningIds is null || applied.AdvertisedReasoningIds is null ||
             !currentHome.AdvertisedReasoningIds.SequenceEqual(applied.AdvertisedReasoningIds, StringComparer.Ordinal) ||
-            !string.Equals(_committedHomeModelName, admitted.Name, StringComparison.Ordinal) ||
+            !string.Equals(_committedHomeModelName, selected.Name, StringComparison.Ordinal) ||
             known && (identity!.ProviderId != applied.ProviderId || identity.ModelId != applied.ModelId))
             return presentation;
 
@@ -51,7 +60,7 @@ public sealed partial class NewChatPage
             applied.AdvertisedReasoningIds, applied.SelectedReasoningId).ToPresentation();
         return validated with
         {
-            Name = admitted.Label,
+            Name = label,
             IsLocal = known ? identity!.IsLocal : validated.IsLocal,
             LocalityKnown = known || validated.LocalityKnown is true
         };
@@ -83,16 +92,73 @@ public sealed partial class NewChatPage
         // A canonical picker choice is also the user's retained configuration. New
         // screens still admit it against their own fresh catalogue before enabling Send.
         _preferences.SetModelDefaults(name, _preferences.DefaultEffort);
-        _selectedModel = name is null || !_modelCatalogueCurrent ? null : _admittedCatalogue.FirstOrDefault(
+        var admitted = name is null || !_modelCatalogueCurrent ? null : _admittedCatalogue.FirstOrDefault(
             entry => string.Equals(entry.Name, name, StringComparison.Ordinal));
-        _modelAvailability = _selectedModel is null ? ChatModelAvailability.Unavailable : ChatModelAvailability.Available;
-        if (_selectedModel is not null) _modelAvailabilityCause = null;
-        SetProjectionStatus(_selectedModel is null
+        _selectedModel = admitted ?? (name is not null && _appliedHomeModelProjection is not null
+            ? ConfiguredModelDescriptor(name, _appliedHomeModelProjection)
+            : null);
+        _modelAvailability = admitted is null ? ChatModelAvailability.Unavailable : ChatModelAvailability.Available;
+        _modelAvailabilityCause = null;
+        SetProjectionStatus(_modelAvailability == ChatModelAvailability.Unavailable
             ? "The selected model is unavailable in this conversation. Refresh the model list or choose another model."
             : null);
         _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
         ModelChanged?.Invoke(this, EventArgs.Empty);
         PublishOriginalModelGateVisual();
         return true;
+    }
+
+    /// <summary>Display-only descriptor for a saved Home route whose model is not currently
+    /// admitted by the provider catalogue. It preserves the configured name for header/top-bar
+    /// presentation; send admission still requires the exact model to be in the live catalogue.</summary>
+    private static ModelDescriptor ConfiguredModelDescriptor(string? name, HavenModelProjectionSnapshot? snapshot)
+    {
+        var providerId = snapshot?.ProviderId ?? string.Empty;
+        var modelId = snapshot?.ModelId ?? string.Empty;
+        var display = string.IsNullOrWhiteSpace(modelId) ? name ?? "Unavailable model" : modelId;
+        var identity = snapshot?.LocalityKnown == true &&
+            !string.IsNullOrWhiteSpace(providerId) && !string.IsNullOrWhiteSpace(modelId)
+            ? new ModelProviderIdentity(providerId, modelId, snapshot.IsLocal)
+            : null;
+        return new ModelDescriptor(name ?? display, 0, providerId, string.Empty, string.Empty,
+            new HashSet<ToolCapability> { ToolCapability.Text }, DateTimeOffset.UnixEpoch)
+        {
+            DisplayName = display,
+            ProviderIdentity = identity
+        };
+    }
+
+    private static bool TryHomeModelName(HavenModelProjectionSnapshot? snapshot, out string? name)
+    {
+        name = null;
+        if (snapshot is not { ScopeName: "User", Actor: { } actor, ProviderId: { } providerId, ModelId: { } modelId } ||
+            string.IsNullOrWhiteSpace(providerId) || string.IsNullOrWhiteSpace(modelId) ||
+            !string.Equals(snapshot.ScopeId, actor.ProfileId, StringComparison.Ordinal)) return false;
+        name = string.Equals(providerId, "ollama", StringComparison.OrdinalIgnoreCase)
+            ? modelId : $"{providerId}:{modelId}";
+        return true;
+    }
+
+    private async Task<HavenModelProjectionSnapshot?> ResolveConfiguredHomeAsync(CancellationToken token)
+    {
+        if (_homeModels is null || _selectedModel is not null) return null;
+        var observed = await AwaitChatOriginalAsync(_homeModels.ResolveAsync(_originalPresentationGeneration, token));
+        if (TryHomeModelName(observed, out _)) return observed;
+        var configured = await AwaitChatOriginalAsync(_homeModels.ResolveConfiguredAsync(_originalPresentationGeneration, token));
+        return TryHomeModelName(configured, out _) ? configured : null;
+    }
+
+    private void ApplyConfiguredHomeFallbackOriginalUi(HavenModelProjectionSnapshot configured, string? homeDefault)
+    {
+        _hasCommittedHomeRoute = true;
+        _appliedHomeModelProjection = configured with
+        { AdvertisedReasoningIds = Array.AsReadOnly((configured.AdvertisedReasoningIds ?? []).ToArray()) };
+        _committedHomeModelName = homeDefault;
+        _selectedModel = ConfiguredModelDescriptor(homeDefault, _appliedHomeModelProjection);
+        _modelAvailability = ChatModelAvailability.Unavailable;
+        SetProjectionStatus(_selectedModel is null
+            ? NoLocalModelStatus
+            : "The selected model is unavailable. Refresh the model list or choose another model.");
+        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
     }
 }
