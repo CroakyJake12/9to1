@@ -380,6 +380,35 @@ public sealed partial class ConversationRepository(ISqliteConnectionFactory fact
         return new(branchId, turnId);
     }
 
+    /// <summary>Updates only metadata for one existing message and its current branch
+    /// version; message content, role, identity and compaction state stay unchanged.</summary>
+    public async Task UpdateMessageMetadataAsync(Guid conversationId, Guid messageId, string? metadataJson,
+        CancellationToken cancellationToken)
+    {
+        await ConversationProductionSchema.EnsureAsync(factory, cancellationToken).ConfigureAwait(false);
+        await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE messages SET metadata_json=$metadataJson WHERE id=$id AND conversation_id=$conversationId;";
+            command.Parameters.AddWithValue("$metadataJson", (object?)metadataJson ?? DBNull.Value);
+            command.Parameters.AddWithValue("$id", messageId.ToString());
+            command.Parameters.AddWithValue("$conversationId", conversationId.ToString());
+            if (await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
+                throw new InvalidOperationException("The message no longer exists in this conversation.");
+        }
+        await using (var version = connection.CreateCommand())
+        {
+            version.Transaction = transaction;
+            version.CommandText = "UPDATE message_versions SET metadata_json=$metadataJson WHERE message_id=$id AND is_current=1;";
+            version.Parameters.AddWithValue("$metadataJson", (object?)metadataJson ?? DBNull.Value);
+            version.Parameters.AddWithValue("$id", messageId.ToString());
+            await version.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Permanently removes one message and the branch/version records that depend on it.
     /// </summary>

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Haven.Application;
 using Haven.Core;
 
@@ -71,6 +72,7 @@ public sealed partial class NewChatPage
         var modelLabel = string.IsNullOrWhiteSpace(model.Label) ? model.Name : model.Label.Trim();
         const string title = "Haven could not complete this response.";
         var detail = string.IsNullOrWhiteSpace(modelLabel) ? reason : $"{modelLabel}: {reason}";
+        ChatMessage? persistedUpdate = null;
         await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
         {
             DemandOriginalChatPublication();
@@ -81,6 +83,18 @@ public sealed partial class NewChatPage
             if (user is not null && user.ConversationId != _conversation.Id) user = null;
             var canRetry = user is not null && !_conversation.IsTemporary && !_conversation.IsArchived;
             RemoveFailedStreamingPlaceholdersOriginalUi();
+            if (user is not null)
+            {
+                var metadata = user.Metadata.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+                metadata["responseFailure"] = JsonSerializer.SerializeToElement(true);
+                metadata["responseFailureTitle"] = JsonSerializer.SerializeToElement(title);
+                metadata["responseFailureModel"] = JsonSerializer.SerializeToElement(modelLabel);
+                metadata["responseFailureReason"] = JsonSerializer.SerializeToElement(reason);
+                var updated = user with { MetadataJson = JsonSerializer.Serialize(metadata) };
+                var index = _messages.FindIndex(message => message.Id == user.Id);
+                if (index >= 0) _messages[index] = updated;
+                persistedUpdate = updated;
+            }
             _responseFailure = new ChatResponseFailure(_conversation.Id, user?.Id, modelLabel, title, reason, canRetry);
             _projectionStatus = title + " " + detail;
             _scene.SetStatus(_projectionStatus);
@@ -88,6 +102,54 @@ public sealed partial class NewChatPage
             RefreshMessages();
             DemandOriginalChatPublication();
         }));
+        if (persistedUpdate is not null)
+            await PersistResponseFailureMetadataBestEffortAsync(persistedUpdate);
+    }
+
+    /// <summary>Persists the failed-response marker on its user message so reopening the
+    /// conversation restores the same Retry/Change model recovery card. A metadata write
+    /// failure never hides the live provider failure already shown to the user.</summary>
+    private async Task PersistResponseFailureMetadataBestEffortAsync(ChatMessage updated)
+    {
+        try
+        {
+            await AwaitChatOriginalAsync(_conversations.UpdateMessageMetadataAsync(
+                updated.ConversationId, updated.Id, updated.MetadataJson, RequireChatOriginal().Token));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception cause) when (cause is IOException or InvalidOperationException or NotSupportedException
+            or System.Data.Common.DbException)
+        {
+            System.Diagnostics.Trace.TraceWarning(
+                "Chat response-failure metadata could not be persisted: {0}", cause.Message);
+        }
+    }
+
+    /// <summary>Restores the durable failed-response card for the last unanswered user turn
+    /// when a conversation is reopened. A later assistant response supersedes the marker.</summary>
+    private void RestorePersistedResponseFailureOriginalUi()
+    {
+        if (_conversation.Mode == HavenMode.Tasks) return;
+        var userIndex = _messages.FindLastIndex(message => message.Role == MessageRole.User);
+        if (userIndex < 0) return;
+        if (_messages.Skip(userIndex + 1).Any(message => message.Role == MessageRole.Assistant)) return;
+        var user = _messages[userIndex];
+        if (!user.Metadata.TryGetValue("responseFailure", out var marker) ||
+            marker.ValueKind != JsonValueKind.True) return;
+        string ReadMetadata(string key) =>
+            user.Metadata.TryGetValue(key, out var element) && element.ValueKind == JsonValueKind.String
+                ? element.GetString() ?? string.Empty
+                : string.Empty;
+        var modelLabel = ReadMetadata("responseFailureModel");
+        var reason = ReadMetadata("responseFailureReason");
+        if (string.IsNullOrWhiteSpace(reason)) reason = "The model provider did not return a response.";
+        const string title = "Haven could not complete this response.";
+        var detail = string.IsNullOrWhiteSpace(modelLabel) ? reason : $"{modelLabel}: {reason}";
+        var canRetry = !_conversation.IsTemporary && !_conversation.IsArchived;
+        _responseFailure = new ChatResponseFailure(_conversation.Id, user.Id, modelLabel, title, reason, canRetry);
+        // Keep any real model-unavailable status owned by the shared route gate so the
+        // recovery row and the restored failure card do not duplicate the same sentence.
+        _scene.SetResponseFailure(true, title, detail);
     }
 
     private void RemoveFailedStreamingPlaceholdersOriginalUi()

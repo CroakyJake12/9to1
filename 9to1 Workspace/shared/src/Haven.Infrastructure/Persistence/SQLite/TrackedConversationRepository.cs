@@ -92,6 +92,10 @@ public sealed partial class UsageTrackingConversationRepository(
         AddAndTrackMessageAsync(message, () => inner.AddMessageAsync(message, cancellationToken),
             () => inner.GetContextMessagesAsync(message.ConversationId, cancellationToken), cancellationToken);
 
+    public Task UpdateMessageMetadataAsync(Guid conversationId, Guid messageId, string? metadataJson,
+        CancellationToken cancellationToken) =>
+        inner.UpdateMessageMetadataAsync(conversationId, messageId, metadataJson, cancellationToken);
+
     public IConversationBranchInvocation BindInvocation(Guid conversationId, Guid branchId) =>
         new TrackedBranchInvocation(this, inner.BindInvocation(conversationId, branchId));
 

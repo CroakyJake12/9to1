@@ -786,6 +786,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _messages.Clear();
         ClearResponseFailureOriginalUi();
         _messages.AddRange(await AwaitChatOriginalAsync(_conversations.GetMessagesAsync(conversation.Id, RequireChatOriginal().Token)));
+        RestorePersistedResponseFailureOriginalUi();
         await AwaitChatOriginalAsync(LoadPendingPersistedAttachmentsAsync(conversation));
         RefreshAttachmentStatus();
         await AwaitChatOriginalAsync(RefreshSafetyStateAsync());

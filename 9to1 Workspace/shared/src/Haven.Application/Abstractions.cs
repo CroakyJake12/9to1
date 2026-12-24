@@ -37,6 +37,11 @@ public interface IConversationRepository
     Task<IReadOnlyList<ChatMessage>> GetContextMessagesAsync(Guid conversationId, CancellationToken cancellationToken) => GetMessagesAsync(conversationId, cancellationToken);
     Task UpsertConversationAsync(Conversation conversation, CancellationToken cancellationToken);
     Task AddMessageAsync(ChatMessage message, CancellationToken cancellationToken);
+    /// <summary>Updates only the display/recovery metadata of one existing message on the
+    /// current branch. Never changes content, role, identity or compaction state. Repositories
+    /// that do not implement metadata updates keep the preserved default no-op.</summary>
+    Task UpdateMessageMetadataAsync(Guid conversationId, Guid messageId, string? metadataJson,
+        CancellationToken cancellationToken) => Task.CompletedTask;
     Task DeleteMessageAsync(Guid conversationId, Guid messageId, CancellationToken cancellationToken) =>
         throw new NotSupportedException("This conversation store does not support deleting individual messages.");
     Task MarkMessagesCompactedAsync(Guid conversationId, IReadOnlyCollection<Guid> messageIds, CancellationToken cancellationToken) => Task.CompletedTask;
