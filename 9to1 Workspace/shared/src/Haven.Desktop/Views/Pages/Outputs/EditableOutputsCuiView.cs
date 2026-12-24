@@ -112,17 +112,17 @@ internal sealed class EditableOutputsCuiView : ContentControl, IBrowseCompanionD
     {
         if (item is OutputArtifactRow a)
         {
-            value = path switch { "artifact.Key" => a.Key, "artifact.Label" => a.Label, "artifact.Kind" => a.Kind, _ => null };
+            value = path switch { "Key" => a.Key, "Label" => a.Label, "Kind" => a.Kind, _ => null };
             return value is not null;
         }
         if (item is OutputClaimRow c)
         {
-            value = path switch { "claim.LinkId" => c.LinkId, "claim.Claim" => c.Claim, "claim.StatusLine" => c.StatusLine, _ => null };
+            value = path switch { "LinkId" => c.LinkId, "Claim" => c.Claim, "StatusLine" => c.StatusLine, _ => null };
             return value is not null;
         }
         if (item is OutputChangeRow ch)
         {
-            value = path switch { "change.ItemId" => ch.ItemId, "change.Description" => ch.Description, "change.StateLabel" => ch.StateLabel, _ => null };
+            value = path switch { "ItemId" => ch.ItemId, "Description" => ch.Description, "StateLabel" => ch.StateLabel, _ => null };
             return value is not null;
         }
         value = null;

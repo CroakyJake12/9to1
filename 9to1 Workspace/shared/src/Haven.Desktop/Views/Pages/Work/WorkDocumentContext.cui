@@ -19,7 +19,7 @@
             <Text id="work-subtitle" Text="{Binding Work.Subtitle}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Button id="work-refresh" Column="1" Action="work.refresh" AccessibleName="Refresh active document context" Tooltip="Refresh from active document"
-                  Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="4" Chromeless="True" CornerRadius="10"
+                  Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" Chromeless="True" CornerRadius="10" FontSize="16"
                   Interactive="{Binding Work.CanRefresh}">↻</Button>
           <Button id="work-close" Column="2" Action="work.close" AccessibleName="Close document assistant" Tooltip="Close"
                   Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent"

@@ -76,12 +76,15 @@ internal sealed class TaskEffectActivityCuiView : ContentControl, IBrowseCompani
                 ?? throw new InvalidDataException("The authored Task activity CUI is missing.");
             using var reader = new StreamReader(stream);
             var document = new CuiRichParser().Parse(reader.ReadToEnd(), "TaskEffectActivity.cui");
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            var availability = await Dispatcher.UIThread.InvokeAsync(() =>
                 _host.ShowAsync(new CuiNativeScene("task.effect.activity", "Task activity", "Activity",
                     document, this, this, ChatComposerReadiness.Instance)));
+            if (availability.State != CuiSceneAvailabilityState.Ready || _host.Diagnostics.Count > 0)
+                Console.Error.WriteLine($"[TaskEffectActivity] state={availability.State} code={availability.Code} msg={availability.Message} diags={string.Join("; ", _host.Diagnostics.Select(d => d.ToString()))}");
         }
         catch (Exception exception)
         {
+            Console.Error.WriteLine($"[TaskEffectActivity] {exception}");
             _status = "Task activity could not start: " + exception.Message;
             Notify();
         }
@@ -151,9 +154,9 @@ internal sealed class TaskEffectActivityCuiView : ContentControl, IBrowseCompani
         {
             value = path switch
             {
-                "filter.Key" => chip.Key,
-                "filter.Label" => chip.Label,
-                "filter.Selected" => chip.Selected,
+                "Key" => chip.Key,
+                "Label" => chip.Label,
+                "Selected" => chip.Selected,
                 _ => null
             };
             return value is not null;
@@ -162,15 +165,15 @@ internal sealed class TaskEffectActivityCuiView : ContentControl, IBrowseCompani
         {
             value = path switch
             {
-                "entry.EffectId" => row.EffectId,
-                "entry.Description" => row.Description,
-                "entry.StateLabel" => row.StateLabel,
-                "entry.PathSummary" => row.PathSummary,
-                "entry.ReceiptLine" => row.ReceiptLine,
-                "entry.HasReceipt" => row.HasReceipt,
-                "entry.NoteLine" => row.NoteLine,
-                "entry.HasNote" => row.HasNote,
-                "entry.CanRetry" => row.CanRetry,
+                "EffectId" => row.EffectId,
+                "Description" => row.Description,
+                "StateLabel" => row.StateLabel,
+                "PathSummary" => row.PathSummary,
+                "ReceiptLine" => row.ReceiptLine,
+                "HasReceipt" => row.HasReceipt,
+                "NoteLine" => row.NoteLine,
+                "HasNote" => row.HasNote,
+                "CanRetry" => row.CanRetry,
                 _ => null
             };
             return value is not null;

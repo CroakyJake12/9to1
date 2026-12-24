@@ -55,11 +55,18 @@ internal sealed class ExperimentsCuiView : ContentControl, IBrowseCompanionDrawe
                 ?? throw new InvalidDataException("The authored Experiments CUI is missing.");
             using var reader = new StreamReader(stream);
             var document = new CuiRichParser().Parse(reader.ReadToEnd(), "Experiments.cui");
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            var availability = await Dispatcher.UIThread.InvokeAsync(() =>
                 _host.ShowAsync(new CuiNativeScene("experiments.trials", "Experiments", "Experiments",
                     document, this, this, ChatComposerReadiness.Instance)));
+            if (availability.State != CuiSceneAvailabilityState.Ready || _host.Diagnostics.Count > 0)
+                Console.Error.WriteLine($"[Experiments] state={availability.State} code={availability.Code} msg={availability.Message} diags={string.Join("; ", _host.Diagnostics.Select(d => d.ToString()))}");
         }
-        catch (Exception exception) { _status = "Experiments could not start: " + exception.Message; Notify(); }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine($"[Experiments] {exception}");
+            _status = "Experiments could not start: " + exception.Message;
+            Notify();
+        }
     }
 
     public bool TrySetValue(string path, object? value)

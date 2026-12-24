@@ -53,11 +53,18 @@ internal sealed class DevelopmentAgentCuiView : ContentControl, IBrowseCompanion
                 ?? throw new InvalidDataException("The authored Development agent CUI is missing.");
             using var reader = new StreamReader(stream);
             var document = new CuiRichParser().Parse(reader.ReadToEnd(), "DevelopmentAgent.cui");
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            var availability = await Dispatcher.UIThread.InvokeAsync(() =>
                 _host.ShowAsync(new CuiNativeScene("dev.contextual-agent", "Development agent", "Dev Agent",
                     document, this, this, ChatComposerReadiness.Instance)));
+            if (availability.State != CuiSceneAvailabilityState.Ready || _host.Diagnostics.Count > 0)
+                Console.Error.WriteLine($"[DevelopmentAgent] state={availability.State} code={availability.Code} msg={availability.Message} diags={string.Join("; ", _host.Diagnostics.Select(d => d.ToString()))}");
         }
-        catch (Exception exception) { _status = "Development agent could not start: " + exception.Message; Notify(); }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine($"[DevelopmentAgent] {exception}");
+            _status = "Development agent could not start: " + exception.Message;
+            Notify();
+        }
     }
 
     private DevPermissionChip[] Permissions =>
@@ -93,7 +100,7 @@ internal sealed class DevelopmentAgentCuiView : ContentControl, IBrowseCompanion
     {
         if (item is DevPermissionChip chip)
         {
-            value = path switch { "perm.Key" => chip.Key, "perm.Label" => chip.Label, "perm.Selected" => chip.Selected, _ => null };
+            value = path switch { "Key" => chip.Key, "Label" => chip.Label, "Selected" => chip.Selected, _ => null };
             return value is not null;
         }
         value = null;

@@ -41,9 +41,17 @@
         <Button id="automation-library-older" action="older" Interactive="{Binding CanOlder}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Older saved automations</Button>
       </Container>
       <Container Type="Vertical Stack" Row="1" Column="1" id="automation-library-atlas-detail" Padding="20,16" CellGap="14" VerticalScrolling="True" HorizontalScrolling="False">
-        <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding HasCreationSource}" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="16">
+        <Container id="automation-library-setup-card" Type="Vertical Stack" CellGap="12" IsVisible="{Binding IsSetupRequired}" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" Padding="24" MaxWidth="620">
+          <Text Text="Automation library needs setup" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <Text id="automation-library-setup-detail" Text="{Binding SetupDetail}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="No saved settings have been changed. You can re-check once the local automation store is connected in Home." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container Type="Horizontal Stack" CellGap="8">
+            <Button id="automation-library-setup-retry" action="refresh" Interactive="{Binding CanRefresh}" MinHeight="36" CornerRadius="10" Padding="16,7" FontSize="13" FontWeight="600" AccentRole="Primary">Check again</Button>
+          </Container>
+        </Container>
+        <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding ShowCreationCard}" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="16">
           <Text Text="Create an Automation Draft" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
-          <Text Text="Save a disabled draft for Home review. No schedule is configured or started." TextWrapping="Wrap" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="Save a disabled workflow draft for Home review. No schedule is configured or started." TextWrapping="Wrap" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" />
           <Input id="automation-library-new-name" Type="Text" PlaceholderText="Name your new Automation" Value="{Binding NewAutomationName, Mode=TwoWay}" Interactive="{Binding CanNameNewAutomation}" AccessibleName="New Automation name" MinHeight="36" />
           <Container Type="Wrap" CellGap="8">
             <Button id="automation-library-create-draft" action="create-draft" Interactive="{Binding CanCreateDraft}" HorizontalAlignment="Left" MinHeight="38" CornerRadius="12" Padding="16,8" FontSize="13" FontWeight="700" AccentRole="Primary">Create Draft</Button>
@@ -63,7 +71,7 @@
             </Repeat>
           </Container>
         </Container>
-        <Container Type="Vertical Stack" CellGap="14">
+        <Container Type="Vertical Stack" CellGap="14" IsVisible="{Binding IsLibraryAvailable}">
           <Text id="automation-library-selected-name" Text="{Binding SelectedName}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
           <Text Text="{Binding SelectedState}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontWeight="550" />
           <Text Text="{Binding SelectedSchedule}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontWeight="550" />

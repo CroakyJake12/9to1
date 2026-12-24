@@ -117,10 +117,10 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
         {
             value = path switch
             {
-                "cand.CandidateId" => row.CandidateId,
-                "cand.VersionLabel" => row.VersionLabel,
-                "cand.StateLabel" => row.StateLabel,
-                "cand.Summary" => row.Summary,
+                "CandidateId" => row.CandidateId,
+                "VersionLabel" => row.VersionLabel,
+                "StateLabel" => row.StateLabel,
+                "Summary" => row.Summary,
                 _ => null
             };
             return value is not null;
