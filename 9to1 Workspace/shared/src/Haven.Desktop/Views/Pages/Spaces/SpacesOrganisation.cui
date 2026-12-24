@@ -9,24 +9,24 @@
   </Actions>
   <Theme Name="user_preference">
   <Page id="spaces-organisation" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
-    <Container id="organisation-layout" Type="Grid" RowSizes="Auto 1fr Auto" ColumnSizes="1fr" CellGap="14" Padding="20">
+    <Container id="organisation-layout" Type="Grid" RowSizes="Auto 1fr Auto" ColumnSizes="1fr" CellGap="16" Padding="32 28">
       <Container id="organisation-header" Row="0" Type="Vertical Stack" CellGap="10">
         <Container id="organisation-heading-row" Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
-          <Text id="organisation-heading" Text="{Binding organisation.title}" FontSize="26" FontRole="PageTitle" TextWrapping="Wrap" />
-          <Button id="organisation-refresh" Column="1" action="Refresh" Content="Refresh" />
+          <Text id="organisation-heading" Text="{Binding organisation.title}" FontSize="27" FontRole="PageTitle" TextWrapping="Wrap" />
+          <Button id="organisation-refresh" Column="1" action="Refresh" Content="Refresh" MinHeight="38" Padding="14 8" CornerRadius="12" />
         </Container>
-        <Text id="organisation-subtitle" Text="{Binding organisation.subtitle}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-        <Input id="organisation-search" Type="Text" Value="{Binding organisation.query, mode=TwoWay}" PlaceholderText="Search by name or expertise" accessible-name="Search this catalogue" Interactive="{Binding organisation.canBrowse}" />
+        <Text id="organisation-subtitle" Text="{Binding organisation.subtitle}" FontSize="14" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        <Input id="organisation-search" Type="Text" Value="{Binding organisation.query, mode=TwoWay}" PlaceholderText="Search by name or expertise" accessible-name="Search this catalogue" Interactive="{Binding organisation.canBrowse}" MinHeight="42" MaxWidth="520" HorizontalAlignment="Left" />
       </Container>
       <Container id="organisation-scroll" Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="16">
         <Container id="organisation-catalogue" Type="Grid" ColumnSizes="{Binding organisation.columns}" RowSizes="{Binding organisation.rows}" CellGap="12">
           <Repeat id="organisation-groups" Source="{Binding organisation.groups}" As="group" Key="{Binding group.id}" ItemRow="{Binding group.row}" ItemColumn="{Binding group.column}">
             <Button id="organisation-group" action="InspectGroup" Selected="{Binding group.selected}" Padding="16" HorizontalContentAlignment="Stretch" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" accessible-name="{Binding group.name}">
               <Container id="organisation-group-card" Type="Vertical Stack" CellGap="8">
-                <Text id="organisation-group-name" Text="{Binding group.name}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <Text id="organisation-group-name" Text="{Binding group.name}" FontSize="18" FontWeight="800" TextWrapping="Wrap" />
                 <Text id="organisation-group-description" Text="{Binding group.description}" MaxHeight="60" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Text id="organisation-group-updated" Text="{Binding group.updated}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="organisation-group-details-label" Text="Inspect group" Foreground="{Resource CuiAccentPrimaryBrush}" />
+                <Text id="organisation-group-details-label" Text="Inspect group →" FontSize="13" FontWeight="650" Foreground="{Resource CuiAccentPrimaryBrush}" />
               </Container>
             </Button>
           </Repeat>
@@ -35,17 +35,22 @@
               <Container id="organisation-specialist-card" Type="Vertical Stack" CellGap="8">
                 <Container id="organisation-specialist-title-row" Type="Grid" ColumnSizes="24 1fr" CellGap="8">
                   <Image id="organisation-specialist-icon" Source="{Binding specialist.icon}" Width="22" Height="22" />
-                  <Text id="organisation-specialist-name" Column="1" Text="{Binding specialist.name}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <Text id="organisation-specialist-name" Column="1" Text="{Binding specialist.name}" FontSize="18" FontWeight="800" TextWrapping="Wrap" />
                 </Container>
                 <Text id="organisation-specialist-description" Text="{Binding specialist.description}" MaxHeight="70" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="organisation-specialist-status" Text="{Binding specialist.status}" FontSize="12" />
+                <Container Type="Horizontal Stack" Padding="8 3" Background="{Resource CuiPanel2Brush}" CornerRadius="8" HorizontalAlignment="Left">
+                  <Text id="organisation-specialist-status" Text="{Binding specialist.status}" FontSize="12" FontWeight="650" />
+                </Container>
                 <Text id="organisation-specialist-scope" Text="{Binding specialist.scope}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="organisation-specialist-details-label" Text="Inspect expertise and scope" Foreground="{Resource CuiAccentPrimaryBrush}" />
+                <Text id="organisation-specialist-details-label" Text="Inspect expertise and scope →" FontSize="13" FontWeight="650" Foreground="{Resource CuiAccentPrimaryBrush}" />
               </Container>
             </Button>
           </Repeat>
         </Container>
-        <Text id="organisation-empty" IsVisible="{Binding organisation.empty}" Text="{Binding organisation.emptyText}" TextWrapping="Wrap" />
+        <Container IsVisible="{Binding organisation.empty}" Type="Vertical Stack" CellGap="8" Padding="24" Background="{Resource CuiPanelBrush}" CornerRadius="17" MaxWidth="520" HorizontalAlignment="Left">
+          <Text Text="Nothing here yet" FontSize="16" FontWeight="750" />
+          <Text id="organisation-empty" Text="{Binding organisation.emptyText}" FontSize="14" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+        </Container>
         <Container id="organisation-inspector" IsVisible="{Binding organisation.hasSelection}" Type="Vertical Stack" CellGap="12" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
           <Container id="organisation-group-inspector" IsVisible="{Binding organisation.hasGroup}" Type="Vertical Stack" CellGap="10">
             <Text id="organisation-selected-group" Text="{Binding organisation.groupName}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />

@@ -213,9 +213,9 @@
                                     <Container Column="1" Type="Vertical Stack" CellGap="4" VerticalAlignment="Center">
                                       <Text Text="{Binding artifact.DisplayName}" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
                                       <Container Type="Wrap" CellGap="7">
-                                        <If Condition="{Binding artifact.IsRecent}"><Text id="home-library-recent" Text="Recent" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" /></If>
-                                        <If Condition="{Binding artifact.IsPinned}"><Text id="home-library-pinned" Text="Favourite" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" /></If>
-                                        <If Condition="{Binding artifact.IsGenerated}"><Text id="home-library-generated" Text="Generated" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" /></If>
+                                        <If Condition="{Binding artifact.IsRecent}"><Text id="home-library-recent" Text="Recent" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" /></If>
+                                        <If Condition="{Binding artifact.IsPinned}"><Text id="home-library-pinned" Text="Favourite" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" /></If>
+                                        <If Condition="{Binding artifact.IsGenerated}"><Text id="home-library-generated" Text="Generated" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" /></If>
                                       </Container>
                                     </Container>
                                   </Container>
@@ -224,8 +224,8 @@
                                     <Text Text="{Binding artifact.Location}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                                     <If Condition="{Binding artifact.IsShared}">
                                       <Container Type="Wrap" CellGap="4">
-                                        <Text id="home-library-shared" Text="Shared by" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
-                                        <Text id="home-library-shared-by" Text="{Binding artifact.SharedBy}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                                        <Text id="home-library-shared" Text="Shared by" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+                                        <Text id="home-library-shared-by" Text="{Binding artifact.SharedBy}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                                       </Container>
                                     </If>
                                   </Container>
@@ -251,8 +251,8 @@
                               <Text Text="{Binding artifact.DisplayName}" FontSize="16" FontWeight="750" TextWrapping="Wrap" />
                               <Text id="dashboard-library-location" Text="{Binding artifact.Location}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                               <Container Type="Wrap" CellGap="5">
-                                <Text Text="Modified" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
-                                <Text Text="{Binding artifact.LastModified}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                                <Text Text="Modified" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+                                <Text Text="{Binding artifact.LastModified}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                               </Container>
                             </Container>
                           </Button>

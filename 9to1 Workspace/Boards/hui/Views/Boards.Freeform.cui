@@ -2,5 +2,5 @@
   <Text Name="FreeformBoardTitle" Row="0" Content="9to1 Boards" Level="H1" />
   <Text Row="1" Content="Freeform board · drag a card handle or use its keyboard actions" Foreground="TextSecondary" FontSize="12" />
   <Canvas Name="FreeformSurface" Row="2" Width="100%" Height="100%" Overflow="Scroll" Clip="true" Background="SurfaceRaised" />
-  <Text Name="FreeformStatus" Row="3" Content="" Foreground="TextSecondary" FontSize="11" Visibility="Collapsed" />
+  <Text Name="FreeformStatus" Row="3" Content="" Foreground="TextSecondary" FontSize="12" Visibility="Collapsed" />
 </Page>

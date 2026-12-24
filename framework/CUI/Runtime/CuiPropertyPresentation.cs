@@ -284,6 +284,8 @@ public static class CuiPropertyPresentation
             {
                 Watch("CuiComicDisabledBrush", null);
                 Watch("CuiComicDisabledForegroundBrush", null);
+                Watch("CuiDisabledPrimaryBrush", null);
+                Watch("CuiDisabledPrimaryForegroundBrush", null);
             }
             if (control is TextBox)
             {
@@ -607,6 +609,12 @@ public static class CuiPropertyPresentation
                 {
                     State("Background", "CuiComicDisabledBrush");
                     State("Foreground", "CuiComicDisabledForegroundBrush");
+                }
+                else if (!rail && !_chromeless && _control is Button && _accentRole == CuiAccentRole.Primary &&
+                    _resources.GetValueOrDefault("CuiDisabledPrimaryBrush") is IBrush)
+                {
+                    State("Background", "CuiDisabledPrimaryBrush");
+                    State("Foreground", "CuiDisabledPrimaryForegroundBrush");
                 }
                 else State("Opacity", "CuiDisabledOpacity");
             }

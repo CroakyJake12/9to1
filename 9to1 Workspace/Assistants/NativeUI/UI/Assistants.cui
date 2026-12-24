@@ -47,7 +47,7 @@
             </Container>
           </Button>
           <Container id="assistant-navigation-divider" Type="Vertical Stack" Height="1" Margin="8,13" Background="{Resource CuiLineBrush}" />
-          <Text id="assistant-navigation-label" Text="YOUR ASSISTANTS" FontSize="11" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" Margin="10,10,10,9" />
+          <Text id="assistant-navigation-label" Text="YOUR ASSISTANTS" FontSize="12" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" Margin="10,10,10,9" />
         </Container>
         <Container id="assistant-navigation-list" Row="2" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" MinHeight="0" CellGap="0" AccessibleName="Your Assistants">
           <Repeat id="assistant-navigation-identities" Source="{Binding Assistants}" As="assistant" Key="{Binding assistant.Id}">

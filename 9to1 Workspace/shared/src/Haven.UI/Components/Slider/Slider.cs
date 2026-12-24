@@ -4,8 +4,8 @@ public static class SliderDefaults
 {
     public const string SystemClass = "Slider";
     public const string Transition = "SliderChange";
-    public static readonly HavenLength TrackHeight = HavenLength.Px(18);
-    public static readonly HavenLength ThumbSize = HavenLength.Px(34);
+    public static readonly HavenLength TrackHeight = HavenLength.Px(6);
+    public static readonly HavenLength ThumbSize = HavenLength.Px(16);
 }
 
 /// <summary>Canonical Haven Slider with clamped semantic range state and Haven-owned interaction.</summary>

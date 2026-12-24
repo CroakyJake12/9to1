@@ -14,6 +14,7 @@ internal sealed partial class SpacesBrowseAppContentSession
     private StudyWorkspaceView? _studyPage;
     private long _studyGeneration;
     private long _studyPublishedEpoch;
+    private string _activeStudySidebarId = "study:overview";
     private bool IsStudyMountedCurrent() => !_closing && !_token.IsCancellationRequested && _studyPage is { } view &&
         _spacesPage?.Controller.State.Selection?.Id == SpaceRegistry.StudySpaceId &&
         ReferenceEquals(_spacesPage.SpaceWorkspaceContent, view) && _studyPublishedEpoch == _routeEpoch && view.Generation == _studyGeneration;
@@ -64,14 +65,21 @@ internal sealed partial class SpacesBrowseAppContentSession
         await DemandStudyAuthorityAsync(authority, token);
         var rows = new List<SpacesHomeSidebarRow>
         {
-            new("study:overview", "Study Home", "study", "Study", "overview", true),
-            new("study:subjects", "Subjects", "folder", "Study", "subjects", true),
-            new("study:progress", "My Progress", "chart", "Study", "progress", true),
-            new("study:revision", "Revision Bank", "library", "Study", "revision", true),
-            new("study:planner", "Planner", "calendar", "Study", "planner", true)
+            new("study:overview", "Study Home", "study", "Study", "overview", true) { IsSelected = _activeStudySidebarId == "study:overview" },
+            new("study:subjects", "Subjects", "folder", "Study", "subjects", true) { IsSelected = _activeStudySidebarId == "study:subjects" },
+            new("study:progress", "My Progress", "chart", "Study", "progress", true) { IsSelected = _activeStudySidebarId == "study:progress" },
+            new("study:revision", "Revision Bank", "library", "Study", "revision", true) { IsSelected = _activeStudySidebarId == "study:revision" },
+            new("study:planner", "Planner", "calendar", "Study", "planner", true) { IsSelected = _activeStudySidebarId == "study:planner" }
         };
         rows.AddRange(subjects.Where(subject => !subject.IsArchived).OrderBy(subject => subject.Name)
-            .Select(subject => new SpacesHomeSidebarRow("study:subject:" + subject.Id.ToString("N"), subject.Name, "book", "Study", subject.Id.ToString("N"), true)));
+            .Select(subject =>
+            {
+                var itemId = "study:subject:" + subject.Id.ToString("N");
+                return new SpacesHomeSidebarRow(itemId, subject.Name, "book", "Study", subject.Id.ToString("N"), true)
+                {
+                    IsSelected = _activeStudySidebarId == itemId
+                };
+            }));
         return rows;
     }
 
@@ -112,7 +120,7 @@ internal sealed partial class SpacesBrowseAppContentSession
             topicCount += lessons.Count;
             recordedMinutes += lessons.Sum(lesson => StudyLessonMetadata.Read(lesson).TotalMinutes);
             if (route is StudyWorkspaceRoute.Overview or StudyWorkspaceRoute.Subjects)
-                rows.Add(new(subject.Id.ToString("N"), subject.Name, $"{lessons.Count} topics", "Open subject", new(generation, StudyWorkspaceRoute.Subject, subject.Id)));
+                rows.Add(new(subject.Id.ToString("N"), subject.Name, lessons.Count == 1 ? "1 topic" : $"{lessons.Count} topics", "Open subject", new(generation, StudyWorkspaceRoute.Subject, subject.Id)));
             else if (route is StudyWorkspaceRoute.Subject or StudyWorkspaceRoute.Progress)
             {
                 foreach (var lesson in lessons.OrderBy(item => item.SortOrder))
@@ -141,10 +149,18 @@ internal sealed partial class SpacesBrowseAppContentSession
         await DemandStudyAuthorityAsync(authority, token);
         var title = route switch { StudyWorkspaceRoute.Subject => selected!.Name, StudyWorkspaceRoute.Progress => "My Progress",
             StudyWorkspaceRoute.RevisionBank => "Revision Bank", StudyWorkspaceRoute.Planner => "Study Planner", StudyWorkspaceRoute.Subjects => "Subjects", _ => "Study" };
+        var subjectTotal = selected is null ? subjects.Length : 1;
         var summary = route switch { StudyWorkspaceRoute.Progress => "Recorded topic ratings and study sessions.",
             StudyWorkspaceRoute.RevisionBank => "Resources attached to your Study subjects.", StudyWorkspaceRoute.Planner => "Assignments linked to the same Planner tasks.",
-            _ => $"{(selected is null ? subjects.Length : 1)} subjects · {topicCount} topics · {recordedMinutes} recorded study minutes" };
-        var snapshot = new StudyWorkspaceSnapshot(generation, title, summary, "No saved items in this view yet.",
+            _ => $"{subjectTotal} {(subjectTotal == 1 ? "subject" : "subjects")} · {topicCount} {(topicCount == 1 ? "topic" : "topics")} · {recordedMinutes} recorded study minutes" };
+        var emptyMessage = route switch
+        {
+            StudyWorkspaceRoute.Progress => "Complete a Study session or rate a topic to see your progress here.",
+            StudyWorkspaceRoute.RevisionBank => "Attach PDFs, notes or links to a subject to collect revision materials here.",
+            StudyWorkspaceRoute.Planner => "Create a Study task in Planner or start a Study session to track upcoming deadlines here.",
+            _ => "Create your first subject above to organise topics, notes and revision."
+        };
+        var snapshot = new StudyWorkspaceSnapshot(generation, title, summary, emptyMessage,
             route is StudyWorkspaceRoute.Overview or StudyWorkspaceRoute.Subjects,
             route is StudyWorkspaceRoute.Overview or StudyWorkspaceRoute.Subjects or StudyWorkspaceRoute.Planner, rows,
             new(generation, StudyWorkspaceRoute.StartSession, subjectId), new(generation, StudyWorkspaceRoute.CreateSubject))
@@ -173,12 +189,23 @@ internal sealed partial class SpacesBrowseAppContentSession
 #if !ANDROID
             _publishedAssistantRoute = null;
 #endif
-            _routeEpoch++; _studyPublishedEpoch = _routeEpoch; UpdateAddress(SpaceRegistry.StudySpaceId);
+            _routeEpoch++; _studyPublishedEpoch = _routeEpoch;
+            _activeStudySidebarId = route switch
+            {
+                StudyWorkspaceRoute.Subjects => "study:subjects",
+                StudyWorkspaceRoute.Progress => "study:progress",
+                StudyWorkspaceRoute.RevisionBank => "study:revision",
+                StudyWorkspaceRoute.Planner => "study:planner",
+                StudyWorkspaceRoute.Subject when subjectId is { } sid => "study:subject:" + sid.ToString("N"),
+                _ => "study:overview"
+            };
+            UpdateAddress(SpaceRegistry.StudySpaceId);
             // Refresh only after the exact view, generation and route epoch are
             // mounted/published, so first-render actions observe current ownership.
             _studyPage.Update(snapshot);
             // Study is a published workspace too; never leave its mounted view behind the manager.
             _spacesPage.NotifyNavigationPublished();
+            _ = _spacesPage.RefreshSidebarItemsAsync(_token);
         }
         PublishStateChanged();
     }

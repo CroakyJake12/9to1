@@ -34,9 +34,9 @@
             </Container>
             <Text Text="{Binding n.Message}" FontSize="12.5" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8">
-              <Text Text="{Binding n.Meta}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
-              <Button Column="1" action="MarkRead" Text="Read" IsVisible="{Binding n.Unread}" Height="24" MinHeight="24" Padding="8 0" FontSize="11" CornerRadius="6" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Chromeless="True" AccessibleName="Mark this notification read" />
-              <Button Column="2" action="Dismiss" Text="Dismiss" Height="24" MinHeight="24" Padding="8 0" FontSize="11" CornerRadius="6" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Chromeless="True" AccessibleName="Dismiss this notification" />
+              <Text Text="{Binding n.Meta}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
+              <Button Column="1" action="MarkRead" Text="Read" IsVisible="{Binding n.Unread}" Height="28" MinHeight="28" Padding="8 0" FontSize="12" FontWeight="600" CornerRadius="6" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Chromeless="True" AccessibleName="Mark this notification read" />
+              <Button Column="2" action="Dismiss" Text="Dismiss" Height="28" MinHeight="28" Padding="8 0" FontSize="12" FontWeight="600" CornerRadius="6" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Chromeless="True" AccessibleName="Dismiss this notification" />
             </Container>
           </Container>
         </Repeat>

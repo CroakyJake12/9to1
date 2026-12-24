@@ -350,6 +350,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _chatActionModeOverride = null;
         _chatGenerativeUiResponseModeOverride = null;
         _scene.SetComposerPlaceholder("Describe your task");
+        _scene.SetTaskMode(true);
         SetProjectionStatus("Describe what you want 9to1 to complete. 9to1 will ask only for details that materially affect the result.");
         ConversationStateChanged?.Invoke(this, EventArgs.Empty);
     }

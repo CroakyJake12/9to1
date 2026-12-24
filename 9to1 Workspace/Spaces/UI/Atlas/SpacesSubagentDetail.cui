@@ -31,7 +31,7 @@
           <Repeat Source="{Binding detail.events}" As="ev" Key="{Binding ev.id}">
             <Container Type="Vertical Stack" Padding="12" CellGap="2" Background="{Resource CuiPanelBrush}" CornerRadius="12">
               <Text Text="{Binding ev.summary}" FontSize="13" TextWrapping="Wrap" />
-              <Text Text="{Binding ev.timestamp}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="{Binding ev.timestamp}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
           </Repeat>
         </Container>

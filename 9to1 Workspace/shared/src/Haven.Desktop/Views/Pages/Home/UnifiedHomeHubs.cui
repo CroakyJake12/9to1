@@ -24,7 +24,7 @@
         <Container id="home-hubs-browse" Type="Vertical Stack" CellGap="20" IsVisible="{Binding hubs.browsing}">
           <Container Type="Grid" ColumnSizes="{Binding hubs.headerColumns}" RowSizes="{Binding hubs.headerRows}" CellGap="16">
             <Container Type="Vertical Stack" CellGap="7">
-              <Text Text="9TO1 APPS" FontSize="11" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="9TO1 APPS" FontSize="12" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
               <Text Text="Hubs" FontSize="36" FontRole="PageTitle" />
               <Text Text="Browse apps by hub." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
@@ -43,7 +43,7 @@
                 <Container Type="Vertical Stack" CellGap="10">
                   <Image Source="{Binding hub.iconSource}" Width="20" Height="20" HorizontalAlignment="Left" />
                   <Text Text="{Binding hub.name}" FontSize="14" FontWeight="750" TextWrapping="Wrap" />
-                  <Text id="home-hub-card-count" Text="{Binding hub.count}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="home-hub-card-count" Text="{Binding hub.count}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
               </Button>
             </Repeat>
@@ -62,7 +62,7 @@
                 <Text Text="{Binding hubs.selectedDescription}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
               <Container Type="Overlay" Background="{Resource CuiPanel2Brush}" CornerRadius="14" Padding="11 7" VerticalAlignment="Center">
-                <Text Text="{Binding hubs.arrangementLabel}" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text Text="{Binding hubs.arrangementLabel}" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
             </Container>
             <Container id="home-hub-build-projects" Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Padding="14" CornerRadius="18"
@@ -100,7 +100,7 @@
                     <Image id="home-hub-app-icon" Source="{Binding placement.iconSource}" Width="33" Height="33" VerticalAlignment="Center" />
                     <Container Column="1" Type="Vertical Stack" CellGap="5" VerticalAlignment="Center">
                       <Text Text="{Binding placement.name}" FontSize="14" FontWeight="750" TextWrapping="Wrap" />
-                      <Text id="home-hub-app-detail" Text="{Binding placement.detail}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                      <Text id="home-hub-app-detail" Text="{Binding placement.detail}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                     </Container>
                     <Image Column="2" Source="icon:arrow-up-right" Width="14" Height="14" VerticalAlignment="Center" />
                   </Container>
@@ -116,7 +116,7 @@
         <Container id="home-hubs-editor" Type="Vertical Stack" CellGap="20" IsVisible="{Binding hubs.editing}">
           <Container Type="Grid" ColumnSizes="{Binding hubs.headerColumns}" RowSizes="{Binding hubs.headerRows}" CellGap="16">
             <Container Type="Vertical Stack" CellGap="7">
-              <Text Text="HUBS" FontSize="11" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="HUBS" FontSize="12" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
               <Text Text="Your arrangement" FontSize="30" FontRole="PageTitle" TextWrapping="Wrap" />
               <Text Text="Choose how apps appear together." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
@@ -152,7 +152,7 @@
                         MinHeight="32" Padding="12 7" CornerRadius="{Binding apps.buttonRadius}" />
               </Container>
               <Text Text="Save a name with Enter or Save; Escape restores it. Use the arrow controls or Alt+Up/Down to reorder."
-                    FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Repeat Source="{Binding hubs.editorHubs}" As="hub" Key="{Binding hub.key}">
                 <Container id="home-hub-editor-row" Type="Vertical Stack" CellGap="8" Padding="12 6" MinHeight="46" Margin="0 0 0 8"
                            CornerRadius="17" Background="{Resource CuiPanel2Brush}">
@@ -161,7 +161,7 @@
                     <Input id="home-hub-name" Type="Text" Column="1" Value="{Binding hub.draftName, mode=TwoWay}"
                            SubmitAction="SubmitHubName" AccessibleName="{Binding hub.renameLabel}" IsEnabled="{Binding hub.canEdit}" MinWidth="0" />
                   </Container>
-                  <Text id="home-hub-editor-count" Text="{Binding hub.count}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="home-hub-editor-count" Text="{Binding hub.count}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
                   <Container Type="Wrap" CellGap="5">
                     <Button Content="Save" Action="RenameHub" AccessibleName="{Binding hub.renameLabel}" IsEnabled="{Binding hub.canEdit}" MinHeight="30" Padding="10 5"  CornerRadius="{Binding apps.buttonRadius}" />
                     <Button Action="MoveHubUp" AccessibleName="{Binding hub.earlierLabel}" Tooltip="{Binding hub.earlierLabel}"
@@ -200,7 +200,7 @@
                     <Image Source="{Binding placement.iconSource}" Width="28" Height="28" VerticalAlignment="Center" />
                     <Container Column="1" Type="Vertical Stack" CellGap="4">
                       <Text Text="{Binding placement.name}" FontSize="13" FontWeight="750" TextWrapping="Wrap" />
-                      <Text id="home-hub-placement-detail" Text="{Binding placement.detail}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                      <Text id="home-hub-placement-detail" Text="{Binding placement.detail}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                     </Container>
                   </Container>
                   <Container Type="Horizontal Stack" CellGap="5">

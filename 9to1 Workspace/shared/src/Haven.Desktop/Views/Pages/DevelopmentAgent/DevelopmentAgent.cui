@@ -15,7 +15,7 @@
                    BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
           <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
             <Text Text="Development agent" FontSize="15" FontWeight="750" />
-            <Text Text="Code, Sites, Stacks &amp; Build boundaries" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Code, Sites, Stacks &amp; Build boundaries" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Button Column="1" Action="devagent.close" AccessibleName="Close development agent" Tooltip="Close"
                   Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent"
@@ -25,8 +25,8 @@
         <Container Row="1" Type="Vertical Stack" CellGap="12" Padding="14 12" VerticalScrolling="True" HorizontalScrolling="False">
           <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
                      BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
-            <Text Text="APPROVAL MODE" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-            <Text Text="Choose how changes proposed by the development agent are reviewed inside your project." FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Text Text="APPROVAL MODE" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Choose how changes proposed by the development agent are reviewed inside your project." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             <Container Type="Wrap" CellGap="6">
               <Repeat Source="{Binding DevAgent.Permissions}" As="perm" Key="{Binding perm.Key}">
                 <Button Action="devagent.set-permission" Content="{Binding perm.Label}" Selected="{Binding perm.Selected}"
@@ -37,7 +37,7 @@
 
           <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
                      BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
-            <Text Text="PROJECT CONTEXT" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="PROJECT CONTEXT" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
             <Text Text="{Binding DevAgent.ContextSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             <Container Type="Wrap" CellGap="6">
               <Button Action="devagent.open-placement" Content="Inspect placement" Interactive="{Binding DevAgent.CanInspect}" MinHeight="30" Padding="11 4" CornerRadius="12" FontSize="12" />
@@ -47,13 +47,13 @@
           </Container>
 
           <Container Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiAccentSoftBrush}" CornerRadius="14" IsVisible="{Binding DevAgent.HasDetail}">
-            <Text Text="{Binding DevAgent.DetailHeading}" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="{Binding DevAgent.DetailHeading}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
             <Text Text="{Binding DevAgent.DetailBody}" FontSize="12" TextWrapping="Wrap" />
           </Container>
         </Container>
 
         <Container Row="2" Type="Vertical Stack" Padding="12 10" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0">
-          <Text Text="{Binding DevAgent.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="{Binding DevAgent.Status}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
       </Container>
     </Page>

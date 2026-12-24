@@ -6,20 +6,19 @@
     <Page id="home-explore-page" Role="main" AccessibleName="Explore" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
       <Container id="home-explore-layout" Type="Grid" RowSizes="1fr Auto" Padding="{Binding explore.padding}" CellGap="12">
         <Container id="home-explore-scroll" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False">
-          <Container id="home-explore-thread" Type="Vertical Stack" MaxWidth="820" HorizontalAlignment="Stretch" CellGap="28" Margin="0 36 0 0">
+          <Container id="home-explore-thread" Type="Vertical Stack" MaxWidth="820" HorizontalAlignment="Stretch" CellGap="24" Margin="0 72 0 0">
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
               <Container Type="Vertical Stack" CellGap="6">
-                <Text Text="EXPLORE" IsVisible="{Binding explore.welcome}" FontSize="11" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
                 <Text id="home-explore-heading" Text="{Binding explore.heading}" FontSize="{Binding explore.titleSize}" FontRole="PageTitle" TextWrapping="Wrap" />
-                <Text Text="Describe your idea and find the app for it." IsVisible="{Binding explore.welcome}" FontSize="14" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="Describe your idea and find the app for it." IsVisible="{Binding explore.welcome}" FontSize="15" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
               <Button id="home-explore-new" Column="1" Action="ExploreNewBrief" Interactive="{Binding explore.canNew}" IsVisible="{Binding explore.hasConversation}" VerticalAlignment="Top" Padding="14 10" MinHeight="38" CornerRadius="{Resource CuiControlRadius}">New brief</Button>
             </Container>
-            <Container id="home-explore-suggestions" Type="Wrap" CellGap="10" IsVisible="{Binding explore.welcome}">
-              <Button Action="ExploreGameSuggestion" Interactive="{Binding explore.canEdit}" Padding="18 12" CornerRadius="{Resource CuiCardRadius}">Make a game</Button>
-              <Button Action="ExploreWritingSuggestion" Interactive="{Binding explore.canEdit}" Padding="18 12" CornerRadius="{Resource CuiCardRadius}">Write something</Button>
-              <Button Action="ExplorePresentationSuggestion" Interactive="{Binding explore.canEdit}" Padding="18 12" CornerRadius="{Resource CuiCardRadius}">Make a presentation</Button>
-              <Button Action="ExploreCanvasSuggestion" Interactive="{Binding explore.canEdit}" Padding="18 12" CornerRadius="{Resource CuiCardRadius}">Start a canvas</Button>
+            <Container id="home-explore-suggestions" Type="Wrap" CellGap="12" IsVisible="{Binding explore.welcome}">
+              <Button Action="ExploreGameSuggestion" Interactive="{Binding explore.canEdit}" Padding="20 14" FontWeight="650" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="{Resource CuiCardRadius}">Make a game</Button>
+              <Button Action="ExploreWritingSuggestion" Interactive="{Binding explore.canEdit}" Padding="20 14" FontWeight="650" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="{Resource CuiCardRadius}">Write something</Button>
+              <Button Action="ExplorePresentationSuggestion" Interactive="{Binding explore.canEdit}" Padding="20 14" FontWeight="650" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="{Resource CuiCardRadius}">Make a presentation</Button>
+              <Button Action="ExploreCanvasSuggestion" Interactive="{Binding explore.canEdit}" Padding="20 14" FontWeight="650" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="{Resource CuiCardRadius}">Start a canvas</Button>
             </Container>
             <Container id="home-explore-conversation" Type="Vertical Stack" CellGap="14">
               <Repeat Source="{Binding explore.conversation}" As="turn" Key="{Binding turn.key}">
@@ -47,8 +46,8 @@
             <Input id="home-explore-composer" Type="Text" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" MaxHeight="160" Background="{Resource CuiTransparentBrush}" BorderThickness="0" CornerRadius="0" Padding="2 0 2 10" Interactive="{Binding explore.canEdit}" PlaceholderText="Describe what you want to make…" AccessibleName="Your Explore brief" />
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
               <Container Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
-                <Text Text="Enter to find an app · Shift + Enter for a new line" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Text Text="{Binding explore.draftCount}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text Text="Enter to find an app · Shift + Enter for a new line" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="{Binding explore.draftCount}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
               <Button id="home-explore-find" Column="1" Action="ExploreFind" Interactive="{Binding explore.canFind}" Text="{Binding explore.findLabel}" AccentRole="Primary" Padding="18 11" MinHeight="38" CornerRadius="{Resource CuiControlRadius}" />
             </Container>

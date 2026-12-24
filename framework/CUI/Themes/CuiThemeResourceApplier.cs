@@ -610,9 +610,17 @@ public static class CuiThemeResourceApplier
         }
         var comic = palette.Theme == CuiTheme.Cinematic && !settings.HighContrast;
         var disabledSurface = Blend(palette.Panel, palette.Muted, .2);
+        var disabledForeground = CuiContrast.EnsureForegroundContrast(palette.TextSoft, disabledSurface, 4.5);
         resources["CuiComicDisabledBrush"] = comic ? new SolidColorBrush(disabledSurface) : null;
         resources["CuiComicDisabledForegroundBrush"] = comic
-            ? new SolidColorBrush(CuiContrast.EnsureForegroundContrast(palette.TextSoft, disabledSurface, 4.5)) : null;
+            ? new SolidColorBrush(disabledForeground) : null;
+        // Give disabled Primary pills in Professional/Glow/etc. a calm neutral surface
+        // with >= 4.5:1 text contrast instead of dimming bright accent blue at 0.5 opacity.
+        var neutralDisabledSurface = Blend(palette.Panel2, palette.Muted, .16);
+        resources["CuiDisabledPrimaryBrush"] = !settings.HighContrast
+            ? new SolidColorBrush(neutralDisabledSurface) : null;
+        resources["CuiDisabledPrimaryForegroundBrush"] = !settings.HighContrast
+            ? new SolidColorBrush(CuiContrast.EnsureForegroundContrast(palette.TextSoft, neutralDisabledSurface, 4.5)) : null;
         var actionBase = Blend(palette.Accent, Color.Parse("#080C18"), .44);
         BoxShadows ActionBase(double offset) => comic
             ? new BoxShadows(new BoxShadow { OffsetY = offset * settings.DisplayScale, Color = actionBase })

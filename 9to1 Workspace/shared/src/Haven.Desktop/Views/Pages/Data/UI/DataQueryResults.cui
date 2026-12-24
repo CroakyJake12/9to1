@@ -31,15 +31,15 @@
       </Container>
       <Container id="data-results-grid" Type="Vertical Stack" CellGap="0" VerticalScrolling="True" HorizontalScrolling="True" Row="4" accessible-name="Returned query cells">
         <Container Type="Horizontal Stack" CellGap="0">
-          <Text text="Row" Width="42" Height="35" FontSize="10" />
+          <Text text="Row" Width="42" Height="35" FontSize="12" />
           <Repeat Source="{Binding Columns}" As="column" Key="{Binding column.id}" Type="Horizontal Stack">
-            <Text text="{Binding column.label}" Width="160" Height="35" FontSize="11" FontWeight="550" />
+            <Text text="{Binding column.label}" Width="160" Height="35" FontSize="12" FontWeight="550" />
           </Repeat>
         </Container>
         <If Condition="{Binding Empty}"><Text text="No rows returned." /></If>
         <Repeat Source="{Binding Rows}" As="row" Key="{Binding row.id}" Type="Vertical Stack">
           <Container Type="Horizontal Stack" CellGap="0">
-            <Text text="{Binding row.number}" Width="42" Height="35" FontSize="10" />
+            <Text text="{Binding row.number}" Width="42" Height="35" FontSize="12" />
             <Repeat Source="{Binding row.cells}" As="cell" Key="{Binding cell.id}" Type="Horizontal Stack">
               <Button content="{Binding cell.preview}" action="InspectReturnedCell" Width="160" Height="35" CornerRadius="0" Padding="12 0" FontSize="12" accessible-name="{Binding cell.name}" />
             </Repeat>

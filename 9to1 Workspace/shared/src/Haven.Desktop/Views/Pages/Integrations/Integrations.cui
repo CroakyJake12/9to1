@@ -15,7 +15,7 @@
                    BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
           <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
             <Text Text="Integrations" FontSize="15" FontWeight="750" />
-            <Text Text="Actions, Skills, Controls &amp; Connectors" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Actions, Skills, Controls &amp; Connectors" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Button Column="1" Action="int.close" AccessibleName="Close integrations" Tooltip="Close"
                   Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent"
@@ -25,7 +25,7 @@
         <Container Row="1" Type="Wrap" CellGap="6" Padding="12 10" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
           <Repeat Source="{Binding Integrations.Tabs}" As="tab" Key="{Binding tab.Key}">
             <Button Action="int.tab" Content="{Binding tab.Label}" Selected="{Binding tab.Selected}"
-                    MinHeight="28" Padding="11 4" CornerRadius="14" FontSize="11" FontWeight="650" />
+                    MinHeight="28" Padding="11 4" CornerRadius="14" FontSize="12" FontWeight="650" />
           </Repeat>
         </Container>
 
@@ -42,12 +42,12 @@
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
                   <Text Text="{Binding pkg.Name}" FontSize="13" FontWeight="700" TextWrapping="Wrap" VerticalAlignment="Center" />
                   <Container Column="1" Type="Horizontal Stack" Padding="8 2" Background="{Resource CuiPanel2Brush}" CornerRadius="10">
-                    <Text Text="{Binding pkg.StateLabel}" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text Text="{Binding pkg.StateLabel}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
                   </Container>
                 </Container>
-                <Text Text="{Binding pkg.Meta}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="{Binding pkg.Meta}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Button Action="int.toggle-pkg" Content="{Binding pkg.ToggleLabel}" HorizontalAlignment="Left"
-                        MinHeight="28" Padding="10 4" CornerRadius="10" FontSize="11" />
+                        MinHeight="28" Padding="10 4" CornerRadius="10" FontSize="12" />
               </Container>
             </Repeat>
           </Container>
@@ -64,12 +64,12 @@
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
                   <Text Text="{Binding srv.Name}" FontSize="13" FontWeight="700" TextWrapping="Wrap" VerticalAlignment="Center" />
                   <Container Column="1" Type="Horizontal Stack" Padding="8 2" Background="{Resource CuiPanel2Brush}" CornerRadius="10">
-                    <Text Text="{Binding srv.StateLabel}" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text Text="{Binding srv.StateLabel}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
                   </Container>
                 </Container>
-                <Text Text="{Binding srv.Meta}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="{Binding srv.Meta}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Button Action="int.stop-server" Content="Disconnect" IsVisible="{Binding srv.CanDisconnect}"
-                        HorizontalAlignment="Left" MinHeight="28" Padding="10 4" CornerRadius="10" FontSize="11" />
+                        HorizontalAlignment="Left" MinHeight="28" Padding="10 4" CornerRadius="10" FontSize="12" />
               </Container>
             </Repeat>
           </Container>
@@ -77,9 +77,9 @@
 
         <Container Row="3" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="12 10"
                    Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0">
-          <Text Text="{Binding Integrations.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+          <Text Text="{Binding Integrations.Status}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
           <Button Column="1" Action="int.refresh" Content="Refresh" Interactive="{Binding Integrations.CanRefresh}"
-                  MinHeight="30" Padding="10 4" CornerRadius="10" FontSize="11" />
+                  MinHeight="30" Padding="10 4" CornerRadius="10" FontSize="12" />
         </Container>
       </Container>
     </Page>

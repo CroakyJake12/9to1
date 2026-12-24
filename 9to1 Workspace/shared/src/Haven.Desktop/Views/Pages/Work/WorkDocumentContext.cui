@@ -16,7 +16,7 @@
                    BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
           <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
             <Text id="work-title" Text="Document assistant" FontSize="15" FontWeight="750" />
-            <Text id="work-subtitle" Text="{Binding Work.Subtitle}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="work-subtitle" Text="{Binding Work.Subtitle}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Button id="work-refresh" Column="1" Action="work.refresh" AccessibleName="Refresh active document context" Tooltip="Refresh from active document"
                   Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="4" Chromeless="True" CornerRadius="10"
@@ -36,18 +36,18 @@
           <Container id="work-active-content" Type="Vertical Stack" CellGap="12" IsVisible="{Binding Work.HasDocument}">
             <Container id="work-pills-card" Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
                        BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" AccessibleName="Attached document context">
-              <Text Text="ATTACHED CONTEXT" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="ATTACHED CONTEXT" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
               <Container id="work-pills-row" Type="Wrap" CellGap="6">
                 <Container id="work-doc-pill" Type="Horizontal Stack" CellGap="5" Padding="9 4" Background="{Resource CuiAccentSoftBrush}" CornerRadius="12">
-                  <Text Text="{Binding Work.AppLabel}" FontSize="11" FontWeight="750" />
-                  <Text Text="·" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Text Text="{Binding Work.DocumentTitle}" FontSize="11" FontWeight="650" MaxWidth="180" TextTrimming="CharacterEllipsis" />
+                  <Text Text="{Binding Work.AppLabel}" FontSize="12" FontWeight="750" />
+                  <Text Text="·" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text Text="{Binding Work.DocumentTitle}" FontSize="12" FontWeight="650" MaxWidth="180" TextTrimming="CharacterEllipsis" />
                 </Container>
                 <Container id="work-rev-pill" Type="Horizontal Stack" Padding="8 4" Background="{Resource CuiPanel2Brush}" CornerRadius="12">
-                  <Text Text="{Binding Work.DocumentRevisionLabel}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text Text="{Binding Work.DocumentRevisionLabel}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
                 <Container id="work-sel-pill" Type="Horizontal Stack" Padding="8 4" Background="{Resource CuiPanel2Brush}" CornerRadius="12">
-                  <Text Text="{Binding Work.SelectionLabel}" FontSize="11" MaxWidth="220" TextTrimming="CharacterEllipsis" />
+                  <Text Text="{Binding Work.SelectionLabel}" FontSize="12" MaxWidth="220" TextTrimming="CharacterEllipsis" />
                 </Container>
               </Container>
               <Text id="work-selection-excerpt" Text="{Binding Work.SelectionExcerptPreview}" FontSize="12" TextWrapping="Wrap"
@@ -61,19 +61,19 @@
             <Container id="work-propose-card" Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
                        BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" IsVisible="{Binding Work.HasActiveContext}"
                        AccessibleName="Propose a non-destructive edit">
-              <Text Text="SUGGEST AN EDIT" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text Text="Changes stay as proposals in the review view until you accept them. Surrounding content and formatting are preserved." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="SUGGEST AN EDIT" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Changes stay as proposals in the review view until you accept them. Surrounding content and formatting are preserved." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Input id="work-edit-description" Type="Text" Value="{Binding Work.EditDescription, mode=TwoWay}"
                      PlaceholderText="Summary of the edit (e.g. Tighten opening sentence)" AccessibleName="Edit summary"
                      MinHeight="34" CornerRadius="12" />
               <Container Type="Vertical Stack" CellGap="3">
-                <Text Text="Original passage" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text Text="Original passage" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
                 <Input id="work-original-text" Type="Text" Value="{Binding Work.OriginalText, mode=TwoWay}"
                        PlaceholderText="Select text in the document or paste a passage" AccessibleName="Original passage"
                        MinHeight="34" CornerRadius="12" />
               </Container>
               <Container Type="Vertical Stack" CellGap="3">
-                <Text Text="Proposed replacement" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text Text="Proposed replacement" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
                 <Input id="work-proposed-text" Type="Text" Value="{Binding Work.ProposedText, mode=TwoWay}"
                        PlaceholderText="Write the suggested wording" AccessibleName="Proposed replacement"
                        MinHeight="38" CornerRadius="12" />
@@ -86,29 +86,29 @@
                        Background="{Resource CuiAccentSoftBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="12"
                        IsVisible="{Binding Work.HasInspection}" AccessibleName="Original location inspection">
               <Text Text="{Binding Work.InspectionTitle}" FontSize="12" FontWeight="700" TextWrapping="Wrap" />
-              <Text Text="{Binding Work.InspectionDetail}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="{Binding Work.InspectionDetail}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
 
             <Container id="work-edits-section" Type="Vertical Stack" CellGap="8" IsVisible="{Binding Work.HasEdits}" AccessibleName="Proposed edits">
-              <Text Text="{Binding Work.EditsHeading}" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="{Binding Work.EditsHeading}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
               <Repeat Source="{Binding Work.Edits}" As="edit" Key="{Binding edit.EditId}" Panel="Vertical Stack">
                 <Container id="work-edit-card" Type="Vertical Stack" CellGap="6" Padding="12" Margin="0 0 0 8"
                            Background="{Resource CuiSurfaceMaterial}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
                   <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
                     <Text Text="{Binding edit.Description}" FontSize="13" FontWeight="700" TextWrapping="Wrap" VerticalAlignment="Center" />
                     <Container Column="1" Type="Horizontal Stack" Padding="7 2" Background="{Resource CuiPanel2Brush}" CornerRadius="10">
-                      <Text Text="{Binding edit.StateLabel}" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+                      <Text Text="{Binding edit.StateLabel}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
                     </Container>
                   </Container>
                   <Container Type="Vertical Stack" CellGap="4" Padding="9 7" Background="{Resource CuiPanel2Brush}" CornerRadius="10">
-                    <Text Text="Before" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text Text="Before" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
                     <Text Text="{Binding edit.OriginalText}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   </Container>
                   <Container Type="Vertical Stack" CellGap="4" Padding="9 7" Background="{Resource CuiAccentSoftBrush}" CornerRadius="10">
-                    <Text Text="After" FontSize="10" FontWeight="700" />
+                    <Text Text="After" FontSize="12" FontWeight="700" />
                     <Text Text="{Binding edit.ProposedText}" FontSize="12" TextWrapping="Wrap" />
                   </Container>
-                  <Text Text="{Binding edit.PreservationSummary}" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Text Text="{Binding edit.PreservationSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   <Container Type="Wrap" CellGap="6">
                     <Button id="work-inspect-edit" Action="work.inspect" Content="Inspect in document"
                             MinHeight="30" Padding="10 4" CornerRadius="10" FontSize="12" />
@@ -121,7 +121,7 @@
 
         <Container id="work-footer" Row="2" Type="Vertical Stack" CellGap="6" Padding="12 10"
                    Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0">
-          <Text id="work-status" Text="{Binding Work.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text id="work-status" Text="{Binding Work.Status}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Button id="work-continue-spaces" Action="work.continue-spaces" Content="Continue in Spaces"
                   IsVisible="{Binding Work.HasActiveContext}" Interactive="{Binding Work.CanContinueInSpaces}"
                   HorizontalAlignment="Stretch" MinHeight="34" CornerRadius="14" />

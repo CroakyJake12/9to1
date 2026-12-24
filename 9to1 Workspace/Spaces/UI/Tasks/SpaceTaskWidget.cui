@@ -298,11 +298,11 @@
               <Text id="space-task-authored-text-47" text="{Binding ActionLogStatus}" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" accessible-name="Action Log status" />
               <Container id="space-task-v10-action-log" Type="Vertical Stack" CellGap="6" IsVisible="{Binding V10ActionLogAvailable, fallback=false}" accessible-name="V10 canonical Action Log">
                 <Text text="V10 canonical Action Log" font-weight="SemiBold" font-size="13" />
-                <Text text="{Binding V10ActionLogSummary}" foreground="{Resource CuiTextSoftBrush}" font-size="11" text-wrapping="Wrap" accessible-name="V10 Action Log summary" />
+                <Text text="{Binding V10ActionLogSummary}" foreground="{Resource CuiTextSoftBrush}" font-size="12" text-wrapping="Wrap" accessible-name="V10 Action Log summary" />
                 <Repeat Source="{Binding V10ActionLogRows}" As="v10log" Key="{Binding v10log.Id}">
                   <Container Type="Vertical Stack" CellGap="3" Padding="12" Background="{Resource CuiWorkspaceBrush}" CornerRadius="10">
                     <Text text="{Binding v10log.Title}" font-weight="SemiBold" text-wrapping="Wrap" />
-                    <Text text="{Binding v10log.Metadata}" foreground="{Resource CuiTextSoftBrush}" font-size="11" text-wrapping="Wrap" />
+                    <Text text="{Binding v10log.Metadata}" foreground="{Resource CuiTextSoftBrush}" font-size="12" text-wrapping="Wrap" />
                     <Text text="{Binding v10log.State}" foreground="{Resource CuiAccentPrimaryBrush}" font-weight="SemiBold" text-wrapping="Wrap" />
                     <Text text="{Binding v10log.Detail}" text-wrapping="Wrap" IsVisible="{Binding v10log.HasDetail, fallback=false}" />
                   </Container>
@@ -317,7 +317,7 @@
                   <Repeat Source="{Binding ActionLogRows}" As="entry" Key="{Binding entry.Id}">
                     <Container id="space-task-action-log-entry" Type="Vertical Stack" CellGap="6" Padding="14" Background="{Resource CuiWorkspaceBrush}" CornerRadius="12">
                       <Text id="space-task-action-log-entry-title" text="{Binding entry.Title}" font-weight="SemiBold" text-wrapping="Wrap" />
-                      <Text id="space-task-action-log-entry-metadata" text="{Binding entry.Metadata}" foreground="{Resource CuiTextSoftBrush}" font-size="11" text-wrapping="Wrap" />
+                      <Text id="space-task-action-log-entry-metadata" text="{Binding entry.Metadata}" foreground="{Resource CuiTextSoftBrush}" font-size="12" text-wrapping="Wrap" />
                       <Text id="space-task-action-log-entry-state" text="{Binding entry.State}" foreground="{Resource CuiAccentPrimaryBrush}" font-weight="SemiBold" text-wrapping="Wrap" />
                       <Text id="space-task-action-log-entry-detail" text="{Binding entry.Detail}" text-wrapping="Wrap" IsVisible="{Binding entry.HasDetail}" />
                       <Text id="space-task-action-log-entry-failure" text="{Binding entry.Failure}" text-wrapping="Wrap" IsVisible="{Binding entry.HasFailure}" />
@@ -346,11 +346,11 @@
               <Text text="{Binding AssumptionStatus}" IsVisible="{Binding AssumptionHasStatus}" text-wrapping="Wrap" accessible-name="Assumptions status" />
               <Container id="space-task-v10-assumptions" Type="Vertical Stack" CellGap="6" IsVisible="{Binding V10AssumptionBankAvailable, fallback=false}" accessible-name="V10 canonical Assumptions Bank">
                 <Text text="V10 canonical Assumptions Bank" font-weight="SemiBold" font-size="13" />
-                <Text text="{Binding V10AssumptionBankSummary}" foreground="{Resource CuiTextSoftBrush}" font-size="11" text-wrapping="Wrap" accessible-name="V10 Assumptions Bank summary" />
+                <Text text="{Binding V10AssumptionBankSummary}" foreground="{Resource CuiTextSoftBrush}" font-size="12" text-wrapping="Wrap" accessible-name="V10 Assumptions Bank summary" />
                 <Repeat Source="{Binding V10AssumptionBankRows}" As="v10card" Key="{Binding v10card.Id}">
                   <Container Type="Vertical Stack" CellGap="3" Padding="12" Background="{Resource CuiWorkspaceBrush}" CornerRadius="10">
                     <Text text="{Binding v10card.Heading}" font-weight="SemiBold" text-wrapping="Wrap" />
-                    <Text text="{Binding v10card.Meta}" foreground="{Resource CuiTextSoftBrush}" font-size="11" text-wrapping="Wrap" />
+                    <Text text="{Binding v10card.Meta}" foreground="{Resource CuiTextSoftBrush}" font-size="12" text-wrapping="Wrap" />
                     <Text text="{Binding v10card.Snippet}" text-wrapping="Wrap" IsVisible="{Binding v10card.HasSnippet, fallback=false}" />
                   </Container>
                 </Repeat>
@@ -358,7 +358,7 @@
               <Repeat Source="{Binding AssumptionRows}" As="assumption" Key="{Binding assumption.id}">
                 <Container Type="Vertical Stack" CellGap="8" Padding="14" Background="{Resource CuiWorkspaceBrush}" CornerRadius="12">
                   <Text text="{Binding assumption.proposition}" font-weight="SemiBold" text-wrapping="Wrap" />
-                  <Text text="{Binding assumption.identityText}" foreground="{Resource CuiTextSoftBrush}" font-size="11" text-wrapping="Wrap" />
+                  <Text text="{Binding assumption.identityText}" foreground="{Resource CuiTextSoftBrush}" font-size="12" text-wrapping="Wrap" />
                   <Container Type="Wrap" CellGap="6">
                     <Text text="{Binding assumption.supportBadge}" font-weight="SemiBold" font-size="12" />
                     <Text text="{Binding assumption.reviewBadge}" font-size="12" />
@@ -432,7 +432,7 @@
                       <Repeat Source="{Binding assumption.historyRows}" As="revision" Key="{Binding revision.id}">
                         <Container Type="Vertical Stack" CellGap="2" Padding="8" Background="{Resource CuiPanelBrush}" CornerRadius="8">
                           <Text text="{Binding revision.text}" font-size="12" text-wrapping="Wrap" />
-                          <Text text="{Binding revision.detail}" foreground="{Resource CuiTextSoftBrush}" font-size="11" text-wrapping="Wrap" />
+                          <Text text="{Binding revision.detail}" foreground="{Resource CuiTextSoftBrush}" font-size="12" text-wrapping="Wrap" />
                         </Container>
                       </Repeat>
                     </Container>
@@ -465,7 +465,7 @@
                   <Repeat Source="{Binding OutputsRows}" As="entry" Key="{Binding entry.Id}">
                     <Container id="space-task-output-result" Type="Vertical Stack" CellGap="6" Padding="14" Background="{Resource CuiWorkspaceBrush}" CornerRadius="12">
                       <Text id="space-task-output-result-title" text="{Binding entry.Title}" font-weight="SemiBold" text-wrapping="Wrap" />
-                      <Text id="space-task-output-result-metadata" text="{Binding entry.Metadata}" foreground="{Resource CuiTextSoftBrush}" font-size="11" text-wrapping="Wrap" />
+                      <Text id="space-task-output-result-metadata" text="{Binding entry.Metadata}" foreground="{Resource CuiTextSoftBrush}" font-size="12" text-wrapping="Wrap" />
                       <Text id="space-task-output-result-state" text="{Binding entry.State}" foreground="{Resource CuiAccentPrimaryBrush}" font-weight="SemiBold" text-wrapping="Wrap" />
                       <Text id="space-task-output-result-detail" text="{Binding entry.Detail}" text-wrapping="Wrap" IsVisible="{Binding entry.HasDetail}" />
                       <Text id="space-task-output-result-failure" text="{Binding entry.Failure}" text-wrapping="Wrap" IsVisible="{Binding entry.HasFailure}" />

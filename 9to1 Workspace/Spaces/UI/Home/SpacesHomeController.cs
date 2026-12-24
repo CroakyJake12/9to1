@@ -97,6 +97,7 @@ public sealed record SpacesHomeSidebarRow(
 {
     public string? OwnerPackageId { get; init; }
     public string? OwnerPackageVersion { get; init; }
+    public bool IsSelected { get; init; }
     public string OpenLabel => IsActionable
         ? $"{Label} ({TargetKind})"
         : $"{Label} ({TargetKind}) - {UnavailableReason}";

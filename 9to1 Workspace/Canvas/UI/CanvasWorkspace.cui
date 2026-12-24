@@ -17,7 +17,7 @@
       <Object id="canvas-surface" accessible-name="Editable Canvas drawing surface" Type="CanvasSpatialSurface" Row="1" />
       <Container id="canvas-view-controls" accessible-name="Canvas view controls" Type="Horizontal Stack" Row="1" horizontal-alignment="Right" vertical-alignment="Top" margin="20,12" CellGap="8" padding="9,3" corner-radius="24" background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
         <Button id="canvas-zoom-out" action="9to1.Canvas.View.ZoomOut" content="−" accessible-name="Zoom out the canvas view" min-width="36" min-height="34" corner-radius="17" padding="8,4" Interactive="{Binding CanZoomOut}" />
-        <Text id="canvas-view-zoom" text="{Binding ViewZoomLabel}" font-size="11" font-weight="SemiBold" vertical-alignment="Center" accessible-name="Canvas view zoom" />
+        <Text id="canvas-view-zoom" text="{Binding ViewZoomLabel}" font-size="12" font-weight="SemiBold" vertical-alignment="Center" accessible-name="Canvas view zoom" />
         <Button id="canvas-zoom-in" action="9to1.Canvas.View.ZoomIn" content="+" accessible-name="Zoom in the canvas view" min-width="36" min-height="34" corner-radius="17" padding="8,4" Interactive="{Binding CanZoomIn}" />
         <Button id="canvas-fit" action="9to1.Canvas.View.Fit" content="Fit" accessible-name="Fit the canvas in this view" min-width="36" min-height="34" corner-radius="17" padding="8,4" Interactive="{Binding CanFitView}" />
       </Container>
@@ -88,13 +88,13 @@
             <Button id="canvas-tool-ai" action="9to1.Canvas.Tool.ai" content="{Binding AIToolLabel}" Selected="{Binding AIToolSelected}" accessible-name="Canvas contextual AI" min-width="42" min-height="38" corner-radius="23" padding="12,6" font-size="12" Interactive="{Binding CanAITool}" />
           </Container>
         </Container>
-        <Text text="{Binding ToolCapabilityStatus}" font-size="11" max-width="640" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" horizontal-alignment="Center" accessible-name="Tool capability status" />
+        <Text text="{Binding ToolCapabilityStatus}" font-size="12" max-width="640" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" horizontal-alignment="Center" accessible-name="Tool capability status" />
       </Container>
       <Container id="canvas-status" Type="Vertical Stack" Row="3" CellGap="2" padding="20,3" max-height="64" VerticalScrolling="True">
-        <Text id="canvas-storage-status" text="{Binding PersistenceStatus}" font-size="11" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas persistence state" />
-        <Text id="canvas-compatibility" text="{Binding CompatibilityStatus}" font-size="11" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas compatibility report" />
-        <Text id="canvas-selection" text="{Binding SelectionSummary}" font-size="11" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas selected object information" />
-        <Text id="canvas-layers" text="{Binding LayersSummary}" font-size="11" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas layers in order with visibility and lock state" />
+        <Text id="canvas-storage-status" text="{Binding PersistenceStatus}" font-size="12" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas persistence state" />
+        <Text id="canvas-compatibility" text="{Binding CompatibilityStatus}" font-size="12" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas compatibility report" />
+        <Text id="canvas-selection" text="{Binding SelectionSummary}" font-size="12" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas selected object information" />
+        <Text id="canvas-layers" text="{Binding LayersSummary}" font-size="12" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas layers in order with visibility and lock state" />
       </Container>
     </Container>
   </Page>

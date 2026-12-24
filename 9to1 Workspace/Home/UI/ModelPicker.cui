@@ -96,7 +96,7 @@
                       <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsHitTestVisible="false">
                         <Container Type="Vertical Stack" CellGap="3">
                           <Text Text="{Binding model.DisplayName}" FontWeight="750" FontSize="13" TextWrapping="Wrap" />
-                          <Text Text="{Binding model.CompactDetails}" FontWeight="550" FontSize="11" TextWrapping="Wrap" />
+                          <Text Text="{Binding model.CompactDetails}" FontWeight="550" FontSize="12" TextWrapping="Wrap" />
                         </Container>
                         <Text Column="1" Text="{Binding model.SelectedMark}" VerticalAlignment="Center" FontWeight="700" />
                       </Container>
@@ -206,7 +206,7 @@
                   <Text id="compact-model-context-effective" Column="1" Text="{Binding FirstTimeContextEffective}" FontSize="12" FontWeight="650" TextAlignment="Right" />
                 </Container>
                 <If condition="{Binding HasFirstTimeContextExplanation}">
-                  <Text id="compact-model-context-explanation" Text="{Binding FirstTimeContextExplanation}" FontSize="11" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Text id="compact-model-context-explanation" Text="{Binding FirstTimeContextExplanation}" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 </If>
                 <Container Type="Wrap" CellGap="8">
                   <Button id="compact-model-context-save" Action="SaveFirstTimeContextPolicy" Content="{Binding FirstTimeContextSaveLabel, fallback=Save context policy}"
@@ -229,8 +229,8 @@
                        AccessibleName="Requested reasoning effort" AccessibleDescription="Requested reasoning from Quick at zero to Deep at one hundred, in steps of ten. The effective supported level is shown separately."
                        IsEnabled="{Binding CanSetCompactRequestedReasoning, fallback=false}" MinHeight="44" Height="44" HorizontalAlignment="Stretch" />
                 <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="8">
-                  <Text id="compact-model-reasoning-quick" Text="Quick" FontSize="11" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Text id="compact-model-reasoning-deep" Column="1" Text="Deep" TextAlignment="Right" FontSize="11" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="compact-model-reasoning-quick" Text="Quick" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="compact-model-reasoning-deep" Column="1" Text="Deep" TextAlignment="Right" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
               </If>
               <If condition="{Binding IsCompactReasoningFixed}">
@@ -246,7 +246,7 @@
                 </Container>
               </If>
               <If condition="{Binding HasCompactReasoningSlider}">
-                <Text id="compact-model-reasoning-mapping" Text="{Binding CompactReasoningExplanation}" FontSize="11" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="compact-model-reasoning-mapping" Text="{Binding CompactReasoningExplanation}" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </If>
             </Container>
           </Container>
@@ -341,12 +341,12 @@
                             <Repeat Source="{Binding family.Children}" As="model" Key="{Binding model.Identity}">
                               <Container id="model-planned-fallback-entry" Type="Vertical Stack" padding="8 0" margin="0 0 0 4">
                                 <Text id="model-fallback-actual-name" text="{Binding model.DisplayName}" foreground="{Resource CuiTextBrush}" FontWeight="650" TextWrapping="Wrap" />
-                                <Text id="model-fallback-publisher-id" text="{Binding model.PublisherIdentity}" foreground="{Resource CuiTextSoftBrush}" FontSize="11" TextWrapping="Wrap" />
-                                <Text id="model-fallback-label" text="{Binding model.FamilyLabel}" foreground="{Resource CuiTextSoftBrush}" FontSize="11" TextWrapping="Wrap" />
-                                <Text id="model-fallback-provider" text="{Binding model.ProviderName}" foreground="{Resource CuiTextSoftBrush}" FontSize="11" TextWrapping="Wrap" />
-                                <Text id="model-fallback-runtime" text="{Binding model.RuntimeState}" foreground="{Resource CuiTextSoftBrush}" FontSize="11" TextWrapping="Wrap" />
-                                <Text id="model-fallback-resources" text="{Binding model.ResourceSummary}" foreground="{Resource CuiTextSoftBrush}" FontSize="11" TextWrapping="Wrap" />
-                                <Text id="model-fallback-quant" text="{Binding model.Quantisation}" foreground="{Resource CuiTextSoftBrush}" FontSize="11" TextWrapping="Wrap" />
+                                <Text id="model-fallback-publisher-id" text="{Binding model.PublisherIdentity}" foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+                                <Text id="model-fallback-label" text="{Binding model.FamilyLabel}" foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+                                <Text id="model-fallback-provider" text="{Binding model.ProviderName}" foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+                                <Text id="model-fallback-runtime" text="{Binding model.RuntimeState}" foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+                                <Text id="model-fallback-resources" text="{Binding model.ResourceSummary}" foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+                                <Text id="model-fallback-quant" text="{Binding model.Quantisation}" foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
                                 <Button id="model-fallback-add-route" action="AddCatalogueCandidate" content="Add to route" margin="0 6 0 0" HorizontalAlignment="Left" accessible-name="Add Qwen3.8-Flash-Next to the route" />
                               </Container>
                             </Repeat>
@@ -359,11 +359,11 @@
                         <Container id="model-catalogue-entry" margin="0 0 0 8" padding="0 0 8 0" Type="Vertical Stack" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
                           <Container Type="Vertical Stack">
                             <Text text="{Binding model.DisplayName}" foreground="{Resource CuiTextBrush}" FontWeight="650" TextWrapping="Wrap" />
-                            <Text text="{Binding model.ProviderName}" foreground="{Resource CuiTextSoftBrush}" FontSize="11" TextWrapping="Wrap" />
-                            <Text text="{Binding model.Locality}" foreground="{Resource CuiTextSoftBrush}" FontSize="11" TextWrapping="Wrap" />
-                            <Text text="{Binding model.Capabilities}" foreground="{Resource CuiTextSoftBrush}" FontSize="11" TextWrapping="Wrap" />
-                            <Text id="model-catalogue-resource-details" text="{Binding model.ResourceSummary}" foreground="{Resource CuiTextSoftBrush}" FontSize="11" TextWrapping="Wrap" />
-                            <Text id="model-catalogue-quant-details" text="{Binding model.Quantisation}" foreground="{Resource CuiTextSoftBrush}" FontSize="11" TextWrapping="Wrap" />
+                            <Text text="{Binding model.ProviderName}" foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+                            <Text text="{Binding model.Locality}" foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+                            <Text text="{Binding model.Capabilities}" foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+                            <Text id="model-catalogue-resource-details" text="{Binding model.ResourceSummary}" foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+                            <Text id="model-catalogue-quant-details" text="{Binding model.Quantisation}" foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
                           </Container>
                           <Button action="AddCatalogueCandidate" content="Add to route" margin="0 6 0 0" HorizontalAlignment="Left" accessible-name="Add this catalogue model to the route draft" />
                         </Container>
@@ -408,8 +408,8 @@
                              AccessibleName="Requested reasoning effort" AccessibleDescription="Requested reasoning from Quick at zero to Deep at one hundred, in steps of ten. The effective supported level is shown separately."
                              IsEnabled="{Binding CanSetCompactRequestedReasoning, fallback=false}" MinHeight="44" Height="44" HorizontalAlignment="Stretch" />
                       <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="8">
-                        <Text id="settings-model-reasoning-quick" Text="Quick" FontSize="11" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
-                        <Text id="settings-model-reasoning-deep" Column="1" Text="Deep" TextAlignment="Right" FontSize="11" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
+                        <Text id="settings-model-reasoning-quick" Text="Quick" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
+                        <Text id="settings-model-reasoning-deep" Column="1" Text="Deep" TextAlignment="Right" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
                       </Container>
                     </If>
                     <If condition="{Binding IsCompactReasoningFixed}">
@@ -419,7 +419,7 @@
                       <Text id="settings-model-reasoning-unavailable" Text="{Binding CompactReasoningExplanation}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                     </If>
                     <If condition="{Binding HasCompactReasoningSlider}">
-                      <Text Text="{Binding CompactReasoningExplanation}" FontSize="11" FontWeight="550"
+                      <Text Text="{Binding CompactReasoningExplanation}" FontSize="12" FontWeight="550"
                             Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                     </If>
                   </Container>
@@ -476,14 +476,14 @@
                   <Container id="settings-model-state" Type="Vertical Stack" Background="{Resource CuiPanel2Brush}" CornerRadius="14" Padding="15" CellGap="5">
                     <Text Text="Route state" FontSize="13" FontWeight="750" Foreground="{Resource CuiTextBrush}" TextWrapping="Wrap" />
                     <Text id="settings-model-route-state" Text="{Binding SettingsRouteState}" FontSize="12" FontWeight="650" TextWrapping="Wrap" />
-                    <Text id="settings-model-hardware-fit" Text="{Binding SettingsHardwareFit}" FontSize="11" FontWeight="550"
+                    <Text id="settings-model-hardware-fit" Text="{Binding SettingsHardwareFit}" FontSize="12" FontWeight="550"
                           Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                     <If condition="{Binding HasSettingsDraft}">
-                      <Text Text="Unsaved changes stay in this picker until you save or discard them." FontSize="11" FontWeight="550"
+                      <Text Text="Unsaved changes stay in this picker until you save or discard them." FontSize="12" FontWeight="550"
                             Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                     </If>
                     <If condition="{Binding HasCompactPendingApproval}">
-                      <Text Text="Change pending review in Home" FontSize="11" FontWeight="550"
+                      <Text Text="Change pending review in Home" FontSize="12" FontWeight="550"
                             Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                     </If>
                   </Container>
@@ -494,7 +494,7 @@
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Margin="0 0 0 2">
                 <Container Type="Vertical Stack" CellGap="2">
                   <Text Text="Routes" FontSize="18" FontRole="SectionTitle" Foreground="{Resource CuiTextBrush}" TextWrapping="Wrap" />
-                  <Text Text="Route order applies only after eligibility and policy checks." FontSize="11" FontWeight="550"
+                  <Text Text="Route order applies only after eligibility and policy checks." FontSize="12" FontWeight="550"
                         Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 </Container>
               </Container>
@@ -621,7 +621,7 @@
             <Container id="model-settings-footer" Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Padding="0 0 0 12" Margin="0 14 0 0">
               <Container Type="Vertical Stack" CellGap="2">
                 <Text id="model-settings-runtime" Text="No runtime connected" FontSize="14" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Text id="model-settings-status" Text="{Binding StatusMessage, fallback=Model routes have not been loaded}" FontSize="11" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="model-settings-status" Text="{Binding StatusMessage, fallback=Model routes have not been loaded}" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <If condition="{Binding HasPendingApproval}">
                   <Text id="model-picker-pending-approval" text="Change pending review in Home" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 </If>

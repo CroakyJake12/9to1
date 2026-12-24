@@ -150,44 +150,52 @@ internal sealed class AutomationsBrowseAppContentFactory : IBrowseAppContentFact
                     throw new UnauthorizedAccessException("Automations requires the actual original local Home profile.");
                 return actor;
             }
-            await originals.RunToOriginalSettlementAsync(async () =>
+            try
             {
-                Demand();
-                var actor = await ReadActor();
-                var observation = await originals.AwaitAsync(originals.Invoke(() =>
-                    WindowsHomeSameProcessRuntimeObservation.CheckAsync(_provider, _home, _appLifetime, _hostLifetime,
-                        Source, Demand, token)));
-                if (await ReadActor() != actor) throw new UnauthorizedAccessException("The original Home actor changed.");
-                observation = WindowsHomeSameProcessRuntimeObservation.RevalidateBeforePublication(_provider, _home, observation);
-                if (observation.State != CuiSceneAvailabilityState.Ready) throw new InvalidOperationException(observation.Message);
-                Demand();
-                // The identical process-owned canonical sources used by the shared Home panel.
-                // Required DI aliases validate their genuine Home/store/permission composition.
-                var source = originals.Invoke(_provider.GetRequiredService<ICanonicalAutomationLibraryOriginalReadSource>);
-                var writer = originals.Invoke(_provider.GetRequiredService<ICanonicalAutomationDefinitionOriginalProcessSource>);
-                var page = originals.Invoke(() => OriginalAutomationLibraryDesktopPage.BindOriginal(source, _home.Profiles,
-                    _window, _appLifetime, _hostLifetime, actual => _page = actual, writer, expectedActor: actor));
-                if (!ReferenceEquals(page, _page)) throw new InvalidOperationException("Retain the actual Automation page before publication.");
-                var initialized = originals.Invoke(() => page.InitializeAsync(token));
-                await originals.AwaitAsync(initialized);
-                if (!ReferenceEquals(initialized, page.OriginalInitialization))
-                    throw new InvalidOperationException("The actual Automation page initialization receipt changed.");
-                if (await ReadActor() != actor) throw new UnauthorizedAccessException("The Home actor changed before Automation publication.");
-                observation = WindowsHomeSameProcessRuntimeObservation.RevalidateBeforePublication(_provider, _home, observation);
-                if (observation.State != CuiSceneAvailabilityState.Ready) throw new InvalidOperationException(observation.Message);
-                Demand();
-                _actor = actor; _observation = observation;
-                originals.Invoke(() =>
+                await originals.RunToOriginalSettlementAsync(async () =>
                 {
-                    page.PublishOriginalTab(() =>
+                    Demand();
+                    var actor = await ReadActor();
+                    var observation = await originals.AwaitAsync(originals.Invoke(() =>
+                        WindowsHomeSameProcessRuntimeObservation.CheckAsync(_provider, _home, _appLifetime, _hostLifetime,
+                            Source, Demand, token)));
+                    if (await ReadActor() != actor) throw new UnauthorizedAccessException("The original Home actor changed.");
+                    observation = WindowsHomeSameProcessRuntimeObservation.RevalidateBeforePublication(_provider, _home, observation);
+                    if (observation.State != CuiSceneAvailabilityState.Ready) throw new InvalidOperationException(observation.Message);
+                    Demand();
+                    // The identical process-owned canonical sources used by the shared Home panel.
+                    // Required DI aliases validate their genuine Home/store/permission composition.
+                    var source = originals.Invoke(_provider.GetRequiredService<ICanonicalAutomationLibraryOriginalReadSource>);
+                    var writer = originals.Invoke(_provider.GetRequiredService<ICanonicalAutomationDefinitionOriginalProcessSource>);
+                    var page = originals.Invoke(() => OriginalAutomationLibraryDesktopPage.BindOriginal(source, _home.Profiles,
+                        _window, _appLifetime, _hostLifetime, actual => _page = actual, writer, expectedActor: actor));
+                    if (!ReferenceEquals(page, _page)) throw new InvalidOperationException("Retain the actual Automation page before publication.");
+                    var initialized = originals.Invoke(() => page.InitializeAsync(token));
+                    await originals.AwaitAsync(initialized);
+                    if (!ReferenceEquals(initialized, page.OriginalInitialization))
+                        throw new InvalidOperationException("The actual Automation page initialization receipt changed.");
+                    if (await ReadActor() != actor) throw new UnauthorizedAccessException("The Home actor changed before Automation publication.");
+                    observation = WindowsHomeSameProcessRuntimeObservation.RevalidateBeforePublication(_provider, _home, observation);
+                    if (observation.State != CuiSceneAvailabilityState.Ready) throw new InvalidOperationException(observation.Message);
+                    Demand();
+                    _actor = actor; _observation = observation;
+                    originals.Invoke(() =>
                     {
-                        Demand(); _published = true;
-                        try { StateChanged?.Invoke(this, EventArgs.Empty); }
-                        catch { _published = false; throw; }
+                        page.PublishOriginalTab(() =>
+                        {
+                            Demand(); _published = true;
+                            try { StateChanged?.Invoke(this, EventArgs.Empty); }
+                            catch { _published = false; throw; }
+                        });
+                        return true;
                     });
-                    return true;
                 });
-            });
+            }
+            catch (Exception failure) when (failure is not OperationCanceledException)
+            {
+                Console.Error.WriteLine($"[9to1 Automations launch failure] {failure}");
+                throw;
+            }
         }
 
         private bool CanPrepare()

@@ -384,7 +384,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "Haven.ContextAgentAvailable" => _contextualAgent is not null,
             "Haven.ContextAgentOpen" => _contextualAgent?.IsOpen == true,
             "Haven.ContextAgentStatus" => _contextualAgent?.Status ?? string.Empty,
-            "Haven.ContextAgentToggleLabel" => _contextualAgent?.IsOpen == true ? "Close" : "Ask",
+            "Haven.ContextAgentToggleLabel" => "Ask",
             "Haven.OrganiseConversationAvailable" => _organiseConversationView is not null,
             "Haven.OrganiseConversationOpen" => _organiseConversationOpen,
             "Haven.TaskEffectsAvailable" => _taskEffectsView is not null,
@@ -422,7 +422,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "ProfileMenuOpen" => _profileMenuOpen,
             "ProfilePrincipalLabel" => profileData?.Profile is { } principal && !string.IsNullOrWhiteSpace(principal.DisplayName)
                 ? principal.DisplayName
-                : (_hostContext?.ProfileSupported == true ? "Account/User" : "Sign-in unavailable"),
+                : (_hostContext?.ProfileSupported == true ? "Local profile" : "Sign-in unavailable"),
             "ProfileInitial" => profileData?.Profile is { } initialPrincipal && !string.IsNullOrWhiteSpace(initialPrincipal.DisplayName)
                 ? initialPrincipal.DisplayName.Trim()[..1].ToUpperInvariant()
                 : "A",

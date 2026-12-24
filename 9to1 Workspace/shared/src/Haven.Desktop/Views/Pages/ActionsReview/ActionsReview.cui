@@ -15,7 +15,7 @@
                    BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
           <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
             <Text Text="Action review" FontSize="15" FontWeight="750" />
-            <Text Text="Guarded approvals &amp; execution receipts" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Guarded approvals &amp; execution receipts" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Button Column="1" Action="actions.close" AccessibleName="Close action review" Tooltip="Close"
                   Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent"
@@ -25,7 +25,7 @@
         <Container Row="1" Type="Vertical Stack" CellGap="12" Padding="14 12" VerticalScrolling="True" HorizontalScrolling="False">
           <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
                      BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
-            <Text Text="FIND ACTION" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="FIND ACTION" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
               <Input Type="Text" Value="{Binding Actions.ActionId, mode=TwoWay}" PlaceholderText="Action reference" AccessibleName="Action reference" MinHeight="34" CornerRadius="12" />
               <Button Column="1" Action="actions.open-action" Content="Open" AccentRole="Primary" Interactive="{Binding Actions.CanOpen}" MinHeight="34" Padding="12 4" CornerRadius="12" FontSize="12" />
@@ -43,12 +43,12 @@
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
               <Text Text="{Binding Actions.KindLabel}" FontSize="14" FontWeight="700" TextWrapping="Wrap" VerticalAlignment="Center" />
               <Container Column="1" Type="Horizontal Stack" Padding="8 2" Background="{Resource CuiPanel2Brush}" CornerRadius="10">
-                <Text Text="{Binding Actions.StateLabel}" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text Text="{Binding Actions.StateLabel}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
             </Container>
             <Text Text="{Binding Actions.TargetSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             <Text Text="{Binding Actions.EffectSummary}" FontSize="12" TextWrapping="Wrap" />
-            <Text Text="{Binding Actions.PolicySummary}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Text Text="{Binding Actions.PolicySummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             <Container Type="Wrap" CellGap="6">
               <Button Action="actions.review-action" Content="Review" Interactive="{Binding Actions.CanReview}" MinHeight="30" Padding="11 4" CornerRadius="12" FontSize="12" />
               <Button Action="actions.approve-exact" Content="Approve exact" AccentRole="Primary" IsVisible="{Binding Actions.NeedsApproval}" Interactive="{Binding Actions.CanApprove}" MinHeight="30" Padding="11 4" CornerRadius="12" FontSize="12" />
@@ -57,13 +57,13 @@
           </Container>
 
           <Container Type="Vertical Stack" CellGap="4" Padding="12" Background="{Resource CuiAccentSoftBrush}" CornerRadius="14" IsVisible="{Binding Actions.HasReceipt}">
-            <Text Text="EXECUTION RECEIPT" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="EXECUTION RECEIPT" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
             <Text Text="{Binding Actions.ReceiptSummary}" FontSize="12" TextWrapping="Wrap" />
           </Container>
         </Container>
 
         <Container Row="2" Type="Vertical Stack" Padding="12 10" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0">
-          <Text Text="{Binding Actions.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="{Binding Actions.Status}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
       </Container>
     </Page>

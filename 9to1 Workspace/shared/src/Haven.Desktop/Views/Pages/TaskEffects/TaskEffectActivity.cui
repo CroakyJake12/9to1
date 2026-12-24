@@ -17,7 +17,7 @@
                    BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
           <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
             <Text id="task-effects-title" Text="Task activity" FontSize="15" FontWeight="750" />
-            <Text id="task-effects-subtitle" Text="{Binding Effects.Subtitle}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Text id="task-effects-subtitle" Text="{Binding Effects.Subtitle}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           </Container>
           <Button id="effects-lookup-toggle" Column="1" Action="effects.toggle-lookup" AccessibleName="Find task activity" Tooltip="Find task by name or ID"
                   Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="4" Chromeless="True" CornerRadius="10">⌕</Button>
@@ -30,7 +30,7 @@
           <Container Type="Wrap" CellGap="6">
             <Repeat Source="{Binding Effects.Filters}" As="filter" Key="{Binding filter.Key}">
               <Button Action="effects.filter" Content="{Binding filter.Label}" Selected="{Binding filter.Selected}"
-                      MinHeight="28" Padding="10 4" CornerRadius="14" FontSize="11" FontWeight="650" />
+                      MinHeight="28" Padding="10 4" CornerRadius="14" FontSize="12" FontWeight="650" />
             </Repeat>
           </Container>
           <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" IsVisible="{Binding Effects.LookupOpen}">
@@ -54,16 +54,16 @@
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
                 <Text Text="{Binding entry.Description}" FontSize="13" FontWeight="700" TextWrapping="Wrap" VerticalAlignment="Center" />
                 <Container Column="1" Type="Horizontal Stack" Padding="8 2" Background="{Resource CuiPanel2Brush}" CornerRadius="10">
-                  <Text Text="{Binding entry.StateLabel}" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text Text="{Binding entry.StateLabel}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
               </Container>
-              <Text Text="{Binding entry.PathSummary}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-              <Text Text="{Binding entry.ReceiptLine}" FontSize="11" TextWrapping="Wrap" IsVisible="{Binding entry.HasReceipt}" />
-              <Text Text="{Binding entry.NoteLine}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" IsVisible="{Binding entry.HasNote}" />
+              <Text Text="{Binding entry.PathSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Text Text="{Binding entry.ReceiptLine}" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding entry.HasReceipt}" />
+              <Text Text="{Binding entry.NoteLine}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" IsVisible="{Binding entry.HasNote}" />
               <Container Type="Wrap" CellGap="6">
-                <Button Action="effects.open-entry" Content="Details" MinHeight="28" Padding="10 4" CornerRadius="10" FontSize="11" />
+                <Button Action="effects.open-entry" Content="Details" MinHeight="28" Padding="10 4" CornerRadius="10" FontSize="12" />
                 <Button Action="effects.retry" Content="Retry" IsVisible="{Binding entry.CanRetry}" AccentRole="Primary"
-                        MinHeight="28" Padding="10 4" CornerRadius="10" FontSize="11" />
+                        MinHeight="28" Padding="10 4" CornerRadius="10" FontSize="12" />
               </Container>
             </Container>
           </Repeat>
@@ -71,9 +71,9 @@
 
         <Container Row="3" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="12 10"
                    Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0">
-          <Text id="task-effects-status" Text="{Binding Effects.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+          <Text id="task-effects-status" Text="{Binding Effects.Status}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
           <Button id="effects-refresh" Column="1" Action="effects.refresh" Content="Refresh"
-                  Interactive="{Binding Effects.CanRefresh}" MinHeight="30" Padding="10 4" CornerRadius="10" FontSize="11" />
+                  Interactive="{Binding Effects.CanRefresh}" MinHeight="30" Padding="10 4" CornerRadius="10" FontSize="12" />
         </Container>
       </Container>
     </Page>

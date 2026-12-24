@@ -18,8 +18,8 @@
       </Container>
       <Container Type="Vertical Stack" RowSpan="2" id="automation-library-atlas-rail" Padding="12" CellGap="12" VerticalScrolling="True" HorizontalScrolling="False" Background="{Resource CuiPanelBrush}">
         <Text Text="Automations" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
-        <Text Text="LIBRARY" FontSize="11" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-        <Input id="automation-library-search" Type="Text" PlaceholderText="Search names and instructions" AccessibleName="Search saved automations" Value="{Binding Search, Mode=TwoWay}" Interactive="{Binding CanRefresh}" MinHeight="36" />
+        <Text Text="LIBRARY" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+        <Input id="automation-library-search" Type="Text" PlaceholderText="Search automations" AccessibleName="Search saved automations" Value="{Binding Search, Mode=TwoWay}" Interactive="{Binding CanRefresh}" MinHeight="38" />
         <Container Type="Vertical Stack" CellGap="8">
           <Button id="automation-library-refresh" action="refresh" Interactive="{Binding CanRefresh}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Search and refresh</Button>
           <Button id="automation-library-archives" action="archives" Text="{Binding ArchiveLabel}" Interactive="{Binding CanRefresh}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600" />
@@ -41,10 +41,12 @@
           <Text Text="Create an Automation Draft" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
           <Text Text="Save the first step: a named, disabled Automation with an empty canonical graph Draft. Home reviews the graph and saved definition separately. This does not configure a schedule or run the Automation." TextWrapping="Wrap" FontWeight="550" />
           <Input id="automation-library-new-name" Type="Text" PlaceholderText="Name your new Automation" Value="{Binding NewAutomationName, Mode=TwoWay}" Interactive="{Binding CanNameNewAutomation}" AccessibleName="New Automation name" MinHeight="36" />
-          <Button id="automation-library-create-draft" action="create-draft" Interactive="{Binding CanCreateDraft}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600" AccentRole="Primary">Create Draft for Home review</Button>
-          <Button id="automation-library-discard-new" action="discard-new" Interactive="{Binding CanDiscardNew}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Discard unsaved name</Button>
+          <Container Type="Wrap" CellGap="8">
+            <Button id="automation-library-create-draft" action="create-draft" Interactive="{Binding CanCreateDraft}" HorizontalAlignment="Left" MinHeight="38" CornerRadius="12" Padding="16,8" FontSize="13" FontWeight="700" AccentRole="Primary">Create Draft</Button>
+            <Button id="automation-library-discard-new" action="discard-new" Interactive="{Binding CanDiscardNew}" HorizontalAlignment="Left" MinHeight="38" CornerRadius="12" Padding="14,8" FontSize="13" FontWeight="600">Discard name</Button>
+            <Button id="automation-library-refresh-creations" action="refresh-creations" Interactive="{Binding CanRefreshCreations}" HorizontalAlignment="Left" MinHeight="38" CornerRadius="12" Padding="14,8" FontSize="13" FontWeight="600">Check creations</Button>
+          </Container>
           <Text id="automation-library-creation-status" Text="{Binding CreationStatus}" TextWrapping="Wrap" AccessibleName="Automation creation status" FontWeight="550" />
-          <Button id="automation-library-refresh-creations" action="refresh-creations" Interactive="{Binding CanRefreshCreations}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Check original creations</Button>
           <Text Text="After an interruption, refresh the saved library, then check the original creation. Recovery observes the same IDs and receipts; it does not repeat graph publication or run the Automation." TextWrapping="Wrap" FontWeight="550" />
           <Repeat Source="{Binding CreationRows}" As="creation" Key="{Binding creation.Key}">
             <Container Type="Vertical Stack" CellGap="4" Margin="0,0,0,8">
@@ -65,7 +67,10 @@
           </Container>
           <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding HasRunHistorySource}" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="16">
             <Text Text="Saved run history" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <Button id="automation-library-refresh-runs" action="refresh-runs" Interactive="{Binding CanRefreshRuns}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Refresh run history</Button>
+            <Container Type="Wrap" CellGap="8">
+              <Button id="automation-library-refresh-runs" action="refresh-runs" Interactive="{Binding CanRefreshRuns}" HorizontalAlignment="Left" MinHeight="38" CornerRadius="12" Padding="14,8" FontSize="13" FontWeight="600">Refresh history</Button>
+              <Button id="automation-library-older-runs" action="older-runs" Interactive="{Binding CanOlderRuns}" HorizontalAlignment="Left" MinHeight="38" CornerRadius="12" Padding="14,8" FontSize="13" FontWeight="600">Older runs</Button>
+            </Container>
             <Text Text="{Binding RunHistoryPageLabel}" FontWeight="SemiBold" TextWrapping="Wrap" />
             <Text id="automation-library-run-history-status" Text="{Binding RunHistoryStatus}" TextWrapping="Wrap" AccessibleName="Saved run history status" FontWeight="550" />
             <Repeat Source="{Binding RunHistoryRows}" As="savedRun" Key="{Binding savedRun.Key}">
@@ -77,8 +82,7 @@
                 <Text Text="{Binding savedRun.Content}" TextWrapping="Wrap" FontWeight="550" />
               </Container>
             </Repeat>
-            <Button id="automation-library-older-runs" action="older-runs" Interactive="{Binding CanOlderRuns}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Older saved runs</Button>
-            <Text Text="Saved lifecycle facts are shown with their original Run IDs and pinned revisions. Result and error contents, inputs, outputs and continuation details are hidden here. Reading history does not run, retry or change a workflow." TextWrapping="Wrap" FontWeight="550" />
+            <Text Text="Lifecycle facts keep their original Run IDs and revisions. Inputs, outputs and error details are hidden here." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" FontWeight="550" />
           </Container>
           <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding HasStoredGraph}" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="16">
             <Button id="automation-open-graph-editor" action="open-graph-editor" Interactive="{Binding CanOpenGraphEditor}" MinHeight="34" CornerRadius="9" Padding="10,6" FontSize="12" FontWeight="600">Open graph Draft editor</Button>

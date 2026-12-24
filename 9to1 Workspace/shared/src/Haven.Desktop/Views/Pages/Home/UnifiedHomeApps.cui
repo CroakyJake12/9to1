@@ -60,7 +60,7 @@
         </Container>
         <Container id="home-apps-pinned-section" Type="Vertical Stack" CellGap="12" IsVisible="{Binding apps.hasPinned}">
           <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="16">
-            <Text Text="PINNED" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="PINNED" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
             <Text Column="1" Text="Drag or use the arrow controls to reorder" FontSize="12" TextWrapping="Wrap"
                   TextAlignment="Right" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
@@ -99,14 +99,14 @@
         </Container>
         <Container id="home-apps-catalogue-section" Type="Vertical Stack" CellGap="20" Margin="0 28 0 0">
           <Container Type="Grid" ColumnSizes="1fr Auto">
-            <Text Text="{Binding apps.catalogueHeading, fallback=ALL APPS}" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="{Binding apps.catalogueHeading, fallback=ALL APPS}" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Repeat Source="{Binding apps.hubs}" As="hub" Key="{Binding hub.key}" Panel="Vertical Stack">
             <Container id="home-apps-hub" Type="Vertical Stack" CellGap="12" Margin="0 0 0 24">
               <Container Type="Horizontal Stack" CellGap="10">
                 <Text Text="{Binding hub.name}" FontSize="17" FontWeight="750" VerticalAlignment="Center" />
                 <Container Type="Overlay" Background="{Resource CuiPanel2Brush}" CornerRadius="8" MinWidth="23" Height="23" Padding="5 2">
-                  <Text Text="{Binding hub.count}" FontSize="11" FontWeight="650" TextAlignment="Center" VerticalAlignment="Center"
+                  <Text Text="{Binding hub.count}" FontSize="12" FontWeight="650" TextAlignment="Center" VerticalAlignment="Center"
                         Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
               </Container>

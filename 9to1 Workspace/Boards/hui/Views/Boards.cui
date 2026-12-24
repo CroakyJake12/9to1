@@ -3,5 +3,5 @@
   <Text Row="1" Content="Structured board · local first" Foreground="TextSecondary" FontSize="12" />
   <Container Name="BoardToolbar" Row="2" Layout="Horizontal" Width="100%" Gap="8px" />
   <Container Name="BoardLanes" Row="3" Layout="Horizontal" Width="100%" Height="100%" Overflow="Scroll" Clip="true" Gap="12px" />
-  <Text Name="Status" Row="4" Content="" Foreground="TextSecondary" FontSize="11" Visibility="Collapsed" />
+  <Text Name="Status" Row="4" Content="" Foreground="TextSecondary" FontSize="12" Visibility="Collapsed" />
 </Page>

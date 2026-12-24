@@ -136,13 +136,13 @@
                 <Repeat Source="{Binding RecommendedModels}" As="model" Key="{Binding model.Key}">
                   <Container id="dashboard-model-card" Row="{Binding model.Row}" Column="{Binding model.Column}" Type="Grid" RowSizes="Auto 1fr Auto" Padding="16" CellGap="14" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
                     <Container Type="Vertical Stack" CellGap="5">
-                      <Text Text="{Binding model.Publisher}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                      <Text Text="{Binding model.Publisher}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                       <Text Text="{Binding model.Name}" FontSize="17" FontWeight="SemiBold" Foreground="{Resource CuiTextBrush}" TextWrapping="Wrap" />
                     </Container>
                     <Container Row="1" Type="Vertical Stack" CellGap="6">
                       <Text Text="{Binding model.FitLabel}" FontWeight="SemiBold" Foreground="{Resource CuiAccentBrush}" TextWrapping="Wrap" />
                       <Text Text="{Binding model.DownloadSize}" FontSize="12" Foreground="{Resource CuiTextBrush}" />
-                      <Text Text="{Binding model.Format}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                      <Text Text="{Binding model.Format}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                       <Text Text="{Binding model.Explanation}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                     </Container>
                     <Button id="dashboard-model-review" Row="2" action="ReviewModel" Content="Review &amp; install" AccessibleName="Review this recommended model and its verified download" HorizontalAlignment="Left" />
@@ -174,7 +174,7 @@
     <Container id="dashboard-widget-card" Type="Grid" RowSizes="Auto 1fr Auto" Padding="16" CellGap="10" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" ClipToBounds="True">
       <Container id="widget-drag-handle" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Tooltip="{Binding Description}">
         <Text Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
-        <Text Column="1" Text="{Binding Badge}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+        <Text Column="1" Text="{Binding Badge}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
       </Container>
       <Container Row="1" Type="Vertical Stack" CellGap="5">
         <Text Text="{Binding Primary}" FontSize="28" FontWeight="SemiBold" Foreground="{Resource CuiTextBrush}" TextTrimming="CharacterEllipsis" />

@@ -182,8 +182,8 @@ internal static class AdaptiveToolbar
                 "ListControlHint" => listRow ? "List type changes are unavailable for individual list items." : "List type",
                 "CanUseProperties" => capability.Properties,
                 "PropertiesSelected" => _owner.Get("AdaptivePropertiesVisible") is true,
-                "StyleNames" => target.StyleList.Select(item => item.Id == "normal" ? "Paragraph" : item.Id.StartsWith("heading-", StringComparison.Ordinal) ? "Heading " + item.Id[8..] : item.Name).ToArray(),
-                "StyleIndex" => target.StyleList.ToList().FindIndex(item => item.Id == block?.StyleId),
+                "StyleNames" => OrderedStyles(target).Select(item => item.Id == "normal" ? "Paragraph" : item.Id.StartsWith("heading-", StringComparison.Ordinal) ? "Heading " + item.Id[8..] : item.Name).ToArray(),
+                "StyleIndex" => OrderedStyles(target).ToList().FindIndex(item => item.Id == block?.StyleId),
                 "FontDraft" => _fontDraft ?? fontValues.Font,
                 "SizeDraft" => _sizeDraft ?? fontValues.Size,
                 "TextColor" => Brush(colors.Foreground),
@@ -243,6 +243,13 @@ internal static class AdaptiveToolbar
             }
         }
 
+        private static IReadOnlyList<RichStyleView> OrderedStyles(BoardsViewModel target) =>
+            target.StyleList
+                .OrderBy(item => item.Id == "normal" ? 0
+                    : item.Id.StartsWith("heading-", StringComparison.Ordinal) && int.TryParse(item.Id[8..], out var h) ? h
+                    : 100)
+                .ToArray();
+
         private static Avalonia.Media.IBrush Brush(string? value) =>
             !string.IsNullOrWhiteSpace(value) && BoardsTheme.TryBrush(value, out var brush) ? brush : Avalonia.Media.Brushes.Transparent;
 
@@ -265,7 +272,9 @@ internal static class AdaptiveToolbar
                 case "FontDraft": _fontDraft = value as string; return true;
                 case "SizeDraft": _sizeDraft = value as string; return true;
                 case "StyleIndex" when value is int index && index >= 0 && index < Target.StyleList.Count:
-                    _ = Target.ApplyStyleToSelectedAsync(Target.StyleList[index].Id); return true;
+                    var ordered = OrderedStyles(Target);
+                    if (index < ordered.Count) _ = Target.ApplyStyleToSelectedAsync(ordered[index].Id);
+                    return true;
                 default: return Target.TrySetValue(key, value);
             }
         }
@@ -305,6 +314,7 @@ internal static class AdaptiveToolbar
                 case "ListNumbered": await target.ConvertSelectedKindAsync("numbered"); break;
                 case "ListChecklist": await target.ConvertSelectedKindAsync("checklist"); break;
                 case "FontDefault": target.SetSelectedFontFamily(string.Empty); break;
+                case "FontMontserrat": target.SetSelectedFontFamily("Montserrat"); break;
                 case "FontInter": target.SetSelectedFontFamily("Inter"); break;
                 case "FontGeorgia": target.SetSelectedFontFamily("Georgia"); break;
                 case "FontSegoe": target.SetSelectedFontFamily("Segoe UI"); break;
@@ -329,7 +339,7 @@ internal static class AdaptiveToolbar
                     else await target.DispatchAsync(command, parameter, cancellationToken);
                     break;
             }
-            if (command is "FontDefault" or "FontInter" or "FontGeorgia" or "FontSegoe" or "FontTimes" or "FontMono")
+            if (command is "FontDefault" or "FontMontserrat" or "FontInter" or "FontGeorgia" or "FontSegoe" or "FontTimes" or "FontMono")
                 _fontDraft = null;
             if (command is "FontSmaller" or "FontBigger" || command.StartsWith("Size", StringComparison.Ordinal))
                 _sizeDraft = null;

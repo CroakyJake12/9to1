@@ -22,11 +22,11 @@
     <Action name="RestoreTrashedPage" command="RestoreTrashedPage" parameter="{Binding entry.Target}" />
   </Actions>
   <Page>
-    <Container Type="Grid" ColumnSizes="256 1fr" RowSizes="Auto 1fr" Background="{Resource CuiWorkspaceMaterial}">
+    <Container Type="Grid" ColumnSizes="284 1fr" RowSizes="Auto 1fr" Background="{Resource CuiWorkspaceMaterial}">
       <!-- One document identity menu on both standalone and embedded Boards. -->
       <Container Type="Overlay" ID="TopBar" Row="0" Column="0" ColumnSpan="2" Padding="24 8" Background="Transparent" BorderWidth="0">
         <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="14">
-          <Container Type="Grid" ID="TopBarLeft" Column="0" ColumnSizes="Auto 1fr Auto Auto" CellGap="4" Width="232" MaxWidth="232" HorizontalAlignment="Left" VerticalAlignment="Center">
+          <Container Type="Grid" ID="TopBarLeft" Column="0" ColumnSizes="Auto 1fr Auto Auto" CellGap="4" Width="260" MaxWidth="260" HorizontalAlignment="Left" VerticalAlignment="Center">
             <Image ID="BoardsAppIcon" Column="0" Source="ownerbrand:boards" Width="24" Height="24" VerticalAlignment="Center" AccessibleName="Boards" />
             <Container Type="Vertical Stack" Column="1" CellGap="1">
               <Container Type="Menu" ID="BoardSwitcherMenu" HorizontalAlignment="Left">
@@ -58,7 +58,7 @@
                   <Button Type="Menu Item" Content="Exit" Action="CloseWindow" Active="{Binding IsStandalonePresentation}" />
                 </Button>
               </Container>
-              <Text ID="SaveState" Text="{Binding SaveStateText}" FontSize="11" Margin="8 0 0 0" TextTrimming="CharacterEllipsis" MaxWidth="340" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Save state" Active="{Binding ShowEditor}" />
+              <Text ID="SaveState" Text="{Binding SaveStateText}" FontSize="12" Margin="8 0 0 0" TextTrimming="CharacterEllipsis" MaxWidth="340" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Save state" Active="{Binding ShowEditor}" />
             </Container>
             <Button ID="UndoButton" Column="2" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" Action="Undo" Interactive="{Binding CanUndo}" AccessibleName="Undo" Tooltip="Undo (Ctrl+Z)" ><Image Source="icon:undo" Width="18" Height="18" AccessibleName="Undo" /></Button>
             <Button ID="RedoButton" Column="3" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" Action="Redo" Interactive="{Binding CanRedo}" AccessibleName="Redo" Tooltip="Redo (Ctrl+Y)" ><Image Source="icon:redo" Width="18" Height="18" AccessibleName="Redo" /></Button>
@@ -103,7 +103,7 @@
             <Container Type="Vertical Stack" ID="NavHost" />
           </Container>
           <Container Type="Menu" Row="4" Margin="0 8 0 4" Padding="0">
-            <Button Type="Menu Item" Content="+ Add" Width="184" HorizontalAlignment="Center" Interactive="{Binding CanEdit}" FontWeight="SemiBold" FontSize="14" AccessibleName="Add page or section" ID="AddNewButton" Padding="16 10" Background="{Resource CuiAccentBrush}" Foreground="{Resource CuiAccentInkBrush}" BorderWidth="0" CornerRadius="18">
+            <Button Type="Menu Item" Content="+ Add" Width="220" HorizontalAlignment="Center" HorizontalContentAlignment="Center" Interactive="{Binding CanEdit}" FontWeight="SemiBold" FontSize="14" AccessibleName="Add page or section" ID="AddNewButton" Padding="16 10" Background="{Resource CuiAccentBrush}" Foreground="{Resource CuiAccentInkBrush}" BorderWidth="0" CornerRadius="18">
               <Button Type="Menu Item" Content="New page in this section" Action="AddPage" AccessibleName="Create a page in the current section" />
               <Button Type="Menu Item" Content="New section" Action="AddSection" AccessibleName="Create a new section in this Board" />
               <Button Type="Menu Item" Content="Attach existing Write document…" Action="AddWritePage" Interactive="{Binding CanAddWritePage}" AccessibleName="Attach an existing Write document as a page" />
@@ -138,7 +138,7 @@
                      Column="1" ID="CurrentPageTab" VerticalAlignment="Center"
                      Background="{Resource CuiPanel2Brush}"
                      BorderThickness="1" BorderBrush="{Resource CuiLineBrush}" CornerRadius="6">
-            <Text Column="0" Text="{Binding PageTypeLabel, fallback=Page}" FontSize="11" VerticalAlignment="Center"
+            <Text Column="0" Text="{Binding PageTypeLabel, fallback=Page}" FontSize="12" VerticalAlignment="Center"
                   AccessibleName="Page type" />
             <Text Column="1" Text="{Binding PageTitle, fallback=Page}" FontSize="13" VerticalAlignment="Center"
                   TextTrimming="CharacterEllipsis" AccessibleName="Open page name" />
@@ -510,7 +510,7 @@
                   <Button Action="ApplySectionIconColor" Selected="{Binding color.IsSelected}" AccessibleName="{Binding color.AccessibleName}" Tooltip="{Binding color.Name}" Padding="6 4">
                     <Container Type="Horizontal Stack" CellGap="5" VerticalAlignment="Center">
                       <Container Type="Overlay" Width="14" Height="14" CornerRadius="7" Background="{Binding color.Preview}" />
-                      <Text Text="{Binding color.Name}" FontSize="11" VerticalAlignment="Center" />
+                      <Text Text="{Binding color.Name}" FontSize="12" VerticalAlignment="Center" />
                     </Container>
                   </Button>
                 </Repeat>
@@ -553,7 +553,7 @@
                     <Button ID="ApplyGeneratedSectionIconButton" Action="ApplyGeneratedSectionIcon" AccessibleName="Apply generated section icon option" Tooltip="{Binding generated.ModelLabel}" Width="76" Height="66" Padding="5">
                       <Container Type="Vertical Stack" CellGap="3" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <Image ID="GeneratedSectionIconPreviewImage" Source="{Binding generated.Preview}" Width="28" Height="28" HorizontalAlignment="Center" AccessibleName="Generated section icon preview" />
-                        <Text Text="{Binding generated.ModelLabel}" FontSize="11" HorizontalAlignment="Center" />
+                        <Text Text="{Binding generated.ModelLabel}" FontSize="12" HorizontalAlignment="Center" />
                       </Container>
                     </Button>
                   </Repeat>
@@ -563,7 +563,7 @@
                     <Button Action="ApplySectionIconChoice" Selected="{Binding icon.IsSelected}" AccessibleName="{Binding icon.AccessibleName}" Tooltip="{Binding icon.Label}" Width="88" Height="68" Padding="5">
                       <Container Type="Vertical Stack" CellGap="3" VerticalAlignment="Center" HorizontalAlignment="Center">
                         <Image Source="{Binding icon.Preview}" Width="22" Height="22" HorizontalAlignment="Center" AccessibleName="{Binding icon.AccessibleName}" />
-                        <Text Text="{Binding icon.Label}" FontSize="11" TextWrapping="Wrap" HorizontalAlignment="Center" />
+                        <Text Text="{Binding icon.Label}" FontSize="12" TextWrapping="Wrap" HorizontalAlignment="Center" />
                       </Container>
                     </Button>
                   </Repeat>
@@ -572,7 +572,7 @@
                 </Container>
               </Container>
             </Container>
-            <Text Row="7" Text="Emoji and built-in icons are available offline. Suggestions send only the section name to your selected Home model; Board content is not sent. A suggestion is saved only when you apply its preview." FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Text Row="7" Text="Emoji and built-in icons are available offline. Suggestions send only the section name to your selected Home model; Board content is not sent. A suggestion is saved only when you apply its preview." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           </Container>
         </Container>
       </Container>

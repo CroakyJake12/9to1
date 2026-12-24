@@ -81,7 +81,7 @@
                 <Container id="tasks-tile-details" Type="Vertical Stack" CellGap="6" accessible-name="Task diagnostics">
                   <Text id="tasks-tile-observation" text="{Binding task.observationText}" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   <Text id="tasks-tile-checkpoint" text="{Binding task.checkpoint}" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                  <Text id="tasks-tile-identity" text="{Binding task.identity}" foreground="{Resource CuiTextSoftBrush}" font-size="11" TextWrapping="Wrap" accessible-name="Canonical task and run identities" />
+                  <Text id="tasks-tile-identity" text="{Binding task.identity}" foreground="{Resource CuiTextSoftBrush}" font-size="12" TextWrapping="Wrap" accessible-name="Canonical task and run identities" />
                 </Container>
               </If>
               <Container Type="Vertical Stack" Height="1" Background="{Resource CuiLineBrush}" />

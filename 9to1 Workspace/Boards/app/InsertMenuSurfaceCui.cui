@@ -7,9 +7,9 @@
         <Container Type="Vertical Stack" ID="InsertMenuContents" CellGap="0" />
         <Container Type="Separator" Height="1" Background="{Resource CuiLineBrush}" />
         <Container Type="Horizontal Stack" CellGap="15" Padding="8 4 8 3">
-          <Text Text="↑ ↓ Choose" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
-          <Text Text="↵ Insert" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
-          <Text Text="Esc Close" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="↑ ↓ Choose" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="↵ Insert" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="Esc Close" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
       </Container>
     </Container>

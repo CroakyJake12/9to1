@@ -306,7 +306,7 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
         RibbonContent.Add(UndoButton);
         RibbonContent.Add(RedoButton);
         RibbonContent.Add(SaveButton);
-        var insert = Btn("Write.Toolbar.Insert", "Insert", ButtonVariant.Primary);
+        var insert = Btn("Write.Toolbar.Insert", "Insert", ButtonVariant.Ghost);
         insert.Accessibility.Description = "Open the insert catalogue";
         insert.Invoked += (_, _) => OwnOriginalCallback(OpenInsertCatalogue);
         RibbonContent.Add(insert);
@@ -399,12 +399,20 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
             DocumentHost.Add(BuildAtlasLibrary());
             return;
         }
-        DocumentHost.SetValue(HavenProperties.Gap, HavenLength.Px(0));
-        var documentActions = Pill("Write.Document.Actions");
+        DocumentHost.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        var documentActions = new Container { Name = "Write.Document.Actions", Layout = HavenLayout.Horizontal };
+        documentActions.SetValue(HavenProperties.Gap, HavenLength.Px(6));
+        documentActions.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 0px 6px 0px"));
         documentActions.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
-        var library = Btn("Write.Pill.Library", "Library");
+        var library = Btn("Write.Pill.Library", "Library", ButtonVariant.Ghost);
+        library.SetValue(HavenProperties.MinHeight, HavenLength.Px(28));
+        library.SetValue(HavenProperties.Padding, HavenThickness.Parse("4px 10px"));
+        library.SetValue(HavenProperties.FontSize, 12.5d);
         library.Invoked += (_, _) => OwnOriginalCallback(() => { LibraryRequested?.Invoke(this, EventArgs.Empty); });
-        var save = Btn("Write.Pill.Save", "Save", ButtonVariant.Primary);
+        var save = Btn("Write.Pill.Save", "Save", ButtonVariant.Ghost);
+        save.SetValue(HavenProperties.MinHeight, HavenLength.Px(28));
+        save.SetValue(HavenProperties.Padding, HavenThickness.Parse("4px 10px"));
+        save.SetValue(HavenProperties.FontSize, 12.5d);
         save.Invoked += (_, _) => OwnOriginalCallback(() => { SaveRequested?.Invoke(this, EventArgs.Empty); });
         documentActions.Add(library); documentActions.Add(save); DocumentHost.Add(documentActions);
         DocumentSurface.SetEditor(_editor); DocumentHost.Add(DrawingHost);

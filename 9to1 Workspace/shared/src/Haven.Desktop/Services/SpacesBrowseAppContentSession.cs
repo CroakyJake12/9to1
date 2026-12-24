@@ -1453,8 +1453,11 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             token.ThrowIfCancellationRequested();
             if (acquisition is null)
             {
-                chat?.SetAssistantCatalogue(null, "Assistants is not ready in this Home profile. Complete setup and retry.");
-                ReportWorkspaceActionRefusal("Assistants is not ready in this Home profile. Complete setup and retry.");
+                var notReady = OperatingSystem.IsLinux()
+                    ? "Assistants isn't available on this Linux host yet — the local Spaces package observer hasn't been connected (tracked under R-0030)."
+                    : "Assistants is not ready in this Home profile. Complete setup and retry.";
+                chat?.SetAssistantCatalogue(null, notReady);
+                ReportWorkspaceActionRefusal(notReady);
                 if (chat is null) await RestoreSpacesAfterAssistantRefusalAsync(token);
                 return;
             }

@@ -234,7 +234,7 @@
        finish starting") on every launch. Placed on the publish-root project
        because Content items in the referenced Canvas library do not flow
        into the publish output. -->
-  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64' and Exists('..\..\..\Canvas\rnote-poc\target\release\libcakeos_canvas_rnote_poc.so')">
+  <ItemGroup Condition="('$(RuntimeIdentifier)' == 'linux-x64' or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Linux')) and '$(Platform)' != 'arm64' and '$(Platform)' != 'ARM64' and '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64')) and Exists('..\..\..\Canvas\rnote-poc\target\release\libcakeos_canvas_rnote_poc.so')">
     <Content Include="..\..\..\Canvas\rnote-poc\target\release\libcakeos_canvas_rnote_poc.so">
       <Link>libcakeos_canvas_rnote_poc.so</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

@@ -49,7 +49,7 @@
                 <Container id="conversation-tools-container-013" Type="Grid" ColumnSizes="20 1fr Auto" CellGap="9" Padding="4 7" CornerRadius="8">
                   <Text id="conversation-tools-text-014" Text="{Binding step.Number}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
                   <Text id="conversation-tools-text-015" Column="1" Text="{Binding step.Title}" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Tooltip="{Binding step.Title}" />
-                  <Text id="conversation-tools-text-016" Column="2" Text="{Binding step.State}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="conversation-tools-text-016" Column="2" Text="{Binding step.State}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
               </Repeat>
             </Container>
@@ -63,7 +63,7 @@
               <Repeat id="conversation-tools-repeat-024" Source="{Binding Tools.DelegatedRows}" As="child" Key="{Binding child.Id}">
                 <Container id="conversation-tools-container-025" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="6">
                   <Text id="conversation-tools-text-026" Text="{Binding child.Title}" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Tooltip="{Binding child.Title}" />
-                  <Text id="conversation-tools-text-027" Column="1" Text="{Binding child.State}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="conversation-tools-text-027" Column="1" Text="{Binding child.State}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
               </Repeat>
             </Container>
@@ -74,7 +74,7 @@
               <Image id="conversation-tools-image-030" Source="avares://Haven/Assets/SpacesRail/spaces-rail-core-browse.svg" Width="18" Height="18" VerticalAlignment="Center" />
               <Container id="conversation-tools-container-031" Column="1" Type="Vertical Stack" CellGap="2">
                 <Text id="conversation-tools-text-032" Text="Action graph" FontSize="13" FontWeight="750" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                <Text id="conversation-tools-text-033" Text="Recorded steps and parent links" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="conversation-tools-text-033" Text="Recorded steps and parent links" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
               <Image id="conversation-tools-image-034" Column="2" Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Width="12" Height="12" VerticalAlignment="Center" />
             </Container>
@@ -84,7 +84,7 @@
               <Image id="conversation-tools-image-036" Source="avares://Haven/Assets/SpacesRail/spaces-rail-core-agent.svg" Width="18" Height="18" VerticalAlignment="Center" />
               <Container id="conversation-tools-container-037" Column="1" Type="Vertical Stack" CellGap="2">
                 <Text id="conversation-tools-text-038" Text="Task workspace" FontSize="13" FontWeight="750" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                <Text id="conversation-tools-text-039" Text="Open the workspace linked to this conversation" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="conversation-tools-text-039" Text="Open the workspace linked to this conversation" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
               <Image id="conversation-tools-image-040" Column="2" Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Width="12" Height="12" VerticalAlignment="Center" />
             </Container>
@@ -94,7 +94,7 @@
               <Image id="conversation-tools-image-042" Source="avares://Haven/Assets/SpacesRail/spaces-rail-core-research.svg" Width="18" Height="18" VerticalAlignment="Center" />
               <Container id="conversation-tools-container-043" Column="1" Type="Vertical Stack" CellGap="2">
                 <Text id="conversation-tools-text-044" Text="Recorded work" FontSize="13" FontWeight="750" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                <Text id="conversation-tools-text-045" Text="Tool activity from these messages" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="conversation-tools-text-045" Text="Tool activity from these messages" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
               <Image id="conversation-tools-image-046" Column="2" Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Width="12" Height="12" VerticalAlignment="Center" />
             </Container>
@@ -104,7 +104,7 @@
               <Image id="conversation-tools-image-048" Source="avares://Haven/Assets/SpacesRail/spaces-rail-core-chat.svg" Width="18" Height="18" VerticalAlignment="Center" />
               <Container id="conversation-tools-container-049" Column="1" Type="Vertical Stack" CellGap="2">
                 <Text id="conversation-tools-text-050" Text="Saved context summaries" FontSize="13" FontWeight="750" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                <Text id="conversation-tools-text-051" Text="Retained conversation compactions" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="conversation-tools-text-051" Text="Retained conversation compactions" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
               <Image id="conversation-tools-image-052" Column="2" Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Width="12" Height="12" VerticalAlignment="Center" />
             </Container>
@@ -114,7 +114,7 @@
               <Image id="conversation-tools-image-054" Source="avares://Haven/Assets/SpacesRail/spaces-rail-book.svg" Width="18" Height="18" VerticalAlignment="Center" />
               <Container id="conversation-tools-container-055" Column="1" Type="Vertical Stack" CellGap="2">
                 <Text id="conversation-tools-text-056" Text="Outputs" FontSize="13" FontWeight="750" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                <Text id="conversation-tools-text-057" Text="Output references from the current work" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="conversation-tools-text-057" Text="Output references from the current work" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
               <Image id="conversation-tools-image-058" Column="2" Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Width="12" Height="12" VerticalAlignment="Center" />
             </Container>
@@ -124,7 +124,7 @@
               <Image id="conversation-tools-image-060" Source="avares://Haven/Assets/SpacesRail/spaces-rail-core-assistant.svg" Width="18" Height="18" VerticalAlignment="Center" />
               <Container id="conversation-tools-container-061" Column="1" Type="Vertical Stack" CellGap="2">
                 <Text id="conversation-tools-text-062" Text="Delegated work" FontSize="13" FontWeight="750" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                <Text id="conversation-tools-text-063" Text="Recorded child tasks and their states" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="conversation-tools-text-063" Text="Recorded child tasks and their states" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
               <Image id="conversation-tools-image-064" Column="2" Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Width="12" Height="12" VerticalAlignment="Center" />
             </Container>
@@ -153,7 +153,7 @@
               <Container id="conversation-tools-container-075" Type="Vertical Stack" CellGap="2">
                 <Text id="conversation-tools-text-076" Text="{Binding activity.Title}" FontWeight="750" FontSize="12" TextWrapping="Wrap" />
                 <Text id="conversation-tools-text-077" Text="{Binding activity.Detail}" FontSize="12" TextWrapping="Wrap" />
-                <Text id="conversation-tools-text-078" Text="{Binding activity.Meta}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="conversation-tools-text-078" Text="{Binding activity.Meta}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
             </Repeat>
           </Container>
@@ -171,7 +171,7 @@
             <Repeat id="conversation-tools-repeat-087" Source="{Binding Tools.DelegatedRows}" As="child" Key="{Binding child.Id}">
               <Container id="conversation-tools-container-088" Type="Vertical Stack" CellGap="3">
                 <Text id="conversation-tools-text-089" Text="{Binding child.Title}" FontWeight="750" FontSize="12" TextWrapping="Wrap" />
-                <Text id="conversation-tools-text-090" Text="{Binding child.State}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="conversation-tools-text-090" Text="{Binding child.State}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
             </Repeat>
           </Container>

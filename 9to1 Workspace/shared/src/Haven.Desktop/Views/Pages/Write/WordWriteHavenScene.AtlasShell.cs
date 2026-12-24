@@ -401,7 +401,7 @@ internal sealed partial class WordWriteHavenScene
         SectionsViewPagesButton.Variant = view == WriteDocumentView.Pages ? ButtonVariant.Primary : ButtonVariant.Ghost;
         SectionsViewBookButton.Variant = view == WriteDocumentView.Book ? ButtonVariant.Primary : ButtonVariant.Ghost;
         SectionsFooterCounts.Content =
-            $"{_editor.Document.Sections.Count} sections · {_editor.Statistics.Words} words";
+            $"{_editor.Document.Sections.Count} {(_editor.Document.Sections.Count == 1 ? "section" : "sections")} · {_editor.Statistics.Words} {(_editor.Statistics.Words == 1 ? "word" : "words")}";
     }
 
     private void UpdatePagePosition()
