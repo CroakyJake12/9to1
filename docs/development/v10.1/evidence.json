@@ -2190,6 +2190,14 @@
       "V10-REQ-02001",
       "V10-REQ-02002",
       "V10-REQ-02003"
+    ],
+    "forms.maths-graphs-uploads-structured": [
+      "V10-REQ-02004",
+      "V10-REQ-02005",
+      "V10-REQ-02006",
+      "V10-REQ-02007",
+      "V10-REQ-02008",
+      "V10-REQ-02009"
     ]
   },
   "product_checks": [

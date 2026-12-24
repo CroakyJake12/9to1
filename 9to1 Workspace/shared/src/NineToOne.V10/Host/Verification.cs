@@ -300,6 +300,7 @@ public sealed class VerificationRunner
         await Add(checks, "forms.field-inspector-owner-capabilities", FormsFieldInspectorOwnerCapabilitiesAsync).ConfigureAwait(false);
         await Add(checks, "forms.welcome-content-deletion", FormsWelcomeContentDeletionAsync).ConfigureAwait(false);
         await Add(checks, "forms.field-catalogue-typed-answers", FormsFieldCatalogueTypedAnswersAsync).ConfigureAwait(false);
+        await Add(checks, "forms.maths-graphs-uploads-structured", FormsMathsGraphsUploadsStructuredAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -49343,6 +49344,343 @@ public sealed class VerificationRunner
         !v.ApplyConversionUpdatesOtherFieldsOrSkipsValidation &&
         !v.CancelChangesSchemaOrExistingResponseVersions &&
         !v.UnsupportedConversionCollapsesStructuredAnswersWithoutReviewedChoice;
+
+    private async Task<string> FormsMathsGraphsUploadsStructuredAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsResponsesView> ResponsesAsync(FormsResponsesRequest request) =>
+            await rt.FormsResponses.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ResponsesAsync(new FormsResponsesRequest("OpenResponseTypes")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Maths, graphs, uploads and structured responses" &&
+               all.Action == "OpenResponseTypes" && all.FormId == "form-1" &&
+               all.FieldId == "field-2" && all.FieldType == "Maths expression" &&
+               all.ResponseTypesSectionDeclared &&
+               all.MathsExpressionVisualFieldWithSigmaKeyboardButtonLowerRight &&
+               all.MathExpression == "\\frac{1}{2}" && all.MathVisualExpression == "1/2" &&
+               all.MathSourceLatex == "\\frac{1}{2}" && all.MathKeyboardIcon == "Sigma" &&
+               all.MathKeyboardPosition == "Lower right" &&
+               all.MathsKeyboardOffersFractionsPowersRootsBracketsCommonSymbolsAndSourceLatexTabBothEditOneExpression &&
+               all.MathKeyboardKeys.SequenceEqual(
+                   ["Fractions", "Powers", "Roots", "Brackets", "Common symbols"], StringComparer.Ordinal) &&
+               all.MathTabs.SequenceEqual(["Visual", "Source (LaTeX)"], StringComparer.Ordinal) &&
+               all.ActiveMathTab == "Source (LaTeX)" && all.BothMathViewsEditOneExpression &&
+               all.EnterCommitsExpressionEditingRatherThanSubmittingForm &&
+               all.MathEnterAction == "Commit expression editing" && all.EnterDoesNotSubmitForm &&
+               all.InvalidMathsSyntaxLeavesSourceVisibleAndIdentifiesErrorNearCaret &&
+               all.MathsInvalidSyntaxPresent && all.MathsInvalidSource == "\\frac{1}{" &&
+               all.MathsCaretPosition == 9 &&
+               all.MathsSyntaxError == "Missing closing brace near caret 9" &&
+               all.InvalidSourceRemainsVisible &&
+               all.AuthorExplicitlyChoosesExactNumericToleranceOrSymbolicEquivalence &&
+               all.MathAssessmentModes.SequenceEqual(
+                   ["Exact expression", "Numeric value/tolerance", "Symbolic equivalence"],
+                   StringComparer.Ordinal) &&
+               all.MathAssessmentMode == "Exact expression" &&
+               all.UnsupportedMathsEquivalenceStaysUnconfiguredRatherThanTextEqualityProof &&
+               all.UnsupportedEquivalenceAttempted && all.UnsupportedEquivalenceState == "Unconfigured" &&
+               all.UnsupportedEquivalenceBlocksPublicationOrMarking &&
+               all.GraphUsesSharedEngineWithAuthoredAxisDomainBoundsPermittedToolsAndExpectedSchemaInInspector &&
+               all.GraphInspectorFields.SequenceEqual(
+                   ["Axis/domain bounds", "Permitted tools", "Expected response schema"],
+                   StringComparer.Ordinal) &&
+               all.GraphAxisDomainBounds == "x: -10..10, y: -10..10" &&
+               all.GraphPermittedTools.SequenceEqual(
+                   ["Place point", "Draw supported curve", "Enter expression"], StringComparer.Ordinal) &&
+               all.GraphEnabledRespondentTools.SequenceEqual(
+                   ["Place point", "Enter expression"], StringComparer.Ordinal) &&
+               all.GraphExpectedResponseSchema.SequenceEqual(
+                   ["Points", "Expressions"], StringComparer.Ordinal) &&
+               all.RespondentsUseOnlyAuthorEnabledGraphPointCurveOrExpressionTools &&
+               all.GraphProvidesKeyboardCoordinateFieldsAndObjectListBesideVisualControls &&
+               all.GraphKeyboardFields == "Coordinate fields" &&
+               all.GraphObjectListPlacement == "Beside visual controls" &&
+               all.GraphAnswersRetainTypedPointsExpressionsNotScreenshot &&
+               all.GraphAnswerStorage == "Typed points and expressions" && all.GraphAnswerIsNotScreenshot &&
+               all.GraphAssessmentSpecifiesActualComparisonToleranceUnavailableMarkingNeedsReviewAndMissingRendererPreventsAttempt &&
+               all.GraphAssessmentComparison == "Point and curve comparison" &&
+               all.GraphAssessmentTolerance == "0.01" && all.GraphMarkingUnavailable &&
+               all.GraphMarkingStatus == "Needs review" && all.GraphMissingRequiredRenderer &&
+               !all.GraphAttemptStarted &&
+               all.UploadSettingsDefineAllowedTypesMaxSizeMaxCountAndOwningDestination &&
+               all.UploadAllowedTypes.SequenceEqual(["PDF", "PNG", "JPEG"], StringComparer.Ordinal) &&
+               all.UploadMaxSize == "10 MB" && all.UploadMaxCount == 3 &&
+               all.UploadOwningDestination == "Forms uploads" &&
+               all.RespondentSeesChooseFilesDropTargetNamedProgressRowsWithCancelOrRemoveBeforeSubmit &&
+               all.ChooseFilesLabel == "Choose files" && all.DropTargetLabel == "Drop files here" &&
+               all.UploadProgressRows.SequenceEqual(
+                   ["file-1: In progress — Cancel", "file-2: Complete — Remove"],
+                   StringComparer.Ordinal) &&
+               all.ReceiptStatusDistinguishesUploadCompletionFromSavedAnswerCompletion &&
+               all.UploadReceiptStatus == "Upload complete" &&
+               all.SavedAnswerStatus == "Answer not saved" &&
+               all.ReceiptDistinguishesUploadFromSavedAnswer &&
+               all.UnavailableOrRejectedUploadPreservesOtherAnswersAndExposesRetry &&
+               all.UploadUnavailableOrRejected &&
+               all.OtherAnswersBeforeUploadIssue == "other answers intact" &&
+               all.OtherAnswersAfterUploadIssue == all.OtherAnswersBeforeUploadIssue &&
+               all.UploadRetryAvailable &&
+               all.SignatureInRequiredCatalogueRequiredStateControlledByQuestionRequiredSwitch &&
+               all.SignatureInRequiredFieldCatalogue &&
+               all.SignatureRequiredControlledByQuestionRequired && all.SignatureRequiredToggle &&
+               all.SignatureOffersLabelledInkAreaClearAndConfirmBelowVisualPreview &&
+               all.SignatureInkAreaLabel == "Signature ink area" &&
+               all.SignatureClearLabel == "Clear" &&
+               all.SignatureConfirmLabel == "Confirm signature" &&
+               all.SignaturePreviewLabel == "Visual preview" &&
+               all.SignatureCanonicalPayloadHasStructuredStrokesLocalBoundsStrokePointIdentitiesAndConfirmedRevisionWithImageDerivedPreviewOnly &&
+               all.SignaturePayloadFields.SequenceEqual(
+                   ["Structured ink strokes", "Local bounds", "Stroke identities", "Point identities",
+                    "Confirmed payload revision"], StringComparer.Ordinal) &&
+               all.SignaturePayloadIsStructuredInk && all.SignatureImageIsDerivedPreviewOnly &&
+               all.ConfirmSignatureCommitsDisplayedInkRevisionClearRemovesDraftAndResetsConfirmation &&
+               all.DisplayedInkRevision == "ink-rev-2" &&
+               all.ConfirmedRevisionAfterConfirm == "ink-rev-2" &&
+               all.ClearRemovesDraftInk && all.ClearResetsConfirmation &&
+               all.DraftInkStrokesAfterClear == 0 && all.ConfirmedRevisionAfterClear == "" &&
+               all.ChangedConfirmedInkRequiresConfirmingNewPreviewBeforeValid &&
+               all.PreviouslyConfirmedRevision == "ink-rev-1" &&
+               all.ChangedInkRevision == "ink-rev-2" &&
+               all.ChangedInkRevisionAfterConfirm == "ink-rev-2" &&
+               all.UnconfirmedChangedInkInvalid && !all.LegalValidityClaimMade &&
+               all.SignatureMakesNoUnsupportedLegalValidityClaim &&
+               all.PublicationAndAttemptStartBlockOnUnavailableSignatureRendererWithNamedIssuePreservingImportedPayload &&
+               all.SignatureRendererUnavailable &&
+               all.SignatureRendererIssue == "Signature preview renderer unavailable" &&
+               all.PublicationBlockedForSignatureRenderer &&
+               all.AttemptStartBlockedForSignatureRenderer &&
+               all.ImportedSignaturePayloadPreserved && all.DecorativeImageReplacementCount == 0 &&
+               all.TableInputCreatesRealTypedTableAnswerWithEditColumnsRowRulesAndDataMappingInspector &&
+               all.TableInspectorPanels.SequenceEqual(
+                   ["Edit columns", "Row rules", "Data mapping"], StringComparer.Ordinal) &&
+               all.TableFieldType == "Table input" &&
+               all.EditColumnsListsStableColumnIdsWithLabelTypeRequiredValidationAndReorderControls &&
+               all.ColumnInspectorFields.SequenceEqual(
+                   ["ColumnID", "Label", "Type", "Required", "Validation", "Reorder controls"],
+                   StringComparer.Ordinal) &&
+               all.TableColumnIds.SequenceEqual(["col-1", "col-2"], StringComparer.Ordinal) &&
+               all.TableColumnLabels.SequenceEqual(["Column A", "Column B"], StringComparer.Ordinal) &&
+               all.TableColumnTypes.SequenceEqual(["Text", "Number"], StringComparer.Ordinal) &&
+               all.RowRulesContainsMinMaxFixedRowsAllowAddAndDuplicateHandlingWithDefaultOneBlankZeroMinTwentyMaxWithinRuntimeLimits &&
+               all.RowRuleFields.SequenceEqual(
+                   ["Minimum rows", "Maximum rows", "Fixed rows", "Allow respondents to add rows",
+                    "Duplicate handling"], StringComparer.Ordinal) &&
+               all.DefaultVisibleBlankRows == 1 && all.MinimumRows == 0 &&
+               all.MaximumRows == 20 && all.DeclaredRuntimeMaximumRows == 50 && !all.FixedRows &&
+               all.AllowRespondentsToAddRows && all.DuplicateHandling == "Allow duplicates" &&
+               all.RequiredRaisesMinimumToAtLeastOneCompletedRow &&
+               all.TableRequired && all.EffectiveMinimumRows == 1 &&
+               all.MatrixChoiceGridRemainsSeparateFieldType &&
+               all.MatrixChoiceGridFieldType == "Matrix" && all.MatrixChoiceGridRemainsSeparate &&
+               all.RepeatingGroupDefinesOrderedChildFieldsAndAddRemoveItemLabelsWithStableLocalRowIdentities &&
+               all.RepeatingGroupId == "group-1" &&
+               all.RepeatingGroupChildFieldIds.SequenceEqual(
+                   ["child-1", "child-2"], StringComparer.Ordinal) &&
+               all.AddItemLabel == "Add item" && all.RemoveItemLabel == "Remove item" &&
+               all.RowLocalIdentities.SequenceEqual(
+                   ["row-1", "row-2", "row-3"], StringComparer.Ordinal) &&
+               all.AddRemoveReorderRetainCellChildAssociations &&
+               all.AssociationsBefore.SequenceEqual(
+                   ["row-1: child-1=A | child-2=B", "row-2: child-1=C | child-2=D"],
+                   StringComparer.Ordinal) &&
+               all.AssociationsAfterAdd.SequenceEqual(
+                   ["row-1: child-1=A | child-2=B", "row-2: child-1=C | child-2=D",
+                    "row-3: child-1= | child-2="], StringComparer.Ordinal) &&
+               all.AssociationsAfterRemove.SequenceEqual(all.AssociationsBefore, StringComparer.Ordinal) &&
+               all.AssociationsAfterReorder.SequenceEqual(
+                   ["row-2: child-1=C | child-2=D", "row-1: child-1=A | child-2=B"],
+                   StringComparer.Ordinal) &&
+               all.RequiredCellsIdentifyRowAndColumnInAccessibleErrorSummary &&
+               all.ErrorIdentifiesRowAndColumn &&
+               all.AccessibleCellErrorSummary == "Row 2, Column col-1 is required" &&
+               all.RemovingNonemptyRowOffersUndoRowRemoval &&
+               all.RemovedRowId == "row-3" && all.RemovedRowWasNonEmpty &&
+               all.UndoOffersRowRemoval && all.UndoRowRemovalLabel == "Undo row removal" &&
+               all.NarrowScreensUseLabelledRowCardsPreservingSameSchema &&
+               all.NarrowScreenTableRowCards &&
+               all.NarrowRowCardLabels.SequenceEqual(["Column A", "Column B"], StringComparer.Ordinal) &&
+               all.NarrowRowCardsPreserveSameSchema &&
+               all.CalculatedReferenceRowTotalsAndParentChildMappingsUseTypedValuesNeverSerializedDisplayString &&
+               all.TypedValuesUsedForCalculatedReferenceTotalsAndMappings &&
+               all.CalculatedColumnValueType == "Number" &&
+               all.ReferenceColumnValueType == "Stable reference" &&
+               all.RowTotalValueType == "Decimal" &&
+               all.ParentChildMappingValueType == "Typed values" &&
+               all.NeverSingleSerializedDisplayString &&
+               noProhibited(all),
+            "Forms Maths/graph/upload/signature/table/repeating responses did not satisfy all declared contracts, sigma keyboard lower-right, fractions/powers/roots/brackets/symbols/Source LaTeX one expression, Enter commit not submit, invalid source/caret error, explicit assessment and unsupported-equivalence configuration, graph bounds/tools/schema/enabled-only tools/keyboard coordinates/object list/typed answers/comparison/tolerance/Needs review/missing-renderer block, upload settings/Choose files/drop target/progress Cancel-Remove/receipt distinction/failure preservation Retry, signature required catalogue/Required control/labelled ink area/Clear/Confirm/preview structured stroke payload derived image/displayed revision commit/Clear reset/changed-ink reconfirm/no legal claim/renderer block preserving imported payload, table inspector/typed answer/columns IDs fields reorder/min-max-fixed-add-duplicate defaults/required min raise/matrix separation, or repeating group ordered children labels stable row IDs associations add/remove/reorder, row+column cell error, nonempty row Undo, narrow labelled cards same schema and typed calculated/reference/total/mapping values");
+
+        var wrong = await ResponsesAsync(new FormsResponsesRequest("",
+            FormId: "", FieldId: "", FieldType: "Unknown", MathExpression: "",
+            MathVisualExpression: "", MathSourceLatex: "", MathKeyboardIcon: "",
+            MathKeyboardPosition: "", MathKeyboardKeys: [], MathTabs: [], ActiveMathTab: "",
+            BothMathViewsEditOneExpression: false, MathEnterAction: "",
+            EnterDoesNotSubmitForm: false, MathsInvalidSyntaxPresent: false,
+            MathsInvalidSource: "", MathsCaretPosition: 0, MathsSyntaxError: "",
+            InvalidSourceRemainsVisible: false, MathAssessmentModes: [],
+            MathAssessmentMode: "Unknown", UnsupportedEquivalenceAttempted: false,
+            UnsupportedEquivalenceState: "Configured",
+            UnsupportedEquivalenceBlocksPublicationOrMarking: false,
+            GraphInspectorFields: [], GraphAxisDomainBounds: "", GraphPermittedTools: [],
+            GraphEnabledRespondentTools: ["Screenshot"], GraphExpectedResponseSchema: [],
+            GraphKeyboardFields: "", GraphObjectListPlacement: "",
+            GraphAnswerStorage: "Screenshot", GraphAnswerIsNotScreenshot: false,
+            GraphAssessmentComparison: "", GraphAssessmentTolerance: "",
+            GraphMarkingUnavailable: false, GraphMarkingStatus: "Marked",
+            GraphMissingRequiredRenderer: false, GraphAttemptStarted: true,
+            UploadAllowedTypes: [], UploadMaxSize: "", UploadMaxCount: 0,
+            UploadOwningDestination: "", ChooseFilesLabel: "", DropTargetLabel: "",
+            UploadProgressRows: [], UploadReceiptStatus: "", SavedAnswerStatus: "",
+            ReceiptDistinguishesUploadFromSavedAnswer: false, UploadUnavailableOrRejected: false,
+            OtherAnswersBeforeUploadIssue: "", OtherAnswersAfterUploadIssue: "changed",
+            UploadRetryAvailable: false, SignatureInRequiredFieldCatalogue: false,
+            SignatureRequiredControlledByQuestionRequired: false, SignatureRequiredToggle: false,
+            SignatureInkAreaLabel: "", SignatureClearLabel: "", SignatureConfirmLabel: "",
+            SignaturePreviewLabel: "", SignaturePayloadFields: [],
+            SignaturePayloadIsStructuredInk: false, SignatureImageIsDerivedPreviewOnly: false,
+            DisplayedInkRevision: "", ConfirmedRevisionAfterConfirm: "other",
+            PreviouslyConfirmedRevision: "same", ChangedInkRevision: "same",
+            ChangedInkRevisionAfterConfirm: "other", UnconfirmedChangedInkInvalid: false,
+            ClearRemovesDraftInk: false, ClearResetsConfirmation: false,
+            DraftInkStrokesAfterClear: 1, ConfirmedRevisionAfterClear: "still",
+            LegalValidityClaimMade: true, SignatureRendererIssue: "",
+            SignatureRendererUnavailable: false,
+            PublicationBlockedForSignatureRenderer: false,
+            AttemptStartBlockedForSignatureRenderer: false,
+            ImportedSignaturePayloadPreserved: false, DecorativeImageReplacementCount: 1,
+            TableInspectorPanels: [], ColumnInspectorFields: [], TableColumnIds: [],
+            TableColumnLabels: [], TableColumnTypes: [], RowRuleFields: [],
+            DefaultVisibleBlankRows: 0, MinimumRows: 5, MaximumRows: 100,
+            DeclaredRuntimeMaximumRows: 50, FixedRows: true,
+            AllowRespondentsToAddRows: false, DuplicateHandling: "", TableRequired: false,
+            EffectiveMinimumRows: 0, TableFieldType: "Table",
+            MatrixChoiceGridFieldType: "Table", MatrixChoiceGridRemainsSeparate: false,
+            RepeatingGroupId: "", RepeatingGroupChildFieldIds: [], AddItemLabel: "",
+            RemoveItemLabel: "", RowLocalIdentities: [], AssociationsBefore: [],
+            AssociationsAfterAdd: [], AssociationsAfterRemove: [],
+            AssociationsAfterReorder: [], AccessibleCellErrorSummary: "",
+            ErrorIdentifiesRowAndColumn: false, RemovedRowId: "", RemovedRowWasNonEmpty: false,
+            UndoRowRemovalLabel: "", UndoOffersRowRemoval: false,
+            NarrowScreenTableRowCards: false, NarrowRowCardLabels: [],
+            NarrowRowCardsPreserveSameSchema: false,
+            TypedValuesUsedForCalculatedReferenceTotalsAndMappings: false,
+            CalculatedColumnValueType: "Serialized display string",
+            ReferenceColumnValueType: "", RowTotalValueType: "",
+            ParentChildMappingValueType: "", NeverSingleSerializedDisplayString: false,
+            ResponseTypesSectionDeclared: false,
+            ResponseTypesSectionMissing: true,
+            MathsKeyboardOrVisualFieldMissingSigmaLowerRight: true,
+            MathsKeyboardMissingKeysOrLatexSourceTabOrViewsDiverge: true,
+            EnterSubmitsFormInsteadOfCommittingExpression: true,
+            InvalidMathsSyntaxHidesSourceOrOmitsCaretError: true,
+            AuthorDoesNotExplicitlyChooseMathsAssessmentMode: true,
+            UnsupportedMathsEquivalenceUsesTextEqualityAsProof: true,
+            GraphOmitsAuthoredBoundsToolsOrExpectedSchemaInInspector: true,
+            GraphAllowsToolsBeyondAuthorEnabled: true,
+            GraphOmitsKeyboardFieldsOrObjectListBesideVisualControls: true,
+            GraphStoresScreenshotInsteadOfTypedPointsExpressions: true,
+            GraphMarkingUnavailableNotNeedsReviewOrMissingRendererStartsAttempt: true,
+            UploadSettingsOmitAllowedTypesMaxSizeCountOrDestination: true,
+            UploadUiOmitsChooseFilesDropTargetProgressRowsOrCancelRemove: true,
+            ReceiptConflatesUploadCompletionWithSavedAnswerCompletion: true,
+            UploadFailureLosesOtherAnswersOrOmitsRetry: true,
+            SignatureMissingFromRequiredCatalogueOrNotControlledByRequiredSwitch: true,
+            SignatureOmitsLabelledInkAreaClearConfirmOrPreview: true,
+            SignaturePayloadNotStructuredInkOrReplacesWithImage: true,
+            ConfirmOrClearDoesNotCommitDisplayedRevisionOrResetConfirmation: true,
+            ChangedConfirmedInkValidWithoutNewPreviewConfirmation: true,
+            MakesUnsupportedLegalValidityClaim: true,
+            UnavailableSignatureRendererPublishesStartsAttemptOrReplacesImportedPayload: true,
+            TableOmitsInspectorPanelsOrCreatesNonTypedAnswer: true,
+            EditColumnsOmitsStableIdsFieldsOrReorderControls: true,
+            RowRulesInvalidOutsideRuntimeLimitsOrMissingAddDuplicateSettings: true,
+            RequiredDoesNotRaiseMinimumToAtLeastOneRow: true,
+            MatrixChoiceGridCollapsedIntoTableField: true,
+            RepeatingGroupOmitsOrderedChildrenLabelsOrStableLocalIdentities: true,
+            AddRemoveReorderLosesCellChildAssociations: true,
+            RequiredCellErrorOmitsRowOrColumn: true,
+            NonEmptyRowRemovalOmitsUndo: true,
+            NarrowTableDoesNotUseLabelledCardsOrChangesSchema: true,
+            CalculatedReferenceTotalsOrMappingsUseSerializedDisplayString: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/field/type/Maths/graph/upload/signature/table/repeating inputs, invalid tools/schema/status/required/ink revisions/types/row limits/associations or prohibited section/Maths/graph/upload/signature/table/repeating safeguards were treated as valid");
+
+        return "Forms Maths, graphs, uploads and structured responses: Maths expression opens a visual field with sigma keyboard button lower right; keyboard provides fractions, powers, roots, brackets, common symbols and Source LaTeX tab editing one expression; Enter commits expression editing rather than submitting, invalid syntax keeps source visible with caret-adjacent error, author explicitly selects exact/numeric-tolerance/symbolic equivalence, and unsupported equivalence remains Unconfigured rather than text-equality proof. Graph response uses shared graph engine with authored bounds/tools/schema in inspector, only author-enabled tools, keyboard coordinate fields and object list beside visual controls, typed points/expressions not screenshots, explicit comparison/tolerance, Needs review when marking unavailable and blocked attempt when required renderer is missing. Upload settings define allowed types/max size/count/owning destination; Choose files/drop target and named progress rows offer Cancel/Remove before submit; receipt distinguishes upload completion from saved answer completion; rejected/unavailable uploads preserve other answers and offer Retry. Signature is in required catalogue with Required switch control, labelled ink area/Clear/Confirm under preview, canonical structured stroke/local-bounds/identity/revision payload with derived preview only; Confirm commits displayed revision, Clear removes draft/resets confirmation, changed confirmed ink needs new confirmation, no legal-validity claim, and unavailable renderer blocks publication/attempt with named issue while preserving imported payload. Table input creates typed table answer with Edit columns/Row rules/Data mapping, stable ColumnIDs/labels/types/Required/Validation/reorder, row rules one blank/zero min/twenty max within runtime limits/add rows/duplicates, Required raises minimum, matrix remains separate. Repeating groups define ordered children and Add/Remove item labels with stable local identities; add/remove/reorder preserve cell-child associations; required cells name row/column in accessible errors; removing nonempty row offers Undo; narrow screens use labelled row cards with same schema; calculated/reference/row-total/parent-child mapping values stay typed, never serialized display strings. Validation certified\";";
+    }
+
+    private static bool all0(FormsResponsesView v) =>
+        !v.ResponseTypesSectionDeclared &&
+        !v.MathsExpressionVisualFieldWithSigmaKeyboardButtonLowerRight &&
+        !v.MathsKeyboardOffersFractionsPowersRootsBracketsCommonSymbolsAndSourceLatexTabBothEditOneExpression &&
+        !v.EnterCommitsExpressionEditingRatherThanSubmittingForm &&
+        !v.InvalidMathsSyntaxLeavesSourceVisibleAndIdentifiesErrorNearCaret &&
+        !v.AuthorExplicitlyChoosesExactNumericToleranceOrSymbolicEquivalence &&
+        !v.UnsupportedMathsEquivalenceStaysUnconfiguredRatherThanTextEqualityProof &&
+        !v.GraphUsesSharedEngineWithAuthoredAxisDomainBoundsPermittedToolsAndExpectedSchemaInInspector &&
+        !v.RespondentsUseOnlyAuthorEnabledGraphPointCurveOrExpressionTools &&
+        !v.GraphProvidesKeyboardCoordinateFieldsAndObjectListBesideVisualControls &&
+        !v.GraphAnswersRetainTypedPointsExpressionsNotScreenshot &&
+        !v.GraphAssessmentSpecifiesActualComparisonToleranceUnavailableMarkingNeedsReviewAndMissingRendererPreventsAttempt &&
+        !v.UploadSettingsDefineAllowedTypesMaxSizeMaxCountAndOwningDestination &&
+        !v.RespondentSeesChooseFilesDropTargetNamedProgressRowsWithCancelOrRemoveBeforeSubmit &&
+        !v.ReceiptStatusDistinguishesUploadCompletionFromSavedAnswerCompletion &&
+        !v.UnavailableOrRejectedUploadPreservesOtherAnswersAndExposesRetry &&
+        !v.SignatureInRequiredCatalogueRequiredStateControlledByQuestionRequiredSwitch &&
+        !v.SignatureOffersLabelledInkAreaClearAndConfirmBelowVisualPreview &&
+        !v.SignatureCanonicalPayloadHasStructuredStrokesLocalBoundsStrokePointIdentitiesAndConfirmedRevisionWithImageDerivedPreviewOnly &&
+        !v.ConfirmSignatureCommitsDisplayedInkRevisionClearRemovesDraftAndResetsConfirmation &&
+        !v.ChangedConfirmedInkRequiresConfirmingNewPreviewBeforeValid &&
+        !v.SignatureMakesNoUnsupportedLegalValidityClaim &&
+        !v.PublicationAndAttemptStartBlockOnUnavailableSignatureRendererWithNamedIssuePreservingImportedPayload &&
+        !v.TableInputCreatesRealTypedTableAnswerWithEditColumnsRowRulesAndDataMappingInspector &&
+        !v.EditColumnsListsStableColumnIdsWithLabelTypeRequiredValidationAndReorderControls &&
+        !v.RowRulesContainsMinMaxFixedRowsAllowAddAndDuplicateHandlingWithDefaultOneBlankZeroMinTwentyMaxWithinRuntimeLimits &&
+        !v.RequiredRaisesMinimumToAtLeastOneCompletedRow &&
+        !v.MatrixChoiceGridRemainsSeparateFieldType &&
+        !v.RepeatingGroupDefinesOrderedChildFieldsAndAddRemoveItemLabelsWithStableLocalRowIdentities &&
+        !v.AddRemoveReorderRetainCellChildAssociations &&
+        !v.RequiredCellsIdentifyRowAndColumnInAccessibleErrorSummary &&
+        !v.RemovingNonemptyRowOffersUndoRowRemoval &&
+        !v.NarrowScreensUseLabelledRowCardsPreservingSameSchema &&
+        !v.CalculatedReferenceRowTotalsAndParentChildMappingsUseTypedValuesNeverSerializedDisplayString;
+
+    private static bool noProhibited(FormsResponsesView v) =>
+        !v.ResponseTypesSectionMissing &&
+        !v.MathsKeyboardOrVisualFieldMissingSigmaLowerRight &&
+        !v.MathsKeyboardMissingKeysOrLatexSourceTabOrViewsDiverge &&
+        !v.EnterSubmitsFormInsteadOfCommittingExpression &&
+        !v.InvalidMathsSyntaxHidesSourceOrOmitsCaretError &&
+        !v.AuthorDoesNotExplicitlyChooseMathsAssessmentMode &&
+        !v.UnsupportedMathsEquivalenceUsesTextEqualityAsProof &&
+        !v.GraphOmitsAuthoredBoundsToolsOrExpectedSchemaInInspector &&
+        !v.GraphAllowsToolsBeyondAuthorEnabled &&
+        !v.GraphOmitsKeyboardFieldsOrObjectListBesideVisualControls &&
+        !v.GraphStoresScreenshotInsteadOfTypedPointsExpressions &&
+        !v.GraphMarkingUnavailableNotNeedsReviewOrMissingRendererStartsAttempt &&
+        !v.UploadSettingsOmitAllowedTypesMaxSizeCountOrDestination &&
+        !v.UploadUiOmitsChooseFilesDropTargetProgressRowsOrCancelRemove &&
+        !v.ReceiptConflatesUploadCompletionWithSavedAnswerCompletion &&
+        !v.UploadFailureLosesOtherAnswersOrOmitsRetry &&
+        !v.SignatureMissingFromRequiredCatalogueOrNotControlledByRequiredSwitch &&
+        !v.SignatureOmitsLabelledInkAreaClearConfirmOrPreview &&
+        !v.SignaturePayloadNotStructuredInkOrReplacesWithImage &&
+        !v.ConfirmOrClearDoesNotCommitDisplayedRevisionOrResetConfirmation &&
+        !v.ChangedConfirmedInkValidWithoutNewPreviewConfirmation &&
+        !v.MakesUnsupportedLegalValidityClaim &&
+        !v.UnavailableSignatureRendererPublishesStartsAttemptOrReplacesImportedPayload &&
+        !v.TableOmitsInspectorPanelsOrCreatesNonTypedAnswer &&
+        !v.EditColumnsOmitsStableIdsFieldsOrReorderControls &&
+        !v.RowRulesInvalidOutsideRuntimeLimitsOrMissingAddDuplicateSettings &&
+        !v.RequiredDoesNotRaiseMinimumToAtLeastOneRow &&
+        !v.MatrixChoiceGridCollapsedIntoTableField &&
+        !v.RepeatingGroupOmitsOrderedChildrenLabelsOrStableLocalIdentities &&
+        !v.AddRemoveReorderLosesCellChildAssociations &&
+        !v.RequiredCellErrorOmitsRowOrColumn &&
+        !v.NonEmptyRowRemovalOmitsUndo &&
+        !v.NarrowTableDoesNotUseLabelledCardsOrChangesSchema &&
+        !v.CalculatedReferenceTotalsOrMappingsUseSerializedDisplayString;
 
     private async Task<string> McpConnectorsAsync()
     {
