@@ -39,6 +39,7 @@ public sealed class JsonState<T> where T : class, new()
     private readonly SemaphoreSlim _gate = new(1, 1);
     private T _value;
     private bool _loaded;
+    private string? _loadedFileStamp;
 
     public JsonState(string rootDirectory, string name)
     {
@@ -123,19 +124,46 @@ public sealed class JsonState<T> where T : class, new()
         }
     }
 
+    private static string? FileStamp(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        var info = new FileInfo(path);
+        return $"{info.LastWriteTimeUtc.Ticks}:{info.Length}";
+    }
+
     private void EnsureLoaded()
     {
+        var currentStamp = FileStamp(_path);
         if (_loaded)
         {
+            // A separate canonical owner process (for example the V10 maintenance CLI)
+            // may have committed state while this runtime was open. Refresh before the
+            // next read so same-session policy decisions use the current committed store.
+            if (currentStamp is not null && _loadedFileStamp is not null &&
+                !string.Equals(currentStamp, _loadedFileStamp, StringComparison.Ordinal))
+            {
+                LoadFromDisk();
+            }
             return;
         }
 
         _loaded = true;
+        LoadFromDisk();
+    }
+
+    private void LoadFromDisk()
+    {
+        _loadedFileStamp = null;
         if (File.Exists(_path))
         {
             try
             {
                 _value = V10Json.Deserialize<T>(File.ReadAllText(_path));
+                _loadedFileStamp = FileStamp(_path);
                 return;
             }
             catch (JsonException)
@@ -185,6 +213,7 @@ public sealed class JsonState<T> where T : class, new()
         }
 
         File.Move(temp, _path, true);
+        _loadedFileStamp = FileStamp(_path);
     }
 }
 
