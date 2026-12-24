@@ -470,6 +470,37 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         return async currentToken => Paired() && await check(currentToken).ConfigureAwait(false) && Paired();
     }
 
+    /// <summary>Close-only retained page owner check over the same actor/page/store. It allows only
+    /// canonical additive workspace app-folder backfill, never a replacement workspace or page.</summary>
+    public async ValueTask<Func<CancellationToken, ValueTask<bool>>> CaptureOriginalPageCloseCheckAsync(
+        FilesNativeBrowserPage originalPage, AuthenticatedResourceActor originalActor,
+        Func<bool> originalLifetime, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(originalPage);
+        ArgumentNullException.ThrowIfNull(originalActor);
+        ArgumentNullException.ThrowIfNull(originalLifetime);
+        if (!_originalPages.TryGetValue(originalPage, out var retained) ||
+            retained.Actor != originalActor ||
+            retained.Workspace.Configuration.StoreId != originalPage.StoreID)
+            throw new UnauthorizedAccessException("Retain the SAME privately issued original Files page.");
+        bool Paired()
+        {
+            try
+            {
+                return originalLifetime() && _originalPages.TryGetValue(originalPage, out var current) &&
+                    ReferenceEquals(current, retained) && current.Actor == originalActor &&
+                    current.Workspace.Configuration.StoreId == originalPage.StoreID;
+            }
+            catch { return false; }
+        }
+        if (!Paired()) throw new UnauthorizedAccessException("The original Files page retired.");
+        var check = await workspaces.CaptureOriginalReadCloseCheckAsync(retained.Workspace, Paired, token)
+            .ConfigureAwait(false);
+        if (!Paired() || !await check(token).ConfigureAwait(false))
+            throw new UnauthorizedAccessException("The original Files Home binding retired.");
+        return async currentToken => Paired() && await check(currentToken).ConfigureAwait(false) && Paired();
+    }
+
     /// <summary>Resolve the canonical parent of the original current folder; names never determine identity.</summary>
     public async Task<(Guid? ID, string Title)> GetParentAsync(FilesNativeBrowserPage originalPage,
         AuthenticatedResourceActor originalActor, CancellationToken token = default)

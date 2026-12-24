@@ -299,7 +299,10 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
             if (validateDisplayedPage)
                 await originalSurface.RefreshAsync(cancellationToken);
             await RequireReadyAsync(cancellationToken);
-            await originalSurface.RevalidateOriginalOwnerAsync(cancellationToken);
+            if (validateDisplayedPage)
+                await originalSurface.RevalidateOriginalOwnerAsync(cancellationToken);
+            else
+                await originalSurface.RevalidateOriginalOwnerForCloseAsync(cancellationToken);
             ThrowIfRetired(); cancellationToken.ThrowIfCancellationRequested();
             originalSurface.CheckOriginalPublicationAlive();
             if (!ReferenceEquals(originalSurface, _surface))

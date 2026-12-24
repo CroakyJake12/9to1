@@ -603,10 +603,25 @@ public sealed partial class App
                 _services.GetRequiredService<BrowserDownloadTransport>(), _services.GetRequiredService<IBrowserNativeDownloadService>());
 #endif
             Stage("tabs", "Restoring your open tabs…");
-            _chromeCreation = Track(BrowseChrome.CreateAsync(_services.GetRequiredService<IAppPaths>(), engines,
+            var chromeCreation = Track(BrowseChrome.CreateAsync(_services.GetRequiredService<IAppPaths>(), engines,
                 _services.GetRequiredService<IBrowserAutomationService>(), currentToken, apps, home, _actor.ProfileId, persistence,
                 deferBackgroundRestoration: true));
-            _chrome = await _chromeCreation;
+            _chromeCreation = chromeCreation;
+            try { _chrome = await chromeCreation; }
+            catch (OperationCanceledException error) when (IsAcceptedStartupRetirement(currentToken) &&
+                chromeCreation.IsCanceled && IsOwnerTokenCancellation(currentToken, error))
+            {
+                // Startup retirement canceled restored-tab admission; BrowseChrome already
+                // retired its failed startup and joined its cleanup. Stop without publishing.
+                lock (_gate)
+                {
+                    _sources.Remove(chromeCreation);
+                    _chromeCreation = null;
+                }
+                WriteStartupStageDiagnostic("workspace/chrome-retired: restored chrome admission canceled by accepted startup retirement");
+                return;
+            }
+            if (IsAcceptedStartupRetirement(currentToken)) return;
             Stage("chrome", "Opening the workspace…");
             DemandCurrent();
             _sharedGateway = new HavenGateway(this);

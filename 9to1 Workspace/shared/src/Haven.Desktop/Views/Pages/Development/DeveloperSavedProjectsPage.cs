@@ -668,7 +668,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         return new(_work.RunAsync(async original =>
         {
             original.BindPublicationGuard(() => IsCurrent(generation));
-            using var scope = CancellationTokenSource.CreateLinkedTokenSource(original.Token, cancellationToken, _connectionLifetime, _windowLifetime);
+            using var scope = original.CreateOwnedLinkedScope(cancellationToken, _connectionLifetime, _windowLifetime);
             if (command == "dev.references.refresh")
             { await RefreshOriginalAsync(original, scope.Token).ConfigureAwait(false); return; }
             var home = await ObserveOriginalHomeAsync(original, scope.Token).ConfigureAwait(false);
@@ -1262,8 +1262,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         return new(_work.RunAsync(async original =>
         {
             original.BindPublicationGuard(() => IsCurrent(actionGeneration));
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(original.Token,
-                cancellationToken, _connectionLifetime, _windowLifetime);
+            using var linked = original.CreateOwnedLinkedScope(cancellationToken, _connectionLifetime, _windowLifetime);
             var token = linked.Token;
             try
             {
@@ -1358,6 +1357,10 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                 if (IsCurrent(actionGeneration))
                     await PublishAsync(original, () => _templateProjectStatus =
                         "The project setup completed and opened in Build. Check the Workbench template import status for each file's Home CREATE and cold-read outcome.").ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw;
             }
             catch (OperationCanceledException error)
             {

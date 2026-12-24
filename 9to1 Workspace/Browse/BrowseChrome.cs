@@ -1389,7 +1389,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 Task[] originals; lock (_nativeSourceGate) originals = _originalNativeSources.Where(source => !joined.Contains(source)).Distinct().ToArray();
                 if (originals.Length == 0) return;
                 foreach (var source in originals)
-                { joined.Add(source); try { await source.ConfigureAwait(false); } catch (Exception failure) { if (!TryRetireAdmissionSource(source)) AddCloseCauses(failures, source, failure); } }
+                { joined.Add(source); try { await source.ConfigureAwait(false); } catch (Exception failure) { if (!TryRetireAdmissionSourceLocked(source, failure)) AddCloseCauses(failures, source, failure); } }
             }
         }
         var releases = new List<Task>();

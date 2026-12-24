@@ -368,6 +368,7 @@ internal class DesktopOriginalWorkLifetime : IAsyncDisposable
         private readonly List<Exception> _failures = [];
         private readonly List<(Task Source, Exception Cause)> _originalSpeechCancellations = [];
         private readonly List<Task> _cooperativeCancelledObservations = [];
+        private readonly List<CancellationToken> _ownedLinkedTokens = [];
         private readonly HashSet<Task> _joinedStages = [];
         private Exception? _terminalGroup;
         private Func<bool>? _publicationGuard;
@@ -490,8 +491,8 @@ internal class DesktopOriginalWorkLifetime : IAsyncDisposable
                 // WITHOUT touching genuine retained faults (a faulted source reusing the same owner-token
                 // OCE, IO, foreign OCE, sibling/cleanup). Only real retirement governs this diversion, so
                 // an owner-token cancel outside retirement stays a genuine retained fault.
-                if (actual is not null && actual.IsCanceled && owner.IsRetiring
-                    && IsPureOwnerCancellation(caught))
+                if (actual is not null && actual.IsCanceled &&
+                    (IsOwnedScopeCancellation(caught) || owner.IsRetiring && IsPureOwnerCancellation(caught)))
                 {
                     _cooperativeCancelledObservations.Add(actual);
                     return;
@@ -515,13 +516,51 @@ internal class DesktopOriginalWorkLifetime : IAsyncDisposable
                 else RetainCause(_failures, caught);
             }
         }
-        private bool IsPureOwnerCancellation(Exception failure)
+        /// <summary>Creates a linked cancellation scope explicitly owned by this original. A
+        /// cancellation observed from this exact scope is a cooperative owner-issued stop;
+        /// foreign OCEs and unrelated token sources remain retained faults. The caller disposes
+        /// the scope after its joined operation settles.</summary>
+        internal CancellationTokenSource CreateOwnedLinkedScope(params CancellationToken[] others)
         {
-            if (failure is OperationCanceledException oce && oce.CancellationToken.Equals(Token)) return true;
+            var tokens = new CancellationToken[others.Length + 1];
+            tokens[0] = Token;
+            others.CopyTo(tokens, 1);
+            var scope = CancellationTokenSource.CreateLinkedTokenSource(tokens);
+            // Retain the token value, not the disposable source; this original may capture
+            // its settled body after the caller has disposed the linked scope.
+            lock (_gate) _ownedLinkedTokens.Add(scope.Token);
+            return scope;
+        }
+        private bool IsOwnedScopeCancellation(Exception failure)
+        {
+            if (failure is OperationCanceledException oce)
+            {
+                lock (_gate)
+                {
+                    foreach (var issued in _ownedLinkedTokens)
+                        if (oce.CancellationToken.Equals(issued)) return true;
+                }
+                return false;
+            }
             if (failure is AggregateException aggregate && aggregate.InnerExceptions.Count > 0)
             {
                 foreach (var inner in aggregate.InnerExceptions)
-                    if (!(inner is OperationCanceledException ioce && ioce.CancellationToken.Equals(Token))) return false;
+                    if (!IsOwnedScopeCancellation(inner)) return false;
+                return true;
+            }
+            return false;
+        }
+        private bool IsPureOwnerCancellation(Exception failure)
+        {
+            if (failure is OperationCanceledException oce)
+            {
+                if (oce.CancellationToken.Equals(Token)) return true;
+                return IsOwnedScopeCancellation(oce);
+            }
+            if (failure is AggregateException aggregate && aggregate.InnerExceptions.Count > 0)
+            {
+                foreach (var inner in aggregate.InnerExceptions)
+                    if (!IsPureOwnerCancellation(inner)) return false;
                 return true;
             }
             return false;

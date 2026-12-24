@@ -306,6 +306,13 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
                 awaitingOriginalInitialization = true;
                 await _actualInitialization;
                 awaitingOriginalInitialization = false;
+                if (token.IsCancellationRequested)
+                {
+                    // Close/startup retirement canceled this admission after the inner owner
+                    // already completed initialization. There is no publication to perform;
+                    // the retained owner is closed by the normal retirement path.
+                    return;
+                }
                 await WithinOriginal(() => _registry.ResolveAsync(_binding, token));
                 if (_retiring || !native.IsPublicationCurrent || !IsOwnedAddress(native.Address))
                     throw new UnauthorizedAccessException("The original app admission changed before publication.");

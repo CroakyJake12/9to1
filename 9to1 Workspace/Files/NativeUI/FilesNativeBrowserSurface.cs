@@ -1179,6 +1179,22 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     public Task RevalidateOriginalOwnerAsync(CancellationToken token = default)
         => TrackOriginalAsync(() => RevalidateOriginalOwnerCoreAsync(token));
 
+    /// <summary>Close withdraws this view without publishing metadata. Revalidate the same retained
+    /// page/actor/Home ownership while allowing only additive canonical app-folder backfill.</summary>
+    public Task RevalidateOriginalOwnerForCloseAsync(CancellationToken token = default)
+        => TrackOriginalAsync(() => RevalidateOriginalOwnerForCloseCoreAsync(token));
+
+    private async Task RevalidateOriginalOwnerForCloseCoreAsync(CancellationToken token)
+    {
+        var page = _page ?? throw new UnauthorizedAccessException("The original Files page is unavailable.");
+        RequireOriginalAlive(token);
+        var current = await _browser.CaptureOriginalPageCloseCheckAsync(page, _originalActor, OriginalAlive, token);
+        await RequireOriginalOwnerAsync(current, token);
+        if (!ReferenceEquals(_page, page))
+            throw new UnauthorizedAccessException("The original displayed Files owner changed.");
+        RequireOriginalAlive(token);
+    }
+
     private async Task RevalidateOriginalOwnerCoreAsync(CancellationToken token)
     {
         var page = _page ?? throw new UnauthorizedAccessException("The original Files page is unavailable.");

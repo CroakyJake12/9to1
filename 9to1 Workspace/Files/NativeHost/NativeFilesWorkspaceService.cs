@@ -54,6 +54,49 @@ public sealed partial class NativeFilesWorkspaceService(IHomeCoreStateStore home
         };
     }
 
+    private static bool IsCompatibleOriginalReadConfiguration(NativeFilesWorkspaceConfiguration expected,
+        NativeFilesWorkspaceConfiguration current) =>
+        string.Equals(current.ProfileId, expected.ProfileId, StringComparison.Ordinal) &&
+        current.StoreId == expected.StoreId && current.LocationId == expected.LocationId &&
+        string.Equals(current.RootDirectory, expected.RootDirectory, StringComparison.Ordinal) &&
+        expected.AppFolders.All(pair => current.AppFolders.TryGetValue(pair.Key, out var actual) && actual == pair.Value);
+
+    /// <summary>Close-only compatibility observation over the same workspace identity. A canonical additive
+    /// app-folder backfill may advance the record revision, but the profile, store, root and every retained
+    /// folder binding must remain identical.</summary>
+    internal async ValueTask<Func<CancellationToken, ValueTask<bool>>> CaptureOriginalReadConfigurationCompatibilityCheckAsync(
+        NativeFilesWorkspace expected, CancellationToken cancellationToken)
+    {
+        var recordId = RecordId(expected.Actor.ProfileId);
+        var read = await home.ReadAsync(cancellationToken).ConfigureAwait(false);
+        var record = read.State?.Records.SingleOrDefault(item => item.RecordId == recordId);
+        NativeFilesWorkspaceConfiguration? currentConfiguration = null;
+        if (read.IsSuccess && record is { SchemaVersion: 1, RecordType: "files.native-workspace",
+                Scope: HomeDataScope.DeviceLocal, Authority: HomeRecordAuthority.LocalCanonical })
+        {
+            try { currentConfiguration = record.Payload.Deserialize<NativeFilesWorkspaceConfiguration>(); }
+            catch (JsonException) { currentConfiguration = null; }
+        }
+        if (currentConfiguration is null || !IsCompatibleOriginalReadConfiguration(expected.Configuration, currentConfiguration))
+            throw new UnauthorizedAccessException("The selected Files workspace configuration changed.");
+        async ValueTask<bool> Current(CancellationToken token)
+        {
+            var current = await home.ReadAsync(token).ConfigureAwait(false);
+            var candidate = current.State?.Records.SingleOrDefault(item => item.RecordId == recordId);
+            if (!current.IsSuccess || candidate is not { SchemaVersion: 1, RecordType: "files.native-workspace",
+                    Scope: HomeDataScope.DeviceLocal, Authority: HomeRecordAuthority.LocalCanonical }) return false;
+            try
+            {
+                var configuration = candidate.Payload.Deserialize<NativeFilesWorkspaceConfiguration>();
+                return configuration is not null && IsCompatibleOriginalReadConfiguration(expected.Configuration, configuration);
+            }
+            catch (JsonException) { return false; }
+        }
+        if (!await Current(cancellationToken).ConfigureAwait(false))
+            throw new UnauthorizedAccessException("The selected Files workspace configuration changed.");
+        return Current;
+    }
+
     internal bool IsOriginalReadComposition(HomeLocalProfileIdentity expectedProfiles, IResourceStoreOwnershipAuthority expectedOwnership) =>
         ReferenceEquals(profiles, expectedProfiles) && HomeLocalReadComposition.IsBound(
             home as FileHomeCoreStateStore, expectedProfiles, expectedOwnership as HomeResourceStoreOwnershipAuthority);
@@ -307,8 +350,16 @@ public sealed partial class NativeFilesWorkspaceAuthority(NativeFilesWorkspaceSe
 
     // Original read observation only. Capture uses the privately cached provider/configuration;
     // evaluation never calls GetCurrent or re-resolves a replacement provider.
-    internal async ValueTask<Func<CancellationToken, ValueTask<bool>>> CaptureOriginalReadCheckAsync(
+    internal ValueTask<Func<CancellationToken, ValueTask<bool>>> CaptureOriginalReadCheckAsync(
         NativeFilesWorkspace original, Func<bool> originalLifetime, CancellationToken cancellationToken)
+        => CaptureOriginalReadCheckCoreAsync(original, originalLifetime, cancellationToken, closeOnly: false);
+
+    internal ValueTask<Func<CancellationToken, ValueTask<bool>>> CaptureOriginalReadCloseCheckAsync(
+        NativeFilesWorkspace original, Func<bool> originalLifetime, CancellationToken cancellationToken)
+        => CaptureOriginalReadCheckCoreAsync(original, originalLifetime, cancellationToken, closeOnly: true);
+
+    private async ValueTask<Func<CancellationToken, ValueTask<bool>>> CaptureOriginalReadCheckCoreAsync(
+        NativeFilesWorkspace original, Func<bool> originalLifetime, CancellationToken cancellationToken, bool closeOnly)
     {
         bool Alive() { try { return originalLifetime(); } catch { return false; } }
         if (!workspaces.IsOriginalReadComposition(profiles, ownership))
@@ -316,7 +367,9 @@ public sealed partial class NativeFilesWorkspaceAuthority(NativeFilesWorkspaceSe
         if (!Alive() || await profiles.GetCurrentAsync(cancellationToken).ConfigureAwait(false) != original.Actor
             || ownership is not IResourceStoreOwnershipReceiptAuthority receipts)
             throw new UnauthorizedAccessException("Original Files read unavailable.");
-        var configuration = await workspaces.CaptureOriginalReadConfigurationCheckAsync(original, cancellationToken).ConfigureAwait(false);
+        var configuration = closeOnly
+            ? await workspaces.CaptureOriginalReadConfigurationCompatibilityCheckAsync(original, cancellationToken).ConfigureAwait(false)
+            : await workspaces.CaptureOriginalReadConfigurationCheckAsync(original, cancellationToken).ConfigureAwait(false);
         if (!Alive() || !await configuration(cancellationToken).ConfigureAwait(false))
             throw new UnauthorizedAccessException("Original Files configuration changed.");
         var captured = await receipts.GetVerifiedAsync("files", original.Configuration.StoreId.ToString("D"), cancellationToken).ConfigureAwait(false);

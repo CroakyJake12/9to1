@@ -196,4 +196,29 @@ public sealed class AppOriginalPreviewBootstrapBackgroundLifetimeTests
         Assert.Single(close.InnerExceptions);
         Assert.IsType<OperationCanceledException>(close.InnerExceptions[0]);
     }
+
+    [Fact]
+    public async Task Owned_scope_cancellation_is_cooperative_but_foreign_cancellation_remains_retained()
+    {
+        var owner = new DesktopOriginalWorkLifetime(() => Task.CompletedTask, () => Task.CompletedTask);
+        using var caller = new CancellationTokenSource();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var operation = owner.RunAsync(async original =>
+        {
+            using var scope = original.CreateOwnedLinkedScope(caller.Token);
+            entered.SetResult();
+            await original.AwaitAsync(Task.Delay(Timeout.InfiniteTimeSpan, scope.Token));
+        });
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        caller.Cancel();
+        await operation.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await owner.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        var other = new DesktopOriginalWorkLifetime(() => Task.CompletedTask, () => Task.CompletedTask);
+        using var foreign = new CancellationTokenSource();
+        foreign.Cancel();
+        var foreignTask = other.RunAsync(original => original.AwaitAsync(Task.FromCanceled(foreign.Token)));
+        await Assert.ThrowsAnyAsync<Exception>(() => foreignTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<AggregateException>(() => other.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+    }
 }

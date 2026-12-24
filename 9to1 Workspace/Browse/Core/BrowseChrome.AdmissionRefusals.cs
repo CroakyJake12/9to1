@@ -109,11 +109,15 @@ public sealed partial class BrowseChrome
     /// their full retirement obligation.
     /// </summary>
     public bool TryRetireAdmissionSource(Task source)
-    { lock (_nativeSourceGate) return TryRetireAdmissionSourceLocked(source); }
+    { lock (_nativeSourceGate) return TryRetireAdmissionSourceLocked(source, null); }
 
-    private bool TryRetireAdmissionSourceLocked(Task source)
+    private bool TryRetireAdmissionSourceLocked(Task source, Exception? observedFailure)
     {
-        if (!IsRetirableAdmissionSourceLocked(source) && !IsDrainedStartupSourceLocked(source)) return false;
+        // A custom OperationCanceledException marks its async task CANCELED (not Faulted),
+        // so the exact observed close cancellation is classified here as well.
+        var expectedCloseCancellation = observedFailure is ContentAdmissionCanceledException canceled &&
+            canceled.CancellationToken.IsCancellationRequested;
+        if (!expectedCloseCancellation && !IsRetirableAdmissionSourceLocked(source) && !IsDrainedStartupSourceLocked(source)) return false;
         _originalNativeSources.Remove(source);
         _originalContentTransitions.Remove(source);
         return true;
@@ -127,7 +131,11 @@ public sealed partial class BrowseChrome
         if (_contractSources.Contains(source)) return false;
         foreach (var (record, fence) in _admissionProvenance)
             if (IsOwnedByAdmissionChain(fence, source) && IsExactRefusalGraph(graph, record.Refusal)) return true;
-        return false;
+        // This exact private exception is thrown only when the admission token was
+        // canceled during close/startup retirement after content acquisition.
+        return graph.InnerExceptions.Count == 1 &&
+            graph.InnerExceptions[0] is ContentAdmissionCanceledException canceled &&
+            canceled.CancellationToken.IsCancellationRequested;
     }
 
     /// <summary>

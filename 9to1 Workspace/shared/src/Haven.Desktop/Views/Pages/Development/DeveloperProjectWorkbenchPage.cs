@@ -1178,28 +1178,30 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         return new(_work.RunAsync(async original =>
         {
             original.BindPublicationGuard(() => IsCurrent(generation));
+            using var scope = original.CreateOwnedLinkedScope(cancellationToken);
+            var token = scope.Token;
             try
             {
-                original.DemandPublication(); cancellationToken.ThrowIfCancellationRequested();
-                var project = await ResolveProjectAsync(original, cancellationToken).ConfigureAwait(false);
+                original.DemandPublication(); token.ThrowIfCancellationRequested();
+                var project = await ResolveProjectAsync(original, token).ConfigureAwait(false);
                 if (command == "dev.refresh")
                 { await PublishAsync(original, () => { _project = project; _status = "Existing project descriptors refreshed."; }).ConfigureAwait(false); return; }
                 if (command == "dev.tree")
                 {
                     if (_presentOriginalProjectRead is { } presenter &&
                         await original.AwaitAsync(InvokeOriginalSource(() =>
-                            _manualReader!.SupportsOriginalDirectoryExplorerAsync(project, cancellationToken))).ConfigureAwait(false))
+                            _manualReader!.SupportsOriginalDirectoryExplorerAsync(project, token))).ConfigureAwait(false))
                     {
-                        await OpenOriginalPagedExplorerAsync(original, project, false, presenter, cancellationToken).ConfigureAwait(false);
+                        await OpenOriginalPagedExplorerAsync(original, project, false, presenter, token).ConfigureAwait(false);
                         return;
                     }
-                    var read = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.CaptureProjectViewsAsync(project, Array.Empty<string>(), cancellationToken, _presentOriginalProjectRead))).ConfigureAwait(false);
+                    var read = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.CaptureProjectViewsAsync(project, Array.Empty<string>(), token, _presentOriginalProjectRead))).ConfigureAwait(false);
                     await PublishAsync(original, () => PublishProjectSource(project, read)).ConfigureAwait(false); return;
                 }
                 if (command == "dev.search")
                 {
                     var results = await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.SearchMatchesAsync(project, query,
-                        searchOptions, cancellationToken, searchContinuation, _presentOriginalProjectRead))).ConfigureAwait(false);
+                        searchOptions, token, searchContinuation, _presentOriginalProjectRead))).ConfigureAwait(false);
                     await PublishAsync(original, () => PublishProjectSearch(project, results, searchGeneration)).ConfigureAwait(false); return;
                 }
                 if (command is "dev.open-source" or "dev.select-source-tab")
@@ -1211,10 +1213,10 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                     string text;
                     if (_presentOriginalProjectRead is { } filePresenter &&
                         await original.AwaitAsync(InvokeOriginalSource(() =>
-                            _manualReader!.SupportsOriginalDirectoryExplorerAsync(project, cancellationToken))).ConfigureAwait(false))
+                            _manualReader!.SupportsOriginalDirectoryExplorerAsync(project, token))).ConfigureAwait(false))
                     {
                         var selected = await original.AwaitAsync(InvokeOriginalSource(() =>
-                            _manualReader!.OpenOriginalSelectedTextAsync(project, path, filePresenter, cancellationToken))).ConfigureAwait(false);
+                            _manualReader!.OpenOriginalSelectedTextAsync(project, path, filePresenter, token))).ConfigureAwait(false);
                         try
                         {
                             if (selected.RequiresPagedViewer)
@@ -1225,11 +1227,11 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                                 {
                                     if (fileNavigationSelection is not null) DemandFileNavigationSelection(fileNavigationSelection, project);
                                     if (buildProblemSelection is not null) DemandBuildProblemSelection(buildProblemSelection, project);
-                                }, cancellationToken).ConfigureAwait(false);
+                                }, token).ConfigureAwait(false);
                                 return;
                             }
                             text = await original.AwaitAsync(InvokeOriginalSource(() =>
-                                selected.ReadCompleteEditorTextAsync(cancellationToken))).ConfigureAwait(false);
+                                selected.ReadCompleteEditorTextAsync(token))).ConfigureAwait(false);
                         }
                         finally
                         {
@@ -1242,11 +1244,11 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                         tree = _queueHavenSourceDocument is not null && _havenSourceDocumentPath == path &&
                             CurrentProjectSourceObservation() is null && CurrentDirectoryExplorer() is null
                             ? await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.CaptureProjectViewsAsync(
-                                project, [path], cancellationToken, _presentOriginalProjectRead))).ConfigureAwait(false)
+                                project, [path], token, _presentOriginalProjectRead))).ConfigureAwait(false)
                             : null;
                         text = tree is null
                             ? await original.AwaitAsync(InvokeOriginalSource(() => _manualReader!.ReadFileAsync(
-                                project, path, cancellationToken, _presentOriginalProjectRead))).ConfigureAwait(false)
+                                project, path, token, _presentOriginalProjectRead))).ConfigureAwait(false)
                             : tree.Source.Texts[path];
                     }
                     if (_largeText is { } openReadOnly)
@@ -1306,7 +1308,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                             : $"Opened matched saved source at line {searchSelection.Match.LineNumber}; any existing unsaved draft is preserved and may differ from the saved match.";
                         if (buildProblemSelection is not null) NavigateOpenedBuildProblem(buildProblemSelection, text, previousBuildSelection);
                     }).ConfigureAwait(false);
-                    await SaveCleanSessionAsync(original, project, cancellationToken).ConfigureAwait(false); return;
+                    await SaveCleanSessionAsync(original, project, token).ConfigureAwait(false); return;
                 }
                 if (command == "dev.save-reviewed")
                 {
@@ -1359,7 +1361,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                         throw new InvalidOperationException("The reviewed edit is stale; source or draft changed after review — preview again before applying.");
                     var editor = _manualEditor ?? throw new InvalidOperationException("The genuine manual edit owners are not configured.");
                     var outcome = await original.AwaitAsync(InvokeOriginalSource(() =>
-                        editor.ApplyReviewedIfCurrentAsync(project, path, manualBeforeSha256, manualDraftText, cancellationToken))).ConfigureAwait(false);
+                        editor.ApplyReviewedIfCurrentAsync(project, path, manualBeforeSha256, manualDraftText, token))).ConfigureAwait(false);
                     if (outcome.ConflictingCurrentText is { } fresh)
                     {
                         await PublishAsync(original, () =>
@@ -1378,7 +1380,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                     var after = outcome.Sha256;
                     // Reopen verification: read the committed inode again through the genuine owner and
                     // confirm the exact reviewed text persisted with the same canonical identities.
-                    var reopened = await original.AwaitAsync(InvokeOriginalSource(() => editor.ReadAsync(project, path, cancellationToken))).ConfigureAwait(false);
+                    var reopened = await original.AwaitAsync(InvokeOriginalSource(() => editor.ReadAsync(project, path, token))).ConfigureAwait(false);
                     if (!StringComparer.Ordinal.Equals(reopened.Text, manualDraftText))
                         throw new InvalidOperationException("The applied edit did not persist exactly; reopen verification failed.");
                     await PublishAsync(original, () =>
@@ -1394,9 +1396,15 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                         StoreSelectedTab();
                         _status = $"Reviewed edit applied and verified (post-write revision {after}); unrelated content preserved.";
                     }).ConfigureAwait(false);
-                    await SaveCleanSessionAsync(original, project, cancellationToken).ConfigureAwait(false); return;
+                    await SaveCleanSessionAsync(original, project, token).ConfigureAwait(false); return;
                 }
                 throw new InvalidOperationException("This operation requires a current authorized Build Task/execution authority; not available in a manual no-AI open.");
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                // Expected owned-scope/close cancellation. The outer original Capture
+                // still classifies exact token provenance and retains any foreign OCE.
+                throw;
             }
             catch (Exception error) { original.Retain(error); }
             finally

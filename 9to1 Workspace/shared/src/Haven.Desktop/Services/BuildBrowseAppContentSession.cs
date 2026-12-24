@@ -367,8 +367,17 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         {
             // Restore through exactly the same no-AI path as selecting this saved project.
             // The address supplies identity only; it does not replay template imports or commands.
-            await OpenExistingManualProjectCoreAsync(_location.ProjectReference, token, documentPath: _location.DocumentPath,
-                restoredExplorer: _location.DocumentPath is null);
+            try
+            {
+                await OpenExistingManualProjectCoreAsync(_location.ProjectReference, token, documentPath: _location.DocumentPath,
+                    restoredExplorer: _location.DocumentPath is null);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested || _closing)
+            {
+                // Expected close/startup retirement canceled a pending restore or approval
+                // wait. The actual presentation owner is drained by the enclosing close.
+                return;
+            }
             return;
         }
 
@@ -444,6 +453,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
             if (!page.TrySetValue("SourcePath", documentPath))
                 throw new InvalidOperationException("The source tab could not prepare its exact file.");
             await page.DispatchAsync("dev.open-source", null, token);
+            if (_closing) return page;
             DemandCurrentProjectOpen(openGeneration, token);
         }
         await RevalidateProjectOpenAsync(resolved.Reference, openGeneration, token);
@@ -587,6 +597,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         DemandCurrentProjectOpen(openGeneration, token);
         await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token);
         var openedPage = await AcquireManualWorkbenchAsync(resolved, address, openGeneration, token, template, documentPath, restoredExplorer);
+        if (_closing) return;
         try { await RecordSuccessfulOpenAsync(BuildProjectStartIdentity.ForManual(reference), openedPage, token); }
         finally { if (_landing is { } landing) landing.Deactivate(); }
     }
@@ -662,6 +673,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
             if (!page.TrySetValue("SourcePath", documentPath))
                 throw new InvalidOperationException("The source tab could not prepare its exact file.");
             await page.DispatchAsync("dev.open-source", null, token);
+            if (_closing) return page;
             DemandCurrentProjectOpen(openGeneration, token);
         }
         if (template is not null)
@@ -814,6 +826,16 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
     {
         List<Exception> failures = [];
         async Task Join(Task? original) { if (original is null) return; try { await original; } catch (Exception error) { if (!failures.Any(cause => ReferenceEquals(cause, error))) failures.Add(error); } }
+
+        // Begin retiring the actual presentation owners BEFORE canceling the session token.
+        // A pending Home approval wait belongs to those owners; marking them retiring first
+        // keeps expected approval cancellation attributable to the presentation close.
+        if (_landing is { } retiringLanding)
+            try { retiringLanding.RequestRetirement(); } catch (Exception error) { failures.Add(error); }
+        DeveloperProjectWorkbenchPage[] retiringWorkbenches;
+        lock (_gate) retiringWorkbenches = _workbenches.ToArray();
+        foreach (var retiringWorkbench in retiringWorkbenches)
+            try { retiringWorkbench.RequestRetirement(); } catch (Exception error) { failures.Add(error); }
 
         try { CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { _lifetime.Cancel(); return true; }); }
         catch (Exception error) { failures.Add(error); }

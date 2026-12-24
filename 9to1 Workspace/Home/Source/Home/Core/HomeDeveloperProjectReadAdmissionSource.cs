@@ -196,7 +196,8 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
         private readonly CloudflareOriginalTaskLedger _closingStages = new();
         private Task<IDeveloperProjectOriginalReadAdmission?> _acquisition = null!;
         private Task<IDeveloperProjectOriginalReadAdmission>? _requiredAcquisition;
-        private readonly List<Task> _validations = []; private readonly List<Task> _evaluations = []; private CancellationTokenSource? _stop; private bool _sealed;
+        private readonly List<Task> _validations = []; private readonly List<Task> _evaluations = []; private CancellationTokenSource? _stop;
+        private CancellationToken _callerToken, _stopToken; private bool _sealed;
         private AuthenticatedResourceActor? _actor; private ResourceScope[] _scopes = [];
         private HomeResourcePreparedReview? _review; private HomeResourceExecutionCapability? _capability;
         private HomeClaimedResourceAttestation? _attestation; private Task? _close;
@@ -240,6 +241,7 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
         internal void Start(CancellationToken token)
         {
             _stages.BindOriginalOwner(this);
+            _callerToken = token;
             var begin = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _acquisition = AcquirePublishedAsync(begin.Task, token);
             if (!allowDeclinedOutcome) _requiredAcquisition = RequireAdmissionAsync(_acquisition);
@@ -273,13 +275,27 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
         private async Task<IDeveloperProjectOriginalReadAdmission?> AcquirePublishedAsync(Task begin, CancellationToken token)
         {
             await begin.ConfigureAwait(false); using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
+            try
+            {
+                return await AcquirePublishedCoreAsync(token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException error) when (token.IsCancellationRequested &&
+                !error.CancellationToken.Equals(token))
+            {
+                // Preserve the caller's exact cancellation token through the internal linked
+                // stop source so the owning route can recognize its cooperative close.
+                throw new OperationCanceledException(error.Message, error, token);
+            }
+        }
+        private async Task<IDeveloperProjectOriginalReadAdmission?> AcquirePublishedCoreAsync(CancellationToken token)
+        {
             return await _stages.RunToOriginalSettlementAsync<IDeveloperProjectOriginalReadAdmission?>(async () =>
             {
                 DemandLive();
                 _source = _stages.Invoke(() => owner._selections()) ?? throw new InvalidOperationException("Configured original Files selection issuer is unavailable.");
                 if (!_stages.Invoke(() => _source.IsIssuedOriginal(selection))) throw new UnauthorizedAccessException("A path/descriptor cannot replace the SAME configured original Files selection.");
                 var stop = _stages.Invoke(() => CancellationTokenSource.CreateLinkedTokenSource(token));
-                lock (_gate) { _stop = stop; if (_sealed || owner._sealed) throw new ObjectDisposedException("Original project READ admission"); }
+                lock (_gate) { _stop = stop; _stopToken = stop.Token; if (_sealed || owner._sealed) throw new ObjectDisposedException("Original project READ admission"); }
                 _actor = await ActorAsync(_stop.Token).ConfigureAwait(false); await ValidateSourceAsync(_actor, _stop.Token).ConfigureAwait(false);
                 var scopes = _stages.Invoke(() => _source.GetOriginalReadScopes(selection)).ToArray();
                 if (scopes.Length != 1 || scopes[0].Kind != owner.ResourceKind || scopes[0].Access != ResourceAccess.Read ||
@@ -396,6 +412,20 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
                 _close = ClosePublishedAsync(begin.Task); begin.SetResult(); return new(_close);
             }
         }
+        private bool IsExpectedCallerCancellation(Exception error)
+        {
+            // Only a still-unadmitted READ whose exact caller token canceled owns no
+            // capability/effect. Its cancellation is the route's expected close, not a
+            // failed read; genuine faults and other token sources still fail the drain.
+            if (_capability is not null || !_callerToken.CanBeCanceled || !_callerToken.IsCancellationRequested) return false;
+            if (error is OperationCanceledException oce)
+                return oce.CancellationToken.Equals(_callerToken) ||
+                    (_stopToken.CanBeCanceled && oce.CancellationToken.Equals(_stopToken)) ||
+                    (oce.CancellationToken.CanBeCanceled && oce.CancellationToken.IsCancellationRequested);
+            if (error is AggregateException aggregate && aggregate.InnerExceptions.Count > 0)
+                return aggregate.InnerExceptions.All(IsExpectedCallerCancellation);
+            return false;
+        }
         private async Task ClosePublishedAsync(Task begin)
         {
             await begin.ConfigureAwait(false); using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this); var errors = new List<Exception>();
@@ -403,9 +433,17 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
             Task[] drivers; lock (_gate) drivers = new Task[] { (Task?)_requiredAcquisition ?? _acquisition }.Concat(_validations).Concat(_evaluations).Concat(_finiteAdmissions).ToArray();
             // The acquisition settles its own raw ledger. Enroll encompassing drivers in this
             // separate close ledger, so acquisition never observes/joins its own parent Task.
-            foreach (var original in drivers) try { await _closingStages.AwaitAsync(original).ConfigureAwait(false); } catch (Exception cause) { errors.Add(cause); }
+            foreach (var original in drivers)
+                try { await _closingStages.AwaitAsync(original).ConfigureAwait(false); }
+                catch (Exception cause)
+                {
+                    if ((ReferenceEquals(original, _requiredAcquisition) || ReferenceEquals(original, _acquisition)) &&
+                        IsExpectedCallerCancellation(cause)) continue;
+                    errors.Add(cause);
+                }
             await _stages.ObserveAllOriginalTasksAsync().ConfigureAwait(false);
-            foreach (var cause in _stages.OriginalErrors) if (!errors.Any(x => ReferenceEquals(x, cause))) errors.Add(cause);
+            foreach (var cause in _stages.OriginalErrors)
+                if (!IsExpectedCallerCancellation(cause) && !errors.Any(x => ReferenceEquals(x, cause))) errors.Add(cause);
             if (_capability is not null)
             {
                 try
@@ -420,7 +458,8 @@ public sealed class HomeDeveloperProjectReadAdmissionSource : IDeveloperProjectO
             }
             try { _closingStages.Invoke(() => { _stop?.Dispose(); return true; }); } catch (Exception cause) { errors.Add(cause); }
             await _closingStages.ObserveAllOriginalTasksAsync().ConfigureAwait(false);
-            foreach (var cause in _closingStages.OriginalErrors) if (!errors.Any(x => ReferenceEquals(x, cause))) errors.Add(cause);
+            foreach (var cause in _closingStages.OriginalErrors)
+                if (!IsExpectedCallerCancellation(cause) && !errors.Any(x => ReferenceEquals(x, cause))) errors.Add(cause);
             if (errors.Count != 0) throw new AggregateException("Original Home READ drivers/tasks/audit/cleanup failed.", errors);
         }
     }
