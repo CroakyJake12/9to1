@@ -29,7 +29,7 @@ public sealed partial class DataPage
         toolbar.Add(ToolButton("Data.Grid.Table.Create", "Create table", CreateSpreadsheetTable));
         toolbar.Add(ToolButton("Data.Grid.Table.Clear", "Remove table", RemoveSpreadsheetTable));
         _spreadsheetFilterInput = new Input { Name = "Data.Grid.Filter.Value", Placeholder = "Filter value" };
-        _spreadsheetFilterInput.Accessibility.AccessibleName = "Table filter text for the active column"; _spreadsheetFilterInput.SetValue(HavenProperties.Width, HavenLength.Px(150)); _spreadsheetFilterInput.SetValue(HavenProperties.MinWidth, HavenLength.Px(120));
+        _spreadsheetFilterInput.Accessibility.AccessibleName = "Table filter text for the active column"; _spreadsheetFilterInput.SetValue(HavenProperties.Width, HavenLength.Px(140)); _spreadsheetFilterInput.SetValue(HavenProperties.MinWidth, HavenLength.Px(110)); _spreadsheetFilterInput.SetValue(HavenProperties.Height, HavenLength.Px(28)); _spreadsheetFilterInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(28)); _spreadsheetFilterInput.SetValue(HavenProperties.FontSize, 12d);
         toolbar.Add(_spreadsheetFilterInput); toolbar.Add(ToolButton("Data.Grid.Filter.Apply", "Apply filter", ApplySpreadsheetFilter)); toolbar.Add(ToolButton("Data.Grid.Filter.Clear", "Clear filter", ClearSpreadsheetFilter));
         SyncSpreadsheetEditingUi();
     }

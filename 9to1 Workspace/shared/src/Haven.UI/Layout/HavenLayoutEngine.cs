@@ -193,13 +193,25 @@ public sealed class HavenLayoutEngine
         var tracks = ComputeGridTracks(container, children, available, gap);
 
         // Re-measure against the resolved spanned cell. This gives wrapped text
-        // and Auto rows a cell-aware desired size rather than a viewport guess.
+        // and Auto rows a cell-aware desired size rather than a viewport guess,
+        // and keeps nested 1fr tracks bounded to their resolved row height.
+        var rowCount = tracks.Rows.Count;
+        var rowSpecs = ExtendTracks(container.RowTracks, rowCount, HavenLength.Auto);
         foreach (var child in children)
         {
             var column = Math.Max(0, child.GetValue(HavenProperties.Column));
-            var span = Math.Max(1, child.GetValue(HavenProperties.ColumnSpan));
-            var width = SpanExtent(tracks.Columns, column, span, gap);
-            MeasureOuter(child, new HavenSize(width, available.Height));
+            var columnSpan = Math.Max(1, child.GetValue(HavenProperties.ColumnSpan));
+            var width = SpanExtent(tracks.Columns, column, columnSpan, gap);
+            var row = Math.Max(0, child.GetValue(HavenProperties.Row));
+            var rowSpan = Math.Max(1, child.GetValue(HavenProperties.RowSpan));
+            var boundedHeight = double.IsFinite(available.Height)
+                && row < rowCount
+                && Enumerable.Range(row, Math.Min(rowSpan, rowCount - row))
+                    .All(index => rowSpecs[index].Unit != HavenLengthUnit.Auto);
+            var height = boundedHeight
+                ? SpanExtent(tracks.Rows, row, Math.Min(rowSpan, rowCount - row), gap)
+                : available.Height;
+            MeasureOuter(child, new HavenSize(width, height));
         }
         tracks = ComputeGridTracks(container, children, available, gap);
         return new HavenSize(tracks.Width(gap), tracks.Height(gap));

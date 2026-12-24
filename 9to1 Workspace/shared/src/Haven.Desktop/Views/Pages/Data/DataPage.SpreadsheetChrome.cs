@@ -47,7 +47,8 @@ internal sealed class DataSpreadsheetChromeController
         // Native retained controls keep their original input/change handlers. Atlas: name box, fx, expression, active cell.
         var inputs = new Container { Name = "Data.Grid.FormulaInputs", Layout = HavenLayout.Grid, Columns = "90px Auto 1fr 2fr Auto", Rows = "Auto" };
         inputs.SetValue(HavenProperties.Gap, HavenLength.Px(6));
-        inputs.SetValue(HavenProperties.MinHeight, HavenLength.Px(38));
+        inputs.SetValue(HavenProperties.Padding, HavenThickness.Parse("3px 22px"));
+        inputs.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
         _nameBox.SetValue(HavenProperties.Column, 0);
         var fx = new Haven.UI.Components.Text("fx") { Name = "Data.Grid.FormulaLabel", Level = TextLevel.Caption };
         fx.SetValue(HavenProperties.Column, 1); fx.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
@@ -60,7 +61,7 @@ internal sealed class DataSpreadsheetChromeController
         _route.CellFormulaInput.SetValue(HavenProperties.Width, HavenLength.Auto);
         _route.SelectedCellText.SetValue(HavenProperties.Column, 4); _route.SelectedCellText.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         inputs.Add(_nameBox); inputs.Add(fx); inputs.Add(_route.CellValueInput); inputs.Add(_route.CellFormulaInput); inputs.Add(_route.SelectedCellText);
-        _formulaBar.Add(inputs); _route.FormulaStatusText.SetValue(HavenProperties.Padding, HavenThickness.Parse("3px 12px")); _formulaBar.Add(_route.FormulaStatusText);
+        _formulaBar.Add(inputs); _route.FormulaStatusText.SetValue(HavenProperties.Padding, HavenThickness.Parse("2px 22px")); _formulaBar.Add(_route.FormulaStatusText);
         _sheetTabs.SetValue(HavenProperties.Gap, HavenLength.Px(8)); _sheetTabs.SetValue(HavenProperties.Padding, HavenThickness.Parse("7px 10px")); _sheetTabs.SetValue(HavenProperties.Background, "SurfaceRaised"); _sheetTabs.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll); _sheetTabs.SetValue(HavenProperties.MinHeight, HavenLength.Px(42));
         _newSheetButton.Accessibility.AccessibleName = "New sheet"; _newSheetButton.SetValue(HavenProperties.MinHeight, HavenLength.Px(32)); _newSheetButton.SetValue(HavenProperties.MinWidth, HavenLength.Px(32));
         _newSheetButton.Invoked += (_, _) => _addSheet?.Invoke();

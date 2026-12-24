@@ -16,8 +16,8 @@ public sealed partial class DataPage
         if (toolbar is not null && toolbar.Parent is Container editor && !editor.Children.Any(child => child.Name == "Data.Format.Toolbar"))
         {
             var formatToolbar = RecoveredToolbar("Data.Format.Toolbar");
-            formatToolbar.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 22px"));
-            formatToolbar.SetValue(HavenProperties.MinHeight, HavenLength.Px(49));
+            formatToolbar.SetValue(HavenProperties.Padding, HavenThickness.Parse("2px 22px"));
+            formatToolbar.SetValue(HavenProperties.MinHeight, HavenLength.Px(32));
             formatToolbar.Add(RecoveredButton("Data.Validation.WholeNumber", "Whole #", ApplyWholeNumberValidation));
             formatToolbar.Add(RecoveredButton("Data.Validation.Clear", "Clear validation", ClearValidation));
             formatToolbar.Add(RecoveredButton("Data.Format.Bold", "Bold", () => ApplySelectionFormat(DataCellFormatMetadata.FontWeight, "700", "Applied bold formatting.")));

@@ -191,6 +191,11 @@ internal sealed partial class PresentHavenScene
         SaveButton.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         Header.Add(SaveButton);
         PresentButton.Variant = ButtonVariant.Primary;
+        PresentButton.SetValue(HavenProperties.Height, HavenLength.Px(32));
+        PresentButton.SetValue(HavenProperties.MinHeight, HavenLength.Px(32));
+        PresentButton.SetValue(HavenProperties.MaxHeight, HavenLength.Px(32));
+        PresentButton.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 14px"));
+        PresentButton.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(8)));
         Header.Add(PresentButton);
         HavenButton presentOptions = null!;
         presentOptions = ActionButton("Present.Header.PresentOptions", "▾", ButtonVariant.Secondary, () => ShowWorkspacePopup(presentOptions, "Present options",
@@ -200,6 +205,14 @@ internal sealed partial class PresentHavenScene
             new PopupMenuItem("Present last saved revision", () => PresentLastSavedRequested?.Invoke(this, EventArgs.Empty))
         ]));
         presentOptions.SetValue(HavenProperties.Column, 6);
+        presentOptions.SetValue(HavenProperties.Width, HavenLength.Px(32));
+        presentOptions.SetValue(HavenProperties.MinWidth, HavenLength.Px(32));
+        presentOptions.SetValue(HavenProperties.Height, HavenLength.Px(32));
+        presentOptions.SetValue(HavenProperties.MinHeight, HavenLength.Px(32));
+        presentOptions.SetValue(HavenProperties.MaxHeight, HavenLength.Px(32));
+        presentOptions.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px"));
+        presentOptions.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(8)));
+        presentOptions.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         presentOptions.Accessibility.AccessibleName = "Present options: from beginning, from current slide, or last saved revision";
         Header.Add(presentOptions);
         EditorChrome = new Container { Name = "Present.EditorChrome", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "64px 36px 44px" };
@@ -292,6 +305,7 @@ internal sealed partial class PresentHavenScene
 
         SlideRail = new Container { Name = "Present.SlideRail", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto 1fr Auto Auto" };
         SlideRail.SetValue(HavenProperties.Column, 0);
+        SlideRail.SetValue(HavenProperties.Responsive, true);
         SlideRail.SetValue(HavenProperties.Background, "SurfaceRaised");
         SlideRail.SetValue(HavenProperties.BorderColor, "Border");
         SlideRail.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
@@ -326,6 +340,7 @@ internal sealed partial class PresentHavenScene
         SlideRail.Add(slidesHeadingRow);
         SlideNavigator.SetValue(HavenProperties.Row, 1);
         SlideNavigator.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
+        SlideNavigator.SetValue(HavenProperties.Responsive, true);
         SlideNavigator.ClearValue(HavenProperties.Height, HavenValueSource.Explicit);
         SlideRail.Add(SlideNavigator);
         SlideToolbar.Remove(AddSlideButton);
@@ -348,8 +363,10 @@ internal sealed partial class PresentHavenScene
         // A fixed 500px stage plus 430px canvas minimum forced the bottom row outside
         // the available app viewport. Like Atlas minmax(0,1fr), the paper now fits the actual row.
         CanvasOverlay.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
+        CanvasOverlay.SetValue(HavenProperties.Responsive, true);
         CanvasOverlay.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
         SlideCanvas.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
+        SlideCanvas.SetValue(HavenProperties.Responsive, true);
         CanvasOverlay.Add(SlideCanvas);
         // Typed CUI input slot follows measured paper bounds; the existing slide scene still paints ink.
         FreehandInputHost = new global::Haven.UI.Components.NativeHost { Name = "Present.Freehand.Input" };
@@ -570,6 +587,7 @@ internal sealed partial class PresentHavenScene
         // canvas bounds) without touching the selection or any notes draft.
         NotesPane = new Container { Name = "Present.NotesBar", Layout = HavenLayout.Vertical };
         NotesPane.SetValue(HavenProperties.Row, 1);
+        NotesPane.SetValue(HavenProperties.Responsive, true);
         NotesPane.SetValue(HavenProperties.Gap, HavenLength.Px(6));
         var notesHeader = new Container { Name = "Present.Notes.Header", Layout = HavenLayout.Grid, Columns = "Auto 1fr 180px Auto", Rows = "Auto" };
         notesHeader.SetValue(HavenProperties.Gap, HavenLength.Px(8));
@@ -607,6 +625,7 @@ internal sealed partial class PresentHavenScene
         // only changes the canvas view scale; it never alters authored sizes.
         StatusBar = new Container { Name = "Present.StatusBar", Layout = HavenLayout.Grid, Columns = "Auto 1fr Auto 120px 64px Auto Auto", Rows = "Auto" };
         StatusBar.SetValue(HavenProperties.Row, 2);
+        StatusBar.SetValue(HavenProperties.Responsive, true);
         StatusBar.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         NotesToggleButton = ActionButton("Present.Notes.Toggle", "Slide Notes", ButtonVariant.Ghost, ToggleNotesPane);
         NotesToggleButton.Accessibility.AccessibleName = "Collapse Slide Notes";

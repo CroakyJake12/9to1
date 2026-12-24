@@ -223,13 +223,14 @@ public sealed partial class DataPage
         toolbar.Add(AtlasButton("Data.Toolbar.Functions", "∑ Functions", OpenFormulaEditor));
         toolbar.Add(AtlasButton("Data.Toolbar.Filter", "Filter", ScrollToFilter));
         toolbar.Add(AtlasButton("Data.Toolbar.Sql", "SQL", ScrollToSql));
-        var review = AtlasButton("Data.Toolbar.ReviewAi", "Review AI edit", OpenAiReview);
-        review.Variant = ButtonVariant.Secondary;
+        var review = new HavenButton { Name = "Data.Toolbar.ReviewAi", Content = "Review AI edit", Variant = ButtonVariant.Secondary };
+        review.Accessibility.AccessibleName = "Review AI edit";
         review.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(7)));
         review.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 12px"));
         review.SetValue(HavenProperties.MinHeight, HavenLength.Px(30));
         review.SetValue(HavenProperties.FontSize, 12d);
         review.SetValue(HavenProperties.FontWeight, 650);
+        review.Invoked += (_, _) => OpenAiReview();
         toolbar.Add(review);
     }
 

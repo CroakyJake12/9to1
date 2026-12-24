@@ -148,8 +148,8 @@ internal sealed partial class PresentHavenScene
         ribbon.SetValue(HavenProperties.MinHeight, HavenLength.Px(44));
         ribbon.SetValue(HavenProperties.MaxHeight, HavenLength.Px(44));
         ribbon.SetValue(HavenProperties.Margin, HavenThickness.Parse("0px"));
-        ribbon.SetValue(HavenProperties.Padding, HavenThickness.Parse("5px 8px"));
-        ribbon.SetValue(HavenProperties.Gap, HavenLength.Px(3));
+        ribbon.SetValue(HavenProperties.Padding, HavenThickness.Parse("5px 6px"));
+        ribbon.SetValue(HavenProperties.Gap, HavenLength.Px(2));
         ribbon.SetValue(HavenProperties.Background, "SurfaceRaised");
         ribbon.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
         ribbon.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(11)));
@@ -157,12 +157,12 @@ internal sealed partial class PresentHavenScene
         ribbon.ClearValue(HavenProperties.Shadow, HavenValueSource.Explicit);
         foreach (var button in ribbon.Children.OfType<HavenButton>())
         {
-            button.SetValue(HavenProperties.Height, HavenLength.Px(32));
-            button.SetValue(HavenProperties.MinHeight, HavenLength.Px(32));
-            button.SetValue(HavenProperties.MaxHeight, HavenLength.Px(32));
-            button.SetValue(HavenProperties.FontSize, 12d);
-            button.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 9px"));
-            button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(8)));
+            button.SetValue(HavenProperties.Height, HavenLength.Px(30));
+            button.SetValue(HavenProperties.MinHeight, HavenLength.Px(30));
+            button.SetValue(HavenProperties.MaxHeight, HavenLength.Px(30));
+            button.SetValue(HavenProperties.FontSize, 11.5d);
+            button.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 7px"));
+            button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(7)));
             button.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         }
     }

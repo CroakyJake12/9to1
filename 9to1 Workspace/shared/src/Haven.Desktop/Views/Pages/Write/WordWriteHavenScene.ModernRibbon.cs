@@ -35,7 +35,7 @@ internal sealed partial class WordWriteHavenScene
         var styles = editor.Document.Styles;
         var styleIndex = block is null ? -1 : styles.FindIndex(value => value.Id.Equals(block.StyleId, StringComparison.OrdinalIgnoreCase));
         var style = Choice("Write.Home.Style", "Paragraph style", styles.Select(value => value.Name).ToArray(), Math.Max(0, styleIndex));
-        style.SetValue(HavenProperties.MinWidth, HavenLength.Px(96));
+        style.SetValue(HavenProperties.MinWidth, HavenLength.Px(78));
         style.SelectionChanged += (_, _) =>
         OwnOriginalCallback(() => {
             if (style.SelectedIndex >= 0 && style.SelectedIndex < styles.Count) { editor.ApplyStyle(styles[style.SelectedIndex].Id); DocumentSurface.InvalidateDocument(); }
@@ -44,14 +44,14 @@ internal sealed partial class WordWriteHavenScene
 
         var fontIndex = Array.FindIndex(CommonFonts, value => value.Equals(run?.FontFamily, StringComparison.OrdinalIgnoreCase));
         var font = Choice("Write.Home.Font", "Font family", CommonFonts, Math.Max(0, fontIndex));
-        font.SetValue(HavenProperties.MinWidth, HavenLength.Px(112));
+        font.SetValue(HavenProperties.MinWidth, HavenLength.Px(92));
         font.SelectionChanged += (_, _) => OwnOriginalCallback(() => { if (font.SelectedItem is { } family) editor.SetFontFamily(family); });
         RibbonContent.Add(font);
 
         var currentSize = Math.Round(run?.FontSize ?? 14).ToString(System.Globalization.CultureInfo.InvariantCulture);
         var sizeIndex = Array.IndexOf(CommonSizes, currentSize);
         var size = Choice("Write.Home.Size", "Font size", CommonSizes, Math.Max(0, sizeIndex));
-        size.SetValue(HavenProperties.MinWidth, HavenLength.Px(54));
+        size.SetValue(HavenProperties.MinWidth, HavenLength.Px(44));
         size.SelectionChanged += (_, _) => OwnOriginalCallback(() => { if (double.TryParse(size.SelectedItem, out var points)) editor.SetFontSize(points); });
         RibbonContent.Add(size);
 
@@ -78,7 +78,16 @@ internal sealed partial class WordWriteHavenScene
 
         foreach (var alignment in new[] { NotesTextAlignment.Left, NotesTextAlignment.Center, NotesTextAlignment.Right, NotesTextAlignment.Justify })
         {
-            var button = Btn("Write.Align." + alignment, alignment.ToString(), block?.Paragraph.Alignment == alignment ? ButtonVariant.Primary : ButtonVariant.Ghost);
+            var shortLabel = alignment switch
+            {
+                NotesTextAlignment.Left => "L",
+                NotesTextAlignment.Center => "C",
+                NotesTextAlignment.Right => "R",
+                _ => "J"
+            };
+            var button = Btn("Write.Align." + alignment, shortLabel, block?.Paragraph.Alignment == alignment ? ButtonVariant.Primary : ButtonVariant.Ghost);
+            button.Accessibility.AccessibleName = "Align " + alignment;
+            button.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 6px"));
             button.Invoked += (_, _) => OwnOriginalCallback(() => { editor.SetAlignment(alignment); });
             RibbonContent.Add(button);
         }
@@ -89,15 +98,15 @@ internal sealed partial class WordWriteHavenScene
         RibbonContent.Add(lists);
 
         var link = Field("Write.Home.Link", "Link for selected text", "Link…");
-        link.SetValue(HavenProperties.Width, HavenLength.Px(88));
+        link.SetValue(HavenProperties.Width, HavenLength.Px(64));
         link.SetValue(HavenProperties.MinHeight, HavenLength.Px(30));
-        link.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 8px"));
+        link.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 6px"));
         link.Invalidated += (_, _) => OwnOriginalCallback(() => { if (!_suppress && link.Text.Length > 0) editor.SetLink(link.Text); });
         RibbonContent.Add(link);
 
         var spacingValues = new[] { "1.0", "1.15", "1.5", "2.0" };
         var spacing = Choice("Write.Home.LineSpacing", "Line spacing", spacingValues, 0);
-        spacing.SetValue(HavenProperties.MinWidth, HavenLength.Px(56));
+        spacing.SetValue(HavenProperties.MinWidth, HavenLength.Px(46));
         spacing.SelectionChanged += (_, _) => OwnOriginalCallback(() => { if (double.TryParse(spacing.SelectedItem, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value)) editor.SetLineSpacing(value); });
         RibbonContent.Add(spacing);
         var outdent = Btn("Write.Home.Outdent", "Outdent"); outdent.Invoked += (_, _) => OwnOriginalCallback(() => { editor.SetLeftIndent(Math.Max(0, (block?.Paragraph.IndentLeft ?? 0) - 24)); }); RibbonContent.Add(outdent);
