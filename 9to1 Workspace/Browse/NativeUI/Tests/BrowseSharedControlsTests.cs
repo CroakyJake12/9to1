@@ -670,7 +670,7 @@ public sealed partial class BrowseNativeUiTests
             await Click(window, workspace, Find(window, "HavenProfileButton"));
             Assert.True(IsTrue(workspace, "ProfileMenuOpen"));
             var menu = Authored(window, "BrowseProfileMenu");
-            Assert.Single(menu.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Switch & Manage Users");
+            Assert.Single(menu.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Profiles");
             var switchRows = menu.GetVisualDescendants().OfType<Button>().Where(b => b.Name == "BrowseSwitchUsersButton").ToArray();
             Assert.Single(switchRows);
             Assert.True(switchRows[0].IsEffectivelyVisible);
@@ -739,6 +739,7 @@ public sealed partial class BrowseNativeUiTests
             var denied = Assert.Single(chrome.State.Permissions, permission =>
                 permission.Kind == BrowserSitePermissionKind.WindowManagement && permission.Origin == origin);
             Assert.Equal(BrowserSitePermissionDecision.Deny, denied.Decision);
+            await Click(window, workspace, Find(window, "BrowseManagePageHeader"));
             await Click(window, workspace, Find(window, "BrowseOpenBookmarksButton"));
             Assert.Equal(BrowserNativePage.Bookmarks, chrome.State.SelectedTab.NativePage);
             Assert.False(workspace.IsActionAvailable("9to1.Browse.AllowPopups") == true);

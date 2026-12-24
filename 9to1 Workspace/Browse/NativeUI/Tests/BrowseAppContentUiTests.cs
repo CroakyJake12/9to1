@@ -169,6 +169,7 @@ public sealed partial class BrowseNativeUiTests
         var chrome = await BrowseChrome.CreateAsync(new Paths(), internalContentFactory: new TabSurfaceInternalFixtureFactory(), homeProfileId: "fixture-profile");
         var workspace = new BrowseNativeWorkspace(chrome, _ => true, sharedContext: new SharedControlsFakeContext(null));
         var window = BrowseNativeSurface.CreateWindow(workspace, new FixtureReadiness());
+        RegisterProductionImageResolver(window);
         try
         {
             window.Show(); await Observe(window.InitializeAsync(), window);
@@ -202,6 +203,7 @@ public sealed partial class BrowseNativeUiTests
         var owner = Assert.Single(factory.Sessions);
         var workspace = new BrowseNativeWorkspace(chrome, _ => true);
         var window = BrowseNativeSurface.CreateWindow(workspace, new FixtureReadiness());
+        RegisterProductionImageResolver(window);
         try
         {
             window.Show(); await Observe(window.InitializeAsync(), window);
@@ -234,6 +236,7 @@ public sealed partial class BrowseNativeUiTests
         var owner = Assert.Single(factory.Sessions);
         var workspace = new BrowseNativeWorkspace(chrome, _ => true);
         var window = BrowseNativeSurface.CreateWindow(workspace, new FixtureReadiness());
+        RegisterProductionImageResolver(window);
         try
         {
             window.Show(); await Observe(window.InitializeAsync(), window);
@@ -257,6 +260,7 @@ public sealed partial class BrowseNativeUiTests
         await chrome.NavigateAsync("9to1://write/document"); var owner = Assert.Single(factory.Sessions);
         var workspace = new BrowseNativeWorkspace(chrome, _ => true);
         var window = BrowseNativeSurface.CreateWindow(workspace, new FixtureReadiness());
+        RegisterProductionImageResolver(window);
         try
         {
             window.Show(); await Observe(window.InitializeAsync(), window); owner.Unsaved = true;
@@ -280,6 +284,7 @@ public sealed partial class BrowseNativeUiTests
         await chrome.NavigateAsync("9to1://write/document"); var id = chrome.State.SelectedTabId;
         var owner = Assert.Single(factory.Sessions); var workspace = new BrowseNativeWorkspace(chrome, _ => true);
         var window = BrowseNativeSurface.CreateWindow(workspace, new FixtureReadiness());
+        RegisterProductionImageResolver(window);
         try
         {
             window.Show(); await Observe(window.InitializeAsync(), window);
@@ -329,6 +334,7 @@ public sealed partial class BrowseNativeUiTests
         await chrome.NavigateAsync("9to1://write/document"); var id = chrome.State.SelectedTabId; var owner = Assert.Single(factory.Sessions);
         var workspace = new BrowseNativeWorkspace(chrome, _ => true);
         var window = BrowseNativeSurface.CreateWindow(workspace, new FixtureReadiness());
+        RegisterProductionImageResolver(window);
         try
         {
             window.Show(); await Observe(window.InitializeAsync(), window);

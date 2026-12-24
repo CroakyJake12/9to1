@@ -704,31 +704,41 @@ public static class CuiControlTemplates
             arrow = new TextBlock { Text = "›", IsVisible = owner.Items.Count > 0, VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(arrow, 3); row.Children.Add(arrow);
         }
+        else
+        {
+            arrow = new TextBlock { Text = "▾", IsVisible = false, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(5, 0, 0, 0), IsHitTestVisible = false };
+            Resource(arrow, TextBlock.ForegroundProperty, "CuiTextSoftBrush");
+            row.Children.Add(arrow);
+        }
         void UpdateRow()
         {
             var iconOnly = owner is CuiMenuItem { IconOnly: true };
             var hasImage = owner.Icon is Avalonia.Media.IImage;
             var hasGlyph = owner is CuiMenuItem glyphOwner && glyphOwner.HasIconGlyph;
             var hasToggle = !owner.IsTopLevel && owner.ToggleType != MenuItemToggleType.None;
-            var checkOverIcon = iconOnly || owner.Icon is not null || hasGlyph;
-            // Whether the label survives the mark. The image case keeps the rule the framework already had - a
-            // top-level image item shows only its mark - because other surfaces are built on that. A text mark
-            // hides the label only for an icon-only item, so a Board can show its mark beside its name.
-            var labelVisible = !((hasImage && (owner.IsTopLevel || iconOnly)) || (hasGlyph && iconOnly));
-            // A top-level item declares one column, which was enough while a mark always replaced the label.
-            // With both shown, sharing that column draws the mark on top of the name - seen in a real window,
-            // where the Board's emoji landed across "Law". Separate the two instead.
+            var hasIcon = owner.Icon is not null || hasGlyph;
+            var trailingCheck = !owner.IsTopLevel && !iconOnly && hasToggle && hasIcon && owner.Items.Count == 0;
+            var checkOverIcon = !trailingCheck && (iconOnly || hasIcon);
+            var hasHeader = !string.IsNullOrEmpty(owner.Header?.ToString());
+            // Keep explicit icon-only or labelless top-level image items icon-only,
+            // while allowing non-icon-only top-level menu triggers (such as the address
+            // mode switcher) to show their icon, label and disclosure chevron together.
+            var labelVisible = !((hasImage && (iconOnly || (owner.IsTopLevel && !hasHeader))) || (hasGlyph && iconOnly));
             var topLevelPair = owner.IsTopLevel && labelVisible && (hasImage || hasGlyph);
-            row.ColumnDefinitions = new(owner.IsTopLevel ? (topLevelPair ? "Auto,*" : "*") : "20,*,Auto,10");
+            var topLevelChevron = topLevelPair && owner.Items.Count > 0;
+            row.ColumnDefinitions = new(owner.IsTopLevel
+                ? (topLevelChevron ? "Auto,*,Auto" : topLevelPair ? "Auto,*" : "*")
+                : (trailingCheck ? "24,*,Auto,22" : "20,*,Auto,10"));
             Grid.SetColumn(header, owner.IsTopLevel ? (topLevelPair ? 1 : 0) : (iconOnly ? 0 : 1));
-            Grid.SetColumn(check, 0);
+            Grid.SetColumn(check, trailingCheck ? 3 : 0);
             Grid.SetColumn(iconImage, 0);
             Grid.SetColumn(iconContent, 0);
             check.HorizontalAlignment = checkOverIcon ? HorizontalAlignment.Right : HorizontalAlignment.Center;
             check.VerticalAlignment = checkOverIcon ? VerticalAlignment.Top : VerticalAlignment.Center;
-            check.Margin = checkOverIcon ? new Thickness(2) : new Thickness(0);
+            check.Margin = checkOverIcon ? new Thickness(2) : trailingCheck ? new Thickness(6, 0, 0, 0) : new Thickness(0);
             var explicitIconSize = owner is CuiMenuItem { IconSize: { } size } ? size : double.NaN;
             iconImage.Width = iconImage.Height = double.IsNaN(explicitIconSize) ? iconOnly ? 36 : 20 : explicitIconSize;
+            iconImage.Margin = topLevelPair ? new Thickness(0, 0, 6, 0) : trailingCheck ? new Thickness(0, 0, 4, 0) : new Thickness(0);
             iconContent.Width = iconContent.Height = explicitIconSize;
             // Same size rule as the image form. The glyph is not height-clipped, because a colour emoji is
             // taller than a line box and clipping it would cut the mark the owner chose.
@@ -737,12 +747,10 @@ public static class CuiControlTemplates
             iconImage.IsVisible = hasImage && !hasGlyph;
             iconContent.IsVisible = !hasImage && owner.Icon is not null && !hasGlyph;
             iconGlyph.IsVisible = hasGlyph;
-            // Spacing between a mark and the label beside it. Only needed where the two share a row by the
-            // column rule above; seen without it in a real window, where the Board's emoji butted into "Law".
-            iconGlyph.Margin = topLevelPair ? new Thickness(0, 0, 8, 0) : new Thickness(0);
+            iconGlyph.Margin = topLevelPair ? new Thickness(0, 0, 6, 0) : trailingCheck ? new Thickness(0, 0, 4, 0) : new Thickness(0);
             check.IsVisible = hasToggle;
             check.Text = owner.IsChecked
-                ? owner.ToggleType == MenuItemToggleType.Radio ? "●" : "✓"
+                ? (!trailingCheck && owner.ToggleType == MenuItemToggleType.Radio ? "●" : "✓")
                 : string.Empty;
             header.IsVisible = labelVisible;
             if (shortcut is not null)
@@ -752,13 +760,13 @@ public static class CuiControlTemplates
             }
             if (arrow is not null)
             {
-                Grid.SetColumn(arrow, 3);
-                arrow.IsVisible = !iconOnly && owner.Items.Count > 0;
+                Grid.SetColumn(arrow, owner.IsTopLevel ? 2 : 3);
+                arrow.IsVisible = owner.IsTopLevel ? topLevelChevron : !iconOnly && owner.Items.Count > 0;
             }
         }
         owner.PropertyChanged += (_, change) =>
         {
-            if (change.Property == Avalonia.Controls.MenuItem.IconProperty || change.Property == CuiMenuItem.IconGlyphProperty || change.Property == CuiMenuItem.IconOnlyProperty || change.Property == CuiMenuItem.IconSizeProperty
+            if (change.Property == Avalonia.Controls.MenuItem.IconProperty || change.Property == Avalonia.Controls.MenuItem.HeaderProperty || change.Property == CuiMenuItem.IconGlyphProperty || change.Property == CuiMenuItem.IconOnlyProperty || change.Property == CuiMenuItem.IconSizeProperty
                 || change.Property == Avalonia.Controls.MenuItem.ToggleTypeProperty
                 || change.Property == Avalonia.Controls.MenuItem.IsCheckedProperty) UpdateRow();
         };

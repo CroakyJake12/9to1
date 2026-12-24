@@ -59,7 +59,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     private int _pendingTabSelections;
     private string _groupName = "Research";
     private string _address, _find = string.Empty, _historyQuery = string.Empty, _status;
-    private bool _addressDraft, _busy, _ready, _disposed, _toolsOpen, _workspaceToolsOpen, _profileMenuOpen, _manageUsersOpen;
+    private bool _addressDraft, _busy, _ready, _disposed, _toolsOpen, _managePageOpen, _storagePanelOpen, _workspaceToolsOpen, _profileMenuOpen, _manageUsersOpen;
     private bool _wideHostChrome, _headerExtrasVisible;
     private (Color Text, Color SecondaryText, Color SelectedSurface, Color SelectedText, Color InactiveSurface)? _hostTabColours;
     private volatile bool _retiring;
@@ -312,6 +312,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "SplitSecondaryLabel" => (_snapshot.SplitOrientation == SplitOrientation.Vertical ? "Focus right pane" : "Focus bottom pane") +
                 (_snapshot.PaneTabIds.Count == 2 ? ": " + (_snapshot.Tabs.FirstOrDefault(tab => tab.Id == _snapshot.PaneTabIds[1])?.Title ?? "Tab") : string.Empty),
             "ToolsOpen" => _toolsOpen,
+            "ManagePageOpen" => _managePageOpen,
+            "StoragePanelOpen" => _storagePanelOpen,
             "WorkspaceToolsOpen" => _workspaceToolsOpen,
             "HasAnyWorkspaceTool" => _workView is not null || _taskEffectsView is not null || _manageView is not null ||
                 _organiseConversationView is not null || _outputsView is not null || _actionsView is not null ||
@@ -338,8 +340,12 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "EmptyHistoryResults" => _snapshot.History.Count > 0 && _historyRows.Length == 0,
             "EmptyDownloads" => _downloadRows.Length == 0,
             "Address" => _address, "AddressDisplay" => ResolveAddressDisplay(selected), "FindQuery" => _find, "Status" => _status,
-            "SearchModeLabel" => "Search " + OmniboxModeLabel + " · choose 9to1, Files or Web",
+            "SearchModeLabel" => "Search " + OmniboxModeLabel + " · choose Explore, Web, Files or Ask",
             "SearchModeShortLabel" => OmniboxModeLabel,
+            "SearchModeIcon" => OmniboxModeIcon,
+            "IsSearchHomeMode" => _omniboxMode == OmniboxMode.Home,
+            "IsSearchWebMode" => _omniboxMode == OmniboxMode.Web,
+            "IsSearchFilesMode" => _omniboxMode == OmniboxMode.Files,
             "AddressHint" => "Search " + OmniboxModeLabel + " or enter a web address",
             "Security" => _snapshot.Security.Label + " · " + _snapshot.Security.Explanation,
             "Profile" => selected.Privacy == BrowserTabPrivacy.Private ? "Private tab · isolated temporary profile" : "Standard profile",
@@ -417,6 +423,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "ProfilePrincipalLabel" => profileData?.Profile is { } principal && !string.IsNullOrWhiteSpace(principal.DisplayName)
                 ? principal.DisplayName
                 : (_hostContext?.ProfileSupported == true ? "Account/User" : "Sign-in unavailable"),
+            "ProfileInitial" => profileData?.Profile is { } initialPrincipal && !string.IsNullOrWhiteSpace(initialPrincipal.DisplayName)
+                ? initialPrincipal.DisplayName.Trim()[..1].ToUpperInvariant()
+                : "A",
             "ProfileAccountHint" => _hostContext?.ProfileSupported == true
                 ? "Click to open account and user settings."
                 : "The native account owner is unavailable in this session.",
@@ -441,7 +450,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "AutomationNote" => "Web automations are unavailable in this session.",
             "ShowAutomationNote" => profileData?.Automations is null,
             "AllowPopups" => SelectedWebPopupsAllowed(_snapshot),
-            "WebToolsChevron" => _toolsOpen ? "▾" : "▸",
+            "WebToolsChevron" => _toolsOpen ? "▾" : "›",
+            "ManagePageChevron" => _managePageOpen ? "▾" : "›",
+            "StorageChevron" => _storagePanelOpen ? "▾" : "›",
             "DownloadOpenStatus" => _downloadFilesStatus,
             "DownloadStatus" => _snapshot.Downloads.Status,
             "CanBack" => IsActionAvailable("9to1.Browse.Back") == true,
@@ -598,7 +609,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 "9to1.Browse.EnableHistory" or "9to1.Browse.DisableHistory" or
                 "9to1.Browse.EnableTabRestore" or "9to1.Browse.DisableTabRestore" => true,
             "9to1.Browse.DiscardAddress" => _addressDraft,
-            "9to1.Browse.ToggleTools" or "9to1.Browse.ToggleWorkspaceTools" or "9to1.Browse.ToggleTabSearch" => true,
+            "9to1.Browse.ToggleTools" or "9to1.Browse.ToggleManagePage" or "9to1.Browse.ToggleStoragePanel" or "9to1.Browse.ToggleWorkspaceTools" or "9to1.Browse.ToggleTabSearch" => true,
             "9to1.Browse.CloseTabSearch" => _tabSearchOpen,
             "9to1.Browse.RunPageCommand" => CanRunPageCommand(_pageCommand),
             "9to1.Browse.CloseTools" => _toolsOpen,
@@ -969,7 +980,18 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     lock (_sourceGate) Retain(_originalOperations, originalTools);
                     await originalTools; break;
                 case "9to1.Browse.DiscardAddress": _addressDraft = false; break;
-                case "9to1.Browse.ToggleTools": _toolsOpen = !_toolsOpen; break;
+                case "9to1.Browse.ToggleTools":
+                    _toolsOpen = !_toolsOpen;
+                    if (_toolsOpen) { _managePageOpen = false; _storagePanelOpen = false; }
+                    break;
+                case "9to1.Browse.ToggleManagePage":
+                    _managePageOpen = !_managePageOpen;
+                    if (_managePageOpen) { _toolsOpen = false; _storagePanelOpen = false; }
+                    break;
+                case "9to1.Browse.ToggleStoragePanel":
+                    _storagePanelOpen = !_storagePanelOpen;
+                    if (_storagePanelOpen) { _toolsOpen = false; _managePageOpen = false; }
+                    break;
                 case "9to1.Browse.ToggleWorkspaceTools": _workspaceToolsOpen = !_workspaceToolsOpen; break;
                 case "9to1.Browse.CloseTools": _toolsOpen = false; break;
                 case "9to1.Browse.ToggleProfileMenu":
@@ -1128,6 +1150,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (!HasOpenTransientMenu) return;
         var backToProfile = returnFromSubmenu && _manageUsersOpen;
         _manageUsersOpen = false; _profileMenuOpen = backToProfile; _windowMenuOpen = false; _tabNameEdit = null; _tabGroupMoveTabId = null;
+        if (!backToProfile) { _toolsOpen = false; _managePageOpen = false; _storagePanelOpen = false; _workspaceToolsOpen = false; }
         RestoreFocusAfterTabSearch = returnFromSubmenu && _tabSearchOpen;
         _tabSearchOpen = false;
         Changed();

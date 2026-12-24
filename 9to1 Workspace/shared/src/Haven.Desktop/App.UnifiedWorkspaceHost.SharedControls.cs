@@ -1509,6 +1509,7 @@ public sealed partial class App
                     // page: 1120px of content plus the frame's 16px padding on each side.
                     "PanelMaxWidth" => IsCompactModelPicker ? _compactPlacement.MaxWidth : _isNotificationPopover ? 420d : 1152d,
                     "PanelMaxHeight" => IsCompactModelPicker ? _compactPlacement.MaxHeight : _isNotificationPopover ? 560d : 720d,
+                    "PanelShowHeaderClose" => !_isNotificationPopover,
                     _ => null
                 };
                 return value is not null;
@@ -1826,7 +1827,9 @@ public sealed partial class App
             private readonly long _generation = generation;
             private readonly AuthenticatedResourceActor _actor = actor;
             private readonly string? _profile = actor.ProfileId;
+            private HavenNotificationRow[] _allRows = [];
             private HavenNotificationRow[] _rows = [];
+            private bool _attentionOnly;
 
             public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -1841,13 +1844,33 @@ public sealed partial class App
 
             public bool TryGetValue(string path, out object? value)
             {
+                var unreadCount = _allRows.Count(row => row.Unread);
+                var attentionCount = _allRows.Count(row => row.RequiresAttention);
                 value = path switch
                 {
                     "Notifications" => _rows,
                     "Empty" => _rows.Length == 0,
+                    "HasUnread" => unreadCount > 0,
+                    "UnreadLabel" => unreadCount == 0 ? "All caught up" : $"{unreadCount} unread",
+                    "FilterIsAll" => !_attentionOnly,
+                    "FilterIsAttention" => _attentionOnly,
+                    "AllFilterLabel" => $"All  {_allRows.Length}",
+                    "AttentionFilterLabel" => $"Needs attention  {attentionCount}",
+                    "EmptyTitle" => _attentionOnly ? "Nothing needs attention" : "You're all caught up",
+                    "EmptyDetail" => _attentionOnly
+                        ? "No active notifications require action right now."
+                        : "New approvals, task updates and alerts will appear here.",
                     _ => null
                 };
                 return value is not null;
+            }
+
+            private void ApplyFilter()
+            {
+                _rows = _attentionOnly
+                    ? _allRows.Where(row => row.RequiresAttention).ToArray()
+                    : _allRows;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
             }
 
             public Task LoadAsync(CancellationToken token) => LoadCoreAsync(token);
@@ -1879,11 +1902,15 @@ public sealed partial class App
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     if (!IsCurrent()) return;
-                    _rows = items.Where(item => !item.IsDismissed)
-                        .Select(item => new HavenNotificationRow(item.Id, item.Title, item.Message,
-                            item.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture), !item.IsRead))
+                    _allRows = items.Where(item => !item.IsDismissed)
+                        .Select(item =>
+                        {
+                            var time = item.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture);
+                            var source = string.IsNullOrWhiteSpace(item.SourceName) ? "9to1" : item.SourceName;
+                            return new HavenNotificationRow(item.Id, item.Title, item.Message, time, $"{source} · {time}", !item.IsRead, item.RequiresAttention);
+                        })
                         .ToArray();
-                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+                    ApplyFilter();
                 }).GetTask().ConfigureAwait(false);
             }
 
@@ -1894,6 +1921,25 @@ public sealed partial class App
                     case "9to1.Haven.ClosePanel":
                         if (!IsCurrent()) { Refuse("StalePanel", "This notifications panel is no longer current."); return; }
                         _host.HideSharedPanel();
+                        return;
+                    case "9to1.Haven.FilterAll":
+                        if (!IsCurrent()) { Refuse("StalePanel", "This notifications panel is no longer current."); return; }
+                        _attentionOnly = false;
+                        ApplyFilter();
+                        return;
+                    case "9to1.Haven.FilterAttention":
+                        if (!IsCurrent()) { Refuse("StalePanel", "This notifications panel is no longer current."); return; }
+                        _attentionOnly = true;
+                        ApplyFilter();
+                        return;
+                    case "9to1.Haven.MarkAllRead":
+                        await RetainBeforeOwner(MarkAllReadCoreAsync, token);
+                        return;
+                    case "9to1.Haven.OpenNotificationSettings":
+                        if (!IsCurrent()) { Refuse("StalePanel", "This notifications panel is no longer current."); return; }
+                        _host.HideSharedPanel();
+                        if (_host._chrome is { } chrome)
+                            await chrome.OpenNativePageAsync(Haven.Browser.BrowserNativePage.Settings, token);
                         return;
                     case "9to1.Haven.MarkRead" when TryNotificationId(parameter, out var readId):
                         await RetainBeforeOwner(ct => MarkReadCoreAsync(readId, true, ct), token);
@@ -1997,7 +2043,29 @@ public sealed partial class App
                 _host.RefreshNotificationsUnread();
             }
 
-            private bool IsMemberRow(Guid id) => Array.Exists(_rows, row => row.Id == id);
+            private async Task MarkAllReadCoreAsync(CancellationToken token)
+            {
+                if (!IsCurrent()) { Refuse("StalePanel", "This notifications panel is no longer current."); return; }
+                var before = await ReobserveActorAsync(token);
+                if (before != ActorAdmissionStatus.Current)
+                {
+                    Refuse(UnifiedWorkspaceHost.ActorAdmissionCode(before), before == ActorAdmissionStatus.Cancelled
+                        ? "The notifications mark-all-read was cancelled."
+                        : "The authenticated profile changed; reopen notifications.");
+                    return;
+                }
+                var unreadIds = _allRows.Where(row => row.Unread).Select(row => row.Id).ToArray();
+                foreach (var id in unreadIds)
+                {
+                    if (!IsCurrent() || await ReobserveActorAsync(token) != ActorAdmissionStatus.Current) return;
+                    await _service.MarkReadAsync(id, true, token).ConfigureAwait(false);
+                }
+                if (!IsCurrent() || await ReobserveActorAsync(token) != ActorAdmissionStatus.Current) return;
+                await LoadCoreAsync(token).ConfigureAwait(false);
+                _host.RefreshNotificationsUnread();
+            }
+
+            private bool IsMemberRow(Guid id) => Array.Exists(_allRows, row => row.Id == id);
 
             private static bool TryNotificationId(object? parameter, out Guid id)
             {
@@ -2008,7 +2076,7 @@ public sealed partial class App
             }
         }
 
-        private sealed record HavenNotificationRow(Guid Id, string Title, string Message, string Time, bool Unread)
+        private sealed record HavenNotificationRow(Guid Id, string Title, string Message, string Time, string Meta, bool Unread, bool RequiresAttention)
             : ICuiBindingContext
         {
             public bool TryGetValue(string path, out object? value)
@@ -2019,7 +2087,9 @@ public sealed partial class App
                     "Title" => Title,
                     "Message" => Message,
                     "Time" => Time,
+                    "Meta" => Meta,
                     "Unread" => Unread,
+                    "RequiresAttention" => RequiresAttention,
                     _ => null
                 };
                 return value is not null;

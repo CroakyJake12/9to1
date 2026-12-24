@@ -8,7 +8,13 @@ public sealed partial class BrowseNativeWorkspace
     private enum OmniboxMode { Home, Files, Web }
     private OmniboxMode _omniboxMode = OmniboxMode.Web;
     private bool CanSearchLocal => _hostContext?.IsEmbedded == true && _snapshot.SelectedTab.Privacy == BrowserTabPrivacy.Standard;
-    private string OmniboxModeLabel => _omniboxMode switch { OmniboxMode.Home => "9to1", OmniboxMode.Files => "Files", _ => "Web" };
+    private string OmniboxModeLabel => _omniboxMode switch { OmniboxMode.Home => "Explore", OmniboxMode.Files => "Files", _ => "Web" };
+    private string OmniboxModeIcon => _omniboxMode switch
+    {
+        OmniboxMode.Home => "avares://HavenOS.Apps.Browse.NativeUI/Assets/mode-explore.svg",
+        OmniboxMode.Files => "avares://HavenOS.Apps.Browse.NativeUI/Assets/mode-files.svg",
+        _ => "avares://HavenOS.Apps.Browse.NativeUI/Assets/mode-web.svg"
+    };
 
     private Task<BrowseChromeSnapshot> NavigateOmniboxAsync(CancellationToken token)
     {

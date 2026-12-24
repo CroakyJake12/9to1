@@ -1,32 +1,53 @@
 <Cui id="haven-notifications" product="9-1" version="1">
   <Actions>
     <Action name="CloseNotifications" command="9to1.Haven.ClosePanel" />
+    <Action name="MarkAllRead" command="9to1.Haven.MarkAllRead" />
+    <Action name="FilterAll" command="9to1.Haven.FilterAll" />
+    <Action name="FilterAttention" command="9to1.Haven.FilterAttention" />
+    <Action name="OpenSettings" command="9to1.Haven.OpenNotificationSettings" />
     <Action name="MarkRead" command="9to1.Haven.MarkRead" parameter="{Binding n.Id}" />
     <Action name="Dismiss" command="9to1.Haven.Dismiss" parameter="{Binding n.Id}" />
   </Actions>
   <Theme Name="user_preference">
     <Page AccessibleName="Haven notifications">
-      <!-- The shared panel shell owns the sole backdrop, frame, close action and
-           scrolling viewport. This document supplies notification content only. -->
+      <!-- Atlas R2 notifications popover content. The shared panel shell owns the
+           backdrop, outer frame and scrolling viewport; all rows come directly from
+           HavenNotificationService. -->
       <Container Type="Vertical Stack" CellGap="12" HorizontalAlignment="Stretch">
-        <Text Text="Notifications" FontSize="20" FontRole="SectionTitle" />
+        <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="6">
+          <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+            <Text Text="Notifications" FontSize="18" FontWeight="Bold" />
+            <Text Text="{Binding UnreadLabel}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Button Column="1" action="MarkAllRead" Interactive="{Binding HasUnread}" AccessibleName="Mark all notifications read" Tooltip="Mark all read" Width="30" Height="30" Padding="0" CornerRadius="15" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Chromeless="True">✓</Button>
+          <Button Column="2" action="CloseNotifications" CancelAction="True" AccessibleName="Close notifications" Tooltip="Close" Width="30" Height="30" Padding="0" CornerRadius="15" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Chromeless="True">×</Button>
+        </Container>
+        <Container Type="Horizontal Stack" CellGap="8">
+          <Button action="FilterAll" Selected="{Binding FilterIsAll}" Height="28" MinHeight="28" Padding="12 0" FontSize="12" FontWeight="650" CornerRadius="14" BorderWidth="0" Text="{Binding AllFilterLabel}" AccessibleName="Show all notifications" />
+          <Button action="FilterAttention" Selected="{Binding FilterIsAttention}" Height="28" MinHeight="28" Padding="12 0" FontSize="12" FontWeight="650" CornerRadius="14" BorderWidth="0" Text="{Binding AttentionFilterLabel}" AccessibleName="Show notifications needing attention" />
+        </Container>
         <Repeat Source="{Binding Notifications}" As="n" Key="{Binding n.Id}">
-          <Container Type="Vertical Stack" CellGap="4" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="8" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-            <Text Text="{Binding n.Title}" FontWeight="SemiBold" />
-            <Text Text="{Binding n.Message}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-            <Container Type="Horizontal Stack" CellGap="8">
-              <Text Text="{Binding n.Time}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
-              <Button action="MarkRead" Text="Mark read" Interactive="{Binding n.Unread}" AccessibleName="Mark this notification read" />
-              <Button action="Dismiss" Text="Dismiss" AccessibleName="Dismiss this notification" />
+          <Container Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiPanel2Brush}" CornerRadius="12" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+              <Text Text="{Binding n.Title}" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <Container Type="Grid" Column="1" Width="8" Height="8" CornerRadius="4" VerticalAlignment="Center" Background="{Resource CuiAccentPrimaryBrush}" IsVisible="{Binding n.Unread}" />
+            </Container>
+            <Text Text="{Binding n.Message}" FontSize="12.5" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8">
+              <Text Text="{Binding n.Meta}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
+              <Button Column="1" action="MarkRead" Text="Read" IsVisible="{Binding n.Unread}" Height="24" MinHeight="24" Padding="8 0" FontSize="11" CornerRadius="6" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Chromeless="True" AccessibleName="Mark this notification read" />
+              <Button Column="2" action="Dismiss" Text="Dismiss" Height="24" MinHeight="24" Padding="8 0" FontSize="11" CornerRadius="6" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Chromeless="True" AccessibleName="Dismiss this notification" />
             </Container>
           </Container>
         </Repeat>
         <If condition="{Binding Empty}">
-          <Container Type="Vertical Stack" CellGap="6" Padding="24 32" HorizontalAlignment="Center">
-            <Text Text="You're all caught up" FontSize="15" FontWeight="SemiBold" TextAlignment="Center" />
-            <Text Text="New approvals, task updates and alerts will appear here." Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" TextAlignment="Center" />
+          <Container Type="Vertical Stack" CellGap="6" Padding="24 28" HorizontalAlignment="Center">
+            <Text Text="{Binding EmptyTitle}" FontSize="15" FontWeight="SemiBold" TextAlignment="Center" />
+            <Text Text="{Binding EmptyDetail}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" TextAlignment="Center" />
           </Container>
         </If>
+        <Container Type="Grid" Height="1" Background="{Resource CuiLineBrush}" />
+        <Button action="OpenSettings" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Height="34" MinHeight="34" Padding="10 0" FontSize="12.5" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Chromeless="True" Text="Notification settings" AccessibleName="Open notification settings" />
       </Container>
     </Page>
   </Theme>
