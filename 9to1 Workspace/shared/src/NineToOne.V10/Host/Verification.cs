@@ -304,6 +304,7 @@ public sealed class VerificationRunner
         await Add(checks, "forms.required-marking-rules", FormsRequiredMarkingRulesAsync).ConfigureAwait(false);
         await Add(checks, "forms.branching-logic-hidden-answers", FormsBranchingLogicHiddenAnswersAsync).ConfigureAwait(false);
         await Add(checks, "forms.modes-banks-attempts", FormsModesBanksAttemptsAsync).ConfigureAwait(false);
+        await Add(checks, "forms.theme-isolated-preview", FormsThemeIsolatedPreviewAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -50447,6 +50448,210 @@ public sealed class VerificationRunner
         !v.ReleaseSummaryDoesNotStateWhatRespondentWillSee &&
         !v.StaleOrUnavailableGradingPolicyDoesNotLeaveOutcomesPending &&
         !v.SelfReportedConfidenceMixesWithDemonstratedMarksOrStudyProficiency;
+
+    private async Task<string> FormsThemeIsolatedPreviewAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsThemePreviewView> ThemePreviewAsync(FormsThemePreviewRequest request) =>
+            await rt.FormsThemePreview.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ThemePreviewAsync(new FormsThemePreviewRequest("OpenTheme")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Theme and isolated preview" &&
+               all.Action == "OpenTheme" && all.FormId == "form-1" &&
+               all.FieldId == "field-2" && all.DraftRevisionId == "draft-rev-3" &&
+               all.LiveVersionId == "published-v2" &&
+               all.ThemeControlGroups.SequenceEqual(
+                   ["Typography", "Colours/background", "Content width", "Fields/buttons",
+                    "Spacing", "Navigation/progress"], StringComparer.Ordinal) &&
+               all.ThemeScopes.SequenceEqual(
+                   ["Whole form", "Current page", "Selected component"], StringComparer.Ordinal) &&
+               all.SelectedThemeScope == "Whole form" && all.ResponsivePreviewFillsCentre &&
+               all.ChangesAffectDraftAuthoredThemeOnly && !all.Affects9UiAppearance &&
+               !all.AffectsLiveVersion && all.DraftThemeRevision == "theme-draft-4" &&
+               all.LiveThemeRevision == "theme-live-3" &&
+               all.PresetsAndComponentsUseSharedWorkflow &&
+               all.PresetComponentWorkflowFields.SequenceEqual(
+                   ["Preset", "Reusable multi-field component", "Child identities",
+                    "Controlled instance overrides"], StringComparer.Ordinal) &&
+               all.PreservedChildIdentities.SequenceEqual(
+                   ["field-1", "field-2", "field-3"], StringComparer.Ordinal) &&
+               all.ControlledInstanceOverrides.SequenceEqual(
+                   ["label override", "placeholder override"], StringComparer.Ordinal) &&
+               all.PreviewMode == "Isolated respondent surface" &&
+               all.PreviewBadgeLabel == "Preview" && all.PreviewBadgePersistent &&
+               all.BackToBuilderPlacement == "Upper left" &&
+               all.WidthChoices.SequenceEqual(
+                   ["Desktop", "Tablet", "Mobile", "Narrow"], StringComparer.Ordinal) &&
+               all.WidthSelectorPlacement == "Centre" &&
+               all.RestartPreviewLabel == "Restart preview" &&
+               all.InspectStateLabel == "Inspect state" &&
+               all.RestartInspectPlacement == "Upper right" && all.ActiveWidth == "Desktop" &&
+               all.CapturedDraftId == "draft-rev-3" && all.NewerDraftId == "draft-rev-4" &&
+               all.NewerDraftProducesRestartWithLatest && !all.MidAnswerReplacement &&
+               all.BuildSelectionBeforePreview == "field-2" &&
+               all.BuildSelectionAfterExit == "field-2" &&
+               all.ScrollPositionBeforePreview == "120" && all.ScrollPositionAfterExit == "120" &&
+               all.InspectorSectionBeforePreview == "Content" &&
+               all.InspectorSectionAfterExit == "Content" &&
+               all.ExitingRestoresBuildSelectionScrollAndInspector &&
+               all.PreviewBackNextNavigateQuestionsOnly && !all.PreviewBackNextExitsBuilder &&
+               all.UsesSameInputsValidationBranchingAndMarkingAsRespondent &&
+               all.AnswerLabel == "Saved in this preview" &&
+               all.SubmitPreviewLabel == "Submit preview" &&
+               all.OutcomeBanner == "Simulated outcome" &&
+               all.TestMarkLabels.SequenceEqual(["Test mark: 2 of 2"], StringComparer.Ordinal) &&
+               all.ClearlyIdentifiedTestMarks && all.CreatedRealResponseIds == 0 &&
+               !all.CreatesRealGrade && !all.CreatesStudyEvidence &&
+               !all.CreatesLiveParticipant && !all.CreatesProductionDataWrite &&
+               all.TestDataBindingUsesSyntheticSampleInput &&
+               all.TestDataBindingMode == "Dry-run plan" &&
+               all.TestDestinationVisiblyIdentified &&
+               all.TestDestination == "test-data-forms" &&
+               all.DeliberateTestOperationPossibleAfterDestinationShown &&
+               all.FieldAndSummaryErrorsWithLinks &&
+               all.SummaryAboveQuestionRegion == "Summary above question region" &&
+               all.MissingCapabilities.SequenceEqual(
+                   ["Unsupported graph renderer"], StringComparer.Ordinal) &&
+               all.MissingCapabilitiesIdentifiedBeforeUnusableQuestion &&
+               all.MathsParseInput == "\\frac{1}{" &&
+               all.MathsParseRetainedInput == "\\frac{1}{" &&
+               all.GraphUploadFailurePreservesOtherAnswers &&
+               !all.DecorativeFallbackControlsBypassFailure &&
+               all.FailedFieldId == "field-2" && all.BuildReturnFieldId == "field-2" &&
+               all.CanReturnToBuildAtFailedField &&
+               all.PreviewRecoveryState == "Test answers retained in preview recovery state" &&
+               allPass(all) && noProhibited(all),
+            "Forms Theme/Preview did not satisfy section declaration, six Theme control groups, Whole form/Current page/Selected component scope above controls, responsive centre preview, draft-authored theme only (not 9UI/live), shared presets/multi-field workflow preserving child IDs/controlled overrides, isolated captured draft respondent surface with persistent Preview badge, Back-to-builder/width/Restart/Inspect placement, newer-draft Restart with latest without mid-answer replacement, exit restoring Build selection/scroll/inspector, preview Back/Next not exiting, same respondent inputs/validation/branching/marking, Saved in this preview label, simulated outcome banner/test marks with no real IDs/grades/Study/participants/Production Data, synthetic dry-run test binding with visible test destination, field+summary errors/links, capability pre-checks, retained maths exact parse input and graph/upload answer preservation, no decorative bypass, or return to failed FieldID keeping preview recovery state");
+
+        var wrong = await ThemePreviewAsync(new FormsThemePreviewRequest("",
+            FormId: "", FieldId: "", DraftRevisionId: "", LiveVersionId: "",
+            ThemeControlGroups: [], ThemeScopes: [], SelectedThemeScope: "Unknown",
+            ResponsivePreviewInCentre: false, ChangesAffectDraftAuthoredThemeOnly: false,
+            Affects9UiAppearance: true, AffectsLiveVersion: true,
+            DraftThemeRevision: "same", LiveThemeRevision: "same",
+            PresetsAndComponentsUseSharedWorkflow: false, PresetComponentWorkflowFields: [],
+            PreservedChildIdentities: [], ControlledInstanceOverrides: [],
+            PreviewMode: "", PreviewBadgeLabel: "", PreviewBadgePersistent: false,
+            BackToBuilderPlacement: "", WidthChoices: [], WidthSelectorPlacement: "",
+            RestartPreviewLabel: "", InspectStateLabel: "", RestartInspectPlacement: "",
+            ActiveWidth: "", CapturedDraftId: "", NewerDraftId: "",
+            NewerDraftProducesRestartWithLatest: false, MidAnswerReplacement: true,
+            BuildSelectionBeforePreview: "", BuildSelectionAfterExit: "field-other",
+            ScrollPositionBeforePreview: "", ScrollPositionAfterExit: "other",
+            InspectorSectionBeforePreview: "", InspectorSectionAfterExit: "other",
+            ExitingRestoresBuildSelectionScrollAndInspector: false,
+            PreviewBackNextNavigateQuestionsOnly: false, PreviewBackNextExitsBuilder: true,
+            UsesSameInputsValidationBranchingAndMarkingAsRespondent: false,
+            AnswerLabel: "", SubmitPreviewLabel: "", OutcomeBanner: "", TestMarkLabels: [],
+            ClearlyIdentifiedTestMarks: false, CreatedRealResponseIds: 1, CreatesRealGrade: true,
+            CreatesStudyEvidence: true, CreatesLiveParticipant: true,
+            CreatesProductionDataWrite: true, TestDataBindingUsesSyntheticSampleInput: false,
+            TestDataBindingMode: "Production", TestDestinationVisiblyIdentified: false,
+            TestDestination: "", DeliberateTestOperationPossibleAfterDestinationShown: false,
+            FieldAndSummaryErrorsWithLinks: false, SummaryAboveQuestionRegion: "",
+            MissingCapabilities: [], MissingCapabilitiesIdentifiedBeforeUnusableQuestion: false,
+            MathsParseInput: "\\frac{1}{", MathsParseRetainedInput: "\\frac{1}",
+            GraphUploadFailurePreservesOtherAnswers: false,
+            DecorativeFallbackControlsBypassFailure: true, FailedFieldId: "",
+            BuildReturnFieldId: "field-other", CanReturnToBuildAtFailedField: false,
+            PreviewRecoveryState: "", ThemeAndIsolatedPreviewSectionDeclared: false,
+            ThemeAndIsolatedPreviewSectionMissing: true,
+            ThemeGroupsMissingOrNotSharedControls: true,
+            ThemeScopeNotAboveControlsOrOmitsScopeOptions: true,
+            ResponsivePreviewNotInCentre: true,
+            ThemeChangesAffect9UiOrLiveVersion: true,
+            PresetsOrMultiFieldComponentsLoseChildIdentitiesOrOverrides: true,
+            PreviewNotIsolatedCapturedRespondentSurfaceOrBadgeMissingNotPersistent: true,
+            PreviewShellControlsMisplacedOrWidthChoicesMissing: true,
+            NewerDraftReplacesMidAnswerOrCannotRestartWithLatest: true,
+            ExitingFailsToRestoreBuildSelectionScrollInspector: true,
+            PreviewBackNextExitsBuilderInsteadOfNavigatingQuestions: true,
+            PreviewUsesDifferentInputsValidationBranchingOrMarking: true,
+            AnswersNotLabelledSavedInPreview: true,
+            SubmitPreviewOmitsSimulatedBannerOrTestMarks: true,
+            PreviewCreatesRealResponseGradeStudyParticipantOrProductionData: true,
+            TestDataBindingUsesRealInputOrOmitsDryRunPlanDestinationIdentification: true,
+            RequiredTypeFailuresNotBesideFieldOrSummaryOrLackLinks: true,
+            MissingCapabilitiesFoundAfterEnteringUnusableQuestion: true,
+            MathsParseErrorLosesInputOrGraphUploadFailureLosesOtherAnswers: true,
+            PreviewBypassesFailuresWithDecorativeControls: true,
+            CannotReturnToBuildAtFailedFieldOrPreviewRecoveryStateLost: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/field/revision/theme/scope/groups/workflow/child/override/preview/badge/placement/width/newer-draft/build-state/answer/submit/outcome/marks/binding/destination/summary/capabilities/maths/failed-field/recovery inputs, invalid IDs or prohibited section/theme/scope/preview/newer/restore/back-next/runtime/answer/submit/real-effects/test-binding/error/capability/parse/bypass/return safeguards were treated as valid");
+
+        return "Forms authored Theme and isolated Preview: Theme opens shared document controls with Typography, Colours/background, Content width, Fields/buttons, Spacing and Navigation/progress groups; scope sits above controls as Whole form, Current page or Selected component; responsive preview fills centre; changes affect the draft's authored theme only, not 9UI or live version; presets/reusable multi-field components use the shared template/component workflow preserving child identities and controlled instance overrides. Preview opens captured draft in an isolated respondent surface with persistent Preview badge; Back to builder is upper-left, Desktop/Tablet/Mobile/Narrow centre, Restart preview/Inspect state upper-right; newer draft offers Restart with latest without mid-answer replacement; exiting restores Build question/scroll/inspector; preview Back/Next navigate questions and never exit builder. Preview uses same inputs/validation/branching/marking as respondent runtime; answers are Saved in this preview; Submit preview shows simulated outcome and clearly identified test marks with no real ResponseID, grade, Study evidence, live participant or production Data write; Test Data binding uses synthetic/sample input and dry-run plan, visibly naming any separate test destination before deliberate test operation. Required/type failures appear beside fields and in a summary above the question region with error links; missing capabilities are identified before entering an unusable question; maths parse error retains exact input and graph/upload failure preserves other answers; no decorative fallback bypass; author can return to Build at the failed FieldID while preview test answers remain in recovery state. Validation certified\";";
+    }
+
+    private static bool allPass(FormsThemePreviewView v) =>
+        v.ThemeAndIsolatedPreviewSectionDeclared &&
+        v.ThemeOpensSharedDocumentThemeControlsWithTypographyColoursContentWidthFieldsButtonsSpacingNavigationProgressGroups &&
+        v.ThemeScopeAppearsAboveControlsAsWholeFormCurrentPageOrSelectedComponent &&
+        v.ResponsivePreviewFillsCentre &&
+        v.ChangesAffectDraftAuthoredThemeNot9UiAppearanceOrLiveVersion &&
+        v.PresetsAndReusableMultiFieldComponentsUseSharedWorkflowPreservingChildIdentitiesAndControlledOverrides &&
+        v.PreviewOpensCapturedDraftInIsolatedRespondentSurfaceWithPersistentPreviewBadge &&
+        v.BackToBuilderUpperLeftWidthChoicesCentreRestartPreviewAndInspectStateUpperRight &&
+        v.NewerDraftProducesRestartWithLatestNeverMidAnswerReplacement &&
+        v.ExitingRestoresSelectedQuestionScrollPositionAndInspectorInBuild &&
+        v.PreviewBackNextNavigateQuestionsAndDoNotExitBuilder &&
+        v.PreviewUsesSameInputsValidationBranchingAndMarkingLogicAsRespondentRuntime &&
+        v.AnswersLabelledSavedInThisPreview &&
+        v.SubmitPreviewProducesSimulatedOutcomeBannerAndClearlyIdentifiedTestMarks &&
+        v.PreviewCreatesNoRealResponseIdGradeStudyEvidenceLiveParticipantOrProductionDataWrite &&
+        v.TestDataBindingUsesSyntheticSampleInputAndDryRunPlanIdentifyingSeparateTestDestinationBeforeDeliberateOperation &&
+        v.RequiredAndTypeFailuresAppearBesideFieldAndSummaryAboveQuestionRegionWithErrorLinks &&
+        v.MissingCapabilitiesIdentifiedBeforeEnteringUnusableQuestion &&
+        v.MathsParseErrorRetainsExactInputAndGraphUploadFailurePreservesOtherAnswers &&
+        v.PreviewDoesNotBypassFailuresThroughDecorativeFallbackControls &&
+        v.AuthorCanReturnToBuildAtFailedFieldWhilePreviewTestAnswersRemainInRecoveryState;
+
+    private static bool all0(FormsThemePreviewView v) =>
+        !v.ThemeAndIsolatedPreviewSectionDeclared &&
+        !v.ThemeOpensSharedDocumentThemeControlsWithTypographyColoursContentWidthFieldsButtonsSpacingNavigationProgressGroups &&
+        !v.ThemeScopeAppearsAboveControlsAsWholeFormCurrentPageOrSelectedComponent &&
+        !v.ResponsivePreviewFillsCentre &&
+        !v.ChangesAffectDraftAuthoredThemeNot9UiAppearanceOrLiveVersion &&
+        !v.PresetsAndReusableMultiFieldComponentsUseSharedWorkflowPreservingChildIdentitiesAndControlledOverrides &&
+        !v.PreviewOpensCapturedDraftInIsolatedRespondentSurfaceWithPersistentPreviewBadge &&
+        !v.BackToBuilderUpperLeftWidthChoicesCentreRestartPreviewAndInspectStateUpperRight &&
+        !v.NewerDraftProducesRestartWithLatestNeverMidAnswerReplacement &&
+        !v.ExitingRestoresSelectedQuestionScrollPositionAndInspectorInBuild &&
+        !v.PreviewBackNextNavigateQuestionsAndDoNotExitBuilder &&
+        !v.PreviewUsesSameInputsValidationBranchingAndMarkingLogicAsRespondentRuntime &&
+        !v.AnswersLabelledSavedInThisPreview &&
+        !v.SubmitPreviewProducesSimulatedOutcomeBannerAndClearlyIdentifiedTestMarks &&
+        !v.PreviewCreatesNoRealResponseIdGradeStudyEvidenceLiveParticipantOrProductionDataWrite &&
+        !v.TestDataBindingUsesSyntheticSampleInputAndDryRunPlanIdentifyingSeparateTestDestinationBeforeDeliberateOperation &&
+        !v.RequiredAndTypeFailuresAppearBesideFieldAndSummaryAboveQuestionRegionWithErrorLinks &&
+        !v.MissingCapabilitiesIdentifiedBeforeEnteringUnusableQuestion &&
+        !v.MathsParseErrorRetainsExactInputAndGraphUploadFailurePreservesOtherAnswers &&
+        !v.PreviewDoesNotBypassFailuresThroughDecorativeFallbackControls &&
+        !v.AuthorCanReturnToBuildAtFailedFieldWhilePreviewTestAnswersRemainInRecoveryState;
+
+    private static bool noProhibited(FormsThemePreviewView v) =>
+        !v.ThemeAndIsolatedPreviewSectionMissing &&
+        !v.ThemeGroupsMissingOrNotSharedControls &&
+        !v.ThemeScopeNotAboveControlsOrOmitsScopeOptions &&
+        !v.ResponsivePreviewNotInCentre &&
+        !v.ThemeChangesAffect9UiOrLiveVersion &&
+        !v.PresetsOrMultiFieldComponentsLoseChildIdentitiesOrOverrides &&
+        !v.PreviewNotIsolatedCapturedRespondentSurfaceOrBadgeMissingNotPersistent &&
+        !v.PreviewShellControlsMisplacedOrWidthChoicesMissing &&
+        !v.NewerDraftReplacesMidAnswerOrCannotRestartWithLatest &&
+        !v.ExitingFailsToRestoreBuildSelectionScrollInspector &&
+        !v.PreviewBackNextExitsBuilderInsteadOfNavigatingQuestions &&
+        !v.PreviewUsesDifferentInputsValidationBranchingOrMarking &&
+        !v.AnswersNotLabelledSavedInPreview &&
+        !v.SubmitPreviewOmitsSimulatedBannerOrTestMarks &&
+        !v.PreviewCreatesRealResponseGradeStudyParticipantOrProductionData &&
+        !v.TestDataBindingUsesRealInputOrOmitsDryRunPlanDestinationIdentification &&
+        !v.RequiredTypeFailuresNotBesideFieldOrSummaryOrLackLinks &&
+        !v.MissingCapabilitiesFoundAfterEnteringUnusableQuestion &&
+        !v.MathsParseErrorLosesInputOrGraphUploadFailureLosesOtherAnswers &&
+        !v.PreviewBypassesFailuresWithDecorativeControls &&
+        !v.CannotReturnToBuildAtFailedFieldOrPreviewRecoveryStateLost;
 
     private async Task<string> McpConnectorsAsync()
     {

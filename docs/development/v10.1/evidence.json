@@ -2220,6 +2220,13 @@
       "V10-REQ-02023",
       "V10-REQ-02024",
       "V10-REQ-02025"
+    ],
+    "forms.theme-isolated-preview": [
+      "V10-REQ-02026",
+      "V10-REQ-02027",
+      "V10-REQ-02028",
+      "V10-REQ-02029",
+      "V10-REQ-02030"
     ]
   },
   "product_checks": [
