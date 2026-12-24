@@ -324,6 +324,7 @@ public sealed class V10Runtime
         FormsPublication = new FormsPublicationService();
         FormsRespondent = new FormsRespondentService();
         FormsResponseReview = new FormsResponseReviewService();
+        FormsReleaseRetention = new FormsReleaseRetentionService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -612,6 +613,7 @@ public sealed class V10Runtime
     public IFormsPublicationService FormsPublication { get; }
     public IFormsRespondentService FormsRespondent { get; }
     public IFormsResponseReviewService FormsResponseReview { get; }
+    public IFormsRetentionService FormsReleaseRetention { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

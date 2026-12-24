@@ -2247,6 +2247,9 @@
       "V10-REQ-02042",
       "V10-REQ-02043",
       "V10-REQ-02044"
+    ],
+    "forms.release-export-retention": [
+      "V10-REQ-02045"
     ]
   },
   "product_checks": [

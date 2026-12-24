@@ -308,6 +308,7 @@ public sealed class VerificationRunner
         await Add(checks, "forms.publication-access", FormsPublicationAccessAsync).ConfigureAwait(false);
         await Add(checks, "forms.respondent-attempt-lifecycle", FormsRespondentAttemptLifecycleAsync).ConfigureAwait(false);
         await Add(checks, "forms.responses-workspace-detail-review", FormsResponsesWorkspaceDetailReviewAsync).ConfigureAwait(false);
+        await Add(checks, "forms.release-export-retention", FormsReleaseExportRetentionAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -51335,6 +51336,192 @@ public sealed class VerificationRunner
         !v.ConcurrentReviewOverwritesWithoutComparison &&
         !v.AiProposalUsurpsHumanSave &&
         !v.ReviewRewritesRespondentAnswer;
+
+    private async Task<string> FormsReleaseExportRetentionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsRetentionView> RetentionAsync(FormsRetentionRequest request) =>
+            await rt.FormsReleaseRetention.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await RetentionAsync(new FormsRetentionRequest("OpenRelease")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Releasing, exporting and retention" &&
+               all.Action == "OpenRelease" && all.FormId == "form-1" &&
+               all.ResponseId == "response-1" && all.Version == "form-version-3" &&
+               all.ReleaseResponseList.SequenceEqual(
+                   ["response-1", "response-2"], StringComparer.Ordinal) &&
+               all.ReleaseFields.SequenceEqual(
+                   ["Score", "Feedback", "Answer key"], StringComparer.Ordinal) &&
+               all.ReleasePolicy == "Version policy v3" && all.ConfirmReleaseRecordsOnce &&
+               all.ReleaseRecordCount == 1 && all.CancelReleaseChangesNothing &&
+               all.ExportFormatChoices.SequenceEqual(
+                   ["CSV", "XLSX", "JSON"], StringComparer.Ordinal) &&
+               all.SelectedExportFormat == "CSV" &&
+               all.ExportInclusionSteps.SequenceEqual(
+                   ["Version", "Fields", "Attachments", "Identity"], StringComparer.Ordinal) &&
+               all.VersionInclusionSelected && all.FieldInclusionSelected &&
+               all.AttachmentInclusionSelected && !all.IdentityInclusionSelected &&
+               all.DefaultExcludesUnnecessaryPrivateIdentity &&
+               all.ExportPreviewElements.SequenceEqual(
+                   ["Repeating rows", "Typed answers", "Rich feedback", "Attachment references",
+                    "Flattening/omitted content"], StringComparer.Ordinal) &&
+               all.ExportPreviewIdentifiesFlatteningOrOmission &&
+               all.FormMenuExportItems.SequenceEqual(
+                   ["Export definition", "Print questions"], StringComparer.Ordinal) &&
+               all.DefinitionExportFormat == "Native Forms definition" &&
+               all.DefinitionRetainsEditableQuestionsRulesContent &&
+               all.DefinitionExcludesCollectedResponses &&
+               all.PrintOutputChoices.SequenceEqual(["Print", "PDF"], StringComparer.Ordinal) &&
+               all.SelectedPrintOutput == "PDF" &&
+               all.PrintPreviewPages.SequenceEqual(
+                   ["Page 1 preview", "Page 2 preview"], StringComparer.Ordinal) &&
+               all.PrintShowsPageAndContentPreviews && all.PrintExcludesAnswerKeyByDefault &&
+               all.PrintMarkingInclusionRequiresExplicitReview &&
+               !all.PrintMarkingMaterialExplicitlyReviewed &&
+               all.BulkOperations.SequenceEqual(
+                   ["Bulk marking", "Bulk release", "Bulk export"], StringComparer.Ordinal) &&
+               all.BulkReportsEachResult &&
+               all.BulkResults.SequenceEqual(
+                   ["response-1: Marked", "response-1: Released", "response-1: Exported"],
+                   StringComparer.Ordinal) &&
+               all.RowDeleteMenuPlacement == "Ellipsis at right of each response row" &&
+               all.DetailDeleteMenuPlacement == "Response detail upper-right menu" &&
+               all.OwnerRetentionAuthorityGranted && all.DeleteOpensReview &&
+               all.DeleteReviewResponseId == "response-1" &&
+               all.DeleteReviewVersion == "form-version-3" &&
+               all.DeleteReviewAttachments.SequenceEqual(
+                   ["file-1", "file-2"], StringComparer.Ordinal) &&
+               all.DownstreamDataReferences.SequenceEqual(
+                   ["data-record-1", "data-record-2"], StringComparer.Ordinal) &&
+               all.OwnerRetentionOutcome == "Recoverable response trash" &&
+               all.DeleteConfirmationLabel == "Move to response trash" &&
+               all.CancelDeleteChangesNothing &&
+               all.ResponseTrashFields.SequenceEqual(
+                   ["Deletion status", "Retained attachments", "Owner-reported restore-until time"],
+                   StringComparer.Ordinal) &&
+               all.TrashDeletionStatus == "In response trash" &&
+               all.RetainedAttachments.SequenceEqual(["file-1"], StringComparer.Ordinal) &&
+               all.OwnerReportedRestoreUntil == "2027-01-24T12:00:00Z" &&
+               all.RestoreOnlyWhileAvailable && all.RestoreRetainsOriginalResponseId &&
+               all.RestoredResponseId == "response-1" &&
+               all.RestoresOnlyOwnerRetainedAssets &&
+               !all.ExpiredOrPermanentlyDeletedAdvertisesRecovery &&
+               all.DeleteOrRestoreLeavesDownstreamDataUntouched &&
+               !all.SeparateReviewedDataOperationNamesRecords &&
+               allPass(all) && noProhibited(all),
+            "Forms release/export/retention did not satisfy section contract, concrete Release selected list, score/feedback/answer-key fields, single version-policy release record/Cancel no-op, CSV/XLSX/JSON export choices, Version/Fields/Attachments/Identity inclusion default excluding private identity, preview of repeating rows/typed answers/rich feedback/attachment refs/flattening omission, separate Export definition native format, definition retaining editable content without responses, Print/PDF choices, page/content preview excluding answer key by default with explicit reviewed marking choice, per-result bulk reporting, row ellipsis/detail delete menus under owner retention authority, delete review naming response/version/attachments/Data refs/outcome, matching Move to trash/Permanently delete confirmation/Cancel no-op, trash fields/status/retained attachments/restore-until with restore only while available, restore original ResponseID/retained assets/no recovery for expired or permanent, or downstream Data untouched without separate reviewed operation");
+
+        var wrong = await RetentionAsync(new FormsRetentionRequest("",
+            FormId: "", ResponseId: "", Version: "", ReleaseResponseList: [], ReleaseFields: [],
+            ReleasePolicy: "", ConfirmReleaseRecordsOnce: false, ReleaseRecordCount: 2,
+            CancelReleaseChangesNothing: false, ExportFormatChoices: [],
+            SelectedExportFormat: "Unknown", ExportInclusionSteps: [],
+            VersionInclusionSelected: false, FieldInclusionSelected: false,
+            AttachmentInclusionSelected: false, IdentityInclusionSelected: true,
+            DefaultExcludesUnnecessaryPrivateIdentity: false, ExportPreviewElements: [],
+            ExportPreviewIdentifiesFlatteningOrOmission: false, FormMenuExportItems: [],
+            DefinitionExportFormat: "Other", DefinitionRetainsEditableQuestionsRulesContent: false,
+            DefinitionExcludesCollectedResponses: false, PrintOutputChoices: [],
+            SelectedPrintOutput: "Unknown", PrintPreviewPages: [],
+            PrintShowsPageAndContentPreviews: false, PrintExcludesAnswerKeyByDefault: false,
+            PrintMarkingInclusionRequiresExplicitReview: false,
+            PrintMarkingMaterialExplicitlyReviewed: true, BulkOperations: [],
+            BulkReportsEachResult: false, BulkResults: [], RowDeleteMenuPlacement: "",
+            DetailDeleteMenuPlacement: "", OwnerRetentionAuthorityGranted: false,
+            DeleteOpensReview: false, DeleteReviewResponseId: "response-other",
+            DeleteReviewVersion: "version-other", DeleteReviewAttachments: [],
+            DownstreamDataReferences: [], OwnerRetentionOutcome: "Destroyed",
+            DeleteConfirmationLabel: "Delete", CancelDeleteChangesNothing: false,
+            ResponseTrashFields: [], TrashDeletionStatus: "", RetainedAttachments: [],
+            OwnerReportedRestoreUntil: "", RestoreOnlyWhileAvailable: false,
+            RestoreRetainsOriginalResponseId: false, RestoredResponseId: "response-other",
+            RestoresOnlyOwnerRetainedAssets: false,
+            ExpiredOrPermanentlyDeletedAdvertisesRecovery: true,
+            DeleteOrRestoreLeavesDownstreamDataUntouched: false,
+            SeparateReviewedDataOperationNamesRecords: true,
+            ReleasingExportingAndRetentionContractDeclared: false,
+            ReleasingExportingAndRetentionContractMissing: true,
+            ReleaseSelectedOmitsConcreteListOrFields: true,
+            ConfirmReleaseRecordsMultipleOrCancelChanges: true,
+            ExportDialogOmitsExplicitCsvXlsxJson: true,
+            ExportInclusionFlowsMissingOrDefaultIncludesPrivateIdentity: true,
+            ExportPreviewOmitsRepeatingTypedFeedbackAttachmentFlatteningOmission: true,
+            FormMenuOmitsSeparateExportDefinitionOrNativeFormat: true,
+            DefinitionExportIncludesResponsesOrDropsEditableContent: true,
+            FormMenuOmitsPrintQuestionsOrPdfChoices: true,
+            PrintPdfOmitsPreviewIncludesKeyByDefaultOrLacksReviewedMarkingChoice: true,
+            BulkOperationsDoNotReportEachResult: true,
+            DeleteResponseMenuMissingRowEllipsisOrDetailOrSkipsRetentionAuthority: true,
+            DeleteReviewOmitsResponseVersionAttachmentsDataRefsOrOutcome: true,
+            DeleteCancelChangesOrConfirmationMismatchesOutcome: true,
+            ResponseTrashOmitsStatusAttachmentsRestoreUntilOrAllowsRestoreExpired: true,
+            RestoreChangesResponseIdRestoresUnretainedAssetsOrAdvertisesExpiredPermanentRecovery: true,
+            DeleteOrRestoreMutatesDownstreamDataWithoutReviewedOperation: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/response/version/release/export/definition/print/bulk/delete/trash/restore inputs, invalid counts/formats/choices/placements/outcomes/identity/target IDs or prohibited release/export/definition/print/bulk/delete/review/confirm/trash/restore/downstream safeguards were treated as valid");
+
+        return "Forms releasing, exporting and retention: Release selected opens a concrete response list identifying score, feedback and answer-key fields; Confirm release records action once under version policy and Cancel changes nothing. Export responses opens the shared format dialog with explicit CSV/XLSX/JSON, followed by Version, Fields, Attachments and Identity inclusion selections defaulting to exclude unnecessary private identity fields; preview explains repeating-row, typed-answer, rich-feedback and attachment-reference representation and identifies flattening or omitted content before export. Form menu separately exposes Export definition with Native Forms definition selected and Print questions with Print/PDF choices; definition export retains editable questions, rules and authored content without collected responses; Print/PDF shows page/content previews, excludes answer key by default and requires explicit reviewed choice to include marking material. Bulk marking/release/export reports each result. Delete response appears in row ellipsis and detail upper-right menu under owner retention authority, opening a review naming response, version, attachments, downstream Data references and recoverable/permanent outcome; Cancel changes nothing and confirmation matches Move to response trash or Permanently delete. Response trash shows deletion status, retained attachments and owner-reported restore-until time with Restore only while available; Restore retains original ResponseID and only owner-retained assets, never advertises recovery for expired/permanently deleted items; deleting/restoring leaves downstream Data untouched unless a separate reviewed Data operation names them. Validation certified\";";
+    }
+
+    private static bool allPass(FormsRetentionView v) =>
+        v.ReleasingExportingAndRetentionContractDeclared &&
+        v.ReleaseSelectedOpensConcreteResponseList &&
+        v.ReleaseIdentifiesScoreFeedbackAndAnswerKeyFieldsToRelease &&
+        v.ConfirmReleaseRecordsOnceUnderVersionPolicyAndCancelChangesNothing &&
+        v.ExportResponsesSharedDialogOffersExplicitCsvXlsxJson &&
+        v.ExportFollowsVersionFieldAttachmentAndIdentityInclusionSelectionsDefaultExcludingPrivateIdentity &&
+        v.ExportPreviewExplainsRepeatingRowsTypedAnswersRichFeedbackAttachmentReferencesAndFlatteningOrOmissionBeforeExport &&
+        v.FormMenuSeparatelyExposesExportDefinitionWithNativeFormsDefinition &&
+        v.DefinitionExportRetainsEditableQuestionsRulesAuthoredContentWithoutResponses &&
+        v.FormMenuExposesPrintQuestionsWithPrintAndPdfChoices &&
+        v.PrintPdfShowsPageContentPreviewsExcludesAnswerKeyByDefaultAndRequiresExplicitReviewedChoiceForMarking &&
+        v.BulkMarkingReleaseExportReportsEachResult &&
+        v.DeleteResponseAppearsInRowEllipsisAndDetailUpperRightMenuSubjectToOwnerRetentionAuthority &&
+        v.DeleteOpensReviewNamingResponseVersionAttachmentsDownstreamDataReferencesAndOwnerOutcome &&
+        v.DeleteCancelChangesNothingAndConfirmationMatchesMoveToTrashOrPermanentDelete &&
+        v.ResponseTrashShowsDeletionStatusRetainedAttachmentsOwnerRestoreUntilWithRestoreOnlyWhileAvailable &&
+        v.RestoreRetainsOriginalResponseIdAndRestoresOnlyOwnerRetainedAssetsNeverAdvertisesExpiredOrPermanentRecovery &&
+        v.DeleteOrRestoreLeavesDownstreamDataUntouchedUnlessSeparateReviewedDataOperationNamesRecords;
+
+    private static bool all0(FormsRetentionView v) =>
+        !v.ReleasingExportingAndRetentionContractDeclared &&
+        !v.ReleaseSelectedOpensConcreteResponseList &&
+        !v.ReleaseIdentifiesScoreFeedbackAndAnswerKeyFieldsToRelease &&
+        !v.ConfirmReleaseRecordsOnceUnderVersionPolicyAndCancelChangesNothing &&
+        !v.ExportResponsesSharedDialogOffersExplicitCsvXlsxJson &&
+        !v.ExportFollowsVersionFieldAttachmentAndIdentityInclusionSelectionsDefaultExcludingPrivateIdentity &&
+        !v.ExportPreviewExplainsRepeatingRowsTypedAnswersRichFeedbackAttachmentReferencesAndFlatteningOrOmissionBeforeExport &&
+        !v.FormMenuSeparatelyExposesExportDefinitionWithNativeFormsDefinition &&
+        !v.DefinitionExportRetainsEditableQuestionsRulesAuthoredContentWithoutResponses &&
+        !v.FormMenuExposesPrintQuestionsWithPrintAndPdfChoices &&
+        !v.PrintPdfShowsPageContentPreviewsExcludesAnswerKeyByDefaultAndRequiresExplicitReviewedChoiceForMarking &&
+        !v.BulkMarkingReleaseExportReportsEachResult &&
+        !v.DeleteResponseAppearsInRowEllipsisAndDetailUpperRightMenuSubjectToOwnerRetentionAuthority &&
+        !v.DeleteOpensReviewNamingResponseVersionAttachmentsDownstreamDataReferencesAndOwnerOutcome &&
+        !v.DeleteCancelChangesNothingAndConfirmationMatchesMoveToTrashOrPermanentDelete &&
+        !v.ResponseTrashShowsDeletionStatusRetainedAttachmentsOwnerRestoreUntilWithRestoreOnlyWhileAvailable &&
+        !v.RestoreRetainsOriginalResponseIdAndRestoresOnlyOwnerRetainedAssetsNeverAdvertisesExpiredOrPermanentRecovery &&
+        !v.DeleteOrRestoreLeavesDownstreamDataUntouchedUnlessSeparateReviewedDataOperationNamesRecords;
+
+    private static bool noProhibited(FormsRetentionView v) =>
+        !v.ReleasingExportingAndRetentionContractMissing &&
+        !v.ReleaseSelectedOmitsConcreteListOrFields &&
+        !v.ConfirmReleaseRecordsMultipleOrCancelChanges &&
+        !v.ExportDialogOmitsExplicitCsvXlsxJson &&
+        !v.ExportInclusionFlowsMissingOrDefaultIncludesPrivateIdentity &&
+        !v.ExportPreviewOmitsRepeatingTypedFeedbackAttachmentFlatteningOmission &&
+        !v.FormMenuOmitsSeparateExportDefinitionOrNativeFormat &&
+        !v.DefinitionExportIncludesResponsesOrDropsEditableContent &&
+        !v.FormMenuOmitsPrintQuestionsOrPdfChoices &&
+        !v.PrintPdfOmitsPreviewIncludesKeyByDefaultOrLacksReviewedMarkingChoice &&
+        !v.BulkOperationsDoNotReportEachResult &&
+        !v.DeleteResponseMenuMissingRowEllipsisOrDetailOrSkipsRetentionAuthority &&
+        !v.DeleteReviewOmitsResponseVersionAttachmentsDataRefsOrOutcome &&
+        !v.DeleteCancelChangesOrConfirmationMismatchesOutcome &&
+        !v.ResponseTrashOmitsStatusAttachmentsRestoreUntilOrAllowsRestoreExpired &&
+        !v.RestoreChangesResponseIdRestoresUnretainedAssetsOrAdvertisesExpiredPermanentRecovery &&
+        !v.DeleteOrRestoreMutatesDownstreamDataWithoutReviewedOperation;
 
     private async Task<string> McpConnectorsAsync()
     {
