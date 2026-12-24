@@ -2311,6 +2311,28 @@
       "V10-REQ-02101",
       "V10-REQ-02102",
       "V10-REQ-02103"
+    ],
+    "ai-studio.navigation-identity": [
+      "V10-REQ-02107",
+      "V10-REQ-02108",
+      "V10-REQ-02109",
+      "V10-REQ-02110",
+      "V10-REQ-02111",
+      "V10-REQ-02112"
+    ],
+    "ai-studio.configuration-form": [
+      "V10-REQ-02114",
+      "V10-REQ-02115",
+      "V10-REQ-02116",
+      "V10-REQ-02117",
+      "V10-REQ-02118",
+      "V10-REQ-02119"
+    ],
+    "ai-studio.logic-validation": [
+      "V10-REQ-02120",
+      "V10-REQ-02121",
+      "V10-REQ-02122",
+      "V10-REQ-02123"
     ]
   },
   "product_checks": [

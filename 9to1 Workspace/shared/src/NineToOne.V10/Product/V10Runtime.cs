@@ -333,6 +333,9 @@ public sealed class V10Runtime
         PlaySetup = new PlaySetupService();
         PlayRounds = new PlayRoundsService();
         PlayResults = new PlayResultsService();
+        AiStudioNavigation = new AiStudioNavigationService();
+        AiStudioConfiguration = new AiStudioConfigurationService();
+        AiStudioLogic = new AiStudioLogicService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -630,6 +633,9 @@ public sealed class V10Runtime
     public IPlaySetupService PlaySetup { get; }
     public IPlayRoundsService PlayRounds { get; }
     public IPlayResultsService PlayResults { get; }
+    public IAiStudioNavigationService AiStudioNavigation { get; }
+    public IAiStudioConfigurationService AiStudioConfiguration { get; }
+    public IAiStudioLogicService AiStudioLogic { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

@@ -317,6 +317,9 @@ public sealed class VerificationRunner
         await Add(checks, "play.setup-contestant-state", PlaySetupContestantStateAsync).ConfigureAwait(false);
         await Add(checks, "play.rounds-reveal-recovery", PlayRoundsRevealRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "play.results-replay", PlayResultsReplayAsync).ConfigureAwait(false);
+        await Add(checks, "ai-studio.navigation-identity", AiStudioNavigationIdentityAsync).ConfigureAwait(false);
+        await Add(checks, "ai-studio.configuration-form", AiStudioConfigurationFormAsync).ConfigureAwait(false);
+        await Add(checks, "ai-studio.logic-validation", AiStudioLogicValidationAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -52817,6 +52820,398 @@ public sealed class VerificationRunner
         !v.ResultsOmitsRanksScoresWinnerHistoryOrConflatesStatesOrOpenedRoundNotContributedOutcome &&
         !v.ReplayMissingIndicatorTimelineInvokesContestantsRepeatsEffectsHidesGapsOrRecalculatesNewerRules &&
         !v.PlayAgainSkipsReviewReusesMatchLosesOriginalResultDuplicatesRetryOrChangesScore;
+
+    private async Task<string> AiStudioNavigationIdentityAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<AiStudioNavigationView> StudioAsync(AiStudioNavigationRequest request) =>
+            await rt.AiStudioNavigation.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await StudioAsync(new AiStudioNavigationRequest("OpenDefinition")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "AI Studio navigation and identity" && all.Action == "OpenDefinition" &&
+               all.DefinitionId == "definition-1" &&
+               all.DefinitionViewTabs.SequenceEqual(["Configuration", "Logic", "Versions"], StringComparer.Ordinal) &&
+               all.ActiveViewBeforeSwitch == "Configuration" && all.ActiveViewAfterSwitch == "Logic" &&
+               all.SelectedFieldBeforeSwitch == "instructions" && all.SelectedFieldAfterSwitch == "instructions" &&
+               all.DirtyFieldDraftBeforeSwitch == "Draft instructions preserved" &&
+               all.DirtyFieldDraftAfterSwitch == "Draft instructions preserved" &&
+               all.AdvancedStateBeforeSwitch == "model policy advanced" &&
+               all.AdvancedStateAfterSwitch == "model policy advanced" &&
+               all.DefinitionViewsAboveMainArea &&
+               all.SwitchingPreservesSelectionDirtyFieldsAndAdvancedState &&
+               !all.OpeningConfigurationFlattensDefinition &&
+               all.ProjectEntries.SequenceEqual(
+                   ["Agent alpha (Agent, owner Jacob, rev 4, saved)", "Harness beta (Harness, owner Jacob, rev 2, saved)",
+                    "Tool gamma (Tool, owner Jacob, rev 1, draft)"], StringComparer.Ordinal) &&
+               all.ProjectFilters.SequenceEqual(["Type", "Owner", "Last saved state"], StringComparer.Ordinal) &&
+               all.SearchQuery == "agent" &&
+               all.FilteredProjectEntries.SequenceEqual(
+                   ["Agent alpha (Agent, owner Jacob, rev 4, saved)"], StringComparer.Ordinal) &&
+               all.SelectedProjectIdentity == "definition-1" && all.OpenedProjectIdentity == "definition-1" &&
+               all.EmptyResultActions.SequenceEqual(["New definition", "Clear search"], StringComparer.Ordinal) &&
+               all.ProjectsShowNameTypeOwnerRevisionAndLastSavedState &&
+               all.SearchAndFiltersAffectListWithoutModifyingDefinitions &&
+               all.OpenResolvesSelectedIdentity && all.EmptyResultsOfferNewAndClearSearch &&
+               all.CreateKinds.SequenceEqual(["New Harness", "New Agent", "New Tool"], StringComparer.Ordinal) &&
+               all.StagedSetupSteps.SequenceEqual(
+                   ["Identity", "Owner and destination", "Dependencies", "Review"], StringComparer.Ordinal) &&
+               all.CategoryDistinctions.SequenceEqual(
+                   ["Skills", "Plugins", "Controls", "External App Connectors", "Actions",
+                    "MCP compatibility connector represents an External App Connector/Action connection"],
+                   StringComparer.Ordinal) &&
+               all.NewHarnessAgentToolOpenTypeSpecificStagedSetup &&
+               all.SkillsPluginsControlsDistinguishedAndMcpAsExternalActionConnection &&
+               all.RequiredNamesOwnerDestinationAndDependenciesReviewedBeforeCreation &&
+               !all.CancelLeavesInstalledEmptyPackage && all.InstallStateAfterCancel == "No package installed" &&
+               all.AgentDestinations.SequenceEqual(["Agents", "Assistants", "Specialists"], StringComparer.Ordinal) &&
+               all.OpenAgentIdentity.SequenceEqual(
+                   ["Assistant alpha (persistent Assistant, draft assistant:alpha)",
+                    "Specialist beta (reusable Specialist, draft specialist:beta)"], StringComparer.Ordinal) &&
+               all.AgentDraftId == "assistant:alpha" && all.ConversationLocation == "Spaces" &&
+               all.AgentsDistinguishPersistentAssistantsAndReusableSpecialists &&
+               all.OpeningExistingEditsThatIdentitysDraft && all.ConversationRemainsInSpaces &&
+               !all.TestOrRenameCreatesSeparateStudioOnlyIdentity &&
+               all.TemplateId == "template-1" && all.TemplateVersion == "v3" &&
+               all.TemplatePreviewFields.SequenceEqual(
+                   ["Definition name", "Version v3", "Read-only preview", "Required capabilities", "Provenance"],
+                   StringComparer.Ordinal) &&
+               all.TemplateRequiredCapabilities.SequenceEqual(["model.route", "knowledge.scope"], StringComparer.Ordinal) &&
+               all.TemplateProvenance.SequenceEqual(
+                   ["Source: 9to1 official template", "Published 2026-12-01"], StringComparer.Ordinal) &&
+               all.TemplateExcludedItems.SequenceEqual(
+                   ["Private credentials", "Assistant memory"], StringComparer.Ordinal) &&
+               all.TemplateMissingDependencies.SequenceEqual(["Model route target offline"], StringComparer.Ordinal) &&
+               all.TemplateShowsReadOnlyVersionedPreviewCapabilitiesProvenance &&
+               all.UseTemplateCreatesEditableStagedCopyWithNewIdentity &&
+               all.TemplateCopyExcludesCredentialsAndMemory &&
+               all.MissingTemplateDependenciesRemainVisibleUntilResolved &&
+               !all.ChoosingTemplateInstallsOrActivates &&
+               all.UnavailableOperation == "Open canonical agent definition" &&
+               all.UnavailableOwnerOrRuntime == "canonical owner unavailable" &&
+               all.UnavailableServiceExplained &&
+               all.PreservedInspectableDraft.SequenceEqual(
+                   ["Local draft definition alpha", "Unsaved instructions field"], StringComparer.Ordinal) &&
+               !all.LocalFormClaimsCanonicalAgentCreatedOrActivatedWithoutOwner &&
+               all.LocalSavedDefinitionState == "Saved locally" &&
+               all.InstalledLiveCapabilityState == "Installed and live" &&
+               all.SavedLocalAndInstalledLiveStatesDistinct &&
+               studioAll(all) && studioNone(all),
+            "AI Studio navigation/identity did not satisfy Configuration/Logic/Versions above area preserving selection/dirty/advanced state without flattening, projects listing/search/filter/open identity/empty actions, staged type-specific create category distinctions/review/cancel no empty install, canonical Agent identities/draft edit/Spaces conversation, read-only versioned template preview/staged copy/exclusions/missing dependencies/no install, or unavailable-service explanation/inspectable drafts/no false canonical creation/local vs live distinction");
+
+        var wrong = await StudioAsync(new AiStudioNavigationRequest("",
+            DefinitionId: "", DefinitionViewTabs: [], ActiveViewBeforeSwitch: "", ActiveViewAfterSwitch: "",
+            SelectedFieldBeforeSwitch: "", SelectedFieldAfterSwitch: "other",
+            DirtyFieldDraftBeforeSwitch: "", DirtyFieldDraftAfterSwitch: "changed",
+            AdvancedStateBeforeSwitch: "", AdvancedStateAfterSwitch: "changed",
+            DefinitionViewsAboveMainArea: false,
+            SwitchingPreservesSelectionDirtyFieldsAndAdvancedState: false,
+            OpeningConfigurationFlattensDefinition: true, ProjectEntries: [], ProjectFilters: [],
+            SearchQuery: "", FilteredProjectEntries: [], SelectedProjectIdentity: "",
+            OpenedProjectIdentity: "other", EmptyResultActions: [],
+            ProjectsShowNameTypeOwnerRevisionAndLastSavedState: false,
+            SearchAndFiltersAffectListWithoutModifyingDefinitions: false,
+            OpenResolvesSelectedIdentity: false, EmptyResultsOfferNewAndClearSearch: false,
+            CreateKinds: [], StagedSetupSteps: [], CategoryDistinctions: [],
+            NewHarnessAgentToolOpenTypeSpecificStagedSetup: false,
+            SkillsPluginsControlsDistinguishedAndMcpAsExternalActionConnection: false,
+            RequiredNamesOwnerDestinationAndDependenciesReviewedBeforeCreation: false,
+            CancelLeavesInstalledEmptyPackage: true, InstallStateAfterCancel: "",
+            AgentDestinations: [], OpenAgentIdentity: [], AgentDraftId: "",
+            ConversationLocation: "", AgentsDistinguishPersistentAssistantsAndReusableSpecialists: false,
+            OpeningExistingEditsThatIdentitysDraft: false, ConversationRemainsInSpaces: false,
+            TestOrRenameCreatesSeparateStudioOnlyIdentity: true, TemplateId: "", TemplateVersion: "",
+            TemplatePreviewFields: [], TemplateRequiredCapabilities: [], TemplateProvenance: [],
+            TemplateExcludedItems: [], TemplateMissingDependencies: [],
+            TemplateShowsReadOnlyVersionedPreviewCapabilitiesProvenance: false,
+            UseTemplateCreatesEditableStagedCopyWithNewIdentity: false,
+            TemplateCopyExcludesCredentialsAndMemory: false,
+            MissingTemplateDependenciesRemainVisibleUntilResolved: false,
+            ChoosingTemplateInstallsOrActivates: true, UnavailableOperation: "",
+            UnavailableOwnerOrRuntime: "", UnavailableServiceExplained: false,
+            PreservedInspectableDraft: [],
+            LocalFormClaimsCanonicalAgentCreatedOrActivatedWithoutOwner: true,
+            LocalSavedDefinitionState: "", InstalledLiveCapabilityState: "",
+            SavedLocalAndInstalledLiveStatesDistinct: false))
+            .ConfigureAwait(false);
+        Expect(wrong.DefinitionId.Length == 0 && !studioAll(wrong) && studioNone(wrong),
+            "Blank/partial definition view/project/create/agent/template/unavailable fields or prohibited flattening/state loss/empty install/conflation/template activation/false canonical creation were treated as valid");
+
+        return "AI Studio navigation and identity: Configuration, Logic and Versions appear above the main definition area, editing or inspecting one definition while preserving selection, dirty fields and advanced state across switches; opening Configuration does not flatten the definition. Projects show named definition entries with type, owner, revision and last saved state; search and filters affect only that list; Open resolves the selected identity; empty results offer the appropriate New and clear/reset search actions. New Harness, New Agent and New Tool open type-specific staged setup; Skills, Plugins and Controls are distinguished, MCP compatibility connectors identify External App Connector/Action connections rather than replacing Controls; required names, owner/destination and dependencies are reviewed before creation and cancelling leaves no working-looking empty installed package. The Agents destination distinguishes persistent Assistants and reusable Specialists according to canonical registries, opens that identity's draft and leaves conversation in Spaces; testing or renaming creates no separate AI Studio-only identity. Templates show a read-only versioned preview of definition, required capabilities and provenance; Use template creates an editable staged copy with a new identity excluding private credentials and memory, missing dependencies remain visible, and choosing a template does not install or activate it. Unavailable canonical owner/runtime is explained while inspectable drafts remain; local forms do not claim canonical Agent creation/activation without owner confirmation, and saved local definitions differ from installed live capabilities. Validation certified";
+    }
+
+    private static bool studioAll(AiStudioNavigationView v) =>
+        v.AiStudioNavigationSectionDeclared &&
+        v.DefinitionViewsAboveAreaPreserveStateNoFlatteningSatisfied &&
+        v.ProjectsEntriesSearchFilterOpenIdentityEmptyActionsSatisfied &&
+        v.CreateStagedSetupCategoriesReviewCancelNoEmptyInstallSatisfied &&
+        v.AgentIdentityCanonicalDraftSpacesConversationNoSeparateIdentitySatisfied &&
+        v.TemplateReadOnlyPreviewStagedCopyExcludesSecretsMissingVisibleNoActivationSatisfied &&
+        v.UnavailableServiceExplanationDraftPreservedNoFalseCreationLocalVsLiveDistinctSatisfied;
+
+    private static bool studioNone(AiStudioNavigationView v) =>
+        !v.DefinitionViewTabsMissingOrStateLostOrDefinitionFlattened &&
+        !v.ProjectsOmitEntryFieldsMutateDefinitionsUnresolvedOpenOrNoEmptyActions &&
+        !v.CreateSkipsStagedSetupMixesCategoriesSkipsReviewOrLeavesEmptyInstalledPackage &&
+        !v.AgentIdentityConflatesRegistriesCreatesSeparateStudioIdentityOrMovesConversation &&
+        !v.TemplatePreviewMutableIncludesCredentialsMemoryHidesMissingOrInstallsActivates &&
+        !v.UnavailableServiceUnexplainedLosesDraftClaimsCreationWithoutOwnerOrConflatesLocalLive;
+
+    private async Task<string> AiStudioConfigurationFormAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<AiStudioConfigurationView> ConfigAsync(AiStudioConfigurationRequest request) =>
+            await rt.AiStudioConfiguration.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ConfigAsync(new AiStudioConfigurationRequest("OpenConfiguration")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "AI Studio configuration" && all.Action == "OpenConfiguration" &&
+               all.DefinitionId == "definition-1" &&
+               all.ConfigurationSections.SequenceEqual(
+                   ["Identity", "Instructions", "Model policy", "Knowledge", "Skills",
+                    "External App Connectors and Actions", "Controls and permissions"], StringComparer.Ordinal) &&
+               all.SelectedResources.SequenceEqual(
+                   ["Knowledge source: Course notes (source, course scope, available)",
+                    "Skill: Summarise (Skill, draft scope, available)",
+                    "Plugin: Calendar connector (Plugin, calendar scope, available)",
+                    "Control: Approve send (Control, outcome Ask, parameters cooldown=30s)"],
+                   StringComparer.Ordinal) &&
+               all.ResourcesAppearAsNamedRowsOrPillsWithTypeScopeAvailability &&
+               all.ControlsExposeConfiguredOutcomeAndParameters &&
+               all.RemovedReference == "Skill reference: summarise" &&
+               all.RemovedReferenceState == "Removed from draft; referenced resource remains installed" &&
+               all.RemovingReferenceRemovesFromDraftWithoutUninstalling &&
+               all.InstructionsEditor == "Multiline" && all.ReadableSpacing &&
+               all.InstructionsSavedState == "Unsaved draft changes" &&
+               all.DraftInstructions == "Answer carefully using approved knowledge." &&
+               all.SkillAttachments.SequenceEqual(
+                   ["Skill attachment: cite-sources (attached to rev-5)"], StringComparer.Ordinal) &&
+               all.SkillAttachmentsRemainIdentifiableAlongsideDirectInstructions &&
+               all.DraftRevision == "rev-5" &&
+               all.ActiveRunCapturedInstructions == "Answer carefully using approved knowledge (rev-4)" &&
+               all.ChangesBelongToDraftRevisionWithoutRewritingActiveRun &&
+               all.ModelSelector == "Shared route/model-group selector" &&
+               all.AvailableRoutesOrGroups.SequenceEqual(
+                   ["qwen3.8 (Model group)", "dulche-local (Specific route)", "gpt-oss (Model group)"],
+                   StringComparer.Ordinal) &&
+               all.SelectedRoute == "qwen3.8" && all.SelectedRouteKind == "Model group" &&
+               all.SupportedReasoningSettings.SequenceEqual(["Standard", "Extended"], StringComparer.Ordinal) &&
+               all.SelectedReasoning == "Standard" &&
+               all.EffectiveSelectedRoute == "qwen3.8-cpu via local provider" &&
+               all.CapabilityConstraints.SequenceEqual(
+                   ["Local residency required", "Context limit 128k"], StringComparer.Ordinal) &&
+               all.ShowsEffectiveRouteAndCapabilityConstraints &&
+               !all.DefinesModelCatalogueOrTrainingRequirements &&
+               all.KnowledgeRows.SequenceEqual(
+                   ["Source: Course notes | scope: course | permission: read | revision: r12 fresh",
+                    "Source: Missing archive | scope: none | permission: none | state: Missing",
+                    "Source: Revoked drive | scope: shared | permission: revoked | state: Revoked",
+                    "Source: Out-of-scope folder | scope: restricted | permission: denied | state: Out of scope"],
+                   StringComparer.Ordinal) &&
+               all.UsesCanonicalSourceSelectors &&
+               all.SourceStates.SequenceEqual(["Available", "Missing", "Revoked", "Out of scope"], StringComparer.Ordinal) &&
+               all.MissingRevokedOutOfScopeVisiblyDistinct &&
+               !all.SelectingSourceGrantsUnrelatedPrivateFiles &&
+               all.HarnessSections.SequenceEqual(
+                   ["Session/context policy", "Routing", "Skills", "External App Connectors and Actions",
+                    "Controls", "Collaborators", "Budgets", "Checkpoints", "Output schema", "Entry points"],
+                   StringComparer.Ordinal) &&
+               all.ControlCombination == "Autonomous + No Assumptions => combined Autonomous and No Assumptions rule" &&
+               all.HiddenCompactValuesRemainInspectable &&
+               all.InvalidBudget == "Budget -5 tokens" && all.InvalidBudgetField == "Budgets.max_tokens" &&
+               all.UnresolvedReference == "Model route missing-route" &&
+               all.UnresolvedReferenceField == "Routing.route" &&
+               all.InvalidFieldsAssociatedBeforeActivation &&
+               all.InvalidBudgetAssociatedExactField && all.UnresolvedReferenceAssociatedExactField &&
+               !all.DefinitionActivatableWithInvalidSettings &&
+               all.ToolName == "summarise_source" && all.ToolDescription == "Summarises a permitted source" &&
+               all.TypedInputSchema == "{ query: string, source: SourceRef }" &&
+               all.TypedOutputSchema == "{ summary: string, citations: SourceRef[] }" &&
+               all.ToolDependencies.SequenceEqual(["Source registry", "Permission broker"], StringComparer.Ordinal) &&
+               all.EffectPermissionRequirements.SequenceEqual(["effect: read", "permission: resource.read"], StringComparer.Ordinal) &&
+               all.ToolEditorShowsNameDescriptionSchemasDependenciesAndPermissions &&
+               all.InstallationAction == "Install tool" && all.InvocationAction == "Invoke tool" &&
+               all.InstallationAndInvocationSeparate && all.DisplayedSchemaAndFormSameDefinition &&
+               all.ToolValidationError == "Parameter 'source' requires a selected source reference" &&
+               all.ToolValidationErrorTarget == "source" && all.ToolErrorsLinkedToAffectedParameter &&
+               configAll(all) && configNone(all),
+            "AI Studio configuration did not satisfy labelled sections/resources rows or pills/control outcome and parameters/removal without uninstall, multiline instructions with spacing/saved state/skill attachments/draft revision not rewriting active run, shared model selector/effective route/constraints without catalogue or training definition, knowledge rows source/scope/permission/freshness distinct missing/revoked/out-of-scope states without granting private files, harness labelled sections/combined Autonomous and No Assumptions rule/inspectable compact values/exact invalid field association before activation, or tool editor fields/schema-form parity/separate installation and invocation/parameter-linked errors");
+
+        var wrong = await ConfigAsync(new AiStudioConfigurationRequest("",
+            DefinitionId: "", ConfigurationSections: [], SelectedResources: [],
+            ResourcesAppearAsNamedRowsOrPillsWithTypeScopeAvailability: false,
+            ControlsExposeConfiguredOutcomeAndParameters: false, RemovedReference: "",
+            RemovedReferenceState: "", RemovingReferenceRemovesFromDraftWithoutUninstalling: false,
+            InstructionsEditor: "Single line", ReadableSpacing: false, InstructionsSavedState: "",
+            DraftInstructions: "", SkillAttachments: [],
+            SkillAttachmentsRemainIdentifiableAlongsideDirectInstructions: false,
+            DraftRevision: "", ActiveRunCapturedInstructions: "rewritten without revision",
+            ChangesBelongToDraftRevisionWithoutRewritingActiveRun: false,
+            ModelSelector: "Custom catalogue", AvailableRoutesOrGroups: [], SelectedRoute: "",
+            SelectedRouteKind: "", SupportedReasoningSettings: [], SelectedReasoning: "",
+            EffectiveSelectedRoute: "", CapabilityConstraints: [],
+            ShowsEffectiveRouteAndCapabilityConstraints: false,
+            DefinesModelCatalogueOrTrainingRequirements: true, KnowledgeRows: [],
+            UsesCanonicalSourceSelectors: false, SourceStates: [],
+            MissingRevokedOutOfScopeVisiblyDistinct: false,
+            SelectingSourceGrantsUnrelatedPrivateFiles: true, HarnessSections: [],
+            ControlCombination: "Autonomous only", HiddenCompactValuesRemainInspectable: false,
+            InvalidBudget: "", InvalidBudgetField: "", UnresolvedReference: "",
+            UnresolvedReferenceField: "", InvalidFieldsAssociatedBeforeActivation: false,
+            InvalidBudgetAssociatedExactField: false, UnresolvedReferenceAssociatedExactField: false,
+            DefinitionActivatableWithInvalidSettings: true, ToolName: "", ToolDescription: "",
+            TypedInputSchema: "", TypedOutputSchema: "", ToolDependencies: [],
+            EffectPermissionRequirements: [],
+            ToolEditorShowsNameDescriptionSchemasDependenciesAndPermissions: false,
+            InstallationAction: "Run", InvocationAction: "Run",
+            InstallationAndInvocationSeparate: false, DisplayedSchemaAndFormSameDefinition: false,
+            ToolValidationError: "generic failure", ToolValidationErrorTarget: "",
+            ToolErrorsLinkedToAffectedParameter: false))
+            .ConfigureAwait(false);
+        Expect(wrong.DefinitionId.Length == 0 && !configAll(wrong) && configNone(wrong),
+            "Blank/partial configuration/instruction/model/knowledge/harness/tool fields or prohibited uninstall-on-removal/single-line/active-run rewrite/catalogue definition/state conflation/private grant/missing control combination/invalid activation/generic tool error were treated as valid");
+
+        return "AI Studio configuration form: Configuration shows labelled sections for identity, instructions, model policy, knowledge, Skills, External App Connectors and Actions, Controls and permissions; selected resources appear as named rows or pills with type, scope and availability; Controls expose their configured outcome and parameters; removing a reference removes it from the draft without uninstalling the referenced resource. Instructions use a multiline editor with readable spacing and visible saved/unsaved state; skill attachments remain identifiable alongside direct instructions; changes belong to the draft revision and do not rewrite instructions captured by an active run. Model policy uses the shared selector for a specific route or model group and supported reasoning settings, showing the effective selected route and capability constraints without defining model catalogue or training requirements. Knowledge rows identify source, selected scope, permission and revision/freshness policy; canonical source selectors keep Missing, Revoked and Out-of-scope sources visibly distinct, and selecting a source for the draft grants no access to unrelated private files. Harness settings expose session/context policy, routing, Skills, External App Connectors and Actions, Controls, collaborators, budgets, checkpoints, output schema and entry points in labelled sections; control combinations include the combined Autonomous and No Assumptions rule; compact-hidden values stay inspectable; invalid budget or unresolved references are associated with the exact field before activation. Tool editor shows name, description, typed input/output schema, dependencies and effect/permission requirements; installation and invocation are separate; displayed schema and form represent the same definition; errors link to the affected parameter rather than a generic banner. Validation certified";
+    }
+
+    private static bool configAll(AiStudioConfigurationView v) =>
+        v.AiStudioConfigurationSectionDeclared &&
+        v.ConfigurationFormSectionsResourcesControlsRemovalSatisfied &&
+        v.InstructionsMultilineStateAttachmentsDraftRevisionActiveRunSatisfied &&
+        v.ModelPolicySharedSelectorEffectiveRouteConstraintsNoCatalogueSatisfied &&
+        v.KnowledgeRowsSourceScopePermissionFreshnessStatesNoPrivateGrantSatisfied &&
+        v.HarnessSectionsControlCombinationInspectableInvalidFieldAssociationSatisfied &&
+        v.ToolDefinitionFieldsSchemaFormParitySeparateInstallInvocationFieldErrorsSatisfied;
+
+    private static bool configNone(AiStudioConfigurationView v) =>
+        !v.ConfigurationSectionsMissingOrResourcesUnlabelledOrControlParametersHiddenOrRemovalUninstalls &&
+        !v.InstructionsSingleLineNoStateAttachmentsLostOrActiveRunRewritten &&
+        !v.ModelPolicyCustomCatalogueOrMissingEffectiveRouteConstraints &&
+        !v.KnowledgeRowsOmitFieldsStatesConflatedOrSelectGrantPrivateFiles &&
+        !v.HarnessSectionsMissingControlCombinationWrongHiddenValuesLostOrInvalidUnassociated &&
+        !v.ToolDefinitionOmitsFieldsSchemaFormDivergeInstallInvocationMergedOrGenericError;
+
+    private async Task<string> AiStudioLogicValidationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<AiStudioLogicView> LogicAsync(AiStudioLogicRequest request) =>
+            await rt.AiStudioLogic.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await LogicAsync(new AiStudioLogicRequest("OpenLogic")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "AI Studio logic and validation" && all.Action == "OpenLogic" &&
+               all.DefinitionId == "definition-1" &&
+               all.GraphNodes.SequenceEqual(
+                   ["Message input", "Scoped context", "Model response", "Typed tool action"], StringComparer.Ordinal) &&
+               all.InputOutputPorts.SequenceEqual(
+                   ["Message input.input", "Message input.out", "Scoped context.in", "Scoped context.out",
+                    "Model response.in", "Model response.out", "Typed tool action.in", "Typed tool action.out"],
+                   StringComparer.Ordinal) &&
+               all.LabelledConnections.SequenceEqual(
+                   ["Message input.out -> Scoped context.in (messages)",
+                    "Scoped context.out -> Model response.in (context)",
+                    "Model response.out -> Typed tool action.in (typed call)"], StringComparer.Ordinal) &&
+               all.PannableCanvas && all.NodeListAndInspectorAvailableForKeyboardNavigation &&
+               all.FitAndZoomAtCanvasEdge &&
+               all.LayoutBeforeMove == "Model response at (240, 120)" &&
+               all.LayoutAfterMove == "Model response at (300, 160)" &&
+               all.GraphExecutionsDuringMove == 0 && all.MovingNodeChangesLayoutWithoutExecuting &&
+               all.AddNodeSearchQuery == "tool" &&
+               all.RegisteredAppropriateNodeTypes.SequenceEqual(
+                   ["Typed tool action", "Model response", "Scoped context", "Branch"], StringComparer.Ordinal) &&
+               all.AddNodeSearchResults.SequenceEqual(
+                   ["Typed tool action (registered, compatible with this definition)"], StringComparer.Ordinal) &&
+               all.CompatibleTargetHighlights.SequenceEqual(
+                   ["Typed tool action.in", "Message input.in"], StringComparer.Ordinal) &&
+               all.InvalidConnectionExplanation == "Invalid type: text output cannot connect to typed tool numeric input" &&
+               all.AddNodeSearchesRegisteredTypesAppropriateToDefinition &&
+               all.ConnectingPortsHighlightsCompatibleTargetsAndExplainsInvalidTypes &&
+               all.NodeAndEdgeProperties.SequenceEqual(
+                   ["Node: name, operation type, typed ports, configuration",
+                    "Edge: source port, target port, label, value type"], StringComparer.Ordinal) &&
+               all.SelectedItemActions.SequenceEqual(["Delete", "Rename", "Inspect properties"], StringComparer.Ordinal) &&
+               all.NodesBeforeConnectionRemoval.SequenceEqual(
+                   ["Message input", "Scoped context", "Model response", "Typed tool action"], StringComparer.Ordinal) &&
+               all.NodesAfterConnectionRemoval.SequenceEqual(all.NodesBeforeConnectionRemoval, StringComparer.Ordinal) &&
+               all.RemovedConnection == "Model response.out -> Typed tool action.in" &&
+               all.RemovingConnectionDoesNotDeleteConnectedNodes &&
+               all.GraphStructureBeforeUndo.SequenceEqual(
+                   ["Message input.out -> Scoped context.in", "Scoped context.out -> Model response.in",
+                    "Model response.out -> Typed tool action.in", "Typed tool action.out -> End"],
+                   StringComparer.Ordinal) &&
+               all.GraphStructureAfterUndo.SequenceEqual(all.GraphStructureBeforeUndo, StringComparer.Ordinal) &&
+               all.UndoRestoresPreviousGraphStructure &&
+               all.ActualOperationNodes.SequenceEqual(
+                   ["Message input", "Scoped context", "Model response", "Typed tool action"], StringComparer.Ordinal) &&
+               all.PermissionApprovalNodeBehaviour == "Requests shared permission broker decision; does not grant or override" &&
+               all.PermissionOrApprovalNodeDoesNotOverrideSharedBroker &&
+               all.UnsupportedNodes.SequenceEqual(["Unsupported node: legacy-script"], StringComparer.Ordinal) &&
+               all.BlockedValidationPaths.SequenceEqual(
+                   ["Legacy path blocked at Unsupported node: legacy-script"], StringComparer.Ordinal) &&
+               all.UnsupportedNodesRemainVisibleAndBlockAffectedPath &&
+               all.ValidationErrors.SequenceEqual(
+                   ["Field: model policy route missing", "Node: Typed tool action parameter source missing",
+                    "Dependency: Source registry unavailable"], StringComparer.Ordinal) &&
+               all.ValidationWarnings.SequenceEqual(["Warning: unused branch output"], StringComparer.Ordinal) &&
+               all.ValidationGroups.SequenceEqual(["Fields", "Nodes", "Dependencies"], StringComparer.Ordinal) &&
+               all.ClickToFocusLinks.SequenceEqual(["focus:1", "focus:2", "focus:3"], StringComparer.Ordinal) &&
+               all.ValidationResultRevision == "rev-5" &&
+               all.ValidateShowsGroupedErrorsWarningsWithClickToFocusAndResultRevision &&
+               all.SavedInvalidDraftRevision == "rev-5-invalid" &&
+               all.ActiveValidDefinitionRevision == "rev-4-valid" &&
+               all.SavingInvalidDraftPreservesItWithoutReplacingActiveDefinition &&
+               all.ActiveDefinitionRevisionAfterInvalidSave == "rev-4-valid" &&
+               all.DraftRevisionAfterValidation == "rev-6" &&
+               all.ValidationResultAfterDraftChange == "Stale" &&
+               all.ChangingDraftAfterValidationMarksResultStale &&
+               logicAll(all) && logicNone(all),
+            "AI Studio logic/validation did not satisfy typed graph nodes/ports/labelled connections on pannable canvas with keyboard node list/inspector and fit/zoom edge, moving node without execution, Add node registered type search/compatible target highlight/invalid explanation/properties/Delete/keep nodes on edge removal/undo restore, actual operation nodes/broker no override/unsupported visible blocking, or grouped validation errors/warnings with click-to-focus/result revision/invalid draft preserved without replacing active/stale after draft change");
+
+        var wrong = await LogicAsync(new AiStudioLogicRequest("",
+            DefinitionId: "", GraphNodes: [], InputOutputPorts: [], LabelledConnections: [],
+            PannableCanvas: false, NodeListAndInspectorAvailableForKeyboardNavigation: false,
+            FitAndZoomAtCanvasEdge: false, LayoutBeforeMove: "same", LayoutAfterMove: "same",
+            GraphExecutionsDuringMove: 1, MovingNodeChangesLayoutWithoutExecuting: false,
+            AddNodeSearchQuery: "", RegisteredAppropriateNodeTypes: [], AddNodeSearchResults: [],
+            CompatibleTargetHighlights: [], InvalidConnectionExplanation: "",
+            AddNodeSearchesRegisteredTypesAppropriateToDefinition: false,
+            ConnectingPortsHighlightsCompatibleTargetsAndExplainsInvalidTypes: false,
+            NodeAndEdgeProperties: [], SelectedItemActions: [],
+            NodesBeforeConnectionRemoval: [], NodesAfterConnectionRemoval: ["deleted"],
+            RemovedConnection: "", RemovingConnectionDoesNotDeleteConnectedNodes: false,
+            GraphStructureBeforeUndo: ["before"], GraphStructureAfterUndo: ["broken"],
+            UndoRestoresPreviousGraphStructure: false, ActualOperationNodes: [],
+            PermissionApprovalNodeBehaviour: "Approval node grants access directly",
+            PermissionOrApprovalNodeDoesNotOverrideSharedBroker: false, UnsupportedNodes: [],
+            BlockedValidationPaths: [],
+            UnsupportedNodesRemainVisibleAndBlockAffectedPath: false,
+            ValidationErrors: [], ValidationWarnings: [], ValidationGroups: [],
+            ClickToFocusLinks: [], ValidationResultRevision: "",
+            ValidateShowsGroupedErrorsWarningsWithClickToFocusAndResultRevision: false,
+            SavedInvalidDraftRevision: "rev-5-invalid", ActiveValidDefinitionRevision: "rev-4-valid",
+            SavingInvalidDraftPreservesItWithoutReplacingActiveDefinition: false,
+            ActiveDefinitionRevisionAfterInvalidSave: "rev-5-invalid",
+            DraftRevisionAfterValidation: "rev-6", ValidationResultAfterDraftChange: "Valid",
+            ChangingDraftAfterValidationMarksResultStale: false))
+            .ConfigureAwait(false);
+        Expect(wrong.DefinitionId.Length == 0 && !logicAll(wrong) && logicNone(wrong),
+            "Blank/partial graph/editing/meaning/validation fields or prohibited execution on move, deleted nodes on edge removal, broker override, hidden unsupported nodes, active-definition replacement or stale-not-marked were treated as valid");
+
+        return "AI Studio Logic and Validation: Logic shows a typed graph with named nodes, input/output ports and labelled connections on a pannable canvas; a node list and inspector stay available for keyboard navigation; Fit and zoom sit at the canvas edge; moving a node changes layout without executing. Add node searches registered node types appropriate to the definition; connecting ports highlights compatible targets and explains invalid types; selecting an edge or node exposes properties and Delete; removing a connection keeps connected nodes, and undo restores the previous graph structure. Nodes represent actual operations (message input, scoped context, model response, typed tool actions); permission or approval nodes do not override the shared permission broker; unsupported nodes stay visible and block the affected validation path rather than being silently omitted. Validate shows errors and warnings grouped by field/node/dependency with click-to-focus links and a visible result revision; saving an invalid draft preserves it without replacing the valid active definition; changing the draft after validation marks the result stale rather than leaving an unqualified Valid badge. Validation certified";
+    }
+
+    private static bool logicAll(AiStudioLogicView v) =>
+        v.AiStudioLogicSectionDeclared &&
+        v.GraphLayoutTypedNodesPortsConnectionsPannableKeyboardFitZoomMoveNoExecuteSatisfied &&
+        v.GraphEditingSearchCompatibleTargetsInvalidExplainPropertiesDeleteKeepNodesUndoSatisfied &&
+        v.GraphMeaningActualOperationsBrokerNoOverrideUnsupportedVisibleBlocksSatisfied &&
+        v.ValidationGroupedLinksRevisionInvalidDraftPreservedActiveUnchangedStaleOnChangeSatisfied;
+
+    private static bool logicNone(AiStudioLogicView v) =>
+        !v.GraphMissingTypedNodesPortsConnectionsPannableKeyboardFitZoomOrMoveExecutes &&
+        !v.GraphEditingNoSearchTargetsInvalidUnexplainedNoPropertiesYetDeletesNodesOrUndoBroken &&
+        !v.GraphMeaningNonOperationNodesBrokerOverrideOrUnsupportedHiddenOmitted &&
+        !v.ValidationUngroupedNoLinksNoRevisionReplacesActiveOrStaleNotMarked;
 
     private async Task<string> McpConnectorsAsync()
     {
