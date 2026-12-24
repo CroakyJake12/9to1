@@ -2311,6 +2311,14 @@
       "V10-REQ-02101",
       "V10-REQ-02102",
       "V10-REQ-02103"
+    ],
+    "ai-studio.navigation-identity": [
+      "V10-REQ-02107",
+      "V10-REQ-02108",
+      "V10-REQ-02109",
+      "V10-REQ-02110",
+      "V10-REQ-02111",
+      "V10-REQ-02112"
     ]
   },
   "product_checks": [

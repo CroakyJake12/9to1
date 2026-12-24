@@ -317,6 +317,7 @@ public sealed class VerificationRunner
         await Add(checks, "play.setup-contestant-state", PlaySetupContestantStateAsync).ConfigureAwait(false);
         await Add(checks, "play.rounds-reveal-recovery", PlayRoundsRevealRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "play.results-replay", PlayResultsReplayAsync).ConfigureAwait(false);
+        await Add(checks, "ai-studio.navigation-identity", AiStudioNavigationIdentityAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -52817,6 +52818,142 @@ public sealed class VerificationRunner
         !v.ResultsOmitsRanksScoresWinnerHistoryOrConflatesStatesOrOpenedRoundNotContributedOutcome &&
         !v.ReplayMissingIndicatorTimelineInvokesContestantsRepeatsEffectsHidesGapsOrRecalculatesNewerRules &&
         !v.PlayAgainSkipsReviewReusesMatchLosesOriginalResultDuplicatesRetryOrChangesScore;
+
+    private async Task<string> AiStudioNavigationIdentityAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<AiStudioNavigationView> StudioAsync(AiStudioNavigationRequest request) =>
+            await rt.AiStudioNavigation.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await StudioAsync(new AiStudioNavigationRequest("OpenDefinition")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "AI Studio navigation and identity" && all.Action == "OpenDefinition" &&
+               all.DefinitionId == "definition-1" &&
+               all.DefinitionViewTabs.SequenceEqual(["Configuration", "Logic", "Versions"], StringComparer.Ordinal) &&
+               all.ActiveViewBeforeSwitch == "Configuration" && all.ActiveViewAfterSwitch == "Logic" &&
+               all.SelectedFieldBeforeSwitch == "instructions" && all.SelectedFieldAfterSwitch == "instructions" &&
+               all.DirtyFieldDraftBeforeSwitch == "Draft instructions preserved" &&
+               all.DirtyFieldDraftAfterSwitch == "Draft instructions preserved" &&
+               all.AdvancedStateBeforeSwitch == "model policy advanced" &&
+               all.AdvancedStateAfterSwitch == "model policy advanced" &&
+               all.DefinitionViewsAboveMainArea &&
+               all.SwitchingPreservesSelectionDirtyFieldsAndAdvancedState &&
+               !all.OpeningConfigurationFlattensDefinition &&
+               all.ProjectEntries.SequenceEqual(
+                   ["Agent alpha (Agent, owner Jacob, rev 4, saved)", "Harness beta (Harness, owner Jacob, rev 2, saved)",
+                    "Tool gamma (Tool, owner Jacob, rev 1, draft)"], StringComparer.Ordinal) &&
+               all.ProjectFilters.SequenceEqual(["Type", "Owner", "Last saved state"], StringComparer.Ordinal) &&
+               all.SearchQuery == "agent" &&
+               all.FilteredProjectEntries.SequenceEqual(
+                   ["Agent alpha (Agent, owner Jacob, rev 4, saved)"], StringComparer.Ordinal) &&
+               all.SelectedProjectIdentity == "definition-1" && all.OpenedProjectIdentity == "definition-1" &&
+               all.EmptyResultActions.SequenceEqual(["New definition", "Clear search"], StringComparer.Ordinal) &&
+               all.ProjectsShowNameTypeOwnerRevisionAndLastSavedState &&
+               all.SearchAndFiltersAffectListWithoutModifyingDefinitions &&
+               all.OpenResolvesSelectedIdentity && all.EmptyResultsOfferNewAndClearSearch &&
+               all.CreateKinds.SequenceEqual(["New Harness", "New Agent", "New Tool"], StringComparer.Ordinal) &&
+               all.StagedSetupSteps.SequenceEqual(
+                   ["Identity", "Owner and destination", "Dependencies", "Review"], StringComparer.Ordinal) &&
+               all.CategoryDistinctions.SequenceEqual(
+                   ["Skills", "Plugins", "Controls", "External App Connectors", "Actions",
+                    "MCP compatibility connector represents an External App Connector/Action connection"],
+                   StringComparer.Ordinal) &&
+               all.NewHarnessAgentToolOpenTypeSpecificStagedSetup &&
+               all.SkillsPluginsControlsDistinguishedAndMcpAsExternalActionConnection &&
+               all.RequiredNamesOwnerDestinationAndDependenciesReviewedBeforeCreation &&
+               !all.CancelLeavesInstalledEmptyPackage && all.InstallStateAfterCancel == "No package installed" &&
+               all.AgentDestinations.SequenceEqual(["Agents", "Assistants", "Specialists"], StringComparer.Ordinal) &&
+               all.OpenAgentIdentity.SequenceEqual(
+                   ["Assistant alpha (persistent Assistant, draft assistant:alpha)",
+                    "Specialist beta (reusable Specialist, draft specialist:beta)"], StringComparer.Ordinal) &&
+               all.AgentDraftId == "assistant:alpha" && all.ConversationLocation == "Spaces" &&
+               all.AgentsDistinguishPersistentAssistantsAndReusableSpecialists &&
+               all.OpeningExistingEditsThatIdentitysDraft && all.ConversationRemainsInSpaces &&
+               !all.TestOrRenameCreatesSeparateStudioOnlyIdentity &&
+               all.TemplateId == "template-1" && all.TemplateVersion == "v3" &&
+               all.TemplatePreviewFields.SequenceEqual(
+                   ["Definition name", "Version v3", "Read-only preview", "Required capabilities", "Provenance"],
+                   StringComparer.Ordinal) &&
+               all.TemplateRequiredCapabilities.SequenceEqual(["model.route", "knowledge.scope"], StringComparer.Ordinal) &&
+               all.TemplateProvenance.SequenceEqual(
+                   ["Source: 9to1 official template", "Published 2026-12-01"], StringComparer.Ordinal) &&
+               all.TemplateExcludedItems.SequenceEqual(
+                   ["Private credentials", "Assistant memory"], StringComparer.Ordinal) &&
+               all.TemplateMissingDependencies.SequenceEqual(["Model route target offline"], StringComparer.Ordinal) &&
+               all.TemplateShowsReadOnlyVersionedPreviewCapabilitiesProvenance &&
+               all.UseTemplateCreatesEditableStagedCopyWithNewIdentity &&
+               all.TemplateCopyExcludesCredentialsAndMemory &&
+               all.MissingTemplateDependenciesRemainVisibleUntilResolved &&
+               !all.ChoosingTemplateInstallsOrActivates &&
+               all.UnavailableOperation == "Open canonical agent definition" &&
+               all.UnavailableOwnerOrRuntime == "canonical owner unavailable" &&
+               all.UnavailableServiceExplained &&
+               all.PreservedInspectableDraft.SequenceEqual(
+                   ["Local draft definition alpha", "Unsaved instructions field"], StringComparer.Ordinal) &&
+               !all.LocalFormClaimsCanonicalAgentCreatedOrActivatedWithoutOwner &&
+               all.LocalSavedDefinitionState == "Saved locally" &&
+               all.InstalledLiveCapabilityState == "Installed and live" &&
+               all.SavedLocalAndInstalledLiveStatesDistinct &&
+               studioAll(all) && studioNone(all),
+            "AI Studio navigation/identity did not satisfy Configuration/Logic/Versions above area preserving selection/dirty/advanced state without flattening, projects listing/search/filter/open identity/empty actions, staged type-specific create category distinctions/review/cancel no empty install, canonical Agent identities/draft edit/Spaces conversation, read-only versioned template preview/staged copy/exclusions/missing dependencies/no install, or unavailable-service explanation/inspectable drafts/no false canonical creation/local vs live distinction");
+
+        var wrong = await StudioAsync(new AiStudioNavigationRequest("",
+            DefinitionId: "", DefinitionViewTabs: [], ActiveViewBeforeSwitch: "", ActiveViewAfterSwitch: "",
+            SelectedFieldBeforeSwitch: "", SelectedFieldAfterSwitch: "other",
+            DirtyFieldDraftBeforeSwitch: "", DirtyFieldDraftAfterSwitch: "changed",
+            AdvancedStateBeforeSwitch: "", AdvancedStateAfterSwitch: "changed",
+            DefinitionViewsAboveMainArea: false,
+            SwitchingPreservesSelectionDirtyFieldsAndAdvancedState: false,
+            OpeningConfigurationFlattensDefinition: true, ProjectEntries: [], ProjectFilters: [],
+            SearchQuery: "", FilteredProjectEntries: [], SelectedProjectIdentity: "",
+            OpenedProjectIdentity: "other", EmptyResultActions: [],
+            ProjectsShowNameTypeOwnerRevisionAndLastSavedState: false,
+            SearchAndFiltersAffectListWithoutModifyingDefinitions: false,
+            OpenResolvesSelectedIdentity: false, EmptyResultsOfferNewAndClearSearch: false,
+            CreateKinds: [], StagedSetupSteps: [], CategoryDistinctions: [],
+            NewHarnessAgentToolOpenTypeSpecificStagedSetup: false,
+            SkillsPluginsControlsDistinguishedAndMcpAsExternalActionConnection: false,
+            RequiredNamesOwnerDestinationAndDependenciesReviewedBeforeCreation: false,
+            CancelLeavesInstalledEmptyPackage: true, InstallStateAfterCancel: "",
+            AgentDestinations: [], OpenAgentIdentity: [], AgentDraftId: "",
+            ConversationLocation: "", AgentsDistinguishPersistentAssistantsAndReusableSpecialists: false,
+            OpeningExistingEditsThatIdentitysDraft: false, ConversationRemainsInSpaces: false,
+            TestOrRenameCreatesSeparateStudioOnlyIdentity: true, TemplateId: "", TemplateVersion: "",
+            TemplatePreviewFields: [], TemplateRequiredCapabilities: [], TemplateProvenance: [],
+            TemplateExcludedItems: [], TemplateMissingDependencies: [],
+            TemplateShowsReadOnlyVersionedPreviewCapabilitiesProvenance: false,
+            UseTemplateCreatesEditableStagedCopyWithNewIdentity: false,
+            TemplateCopyExcludesCredentialsAndMemory: false,
+            MissingTemplateDependenciesRemainVisibleUntilResolved: false,
+            ChoosingTemplateInstallsOrActivates: true, UnavailableOperation: "",
+            UnavailableOwnerOrRuntime: "", UnavailableServiceExplained: false,
+            PreservedInspectableDraft: [],
+            LocalFormClaimsCanonicalAgentCreatedOrActivatedWithoutOwner: true,
+            LocalSavedDefinitionState: "", InstalledLiveCapabilityState: "",
+            SavedLocalAndInstalledLiveStatesDistinct: false))
+            .ConfigureAwait(false);
+        Expect(wrong.DefinitionId.Length == 0 && !studioAll(wrong) && studioNone(wrong),
+            "Blank/partial definition view/project/create/agent/template/unavailable fields or prohibited flattening/state loss/empty install/conflation/template activation/false canonical creation were treated as valid");
+
+        return "AI Studio navigation and identity: Configuration, Logic and Versions appear above the main definition area, editing or inspecting one definition while preserving selection, dirty fields and advanced state across switches; opening Configuration does not flatten the definition. Projects show named definition entries with type, owner, revision and last saved state; search and filters affect only that list; Open resolves the selected identity; empty results offer the appropriate New and clear/reset search actions. New Harness, New Agent and New Tool open type-specific staged setup; Skills, Plugins and Controls are distinguished, MCP compatibility connectors identify External App Connector/Action connections rather than replacing Controls; required names, owner/destination and dependencies are reviewed before creation and cancelling leaves no working-looking empty installed package. The Agents destination distinguishes persistent Assistants and reusable Specialists according to canonical registries, opens that identity's draft and leaves conversation in Spaces; testing or renaming creates no separate AI Studio-only identity. Templates show a read-only versioned preview of definition, required capabilities and provenance; Use template creates an editable staged copy with a new identity excluding private credentials and memory, missing dependencies remain visible, and choosing a template does not install or activate it. Unavailable canonical owner/runtime is explained while inspectable drafts remain; local forms do not claim canonical Agent creation/activation without owner confirmation, and saved local definitions differ from installed live capabilities. Validation certified";
+    }
+
+    private static bool studioAll(AiStudioNavigationView v) =>
+        v.AiStudioNavigationSectionDeclared &&
+        v.DefinitionViewsAboveAreaPreserveStateNoFlatteningSatisfied &&
+        v.ProjectsEntriesSearchFilterOpenIdentityEmptyActionsSatisfied &&
+        v.CreateStagedSetupCategoriesReviewCancelNoEmptyInstallSatisfied &&
+        v.AgentIdentityCanonicalDraftSpacesConversationNoSeparateIdentitySatisfied &&
+        v.TemplateReadOnlyPreviewStagedCopyExcludesSecretsMissingVisibleNoActivationSatisfied &&
+        v.UnavailableServiceExplanationDraftPreservedNoFalseCreationLocalVsLiveDistinctSatisfied;
+
+    private static bool studioNone(AiStudioNavigationView v) =>
+        !v.DefinitionViewTabsMissingOrStateLostOrDefinitionFlattened &&
+        !v.ProjectsOmitEntryFieldsMutateDefinitionsUnresolvedOpenOrNoEmptyActions &&
+        !v.CreateSkipsStagedSetupMixesCategoriesSkipsReviewOrLeavesEmptyInstalledPackage &&
+        !v.AgentIdentityConflatesRegistriesCreatesSeparateStudioIdentityOrMovesConversation &&
+        !v.TemplatePreviewMutableIncludesCredentialsMemoryHidesMissingOrInstallsActivates &&
+        !v.UnavailableServiceUnexplainedLosesDraftClaimsCreationWithoutOwnerOrConflatesLocalLive;
 
     private async Task<string> McpConnectorsAsync()
     {
