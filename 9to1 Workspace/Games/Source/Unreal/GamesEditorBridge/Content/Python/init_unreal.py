@@ -52,9 +52,10 @@ def _start() -> None:
         dispatch=dispatch.submit,
         engine_name=ENGINE_NAME,
         engine_version=str(unreal.SystemLibrary.get_engine_version()),
-        project_name=str(unreal.Paths.get_project_name()),
+        project_name=os.path.basename(str(unreal.Paths.project_dir()).rstrip("/\\")),
         project_dir=str(unreal.Paths.project_dir()),
         capabilities=list(CAPABILITIES),
+        command_timeout=30.0,
         log=lambda message: unreal.log(message),
     )
     server.start()
