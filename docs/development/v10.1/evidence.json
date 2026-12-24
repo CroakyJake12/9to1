@@ -2241,6 +2241,23 @@
       "V10-REQ-02038",
       "V10-REQ-02039",
       "V10-REQ-02040"
+    ],
+    "forms.responses-workspace-detail-review": [
+      "V10-REQ-02041",
+      "V10-REQ-02042",
+      "V10-REQ-02043",
+      "V10-REQ-02044"
+    ],
+    "forms.release-export-retention": [
+      "V10-REQ-02045"
+    ],
+    "forms.data-bindings-schema": [
+      "V10-REQ-02046",
+      "V10-REQ-02047",
+      "V10-REQ-02048",
+      "V10-REQ-02049",
+      "V10-REQ-02050",
+      "V10-REQ-02051"
     ]
   },
   "product_checks": [

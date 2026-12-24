@@ -307,6 +307,9 @@ public sealed class VerificationRunner
         await Add(checks, "forms.theme-isolated-preview", FormsThemeIsolatedPreviewAsync).ConfigureAwait(false);
         await Add(checks, "forms.publication-access", FormsPublicationAccessAsync).ConfigureAwait(false);
         await Add(checks, "forms.respondent-attempt-lifecycle", FormsRespondentAttemptLifecycleAsync).ConfigureAwait(false);
+        await Add(checks, "forms.responses-workspace-detail-review", FormsResponsesWorkspaceDetailReviewAsync).ConfigureAwait(false);
+        await Add(checks, "forms.release-export-retention", FormsReleaseExportRetentionAsync).ConfigureAwait(false);
+        await Add(checks, "forms.data-bindings-schema", FormsDataBindingsSchemaAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -51157,6 +51160,655 @@ public sealed class VerificationRunner
         !v.NetworkLossLosesLocalRecoverableAnswersOrAccessRules &&
         !v.ReconnectReplaysBeforeCheckingAttemptVersionExpiry &&
         !v.ClientClockExtendsExpiredAttempt;
+
+    private async Task<string> FormsResponsesWorkspaceDetailReviewAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsResponseReviewView> ReviewAsync(FormsResponseReviewRequest request) =>
+            await rt.FormsResponseReview.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ReviewAsync(new FormsResponseReviewRequest("OpenResponses")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Response list, review and release" &&
+               all.Action == "OpenResponses" && all.FormId == "form-1" &&
+               all.ResponseId == "response-1" && all.SelectedResponseId == "response-1" &&
+               all.PreviousSurface == "Builder" && all.CurrentSurface == "Responses" &&
+               all.SummaryRow == "12 responses · 4 pending marking · 2 needs review" &&
+               all.SummaryRowPresent &&
+               all.WorkspaceFilters.SequenceEqual(
+                   ["Search responses", "Version", "Response state", "Marking state", "Data status",
+                    "Date range"], StringComparer.Ordinal) &&
+               all.SearchQuery == "mitochondria" && all.VersionFilter == "form-version-3" &&
+               all.ResponseStateFilter == "Accepted" && all.MarkingStateFilter == "Marking pending" &&
+               all.DataStatusFilter == "Data write pending" &&
+               all.DateRangeFilter == "2026-12-01 to 2026-12-31" &&
+               all.TableColumns.SequenceEqual(
+                   ["Response reference", "Permitted respondent identity", "Version", "Submitted time",
+                    "Score/release state", "Data status"], StringComparer.Ordinal) &&
+               all.RowOpensDetail && all.CheckboxSelectsForBulk &&
+               all.ExportResponsesLabel == "Export responses" &&
+               all.HeaderBulkActions.SequenceEqual(
+                   ["Review selected", "Release selected"], StringComparer.Ordinal) &&
+               all.SelectedCount == 2 && all.ContextualBulkActionStatesSelectedCount &&
+               all.PreviewSamplesInTable == 0 &&
+               all.DetailTopFields.SequenceEqual(
+                   ["Respondent", "Attempt", "Version", "Receipt state"], StringComparer.Ordinal) &&
+               all.DetailRespondent == "user:alice" && all.DetailAttemptId == "attempt-1" &&
+               all.DetailVersion == "form-version-3" && all.DetailReceiptState == "Accepted" &&
+               all.DetailPanels.SequenceEqual(
+                   ["Questions and typed answers", "Marking/data receipts inspector"],
+                   StringComparer.Ordinal) &&
+               all.QuestionsRenderedFromOriginalVersion &&
+               all.HistoricOptionLabels.SequenceEqual(
+                   ["Old option A", "Old option B"], StringComparer.Ordinal) &&
+               all.HistoricLabelsPreserved &&
+               all.AssessmentAnswerFields.SequenceEqual(
+                   ["Maximum points", "Awarded points", "Criteria", "Evaluator",
+                    "Rule/model revision"], StringComparer.Ordinal) &&
+               all.MaximumPoints == "4" && all.AwardedPoints == "3" &&
+               all.CriteriaSummary == "Accuracy 3/4" && all.Evaluator == "Human review" &&
+               all.RuleOrModelRevision == "rubric-v3" &&
+               all.ResponseStateLabels.SequenceEqual(
+                   ["Pending submission", "Accepted", "Marking pending", "Needs review",
+                    "Released", "Data write failed"], StringComparer.Ordinal) &&
+               all.ObservedSubmissionReceipt == "Accepted" &&
+               all.ObservedMarkingState == "Marking pending" &&
+               all.ObservedDataState == "Data write pending" &&
+               all.StatesSeparatelyLabelled && all.OneSuccessDoesNotConcealFailure &&
+               all.ReviewAnswerText == "Mitochondria produce ATP" &&
+               all.ReviewRubricVersion == "rubric-v3" && all.ReviewMaximumPoints == "4" &&
+               all.CriterionAward == "3" && all.CriterionExplanation == "Clear reasoning" &&
+               all.CriterionAwardBoundedByMaxima && all.DerivedTotal == "3" &&
+               all.DerivedTotalBelowCriteria && all.ChangingPriorAward &&
+               all.PriorAwardReasonRequired &&
+               all.ChangeReason == "Adjusted for partial reasoning" &&
+               all.ReviewerId == "user:jacob" &&
+               all.ReviewTimestamp == "2026-12-24T12:00:00Z" &&
+               all.ReviewRevision == "mark-review-2" && all.ConcurrentReviewDetected &&
+               all.ConcurrentComparisonBeforeOverwrite && all.ConcurrentProposedAward == "2" &&
+               all.AiProposalAvailable && all.AiProposedAward == "3" &&
+               all.HumanSaveCommitsReviewedResult &&
+               all.ReviewDoesNotRewriteRespondentAnswer &&
+               all.RespondentAnswerBefore == "Mitochondria produce ATP" &&
+               all.RespondentAnswerAfter == all.RespondentAnswerBefore &&
+               allPass(all) && noProhibited(all),
+            "Forms responses workspace/detail/review did not satisfy section declaration, Responses replacing builder with summary/filters/table, ordered Search/Version/Response/Marking/Data filters then date range, table columns, row detail/checkbox bulk selection, header Export responses + contextual Review/Release selected count, preview samples excluded, detail top respondent/attempt/version/receipt + main answers/right receipts inspector, original-version question/historic labels, assessment points/criteria/evaluator/revision, six separate response states without concealing failures, review answer beside versioned rubric, bounded criterion awards/optional explanation/derived total below, reason/reviewer/time/revision for changed marks, concurrent comparison before overwrite, AI proposal with human Save commit, or respondent answer immutability");
+
+        var wrong = await ReviewAsync(new FormsResponseReviewRequest("",
+            FormId: "", ResponseId: "", SelectedResponseId: "", PreviousSurface: "",
+            CurrentSurface: "", SummaryRow: "", SummaryRowPresent: false, WorkspaceFilters: [],
+            SearchQuery: "", VersionFilter: "", ResponseStateFilter: "", MarkingStateFilter: "",
+            DataStatusFilter: "", DateRangeFilter: "", TableColumns: [], RowOpensDetail: false,
+            CheckboxSelectsForBulk: false, ExportResponsesLabel: "", HeaderBulkActions: [],
+            SelectedCount: 0, ContextualBulkActionStatesSelectedCount: false,
+            PreviewSamplesInTable: 1, DetailTopFields: [], DetailRespondent: "",
+            DetailAttemptId: "", DetailVersion: "", DetailReceiptState: "", DetailPanels: [],
+            QuestionsRenderedFromOriginalVersion: false, HistoricOptionLabels: [],
+            HistoricLabelsPreserved: false, AssessmentAnswerFields: [], MaximumPoints: "",
+            AwardedPoints: "", CriteriaSummary: "", Evaluator: "", RuleOrModelRevision: "",
+            ResponseStateLabels: [], ObservedSubmissionReceipt: "", ObservedMarkingState: "",
+            ObservedDataState: "", StatesSeparatelyLabelled: false,
+            OneSuccessDoesNotConcealFailure: false, ReviewAnswerText: "",
+            ReviewRubricVersion: "", ReviewMaximumPoints: "0", CriterionAward: "5",
+            CriterionExplanation: "", CriterionAwardBoundedByMaxima: false, DerivedTotal: "1",
+            DerivedTotalBelowCriteria: false, ChangingPriorAward: false,
+            PriorAwardReasonRequired: false, ChangeReason: "", ReviewerId: "",
+            ReviewTimestamp: "", ReviewRevision: "", ConcurrentReviewDetected: false,
+            ConcurrentComparisonBeforeOverwrite: false, ConcurrentProposedAward: "",
+            AiProposalAvailable: false, AiProposedAward: "",
+            HumanSaveCommitsReviewedResult: false, ReviewDoesNotRewriteRespondentAnswer: false,
+            RespondentAnswerBefore: "changed", RespondentAnswerAfter: "different",
+            ResponseListReviewAndReleaseSectionDeclared: false,
+            ResponseListReviewAndReleaseSectionMissing: true,
+            ResponsesDoesNotReplaceBuilderOrOmitsSummaryFiltersTable: true,
+            FiltersMissingOrMisordered: true, TableColumnsMissingOrWrong: true,
+            RowOrCheckboxMissesDetailBulkSelection: true,
+            HeaderOmitsExportOrContextualSelectedCountAction: true,
+            PreviewSamplesAppearInTable: true,
+            DetailTopPanelsOrRightReceiptInspectorMissing: true,
+            QuestionUsesLatestVersionOrDropsHistoricOptionLabels: true,
+            AssessmentAnswerOmitsPointsCriteriaEvaluatorOrRevision: true,
+            ResponseStatesConflatedOrSuccessConcealsFailure: true,
+            ReviewMarkNotBesideVersionedRubric: true,
+            CriterionAwardUnboundedOrTotalNotDerivedBelow: true,
+            SaveMarkChangeOmitsReasonReviewerTimeOrRevision: true,
+            ConcurrentReviewOverwritesWithoutComparison: true,
+            AiProposalUsurpsHumanSave: true, ReviewRewritesRespondentAnswer: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/response/selected/surface/summary/filter/column/header/detail/assessment/state/review/criterion/change/concurrent/AI/answer inputs, invalid points/state/count/answer equality or prohibited workspace/filter/column/row/header/preview-samples/detail/original-version/assessment/states/review/rubric/criteria/change/concurrent/AI/answer-rewrite safeguards were treated as valid");
+
+        return "Forms response list, review and release: Responses replaces Builder with a summary row, filters and table; filters run Search responses, Version, Response state, Marking state, Data status then date range; columns show response reference, permitted respondent identity, version, submitted time, score/release state and Data status; a row opens detail and its checkbox selects for bulk operations; the header offers Export responses and contextual Review selected/Release selected stating selected count; preview samples never enter the table. Detail places respondent/attempt/version and receipt state at top, questions and typed answers in the main column and marking/data receipts in the right inspector; the question renders from its original version including historic option labels; each assessment answer shows maximum/awarded points, criteria, evaluator and relevant rule/model revision; Pending submission, Accepted, Marking pending, Needs review, Released and Data write failed are separately labelled so one success never conceals another failure. Review mark opens the submitted answer beside the versioned rubric; criteria have numeric awards bounded by maxima, optional explanation and derived total below; Save mark requires a reason when changing a prior award and records reviewer/time/revision; concurrent review produces comparison before overwrite; AI assistance may propose a mark through the configured pipeline but human Save commits the reviewed result; respondent answer is never rewritten. Validation certified\";";
+    }
+
+    private static bool allPass(FormsResponseReviewView v) =>
+        v.ResponseListReviewAndReleaseSectionDeclared &&
+        v.ResponsesReplacesBuilderWithSummaryRowFiltersAndTable &&
+        v.FiltersRunSearchResponsesVersionResponseStateMarkingStateDataStatusThenDateRange &&
+        v.TableColumnsShowResponseReferencePermittedRespondentIdentityVersionSubmittedTimeScoreReleaseStateDataStatus &&
+        v.RowOpensDetailAndCheckboxSelectsForBulkOperations &&
+        v.HeaderOffersExportResponsesAndContextualReviewSelectedOrReleaseSelectedStatingCount &&
+        v.PreviewSamplesNeverEnterTable &&
+        v.DetailTopShowsRespondentAttemptVersionReceiptStateMainAnswersAndRightInspector &&
+        v.QuestionRenderedFromOriginalVersionIncludingHistoricOptionLabels &&
+        v.EachAssessmentAnswerShowsMaximumAwardedPointsCriteriaEvaluatorAndRuleModelRevision &&
+        v.PendingSubmissionAcceptedMarkingPendingNeedsReviewReleasedAndDataWriteFailedSeparatelyLabelledWithoutSuccessConcealingFailure &&
+        v.ReviewMarkOpensSubmittedAnswerBesideVersionedRubric &&
+        v.CriteriaHaveNumericAwardBoundedByMaximaOptionalExplanationAndDerivedTotalBelow &&
+        v.SaveMarkRequiresReasonWhenChangingPriorAwardAndRecordsReviewerTimeRevision &&
+        v.ConcurrentReviewProducesComparisonBeforeOverwritePossible &&
+        v.AiAssistanceMayProposeMarkViaConfiguredPipelineButHumanSaveCommitsReviewedResult &&
+        v.ReviewDoesNotRewriteRespondentAnswerFlag;
+
+    private static bool all0(FormsResponseReviewView v) =>
+        !v.ResponseListReviewAndReleaseSectionDeclared &&
+        !v.ResponsesReplacesBuilderWithSummaryRowFiltersAndTable &&
+        !v.FiltersRunSearchResponsesVersionResponseStateMarkingStateDataStatusThenDateRange &&
+        !v.TableColumnsShowResponseReferencePermittedRespondentIdentityVersionSubmittedTimeScoreReleaseStateDataStatus &&
+        !v.RowOpensDetailAndCheckboxSelectsForBulkOperations &&
+        !v.HeaderOffersExportResponsesAndContextualReviewSelectedOrReleaseSelectedStatingCount &&
+        !v.PreviewSamplesNeverEnterTable &&
+        !v.DetailTopShowsRespondentAttemptVersionReceiptStateMainAnswersAndRightInspector &&
+        !v.QuestionRenderedFromOriginalVersionIncludingHistoricOptionLabels &&
+        !v.EachAssessmentAnswerShowsMaximumAwardedPointsCriteriaEvaluatorAndRuleModelRevision &&
+        !v.PendingSubmissionAcceptedMarkingPendingNeedsReviewReleasedAndDataWriteFailedSeparatelyLabelledWithoutSuccessConcealingFailure &&
+        !v.ReviewMarkOpensSubmittedAnswerBesideVersionedRubric &&
+        !v.CriteriaHaveNumericAwardBoundedByMaximaOptionalExplanationAndDerivedTotalBelow &&
+        !v.SaveMarkRequiresReasonWhenChangingPriorAwardAndRecordsReviewerTimeRevision &&
+        !v.ConcurrentReviewProducesComparisonBeforeOverwritePossible &&
+        !v.AiAssistanceMayProposeMarkViaConfiguredPipelineButHumanSaveCommitsReviewedResult &&
+        !v.ReviewDoesNotRewriteRespondentAnswerFlag;
+
+    private static bool noProhibited(FormsResponseReviewView v) =>
+        !v.ResponseListReviewAndReleaseSectionMissing &&
+        !v.ResponsesDoesNotReplaceBuilderOrOmitsSummaryFiltersTable &&
+        !v.FiltersMissingOrMisordered &&
+        !v.TableColumnsMissingOrWrong &&
+        !v.RowOrCheckboxMissesDetailBulkSelection &&
+        !v.HeaderOmitsExportOrContextualSelectedCountAction &&
+        !v.PreviewSamplesAppearInTable &&
+        !v.DetailTopPanelsOrRightReceiptInspectorMissing &&
+        !v.QuestionUsesLatestVersionOrDropsHistoricOptionLabels &&
+        !v.AssessmentAnswerOmitsPointsCriteriaEvaluatorOrRevision &&
+        !v.ResponseStatesConflatedOrSuccessConcealsFailure &&
+        !v.ReviewMarkNotBesideVersionedRubric &&
+        !v.CriterionAwardUnboundedOrTotalNotDerivedBelow &&
+        !v.SaveMarkChangeOmitsReasonReviewerTimeOrRevision &&
+        !v.ConcurrentReviewOverwritesWithoutComparison &&
+        !v.AiProposalUsurpsHumanSave &&
+        !v.ReviewRewritesRespondentAnswer;
+
+    private async Task<string> FormsReleaseExportRetentionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsRetentionView> RetentionAsync(FormsRetentionRequest request) =>
+            await rt.FormsReleaseRetention.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await RetentionAsync(new FormsRetentionRequest("OpenRelease")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Releasing, exporting and retention" &&
+               all.Action == "OpenRelease" && all.FormId == "form-1" &&
+               all.ResponseId == "response-1" && all.Version == "form-version-3" &&
+               all.ReleaseResponseList.SequenceEqual(
+                   ["response-1", "response-2"], StringComparer.Ordinal) &&
+               all.ReleaseFields.SequenceEqual(
+                   ["Score", "Feedback", "Answer key"], StringComparer.Ordinal) &&
+               all.ReleasePolicy == "Version policy v3" && all.ConfirmReleaseRecordsOnce &&
+               all.ReleaseRecordCount == 1 && all.CancelReleaseChangesNothing &&
+               all.ExportFormatChoices.SequenceEqual(
+                   ["CSV", "XLSX", "JSON"], StringComparer.Ordinal) &&
+               all.SelectedExportFormat == "CSV" &&
+               all.ExportInclusionSteps.SequenceEqual(
+                   ["Version", "Fields", "Attachments", "Identity"], StringComparer.Ordinal) &&
+               all.VersionInclusionSelected && all.FieldInclusionSelected &&
+               all.AttachmentInclusionSelected && !all.IdentityInclusionSelected &&
+               all.DefaultExcludesUnnecessaryPrivateIdentity &&
+               all.ExportPreviewElements.SequenceEqual(
+                   ["Repeating rows", "Typed answers", "Rich feedback", "Attachment references",
+                    "Flattening/omitted content"], StringComparer.Ordinal) &&
+               all.ExportPreviewIdentifiesFlatteningOrOmission &&
+               all.FormMenuExportItems.SequenceEqual(
+                   ["Export definition", "Print questions"], StringComparer.Ordinal) &&
+               all.DefinitionExportFormat == "Native Forms definition" &&
+               all.DefinitionRetainsEditableQuestionsRulesContent &&
+               all.DefinitionExcludesCollectedResponses &&
+               all.PrintOutputChoices.SequenceEqual(["Print", "PDF"], StringComparer.Ordinal) &&
+               all.SelectedPrintOutput == "PDF" &&
+               all.PrintPreviewPages.SequenceEqual(
+                   ["Page 1 preview", "Page 2 preview"], StringComparer.Ordinal) &&
+               all.PrintShowsPageAndContentPreviews && all.PrintExcludesAnswerKeyByDefault &&
+               all.PrintMarkingInclusionRequiresExplicitReview &&
+               !all.PrintMarkingMaterialExplicitlyReviewed &&
+               all.BulkOperations.SequenceEqual(
+                   ["Bulk marking", "Bulk release", "Bulk export"], StringComparer.Ordinal) &&
+               all.BulkReportsEachResult &&
+               all.BulkResults.SequenceEqual(
+                   ["response-1: Marked", "response-1: Released", "response-1: Exported"],
+                   StringComparer.Ordinal) &&
+               all.RowDeleteMenuPlacement == "Ellipsis at right of each response row" &&
+               all.DetailDeleteMenuPlacement == "Response detail upper-right menu" &&
+               all.OwnerRetentionAuthorityGranted && all.DeleteOpensReview &&
+               all.DeleteReviewResponseId == "response-1" &&
+               all.DeleteReviewVersion == "form-version-3" &&
+               all.DeleteReviewAttachments.SequenceEqual(
+                   ["file-1", "file-2"], StringComparer.Ordinal) &&
+               all.DownstreamDataReferences.SequenceEqual(
+                   ["data-record-1", "data-record-2"], StringComparer.Ordinal) &&
+               all.OwnerRetentionOutcome == "Recoverable response trash" &&
+               all.DeleteConfirmationLabel == "Move to response trash" &&
+               all.CancelDeleteChangesNothing &&
+               all.ResponseTrashFields.SequenceEqual(
+                   ["Deletion status", "Retained attachments", "Owner-reported restore-until time"],
+                   StringComparer.Ordinal) &&
+               all.TrashDeletionStatus == "In response trash" &&
+               all.RetainedAttachments.SequenceEqual(["file-1"], StringComparer.Ordinal) &&
+               all.OwnerReportedRestoreUntil == "2027-01-24T12:00:00Z" &&
+               all.RestoreOnlyWhileAvailable && all.RestoreRetainsOriginalResponseId &&
+               all.RestoredResponseId == "response-1" &&
+               all.RestoresOnlyOwnerRetainedAssets &&
+               !all.ExpiredOrPermanentlyDeletedAdvertisesRecovery &&
+               all.DeleteOrRestoreLeavesDownstreamDataUntouched &&
+               !all.SeparateReviewedDataOperationNamesRecords &&
+               allPass(all) && noProhibited(all),
+            "Forms release/export/retention did not satisfy section contract, concrete Release selected list, score/feedback/answer-key fields, single version-policy release record/Cancel no-op, CSV/XLSX/JSON export choices, Version/Fields/Attachments/Identity inclusion default excluding private identity, preview of repeating rows/typed answers/rich feedback/attachment refs/flattening omission, separate Export definition native format, definition retaining editable content without responses, Print/PDF choices, page/content preview excluding answer key by default with explicit reviewed marking choice, per-result bulk reporting, row ellipsis/detail delete menus under owner retention authority, delete review naming response/version/attachments/Data refs/outcome, matching Move to trash/Permanently delete confirmation/Cancel no-op, trash fields/status/retained attachments/restore-until with restore only while available, restore original ResponseID/retained assets/no recovery for expired or permanent, or downstream Data untouched without separate reviewed operation");
+
+        var wrong = await RetentionAsync(new FormsRetentionRequest("",
+            FormId: "", ResponseId: "", Version: "", ReleaseResponseList: [], ReleaseFields: [],
+            ReleasePolicy: "", ConfirmReleaseRecordsOnce: false, ReleaseRecordCount: 2,
+            CancelReleaseChangesNothing: false, ExportFormatChoices: [],
+            SelectedExportFormat: "Unknown", ExportInclusionSteps: [],
+            VersionInclusionSelected: false, FieldInclusionSelected: false,
+            AttachmentInclusionSelected: false, IdentityInclusionSelected: true,
+            DefaultExcludesUnnecessaryPrivateIdentity: false, ExportPreviewElements: [],
+            ExportPreviewIdentifiesFlatteningOrOmission: false, FormMenuExportItems: [],
+            DefinitionExportFormat: "Other", DefinitionRetainsEditableQuestionsRulesContent: false,
+            DefinitionExcludesCollectedResponses: false, PrintOutputChoices: [],
+            SelectedPrintOutput: "Unknown", PrintPreviewPages: [],
+            PrintShowsPageAndContentPreviews: false, PrintExcludesAnswerKeyByDefault: false,
+            PrintMarkingInclusionRequiresExplicitReview: false,
+            PrintMarkingMaterialExplicitlyReviewed: true, BulkOperations: [],
+            BulkReportsEachResult: false, BulkResults: [], RowDeleteMenuPlacement: "",
+            DetailDeleteMenuPlacement: "", OwnerRetentionAuthorityGranted: false,
+            DeleteOpensReview: false, DeleteReviewResponseId: "response-other",
+            DeleteReviewVersion: "version-other", DeleteReviewAttachments: [],
+            DownstreamDataReferences: [], OwnerRetentionOutcome: "Destroyed",
+            DeleteConfirmationLabel: "Delete", CancelDeleteChangesNothing: false,
+            ResponseTrashFields: [], TrashDeletionStatus: "", RetainedAttachments: [],
+            OwnerReportedRestoreUntil: "", RestoreOnlyWhileAvailable: false,
+            RestoreRetainsOriginalResponseId: false, RestoredResponseId: "response-other",
+            RestoresOnlyOwnerRetainedAssets: false,
+            ExpiredOrPermanentlyDeletedAdvertisesRecovery: true,
+            DeleteOrRestoreLeavesDownstreamDataUntouched: false,
+            SeparateReviewedDataOperationNamesRecords: true,
+            ReleasingExportingAndRetentionContractDeclared: false,
+            ReleasingExportingAndRetentionContractMissing: true,
+            ReleaseSelectedOmitsConcreteListOrFields: true,
+            ConfirmReleaseRecordsMultipleOrCancelChanges: true,
+            ExportDialogOmitsExplicitCsvXlsxJson: true,
+            ExportInclusionFlowsMissingOrDefaultIncludesPrivateIdentity: true,
+            ExportPreviewOmitsRepeatingTypedFeedbackAttachmentFlatteningOmission: true,
+            FormMenuOmitsSeparateExportDefinitionOrNativeFormat: true,
+            DefinitionExportIncludesResponsesOrDropsEditableContent: true,
+            FormMenuOmitsPrintQuestionsOrPdfChoices: true,
+            PrintPdfOmitsPreviewIncludesKeyByDefaultOrLacksReviewedMarkingChoice: true,
+            BulkOperationsDoNotReportEachResult: true,
+            DeleteResponseMenuMissingRowEllipsisOrDetailOrSkipsRetentionAuthority: true,
+            DeleteReviewOmitsResponseVersionAttachmentsDataRefsOrOutcome: true,
+            DeleteCancelChangesOrConfirmationMismatchesOutcome: true,
+            ResponseTrashOmitsStatusAttachmentsRestoreUntilOrAllowsRestoreExpired: true,
+            RestoreChangesResponseIdRestoresUnretainedAssetsOrAdvertisesExpiredPermanentRecovery: true,
+            DeleteOrRestoreMutatesDownstreamDataWithoutReviewedOperation: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/response/version/release/export/definition/print/bulk/delete/trash/restore inputs, invalid counts/formats/choices/placements/outcomes/identity/target IDs or prohibited release/export/definition/print/bulk/delete/review/confirm/trash/restore/downstream safeguards were treated as valid");
+
+        return "Forms releasing, exporting and retention: Release selected opens a concrete response list identifying score, feedback and answer-key fields; Confirm release records action once under version policy and Cancel changes nothing. Export responses opens the shared format dialog with explicit CSV/XLSX/JSON, followed by Version, Fields, Attachments and Identity inclusion selections defaulting to exclude unnecessary private identity fields; preview explains repeating-row, typed-answer, rich-feedback and attachment-reference representation and identifies flattening or omitted content before export. Form menu separately exposes Export definition with Native Forms definition selected and Print questions with Print/PDF choices; definition export retains editable questions, rules and authored content without collected responses; Print/PDF shows page/content previews, excludes answer key by default and requires explicit reviewed choice to include marking material. Bulk marking/release/export reports each result. Delete response appears in row ellipsis and detail upper-right menu under owner retention authority, opening a review naming response, version, attachments, downstream Data references and recoverable/permanent outcome; Cancel changes nothing and confirmation matches Move to response trash or Permanently delete. Response trash shows deletion status, retained attachments and owner-reported restore-until time with Restore only while available; Restore retains original ResponseID and only owner-retained assets, never advertises recovery for expired/permanently deleted items; deleting/restoring leaves downstream Data untouched unless a separate reviewed Data operation names them. Validation certified\";";
+    }
+
+    private static bool allPass(FormsRetentionView v) =>
+        v.ReleasingExportingAndRetentionContractDeclared &&
+        v.ReleaseSelectedOpensConcreteResponseList &&
+        v.ReleaseIdentifiesScoreFeedbackAndAnswerKeyFieldsToRelease &&
+        v.ConfirmReleaseRecordsOnceUnderVersionPolicyAndCancelChangesNothing &&
+        v.ExportResponsesSharedDialogOffersExplicitCsvXlsxJson &&
+        v.ExportFollowsVersionFieldAttachmentAndIdentityInclusionSelectionsDefaultExcludingPrivateIdentity &&
+        v.ExportPreviewExplainsRepeatingRowsTypedAnswersRichFeedbackAttachmentReferencesAndFlatteningOrOmissionBeforeExport &&
+        v.FormMenuSeparatelyExposesExportDefinitionWithNativeFormsDefinition &&
+        v.DefinitionExportRetainsEditableQuestionsRulesAuthoredContentWithoutResponses &&
+        v.FormMenuExposesPrintQuestionsWithPrintAndPdfChoices &&
+        v.PrintPdfShowsPageContentPreviewsExcludesAnswerKeyByDefaultAndRequiresExplicitReviewedChoiceForMarking &&
+        v.BulkMarkingReleaseExportReportsEachResult &&
+        v.DeleteResponseAppearsInRowEllipsisAndDetailUpperRightMenuSubjectToOwnerRetentionAuthority &&
+        v.DeleteOpensReviewNamingResponseVersionAttachmentsDownstreamDataReferencesAndOwnerOutcome &&
+        v.DeleteCancelChangesNothingAndConfirmationMatchesMoveToTrashOrPermanentDelete &&
+        v.ResponseTrashShowsDeletionStatusRetainedAttachmentsOwnerRestoreUntilWithRestoreOnlyWhileAvailable &&
+        v.RestoreRetainsOriginalResponseIdAndRestoresOnlyOwnerRetainedAssetsNeverAdvertisesExpiredOrPermanentRecovery &&
+        v.DeleteOrRestoreLeavesDownstreamDataUntouchedUnlessSeparateReviewedDataOperationNamesRecords;
+
+    private static bool all0(FormsRetentionView v) =>
+        !v.ReleasingExportingAndRetentionContractDeclared &&
+        !v.ReleaseSelectedOpensConcreteResponseList &&
+        !v.ReleaseIdentifiesScoreFeedbackAndAnswerKeyFieldsToRelease &&
+        !v.ConfirmReleaseRecordsOnceUnderVersionPolicyAndCancelChangesNothing &&
+        !v.ExportResponsesSharedDialogOffersExplicitCsvXlsxJson &&
+        !v.ExportFollowsVersionFieldAttachmentAndIdentityInclusionSelectionsDefaultExcludingPrivateIdentity &&
+        !v.ExportPreviewExplainsRepeatingRowsTypedAnswersRichFeedbackAttachmentReferencesAndFlatteningOrOmissionBeforeExport &&
+        !v.FormMenuSeparatelyExposesExportDefinitionWithNativeFormsDefinition &&
+        !v.DefinitionExportRetainsEditableQuestionsRulesAuthoredContentWithoutResponses &&
+        !v.FormMenuExposesPrintQuestionsWithPrintAndPdfChoices &&
+        !v.PrintPdfShowsPageContentPreviewsExcludesAnswerKeyByDefaultAndRequiresExplicitReviewedChoiceForMarking &&
+        !v.BulkMarkingReleaseExportReportsEachResult &&
+        !v.DeleteResponseAppearsInRowEllipsisAndDetailUpperRightMenuSubjectToOwnerRetentionAuthority &&
+        !v.DeleteOpensReviewNamingResponseVersionAttachmentsDownstreamDataReferencesAndOwnerOutcome &&
+        !v.DeleteCancelChangesNothingAndConfirmationMatchesMoveToTrashOrPermanentDelete &&
+        !v.ResponseTrashShowsDeletionStatusRetainedAttachmentsOwnerRestoreUntilWithRestoreOnlyWhileAvailable &&
+        !v.RestoreRetainsOriginalResponseIdAndRestoresOnlyOwnerRetainedAssetsNeverAdvertisesExpiredOrPermanentRecovery &&
+        !v.DeleteOrRestoreLeavesDownstreamDataUntouchedUnlessSeparateReviewedDataOperationNamesRecords;
+
+    private static bool noProhibited(FormsRetentionView v) =>
+        !v.ReleasingExportingAndRetentionContractMissing &&
+        !v.ReleaseSelectedOmitsConcreteListOrFields &&
+        !v.ConfirmReleaseRecordsMultipleOrCancelChanges &&
+        !v.ExportDialogOmitsExplicitCsvXlsxJson &&
+        !v.ExportInclusionFlowsMissingOrDefaultIncludesPrivateIdentity &&
+        !v.ExportPreviewOmitsRepeatingTypedFeedbackAttachmentFlatteningOmission &&
+        !v.FormMenuOmitsSeparateExportDefinitionOrNativeFormat &&
+        !v.DefinitionExportIncludesResponsesOrDropsEditableContent &&
+        !v.FormMenuOmitsPrintQuestionsOrPdfChoices &&
+        !v.PrintPdfOmitsPreviewIncludesKeyByDefaultOrLacksReviewedMarkingChoice &&
+        !v.BulkOperationsDoNotReportEachResult &&
+        !v.DeleteResponseMenuMissingRowEllipsisOrDetailOrSkipsRetentionAuthority &&
+        !v.DeleteReviewOmitsResponseVersionAttachmentsDataRefsOrOutcome &&
+        !v.DeleteCancelChangesOrConfirmationMismatchesOutcome &&
+        !v.ResponseTrashOmitsStatusAttachmentsRestoreUntilOrAllowsRestoreExpired &&
+        !v.RestoreChangesResponseIdRestoresUnretainedAssetsOrAdvertisesExpiredPermanentRecovery &&
+        !v.DeleteOrRestoreMutatesDownstreamDataWithoutReviewedOperation;
+
+    private async Task<string> FormsDataBindingsSchemaAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsBindingsView> BindingsAsync(FormsBindingsRequest request) =>
+            await rt.FormsBindings.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await BindingsAsync(new FormsBindingsRequest("OpenBindings")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Data bindings and schema changes" &&
+               all.Action == "OpenBindings" && all.FormId == "form-1" &&
+               all.FieldId == "field-2" &&
+               all.BindingAccessPoints.SequenceEqual(
+                   ["Form menu", "Selected question Data group"], StringComparer.Ordinal) &&
+               all.BindingPageLayout.SequenceEqual(
+                   ["Source and destination top", "Mapping centre", "Test and Save controls bottom right"],
+                   StringComparer.Ordinal) &&
+               all.BindingPageWidth == "Full-width" &&
+               all.DestinationPickerFields.SequenceEqual(
+                   ["Data artifact", "Table", "Access level"], StringComparer.Ordinal) &&
+               all.DestinationArtifact == "forms-responses" && all.DestinationTable == "responses" &&
+               all.DestinationAccessLevel == "Owner write" &&
+               all.Directions.SequenceEqual(
+                   ["Read/lookup", "Append records", "Update identified records"], StringComparer.Ordinal) &&
+               all.Direction == "Append records" && all.UpdateRequiresStableRecordKey &&
+               all.StableRecordKey == "response_id" &&
+               !all.OrdinaryTextMatchOrRowPositionUsedAsIdentity &&
+               all.MappingRowFields.SequenceEqual(
+                   ["Form field with type", "Data column with type", "Conversion/default policy",
+                    "Validation state"], StringComparer.Ordinal) &&
+               all.FormField == "field-2 · Short text" && all.DataColumn == "response_text · text" &&
+               all.ConversionDefaultPolicy == "Trim; empty → null" && all.ValidationState == "Valid" &&
+               all.DropdownsPrimaryControl && all.ConnectionDiagramOptionalEditsSameMappings &&
+               all.SelectingCandidatePreviewsWithoutWriting && all.WritesFromCandidatePreview == 0 &&
+               all.RepeatingTableMappingExpandsParentAndChildTables &&
+               all.ParentRow == "Responses parent row" &&
+               all.ChildTables.SequenceEqual(
+                   ["Response items child table"], StringComparer.Ordinal) &&
+               all.RelationshipKey == "response_id + item_id" && all.ChildrenPerResponseItem == 1 &&
+               all.UnmappedRequiredColumns.SequenceEqual(["required_col"], StringComparer.Ordinal) &&
+               all.IncompatibleTypePairs.SequenceEqual(["field-2 text -> date"], StringComparer.Ordinal) &&
+               all.UnmappedRequiredOrIncompatibleBlockSaveBinding &&
+               all.FailedMappingShowsRevealFieldColumnActions &&
+               all.SchemaPolicies.SequenceEqual(
+                   ["Manual", "Suggested", "Compatible automatic", "Strict"], StringComparer.Ordinal) &&
+               all.SelectedSchemaPolicy == "Compatible automatic" &&
+               all.PublicationPinsPolicyInImmutableFormVersion &&
+               all.PublishedPolicy == "Compatible automatic" &&
+               all.ManualRequiresExplicitReviewEveryChange && all.SuggestedPresentsProposals &&
+               all.CompatibleAutomaticOnlyDisplayRenamesAndCompatibleAdditionsWithoutTargetConversionRequiredChange &&
+               all.StrictBlocksAffectedWritesOnUnreviewedDrift &&
+               all.RenameFollowsStableColumnId && all.RemovalOrTypeChangeInvalidatesResolution &&
+               all.SchemaReviewFields.SequenceEqual(
+                   ["Old/new fields", "Applicable published policies", "Future-attempt effects",
+                    "Pending writes"], StringComparer.Ordinal) &&
+               all.ReviewBeforeApplyReviewedMapping &&
+               all.ApplyingCreatesSeparateBindingResolutionRevision &&
+               all.OutsidePolicyRequiresNewFormVersion && all.ExistingFormVersion == "form-version-3" &&
+               all.NewBindingResolutionRevision == "binding-res-6" &&
+               all.ExistingAttemptsAnswersReceiptsRetainCapturedRevisions &&
+               all.ReviewDoesNotAutomaticallyRebindQueuedWrites &&
+               all.DifferentResolutionRepairUsesSeparateReview &&
+               all.QueuedWritesNeverSilentlyRetargetTable &&
+               all.TestDryRunFields.SequenceEqual(
+                   ["Target table", "Record count", "Keys", "Conversions", "Expected validation"],
+                   StringComparer.Ordinal) &&
+               all.LabelledSampleAnswers.SequenceEqual(
+                   ["sample-answer-1", "sample-answer-2"], StringComparer.Ordinal) &&
+               all.TestTargetTable == "responses" && all.TestRecordCount == 2 &&
+               all.TestKeys == "response_id" && all.TestConversions == "Trim; empty → null" &&
+               all.TestExpectedValidation == "Pass" && all.ProductionWritesFromTest == 0 &&
+               all.TestWritesNothingToProduction && all.AiMappingsRemainProposalsUntilApplied &&
+               all.AiDataChangeOpensExactActionReview &&
+               all.AiActionReviewFields.SequenceEqual(
+                   ["Artifact", "Table", "Rows", "Columns", "Base revision", "Field values",
+                    "Schema change", "Before/after previews", "Permission decision"],
+                   StringComparer.Ordinal) &&
+               all.AiArtifact == "forms-responses" && all.AiTable == "responses" &&
+               all.AiRows == 2 && all.AiColumns.SequenceEqual(["response_text"], StringComparer.Ordinal) &&
+               all.AiBaseRevision == "data-rev-5" && all.AiFieldValues == "field-2=mitochondria" &&
+               all.AiSchemaChange == "Add column response_text" && all.AiBeforeAfterPreviews &&
+               all.AiPermissionDecision == "Use + write: allowed" &&
+               all.ApprovingExplanationOrAnsweringQuestionIsNotDataMutationApproval &&
+               all.ReceiptFields.SequenceEqual(
+                   ["FormVersionID", "Immutable mapping policy", "Captured binding-resolution revision",
+                    "Parent/child targets", "Outcome"], StringComparer.Ordinal) &&
+               all.ReceiptFormVersion == "form-version-3" &&
+               all.ReceiptMappingPolicy == "mapping-policy-v1" &&
+               all.ReceiptBindingResolution == "binding-res-5" &&
+               all.ReceiptParentTarget == "responses" && all.ReceiptChildTargets == "response_items" &&
+               all.ReceiptOutcome == "Confirmed" &&
+               all.ReceiptOutcomes.SequenceEqual(
+                   ["Confirmed", "Pending", "Failed", "Unknown"], StringComparer.Ordinal) &&
+               all.DataFailurePreservesAcceptedResponseAndMarking &&
+               all.RetryRepeatsOnlyProvenUncommittedWorkUnderSameResolution &&
+               all.ReconcileChecksUnknownReceiptsFirst && all.RepairSitsBesideRetryInReceiptInspector &&
+               all.RepairReviewNamesOriginalReceiptOldNewRevisionsRemainingOpsUnchangedConfirmed &&
+               all.ConfirmRepairCreatesNewReviewedOperationLinkedToReceiptAndNewResolution &&
+               all.RepairNeverRewritesFormVersionAnswerAttemptCaptureOrOriginalReceipt &&
+               all.ParentChildAtomicWhereSupported &&
+               all.OtherwiseOwnIdempotentOperationKeyAndVisibleRecoveryPlan &&
+               all.LostChildAckCannotCreateAnotherParentOrDuplicateChild &&
+               all.DataRecordOpensCommittedIdentity &&
+               allPass(all) && noProhibited(all),
+            "Forms Data bindings/schema did not satisfy section declaration, Form menu/Data group access, full-width layout, artifact/table/access destination, Read/Append/Update directions with stable key only, mapping row types/conversion/validation, dropdown primary/diagram same mapping, candidate preview no write, repeating parent/child expansion, blocking unmapped/incompatible with Reveal, schema policies publication pin and semantics, stable ColumnID rename/invalidation, schema review fields, separate resolution/new version, captured revision preservation/no auto rebind, separate repair/no retarget, dry-run test fields/no production writes, AI proposal/action review/approval scope, or independent receipt outcomes/failure preservation/retry-reconcile/repair review/commit immutability/parent-child idempotence/lost-child safety/open real identity");
+
+        var wrong = await BindingsAsync(new FormsBindingsRequest("",
+            FormId: "", FieldId: "", BindingAccessPoints: [], BindingPageLayout: [],
+            BindingPageWidth: "", DestinationPickerFields: [], DestinationArtifact: "",
+            DestinationTable: "", DestinationAccessLevel: "", Directions: [], Direction: "Unknown",
+            UpdateRequiresStableRecordKey: false, StableRecordKey: "",
+            OrdinaryTextMatchOrRowPositionUsedAsIdentity: true, MappingRowFields: [],
+            FormField: "", DataColumn: "", ConversionDefaultPolicy: "", ValidationState: "",
+            DropdownsPrimaryControl: false, ConnectionDiagramOptionalEditsSameMappings: false,
+            SelectingCandidatePreviewsWithoutWriting: false, WritesFromCandidatePreview: 1,
+            RepeatingTableMappingExpandsParentAndChildTables: false, ParentRow: "",
+            ChildTables: [], RelationshipKey: "", ChildrenPerResponseItem: 2,
+            UnmappedRequiredColumns: [], IncompatibleTypePairs: [],
+            UnmappedRequiredOrIncompatibleBlockSaveBinding: false,
+            FailedMappingShowsRevealFieldColumnActions: false, SchemaPolicies: [],
+            SelectedSchemaPolicy: "Unknown", PublicationPinsPolicyInImmutableFormVersion: false,
+            PublishedPolicy: "Other", ManualRequiresExplicitReviewEveryChange: false,
+            SuggestedPresentsProposals: false,
+            CompatibleAutomaticOnlyDisplayRenamesAndCompatibleAdditionsWithoutTargetConversionRequiredChange: false,
+            StrictBlocksAffectedWritesOnUnreviewedDrift: false, RenameFollowsStableColumnId: false,
+            RemovalOrTypeChangeInvalidatesResolution: false, SchemaReviewFields: [],
+            ReviewBeforeApplyReviewedMapping: false,
+            ApplyingCreatesSeparateBindingResolutionRevision: false,
+            OutsidePolicyRequiresNewFormVersion: false, ExistingFormVersion: "",
+            NewBindingResolutionRevision: "", ExistingAttemptsAnswersReceiptsRetainCapturedRevisions: false,
+            ReviewDoesNotAutomaticallyRebindQueuedWrites: false,
+            DifferentResolutionRepairUsesSeparateReview: false,
+            QueuedWritesNeverSilentlyRetargetTable: false, TestDryRunFields: [],
+            LabelledSampleAnswers: [], TestTargetTable: "", TestRecordCount: 0, TestKeys: "",
+            TestConversions: "", TestExpectedValidation: "", ProductionWritesFromTest: 1,
+            TestWritesNothingToProduction: false, AiMappingsRemainProposalsUntilApplied: false,
+            AiDataChangeOpensExactActionReview: false, AiActionReviewFields: [], AiArtifact: "",
+            AiTable: "", AiRows: 0, AiColumns: [], AiBaseRevision: "", AiFieldValues: "",
+            AiSchemaChange: "", AiBeforeAfterPreviews: false, AiPermissionDecision: "",
+            ApprovingExplanationOrAnsweringQuestionIsNotDataMutationApproval: false,
+            ReceiptFields: [], ReceiptFormVersion: "", ReceiptMappingPolicy: "",
+            ReceiptBindingResolution: "", ReceiptParentTarget: "", ReceiptChildTargets: "",
+            ReceiptOutcome: "Unknown", ReceiptOutcomes: [],
+            DataFailurePreservesAcceptedResponseAndMarking: false,
+            RetryRepeatsOnlyProvenUncommittedWorkUnderSameResolution: false,
+            ReconcileChecksUnknownReceiptsFirst: false, RepairSitsBesideRetryInReceiptInspector: false,
+            RepairReviewNamesOriginalReceiptOldNewRevisionsRemainingOpsUnchangedConfirmed: false,
+            ConfirmRepairCreatesNewReviewedOperationLinkedToReceiptAndNewResolution: false,
+            RepairNeverRewritesFormVersionAnswerAttemptCaptureOrOriginalReceipt: false,
+            ParentChildAtomicWhereSupported: false,
+            OtherwiseOwnIdempotentOperationKeyAndVisibleRecoveryPlan: false,
+            LostChildAckCannotCreateAnotherParentOrDuplicateChild: false,
+            DataRecordOpensCommittedIdentity: false,
+            DataBindingsAndSchemaChangesSectionDeclared: false,
+            DataBindingsAndSchemaChangesSectionMissing: true,
+            DataBindingsMissingFromFormMenuOrQuestionDataGroup: true,
+            FullWidthPageLayoutMisplacedOrMissingTestSave: true,
+            DestinationPickerOmitsArtifactTableOrAccessLevel: true,
+            DirectionsMissingReadAppendOrUpdate: true,
+            UpdateUsesTextMatchOrRowPositionAsStableIdentity: true,
+            MappingRowsOmitFieldColumnTypesConversionOrValidation: true,
+            DropdownsNotPrimaryOrDiagramChangesDifferentMappings: true,
+            CandidateSelectionWritesData: true,
+            RepeatingMappingOmitsParentChildTablesRelationshipKeyOrChildPerItem: true,
+            UnmappedRequiredOrIncompatibleTypesDoNotBlockSaveOrLackReveal: true,
+            SchemaPolicyChoicesMissingOrNotPinnedOnPublication: true,
+            ManualSuggestedCompatibleStrictSemanticsWrong: true,
+            RenameNotStableColumnIdOrRemovalTypeChangeKeepsResolution: true,
+            SchemaReviewOmitsFieldsPoliciesFutureEffectsOrPendingWrites: true,
+            ApplyMutatesFormVersionOrLacksSeparateResolutionOrOutsideVersion: true,
+            ExistingAttemptsAnswersReceiptsReboundOrReviewAutoRebindsQueuedWrites: true,
+            DifferentResolutionRepairNotSeparateOrQueuedWritesRetargetTable: true,
+            TestDryRunOmitsFieldsOrWritesProduction: true,
+            AiMappingsAppliedWithoutProposalState: true,
+            AiDataChangeOmitsExactActionReviewFields: true,
+            ExplanationOrFormAnswerApprovesUnrelatedDataMutation: true,
+            ReceiptOmitsVersionPolicyResolutionTargetsOrOutcomes: true,
+            DataFailureLosesAcceptedResponseOrMarkingState: true,
+            RetryRepeatsCommittedWorkOrReconcileSkipsUnknownFirst: true,
+            RepairNotBesideRetryOrReviewOmitsReceiptRevisionsRemainingUnchanged: true,
+            ConfirmRepairRewritesVersionAnswerCaptureOrOriginalReceipt: true,
+            ParentChildWritesLackAtomicSupportIdempotentKeysOrRecoveryPlan: true,
+            LostChildAckCreatesAnotherParentOrDuplicateChild: true,
+            OpenDataRecordUsesUncommittedOrFakeIdentity: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/field/access/layout/destination/direction/mapping/repeating/schema/review/resolution/test/AI/receipt/repair inputs, invalid counts/IDs/policies/flags or prohibited Data binding/schema safeguards were treated as valid");
+
+        return "Forms Data bindings and schema changes: Data bindings is available from the form menu and selected question's Data group, opening a full-width page with Source/destination top, Mapping centre and Test/Save bottom-right; destination picker shows actual Data artifact, table and access level; Direction offers Read/lookup, Append records or Update identified records, with update requiring a stable record key rather than text match/row position. Mapping rows show Form field/type, Data column/type, conversion/default policy and validation state; dropdowns are primary while an optional connection diagram edits the same mappings; candidate selection previews effect without writing; repeating-group/Table mappings expand to one parent row and named child tables with relationship key and one child per response item; unmapped required columns/incompatible types block Save with Reveal field/column actions. Schema policy selector offers Manual, Suggested, Compatible automatic and Strict pinned on publication; Manual requires review of every change, Suggested proposes, Compatible automatic permits only predeclared display renames/compatible additions that do not change targets/conversions/required inputs, Strict blocks affected writes on unreviewed drift; rename follows stable ColumnID while removal/type change invalidates resolution; schema review lists old/new fields, applicable policies, future-attempt effects and pending writes before Apply reviewed mapping; applying creates a separate binding-resolution revision or requires a new form version outside policy; existing attempts/answers/receipts retain captured revisions, review does not automatically rebind queued writes, different-resolution repair is separately reviewed, and queued writes never silently retarget a table. Test binding dry-run uses labelled sample answers showing target table, record count, keys, conversions and expected validation with no production writes; AI-proposed mappings remain proposals until applied; an AI Data change opens Data's exact action review with artifact/table/rows/columns/base revision/field values/schema change/before-after previews/permission decision; approving an explanation or answering a form question never approves an unrelated Data mutation. Each accepted response has an independent Data receipt listing FormVersionID, immutable mapping policy, captured binding-resolution revision, parent/child targets and Confirmed/Pending/Failed/Unknown outcome; Data failure preserves accepted response and marking state; Retry repeats only proven-uncommitted work under the captured resolution and Reconcile checks unknown receipts first; Repair sits beside Retry and reviews original receipt, old/new revisions, remaining operations and unchanged confirmed writes; Confirm repair creates a new linked reviewed operation/new resolution without rewriting FormVersion, answer, attempt capture or original receipt; parent/child writes use atomic transactions where supported or per-step idempotent keys and visible recovery plan; lost child acknowledgement cannot create another parent or duplicate child, including repair; Open Data record resolves the real committed identity. Validation certified\";";
+    }
+
+    private static bool allPass(FormsBindingsView v) =>
+        v.DataBindingsAndSchemaChangesSectionDeclared &&
+        v.DataBindingsAvailableFromFormMenuAndSelectedQuestionDataGroup &&
+        v.FullWidthBindingPagePlacesSourceDestinationTopMappingCentreTestSaveBottomRight &&
+        v.DestinationPickerShowsArtifactTableAndAccessLevel &&
+        v.DirectionOffersReadLookupAppendRecordsAndUpdateIdentifiedRecords &&
+        v.UpdateRequiresStableRecordKeyAndNeverSilentlyUsesTextMatchOrRowPosition &&
+        v.MappingRowsShowFormFieldTypeDataColumnTypeConversionDefaultPolicyAndValidationState &&
+        v.DropdownsPrimaryWithOptionalConnectionDiagramEditingSameMappings &&
+        v.SelectingCandidatePreviewsEffectWithoutWritingData &&
+        v.RepeatingGroupTableMappingExpandsParentRowNamedChildTablesRelationshipKeyAndChildPerItem &&
+        v.UnmappedRequiredColumnsAndIncompatibleTypesBlockSaveBindingWithRevealFieldColumnActions &&
+        v.DraftSchemaPolicySelectorOffersManualSuggestedCompatibleAutomaticStrictWithPublicationPin &&
+        v.ManualExplicitReviewSuggestedProposalsCompatibleAutomaticLimitedRenamesAndAdditionsStrictBlocksUnreviewedDrift &&
+        v.RenameFollowsStableColumnIdWhileRemovalTypeChangeInvalidatesResolution &&
+        v.SchemaReviewListsOldNewFieldsApplicablePoliciesFutureAttemptEffectsPendingWritesBeforeApply &&
+        v.ApplyCreatesSeparateBindingResolutionRevisionOrRequiresNewFormVersionOutsidePolicy &&
+        v.ExistingAttemptsAnswersReceiptsRetainCapturedRevisionsAndReviewDoesNotRebindQueuedWrites &&
+        v.DifferentResolutionRepairRequiresSeparateReviewAndQueuedWritesNeverSilentlyRetargetTable &&
+        v.TestBindingDryRunPlanShowsTargetTableRecordCountKeysConversionsExpectedValidationWithNoProductionWrites &&
+        v.AiProposedMappingsRemainProposalsUntilApplied &&
+        v.AiDataChangeOpensExactDataActionReviewWithArtifactTableRowsColumnsBaseRevisionValuesSchemaChangePreviewsPermission &&
+        v.ApprovingExplanationOrAnsweringFormQuestionIsNotApprovalForUnrelatedDataMutation &&
+        v.EachAcceptedResponseHasIndependentDataReceiptWithVersionPolicyResolutionParentChildTargetsAndOutcomes &&
+        v.DataFailurePreservesAcceptedResponseAndMarkingState &&
+        v.RetryRepeatsOnlyProvenUncommittedWorkSameResolutionAndReconcileChecksUnknownFirst &&
+        v.RepairBesideRetryNamesOriginalReceiptOldNewRevisionsRemainingOpsUnchangedConfirmed &&
+        v.ConfirmRepairCreatesNewReviewedOperationLinkedToReceiptNewResolutionNeverRewritesVersionsAnswersCapturesReceipt &&
+        v.ParentChildAtomicWhereSupportedOtherwiseIdempotentKeysVisibleRecoveryPlan &&
+        v.LostChildAcknowledgementCannotCreateAnotherParentOrDuplicateChildIncludingRepair &&
+        v.OpenDataRecordResolvesRealCommittedIdentity;
+
+    private static bool all0(FormsBindingsView v) =>
+        !v.DataBindingsAndSchemaChangesSectionDeclared &&
+        !v.DataBindingsAvailableFromFormMenuAndSelectedQuestionDataGroup &&
+        !v.FullWidthBindingPagePlacesSourceDestinationTopMappingCentreTestSaveBottomRight &&
+        !v.DestinationPickerShowsArtifactTableAndAccessLevel &&
+        !v.DirectionOffersReadLookupAppendRecordsAndUpdateIdentifiedRecords &&
+        !v.UpdateRequiresStableRecordKeyAndNeverSilentlyUsesTextMatchOrRowPosition &&
+        !v.MappingRowsShowFormFieldTypeDataColumnTypeConversionDefaultPolicyAndValidationState &&
+        !v.DropdownsPrimaryWithOptionalConnectionDiagramEditingSameMappings &&
+        !v.SelectingCandidatePreviewsEffectWithoutWritingData &&
+        !v.RepeatingGroupTableMappingExpandsParentRowNamedChildTablesRelationshipKeyAndChildPerItem &&
+        !v.UnmappedRequiredColumnsAndIncompatibleTypesBlockSaveBindingWithRevealFieldColumnActions &&
+        !v.DraftSchemaPolicySelectorOffersManualSuggestedCompatibleAutomaticStrictWithPublicationPin &&
+        !v.ManualExplicitReviewSuggestedProposalsCompatibleAutomaticLimitedRenamesAndAdditionsStrictBlocksUnreviewedDrift &&
+        !v.RenameFollowsStableColumnIdWhileRemovalTypeChangeInvalidatesResolution &&
+        !v.SchemaReviewListsOldNewFieldsApplicablePoliciesFutureAttemptEffectsPendingWritesBeforeApply &&
+        !v.ApplyCreatesSeparateBindingResolutionRevisionOrRequiresNewFormVersionOutsidePolicy &&
+        !v.ExistingAttemptsAnswersReceiptsRetainCapturedRevisionsAndReviewDoesNotRebindQueuedWrites &&
+        !v.DifferentResolutionRepairRequiresSeparateReviewAndQueuedWritesNeverSilentlyRetargetTable &&
+        !v.TestBindingDryRunPlanShowsTargetTableRecordCountKeysConversionsExpectedValidationWithNoProductionWrites &&
+        !v.AiProposedMappingsRemainProposalsUntilApplied &&
+        !v.AiDataChangeOpensExactDataActionReviewWithArtifactTableRowsColumnsBaseRevisionValuesSchemaChangePreviewsPermission &&
+        !v.ApprovingExplanationOrAnsweringFormQuestionIsNotApprovalForUnrelatedDataMutation &&
+        !v.EachAcceptedResponseHasIndependentDataReceiptWithVersionPolicyResolutionParentChildTargetsAndOutcomes &&
+        !v.DataFailurePreservesAcceptedResponseAndMarkingState &&
+        !v.RetryRepeatsOnlyProvenUncommittedWorkSameResolutionAndReconcileChecksUnknownFirst &&
+        !v.RepairBesideRetryNamesOriginalReceiptOldNewRevisionsRemainingOpsUnchangedConfirmed &&
+        !v.ConfirmRepairCreatesNewReviewedOperationLinkedToReceiptNewResolutionNeverRewritesVersionsAnswersCapturesReceipt &&
+        !v.ParentChildAtomicWhereSupportedOtherwiseIdempotentKeysVisibleRecoveryPlan &&
+        !v.LostChildAcknowledgementCannotCreateAnotherParentOrDuplicateChildIncludingRepair &&
+        !v.OpenDataRecordResolvesRealCommittedIdentity;
+
+    private static bool noProhibited(FormsBindingsView v) =>
+        !v.DataBindingsAndSchemaChangesSectionMissing &&
+        !v.DataBindingsMissingFromFormMenuOrQuestionDataGroup &&
+        !v.FullWidthPageLayoutMisplacedOrMissingTestSave &&
+        !v.DestinationPickerOmitsArtifactTableOrAccessLevel &&
+        !v.DirectionsMissingReadAppendOrUpdate &&
+        !v.UpdateUsesTextMatchOrRowPositionAsStableIdentity &&
+        !v.MappingRowsOmitFieldColumnTypesConversionOrValidation &&
+        !v.DropdownsNotPrimaryOrDiagramChangesDifferentMappings &&
+        !v.CandidateSelectionWritesData &&
+        !v.RepeatingMappingOmitsParentChildTablesRelationshipKeyOrChildPerItem &&
+        !v.UnmappedRequiredOrIncompatibleTypesDoNotBlockSaveOrLackReveal &&
+        !v.SchemaPolicyChoicesMissingOrNotPinnedOnPublication &&
+        !v.ManualSuggestedCompatibleStrictSemanticsWrong &&
+        !v.RenameNotStableColumnIdOrRemovalTypeChangeKeepsResolution &&
+        !v.SchemaReviewOmitsFieldsPoliciesFutureEffectsOrPendingWrites &&
+        !v.ApplyMutatesFormVersionOrLacksSeparateResolutionOrOutsideVersion &&
+        !v.ExistingAttemptsAnswersReceiptsReboundOrReviewAutoRebindsQueuedWrites &&
+        !v.DifferentResolutionRepairNotSeparateOrQueuedWritesRetargetTable &&
+        !v.TestDryRunOmitsFieldsOrWritesProduction &&
+        !v.AiMappingsAppliedWithoutProposalState &&
+        !v.AiDataChangeOmitsExactActionReviewFields &&
+        !v.ExplanationOrFormAnswerApprovesUnrelatedDataMutation &&
+        !v.ReceiptOmitsVersionPolicyResolutionTargetsOrOutcomes &&
+        !v.DataFailureLosesAcceptedResponseOrMarkingState &&
+        !v.RetryRepeatsCommittedWorkOrReconcileSkipsUnknownFirst &&
+        !v.RepairNotBesideRetryOrReviewOmitsReceiptRevisionsRemainingUnchanged &&
+        !v.ConfirmRepairRewritesVersionAnswerCaptureOrOriginalReceipt &&
+        !v.ParentChildWritesLackAtomicSupportIdempotentKeysOrRecoveryPlan &&
+        !v.LostChildAckCreatesAnotherParentOrDuplicateChild &&
+        !v.OpenDataRecordUsesUncommittedOrFakeIdentity;
 
     private async Task<string> McpConnectorsAsync()
     {

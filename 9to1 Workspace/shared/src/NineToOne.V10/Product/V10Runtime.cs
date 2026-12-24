@@ -323,6 +323,9 @@ public sealed class V10Runtime
         FormsThemePreview = new FormsThemePreviewService();
         FormsPublication = new FormsPublicationService();
         FormsRespondent = new FormsRespondentService();
+        FormsResponseReview = new FormsResponseReviewService();
+        FormsReleaseRetention = new FormsReleaseRetentionService();
+        FormsBindings = new FormsBindingsService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -610,6 +613,9 @@ public sealed class V10Runtime
     public IFormsThemePreviewService FormsThemePreview { get; }
     public IFormsPublicationService FormsPublication { get; }
     public IFormsRespondentService FormsRespondent { get; }
+    public IFormsResponseReviewService FormsResponseReview { get; }
+    public IFormsRetentionService FormsReleaseRetention { get; }
+    public IFormsBindingsService FormsBindings { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
