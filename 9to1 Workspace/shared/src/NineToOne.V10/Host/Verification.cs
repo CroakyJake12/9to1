@@ -322,6 +322,7 @@ public sealed class VerificationRunner
         await Add(checks, "ai-studio.logic-validation", AiStudioLogicValidationAsync).ConfigureAwait(false);
         await Add(checks, "ai-studio.permissions-inspectors", AiStudioPermissionsInspectorsAsync).ConfigureAwait(false);
         await Add(checks, "ai-studio.testing-comparison", AiStudioTestingComparisonAsync).ConfigureAwait(false);
+        await Add(checks, "ai-studio.resources-release", AiStudioResourcesReleaseAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -53523,6 +53524,182 @@ public sealed class VerificationRunner
         !v.TestSuitesUnnamedAssertionsFailureMissingExpectedObservedOrEditingMutatesOlderResults &&
         !v.CompareMissingNamedRevisionsOmitsChangesTreatsMissingAsZeroOrSideMutable &&
         !v.ReplayMissingIndicatorEventsActivityCheckpointsSeekReExecutesOrCheckpointRunUnreviewed;
+
+    private async Task<string> AiStudioResourcesReleaseAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<AiStudioResourcesView> ResourcesAsync(AiStudioResourcesRequest request) =>
+            await rt.AiStudioResources.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ResourcesAsync(new AiStudioResourcesRequest("OpenResources")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "AI Studio resources and release" &&
+               all.Action == "OpenResources" && all.DefinitionId == "definition-1" &&
+               all.SchemaVersions.SequenceEqual(["Input schema v3", "Output schema v2"], StringComparer.Ordinal) &&
+               all.SchemaEditorKind == "Typed input/output structure editor" &&
+               all.SchemaValidationError == "input.properties.source: required field missing" &&
+               all.SchemaValidationPath == "input.properties.source" &&
+               all.SchemasValidateRequiredFieldsAndReferencesAtPath &&
+               all.SchemaDependants.SequenceEqual(["Tool gamma depends on Input schema v3"], StringComparer.Ordinal) &&
+               all.DependantsShownBeforeIncompatibleUpdateAdopted &&
+               all.RouterPolicies.SequenceEqual(["Local-first policy v2"], StringComparer.Ordinal) &&
+               all.RouterEligibleRoutes.SequenceEqual(
+                   ["qwen3.8 (Model group)", "qwen3.8-cpu (Specific route)"], StringComparer.Ordinal) &&
+               all.RouterSelectionConditions.SequenceEqual(
+                   ["Require local residency", "Context window >= 8k"], StringComparer.Ordinal) &&
+               all.RouterFallbackOrder.SequenceEqual(["1. qwen3.8-cpu", "2. local fallback"], StringComparer.Ordinal) &&
+               all.RouterCapabilityConstraints.SequenceEqual(
+                   ["Local residency required", "No destination outside local device"], StringComparer.Ordinal) &&
+               all.RouterTestCase == "Local residency required, 8k context" &&
+               all.RouterTestChosenRoute == "qwen3.8-cpu (first eligible fallback)" &&
+               all.RouterTestExplanation == "qwen3.8 group ineligible: remote; qwen3.8-cpu chosen by fallback order" &&
+               all.RouterUnavailableRoute == "remote-gpt (unavailable)" &&
+               all.UnavailableRouteRemainsExplicit && !all.FallbackChangesDestinationBeyondPermittedScope &&
+               all.RouterTestExplainsChosenRoute &&
+               all.GenerativeUiInterfaceDefinition == "{ title: text, submit: action }" &&
+               all.GenerativeUiBindings.SequenceEqual(
+                   ["title -> response.title (text)", "submit -> action.submit"], StringComparer.Ordinal) &&
+               all.GenerativeUiActionReferences.SequenceEqual(
+                   ["action:submit (registered, permission resource.write)"], StringComparer.Ordinal) &&
+               all.GenerativeUiPreviewDataSource == "Named sample data" &&
+               all.PreviewUsesNamedSampleOrAuthorisedLiveData &&
+               all.ControlsInvokeRegisteredActionsUnderCallerPermissions &&
+               !all.VisuallyEnabledButtonEstablishesExecution &&
+               all.RunProfiles.SequenceEqual(["Mock tools profile v2", "Live tools profile v1"], StringComparer.Ordinal) &&
+               all.RunProfileUsedBy.SequenceEqual(["Mock tools profile v2 used by definition-1 tests"], StringComparer.Ordinal) &&
+               all.SelectedRunProfile == "Mock tools profile v2" && all.ChangedRunProfile == "Mock tools profile v3" &&
+               all.CompletedRunCapturedProfile == "Mock tools profile v2" &&
+               all.FutureRunSelectedProfile == "Mock tools profile v3" &&
+               all.RunProfilesVersionedWithPolicyFixtureToolModePermissionsBudgets &&
+               all.ListShowsWhereEachProfileIsUsed &&
+               all.ProfileChangeAffectsFutureRunsNotCompletedCapturedConfiguration &&
+               all.SavedVersions.SequenceEqual(
+                   ["rev-4 saved 2026-12-24T10:00Z author Jacob validation Valid test Passed",
+                    "rev-3-active saved 2026-12-23T15:00Z author Jacob validation Valid test Passed"],
+                   StringComparer.Ordinal) &&
+               all.OpenedVersionMode == "Read-only" && all.OpenVersionReadOnlyUntilRestore &&
+               all.RestoredDraftSourceRevision == "rev-4" &&
+               all.CurrentActiveRevisionBeforeRestore == "rev-3-active" &&
+               all.RestoringCreatesCurrentDraftPreservesHistoryAndActive &&
+               all.ActivationDraftRevision == "rev-5" &&
+               all.ActivationChangesFromActive.SequenceEqual(
+                   ["Instructions changed", "Knowledge source added"], StringComparer.Ordinal) &&
+               all.ActivationDependencies.SequenceEqual(
+                   ["Model route qwen3.8 available", "Source registry available"], StringComparer.Ordinal) &&
+               all.ActivationEffectivePolicy.SequenceEqual(
+                   ["Permissions: resource.read Ask", "Permissions: resource.write Ask"], StringComparer.Ordinal) &&
+               all.ActivationTestEvidence.SequenceEqual(
+                   ["Validation Valid at rev-5", "Test run-7 Passed at rev-5"], StringComparer.Ordinal) &&
+               all.ActivationReviewShowsExactDraftChangesDependenciesPolicyEvidence &&
+               !all.ActivationBlockingValidation && !all.ActivationMissingAuthority &&
+               all.ActivationRepairLinks.SequenceEqual(["Fix validation: field instructions"], StringComparer.Ordinal) &&
+               all.ActivationAvailableWhenNoBlocks &&
+               all.ConfirmedActiveRevision == "rev-5-active" &&
+               all.PreviousValidActiveRevision == "rev-3-active" &&
+               all.ActiveRevisionAfterActivation == "rev-5-active" &&
+               all.ActivationSuccessReportsConfirmedRevision &&
+               all.ActivationFailurePreservesPreviousValidActive &&
+               all.PackageVersion == "pkg-1.4.0" &&
+               all.PackageIncludedDefinitions.SequenceEqual(
+                   ["Definition alpha rev-5", "Model router Local-first v2"], StringComparer.Ordinal) &&
+               all.PackageIncludedDependencies.SequenceEqual(
+                   ["Model route qwen3.8", "Schema Input v3"], StringComparer.Ordinal) &&
+               all.PackageExcludedPrivateItems.SequenceEqual(
+                   ["Credentials", "Private conversation memory"], StringComparer.Ordinal) &&
+               all.ExportIdentifiesPackageVersionDefinitionsAndDependenciesBeforeWriting &&
+               all.CredentialsAndMemoryExcludedUnlessIndependentPermission &&
+               all.ImportValidatesSchemaAndCompatibility &&
+               all.ImportIdentityConflictChoices.SequenceEqual(
+                   ["Replace existing", "Create new identity", "Cancel import"], StringComparer.Ordinal) &&
+               !all.ImportAutoInstallsOrActivates &&
+               all.ToolPackageDestination == "Tools / Local" && all.ToolPackageVersion == "2.0.0" &&
+               all.RequestedCapabilities.SequenceEqual(
+                   ["resource.read", "forms.response.create"], StringComparer.Ordinal) &&
+               all.InstallUsesSharedPackageAndPermissionReview &&
+               all.CompletionRequiresInstallerResult &&
+               !all.UninstallOrDisableDeletesAuthoredProject &&
+               all.DependentDefinitionsShowChangedAvailability &&
+               all.TrainWorkflowReference == "train://run-actions/fine-tune" &&
+               all.TrainBoundaryWorkflows.SequenceEqual(
+                   ["Fine-tuning", "Dreaming", "Candidate evaluation/promotion", "Checkpoint management"],
+                   StringComparer.Ordinal) &&
+               all.TrainWorkflowsOpenWithCanonicalReferences &&
+               !all.AiStudioTestTrainsWeightsOrPromotesCandidate &&
+               resourcesAll(all) && resourcesNone(all),
+            "AI Studio resources/release did not satisfy schema versioned editor/path validation/dependants, router policies/routes/conditions/fallback/constraints/test explanation/explicit unavailable/no out-of-scope fallback destination, GenUI inspectable definition/bindings/actions/named preview/permission invocation/no visual-enable implication, run profile versioning/usage/no completed-run rewrite, versions metadata/read-only open/restore preserving history and active, activation review/blocks/repair links/success confirmation/failure preserves active, package export/private exclusions/import validation/conflict choices/no auto-install, installation review/result/non-destructive/dependants, or Train boundary canonical workflows/no hidden training or promotion");
+
+        var wrong = await ResourcesAsync(new AiStudioResourcesRequest("",
+            DefinitionId: "", SchemaVersions: [], SchemaEditorKind: "", SchemaValidationError: "",
+            SchemaValidationPath: "", SchemasValidateRequiredFieldsAndReferencesAtPath: false,
+            SchemaDependants: [], DependantsShownBeforeIncompatibleUpdateAdopted: false,
+            RouterPolicies: [], RouterEligibleRoutes: [], RouterSelectionConditions: [],
+            RouterFallbackOrder: [], RouterCapabilityConstraints: [], RouterTestCase: "",
+            RouterTestChosenRoute: "", RouterTestExplanation: "", RouterUnavailableRoute: "",
+            UnavailableRouteRemainsExplicit: false, FallbackChangesDestinationBeyondPermittedScope: true,
+            RouterTestExplainsChosenRoute: false, GenerativeUiInterfaceDefinition: "",
+            GenerativeUiBindings: [], GenerativeUiActionReferences: [],
+            GenerativeUiPreviewDataSource: "", PreviewUsesNamedSampleOrAuthorisedLiveData: false,
+            ControlsInvokeRegisteredActionsUnderCallerPermissions: false,
+            VisuallyEnabledButtonEstablishesExecution: true, RunProfiles: [], RunProfileUsedBy: [],
+            SelectedRunProfile: "profile-a", ChangedRunProfile: "profile-b",
+            CompletedRunCapturedProfile: "profile-b", FutureRunSelectedProfile: "profile-a",
+            RunProfilesVersionedWithPolicyFixtureToolModePermissionsBudgets: false,
+            ListShowsWhereEachProfileIsUsed: false,
+            ProfileChangeAffectsFutureRunsNotCompletedCapturedConfiguration: false,
+            SavedVersions: [], OpenedVersionMode: "Editable",
+            OpenVersionReadOnlyUntilRestore: false, RestoredDraftSourceRevision: "",
+            CurrentActiveRevisionBeforeRestore: "",
+            RestoringCreatesCurrentDraftPreservesHistoryAndActive: false,
+            ActivationDraftRevision: "", ActivationChangesFromActive: [],
+            ActivationDependencies: [], ActivationEffectivePolicy: [], ActivationTestEvidence: [],
+            ActivationReviewShowsExactDraftChangesDependenciesPolicyEvidence: false,
+            ActivationBlockingValidation: true, ActivationMissingAuthority: true,
+            ActivationRepairLinks: [], ActivationAvailableWhenNoBlocks: true,
+            ConfirmedActiveRevision: "rev-5", PreviousValidActiveRevision: "rev-3",
+            ActiveRevisionAfterActivation: "rev-5",
+            ActivationSuccessReportsConfirmedRevision: false,
+            ActivationFailurePreservesPreviousValidActive: false, PackageVersion: "",
+            PackageIncludedDefinitions: [], PackageIncludedDependencies: [],
+            PackageExcludedPrivateItems: [],
+            ExportIdentifiesPackageVersionDefinitionsAndDependenciesBeforeWriting: false,
+            CredentialsAndMemoryExcludedUnlessIndependentPermission: false,
+            ImportValidatesSchemaAndCompatibility: false, ImportIdentityConflictChoices: [],
+            ImportAutoInstallsOrActivates: true, ToolPackageDestination: "", ToolPackageVersion: "",
+            RequestedCapabilities: [], InstallUsesSharedPackageAndPermissionReview: false,
+            CompletionRequiresInstallerResult: false,
+            UninstallOrDisableDeletesAuthoredProject: true,
+            DependentDefinitionsShowChangedAvailability: false, TrainWorkflowReference: "open-train",
+            TrainBoundaryWorkflows: [], TrainWorkflowsOpenWithCanonicalReferences: false,
+            AiStudioTestTrainsWeightsOrPromotesCandidate: true))
+            .ConfigureAwait(false);
+        Expect(wrong.DefinitionId.Length == 0 && !resourcesAll(wrong) && resourcesNone(wrong),
+            "Blank/partial resource/schema/router/GenUI/run-profile/version/activation/package/install/train fields or prohibited out-of-scope fallback/button execution implication/completed-run rewrite/mutable version/active loss/auto-install/hidden training were treated as valid");
+
+        return "AI Studio resources and release: Schemas provide versioned list/editor for typed input/output structures, validate required fields and references at the relevant path and show dependants before an incompatible update is adopted. Model Routers show named policies, eligible routes, selection conditions, fallback order and effective capability constraints; tests explain the chosen route, unavailable routes stay explicit and fallback never silently changes destination beyond permitted scope. Generative UI resources expose an inspectable interface definition, typed bindings and action references; preview uses named sample or authorised live data, controls invoke registered actions under caller permissions, and a visually enabled button never implies an unavailable operation executes. Run Profiles are versioned resources with model policy, context fixture, tool mode, permissions and budgets, show usage, and changes affect future selected runs without rewriting completed captured configuration. Versions list revisions with time/author/validation-test state, open read-only until deliberate restore/create-draft, and restore creates a current draft preserving history and active revision until activation. Activation reviews exact draft revision, changes from Active, dependencies, effective policy and test evidence; validation or authority blocks keep activation unavailable with repair links; success reports confirmed active revision and failure preserves the previous valid active definition. Package export identifies version, definitions and dependencies before writing, excludes credentials/private memory unless independently permitted, import validates schema/compatibility with identity/conflict choices and never auto-installs or activates. Tool installation uses shared package/permission review naming destination, version and requested capabilities, requires installer completion, does not delete authored projects on uninstall/disable and updates dependent availability. Train boundary opens canonical Train workflows without AI Studio tests training weights or promoting candidates. Validation certified";
+    }
+
+    private static bool resourcesAll(AiStudioResourcesView v) =>
+        v.AiStudioResourcesSectionDeclared &&
+        v.SchemasVersionedEditorValidationAtPathAndDependantsShownSatisfied &&
+        v.ModelRouterPoliciesRoutesConditionsFallbackConstraintsTestAndExplicitUnavailableSatisfied &&
+        v.GenerativeUiDefinitionBindingsActionsPreviewDataAndPermissionScopedInvocationSatisfied &&
+        v.RunProfilesVersionedUsageListAndChangeDoesNotRewriteCompletedRunsSatisfied &&
+        v.VersionsListedReadOnlyOpenRestoreCreatesDraftPreservingHistoryAndActiveSatisfied &&
+        v.ActivationReviewBlocksRepairsSuccessConfirmedFailurePreservesActiveSatisfied &&
+        v.PackageTransferExportScopeExclusionsImportValidationConflictChoicesNoAutoInstallSatisfied &&
+        v.InstallationReviewDestinationVersionCapabilitiesResultNonDestructiveDependentAvailabilitySatisfied &&
+        v.TrainBoundaryTestsWithCanonicalTrainReferencesNoHiddenTrainingOrPromotionSatisfied;
+
+    private static bool resourcesNone(AiStudioResourcesView v) =>
+        !v.SchemaEditorMissingVersionListPathErrorsOrDependantsHidden &&
+        !v.RouterOmitsPolicyFieldsTestSilentUnavailableOrOutOfScopeFallbackDestination &&
+        !v.GenerativeUiNonInspectableUnboundActionsPreviewUnnamedDataOrButtonImpliesExecution &&
+        !v.RunProfilesUnversionedUsageHiddenOrChangeRewritesCompletedRun &&
+        !v.VersionsOmitMetadataOpenMutableRestoreLosesHistoryOrReplacesActive &&
+        !v.ActivationReviewIncompleteBlocksIgnoredNoRepairLinksFailureLosesActive &&
+        !v.PackageTransferUnidentifiedIncludedOrLeaksCredentialsImportUnvalidatedAutoInstalls &&
+        !v.InstallationSkipsReviewOrInstallerResultDeletesProjectOrHidesDependants &&
+        !v.TrainBoundaryHiddenSideEffectTrainingOrPromotionOrNonCanonicalWorkflowReference;
 
     private async Task<string> McpConnectorsAsync()
     {
