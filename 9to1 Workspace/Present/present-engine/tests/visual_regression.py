@@ -54,12 +54,12 @@ def verify_render(payload: bytes, width: int, height: int, fmt: str) -> tuple[in
     if len(unique) < 32:
         raise RuntimeError(f"zoom {width}x{height}: only {len(unique)} RGBA values; gradient/background likely missing")
 
-    left = pixel(payload, width, height, fmt, 1.5, 2.0)
-    right = pixel(payload, width, height, fmt, 12.5, 2.0)
-    if left[0] - left[2] < 25:
-        raise RuntimeError(f"zoom {width}x{height}: gradient start not red-dominant: {left}")
-    if right[2] - right[0] < 20:
-        raise RuntimeError(f"zoom {width}x{height}: gradient end not blue-dominant: {right}")
+    gtop = pixel(payload, width, height, fmt, 8.0, 1.5)
+    gbottom = pixel(payload, width, height, fmt, 8.0, 8.4)
+    if gtop[0] - gtop[2] < 25:
+        raise RuntimeError(f"zoom {width}x{height}: gradient start not red-dominant: {gtop}")
+    if gbottom[2] - gbottom[0] < 20:
+        raise RuntimeError(f"zoom {width}x{height}: gradient end not blue-dominant: {gbottom}")
 
     overlay = region_mean(payload, width, height, fmt, 6.0, 11.0, 4.5, 6.5)
     if overlay[1] - max(overlay[0], overlay[2]) < 12:
@@ -134,6 +134,7 @@ def main() -> int:
         reopened, _ = client.require_ok("open", path=str(export_odp))
         if len(reopened["result"]["slides"]) != 1:
             raise RuntimeError("reopened exported visual fixture does not contain one slide")
+        client.require_ok("close")
         print(f"odp_roundtrip=passed bytes={export_odp.stat().st_size}")
         print("visual_regression=passed")
         return 0

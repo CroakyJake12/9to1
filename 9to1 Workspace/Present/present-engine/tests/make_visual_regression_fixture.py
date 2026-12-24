@@ -19,7 +19,28 @@ CONTENT = """<?xml version="1.0" encoding="UTF-8"?>
  xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
  xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0"
  xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
+ xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"
  office:version="1.3">
+ <office:styles>
+  <draw:gradient draw:name="HavenRedBlue" draw:style="linear"
+    draw:start-color="#d32f2f" draw:end-color="#1565c0"
+    draw:start-intensity="100%" draw:end-intensity="100%"
+    draw:angle="0" draw:border="0%"/>
+ </office:styles>
+ <office:automatic-styles>
+  <style:style style:name="grGradient" style:family="graphic">
+   <style:graphic-properties draw:stroke="none" draw:fill="gradient"
+     draw:fill-gradient-name="HavenRedBlue"/>
+  </style:style>
+  <style:style style:name="grOverlay" style:family="graphic">
+   <style:graphic-properties draw:stroke="none" draw:fill="solid"
+     draw:fill-color="#00c853" draw:opacity="50%"/>
+  </style:style>
+  <style:style style:name="grEdge" style:family="graphic">
+   <style:graphic-properties draw:stroke="none" draw:fill="solid"
+     draw:fill-color="#ffd600"/>
+  </style:style>
+ </office:automatic-styles>
  <office:body>
   <office:presentation>
    <draw:page draw:name="Visual regression" draw:style-name="dp1" draw:master-page-name="Default">
@@ -45,6 +66,7 @@ STYLES = """<?xml version="1.0" encoding="UTF-8"?>
  xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0"
  xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
  xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
+ xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"
  office:version="1.3">
  <office:styles>
   <draw:gradient draw:name="HavenRedBlue" draw:style="linear"
@@ -54,20 +76,8 @@ STYLES = """<?xml version="1.0" encoding="UTF-8"?>
  </office:styles>
  <office:automatic-styles>
   <style:style style:name="dp1" style:family="drawing-page"/>
-  <style:style style:name="grGradient" style:family="graphic">
-   <style:graphic-properties draw:stroke="none" draw:fill="gradient"
-     draw:fill-gradient-name="HavenRedBlue"/>
-  </style:style>
-  <style:style style:name="grOverlay" style:family="graphic">
-   <style:graphic-properties draw:stroke="none" draw:fill="solid"
-     draw:fill-color="#00c853" draw:opacity="50%"/>
-  </style:style>
-  <style:style style:name="grEdge" style:family="graphic">
-   <style:graphic-properties draw:stroke="none" draw:fill="solid"
-     draw:fill-color="#ffd600"/>
-  </style:style>
   <style:page-layout style:name="PM1">
-   <style:page-layout-properties svg:width="28cm" svg:height="15.75cm" style:print-orientation="landscape"/>
+   <style:page-layout-properties fo:page-width="28cm" fo:page-height="15.75cm" style:print-orientation="landscape"/>
   </style:page-layout>
  </office:automatic-styles>
  <office:master-styles>

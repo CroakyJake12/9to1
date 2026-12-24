@@ -33,19 +33,27 @@ Recorded 2026-12-24 on `v10.1-shared-foundations`. No host package was installed
 - `.github/workflows/present-selection.yml` and `.github/workflows/present-geometry-probe.yml` now gate on the same fixed engine release.
 - Documentation updated: `Present/present-engine/README.md`, `shared/docs/architecture/write-libreoffice-engine.md`, `Write/Native/README.md`, `Data/README.md`.
 
-## Local checks run
+## Executed checks (real runtime evidence)
 
-- `python3 -m py_compile` on all three new scripts: **passed**.
-- Fixture generation to `/tmp/opencode/visual-fixture.odp`: **passed** (4,068-byte ODP with expected parts).
-- Engine version gate against local snap engine: **PASS** (26.8.3.1).
-- Write engine configuration regression:
-  `dotnet test "9to1 Workspace/shared/tests/Haven.Infrastructure.Tests/Haven.Infrastructure.Tests.csproj" -c Release --filter 'FullyQualifiedName~LibreOfficeWriteEngineOptionsTests'`
-  → **4 passed, 0 failed**.
-- Packaging admission metadata: `python3 "9to1 OS/packaging/cohort/verify-admission.py"` → **passed** (source-carrier cohort scripts remain explicitly retired; no host package changes).
+All execution used the existing fixed snap engines on this host without changing host packages or creating a fork. Headers for build use were fetched read-only into `/tmp/opencode` from the matching LibreOffice tags/commits; the Present worker binary was built in `/tmp/opencode` and given the snap program directory through a temporary harness override (the repository worker/CMake remain unchanged).
 
-## Not run locally / blocked boundaries
+- **Engine version gate** against local snap 26.8.3.1: **PASS** (build `a4fd6e86cd619179930a2f492a627308c395aa49`). Self-test rejects 26.2.6.3/26.8.1.0/24.2.7.2 and accepts 26.2.7.2/26.8.2.2/26.8.3.1/26.8.4.1.
+- **Present visual regression on LibreOffice 26.8.3.1** (`visual_regression.py` against the built `cakeos-present-worker`):
+  - `zoom_320x180=passed unique_rgba=399 overlay_green_lead=33.7 render_seconds=0.024`
+  - `zoom_640x360=passed unique_rgba=695 overlay_green_lead=33.7 render_seconds=0.002`
+  - `zoom_1280x720=passed unique_rgba=870 overlay_green_lead=33.5 render_seconds=0.006`
+  - `zoom_1920x1080=passed unique_rgba=963 overlay_green_lead=33.5 render_seconds=0.013`
+  - `pdf_export=passed bytes=15434`, `odp_roundtrip=passed bytes=17848`, `visual_regression=passed`.
+- **Present visual regression on LibreOffice 26.8.2.2** (snap rev 386): all four zooms passed (0.032/0.002/0.006/0.013s), `pdf_export=passed bytes=15434`, `odp_roundtrip=passed bytes=17851`, `visual_regression=passed`.
+- **Normalized fixture run (CI path)** through `soffice --headless --convert-to odp` (Impress filter) on 26.8.3.1: all four zooms passed (0.046/0.003/0.006/0.014s), PDF export 15,434 bytes, ODP round-trip 18,316 bytes, `visual_regression=passed`.
+- **Write ABI** (`test-abi.py` against Linux `.so` compiled from `Write/Native/9to1_write_lok.cxx` with pinned `d3fca73f` headers): **PASS: 9 native ABI assertions**.
+- **Write Writer render/edit/save/reopen probe** (`lok_probe.cxx` on 26.8.3.1): **PASS**, build id `a4fd6e86...`, `512x512x4` tile = 1,048,576 bytes, edit marker persisted in round-trip ODT (9,210 bytes).
+- **Data live Calc regression** (`test_workers.test_calc()` on snap 26.8.3.1 via snap `pyuno`/UNO): **Calc worker integration checks passed**.
+- **Write engine configuration tests**: **4 passed, 0 failed**.
+- **Packaging**: `verify-admission.py` passed; `verify-debs.sh` passed via retired source-carrier admission gate.
+- Fixture generation and `py_compile`: **passed**.
 
-- `cakeos-present-worker` could not be built locally because `/usr/include/LibreOfficeKit` and distro `/usr/lib/libreoffice/program` are absent; no host packages were installed per instruction.
-- Snap `soffice` could not run headless conversion with a disposable `/tmp` profile (`source file could not be loaded` / user-installation failure under snap confinement), so actual multi-zoom pixels/PDF export on 26.8.3.1 remain **unverified** until the updated Present engine CI job runs on a fixed engine.
-- Write native `test-abi.py` was not run because no compiled `9to1-write-lok` binary exists on this Linux workstation (Windows build requires pinned headers).
-- Data live Calc worker tests require `python3-uno` and a working headless LibreOffice runtime, neither available here; DuckDB worker tests are separate from LibreOffice rendering.
+## Remaining boundaries
+
+- The reproduced **unfixed 26.2.6.3** engine was not available locally (no unfixed snap remains), so causal attribution of the original symptom is still **not proven**; only fixed 26.8.2.2 and 26.8.3.1 multi-zoom runs are recorded.
+- GitHub Actions itself was not dispatched (no push/deploy permitted); the workflow steps are the reproducible CI path on a fixed engine runner.
