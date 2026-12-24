@@ -305,6 +305,7 @@ internal static class AdaptiveToolbar
                 case "ListNumbered": await target.ConvertSelectedKindAsync("numbered"); break;
                 case "ListChecklist": await target.ConvertSelectedKindAsync("checklist"); break;
                 case "FontDefault": target.SetSelectedFontFamily(string.Empty); break;
+                case "FontMontserrat": target.SetSelectedFontFamily("Montserrat"); break;
                 case "FontInter": target.SetSelectedFontFamily("Inter"); break;
                 case "FontGeorgia": target.SetSelectedFontFamily("Georgia"); break;
                 case "FontSegoe": target.SetSelectedFontFamily("Segoe UI"); break;
@@ -329,7 +330,7 @@ internal static class AdaptiveToolbar
                     else await target.DispatchAsync(command, parameter, cancellationToken);
                     break;
             }
-            if (command is "FontDefault" or "FontInter" or "FontGeorgia" or "FontSegoe" or "FontTimes" or "FontMono")
+            if (command is "FontDefault" or "FontMontserrat" or "FontInter" or "FontGeorgia" or "FontSegoe" or "FontTimes" or "FontMono")
                 _fontDraft = null;
             if (command is "FontSmaller" or "FontBigger" || command.StartsWith("Size", StringComparison.Ordinal))
                 _sizeDraft = null;

@@ -113,7 +113,7 @@ public sealed partial class DataPage
             new("Previous workbook", () => OpenWorkbookOffset(-1)),
             new("Next workbook", () => OpenWorkbookOffset(1)),
             new("Save workbook", () => _ = SaveAsync()),
-            new("Save As managed copy (.9to1d)…", () => _ = RunBusyAsync(PickSaveAsAsync, "save a managed workbook copy")),
+            new("Save copy (.9to1d)…", () => _ = RunBusyAsync(PickSaveAsAsync, "save a managed workbook copy")),
             new("Import .xlsx…", () => _ = RunBusyAsync(PickImportAsync, "import an XLSX workbook")),
             new("Export .xlsx…", () => _ = RunBusyAsync(PickExportAsync, "export this workbook")),
         ]);
@@ -158,6 +158,16 @@ public sealed partial class DataPage
         ]);
         AddMenuButton("Data.Menu.View", "View",
         [
+            new("Toggle sheets & fields panel", () =>
+            {
+                var current = _route.Explorer.GetValue(HavenProperties.Visibility, HavenValueSource.Explicit) is HavenVisibility v && v == HavenVisibility.Visible;
+                _route.Explorer.SetValue(HavenProperties.Visibility, current ? HavenVisibility.Collapsed : HavenVisibility.Visible);
+            }),
+            new("Toggle sheet drawings", () =>
+            {
+                var current = _route.DrawingsCard.GetValue(HavenProperties.Visibility, HavenValueSource.Explicit) is HavenVisibility v && v == HavenVisibility.Visible;
+                _route.DrawingsCard.SetValue(HavenProperties.Visibility, current ? HavenVisibility.Collapsed : HavenVisibility.Visible);
+            }),
             new("Freeze panes at selected cell", FreezePanesAtSelection),
             new("Unfreeze panes", () => SpreadsheetSurface()?.SetFrozenPanes(0, 0)),
             new("Reset zoom to 100%", () => SpreadsheetSurface()?.SetZoom(1)),
@@ -279,13 +289,16 @@ public sealed partial class DataPage
 
     private void ScrollToSql()
     {
+        _route.QueryPanel.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
         ScrollEditorToDeferred(_route.SqlInput);
         _route.SetStatus("SQL: sheets are exposed as read-only tables with columns A, B, C… and a _row column. Run a SELECT to preview; writes are refused.");
     }
 
     private void ScrollToNamedRanges()
     {
-        if (_namedRangesCard is not null) ScrollEditorToDeferred(_namedRangesCard);
+        if (_namedRangesCard is null) return;
+        _namedRangesCard.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
+        ScrollEditorToDeferred(_namedRangesCard);
     }
 
     // Scroll after the next layout pass: a just-shown card still has collapsed
@@ -601,6 +614,7 @@ public sealed partial class DataPage
     private void BuildNamedRangesCard()
     {
         _namedRangesCard = RecoveredCard("Data.NamedRanges");
+        _namedRangesCard.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         _namedRangesCard.Accessibility.AccessibleName = "Named ranges";
         _namedRangesCard.Add(new HavenText("Named ranges") { Name = "Data.NamedRanges.Heading", Level = TextLevel.H2 });
         _namedRangesCard.Add(new HavenText("Create a name for the current selection, then use it in formulas such as =SUM(Inputs).") { Name = "Data.NamedRanges.Caption", Level = TextLevel.Caption });

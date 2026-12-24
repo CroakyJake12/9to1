@@ -198,12 +198,13 @@ internal sealed partial class PresentHavenScene
         PresentButton.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(8)));
         Header.Add(PresentButton);
         HavenButton presentOptions = null!;
-        presentOptions = ActionButton("Present.Header.PresentOptions", "▾", ButtonVariant.Secondary, () => ShowWorkspacePopup(presentOptions, "Present options",
+        presentOptions = ActionButton("Present.Header.PresentOptions", string.Empty, ButtonVariant.Primary, () => ShowWorkspacePopup(presentOptions, "Present options",
         [
             new PopupMenuItem("From beginning", () => PresentFromBeginningRequested?.Invoke(this, EventArgs.Empty)),
             new PopupMenuItem("From current slide", () => PresentRequested?.Invoke(this, EventArgs.Empty)),
             new PopupMenuItem("Present last saved revision", () => PresentLastSavedRequested?.Invoke(this, EventArgs.Empty))
         ]));
+        presentOptions.IconKey = "chevron-down";
         presentOptions.SetValue(HavenProperties.Column, 6);
         presentOptions.SetValue(HavenProperties.Width, HavenLength.Px(32));
         presentOptions.SetValue(HavenProperties.MinWidth, HavenLength.Px(32));
@@ -211,6 +212,7 @@ internal sealed partial class PresentHavenScene
         presentOptions.SetValue(HavenProperties.MinHeight, HavenLength.Px(32));
         presentOptions.SetValue(HavenProperties.MaxHeight, HavenLength.Px(32));
         presentOptions.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px"));
+        presentOptions.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Center);
         presentOptions.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(8)));
         presentOptions.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         presentOptions.Accessibility.AccessibleName = "Present options: from beginning, from current slide, or last saved revision";
@@ -346,7 +348,11 @@ internal sealed partial class PresentHavenScene
         SlideToolbar.Remove(AddSlideButton);
         AddSlideButton.SetValue(HavenProperties.Row, 2);
         AddSlideButton.Content = "+ Add slide";
-        AddSlideButton.Variant = ButtonVariant.Tertiary;
+        AddSlideButton.Variant = ButtonVariant.Ghost;
+        AddSlideButton.SetValue(HavenProperties.Background, "SurfaceRaised");
+        AddSlideButton.SetValue(HavenProperties.BorderColor, "Border");
+        AddSlideButton.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
+        AddSlideButton.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(10)));
         SlideRail.Add(AddSlideButton);
         SlideToolbar.Remove(DeleteSlideButton);
         DeleteSlideButton.SetValue(HavenProperties.Row, 3);
@@ -401,7 +407,7 @@ internal sealed partial class PresentHavenScene
         WorkspacePill.Add(ActionButton("Present.Workspace.Undo", "Undo", ButtonVariant.Ghost, () => UndoRequested?.Invoke(this, EventArgs.Empty)));
         WorkspacePill.Add(ActionButton("Present.Workspace.Redo", "Redo", ButtonVariant.Ghost, () => RedoRequested?.Invoke(this, EventArgs.Empty)));
         HavenButton insert = null!;
-        insert = ActionButton("Present.Insert", "Insert", ButtonVariant.Secondary, () => ShowInsertMenu(insert));
+        insert = ActionButton("Present.Insert", "Insert", ButtonVariant.Ghost, () => ShowInsertMenu(insert));
         insert.Accessibility.AccessibleName = "Insert";
         WorkspacePill.Add(insert);
         // One compact CUI drawing command slot inside the existing unified toolbar.
@@ -595,7 +601,7 @@ internal sealed partial class PresentHavenScene
         NotesPane.SetValue(HavenProperties.Gap, HavenLength.Px(6));
         var notesHeader = new Container { Name = "Present.Notes.Header", Layout = HavenLayout.Grid, Columns = "Auto 1fr 180px Auto", Rows = "Auto" };
         notesHeader.SetValue(HavenProperties.Gap, HavenLength.Px(8));
-        NotesHeadingText = new HavenText("Slide Notes") { Name = "Present.Notes.Heading", Level = TextLevel.Caption };
+        NotesHeadingText = new HavenText("Notes") { Name = "Present.Notes.Heading", Level = TextLevel.Caption };
         NotesHeadingText.SetValue(HavenProperties.FontWeight, 600);
         NotesHeadingText.SetValue(HavenProperties.Foreground, "TextSecondary");
         NotesHeadingText.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
@@ -666,6 +672,7 @@ internal sealed partial class PresentHavenScene
         ZoomFitButton.Accessibility.AccessibleName = "Fit to window";
         ZoomFitButton.Accessibility.Description = "Fit slide to window";
         ZoomFitButton.SetValue(HavenProperties.Column, 6);
+        ZoomFitButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         StatusBar.Add(ZoomFitButton);
         StageHost.Add(StatusBar);
         InspectorPane.Remove(ObjectToolbar);
@@ -1945,7 +1952,7 @@ internal sealed partial class PresentHavenScene
     private void UpdateNotesHeading()
     {
         if (NotesHeadingText is null) return;
-        NotesHeadingText.Content = _notesSlideNumber > 0 ? $"Slide Notes · Slide {_notesSlideNumber}" : "Slide Notes";
+        NotesHeadingText.Content = _notesSlideNumber > 0 ? $"Notes · Slide {_notesSlideNumber}" : "Notes";
     }
 
     private void UpdatePositionText() => PositionText.Content = _positionBase + _selectionSuffix;
@@ -1972,16 +1979,18 @@ internal sealed partial class PresentHavenScene
     {
         if (ZoomSlider is null || ZoomPercentInput is null) return;
         var next = double.IsFinite(scale) ? Math.Clamp(scale, .1d, 4d) : 1d;
+        var isFit = next >= .999d && next <= 1.001d;
         SlideCanvas.ManualScale = null;
         if (Math.Abs(SlideCanvas.ViewScale - next) > .000001d) SlideCanvas.ViewScale = next;
         _suppressZoomSync = true;
         try
         {
             if (Math.Abs(ZoomSliderExplicitValue - next) > .000001d) ZoomSlider.Value = next;
-            ZoomPercentInput.Text = next >= .999d && next <= 1.001d ? "Fit" : $"{next * 100d:0}%";
+            ZoomPercentInput.Text = isFit ? "Fit" : $"{next * 100d:0}%";
         }
         finally { _suppressZoomSync = false; }
-        ZoomPercentInput.Accessibility.AccessibleName = next >= .999d && next <= 1.001d
+        ZoomFitButton?.SetValue(HavenProperties.Visibility, isFit ? HavenVisibility.Collapsed : HavenVisibility.Visible);
+        ZoomPercentInput.Accessibility.AccessibleName = isFit
             ? "Zoom percentage, Fit"
             : $"Zoom percentage, {next * 100d:0} percent";
         RaiseViewStateChanged();

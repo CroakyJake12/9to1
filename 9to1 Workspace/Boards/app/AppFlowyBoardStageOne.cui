@@ -136,7 +136,7 @@
         </Container>
         <Container Type="Grid" ColumnSizes="1fr" CellGap="6" Height="28" Margin="0 6 0 0"
                    ID="DonorSidebarFooter" VerticalAlignment="Center">
-          <Text Column="0" Text="{Binding DonorAccountName}" FontSize="11.5" ID="DonorSidebarAccount"
+          <Text Column="0" Text="{Binding DonorAccountName}" FontSize="12" ID="DonorSidebarAccount"
                 VerticalAlignment="Center" AccessibleName="Account" />
         </Container>
       </Container>

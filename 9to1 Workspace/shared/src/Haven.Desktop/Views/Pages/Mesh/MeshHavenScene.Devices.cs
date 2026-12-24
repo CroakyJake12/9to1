@@ -11,34 +11,6 @@ internal sealed partial class MeshHavenScene
 {
     private void BuildDevicesContent(Container parent)
     {
-        var pairing = Card("Mesh.Devices.Pairing");
-        pairing.Add(Heading("Pair a device", TextLevel.H2));
-        pairing.Add(Muted("Pairing is explicit and fingerprint-bound. Share the generated offer with the other 9to1 device, or paste an offer received from it. Trust does not automatically grant remote execution permissions."));
-
-        var generate = Button("Mesh.Pairing.Generate", "Create pairing offer", ButtonVariant.Primary);
-        generate.Invoked += async (_, _) => await RunAndRenderAsync(token => _viewModel.CreatePairingOfferAsync(token));
-        pairing.Add(ActionRow("Mesh.Pairing.GenerateActions", generate));
-        if (!string.IsNullOrWhiteSpace(_viewModel.PairingOffer))
-        {
-            var offer = InputField("Mesh.Pairing.LocalOffer", "Pairing offer", multiline: true);
-            offer.Text = _viewModel.PairingOffer;
-            offer.Accessibility.AccessibleName = "Generated pairing offer";
-            pairing.Add(offer);
-        }
-
-        var incoming = InputField("Mesh.Pairing.IncomingOffer", "Paste another device's pairing offer JSON", multiline: true);
-        incoming.Text = _viewModel.IncomingPairingOffer;
-        incoming.Invalidated += (_, _) => _viewModel.IncomingPairingOffer = incoming.Text;
-        pairing.Add(incoming);
-        var accept = Button("Mesh.Pairing.Accept", "Pair this device", ButtonVariant.Secondary);
-        accept.Invoked += async (_, _) =>
-        {
-            _viewModel.IncomingPairingOffer = incoming.Text;
-            await RunAndRenderAsync(token => _viewModel.AcceptPairingOfferAsync(token));
-        };
-        pairing.Add(ActionRow("Mesh.Pairing.AcceptActions", accept));
-        parent.Add(pairing);
-
         var trustHeader = Row();
         trustHeader.Add(Heading("Trusted devices", TextLevel.H2));
         var count = Muted(_viewModel.Devices.Count == 0 ? "No trusted peers yet" : $"{_viewModel.Devices.Count} paired");
@@ -49,13 +21,49 @@ internal sealed partial class MeshHavenScene
         if (_viewModel.Devices.Count == 0)
         {
             var empty = Card("Mesh.Devices.Empty");
-            empty.Add(Muted("Pair another 9to1 device to expose presence, handoff, remote models/agents and permissioned device capabilities here."));
+            empty.Add(Muted("Pair another 9to1 device to share presence, handoff, remote models, agents and permissioned capabilities."));
             parent.Add(empty);
         }
         else
         {
             foreach (var device in _viewModel.Devices) parent.Add(BuildDeviceCard(device));
         }
+
+        var pairing = Card("Mesh.Devices.Pairing");
+        pairing.Add(Heading("Pair a device", TextLevel.H2));
+        pairing.Add(Muted("Pairing is explicit and fingerprint-bound. Share an offer with your other 9to1 device or paste one received from it. Trust never grants automatic remote execution."));
+
+        var generate = Button("Mesh.Pairing.Generate", "Create pairing offer", ButtonVariant.Ghost);
+        Set(generate, HavenProperties.Background, "SurfaceRaised");
+        Set(generate, HavenProperties.BorderColor, "Border");
+        Set(generate, HavenProperties.BorderWidth, HavenLength.Px(1));
+        Set(generate, HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(12)));
+        generate.Invoked += async (_, _) => await RunAndRenderAsync(token => _viewModel.CreatePairingOfferAsync(token));
+        pairing.Add(ActionRow("Mesh.Pairing.GenerateActions", generate));
+        if (!string.IsNullOrWhiteSpace(_viewModel.PairingOffer))
+        {
+            var offer = InputField("Mesh.Pairing.LocalOffer", "Pairing offer", multiline: true);
+            offer.Text = _viewModel.PairingOffer;
+            offer.Accessibility.AccessibleName = "Generated pairing offer";
+            pairing.Add(offer);
+        }
+
+        var incoming = InputField("Mesh.Pairing.IncomingOffer", "Paste a pairing offer from another device", multiline: false);
+        incoming.Text = _viewModel.IncomingPairingOffer;
+        incoming.Invalidated += (_, _) => _viewModel.IncomingPairingOffer = incoming.Text;
+        pairing.Add(incoming);
+        var accept = Button("Mesh.Pairing.Accept", "Pair this device", ButtonVariant.Ghost);
+        Set(accept, HavenProperties.Background, "SurfaceRaised");
+        Set(accept, HavenProperties.BorderColor, "Border");
+        Set(accept, HavenProperties.BorderWidth, HavenLength.Px(1));
+        Set(accept, HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(12)));
+        accept.Invoked += async (_, _) =>
+        {
+            _viewModel.IncomingPairingOffer = incoming.Text;
+            await RunAndRenderAsync(token => _viewModel.AcceptPairingOfferAsync(token));
+        };
+        pairing.Add(ActionRow("Mesh.Pairing.AcceptActions", accept));
+        parent.Add(pairing);
 
         BuildSynchronizationContent(parent);
         BuildTransferHistory(parent);

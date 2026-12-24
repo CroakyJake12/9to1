@@ -42,12 +42,36 @@ public sealed partial class SqliteDatabase : IAppDatabase, ISqliteConnectionFact
     /// </summary>
     public async Task<SqliteConnection> OpenAsync(CancellationToken cancellationToken)
     {
+        EnsurePrivateNewDatabaseFile();
         var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var pragma = connection.CreateCommand();
         pragma.CommandText = "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;";
         await pragma.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         return connection;
+    }
+
+    private void EnsurePrivateNewDatabaseFile()
+    {
+        // SQLite creates missing Linux database files world-readable (0644), which
+        // NativePersonalTaskRecoveryStore correctly rejects (mode & 0x3f != 0).
+        // Create ONLY a missing file with 0600; never chmod or adopt an existing file.
+        if (!OperatingSystem.IsLinux()) return;
+        var path = _originalPaths.DatabasePath;
+        if (string.IsNullOrWhiteSpace(path) || File.Exists(path)) return;
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
+        try
+        {
+            using var _ = new FileStream(path, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.ReadWrite,
+                Share = FileShare.None,
+                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+            });
+        }
+        catch (IOException) when (File.Exists(path)) { }
     }
 
     /// <summary>

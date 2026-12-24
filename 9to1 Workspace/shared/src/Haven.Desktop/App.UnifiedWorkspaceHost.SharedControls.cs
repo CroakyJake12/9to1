@@ -1509,7 +1509,7 @@ public sealed partial class App
                     // page: 1120px of content plus the frame's 16px padding on each side.
                     "PanelMaxWidth" => IsCompactModelPicker ? _compactPlacement.MaxWidth : _isNotificationPopover ? 420d : 1152d,
                     "PanelMaxHeight" => IsCompactModelPicker ? _compactPlacement.MaxHeight : _isNotificationPopover ? 560d : 720d,
-                    "PanelShowHeaderClose" => !_isNotificationPopover,
+                    "PanelShowHeaderClose" => !_isNotificationPopover && !IsCompactModelPicker,
                     _ => null
                 };
                 return value is not null;
@@ -1906,7 +1906,8 @@ public sealed partial class App
                         .Select(item =>
                         {
                             var time = item.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture);
-                            var source = string.IsNullOrWhiteSpace(item.SourceName) ? "9to1" : item.SourceName;
+                            var rawSource = string.IsNullOrWhiteSpace(item.SourceName) ? "9to1" : item.SourceName.Trim();
+                            var source = char.IsLower(rawSource[0]) ? char.ToUpper(rawSource[0], CultureInfo.CurrentCulture) + rawSource[1..] : rawSource;
                             return new HavenNotificationRow(item.Id, item.Title, item.Message, time, $"{source} · {time}", !item.IsRead, item.RequiresAttention);
                         })
                         .ToArray();

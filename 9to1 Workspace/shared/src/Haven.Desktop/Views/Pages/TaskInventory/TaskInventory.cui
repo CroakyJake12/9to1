@@ -15,7 +15,7 @@
                    BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
           <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
             <Text id="tasks-title" Text="Tasks" FontSize="15" FontWeight="750" />
-            <Text id="tasks-subtitle" Text="{Binding Tasks.Subtitle}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Text id="tasks-subtitle" Text="{Binding Tasks.Subtitle}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           </Container>
           <Button id="tasks-close" Column="1" Action="tasks.close" AccessibleName="Close task inventory" Tooltip="Close"
                   Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent"
@@ -32,7 +32,7 @@
           <Container Type="Wrap" CellGap="6">
             <Repeat Source="{Binding Tasks.Filters}" As="filter" Key="{Binding filter.Key}">
               <Button Action="tasks.filter" Content="{Binding filter.Label}" Selected="{Binding filter.Selected}"
-                      MinHeight="28" Padding="10 4" CornerRadius="14" FontSize="11" FontWeight="650" />
+                      MinHeight="28" Padding="10 4" CornerRadius="14" FontSize="12" FontWeight="650" />
             </Repeat>
           </Container>
         </Container>
@@ -50,11 +50,11 @@
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
                   <Text Text="{Binding task.Title}" FontSize="13" FontWeight="700" TextWrapping="Wrap" VerticalAlignment="Center" />
                   <Container Column="1" Type="Horizontal Stack" Padding="8 2" Background="{Resource CuiPanel2Brush}" CornerRadius="10">
-                    <Text Text="{Binding task.StateLabel}" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text Text="{Binding task.StateLabel}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
                   </Container>
                 </Container>
                 <Text Text="{Binding task.ObjectiveSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Text Text="{Binding task.MetaLine}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="{Binding task.MetaLine}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Button Action="tasks.open" Content="Open workbench" AccentRole="Primary" HorizontalAlignment="Left"
                         MinHeight="30" Padding="12 4" CornerRadius="12" FontSize="12" />
               </Container>
@@ -66,30 +66,30 @@
             <Container Type="Vertical Stack" CellGap="4" Padding="12" Background="{Resource CuiSurfaceMaterial}"
                        BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
               <Text Text="{Binding Tasks.WbTitle}" FontSize="14" FontWeight="750" TextWrapping="Wrap" />
-              <Text Text="{Binding Tasks.WbMeta}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Text Text="{Binding Tasks.WbMeta}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             </Container>
             <Container Type="Vertical Stack" CellGap="4" Padding="12" Background="{Resource CuiAccentSoftBrush}" CornerRadius="14">
-              <Text Text="GOAL" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="GOAL" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
               <Text Text="{Binding Tasks.WbGoalObjective}" FontSize="12" FontWeight="650" TextWrapping="Wrap" />
-              <Text Text="{Binding Tasks.WbGoalConditions}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Text Text="{Binding Tasks.WbGoalConditions}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             </Container>
             <Container Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiSurfaceMaterial}"
                        BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
-              <Text Text="{Binding Tasks.WbPlanHeading}" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="{Binding Tasks.WbPlanHeading}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
               <Repeat Source="{Binding Tasks.WbPlanSteps}" As="step" Key="{Binding step.StepId}" Panel="Vertical Stack">
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" Padding="0 4">
                   <Text Text="{Binding step.Title}" FontSize="12" TextWrapping="Wrap" />
-                  <Text Column="1" Text="{Binding step.StateLabel}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text Column="1" Text="{Binding step.StateLabel}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
               </Repeat>
             </Container>
             <Container Type="Vertical Stack" CellGap="4" Padding="12" Background="{Resource CuiSurfaceMaterial}"
                        BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" IsVisible="{Binding Tasks.WbHasOutputs}">
-              <Text Text="OUTPUTS" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="OUTPUTS" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
               <Repeat Source="{Binding Tasks.WbOutputs}" As="output" Key="{Binding output.OutputId}" Panel="Vertical Stack">
                 <Container Type="Vertical Stack" CellGap="2" Padding="0 3">
                   <Text Text="{Binding output.Title}" FontSize="12" FontWeight="650" TextWrapping="Wrap" />
-                  <Text Text="{Binding output.Meta}" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Text Text="{Binding output.Meta}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 </Container>
               </Repeat>
             </Container>
@@ -98,9 +98,9 @@
 
         <Container Row="3" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="12 10"
                    Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0">
-          <Text id="tasks-status" Text="{Binding Tasks.Status}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+          <Text id="tasks-status" Text="{Binding Tasks.Status}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
           <Button Column="1" Action="tasks.list" Content="Refresh" Interactive="{Binding Tasks.CanList}"
-                  MinHeight="30" Padding="10 4" CornerRadius="10" FontSize="11" />
+                  MinHeight="30" Padding="10 4" CornerRadius="10" FontSize="12" />
         </Container>
       </Container>
     </Page>

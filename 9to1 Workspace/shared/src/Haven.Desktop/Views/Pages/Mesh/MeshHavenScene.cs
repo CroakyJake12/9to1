@@ -31,7 +31,11 @@ internal sealed partial class MeshHavenScene : IDisposable
         titleStack.Add(new HavenText("Mesh") { Name = "Mesh.Title", Level = TextLevel.H1 });
         titleStack.Add(Muted("Connect trusted devices, hand off work, and turn remote models and agents into one AI team."));
         header.Add(titleStack);
-        RefreshButton = Button("Mesh.Refresh", "Refresh", ButtonVariant.Secondary);
+        RefreshButton = Button("Mesh.Refresh", "Refresh", ButtonVariant.Ghost);
+        Set(RefreshButton, HavenProperties.Background, "SurfaceRaised");
+        Set(RefreshButton, HavenProperties.BorderColor, "Border");
+        Set(RefreshButton, HavenProperties.BorderWidth, HavenLength.Px(1));
+        Set(RefreshButton, HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(12)));
         Set(RefreshButton, HavenProperties.Column, 1);
         Set(RefreshButton, HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         RefreshButton.Invoked += async (_, _) => await RunAndRenderAsync(token => _viewModel.RefreshAsync(token));

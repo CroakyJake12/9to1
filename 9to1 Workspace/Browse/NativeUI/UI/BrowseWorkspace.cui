@@ -159,7 +159,7 @@
               <Container Type="Grid" ColumnSizes="1fr" Width="18" Height="18">
                 <Image Source="avares://Haven/Assets/haven-notifications.svg" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 <Container Type="Horizontal Stack" IsVisible="{Binding Haven.NotificationsUnreadVisible}" Background="{Resource CuiAccentPrimaryBrush}" CornerRadius="7" Padding="3 0" MinWidth="14" HorizontalAlignment="Right" VerticalAlignment="Top">
-                  <Text id="HavenNotificationBadge" Text="{Binding Haven.NotificationBadge}" FontSize="9" FontWeight="800" Foreground="{Resource CuiAccentPrimaryForegroundBrush}" TextAlignment="Center" />
+                  <Text id="HavenNotificationBadge" Text="{Binding Haven.NotificationBadge}" FontSize="12" FontWeight="800" Foreground="{Resource CuiAccentPrimaryForegroundBrush}" TextAlignment="Center" />
                 </Container>
               </Container>
             </Button>
@@ -198,7 +198,7 @@
           <Container id="BrowseContextAgentHeader" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
             <Container Type="Vertical Stack" CellGap="2">
               <Text Text="Haven contextual agent" FontSize="16" FontWeight="750" />
-              <Text Text="Explicit page, group, workspace and artifact context in the shared composer." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Explicit page, group, workspace and artifact context in the shared composer." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Button id="BrowseContextAgentCloseButton" Column="1" action="9to1.Browse.CloseContextAgent" AccessibleName="Close contextual agent" Tooltip="Close contextual agent" Interactive="{Binding Can.CloseContextAgent}" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10">×</Button>
           </Container>
@@ -318,7 +318,7 @@
       <Container Type="Grid" ColumnSizes="1fr Auto" Margin="20 16 20 0">
         <Container Type="Vertical Stack" CellGap="2">
           <Text Text="Open tabs" FontSize="18" FontRole="SectionTitle" Foreground="{Resource CuiTextBrush}" />
-          <Text Text="{Binding TabSearchSummary}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="{Binding TabSearchSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
         <Button id="BrowseTabSearchClose" Column="1" action="9to1.Browse.CloseTabSearch" AccessibleName="Close tab search" Tooltip="Close tab search (Escape)" Interactive="{Binding Can.CloseTabSearch}" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="4" Background="Transparent" BorderWidth="0" Color="{Resource CuiTextBrush}">×</Button>
       </Container>
@@ -335,7 +335,7 @@
                   <Container Type="Vertical Stack" Column="1" CellGap="2">
                     <Text Text="{Binding searchTab.Label}" FontSize="14" FontWeight="750" TextTrimming="CharacterEllipsis" />
                     <Text Text="{Binding searchTab.SearchDestination}" FontSize="12" TextTrimming="CharacterEllipsis" />
-                    <Text Text="{Binding searchTab.SearchDetail}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                    <Text Text="{Binding searchTab.SearchDetail}" FontSize="12" TextTrimming="CharacterEllipsis" />
                   </Container>
                 </Container>
                 <Container Type="Context Menu" AccessibleName="Tab actions">

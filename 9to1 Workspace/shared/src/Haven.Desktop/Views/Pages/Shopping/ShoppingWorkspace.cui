@@ -17,13 +17,12 @@
         <Container id="shopping-content" Type="Vertical Stack" Padding="32,28,32,30" CellGap="18" VerticalScrolling="True" HorizontalScrolling="False" Background="{Resource CuiBackgroundBrush}">
           <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="20">
             <Container Type="Vertical Stack" CellGap="6">
-              <Text Text="Shopping" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
               <Container Type="Wrap" CellGap="10">
                 <Text Text="{Binding shopping.title}" FontSize="27" FontWeight="900" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
                 <Text Text="{Binding shopping.revisionLabel}" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
               </Container>
             </Container>
-            <Button id="shopping-compare-open" Column="1" action="OpenCompare" Content="{Binding shopping.compareLabel}" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" HorizontalAlignment="Right" VerticalAlignment="Top" accessible-name="Compare selected candidates" />
+            <Button id="shopping-compare-open" Column="1" action="OpenCompare" Content="{Binding shopping.compareLabel}" MinHeight="40" CornerRadius="14" Padding="16,9" HorizontalAlignment="Right" VerticalAlignment="Top" accessible-name="Compare selected candidates" />
           </Container>
           <Text Text="{Binding shopping.status}" IsVisible="{Binding shopping.hasStatus}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" accessible-name="Shopping status" />
           <If Condition="{Binding shopping.viewCandidates}">
@@ -35,7 +34,7 @@
                   </Container>
                 </Repeat>
                 <Text Text="No requirements yet. Edit requirements to add what a good match must satisfy." IsVisible="{Binding shopping.noRequirements}" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
-                <Button action="OpenEditor" Content="⚙ Edit requirements" MinHeight="34" CornerRadius="17" Padding="14,7" accessible-name="Edit requirements" />
+                <Button action="OpenEditor" Content="Edit requirements" MinHeight="34" CornerRadius="17" Padding="14,7" accessible-name="Edit requirements" />
               </Container>
               <Container Type="Wrap" CellGap="10">
                 <Input Type="Text" Value="{Binding shopping.searchText, mode=TwoWay}" Width="320" MinHeight="40" placeholdertext="Search candidates" accessible-name="Search candidates" />
@@ -64,8 +63,8 @@
               </Container>
               <Text Text="Saving creates a new requirement revision and re-evaluates candidates against it. Discard keeps the previous revision unchanged." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
               <Container Type="Wrap" CellGap="8">
-                <Button action="AddRequirement" Content="＋ Add requirement" MinHeight="40" CornerRadius="14" Padding="16,9" accessible-name="Add requirement" />
-                <Button action="SaveRequirements" Content="✓ Save requirements" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" accessible-name="Save requirements" />
+                <Button action="AddRequirement" Content="Add requirement" MinHeight="40" CornerRadius="14" Padding="16,9" accessible-name="Add requirement" />
+                <Button action="SaveRequirements" Content="Save requirements" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" accessible-name="Save requirements" />
                 <Button action="DiscardRequirements" Content="Discard changes" MinHeight="40" CornerRadius="14" Padding="16,9" accessible-name="Discard requirement changes" />
               </Container>
               <Text Text="{Binding shopping.revisionLabel}" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
@@ -82,7 +81,7 @@
                 <Text Text="Save this comparison" FontSize="16" FontRole="SectionTitle" />
                 <Container Type="Wrap" CellGap="10">
                   <Input Type="Text" Value="{Binding shopping.shortlistName, mode=TwoWay}" Width="280" MinHeight="40" placeholdertext="Shortlist name" accessible-name="Shortlist name" />
-                  <Button action="SaveShortlist" Content="🔖 Save shortlist" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" IsEnabled="{Binding shopping.canSaveShortlist}" accessible-name="Save shortlist" />
+                  <Button action="SaveShortlist" Content="Save shortlist" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" IsEnabled="{Binding shopping.canSaveShortlist}" accessible-name="Save shortlist" />
                 </Container>
                 <Text Text="A shortlist can be saved only from a valid comparison of at least two selected candidates." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
               </Container>

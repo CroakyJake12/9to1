@@ -205,7 +205,7 @@ internal sealed class DataHavenScene : IDisposable
     public event Action<string>? WorkbookTitleChanged; public event Action<string>? SheetNameChanged; public event Action<string>? CellValueChanged; public event Action<string>? CellFormulaChanged;
     public event Action<string>? QueryNameChanged; public event Action<string>? SqlChanged; public event Action<string>? VisualSourceChanged; public event Action<string>? VisualColumnsChanged; public event Action<string>? VisualFilterChanged; public event Action<string>? VisualGroupChanged; public event Action<string>? VisualOrderChanged; public event Action<string>? VisualLimitChanged;
 
-    public Page Root { get; } public Container Header { get; } public Container MenuBar { get; } public Container WorkbookToolbar { get; } public Container Workspace { get; } public Container ChartHost { get; } public Container Explorer { get; } public Container Editor { get; }
+    public Page Root { get; } public Container Header { get; } public Container MenuBar { get; } public Container WorkbookToolbar { get; } public Container Workspace { get; } public Container ChartHost { get; } public Container Explorer { get; } public Container DrawingsCard { get; private set; } = null!; public Container QueryPanel { get; private set; } = null!; public Container Editor { get; }
     public HavenButton ShareButton { get; }
     public Container Landing { get; } public HavenButton LandingNewWorkbookButton { get; } public HavenButton LandingImportButton { get; }
     public Input WorkbookTitleInput { get; } public HavenText PositionText { get; } public HavenText StatusText { get; } public HavenText SavingStateText { get; }
@@ -350,9 +350,10 @@ internal sealed class DataHavenScene : IDisposable
         gridToolbar.Add(GridWindowText); gridToolbar.Add(PreviousRowsButton); gridToolbar.Add(NextRowsButton); gridToolbar.Add(PreviousColumnsButton); gridToolbar.Add(NextColumnsButton); Editor.Add(gridToolbar);
 
         GridHost = new Container { Name = "Data.Grid", Layout = HavenLayout.Grid }; GridHost.SetValue(HavenProperties.Gap, HavenLength.Px(4)); GridHost.SetValue(HavenProperties.MinHeight, HavenLength.Px(390)); GridHost.SetValue(HavenProperties.Overflow, HavenOverflow.Clip); Editor.Add(GridHost);
+        Explorer.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         Editor.Add(Explorer);
 
-        var drawings = NewCard("Data.Drawings"); drawings.Add(new HavenText("Sheet drawings") { Level = TextLevel.H2 }); DrawingSummaryText = Caption("No drawing objects on this sheet."); DrawingSummaryText.Name = "Data.Drawings.Summary"; drawings.Add(DrawingSummaryText);
+        var drawings = NewCard("Data.Drawings"); DrawingsCard = drawings; drawings.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed); drawings.Add(new HavenText("Sheet drawings") { Level = TextLevel.H2 }); DrawingSummaryText = Caption("No drawing objects on this sheet."); DrawingSummaryText.Name = "Data.Drawings.Summary"; drawings.Add(DrawingSummaryText);
         var drawingActions = NewToolbar("Data.Drawings.Actions", 0); AddShapeButton = NewButton("Data.Drawings.AddShape", "Add custom shape"); PreviousDrawingButton = NewButton("Data.Drawings.Previous", "Previous shape"); NextDrawingButton = NewButton("Data.Drawings.Next", "Next shape"); RotateDrawingButton = NewButton("Data.Drawings.Rotate", "Rotate +15°"); DeleteDrawingButton = NewActionButton("Data.Drawings.Delete", "Delete shape", ButtonVariant.Danger); foreach (var button in new[] { AddShapeButton, PreviousDrawingButton, NextDrawingButton, RotateDrawingButton, DeleteDrawingButton }) drawingActions.Add(button); drawings.Add(drawingActions);
         // The typed native slot mounts the canonical DataSharedInk.cui pane; app UI is authored there.
         // NativeHost (not Container): HavenSceneControl only realizes registered
@@ -364,20 +365,25 @@ internal sealed class DataHavenScene : IDisposable
         cellEditor.Add(Caption("Formula")); CellFormulaInput = NewInput("Data.Cell.Formula", "Selected cell formula", ""); CellFormulaInput.SetValue(HavenProperties.FontFamily, "Code"); cellEditor.Add(CellFormulaInput);
         FormulaStatusText = Caption("No formulas in this workbook. Formula cells calculate locally as you edit."); FormulaStatusText.Name = "Data.Cell.FormulaStatus"; FormulaStatusText.Accessibility.Description = "Live calculation status for the selected spreadsheet formula."; FormulaStatusText.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed); cellEditor.Add(FormulaStatusText); Editor.Add(cellEditor);
 
-        var separator = new Separator { Name = "Data.Query.Separator" }; Editor.Add(separator);
-        Editor.Add(new HavenText("Visual SQL") { Name = "Data.Query.Heading", Level = TextLevel.H2 });
-        QueryTabs = NewToolbar("Data.Query.Tabs", 0); AddQueryButton = NewButton("Data.Query.Add", "Add query"); DeleteQueryButton = NewButton("Data.Query.Delete", "Delete query"); QueryTabs.Add(AddQueryButton); QueryTabs.Add(DeleteQueryButton); Editor.Add(QueryTabs);
-        QueryNameInput = NewInput("Data.Query.Name", "Query name", "Query 1"); Editor.Add(QueryNameInput);
+        var queryPanel = new Container { Name = "Data.Query.Panel", Layout = HavenLayout.Vertical };
+        queryPanel.SetValue(HavenProperties.Gap, HavenLength.Px(12));
+        queryPanel.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        QueryPanel = queryPanel;
+        var separator = new Separator { Name = "Data.Query.Separator" }; queryPanel.Add(separator);
+        queryPanel.Add(new HavenText("Visual SQL") { Name = "Data.Query.Heading", Level = TextLevel.H2 });
+        QueryTabs = NewToolbar("Data.Query.Tabs", 0); AddQueryButton = NewButton("Data.Query.Add", "Add query"); DeleteQueryButton = NewButton("Data.Query.Delete", "Delete query"); QueryTabs.Add(AddQueryButton); QueryTabs.Add(DeleteQueryButton); queryPanel.Add(QueryTabs);
+        QueryNameInput = NewInput("Data.Query.Name", "Query name", "Query 1"); queryPanel.Add(QueryNameInput);
 
         var visual = NewCard("Data.Query.VisualBuilder"); visual.Add(Caption("Build SELECT visually"));
         VisualSourceInput = NewInput("Data.Query.Visual.Source", "Source table or sheet", "Sheet 1"); VisualColumnsInput = NewInput("Data.Query.Visual.Columns", "Columns", "*"); VisualFilterInput = NewInput("Data.Query.Visual.Filter", "WHERE expression", "A = 'example'"); VisualGroupInput = NewInput("Data.Query.Visual.Group", "GROUP BY expression", "A"); VisualOrderInput = NewInput("Data.Query.Visual.Order", "ORDER BY expression", "_row DESC"); VisualLimitInput = NewInput("Data.Query.Visual.Limit", "Row limit", "100");
         foreach (var input in new[] { VisualSourceInput, VisualColumnsInput, VisualFilterInput, VisualGroupInput, VisualOrderInput, VisualLimitInput }) visual.Add(input);
-        BuildSqlButton = NewButton("Data.Query.BuildSql", "Build SQL"); visual.Add(BuildSqlButton); Editor.Add(visual);
+        BuildSqlButton = NewButton("Data.Query.BuildSql", "Build SQL"); visual.Add(BuildSqlButton); queryPanel.Add(visual);
 
-        Editor.Add(Caption("SQL editor")); SqlInput = NewInput("Data.Query.Sql", "SQL query", "SELECT * FROM \"Sheet 1\";"); SqlInput.Multiline = true; SqlInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(150)); SqlInput.SetValue(HavenProperties.FontFamily, "Code"); Editor.Add(SqlInput);
-        SqlSafetyText = new HavenText { Name = "Data.Query.Safety", Level = TextLevel.Caption }; SqlSafetyText.SetValue(HavenProperties.Foreground, "TextSecondary"); Editor.Add(SqlSafetyText);
-        RunQueryButton = NewActionButton("Data.Query.Run", "Run read-only preview", ButtonVariant.Primary); Editor.Add(RunQueryButton);
-        Editor.Add(Caption("Results")); ResultsText = new HavenText { Name = "Data.Query.Results", Level = TextLevel.Paragraph }; ResultsText.SetValue(HavenProperties.FontFamily, "Code"); ResultsText.SetValue(HavenProperties.MinHeight, HavenLength.Px(120)); Editor.Add(ResultsText);
+        queryPanel.Add(Caption("SQL editor")); SqlInput = NewInput("Data.Query.Sql", "SQL query", "SELECT * FROM \"Sheet 1\";"); SqlInput.Multiline = true; SqlInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(150)); SqlInput.SetValue(HavenProperties.FontFamily, "Code"); queryPanel.Add(SqlInput);
+        SqlSafetyText = new HavenText { Name = "Data.Query.Safety", Level = TextLevel.Caption }; SqlSafetyText.SetValue(HavenProperties.Foreground, "TextSecondary"); queryPanel.Add(SqlSafetyText);
+        RunQueryButton = NewActionButton("Data.Query.Run", "Run read-only preview", ButtonVariant.Primary); queryPanel.Add(RunQueryButton);
+        queryPanel.Add(Caption("Results")); ResultsText = new HavenText { Name = "Data.Query.Results", Level = TextLevel.Paragraph }; ResultsText.SetValue(HavenProperties.FontFamily, "Code"); ResultsText.SetValue(HavenProperties.MinHeight, HavenLength.Px(120)); queryPanel.Add(ResultsText);
+        Editor.Add(queryPanel);
     }
 
     private void RebuildExplorer(DataWorkbook workbook, int selectedSheet)
@@ -416,7 +422,7 @@ internal sealed class DataHavenScene : IDisposable
                 spreadsheet.UndoRequested += () => SpreadsheetUndoRequested?.Invoke(); spreadsheet.RedoRequested += () => SpreadsheetRedoRequested?.Invoke();
                 spreadsheet.ViewportChanged += () => GridWindowText.Content = spreadsheet.ViewportSummary;
             }
-            GridHost.Children.ToList().ForEach(child => child.Parent?.Remove(child)); GridHost.Columns = "1fr"; GridHost.Rows = "1fr"; GridHost.SetValue(HavenProperties.Gap, HavenLength.Px(0)); GridHost.SetValue(HavenProperties.MinHeight, HavenLength.Px(602));
+            GridHost.Children.ToList().ForEach(child => child.Parent?.Remove(child)); GridHost.Columns = "1fr"; GridHost.Rows = "1fr"; GridHost.SetValue(HavenProperties.Gap, HavenLength.Px(0)); GridHost.SetValue(HavenProperties.MinHeight, HavenLength.Px(600));
             PreviousRowsButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed); NextRowsButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed); PreviousColumnsButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed); NextColumnsButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
             spreadsheet.SetSheet(sheet, selectedRow, selectedColumn); GridHost.Add(spreadsheet); GridWindowText.Content = spreadsheet.ViewportSummary + " · scroll continuously · type to edit";
             if (GridWindowText.Parent is Container toolbar && !toolbar.Children.Any(child => child.Name == "Data.Grid.Zoom.Out"))

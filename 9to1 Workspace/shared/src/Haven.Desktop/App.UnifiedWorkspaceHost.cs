@@ -710,6 +710,10 @@ public sealed partial class App
                     true);
             }
 
+            // When Write is open on its Start screen without an active document, do not fabricate
+            // a placeholder "Write · Write | current | Current view" snapshot (UI-066).
+            if (app == "write") return null;
+
             var docId = tab.Address.ResourceSegments.Count > 0
                 ? string.Join("-", tab.Address.ResourceSegments)
                 : $"{app}-{tab.Id:N}";

@@ -47,7 +47,7 @@
           <Container id="files-app-header" Type="Grid" MinHeight="64" Padding="20 8" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
             <Container id="files-address" Type="Vertical Stack" CellGap="3" ClipToBounds="True" AccessibleName="Current Files location">
               <Text id="files-current-folder-title" Text="{Binding FolderTitle}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
-              <Text id="files-header-caption" Text="Files" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding ShowHeaderCaption}" />
+              <Text id="files-header-caption" Text="Files" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding ShowHeaderCaption}" />
             </Container>
           </Container>
           <Container id="files-navigation" Row="1" Type="Grid" RowSizes="Auto Auto" ColumnSizes="{Binding NavigationColumns}" MinHeight="49" Padding="22 8" CellGap="8" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
@@ -137,10 +137,10 @@
                 <Button id="files-contents-tab" Content="Contents" Action="9to1.Files.OrganisationTab.Contents" Selected="{Binding OrganisationContentsSelected}" Interactive="{Binding CanSwitchOrganisationTab}" />
               </Container>
 <Container id="files-list-header" Row="3" Type="Grid" ColumnSizes="{Binding ItemColumns}" IsVisible="{Binding ListHeaderVisible}" Height="42" Padding="38 0 58 0" CellGap="12" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-                <Text id="files-name-heading" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" Text="Name" VerticalAlignment="Center" FontWeight="SemiBold" />
-                <Text id="files-modified-heading" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" Column="1" Text="Modified" IsVisible="{Binding WideColumns}" VerticalAlignment="Center" />
-                <Text id="files-size-heading" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" Column="2" Text="Size" IsVisible="{Binding WideColumns}" VerticalAlignment="Center" />
-                <Text id="files-availability-heading" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" Column="3" Text="Availability" IsVisible="{Binding AvailabilityHeadingVisible}" VerticalAlignment="Center" />
+                <Text id="files-name-heading" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" Text="Name" VerticalAlignment="Center" FontWeight="SemiBold" />
+                <Text id="files-modified-heading" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" Column="1" Text="Modified" IsVisible="{Binding WideColumns}" VerticalAlignment="Center" />
+                <Text id="files-size-heading" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" Column="2" Text="Size" IsVisible="{Binding WideColumns}" VerticalAlignment="Center" />
+                <Text id="files-availability-heading" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" Column="3" Text="Availability" IsVisible="{Binding AvailabilityHeadingVisible}" VerticalAlignment="Center" />
               </Container>
               <Container id="files-canonical-search" Row="4" Type="Vertical Stack" IsVisible="{Binding CanonicalSearchVisible}" CellGap="4" Padding="22 10" Margin="22 6 22 2" CornerRadius="10" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanel2Brush}" AccessibleName="V10 canonical search results">
                 <Text id="files-canonical-search-summary" Text="{Binding CanonicalSearchSummary}" FontWeight="SemiBold" TextWrapping="Wrap" />

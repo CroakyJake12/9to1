@@ -11,7 +11,7 @@
                  Padding="{Binding specialists.pagePadding}" CellGap="17" Background="{Resource CuiTransparentBrush}">
         <Container Type="Grid" ColumnSizes="{Binding specialists.headerColumns}" RowSizes="{Binding specialists.headerRows}" CellGap="14">
           <Container Type="Vertical Stack" CellGap="8">
-            <Text Text="CONFIGURED EXPERTISE" FontSize="11" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="CONFIGURED EXPERTISE" FontSize="12" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
             <Text Text="Specialists" FontSize="36" FontRole="PageTitle" />
             <Text Text="Find a Specialist by name, skill or task." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
@@ -59,10 +59,10 @@
               </Container>
               <Text Text="{Binding specialist.description}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Container Type="Wrap" CellGap="8">
-                <Text Text="{Binding specialist.status}" FontSize="11" FontWeight="700" />
-                <Text Text="{Binding specialist.origin}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text Text="{Binding specialist.status}" FontSize="12" FontWeight="700" />
+                <Text Text="{Binding specialist.origin}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
-              <Text Text="{Binding specialist.scope}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="{Binding specialist.scope}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" Margin="0 5 0 0">
                 <Button id="specialist-details" Action="InspectSpecialist" Content="Details" AccessibleName="{Binding specialist.detailsLabel}"
                         Selected="{Binding specialist.selected}" MinHeight="30" Padding="10 5" CornerRadius="{Binding specialists.buttonRadius}" HorizontalAlignment="Left" />
@@ -104,9 +104,9 @@
           </Container>
           <Container Type="Vertical Stack" CellGap="7">
             <Text Text="Model policy" FontSize="14" FontWeight="750" />
-            <Text Text="Preferred model" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Preferred model" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
             <Text id="specialist-preferred-model" Text="{Binding specialist.preferred}" TextWrapping="Wrap" />
-            <Text Text="Fallback model" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Fallback model" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
             <Text id="specialist-fallback-model" Text="{Binding specialist.fallback}" TextWrapping="Wrap" />
             <Text Text="The actual model route is resolved when the request is submitted." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
@@ -118,8 +118,8 @@
             <Text id="specialist-policy" Text="{Binding specialist.policy}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Container Type="Vertical Stack" CellGap="7">
-            <Text Text="Definition ID" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
-            <Text id="specialist-identity" Text="{Binding specialist.identity}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Definition ID" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="specialist-identity" Text="{Binding specialist.identity}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Container Type="Wrap" CellGap="12">
             <Button id="specialist-configure" Action="specialists.configure" Content="Configure in AI Studio" AccentRole="Primary"

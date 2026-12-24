@@ -39,7 +39,7 @@
   </Actions>
   <Page>
     <Container Type="Vertical Stack" ID="InsertDestinations" CellGap="2" Background="Transparent">
-      <Text Text="ADD WHERE" FontSize="11" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" />
+      <Text Text="ADD WHERE" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" />
       <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="InsertAbove" Content="Add Block Above" AccessibleName="Add Block Above"
               AccessibleDescription="{Binding AboveDescription}" IsEnabled="{Binding CanAbove}"
               Action="ChooseAbove" Height="34" MinHeight="34">

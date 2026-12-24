@@ -206,12 +206,12 @@
                 <Container Type="Wrap" CellGap="9">
                   <Text id="discover-model-name" Text="{Binding model.name}" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
                   <Container Type="Overlay" Padding="8 3" CornerRadius="6" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" VerticalAlignment="Center">
-                    <Text Text="{Binding model.availability}" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                    <Text Text="{Binding model.availability}" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
                   </Container>
                 </Container>
                 <Text Text="{Binding model.capabilities}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="discover-model-route" Text="{Binding model.routeSummary}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="discover-model-attention" Text="{Binding model.attention}" IsVisible="{Binding model.needsAttention}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="discover-model-route" Text="{Binding model.routeSummary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="discover-model-attention" Text="{Binding model.attention}" IsVisible="{Binding model.needsAttention}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
               <Container Type="Wrap" CellGap="8" Column="{Binding models.catalogueActionColumn}" Row="{Binding models.cardActionRow}" VerticalAlignment="Center">
                 <Button id="discover-model-details" Content="Details" Action="InspectModel" AccessibleName="{Binding model.detailslabel}" Padding="12 7" MinHeight="32" />
@@ -266,7 +266,7 @@
               <Text Text="Guidance chat" FontSize="15" FontWeight="700" />
               <Text id="setup-guidance-question" Text="{Binding setup.guidanceQuestion}" FontSize="13" TextWrapping="Wrap" />
               <Text id="setup-credential-notice" Text="{Binding setup.credentialNotice}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text Text="This setup only routes you to the right provider configuration; report credentials only in that provider's dedicated secure fields." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="This setup only routes you to the right provider configuration; report credentials only in that provider's dedicated secure fields." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Container id="setup-name-field" Type="Vertical Stack" CellGap="6" IsVisible="{Binding setup.nameVisible, fallback=false}">
               <Text Text="Profile name" FontSize="13" FontWeight="650" />
@@ -313,7 +313,7 @@
                 <Text id="discover-profile-name" Text="{Binding profile.name}" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
                 <Text id="discover-profile-model" Text="{Binding profile.model}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Text id="discover-profile-role" Text="{Binding profile.role}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                <Text id="discover-profile-visibility" Text="{Binding profile.visibility}" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="discover-profile-visibility" Text="{Binding profile.visibility}" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
               <Container Type="Wrap" CellGap="8" Column="{Binding models.cardActionColumn}" Row="{Binding models.cardActionRow}" VerticalAlignment="Center">
                 <Button id="discover-profile-open" Content="Open profile" Action="OpenSavedProfile" IsEnabled="{Binding profile.canopen, fallback=false}" Tooltip="{Binding profile.reason}" AccessibleDescription="{Binding profile.reason}" AccessibleName="{Binding profile.openlabel}" MinHeight="32" Padding="12 7" />
@@ -372,7 +372,7 @@
               <Text Text="Effective context" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
               <Text id="profile-context-effective" Column="1" Text="{Binding profile.contextEffective}" FontSize="12" FontWeight="650" TextAlignment="Right" />
             </Container>
-            <Text id="profile-context-explanation" Text="{Binding profile.contextExplanation}" FontSize="11" FontWeight="550" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding profile.contextVisible, fallback=false}" />
+            <Text id="profile-context-explanation" Text="{Binding profile.contextExplanation}" FontSize="12" FontWeight="550" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding profile.contextVisible, fallback=false}" />
             <Text id="profile-context-policy" Text="{Binding profile.confirmedContext}" IsVisible="{Binding profile.hasConfirmedContext, fallback=false}" FontSize="12" TextWrapping="Wrap" />
             <Text id="profile-context-status" Text="{Binding profile.contextStatus}" IsVisible="{Binding profile.contextHasStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
             <Container Type="Wrap" CellGap="8" IsVisible="{Binding profile.contextVisible, fallback=false}">
@@ -385,21 +385,21 @@
           <Container id="profile-application-state" Type="Vertical Stack" CellGap="10" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}" AccessibleName="Application state">
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
               <Text Text="Application state" FontSize="18" FontWeight="750" VerticalAlignment="Center" />
-              <Text id="profile-application-badge" Column="1" Text="{Binding profile.applicationBadge}" FontSize="11" FontWeight="700" TextWrapping="Wrap" VerticalAlignment="Center" />
+              <Text id="profile-application-badge" Column="1" Text="{Binding profile.applicationBadge}" FontSize="12" FontWeight="700" TextWrapping="Wrap" VerticalAlignment="Center" />
             </Container>
             <Text id="profile-application-explanation" Text="{Binding profile.applicationExplanation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-            <Text id="profile-application-request" Text="{Binding profile.applicationRequest}" IsVisible="{Binding profile.applicationHasRequest, fallback=false}" FontSize="11" FontWeight="600" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="profile-application-request" Text="{Binding profile.applicationRequest}" IsVisible="{Binding profile.applicationHasRequest, fallback=false}" FontSize="12" FontWeight="600" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Text id="profile-application-unavailable" Text="{Binding profile.applicationUnavailableReason}" IsVisible="{Binding profile.applicationUnavailableVisible, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Repeat id="profile-application-session-rows" Source="{Binding profile.applicationSessions}" As="session" Key="{Binding session.key}" IsVisible="{Binding profile.applicationHasSessions, fallback=false}">
               <Container id="profile-application-session-row" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="10" CornerRadius="10" Background="{Resource CuiPanel2Brush}">
                 <Container Type="Vertical Stack" CellGap="2">
                   <Text Text="{Binding session.name}" FontSize="13" FontWeight="700" TextWrapping="Wrap" />
-                  <Text Text="{Binding session.state}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text Text="{Binding session.state}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
-                <Text Column="1" Text="{Binding session.allocation}" FontSize="11" FontWeight="600" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <Text Column="1" Text="{Binding session.allocation}" FontSize="12" FontWeight="600" VerticalAlignment="Center" TextWrapping="Wrap" />
               </Container>
             </Repeat>
-            <Text id="profile-application-history" Text="{Binding profile.applicationHistory}" IsVisible="{Binding profile.applicationHasHistory, fallback=false}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="profile-application-history" Text="{Binding profile.applicationHistory}" IsVisible="{Binding profile.applicationHasHistory, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Container Type="Wrap" CellGap="8">
               <Button id="profile-application-apply" Action="ApplyProfileApplication" Content="Apply retained request" IsEnabled="{Binding profile.applicationCanApply, fallback=false}" Tooltip="{Binding profile.applicationApplyReason}" AccessibleDescription="{Binding profile.applicationApplyReason}" AccentRole="Primary" MinHeight="34" Padding="14 8" />
               <Button id="profile-application-retry" Action="RetryProfileApplication" Content="Retry unresolved scope" IsVisible="{Binding profile.applicationCanRetry, fallback=false}" MinHeight="34" Padding="12 7" />
@@ -416,7 +416,7 @@
             <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding profile.roleSettingsOpen, fallback=false}">
               <Text Text="Role" FontSize="13" FontWeight="650" />
               <Input id="profile-role-description" Type="Text" Text="{Binding profile.roleDescription}" PlaceholderText="Describe the inference role, for example visual review or codebase audit" AccessibleName="Role description" />
-              <Text Text="The role is saved as instructions for this profile. It does not change the model's weights, capabilities or permissions, and assigning it through a specialist remains a separate capability." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="The role is saved as instructions for this profile. It does not change the model's weights, capabilities or permissions, and assigning it through a specialist remains a separate capability." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
           </Container>
           <Container id="profile-section-response-preferences" Type="Vertical Stack" CellGap="8" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
@@ -429,12 +429,12 @@
                 <Button id="profile-memory-separate" Column="1" Content="Separate" Action="ProfileMemorySeparate" Selected="{Binding profile.memorySeparate, fallback=false}" MinHeight="34" />
                 <Button id="profile-memory-off" Column="2" Content="Off" Action="ProfileMemoryOff" Selected="{Binding profile.memoryOff, fallback=false}" MinHeight="34" />
               </Container>
-              <Text id="profile-memory-explanation" Text="{Binding profile.memoryExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-memory-explanation" Text="{Binding profile.memoryExplanation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text Text="Personality" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
               <Input id="profile-personality" Type="Text" Text="{Binding profile.personality}" PlaceholderText="Describe the tone and style for this profile" AccessibleName="Personality settings" />
               <Text Text="Custom instructions" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
               <Input id="profile-instructions" Type="Text" Text="{Binding profile.instructions}" PlaceholderText="Add profile-specific instructions" AccessibleName="Custom instructions" />
-              <Text id="profile-response-explanation" Text="{Binding profile.responseExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-response-explanation" Text="{Binding profile.responseExplanation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text id="profile-response-status" Text="{Binding profile.responseStatus}" IsVisible="{Binding profile.hasResponseStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
               <Button id="profile-response-save" Content="Save response preferences" Action="SaveProfileResponse" IsEnabled="{Binding profile.canSaveResponse, fallback=false}" AccentRole="Primary" HorizontalAlignment="Left" MinHeight="34" Padding="14 8" />
             </Container>
@@ -449,8 +449,8 @@
               <Text Text="Your nickname" FontSize="13" FontWeight="650" />
               <Input id="profile-user-nickname" Type="Text" Text="{Binding profile.userNickname}" PlaceholderText="How the model refers to you" AccessibleName="Your nickname" />
             </Container>
-            <Text id="profile-nickname-explanation" Text="{Binding profile.nicknameExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-            <Text Text="Default Assistant and Default Specialist are not exposed in this build; selecting them requires the real eligible assistant and specialist catalogue owner." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="profile-nickname-explanation" Text="{Binding profile.nicknameExplanation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Default Assistant and Default Specialist are not exposed in this build; selecting them requires the real eligible assistant and specialist catalogue owner." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Container id="profile-section-advanced-role-settings" Type="Vertical Stack" CellGap="8" Padding="20" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
             <Button id="profile-advanced-role-settings" Action="ToggleProfileAdvancedRoleSettings" AccessibleName="Toggle Advanced Role Settings" IsEnabled="{Binding profile.roleAvailable, fallback=false}" HorizontalContentAlignment="Stretch" Chromeless="True" MinHeight="34">
@@ -462,7 +462,7 @@
             <Text id="profile-role-unavailable" Text="{Binding profile.roleUnavailableReason}" IsVisible="{Binding profile.roleUnavailableVisible, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Container id="profile-advanced-role-body" Type="Vertical Stack" CellGap="8" IsVisible="{Binding profile.roleBodyVisible, fallback=false}">
               <Button id="profile-role-enabled" Content="Role enabled" Action="ToggleProfileRoleEnabled" Selected="{Binding profile.roleEnabled, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
-              <Text Text="Disabling the role stops it participating in orchestration. It does not delete the role or the profile." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Disabling the role stops it participating in orchestration. It does not delete the role or the profile." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text Text="Type" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
               <Container Type="Grid" ColumnSizes="1fr 1fr 1fr 1fr" CellGap="6">
                 <Button id="profile-role-type-default" Content="Default" Action="ProfileRoleTypeDefault" Selected="{Binding profile.roleTypeDefault, fallback=false}" MinHeight="32" />
@@ -491,9 +491,9 @@
                 <Text Text="Custom load condition" FontSize="13" FontWeight="650" />
                 <Input id="profile-role-load-condition" Type="Text" Text="{Binding profile.roleLoadCondition}" PlaceholderText="Describe when this profile should load" AccessibleName="Custom load condition" />
               </Container>
-              <Text Text="A load trigger does not bypass capability, residency, headroom, entitlement, permission or scheduler admission checks." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="A load trigger does not bypass capability, residency, headroom, entitlement, permission or scheduler admission checks." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Button id="profile-role-assignment" Content="Allow Model Assignment" Action="ToggleProfileRoleAssignment" Selected="{Binding profile.roleAssignment, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
-              <Text Text="Permits models and agents to spawn workers of this profile when memory is free, subject to actual scheduler admission, role eligibility, resource headroom, concurrency and existing permission boundaries. It is not proof that a worker loaded." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Permits models and agents to spawn workers of this profile when memory is free, subject to actual scheduler admission, role eligibility, resource headroom, concurrency and existing permission boundaries. It is not proof that a worker loaded." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text Text="Preferred Mentor" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
               <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="6">
                 <Button id="profile-role-mentor-auto" Content="Auto" Action="ProfileRoleMentorAuto" Selected="{Binding profile.roleMentorAuto, fallback=false}" MinHeight="32" />
@@ -504,7 +504,7 @@
                 <Button id="profile-role-coordinator-auto" Content="Auto" Action="ProfileRoleCoordinatorAuto" Selected="{Binding profile.roleCoordinatorAuto, fallback=false}" MinHeight="32" />
                 <Button id="profile-role-coordinator-none" Column="1" Content="None" Action="ProfileRoleCoordinatorNone" Selected="{Binding profile.roleCoordinatorNone, fallback=false}" MinHeight="32" />
               </Container>
-              <Text Text="Selecting a specific eligible mentor or coordinator requires the eligible profile catalogue owner, which this build does not have; no profile identity is invented here." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Selecting a specific eligible mentor or coordinator requires the eligible profile catalogue owner, which this build does not have; no profile identity is invented here." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text Text="Independence (0–100 supervision preference)" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
               <Input id="profile-role-independence" Type="Number" Width="130" HorizontalAlignment="Left" Text="{Binding profile.roleIndependence}" AccessibleName="Role independence" />
               <Text Text="Review requirements" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
@@ -515,7 +515,7 @@
                 <Button id="profile-role-review-final" Content="Review final output" Action="ProfileRoleReviewFinal" Selected="{Binding profile.roleReviewFinal, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
                 <Button id="profile-role-review-none" Content="No additional role review" Action="ProfileRoleReviewNone" Selected="{Binding profile.roleReviewNone, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="30" Padding="10 6" />
               </Container>
-              <Text Text="No review choice removes mandatory review, permissions or provider and account boundaries." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="No review choice removes mandatory review, permissions or provider and account boundaries." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text Text="Escalation conditions" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
               <Input id="profile-role-escalation" Type="Text" Text="{Binding profile.roleEscalation}" PlaceholderText="Describe when assistance is needed" AccessibleName="Escalation conditions" />
               <Text Text="When to unload" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
@@ -534,11 +534,11 @@
               <Input id="profile-role-priority" Type="Number" Width="130" HorizontalAlignment="Left" Text="{Binding profile.rolePriority}" AccessibleName="Role priority" />
               <Button id="profile-role-preemption" Content="Allow resource preemption" Action="ToggleProfileRolePreemption" Selected="{Binding profile.rolePreemption, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
               <Button id="profile-role-background" Content="Allow background execution" Action="ToggleProfileRoleBackground" Selected="{Binding profile.roleBackground, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
-              <Text Text="Background execution is eligibility for authorised background work, not permission to start arbitrary tasks." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Background execution is eligibility for authorised background work, not permission to start arbitrary tasks." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text Text="Maximum instances" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
               <Input id="profile-role-max-instances" Type="Number" Width="130" HorizontalAlignment="Left" Text="{Binding profile.roleMaxInstances}" AccessibleName="Maximum instances" />
-              <Text Text="Loading and residency remain separate policies with the existing Dulche lifecycle owner. Preemption stays within safety and resource constraints, and compatible resident weights may be shared rather than duplicated." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="profile-role-validation" Text="{Binding profile.roleValidation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Loading and residency remain separate policies with the existing Dulche lifecycle owner. Preemption stays within safety and resource constraints, and compatible resident weights may be shared rather than duplicated." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-role-validation" Text="{Binding profile.roleValidation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text id="profile-role-status" Text="{Binding profile.roleStatus}" IsVisible="{Binding profile.hasRoleStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
               <Button id="profile-role-save" Content="Save advanced role settings" Action="SaveProfileRoleSettings" IsEnabled="{Binding profile.canSaveRole, fallback=false}" Tooltip="{Binding profile.roleSaveReason}" AccessibleDescription="{Binding profile.roleSaveReason}" AccentRole="Primary" HorizontalAlignment="Left" MinHeight="34" Padding="14 8" />
             </Container>
@@ -560,13 +560,13 @@
                 <Button id="profile-inference-engine-silhouetto" Column="1" Row="1" Content="Silhouetto — Vision" Action="ProfileInferenceEngineSilhouetto" Selected="{Binding profile.inferenceEngineSilhouetto, fallback=false}" MinHeight="32" />
                 <Button id="profile-inference-engine-fandango" Row="2" Content="Fandango — Voice" Action="ProfileInferenceEngineFandango" Selected="{Binding profile.inferenceEngineFandango, fallback=false}" MinHeight="32" />
               </Container>
-              <Text id="profile-inference-engine-explanation" Text="{Binding profile.inferenceEngineExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-inference-engine-explanation" Text="{Binding profile.inferenceEngineExplanation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text Text="Eligible device pool" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
               <Text id="profile-inference-pool" Text="{Binding profile.inferencePool}" FontSize="12" TextWrapping="Wrap" />
               <Text id="profile-inference-system-memory" Text="{Binding profile.inferenceSystemMemory}" FontSize="12" TextWrapping="Wrap" />
               <Input id="profile-inference-devices" Type="List" Height="140" AccessibleName="Eligible GPUs; select the allocations for this profile" />
-              <Text id="profile-inference-devices-explanation" Text="{Binding profile.inferenceDevicesExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="profile-inference-pool-boundary" Text="{Binding profile.inferencePoolBoundary}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-inference-devices-explanation" Text="{Binding profile.inferenceDevicesExplanation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-inference-pool-boundary" Text="{Binding profile.inferencePoolBoundary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text Text="Profile VRAM limit (GiB, blank for no profile limit)" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
               <Input id="profile-inference-vram-limit" Type="Number" Width="150" HorizontalAlignment="Left" Text="{Binding profile.inferenceVramLimit}" AccessibleName="Profile VRAM limit in GiB" />
               <Text Text="System RAM limit (GiB, blank for no profile limit)" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
@@ -576,8 +576,8 @@
               <Text Text="Minimum VRAM headroom for other processes (GiB)" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
               <Input id="profile-inference-vram-headroom" Type="Number" Width="150" HorizontalAlignment="Left" Text="{Binding profile.inferenceVramHeadroom}" AccessibleName="Minimum VRAM headroom in GiB" />
               <Button id="profile-inference-inherit" Content="Inherit 9to1 global defaults" Action="ToggleProfileInferenceInherit" Selected="{Binding profile.inferenceInherit, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
-              <Text id="profile-inference-inheritance" Text="{Binding profile.inferenceInheritance}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="profile-inference-validation" Text="{Binding profile.inferenceValidation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-inference-inheritance" Text="{Binding profile.inferenceInheritance}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-inference-validation" Text="{Binding profile.inferenceValidation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text id="profile-inference-status" Text="{Binding profile.inferenceStatus}" IsVisible="{Binding profile.hasInferenceStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
               <Container Type="Wrap" CellGap="8">
                 <Button id="profile-inference-save" Content="Save inference settings" Action="SaveProfileInference" IsEnabled="{Binding profile.canSaveInference, fallback=false}" Tooltip="{Binding profile.inferenceSaveReason}" AccessibleDescription="{Binding profile.inferenceSaveReason}" AccentRole="Primary" MinHeight="34" Padding="14 8" />
@@ -610,8 +610,8 @@
                 <Text Text="Override prompt" FontSize="13" FontWeight="650" />
                 <Input id="profile-system-prompt-override-text" Type="Text" Text="{Binding profile.responseSystemPromptOverride}" PlaceholderText="Add the configurable app prompt for this profile" AccessibleName="System prompt override" />
               </Container>
-              <Text id="profile-response-capability" Text="{Binding profile.responseCapability}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="profile-response-validation" Text="{Binding profile.responseValidation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-response-capability" Text="{Binding profile.responseCapability}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-response-validation" Text="{Binding profile.responseValidation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text id="profile-response-settings-status" Text="{Binding profile.responseSettingsStatus}" IsVisible="{Binding profile.hasResponseSettingsStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
               <Button id="profile-response-settings-save" Content="Save advanced response settings" Action="SaveProfileResponseSettings" IsEnabled="{Binding profile.canSaveResponseSettings, fallback=false}" Tooltip="{Binding profile.responseSettingsSaveReason}" AccessibleDescription="{Binding profile.responseSettingsSaveReason}" AccentRole="Primary" HorizontalAlignment="Left" MinHeight="34" Padding="14 8" />
             </Container>
@@ -635,16 +635,16 @@
               <Input id="profile-kv-cache-limit" Type="Number" Width="150" HorizontalAlignment="Left" Text="{Binding profile.advancedKvCacheLimit}" AccessibleName="KV cache token budget" />
               <Text Text="Expert Cache Settings" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
               <Button id="profile-expert-cache" Content="Expert Cache" Action="ToggleProfileExpertCache" Selected="{Binding profile.advancedExpertCache, fallback=false}" IsEnabled="{Binding profile.advancedExpertCacheToggleAvailable, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
-              <Text id="profile-expert-cache-explanation" Text="{Binding profile.advancedExpertCacheExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-expert-cache-explanation" Text="{Binding profile.advancedExpertCacheExplanation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Button id="profile-speculative-decoding" Content="Speculative Decoding" Action="ToggleProfileSpeculativeDecoding" Selected="{Binding profile.advancedSpeculativeDecoding, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
               <Text Text="LoRA Adapters" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
               <Button id="profile-lora-enabled" Content="Enable LoRA adapters for this profile" Action="ToggleProfileLoraAdapters" Selected="{Binding profile.advancedLoraEnabled, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
               <Input id="profile-lora-adapters" Type="Text" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="140" Text="{Binding profile.advancedLoraAdapters}" PlaceholderText="One adapter identity per line" AccessibleName="LoRA adapters, one per line" />
-              <Text Text="Compatibility, ALORA lineage and activation safeguards are retained. This build does not activate an adapter." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Compatibility, ALORA lineage and activation safeguards are retained. This build does not activate an adapter." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Button id="profile-optimise-speeds" Content="Optimise Speeds — benchmark and apply the fastest validated stable configuration" Action="ToggleProfileOptimiseSpeeds" Selected="{Binding profile.advancedOptimiseSpeeds, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
-              <Text id="profile-optimise-speeds-explanation" Text="{Binding profile.advancedOptimiseSpeedsExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="profile-advanced-inference-explanation" Text="{Binding profile.advancedInferenceExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="profile-advanced-inference-validation" Text="{Binding profile.advancedInferenceValidation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-optimise-speeds-explanation" Text="{Binding profile.advancedOptimiseSpeedsExplanation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-advanced-inference-explanation" Text="{Binding profile.advancedInferenceExplanation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-advanced-inference-validation" Text="{Binding profile.advancedInferenceValidation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text id="profile-advanced-inference-status" Text="{Binding profile.advancedInferenceStatus}" IsVisible="{Binding profile.hasAdvancedInferenceStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
               <Button id="profile-advanced-inference-save" Content="Save advanced inference settings" Action="SaveProfileAdvancedInferenceSettings" IsEnabled="{Binding profile.canSaveAdvancedInference, fallback=false}" Tooltip="{Binding profile.advancedInferenceSaveReason}" AccessibleDescription="{Binding profile.advancedInferenceSaveReason}" AccentRole="Primary" HorizontalAlignment="Left" MinHeight="34" Padding="14 8" />
             </Container>
@@ -659,7 +659,7 @@
             <Text id="profile-permission-unavailable" Text="{Binding profile.permissionUnavailableReason}" IsVisible="{Binding profile.permissionUnavailableVisible, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Container id="profile-permission-body" Type="Vertical Stack" CellGap="8" IsVisible="{Binding profile.permissionBodyVisible, fallback=false}">
               <Text Text="Remembered tools and permissions" FontSize="13" FontWeight="650" />
-              <Text Text="One entry per line as tool | action | resource. The lists start empty; add only what you intend to remember." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="One entry per line as tool | action | resource. The lists start empty; add only what you intend to remember." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text Text="Whitelist (Always Allow)" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
               <Input id="profile-permission-whitelist" Type="Text" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="54" MaxHeight="140" Text="{Binding profile.permissionWhitelist}" PlaceholderText="plugin:git | run-command | workspace" AccessibleName="Whitelist entries, one per line" />
               <Text Text="Greylist (Always Ask)" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
@@ -684,8 +684,8 @@
                   <Button id="profile-permission-always-allow" Content="Always Allow" Action="ProfilePermissionAlwaysAllow" AccentRole="Primary" MinHeight="34" Padding="14 8" />
                 </Container>
               </Container>
-              <Text id="profile-permission-boundary" Text="{Binding profile.permissionBoundary}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="profile-permission-validation" Text="{Binding profile.permissionValidation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-permission-boundary" Text="{Binding profile.permissionBoundary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-permission-validation" Text="{Binding profile.permissionValidation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text id="profile-permission-status" Text="{Binding profile.permissionStatus}" IsVisible="{Binding profile.hasPermissionStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
               <Button id="profile-permission-save" Content="Save permission lists" Action="SaveProfilePermissionSettings" IsEnabled="{Binding profile.canSavePermission, fallback=false}" Tooltip="{Binding profile.permissionSaveReason}" AccessibleDescription="{Binding profile.permissionSaveReason}" AccentRole="Primary" HorizontalAlignment="Left" MinHeight="34" Padding="14 8" />
             </Container>
@@ -701,9 +701,9 @@
               <Text id="profile-mesh-unavailable" Text="{Binding profile.meshUnavailableReason}" IsVisible="{Binding profile.meshUnavailableVisible, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Button id="profile-mesh-weights" Content="Sync weights and profile across your Mesh" Action="ToggleProfileMeshWeights" Selected="{Binding profile.meshSyncWeights, fallback=false}" IsEnabled="{Binding profile.meshAvailable, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
               <Button id="profile-mesh-endpoint" Content="Use as remote endpoint for other devices on the Mesh" Action="ToggleProfileMeshEndpoint" Selected="{Binding profile.meshRemoteEndpoint, fallback=false}" IsEnabled="{Binding profile.meshAvailable, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
-              <Text id="profile-mesh-explanation" Text="{Binding profile.meshExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="profile-mesh-explanation" Text="{Binding profile.meshExplanation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text id="profile-mesh-status" Text="{Binding profile.meshStatus}" IsVisible="{Binding profile.hasMeshStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
-              <Text Text="Actual device discovery, weight transfer, endpoint readiness and permission checks remain with the Mesh runtime owner." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="Actual device discovery, weight transfer, endpoint readiness and permission checks remain with the Mesh runtime owner." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
           </Container>
         </Container>

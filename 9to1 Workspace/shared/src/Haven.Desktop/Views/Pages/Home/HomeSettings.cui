@@ -154,7 +154,7 @@
                           <Text Column="1" Text="{Binding grant.Access}" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" />
                           <Container Column="2" Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
                             <Text Text="{Binding grant.Trust}" FontSize="13" TextWrapping="Wrap" />
-                            <Text Text="{Binding grant.Condition}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                            <Text Text="{Binding grant.Condition}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                           </Container>
                           <Text Column="3" Text="{Binding grant.State}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
                         </Container>
@@ -466,8 +466,8 @@
                 <Repeat id="home-settings-v10-scheduled-work-results" Source="{Binding SettingsV10ScheduledWorkResultRows}" As="result" Key="{Binding result.Key}">
                   <Container id="home-settings-v10-scheduled-work-result-row" Type="Vertical Stack" CellGap="1">
                     <Text id="home-settings-v10-scheduled-work-result-outcome" Text="{Binding result.Outcome}" FontSize="12" FontWeight="650" />
-                    <Text id="home-settings-v10-scheduled-work-result-detail" Text="{Binding result.Detail}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                    <Text id="home-settings-v10-scheduled-work-result-time" Text="{Binding result.Time}" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text id="home-settings-v10-scheduled-work-result-detail" Text="{Binding result.Detail}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text id="home-settings-v10-scheduled-work-result-time" Text="{Binding result.Time}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
                   </Container>
                 </Repeat>
                 <Container id="home-settings-v10-scheduled-work-record-actions" Type="Horizontal Stack" CellGap="8">

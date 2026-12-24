@@ -8,7 +8,7 @@
   <Theme Name="user_preference">
     <Page AccessibleName="Dulche local inference" Background="{Resource CuiTransparentBrush}">
       <Container id="dulche-root" Type="Vertical Stack" CellGap="8" MinWidth="0" Background="{Resource CuiTransparentBrush}">
-        <Text id="dulche-status" Text="Connecting to local service…" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
+        <Text id="dulche-status" Text="Connecting to local service…" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
         <Text id="dulche-message" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Dulche run status" IsVisible="{Binding HasRunStatus, fallback=false}" />
         <Container id="dulche-library" Type="Vertical Stack" CellGap="15" IsVisible="{Binding LibraryVisible, fallback=true}" AccessibleName="Configured local models">
           <Container Type="Wrap" CellGap="12">
@@ -65,7 +65,7 @@
                 <Repeat Source="{Binding GpuDevices}" As="gpu" Key="{Binding gpu.id}" Panel="Vertical Stack">
                   <Container Type="Vertical Stack" CellGap="7" Padding="0 8" AccessibleName="{Binding gpu.name}">
                     <Text Text="{Binding gpu.name}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
-                    <Text Text="{Binding gpu.identity}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text Text="{Binding gpu.identity}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                     <Text Text="{Binding gpu.status}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                     <Container Type="Wrap" CellGap="8">
                       <Button id="dulche-gpu-toggle" Action="ToggleInferenceGpu" Content="{Binding gpu.togglelabel}" AccessibleName="{Binding gpu.togglename}" Selected="{Binding gpu.enabled}" IsEnabled="{Binding gpu.editable, fallback=false}" MinHeight="34" />

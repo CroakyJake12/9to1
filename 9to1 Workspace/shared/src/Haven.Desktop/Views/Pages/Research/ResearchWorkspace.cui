@@ -36,7 +36,7 @@
                 <Text Text="{Binding research.phaseLabel}" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
               </Container>
             </Container>
-            <Button id="research-review-open" Column="1" action="ReviewOpen" Content="▶ Review plan" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding research.canReview}" accessible-name="Review research plan" />
+            <Button id="research-review-open" Column="1" action="ReviewOpen" Content="Review plan" MinHeight="40" CornerRadius="14" Padding="16,9" HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding research.canReview}" accessible-name="Review research plan" />
           </Container>
           <Container Type="Wrap" CellGap="8" accessible-name="Research tabs">
             <Button action="TabConversation" Content="Conversation" MinHeight="34" CornerRadius="17" Padding="14,7" Selected="{Binding research.tabConversation}" accessible-name="Research conversation" />
@@ -85,7 +85,7 @@
               <Container Column="1" Type="Vertical Stack" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
                 <Text Text="Budget &amp; deliverable" FontSize="16" FontRole="SectionTitle" />
                 <Text Text="Research budget" FontWeight="650" />
-                <Input Type="Select" ItemsSource="{Binding research.budgetOptions}" SelectedIndex="{Binding research.budgetIndex, mode=TwoWay}" Width="220" accessible-name="Research budget" />
+                <Input Type="Select" ItemsSource="{Binding research.budgetOptions}" SelectedIndex="{Binding research.budgetIndex, mode=TwoWay}" HorizontalAlignment="Stretch" MinWidth="180" accessible-name="Research budget" />
                 <Text Text="{Binding research.budgetHelp}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
                 <If Condition="{Binding research.budgetCustom}">
                   <Container Type="Vertical Stack" CellGap="6">
@@ -94,7 +94,7 @@
                   </Container>
                 </If>
                 <Text Text="Deliverable" FontWeight="650" />
-                <Input Type="Select" ItemsSource="{Binding research.deliverableOptions}" SelectedIndex="{Binding research.deliverableIndex, mode=TwoWay}" Width="220" accessible-name="Research deliverable" />
+                <Input Type="Select" ItemsSource="{Binding research.deliverableOptions}" SelectedIndex="{Binding research.deliverableIndex, mode=TwoWay}" HorizontalAlignment="Stretch" MinWidth="180" accessible-name="Research deliverable" />
                 <Text Text="Report produces one saved report. Report &amp; Artifacts also lists each exported file in Outputs." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
                 <Container Type="Wrap" CellGap="8">
                   <Text Text="{Binding research.planRevisionLabel}" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />

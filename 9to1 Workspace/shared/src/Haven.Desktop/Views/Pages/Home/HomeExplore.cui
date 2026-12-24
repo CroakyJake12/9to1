@@ -9,7 +9,7 @@
           <Container id="home-explore-thread" Type="Vertical Stack" MaxWidth="820" HorizontalAlignment="Stretch" CellGap="28" Margin="0 36 0 0">
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
               <Container Type="Vertical Stack" CellGap="6">
-                <Text Text="EXPLORE" IsVisible="{Binding explore.welcome}" FontSize="11" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text Text="EXPLORE" IsVisible="{Binding explore.welcome}" FontSize="12" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
                 <Text id="home-explore-heading" Text="{Binding explore.heading}" FontSize="{Binding explore.titleSize}" FontRole="PageTitle" TextWrapping="Wrap" />
                 <Text Text="Describe your idea and find the app for it." IsVisible="{Binding explore.welcome}" FontSize="14" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
@@ -47,8 +47,8 @@
             <Input id="home-explore-composer" Type="Text" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" MaxHeight="160" Background="{Resource CuiTransparentBrush}" BorderThickness="0" CornerRadius="0" Padding="2 0 2 10" Interactive="{Binding explore.canEdit}" PlaceholderText="Describe what you want to make…" AccessibleName="Your Explore brief" />
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
               <Container Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
-                <Text Text="Enter to find an app · Shift + Enter for a new line" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Text Text="{Binding explore.draftCount}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text Text="Enter to find an app · Shift + Enter for a new line" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="{Binding explore.draftCount}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
               <Button id="home-explore-find" Column="1" Action="ExploreFind" Interactive="{Binding explore.canFind}" Text="{Binding explore.findLabel}" AccentRole="Primary" Padding="18 11" MinHeight="38" CornerRadius="{Resource CuiControlRadius}" />
             </Container>
