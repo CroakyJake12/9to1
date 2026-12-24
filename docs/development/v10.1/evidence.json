@@ -2443,6 +2443,11 @@
       "V10-REQ-02223",
       "V10-REQ-02224",
       "V10-REQ-02225"
+    ],
+    "catalogue.standard-hubs-applications": [
+      "V10-REQ-02228",
+      "V10-REQ-02229",
+      "V10-REQ-02230"
     ]
   },
   "product_checks": [

@@ -334,6 +334,7 @@ public sealed class VerificationRunner
         await Add(checks, "voice.conversation-modes", VoiceConversationModesAsync).ConfigureAwait(false);
         await Add(checks, "voice.sources-retention-saved-notes", VoiceSourcesRetentionSavedNotesAsync).ConfigureAwait(false);
         await Add(checks, "voice.continuity-overlay", VoiceContinuityOverlayAsync).ConfigureAwait(false);
+        await Add(checks, "catalogue.standard-hubs-applications", StandardCatalogueHubsApplicationsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -55524,6 +55525,89 @@ public sealed class VerificationRunner
         !v.FailureBadgeMissingFaultsConflatedChipsLostOtherStopsReconnectLosesContextRouteUnavailableSucceedsEndDoubleStopEndedEarlyNotesDeleted &&
         !v.FloatingCollapseStopsSessionWrongPlacementGripStartsCaptureDrawerMissingWrapBrokenExpandLostAbsentWrong &&
         !v.OverlayMissingHeadingCardsSelectionAutoWidensEmptySendEnabledFullDivergesCloseWrongNarrowBrokenReopenRestartsFreshNotRevalidatedNoIndicator;
+
+    private async Task<string> StandardCatalogueHubsApplicationsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<StandardCatalogueView> CatalogueAsync(StandardCatalogueRequest request) =>
+            await rt.StandardCatalogue.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await CatalogueAsync(new StandardCatalogueRequest("OpenCatalogue")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Standard catalogue hubs and applications" &&
+               all.Action == "OpenCatalogue" && all.SelectedHub == "Agent" &&
+               all.Hubs.SequenceEqual(["Agent", "Build", "Organise"], StringComparer.Ordinal) &&
+               all.AgentApplications.SequenceEqual(
+                   ["Spaces", "Voice & Vision", "Train"], StringComparer.Ordinal) &&
+               all.CoreSpaces.SequenceEqual(
+                   ["Chat", "Agent", "Assistant", "Study", "Research", "Shopping", "Translate", "Roleplay"],
+                   StringComparer.Ordinal) &&
+               all.SpacesScopes.SequenceEqual(
+                   ["Configuration and working environment inside Spaces", "Not an additional app installation"],
+                   StringComparer.Ordinal) &&
+               all.AgentContainsSpacesVoiceTrain &&
+               all.EightCoreSpacesIncludeChatAgentAssistantStudyResearchShoppingTranslateRoleplay &&
+               all.AgentReplacesFormerTasksAndRoleplayReplacesExperiences &&
+               all.SpaceIsConfigurationNotAdditionalAppInstallation &&
+               all.BuildApplications.SequenceEqual(
+                   ["Code", "Sites", "Data", "Stacks", "Games", "Virtual Device", "Terminal"],
+                   StringComparer.Ordinal) &&
+               all.PrototypePlacement == "Embedded Build capability" &&
+               all.ConnectedProjectViews.SequenceEqual(
+                   ["Code, Sites and Stacks connected project views"], StringComparer.Ordinal) &&
+               all.IndependentDocumentExecutionApps.SequenceEqual(
+                   ["Data", "Games", "Virtual Device", "Terminal", "Code", "Sites", "Stacks"],
+                   StringComparer.Ordinal) &&
+               all.BuildContainsCodeSitesDataStacksGamesVirtualDeviceTerminal &&
+               all.PrototypeEmbeddedNotSeparateApp && all.ConnectedViewsForCodeSitesStacks &&
+               all.RemainingAppsRetainOwnDocumentExecutionModels &&
+               all.OrganiseApplications.SequenceEqual(
+                   ["Connect", "Planner", "Files", "Automations", "Maps", "Projector", "Launcher", "Collection"],
+                   StringComparer.Ordinal) &&
+               all.ConnectOwnedRoutes.SequenceEqual(["Mail", "Messages"], StringComparer.Ordinal) &&
+               all.LegacyRouteResolutions.SequenceEqual(
+                   ["Mail route -> Connect", "Older Shelf route -> Collection", "One owner per resource"],
+                   StringComparer.Ordinal) &&
+               all.OrganiseContainsConnectPlannerFilesAutomationsMapsProjectorLauncherCollection &&
+               all.ConnectOwnsMailAndMessages &&
+               all.MailOrShelfRoutesResolveToConnectOrCollectionWithoutSecondOwner &&
+               all.ProjectorAndLauncherRetainPlatformAvailabilityRequirements &&
+               catAll(all) && catNone(all),
+            "Standard catalogue hubs/applications did not satisfy Agent hub Spaces/Voice & Vision/Train/eight core Spaces/Agent replacing Tasks/Roleplay replacing Experiences/Space as configuration not app install, Build hub Code/Sites/Data/Stacks/Games/Virtual Device/Terminal/Prototype embedded/connected Code-Sites-Stacks views/remaining apps own document-execution models, or Organise hub Connect/Planner/Files/Automations/Maps/Projector/Launcher/Collection/Connect owning Mail+Messages/Mail-or-Shelf resolving to Connect or Collection without second owner/Projector+Launcher platform availability requirements");
+
+        var wrong = await CatalogueAsync(new StandardCatalogueRequest("",
+            SelectedHub: "", Hubs: [], AgentApplications: [], CoreSpaces: [], SpacesScopes: [],
+            AgentContainsSpacesVoiceTrain: false,
+            EightCoreSpacesIncludeChatAgentAssistantStudyResearchShoppingTranslateRoleplay: false,
+            AgentReplacesFormerTasksAndRoleplayReplacesExperiences: false,
+            SpaceIsConfigurationNotAdditionalAppInstallation: false, BuildApplications: [],
+            PrototypePlacement: "Separate app", ConnectedProjectViews: [],
+            IndependentDocumentExecutionApps: [],
+            BuildContainsCodeSitesDataStacksGamesVirtualDeviceTerminal: false,
+            PrototypeEmbeddedNotSeparateApp: false, ConnectedViewsForCodeSitesStacks: false,
+            RemainingAppsRetainOwnDocumentExecutionModels: false, OrganiseApplications: [],
+            ConnectOwnedRoutes: [], LegacyRouteResolutions: [],
+            OrganiseContainsConnectPlannerFilesAutomationsMapsProjectorLauncherCollection: false,
+            ConnectOwnsMailAndMessages: false,
+            MailOrShelfRoutesResolveToConnectOrCollectionWithoutSecondOwner: false,
+            ProjectorAndLauncherRetainPlatformAvailabilityRequirements: false))
+            .ConfigureAwait(false);
+        Expect(wrong.SelectedHub.Length == 0 && !catAll(wrong) && catNone(wrong),
+            "Blank/partial standard catalogue fields or prohibited missing apps/core Spaces/former names/Space-as-extra-app/Prototype separate app/connected views lost/own models dropped/Connect route ownership missing/legacy second owner/platform availability ignored were treated as valid");
+
+        return "Standard catalogue hubs and applications: Agent (Coordinate, covered by Agent chapter) contains Spaces, Voice & Vision and Train; Spaces includes Chat, Agent, Assistant, Study, Research, Shopping, Translate and Roleplay as its eight core Spaces, with Agent replacing former Tasks and Roleplay replacing Experiences; a Space is a configuration/working environment inside Spaces, not an additional app installation. Build (Develop) contains Code, Sites, Data, Stacks, Games, Virtual Device and Terminal; Prototype is an embedded Build capability rather than a separate app; Code, Sites and Stacks provide connected project views while remaining apps retain their own document and execution models. Organise contains Connect, Planner, Files, Automations, Maps, Projector, Launcher and Collection; Connect owns Mail and Messages; Mail/Older Shelf routes resolve to corresponding Connect or Collection resources without creating a second app owner; Projector and Launcher retain their platform availability requirements. Validation certified";
+    }
+
+    private static bool catAll(StandardCatalogueView v) =>
+        v.StandardCatalogueSectionDeclared &&
+        v.AgentHubAppsCoreSpacesScopeAndNoExtraInstallationSatisfied &&
+        v.BuildHubAppsPrototypeEmbeddedConnectedViewsAndOwnModelsSatisfied &&
+        v.OrganiseHubAppsConnectRoutesLegacyResolutionPlatformAvailabilitySatisfied;
+
+    private static bool catNone(StandardCatalogueView v) =>
+        !v.AgentMissingAppsOrCoreSpacesFormerNamesOrSpaceIsExtraApp &&
+        !v.BuildMissingAppsPrototypeSeparateConnectedViewsOrOwnModelsDropped &&
+        !v.OrganiseMissingAppsConnectRoutesLegacySecondOwnerOrPlatformAvailabilityIgnored;
 
     private async Task<string> McpConnectorsAsync()
     {
