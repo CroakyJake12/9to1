@@ -323,6 +323,7 @@ public sealed class VerificationRunner
         await Add(checks, "ai-studio.permissions-inspectors", AiStudioPermissionsInspectorsAsync).ConfigureAwait(false);
         await Add(checks, "ai-studio.testing-comparison", AiStudioTestingComparisonAsync).ConfigureAwait(false);
         await Add(checks, "ai-studio.resources-release", AiStudioResourcesReleaseAsync).ConfigureAwait(false);
+        await Add(checks, "story.authoring-workspace", StoryAuthoringWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -53700,6 +53701,128 @@ public sealed class VerificationRunner
         !v.PackageTransferUnidentifiedIncludedOrLeaksCredentialsImportUnvalidatedAutoInstalls &&
         !v.InstallationSkipsReviewOrInstallerResultDeletesProjectOrHidesDependants &&
         !v.TrainBoundaryHiddenSideEffectTrainingOrPromotionOrNonCanonicalWorkflowReference;
+
+    private async Task<string> StoryAuthoringWorkspaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<StorySequencesAuthoringView> AuthoringAsync(StorySequencesAuthoringRequest request) =>
+            await rt.StoryAuthoring.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await AuthoringAsync(new StorySequencesAuthoringRequest("OpenAuthoring")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Story Sequences authoring" && all.Action == "OpenAuthoring" &&
+               all.SequenceId == "sequence-1" &&
+               all.OutlineSteps.SequenceEqual(
+                   ["Information step A", "Choice step A", "Outcome step A"], StringComparer.Ordinal) &&
+               all.AddStepTypes.SequenceEqual(
+                   ["Information", "Choice", "Activity", "Checkpoint", "Outcome"], StringComparer.Ordinal) &&
+               all.ReorderBefore == "Information,Choice,Outcome" &&
+               all.ReorderAfter == "Choice,Information,Outcome" &&
+               all.RouteDestinationsBeforeReorder == "Choice -> Outcome" &&
+               all.RouteDestinationsAfterReorder == "Choice -> Outcome" &&
+               all.OutlineShowsIconTitleSelectedMatchingGraphAndInspector &&
+               all.OutlineReorderingDoesNotChangeBranchDestinations &&
+               all.GraphNodes.SequenceEqual(
+                   ["Information step A", "Choice step A", "Outcome step A"], StringComparer.Ordinal) &&
+               all.GraphLabelledEdges.SequenceEqual(
+                   ["Information step A -> Choice step A (continue)", "Choice step A -> Outcome step A (choice A)"],
+                   StringComparer.Ordinal) &&
+               all.SelectedGraphItem == "Choice step A" && all.SelectedNodesAndEdgesHaveAccentAndHandles &&
+               all.FitAndZoomAtCanvasEdge &&
+               all.LayoutBeforeMove == "Choice step A at (120, 80)" &&
+               all.LayoutAfterMove == "Choice step A at (180, 120)" && all.NodeMoveAltersLayoutOnly &&
+               all.InspectorStepType == "Choice" && all.InspectorTitle == "Choose a path" &&
+               all.InspectorContentOrder.SequenceEqual(
+                   ["Step type Choice", "Title Choose a path", "Prompt + answer buttons (Reader preview)",
+                    "Editable content", "Routes list"], StringComparer.Ordinal) &&
+               all.InspectorShowsTypeTitleEditableContentAndReaderPreview &&
+               all.UnsavedSelectionChangePreservesOrResolvesFields &&
+               !all.UnsavedFieldsAppliedToNewSelection && all.AddStepType == "Information" &&
+               all.AddStepNewIdentity == "step-7" &&
+               all.InitialEditableFields.SequenceEqual(["Title", "Structured content"], StringComparer.Ordinal) &&
+               all.GraphStepsAfterAdd.SequenceEqual(
+                   ["Information step A", "Choice step A", "Outcome step A", "Information step G"],
+                   StringComparer.Ordinal) &&
+               all.OutlineStepsAfterAdd.SequenceEqual(all.GraphStepsAfterAdd, StringComparer.Ordinal) &&
+               all.AddedStepReachability == "Unreachable until explicitly connected or chosen as starting step" &&
+               all.AddStepCreatesNewStableIdentityInGraphAndOutline &&
+               all.CancellingStagedCreationAddsNoRoute &&
+               !all.NewStepReachableWithoutExplicitConnection &&
+               all.RenameBefore == "Choice step A" && all.RenameAfter == "Pick a route" &&
+               all.RenameKeepsReferencesIntact &&
+               all.DeleteImpactIncomingRoutes.SequenceEqual(["Information step A -> Choice step A"], StringComparer.Ordinal) &&
+               all.DeleteImpactLinkedActivities.SequenceEqual(
+                   ["Forms publication form-2 linked to Choice step A"], StringComparer.Ordinal) &&
+               all.DeleteImpactAffectedOutcomes.SequenceEqual(
+                   ["Outcome step A becomes unreachable via Choice step A"], StringComparer.Ordinal) &&
+               all.DeleteChoices.SequenceEqual(
+                   ["Cancel", "Repair references to another step", "Delete and leave unresolved references visible"],
+                   StringComparer.Ordinal) &&
+               all.DeleteShowsImpactBeforeCommit && all.UnresolvedReferencesStayVisibleToValidation &&
+               !all.UnresolvedReferencesSilentlyPointElsewhere &&
+               all.ConnectSource == "Information step A" && all.ConnectProposedTarget == "Choice step A" &&
+               all.PendingEdgeDisplay == "Information step A -> Choice step A" &&
+               all.ConnectButtonBeginsExplicitPendingEdge &&
+               all.CommittingEdgeOpensOrValidatesRouteLabelAndCondition &&
+               all.RouteValidationResult == "Route label and condition validated" &&
+               all.EscapeCancelsPendingEdge && all.FitRouteAltersViewOnly &&
+               all.ConnectionsBeforeFitRoute == 3 && all.ConnectionsAfterFitRoute == 3 &&
+               storyAll(all) && storyNone(all),
+            "Story Sequences authoring did not satisfy outline icon/title/selection/add types/reorder keeping branches, graph stable nodes/labelled edges/accent handles/fit zoom/layout-only move, inspector type/title/editable content/Reader preview/Choice prompt-before-routes/unsaved field handling, add step stable identity in graph and outline/cancel adds no route/unreachable until explicit, rename refs intact/delete impact and repair choices/unresolved visible, or explicit connect pending edge/route validation/Escape cancel/Fit route view-only");
+
+        var wrong = await AuthoringAsync(new StorySequencesAuthoringRequest("",
+            SequenceId: "", OutlineSteps: [], AddStepTypes: [], ReorderBefore: "", ReorderAfter: "",
+            RouteDestinationsBeforeReorder: "Choice -> Outcome",
+            RouteDestinationsAfterReorder: "Choice -> Other",
+            OutlineShowsIconTitleSelectedMatchingGraphAndInspector: false,
+            OutlineReorderingDoesNotChangeBranchDestinations: false, GraphNodes: [],
+            GraphLabelledEdges: [], SelectedGraphItem: "",
+            SelectedNodesAndEdgesHaveAccentAndHandles: false, FitAndZoomAtCanvasEdge: false,
+            LayoutBeforeMove: "same", LayoutAfterMove: "same", NodeMoveAltersLayoutOnly: false,
+            InspectorStepType: "", InspectorTitle: "", InspectorContentOrder: [],
+            InspectorShowsTypeTitleEditableContentAndReaderPreview: false,
+            UnsavedSelectionChangePreservesOrResolvesFields: false,
+            UnsavedFieldsAppliedToNewSelection: true, AddStepType: "Unknown",
+            AddStepNewIdentity: "", InitialEditableFields: [],
+            GraphStepsAfterAdd: ["only-one"], OutlineStepsAfterAdd: ["other"],
+            AddedStepReachability: "Reachable automatically",
+            AddStepCreatesNewStableIdentityInGraphAndOutline: false,
+            CancellingStagedCreationAddsNoRoute: false,
+            NewStepReachableWithoutExplicitConnection: true, RenameBefore: "a", RenameAfter: "a",
+            RenameKeepsReferencesIntact: false, DeleteImpactIncomingRoutes: [],
+            DeleteImpactLinkedActivities: [], DeleteImpactAffectedOutcomes: [],
+            DeleteChoices: [], DeleteShowsImpactBeforeCommit: false,
+            UnresolvedReferencesStayVisibleToValidation: false,
+            UnresolvedReferencesSilentlyPointElsewhere: true, ConnectSource: "",
+            ConnectProposedTarget: "", PendingEdgeDisplay: "",
+            ConnectButtonBeginsExplicitPendingEdge: false,
+            CommittingEdgeOpensOrValidatesRouteLabelAndCondition: false,
+            RouteValidationResult: "", EscapeCancelsPendingEdge: false,
+            FitRouteAltersViewOnly: false, ConnectionsBeforeFitRoute: 3,
+            ConnectionsAfterFitRoute: 2))
+            .ConfigureAwait(false);
+        Expect(wrong.SequenceId.Length == 0 && !storyAll(wrong) && storyNone(wrong),
+            "Blank/partial outline/graph/inspector/add/rename-delete/connect fields or prohibited branch change, unstable graph, unsaved fields applied, auto-reachable step, hidden impact, silent redirect, implicit connect or fit altering connections were treated as valid");
+
+        return "Story Sequences authoring: Steps outline shows each step type icon and title with selected treatment matching graph and inspector; Add step offers Information, Choice, Activity, Checkpoint and Outcome; reordering outline navigates authoring without changing branch destinations. Graph shows stable steps connected by labelled route edges, accent treatment and visible handles for selected nodes/edges, canvas-edge Fit/zoom, and node movement alters layout only without reordering steps or rerouting readers. Step inspector names selected type and title followed by editable content and Reader preview; Choice shows prompt and answer buttons before Routes; changing selection preserves or explicitly resolves unsaved fields rather than applying them to the newly selected step. Add step opens initial editable fields with a new stable identity present identically in graph and outline; cancelling staged creation adds no route and a new step stays unreachable until explicit connection or starting-step choice. Rename updates title while keeping references intact; Delete shows incoming routes, linked activities and affected outcomes before commitment with repair or cancel choices; unresolved references stay visible to validation rather than silently pointing elsewhere. Connect steps begins an explicit pending edge showing source and proposed target; committing opens/validates route label and condition; Escape cancels the pending edge; Fit route changes view only without altering connections. Validation certified";
+    }
+
+    private static bool storyAll(StorySequencesAuthoringView v) =>
+        v.StoryAuthoringSectionDeclared &&
+        v.OutlineStepsTypesReorderNoBranchChangeSatisfied &&
+        v.GraphStableStepsEdgesSelectionAccentHandlesFitZoomMoveLayoutOnlySatisfied &&
+        v.InspectorHeaderContentChoicePromptOrderUnsavedResolutionSatisfied &&
+        v.AddStepIdentityGraphOutlineCancelNoRouteUnreachableUntilExplicitSatisfied &&
+        v.RenameKeepsRefsDeleteImpactChoicesRepairUnresolvedVisibleSatisfied &&
+        v.ConnectExplicitPendingEdgeRouteValidationEscapeCancelFitViewOnlySatisfied;
+
+    private static bool storyNone(StorySequencesAuthoringView v) =>
+        !v.OutlineMissingTypesOrReorderChangesBranches &&
+        !v.GraphUnstableNodesUnlabelledEdgesNoAccentHandlesNoFitZoomOrMoveReordersReroutes &&
+        !v.InspectorMissingTypeTitleContentChoicePromptOrderOrAppliesUnsavedToNewSelection &&
+        !v.AddStepUnstableOrMissingGraphOutlineCancelAddsRouteOrReachableWithoutExplicit &&
+        !v.RenameBreaksRefsDeleteHidesImpactNoRepairOrUnresolvedSilentlyRedirects &&
+        !v.ConnectImplicitNoPendingEdgeSkipsRouteValidationEscapeFailsOrFitRouteAltersConnections;
 
     private async Task<string> McpConnectorsAsync()
     {

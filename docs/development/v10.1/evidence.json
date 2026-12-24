@@ -2362,6 +2362,14 @@
       "V10-REQ-02147",
       "V10-REQ-02148",
       "V10-REQ-02149"
+    ],
+    "story.authoring-workspace": [
+      "V10-REQ-02152",
+      "V10-REQ-02153",
+      "V10-REQ-02154",
+      "V10-REQ-02155",
+      "V10-REQ-02156",
+      "V10-REQ-02157"
     ]
   },
   "product_checks": [
