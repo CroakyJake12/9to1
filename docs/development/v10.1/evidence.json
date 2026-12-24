@@ -2282,6 +2282,14 @@
       "V10-REQ-02069",
       "V10-REQ-02070",
       "V10-REQ-02071"
+    ],
+    "play.match-interface": [
+      "V10-REQ-02080",
+      "V10-REQ-02081",
+      "V10-REQ-02082",
+      "V10-REQ-02083",
+      "V10-REQ-02084",
+      "V10-REQ-02085"
     ]
   },
   "product_checks": [

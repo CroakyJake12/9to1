@@ -313,6 +313,7 @@ public sealed class VerificationRunner
         await Add(checks, "forms.hosted-live-sessions", FormsHostedLiveSessionsAsync).ConfigureAwait(false);
         await Add(checks, "forms.narrow-builder-accessibility", FormsNarrowBuilderAccessibilityAsync).ConfigureAwait(false);
         await Add(checks, "experiments.shared-interaction-evidence", SharedExperimentInteractionEvidenceAsync).ConfigureAwait(false);
+        await Add(checks, "play.match-interface", PlayMatchInterfaceAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -52358,6 +52359,126 @@ public sealed class VerificationRunner
         !v.CommentsIgnoreVisibilityOrInviteActivatesOrRevealsContestant &&
         !v.SettingsRowsMissingOrEditArbitraryExample &&
         !v.PlaySharedSettingsBypassAssistanceRestrictions;
+
+    private async Task<string> PlayMatchInterfaceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<PlayMatchView> MatchAsync(PlayMatchRequest request) =>
+            await rt.PlayMatch.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await MatchAsync(new PlayMatchRequest("OpenMatchQuestion")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Play match interface" && all.Action == "OpenMatchQuestion" &&
+               all.MatchId == "match-1" && all.RoundNumber == "2" && all.QuestionNumber == "3" &&
+               all.AvailablePoints == "5" && all.Prompt == "Solve x + 2 = 5" &&
+               all.ResponseInstructions == "Choose one answer" && all.QuestionContentType == "Mathematical" &&
+               all.ProperRenderers.SequenceEqual(
+                   ["Mathematical notation renderer", "Media renderer"], StringComparer.Ordinal) &&
+               all.UnsupportedOrMissingContentBlocksRoundWithRecoverableError &&
+               !all.SilentlySubstitutesDifferentQuestion &&
+               all.BlockedRoundError == "Question content unavailable; retry loading" &&
+               all.SingleChoiceAnswers.SequenceEqual(["A. 3", "B. 4", "C. 7", "D. 9"], StringComparer.Ordinal) &&
+               all.SingleChoiceAnswersAreGenerouslySizedLabelledRowsOrCards &&
+               all.SingleChoiceAnswersHaveLeadingLetterAndResponseText &&
+               all.ClickingOrTappingShowsSelectedFillOrOutline &&
+               all.KeyboardFocusSeparateFromSelection &&
+               all.ChoosingAnswerKeepsLocalDraftUntilSubmit &&
+               all.MultipleChoiceHasDistinctSelectionAffordance &&
+               all.InputUnitsAndFormat == "degrees, two decimal places" && all.InputsShowUnitsAndFormat &&
+               all.AnswersSelectableByKeyboardAndTouch && !all.HoverOnlyLabels &&
+               all.SubmitLabel == "Submit answer" && all.SubmitPlacement == "Below choices" &&
+               all.SubmitDisabledUntilValidDraft &&
+               all.DraftStateText == "Answer selected but not submitted" &&
+               all.SubmittingStateText == "Submitting answer" && all.SubmittedStateText == "Answer submitted" &&
+               all.StatusTextDistinguishesSelectedSubmittingAndSubmitted &&
+               !all.DoubleActivationCreatesMultipleAnswers &&
+               all.FailedSubmissionRetainsSelectedDraft &&
+               all.FailedSubmissionExplainsDeadlineEligibility &&
+               all.FailedSubmissionMessage == "Not submitted: retry before the deadline" &&
+               all.LeaderboardRows.SequenceEqual(
+                   ["1. avatar:ada Ada Lovelace (human) - 12 points",
+                    "2. avatar:ai-1 Assistant Alpha (AI) - 10 points",
+                    "3. avatar:current Jacob (current contestant) - 10 points"], StringComparer.Ordinal) &&
+               all.LeaderboardSubtitle == "Last completed round included: Round 1" &&
+               all.LeaderboardShowsRankAvatarNameAiIdentificationAndScore &&
+               all.CurrentContestantRecognisableWithoutObscuringRankings &&
+               all.DisplayedScoreBeforeDraftSelection == "10" &&
+               all.DisplayedScoreAfterDraftSelection == "10" &&
+               all.UnresolvedRoundState == "Unresolved" &&
+               all.RulesPanelOpensCompact &&
+               all.RulesPanelEntries.SequenceEqual(
+                   ["Scoring: 5 points per correct answer", "Timing: server-authoritative round clock",
+                    "Permitted assistance: no tools", "Answer/reveal policy: submit before deadline, reveal after round",
+                    "Winner rules: highest total after final round"], StringComparer.Ordinal) &&
+               all.NoToolsRestrictionBesideQuestion && all.QuestionNoToolsRestriction == "No tools permitted" &&
+               all.DraftBeforeRulesClose == "Option B" && all.DraftAfterRulesClose == "Option B" &&
+               all.ClockPolicyBeforeRulesClose == "Server authoritative, running" &&
+               all.ClockPolicyAfterRulesClose == "Server authoritative, running" &&
+               all.ClosingRulesReturnsSameDraftAndClockPolicy &&
+               all.QuestionAndAnswersPrimaryOnNarrowScreens &&
+               all.NarrowDisclosures.SequenceEqual(["Leaderboard", "Rules"], StringComparer.Ordinal) &&
+               all.OpeningDisclosuresDoesNotExposeHiddenAnswers &&
+               all.OpeningDisclosuresDoesNotResetDraft &&
+               all.TimerVisibleAcrossPanelSwitches && all.SubmittedStateVisibleAcrossPanelSwitches &&
+               playAll(all) && playNone(all),
+            "Play match interface did not satisfy question number/points/prompt/instructions/proper renderers or recoverable blocked round, generously sized labelled single-choice rows/cards with leading letter/selected fill/keyboard focus separate/local draft, Submit below choices disabled until valid with distinct selected/submitting/submitted states and single answer on double activation plus failure draft retention and deadline eligibility, leaderboard rank/avatar/name/AI/score/subtitle/current recognition/unresolved draft score, compact rules panel with scoring/timing/assistance/answer-reveal/winner and no-tools beside question returning same draft/clock, or narrow question-primary labelled disclosures preserving hidden answers/draft/timer/submitted state");
+
+        var wrong = await MatchAsync(new PlayMatchRequest("",
+            MatchId: "", RoundNumber: "", QuestionNumber: "", AvailablePoints: "", Prompt: "",
+            ResponseInstructions: "", QuestionContentType: "", ProperRenderers: [],
+            UnsupportedOrMissingContentBlocksRoundWithRecoverableError: false,
+            SilentlySubstitutesDifferentQuestion: true, BlockedRoundError: "",
+            SingleChoiceAnswers: [], SingleChoiceAnswersAreGenerouslySizedLabelledRowsOrCards: false,
+            SingleChoiceAnswersHaveLeadingLetterAndResponseText: false,
+            ClickingOrTappingShowsSelectedFillOrOutline: false, KeyboardFocusSeparateFromSelection: false,
+            ChoosingAnswerKeepsLocalDraftUntilSubmit: false, MultipleChoiceHasDistinctSelectionAffordance: false,
+            InputUnitsAndFormat: "", InputsShowUnitsAndFormat: false,
+            AnswersSelectableByKeyboardAndTouch: false, HoverOnlyLabels: true,
+            SubmitLabel: "", SubmitPlacement: "", SubmitDisabledUntilValidDraft: false,
+            DraftStateText: "", SubmittingStateText: "", SubmittedStateText: "",
+            StatusTextDistinguishesSelectedSubmittingAndSubmitted: false,
+            DoubleActivationCreatesMultipleAnswers: true, FailedSubmissionRetainsSelectedDraft: false,
+            FailedSubmissionExplainsDeadlineEligibility: false, FailedSubmissionMessage: "",
+            LeaderboardRows: [], LeaderboardSubtitle: "",
+            LeaderboardShowsRankAvatarNameAiIdentificationAndScore: false,
+            CurrentContestantRecognisableWithoutObscuringRankings: false,
+            DisplayedScoreBeforeDraftSelection: "10", DisplayedScoreAfterDraftSelection: "15",
+            UnresolvedRoundState: "Resolved", RulesPanelOpensCompact: false, RulesPanelEntries: [],
+            NoToolsRestrictionBesideQuestion: false, QuestionNoToolsRestriction: "",
+            DraftBeforeRulesClose: "", DraftAfterRulesClose: "Option C",
+            ClockPolicyBeforeRulesClose: "", ClockPolicyAfterRulesClose: "paused",
+            ClosingRulesReturnsSameDraftAndClockPolicy: false,
+            QuestionAndAnswersPrimaryOnNarrowScreens: false, NarrowDisclosures: [],
+            OpeningDisclosuresDoesNotExposeHiddenAnswers: false,
+            OpeningDisclosuresDoesNotResetDraft: false,
+            TimerVisibleAcrossPanelSwitches: false, SubmittedStateVisibleAcrossPanelSwitches: false))
+            .ConfigureAwait(false);
+        Expect(wrong.MatchId.Length == 0 && !playAll(wrong) && playNone(wrong),
+            "Blank/partial match/question/points/prompt/instructions/renderers, missing answer choices/units/submit states/leaderboard/rules/disclosures, invalid draft/clock/score flags or prohibited substitution/hover-only/double activation were treated as valid");
+
+        return "Play match interface: the question shows round/question number, available points, prompt and response instructions with proper mathematical/media renderers; unsupported or missing content blocks the round with a recoverable error instead of substituting another question. Single-choice answers appear as generously sized labelled rows or cards with a leading letter and response text, clicking/tapping shows selected fill/outline, keyboard focus stays separate from selection and choosing keeps a local draft until Submit answer. Submit sits below choices and is disabled until a valid draft exists; text distinguishes selected-not-submitted, submitting and submitted; double activation creates no duplicate answer; failed submission retains the draft and explains whether deadline resubmission is possible. The leaderboard shows rank, avatar/name, AI identification and score with a last-completed-round subtitle, keeps the current contestant recognisable without obscuring rankings and does not change displayed score for an unresolved draft. Match rules open a compact panel naming scoring, timing, permitted assistance, answer/reveal policy and winner rules for the pinned match; the no-tools example displays its restriction beside the question too; closing returns to the same draft and clock policy. On narrow screens question and answers remain primary with labelled Leaderboard/Rules disclosures that do not expose hidden answers or reset the draft, while timer and submitted state stay visible across panel switches. Validation certified";
+    }
+
+    private static bool playAll(PlayMatchView v) =>
+        v.PlayMatchSectionDeclared &&
+        v.QuestionShowsNumberPointsPromptInstructionsWithProperRenderersOrRecoverableBlockSatisfied &&
+        v.SingleChoiceRowsCardsLeadingLetterSelectionFocusDraftSatisfied &&
+        v.SubmissionBelowChoicesDisabledUntilValidDistinctStatesSingleAnswerFailureRetainsDraftSatisfied &&
+        v.LeaderboardRankIdentityAiScoreSubtitleRecognitionUnresolvedScoreSatisfied &&
+        v.RulesCompactPanelNamesPoliciesNoToolsBesideQuestionCloseReturnsSameDraftSatisfied &&
+        v.NarrowQuestionPrimaryLabelledDisclosuresPreserveDraftTimerSubmittedStateSatisfied;
+
+    private static bool playNone(PlayMatchView v) =>
+        !v.QuestionContentMissingOrUnsupportedWithoutRecoverableBlock &&
+        !v.QuestionSubstitutesDifferentContent &&
+        !v.AnswerChoiceLacksSizeLetterOrSelectionState &&
+        !v.KeyboardFocusEqualsSelectionOrChoosingSubmitsEarly &&
+        !v.SubmissionControlMissingOrEnabledWithoutValidDraftOrStatusIndistinct &&
+        !v.DoubleActivationCreatesDuplicateOrFailureLosesDraftOrDeadlineEligibility &&
+        !v.LeaderboardOmitsRankIdentityAiScoreSubtitleOrObscuresRankings &&
+        !v.DraftSelectionChangesDisplayedScoreForUnresolvedRound &&
+        !v.RulesPanelOmitsPoliciesOrNoToolsBesideQuestionOrChangesDraftClock &&
+        !v.NarrowScreenDemotesQuestionOrDisclosuresUnsafeOrLosesDraftTimerSubmittedState;
 
     private async Task<string> McpConnectorsAsync()
     {
