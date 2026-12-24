@@ -186,7 +186,17 @@ internal sealed partial class HomeSettingsDestinationPage
             {
                 if (outcome.Snapshot is not null) _v10GuardianSnapshot = outcome.Snapshot;
                 _v10GuardianMessage = outcome.Message;
-                if (outcome.Succeeded && command == "SettingsV10GuardianNarrowSave") _v10GuardianNarrowId = null;
+                if (outcome.Succeeded && command == "SettingsV10GuardianNarrowSave")
+                {
+                    var narrowedId = _v10GuardianNarrowId;
+                    _v10GuardianNarrowId = null;
+                    if (_v10GuardianSelectedId == narrowedId && SelectedV10Grant() is { CanAct: false } oldGrant)
+                    {
+                        var replacement = _v10GuardianSnapshot?.Grants.FirstOrDefault(grant =>
+                            grant.CanAct && string.Equals(grant.Caller, oldGrant.Caller, StringComparison.Ordinal));
+                        _v10GuardianSelectedId = replacement?.GrantId;
+                    }
+                }
                 if (command is "SettingsV10GuardianRevoke" or "SettingsV10GuardianBlock") _v10GuardianNarrowId = null;
                 EnsureV10GuardianSelection();
                 RefreshV10GuardianPresentation();

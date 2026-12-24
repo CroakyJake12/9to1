@@ -178,14 +178,14 @@ internal sealed partial class PresentHavenScene
         InspectorPane.Add(ObjectToolbar);
 
         TransformToolbar = NewToolbar("Present.Transform.Toolbar", 0);
-        var left = NewButton("Present.Object.Left", "â†");
+        var left = NewButton("Present.Object.Left", "←");
         var right = NewButton("Present.Object.Right", "→");
         var up = NewButton("Present.Object.Up", "↑");
         var down = NewButton("Present.Object.Down", "↓");
         var grow = NewButton("Present.Object.Grow", "Grow");
         var shrink = NewButton("Present.Object.Shrink", "Shrink");
-        var rotateLeft = NewButton("Present.Object.RotateLeft", "Rotate âˆ’15Â°");
-        var rotateRight = NewButton("Present.Object.RotateRight", "Rotate +15Â°");
+        var rotateLeft = NewButton("Present.Object.RotateLeft", "Rotate −15°");
+        var rotateRight = NewButton("Present.Object.RotateRight", "Rotate +15°");
         var alignLeft = NewButton("Present.Object.AlignLeft", "Align left");
         var alignCenter = NewButton("Present.Object.AlignCenter", "Align centre");
         var alignTop = NewButton("Present.Object.AlignTop", "Align top");
@@ -329,10 +329,10 @@ internal sealed partial class PresentHavenScene
         var selectedDescription = selectedElements.Length == 0
             ? "No object selected"
             : selectedElements.Length == 1
-                ? $"1 selected · {selectedElements[0].Kind} · x {selectedElements[0].X:0.###}, y {selectedElements[0].Y:0.###}, {selectedElements[0].Width:0.###} Ã— {selectedElements[0].Height:0.###} · {selectedElements[0].RotationDegrees:0.#}Â°"
+                ? $"1 selected · {selectedElements[0].Kind} · x {selectedElements[0].X:0.###}, y {selectedElements[0].Y:0.###}, {selectedElements[0].Width:0.###} × {selectedElements[0].Height:0.###} · {selectedElements[0].RotationDegrees:0.#}°"
                 : $"{selectedElements.Length} objects selected";
         InspectorText.Content =
-            $"{document.SlideSize.WidthInches:0.##} Ã— {document.SlideSize.HeightInches:0.##} in · {document.Theme.Name} · {selectedDescription} · transition {slide.Transition.Kind} · {slide.Animations.Count} animation cue(s)";
+            $"{document.SlideSize.WidthInches:0.##} × {document.SlideSize.HeightInches:0.##} in · {document.Theme.Name} · {selectedDescription} · transition {slide.Transition.Kind} · {slide.Animations.Count} animation cue(s)";
     }
 
 

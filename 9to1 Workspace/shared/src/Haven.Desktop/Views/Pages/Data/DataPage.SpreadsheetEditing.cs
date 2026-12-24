@@ -36,7 +36,7 @@ public sealed partial class DataPage
 
     private HavenButton ToolButton(string name, string label, Action action)
     {
-        var button = new HavenButton { Name = name, Content = label, Variant = ButtonVariant.Tertiary }; button.Accessibility.AccessibleName = label; DataHavenScene.StyleToolbarButton(button); button.Invoked += (_, _) => action(); return button;
+        var button = new HavenButton { Name = name, Content = label, Variant = ButtonVariant.Ghost }; button.Accessibility.AccessibleName = label; DataHavenScene.StyleToolbarButton(button); button.Invoked += (_, _) => action(); return button;
     }
 
     private DataSpreadsheetSurface? SpreadsheetSurface() => _route.GridHost.Children.OfType<DataSpreadsheetSurface>().FirstOrDefault();

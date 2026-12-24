@@ -57,8 +57,16 @@ public sealed partial class PresentPage
             // CUI resources unavailable or cannot be materialized in this environment (headless/test) — skip freehand mount
             return;
         }
-        _sharedInkResources.Register(_route.FreehandToolsHost, _freehandToolsRoot);
-        _sharedInkResources.Register(_route.FreehandInputHost, _freehandInputRoot);
+        if (_freehandToolsRoot is not null)
+        {
+            _freehandToolsRoot.IsVisible = false;
+            _sharedInkResources.Register(_route.FreehandToolsHost, _freehandToolsRoot);
+        }
+        if (_freehandInputRoot is not null)
+        {
+            _freehandInputRoot.IsVisible = false;
+            _sharedInkResources.Register(_route.FreehandInputHost, _freehandInputRoot);
+        }
         Scene.LayoutUpdated += UpdateFreehandLayout;
     }
     private Control LoadFreehandCui(CuiControlLoader loader, string surface, string filename)
@@ -154,13 +162,17 @@ public sealed partial class PresentPage
                 _freehandInput.IsEnabled = _freehandEnabled && _playback is null && !_busy && !_closePreparing;
                 _freehandInput.Refresh();
             }
+            var showTools = _freehandEnabled && _freehandInput?.CanDraw == true && _playback is null;
             _route.FreehandInputHost.SetValue(HavenProperties.Visibility,
-                _freehandEnabled && _freehandInput?.CanDraw == true && _playback is null ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+                showTools ? HavenVisibility.Visible : HavenVisibility.Collapsed);
             // The tools host is native-realized; ancestor (EditorChrome)
             // collapse alone leaves its realized controls drawn over the
-            // presenter, so collapse the host itself with the same condition.
+            // presenter, so collapse BOTH the host element and its realized
+            // Avalonia root so it never paints at (0,0) over the header badge.
             _route.FreehandToolsHost.SetValue(HavenProperties.Visibility,
-                _freehandEnabled && _freehandInput?.CanDraw == true && _playback is null ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+                showTools ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+            if (_freehandToolsRoot is not null) _freehandToolsRoot.IsVisible = showTools;
+            if (_freehandInputRoot is not null) _freehandInputRoot.IsVisible = showTools;
             _freehandBindings?.Notify();
         }
         finally { _refreshingFreehand = false; }

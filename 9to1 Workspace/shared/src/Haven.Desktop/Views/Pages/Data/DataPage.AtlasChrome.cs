@@ -235,7 +235,7 @@ public sealed partial class DataPage
 
     private static HavenButton AtlasButton(string name, string label, Action action)
     {
-        var button = new HavenButton { Name = name, Content = label, Variant = ButtonVariant.Tertiary };
+        var button = new HavenButton { Name = name, Content = label, Variant = ButtonVariant.Ghost };
         button.Accessibility.AccessibleName = label;
         DataHavenScene.StyleToolbarButton(button);
         button.Invoked += (_, _) => action();

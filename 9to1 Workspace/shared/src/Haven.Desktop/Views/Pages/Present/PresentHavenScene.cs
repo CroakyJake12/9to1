@@ -310,8 +310,14 @@ internal sealed partial class PresentHavenScene : IDisposable
     }
     private static HavenButton NewButton(string name, string label)
     {
-        var button = new HavenButton { Name = name, Variant = ButtonVariant.Tertiary, Content = label };
-        button.Accessibility.AccessibleName = label; button.SetValue(HavenProperties.MinHeight, HavenLength.Px(40)); return button;
+        var button = new HavenButton { Name = name, Variant = ButtonVariant.Ghost, Content = label };
+        button.Accessibility.AccessibleName = label;
+        button.SetValue(HavenProperties.FontSize, 12d);
+        button.SetValue(HavenProperties.FontWeight, 600);
+        button.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 10px"));
+        button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(8)));
+        button.SetValue(HavenProperties.MinHeight, HavenLength.Px(32));
+        return button;
     }
     private static HavenText Caption(string text)
     {

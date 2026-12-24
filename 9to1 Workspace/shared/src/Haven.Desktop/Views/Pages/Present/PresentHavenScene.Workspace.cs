@@ -389,10 +389,11 @@ internal sealed partial class PresentHavenScene
         WorkspacePill.Add(insert);
         // One compact CUI drawing command slot inside the existing unified toolbar.
         FreehandToolsHost = new global::Haven.UI.Components.NativeHost { Name = "Present.Freehand.Tools" };
-        FreehandToolsHost.SetValue(HavenProperties.Width, HavenLength.Px(150));
+        FreehandToolsHost.SetValue(HavenProperties.Width, HavenLength.Px(164));
         FreehandToolsHost.SetValue(HavenProperties.Height, HavenLength.Px(34));
+        FreehandToolsHost.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         WorkspacePill.Add(FreehandToolsHost);
-        WorkspacePill.Add(ActionButton("Present.Workspace.AI", "AI edit", ButtonVariant.Tertiary, () => AiEditRequested?.Invoke(this, EventArgs.Empty)));
+        WorkspacePill.Add(ActionButton("Present.Workspace.AI", "AI edit", ButtonVariant.Ghost, () => AiEditRequested?.Invoke(this, EventArgs.Empty)));
         // Atlas toolbar: Actions opens the design/transitions/animations panel
         // already hosted here; Properties toggles the right inspector column and
         // More exposes the overflow commands with their existing real actions.

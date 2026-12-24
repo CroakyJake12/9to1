@@ -1305,6 +1305,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         foreach (var element in current.Where(element => !_nativeControls.ContainsKey(element)))
         {
             if (!_nativeControlResolver.TryCreate(element, out var control) || control is null) continue;
+            control.IsVisible = false;
             _nativeControls.Add(element, control);
             Children.Add(control);
             changed = true;
@@ -1314,13 +1315,23 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         if (changed) InvalidateAutomationTree();
     }
 
+    private static bool IsNativeHostEffectivelyVisible(HavenElement element)
+    {
+        for (HavenElement? node = element; node is not null; node = node.Parent)
+        {
+            if (!node.IsIncluded || node.GetValue(HavenProperties.Visibility) != HavenVisibility.Visible)
+                return false;
+        }
+        return element.Bounds.Width > 0 && element.Bounds.Height > 0;
+    }
+
     private void ArrangeNativeControls()
     {
         foreach (var (element, control) in _nativeControls)
         {
-            control.IsVisible = element.IsIncluded
-                && element.GetValue(HavenProperties.Visibility) == HavenVisibility.Visible;
-            if (control.IsVisible) control.Arrange(Rect(element.Bounds));
+            var visible = IsNativeHostEffectivelyVisible(element);
+            control.IsVisible = visible;
+            if (visible) control.Arrange(Rect(element.Bounds));
         }
     }
 

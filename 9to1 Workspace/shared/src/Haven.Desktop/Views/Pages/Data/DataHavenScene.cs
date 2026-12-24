@@ -490,12 +490,11 @@ internal sealed class DataHavenScene : IDisposable
 
     internal static HavenButton StyleToolbarButton(HavenButton button)
     {
-        button.SetValue(HavenProperties.Background, "SurfaceRaised");
+        button.SetValue(HavenProperties.Background, "Transparent");
         button.SetValue(HavenProperties.Foreground, "TextPrimary");
-        button.SetValue(HavenProperties.BorderColor, "Border");
-        button.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
+        button.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
         button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(7)));
-        button.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 10px"));
+        button.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 8px"));
         button.SetValue(HavenProperties.MinHeight, HavenLength.Px(30));
         button.SetValue(HavenProperties.FontSize, 12d);
         button.SetValue(HavenProperties.FontWeight, 600);

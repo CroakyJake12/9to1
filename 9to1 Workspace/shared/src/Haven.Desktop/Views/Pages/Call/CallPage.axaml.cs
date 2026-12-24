@@ -347,11 +347,11 @@ public sealed partial class CallPage : UserControl
             var bar = new HavenAdaptiveSurface
             {
                 CornerRadius = new CornerRadius(2),
-                Background = new SolidColorBrush(Color.Parse("#0078D4")),
                 MinHeight = 4,
                 Height = 4,
                 VerticalAlignment = VerticalAlignment.Bottom
             };
+            bar.Bind(Border.BackgroundProperty, this.GetResourceObservable("HavenAccentPrimaryBrush"));
             _waveformBars.Add(bar);
             Grid.SetColumn(bar, i);
             WaveformGrid.Children.Add(bar);
@@ -629,7 +629,8 @@ public sealed partial class CallPage : UserControl
         var timeLabel = entry.Timestamp.ToString("HH:mm");
 
         var speakerText = new TextBlock { Text = speaker, FontWeight = FontWeight.SemiBold };
-        var timeText = new TextBlock { Text = timeLabel, FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#A0A0A0")) };
+        var timeText = new TextBlock { Text = timeLabel, FontSize = 11 };
+        timeText.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("HavenTextMutedBrush"));
         var headerGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         headerGrid.Children.Add(speakerText);
         Grid.SetColumn(timeText, 1);
@@ -638,7 +639,8 @@ public sealed partial class CallPage : UserControl
         var bodyText = new TextBlock { Text = entry.Text, TextWrapping = TextWrapping.Wrap };
         entry.BodyTextBlock = bodyText;
 
-        var liveLabel = new TextBlock { Text = "Live\u2026", FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#0078D4")), IsVisible = entry.IsPartial };
+        var liveLabel = new TextBlock { Text = "Live\u2026", FontSize = 11, IsVisible = entry.IsPartial };
+        liveLabel.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("HavenAccentPrimaryBrush"));
         entry.LiveLabel = liveLabel;
 
         var statusPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { liveLabel } };
@@ -647,12 +649,12 @@ public sealed partial class CallPage : UserControl
         var bubble = new HavenAdaptiveSurface
         {
             Margin = new Avalonia.Thickness(0, 0, 0, 14), Padding = new Avalonia.Thickness(14),
-            Background = new SolidColorBrush(Color.Parse("#33FFFFFF")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#44FFFFFF")),
             BorderThickness = new Avalonia.Thickness(1),
             CornerRadius = new CornerRadius(12),
             Child = stack
         };
+        bubble.Bind(Border.BackgroundProperty, this.GetResourceObservable("HavenPanel2Brush"));
+        bubble.Bind(Border.BorderBrushProperty, this.GetResourceObservable("HavenBorderSubtleBrush"));
         entry.Bubble = bubble;
         TranscriptPanel.Children.Add(bubble);
         TranscriptScroller.IsVisible = true;
@@ -676,10 +678,8 @@ public sealed partial class CallPage : UserControl
         TranscriptInput.IsEnabled = _isActive;
 
         StateLabel.Text = _isActive ? (_isPaused ? "Paused" : "Active") : "Idle";
-        var brush = _isActive
-            ? new SolidColorBrush(Color.Parse("#22C55E"))
-            : new SolidColorBrush(Color.Parse("#0078D4"));
-        StateDot.Fill = brush;
+        StateDot.Bind(Avalonia.Controls.Shapes.Shape.FillProperty,
+            this.GetResourceObservable(_isActive ? "HavenSuccessBrush" : "HavenAccentPrimaryBrush"));
     }
 
     private void UpdateStartButton()

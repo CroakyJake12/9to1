@@ -157,9 +157,12 @@ internal sealed partial class PresentHavenScene
         ribbon.ClearValue(HavenProperties.Shadow, HavenValueSource.Explicit);
         foreach (var button in ribbon.Children.OfType<HavenButton>())
         {
-            button.SetValue(HavenProperties.Height, HavenLength.Px(34));
-            button.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
-            button.SetValue(HavenProperties.MaxHeight, HavenLength.Px(34));
+            button.SetValue(HavenProperties.Height, HavenLength.Px(32));
+            button.SetValue(HavenProperties.MinHeight, HavenLength.Px(32));
+            button.SetValue(HavenProperties.MaxHeight, HavenLength.Px(32));
+            button.SetValue(HavenProperties.FontSize, 12d);
+            button.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 9px"));
+            button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(8)));
             button.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         }
     }
