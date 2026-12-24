@@ -313,7 +313,7 @@
           <Text Column="1" Text="Sandbox · inherited" IsVisible="{Binding Composer.ShowApprovalMenu}" FontSize="12"
                 Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center"
                 tooltip="Approval choices retain the existing sandbox and permitted source scope." />
-          <Button id="options-close" Column="2" action="composer.cancel-options" Content="×" Width="44" Height="44"
+          <Button id="options-close" Column="2" action="composer.cancel-options" Content="×" FontSize="18" Width="44" Height="44"
                   accessible-name="Close options" Chromeless="True" />
         </Container>
         <Container id="options-scroll-body" Row="1" Type="Vertical Stack" CellGap="12" MinHeight="0"
@@ -419,7 +419,7 @@
           <Container Type="Wrap" HorizontalAlignment="Right" CellGap="8">
             <Button id="options-cancel" action="composer.cancel-options" Content="Cancel" accessible-name="Cancel permissions" MinHeight="44" />
             <Button id="options-save" action="composer.save-options" IsEnabled="{Binding Composer.HasPermissionChanges}" Content="Save permissions" MinHeight="44"
-                    Background="{Resource CuiAccentPrimaryBrush}" Foreground="{Resource CuiAccentPrimaryForegroundBrush}" />
+                    AccentRole="Primary" />
           </Container>
         </Container>
       </Container>
@@ -430,12 +430,12 @@
           background="{Resource CuiPopupSurfaceBrush}" CornerRadius="14" IsVisible="{Binding FormattingOpen}"
           accessible-name="Formatting toolbar">
       <Button action="composer.format.Bold" content="B" font-weight="Bold" MinWidth="36" MinHeight="36" accessible-name="Bold" tooltip="Bold" />
-      <Button action="composer.format.Italic" content="I" font-style="Italic" MinWidth="36" MinHeight="36" accessible-name="Italic" tooltip="Italic" />
+      <Button action="composer.format.Italic" content="I" font-weight="SemiBold" font-style="Italic" MinWidth="36" MinHeight="36" accessible-name="Italic" tooltip="Italic" />
       <Button action="composer.format.Code" content="{ }" MinWidth="36" MinHeight="36" accessible-name="Inline code" tooltip="Inline code" />
       <Button action="composer.format.Link" content="🔗" MinWidth="36" MinHeight="36" accessible-name="Link" tooltip="Link" />
       <Button action="composer.format.Quote" content="❝" MinWidth="36" MinHeight="36" accessible-name="Quote" tooltip="Quote" />
       <Button action="composer.format.Bullet" content="•" MinWidth="36" MinHeight="36" accessible-name="Bullet list" tooltip="Bullet list" />
-      <Button id="format-close" action="composer.close-formatting-and-focus" content="×" MinWidth="36" MinHeight="36"
+      <Button id="format-close" action="composer.close-formatting-and-focus" content="×" font-size="16" MinWidth="36" MinHeight="36"
               Chromeless="True" accessible-name="Close formatting" tooltip="Close formatting" />
     </Container>
     </Container>

@@ -33,7 +33,7 @@
         <Button id="link-dialog-cancel" Action="link.cancel" Content="Cancel" MinHeight="44"
                 accessible-name="Cancel link formatting" />
         <Button id="link-dialog-apply" Action="link.apply" Content="{Binding Link.ApplyLabel}" MinHeight="44"
-                IsEnabled="{Binding Link.CanEdit}" Background="{Resource CuiAccentPrimaryBrush}"
+                IsEnabled="{Binding Link.CanEdit}" AccentRole="Primary"
                 accessible-name="{Binding Link.ApplyLabel}" />
       </Container>
     </Container>

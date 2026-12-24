@@ -36,7 +36,7 @@
         <Container id="conversation-tools-container-004" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="2" Padding="14 14 14 8">
           <Text id="conversation-tools-text-005" Text="{Binding Tools.PanelTitle}" FontSize="13" FontWeight="750" VerticalAlignment="Center" TextWrapping="Wrap" />
           <Button id="chat-tools-pin" Column="1" Action="Pin" Content="{Binding Tools.PinLabel}" Selected="{Binding Tools.SummaryPinned}" IsVisible="{Binding Tools.PinnedVisible}" MinHeight="30" Padding="6 4" CornerRadius="9" Background="{Resource CuiTransparentBrush}" BorderWidth="0" AccessibleName="{Binding Tools.PinAccessibleName}" Tooltip="{Binding Tools.PinAccessibleName}" />
-          <Button id="chat-tools-close" Column="2" Action="Close" Content="×" Width="30" Height="30" Padding="0" CornerRadius="9" Background="{Resource CuiTransparentBrush}" BorderWidth="0" AccessibleName="Close conversation panel" />
+          <Button id="chat-tools-close" Column="2" Action="Close" Content="×" FontSize="16" Width="30" Height="30" Padding="0" CornerRadius="9" Background="{Resource CuiTransparentBrush}" BorderWidth="0" AccessibleName="Close conversation panel" />
         </Container>
         <Container id="conversation-tools-container-006" Row="1" Type="Vertical Stack" CellGap="8" Padding="14 0 14 14" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="4">
           <Button id="chat-tools-back" Action="Back" Content="← Back to Advanced" IsVisible="{Binding Tools.ShowBack}" MinHeight="36" HorizontalContentAlignment="Left" Background="{Resource CuiTransparentBrush}" BorderWidth="0" AccessibleName="Back to Advanced Options" />

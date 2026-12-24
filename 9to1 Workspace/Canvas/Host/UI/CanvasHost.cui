@@ -28,8 +28,7 @@
       <Container id="canvas-launch" accessible-name="Canvas start" Type="Overlay" Row="0" Column="0" Active="{Binding ShowStart}" VerticalScrolling="True">
         <Container id="canvas-library-page" Type="Vertical Stack" max-width="1160" margin="32,28" horizontal-alignment="Stretch" CellGap="24">
           <Container Type="Vertical Stack" CellGap="6">
-            <Text text="9to1 Canvas" font-size="12" font-weight="SemiBold" foreground="{Resource CuiTextSoftBrush}" />
-            <Text text="Your canvases" font-size="32" font-weight="SemiBold" />
+            <Text text="Your canvases" font-size="32" font-weight="900" />
             <Text text="Create, open or import a file." text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
             <Text text="Choose a Canvas for the containing Board. The reference records its current revision; Board access is still governed separately." text-wrapping="Wrap" Active="{Binding IsEmbeddedChooser}" />
           </Container>
@@ -48,8 +47,8 @@
               </Container>
             </Container>
             <Container Type="Wrap" CellGap="10">
-              <Input id="canvas-host-new-name" accessible-name="New canvas name" Type="Text" Value="{Binding NewName, Mode=TwoWay}" min-width="240" Interactive="{Binding CanCreate}" />
-              <Button id="canvas-create" content="Create canvas" action="canvas.host.create" padding="18,10" min-height="40" corner-radius="12" background="{Resource CuiAccentPrimaryBrush}" foreground="{Resource CuiAccentPrimaryForegroundBrush}" Active="{Binding CanCreate}" Interactive="{Binding CanCreate}" />
+              <Input id="canvas-host-new-name" accessible-name="New canvas name" Type="Text" Value="{Binding NewName, Mode=TwoWay}" placeholdertext="e.g. Architecture sketch" min-width="240" Interactive="{Binding CanCreate}" />
+              <Button id="canvas-create" content="Create canvas" action="canvas.host.create" padding="18,10" min-height="40" corner-radius="12" AccentRole="Primary" Active="{Binding CanCreate}" Interactive="{Binding CanCreate}" />
               <Button id="canvas-import" content="Import drawing" action="canvas.host.import" padding="18,10" Active="{Binding CanImport}" Interactive="{Binding CanImport}" />
             </Container>
           </Container>

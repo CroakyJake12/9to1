@@ -200,7 +200,7 @@
               <Text Text="Haven contextual agent" FontSize="16" FontWeight="750" />
               <Text Text="Explicit page, group, workspace and artifact context in the shared composer." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
-            <Button id="BrowseContextAgentCloseButton" Column="1" action="9to1.Browse.CloseContextAgent" AccessibleName="Close contextual agent" Tooltip="Close contextual agent" Interactive="{Binding Can.CloseContextAgent}" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10">×</Button>
+            <Button id="BrowseContextAgentCloseButton" Column="1" action="9to1.Browse.CloseContextAgent" AccessibleName="Close contextual agent" Tooltip="Close contextual agent" Interactive="{Binding Can.CloseContextAgent}" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10" FontSize="16">×</Button>
           </Container>
           <Text id="BrowseContextAgentStatus" Text="{Binding Haven.ContextAgentStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Object Type="contextual.agent" id="BrowseContextAgentComposer" MinHeight="180" AccessibleName="Haven contextual agent shared composer" />

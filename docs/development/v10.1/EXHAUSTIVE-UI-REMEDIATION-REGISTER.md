@@ -2,8 +2,8 @@
 
 **Owner:** `interface-engineering` (Interface Engineering & Atlas Fidelity Lead)  
 **Worktree:** `/home/jacob/Documents/GitHub/9to1-worktrees/interface-atlas-v10.1`  
-**Branch:** `interface/v10.1-atlas-fidelity` (current HEAD at register creation: `b6693c4d3`)  
-**Consolidated review build:** `/home/jacob/Documents/GitHub/9to1-worktrees/consolidated-review-20261224` (`review/consolidated-20261224`, HEAD `7f3907f99`, running live on `:0` as PID `265852` with isolated profile `/home/jacob/.local/share/9to1-review-20261224`)  
+**Branch:** `interface/v10.1-atlas-fidelity` (HEAD after Wave 15: `ead7c3806`; Wave 16 committing)  
+**Consolidated review build:** `/home/jacob/Documents/GitHub/9to1-worktrees/consolidated-review-20261224` (`review/consolidated-20261224`, HEAD `55039b0f1`, running live on `:0` as `task-2450` with isolated `0600` profile `/home/jacob/.local/share/9to1-review-20261224-r2`)  
 **Last updated:** 2026-12-24
 
 ## 1. Authoritative Reference Notes & Discrepancies
@@ -53,7 +53,7 @@
 | **Boards** | `9to1://boards` | Landing, workspace/sidebar `+ Add` menu, page editor, Paragraph dropdown, `+ Add` block picker, Board menu, Highlight menu, Font dropdown | Inspected (shots 48–54) |
 | **Build** | `9to1://dev` / `stacks` | Projects list, New project wizard, Open project, Development workbench (coordinate dirty files w/ `product-engineering`) | Inspected (shots 40–42) |
 | **Mesh** | `9to1://mesh` | Device list, pairing offer, pair device, connection status | Inspected (shot 37) |
-| **Work / Shared Companions** | `R-0012..R-0025` | `WorkDocumentContext` (`R-0018`), `OrganiseConversation`, `TaskEffectActivity`, `BlitzWorkspace`, `CreateWorkspace`, `EditableOutputs`, `Experiments`, `TaskInventory`, `DevelopmentAgent`, `ActionsReview`, `Integrations` | Waves 1–10 abstracted; residual small fonts & `CaptureActiveWorkDocument()` fallback open |
+| **Work / Shared Companions** | `R-0012..R-0025` | `WorkDocumentContext` (`R-0018`), `OrganiseConversation`, `TaskEffectActivity`, `BlitzWorkspace`, `CreateWorkspace`, `EditableOutputs`, `Experiments`, `TaskInventory`, `DevelopmentAgent`, `ActionsReview`, `Integrations` | Waves 1–10 abstracted; residual small fonts & `CaptureActiveWorkDocument()` fixed (`UI-066`) |
 | **Games** | `9to1://games` | Games Home, Manage Game empty card, Scene Editor (`games-unreal` coordinates) | Smoke checked (`consolidated-smoke/02-games.png`) |
 | **Unregistered Catalogued Apps** | `NativeAppContentRegistry` | `flow`, `decks`, `forms` (upstream `55ea0a463`!), `planner`, `connect`, `maps`, `wave`, `motion`, `sculpt`, `terminal`, `studio`, `virtual-device` | Not yet registered (`D-0028` honesty) |
 
@@ -191,12 +191,12 @@ Permitted statuses: `Discovered`, `Reproduced`, `In progress`, `Awaiting depende
 | `UI-011` | Chat | Emoji trigger | Cat/weather emoji button (note: `EmojiIconCandidates` `RandomOnce` preserved per owner tests `ChatComposerNativeEmojiFontTests` & `ChatComposerCompiledTransportTests`) | P3 | 04, 26 | Owner-approved deferral | `interface-engineering` (owner test contract) |
 | `UI-012` | Chat | Permissions popover | Slight overlap with composer top-right; plain small `x` close button | P2 | 05 | Discovered | `interface-engineering` |
 | `UI-013` | Chat | Attach popover | Tiny blue `x`; tight bottom edge against composer | P2 | 06 | Discovered | `interface-engineering` |
-| `UI-014` | Chat | Formatting toolbar | Thin/slanted `I`, tiny `×`, tight blue `Aa` outline | P3 | 07 | Discovered | `interface-engineering` |
+| `UI-014` | Chat | Formatting toolbar | Thin/slanted `I`, tiny `×`, tight blue `Aa` outline | P3 | 07 | Implemented (`SemiBold` `I`, `format-close` `16px`) | `interface-engineering` |
 | `UI-015` | Chat | Emoji picker | Expands inline inside `composer-body` (~40% viewport height!) instead of floating popover | P1 | 08 | Reproduced (`ChatComposer.cui:277`) | `interface-engineering` |
 | `UI-016` | Chat | Emoji picker | Opening emoji leaves formatting toolbar open above it (`Effects` missing mutual exclusion) | P1 | 08 | Reproduced (`ChatComposer.cui:45-51`) | `interface-engineering` |
 | `UI-017` | Chat | Emoji picker | `MaxWidth="320"` grid leaves huge empty margin; stale `"Permissions: Ask for approval"` tooltip | P2 | 08 | Reproduced (`ChatComposer.cui:289`) | `interface-engineering` |
-| `UI-018` | Chat | Pinned Summary | Tight `Pin`/`×`, sparse copy | P3 | 09 | Discovered | `interface-engineering` |
-| `UI-019` | Chat | Options | Cramped rows; low-contrast disabled `Compact context` & `Save permissions` | P2 | 10 | Discovered | `interface-engineering` |
+| `UI-018` | Chat | Pinned Summary | Tight `Pin`/`×`, sparse copy | P3 | 09 | Implemented (`chat-tools-close` `16px`) | `interface-engineering` |
+| `UI-019` | Chat | Options | Cramped rows; low-contrast disabled `Compact context` & `Save permissions` | P2 | 10 | **Verified** (`verify-w16/05-chat-options.png` — `AccentRole="Primary"`, crisp slate disabled pill & `×`) | `interface-engineering` |
 | `UI-020` | Chat | Advanced Options | Thick/blurry `Outputs` icon, dim `Task workspace` | P3 | 11 | Discovered | `interface-engineering` |
 | `UI-021` | Shell | Notifications (1 unread) | Lowercase `chat` metadata, generous card gap, missing app icon | P3 | 12 | **Verified** (`verify-w12d/05-notifications.png`; source capitalized + `12px`/`28px`) | `interface-engineering` |
 | `UI-022` | Shell | Top bar `Ask` button | Label changes from `"Ask"` to raw `"Close"` when panel is open | P1 | 13, 14, 21 | **Verified** (`verify-w12b/04-ask-open.png`) | `interface-engineering` |
@@ -215,16 +215,16 @@ Permitted statuses: `Discovered`, `Reproduced`, `In progress`, `Awaiting depende
 | `UI-035` | Translate | Main workspace | Renders generic Chat clone instead of dedicated language-pair translation UI | P1 | 26 | **Awaiting dependency (`R-0032`)** | `interface-engineering` / `product-engineering` |
 | `UI-036` | Spaces | Space selector popover | Detached centered menu; mixed center-aligned & left-aligned rows | P1 | 27 | Discovered | `interface-engineering` |
 | `UI-037` | Apps | Work group grid | `Canvas` orphaned on row 5 alone under `Work` | P3 | 28 | Discovered | `interface-engineering` |
-| `UI-038` | Settings | Installed Apps | Sparse right pane (`Home app library` + unavailable copy) | P3 | 29 | Discovered | `interface-engineering` |
+| `UI-038` | Settings | Installed Apps | Sparse right pane (`Home app library` + unavailable copy) | P3 | 29 | Implemented (`HomeSettingsCatalog.cs` links to Models, Notifications, Files, Automations) | `interface-engineering` |
 | `UI-039` | Explore | Landing | Large empty center void | P2 | 30 | **Verified** (`verify-w14/01-explore.png` — grounded heading, bordered pills, no redundant eyebrow) | `interface-engineering` |
 | `UI-040` | Shared | Disabled primary pills | Muddy low-contrast disabled blue pills (`Find an app`, `Ask AI`, `Create Specialist`, `Check and create`, etc.) | P2 | 30, 32, 34, 41 | **Verified** (`CuiDisabledPrimaryBrush`, `97/97` tests, `verify-w12d/01-automations.png`, `06-explore.png`) | `interface-engineering` |
 | `UI-041` | Dashboard | `audio.cpp-gguf` / Glance | Narrow card width, dense 2-line hardware string, `Your day at a glance` peek clipped | P2 | 31 | In progress (`effectiveColumns` added; CUI `Grid` column rebind still renders 1/3 width in `verify-w14/02-dashboard.png`) | `interface-engineering` |
-| `UI-042` | Files | Setup screen | Honest principal refusal; refine card spacing/copy clarity without altering guard | P3 | 33 | Discovered | `interface-engineering` |
+| `UI-042` | Files | Setup screen | Honest principal refusal; refine card spacing/copy clarity without altering guard | P3 | 33 | **Verified** (`verify-w16/07-files.png` — crisp centered honest setup card, guard preserved) | `interface-engineering` |
 | `UI-043` | Apps | Filters dropdown | Slight floating gap from trigger | P3 | 35 | Discovered | `interface-engineering` |
 | `UI-044` | Models | Discover catalogue | Raw `Hf` name; repeated `"Installation unverified"` pill x6; tight `Find or install models` | P2 | 36 | Discovered | `interface-engineering` |
 | `UI-045` | Mesh | Main workspace | Giant raw JSON textarea, 3 primary blue buttons (`Refresh`, `Create pairing offer`, `Pair this device`), utility look | P1 | 37 | **Verified** (`verify-w12f/02-mesh.png`) | `interface-engineering` |
 | `UI-046` | Data | Editor (`1920×1080`) | `GridHost.MinHeight=602` dumps ~300px panel below sheet tabs (`Explorer`, `Named ranges`, `Sheet drawings`, `Visual SQL`) | P1 | 38 | **Verified** (`verify-w13b/01-data.png` — pure grid + sheet tabs, zero bottom dump) | `interface-engineering` |
-| `UI-047` | Data | File menu | `"Save As managed copy (.9to1d)..."` wraps onto 2 lines | P3 | 39 | Implemented (`"Save copy (.9to1d)…"`) | `interface-engineering` |
+| `UI-047` | Data | File menu | `"Save As managed copy (.9to1d)..."` wraps onto 2 lines | P3 | 39 | **Verified** (`verify-w16/02-data-file-menu.png` — `"Save copy (.9to1d)…"` fits 1 line, `AnchorGap=2`) | `interface-engineering` |
 | `UI-048` | Build | Projects list | Duplicate `"Your development workspace"` eyebrow/subtitle; disabled `Open Space`, `Previous`/`Next` on empty list | P2 | 40 | Discovered | `interface-engineering` (coordinate w/ `product-engineering`) |
 | `UI-049` | Build | New project | Legacy `"Game (Godot)"` copy; large dead disabled Rust/Website boxes; muddy disabled CTA | P2 | 41 | Discovered | `interface-engineering` + `games-unreal` + `product-engineering` |
 | `UI-050` | Build | Open project | Duplicate empty `"Your projects"` section below | P3 | 42 | Discovered | `interface-engineering` |
@@ -236,7 +236,7 @@ Permitted statuses: `Discovered`, `Reproduced`, `In progress`, `Awaiting depende
 | `UI-056` | Present | Toolbar | Split `Present` chevron blank/clipped | P2 | 46 | **Verified** (`verify-w12f/04-present-start.png` — vector `chevron-down` + sleek `6/16px` zoom slider) | `interface-engineering` |
 | `UI-057` | Present | Notes pane | Duplicate `"Slide Notes"` label | P3 | 46 | **Verified** (`verify-w12f/04-present-start.png`) | `interface-engineering` |
 | `UI-058` | Present | Toolbar | `Insert` button remains pink while menu is closed | P2 | 46 | **Verified** (`verify-w12f/04-present-start.png`) | `interface-engineering` |
-| `UI-059` | Present | Insert menu | Slight top gap from trigger | P3 | 47 | Discovered | `interface-engineering` |
+| `UI-059` | Present | Insert menu | Slight top gap from trigger | P3 | 47 | **Verified** (`verify-w16/03-present-insert-menu.png` — `AnchorGap=2` flush under trigger) | `interface-engineering` |
 | `UI-060` | Boards | Paragraph dropdown | Opens scrolled to bottom (`Heading 5/6/Paragraph`) | P2 | 49 | **Verified** (`verify-w14b/02-boards-paragraph.png` — `Paragraph`, `Heading 1`, `Heading 2`) | `interface-engineering` |
 | `UI-061` | Boards | Toolbar / Sidebar | Purple circular focus ring clipping `⌄` chevron; `+ Add` sidebar button tight on left | P2 | 49 | **Verified** (`verify-w13b/03`, `verify-w14b/03` — `+ Add` centered, focus ring clean around `Paragraph ▾`) | `interface-engineering` |
 | `UI-062` | Boards | Board menu | Slight overlap on toolbar `+ Add` | P3 | 51 | **Verified** (`verify-scale/01-boards-menu-clear.png` — sits cleanly inside sidebar) | `interface-engineering` |
@@ -254,7 +254,7 @@ Permitted statuses: `Discovered`, `Reproduced`, `In progress`, `Awaiting depende
 | `UI-074` | Automations | Launch diagnostics | Missing stderr logging for non-canceled Automations launch failures | P3 | — | Implemented (`AutomationsBrowseAppContentFactory.cs`) | `interface-engineering` |
 | `UI-075` | Shopping | Main workspace | Redundant `"Shopping"` eyebrow, stray product emojis (`⚙`, `🔖`), loud primary `Compare selected (0)` | P2 | — | **Verified** (`verify-w12f/08-shopping.png`) | `interface-engineering` |
 
-*(Upstream open foundation requests: `R-0028` `PermissionMode.Deny`, `R-0029` Professional theme test contract update, `R-0030` Linux `OriginalAssistantSpacesDependencyOwner`, `R-0031` `SqliteDatabase.cs` `0600` new-file security review, `R-0032` canonical Translate service/contract.)*
+*(Upstream open foundation requests: `R-0028` `PermissionMode.Deny`, `R-0029` Professional theme test contract update, `R-0030` Linux `OriginalAssistantSpacesDependencyOwner`, `R-0031` `SqliteDatabase.cs` `0600` new-file security review, `R-0032` canonical Translate service/contract, `R-0033` `GamesWorkspace.cui` 157 hits + `UI-067` + `UI-049` Godot copy, `R-0034` `Dev/UI/Developer*.cui` 87 hits + `UI-048/050` + `Hf` display name.)*
 
 ## 6. Per-App Completion Matrix (Denominator Includes Blocked Defects)
 
