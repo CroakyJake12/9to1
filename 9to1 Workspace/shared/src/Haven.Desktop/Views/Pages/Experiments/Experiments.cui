@@ -25,10 +25,9 @@
         <Container Row="1" Type="Vertical Stack" CellGap="12" Padding="14 12" VerticalScrolling="True" HorizontalScrolling="False">
           <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
                      BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
-            <Text Text="INSPECT TRIAL" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
-              <Text Text="INSPECT TRIAL" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
-              <Button Column="1" Action="experiments.refresh" Content="Refresh" Interactive="{Binding Experiments.CanRefresh}" MinHeight="26" Padding="10 2" CornerRadius="10" FontSize="11" />
+              <Text Text="INSPECT TRIAL" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+              <Button Column="1" Action="experiments.refresh" Content="Refresh" Interactive="{Binding Experiments.CanRefresh}" MinHeight="28" Padding="10 2" CornerRadius="10" FontSize="12" />
             </Container>
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
               <Input Type="Select" ItemsSource="{Binding Experiments.TrialOptions}" SelectedIndex="{Binding Experiments.TrialIndex, mode=TwoWay}" AccessibleName="Trial" MinHeight="34" CornerRadius="12" />
