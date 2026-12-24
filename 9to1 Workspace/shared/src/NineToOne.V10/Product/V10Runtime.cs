@@ -330,6 +330,9 @@ public sealed class V10Runtime
         FormsAccessibility = new FormsAccessibilityService();
         SharedExperiment = new SharedExperimentService();
         PlayMatch = new PlayMatchService();
+        PlaySetup = new PlaySetupService();
+        PlayRounds = new PlayRoundsService();
+        PlayResults = new PlayResultsService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -624,6 +627,9 @@ public sealed class V10Runtime
     public IFormsAccessibilityService FormsAccessibility { get; }
     public ISharedExperimentService SharedExperiment { get; }
     public IPlayMatchService PlayMatch { get; }
+    public IPlaySetupService PlaySetup { get; }
+    public IPlayRoundsService PlayRounds { get; }
+    public IPlayResultsService PlayResults { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
