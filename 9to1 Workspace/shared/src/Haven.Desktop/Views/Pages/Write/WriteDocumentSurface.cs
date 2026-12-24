@@ -386,7 +386,29 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             context.Add(new HavenFillRoundedRectCommand(absolute, fill is HavenSolidBrush { A: > 0 } solid ? solid : new HavenSolidBrush(255, 255, 255, 255), 3, opacity));
             context.Add(new HavenStrokeRoundedRectCommand(absolute, new HavenPen(new HavenSolidBrush(35, 25, 35, 45), 1), 3, opacity));
         }
+        // In Continuous view draw a clean, theme-aware document sheet behind the flowing column
+        // so an empty or short draft reads clearly as a writing canvas rather than blank chrome.
+        if (_workspaceForeground is null && _editor.View == WriteDocumentView.Continuous && _layouts.Count > 0)
+        {
+            var minX = Math.Max(12, _layouts.Min(l => l.Rect.X) - 42 * _zoom);
+            var maxX = Math.Min(Bounds.Width - 12, _layouts.Max(l => l.Rect.Right) + 42 * _zoom);
+            var sheetTop = Math.Max(8, _layouts.Min(l => l.Rect.Y) - 34 * _zoom);
+            var sheetBottom = Math.Max(sheetTop + Math.Max(520, Bounds.Height - 40), _layouts.Max(l => l.Rect.Bottom) + 64 * _zoom);
+            var sheet = Absolute(new HavenRect(minX, sheetTop, Math.Max(220, maxX - minX), sheetBottom - sheetTop));
+            context.Add(new HavenFillRoundedRectCommand(sheet, new HavenTokenBrush("SurfaceRaised"), 12, opacity));
+            context.Add(new HavenStrokeRoundedRectCommand(sheet, new HavenPen(new HavenTokenBrush("Border"), 1), 12, opacity));
+        }
         foreach (var layout in _layouts) DrawBlock(context, layout, opacity);
+        if (_workspaceForeground is null && _layouts.Count == 1 && IsTextBlock(_layouts[0].Block) && string.IsNullOrEmpty(TextOf(_layouts[0].Block)))
+        {
+            var hintRect = Absolute(_layouts[0].ContentRect);
+            HavenBrush hintBrush = _editor.View == WriteDocumentView.Continuous
+                ? new HavenTokenBrush("TextMuted")
+                : new HavenSolidBrush(160, 90, 100, 112);
+            context.Add(new HavenTextCommand(hintRect,
+                new HavenTextLayout("Start writing, or click Insert to add a heading, list or table…", "Montserrat", 14 * _zoom, 400, Math.Max(120, hintRect.Width)),
+                hintBrush, opacity));
+        }
         DrawPageFurniture(context, opacity);
         DrawContinuousEndnotes(context, opacity);
     }

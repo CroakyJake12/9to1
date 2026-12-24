@@ -637,10 +637,10 @@ internal sealed partial class SettingsHavenScene : IDisposable
         CommandPermissionSelect = NewSelect("Settings.Permissions.Commands", names);
         BrowserPermissionSelect = NewSelect("Settings.Permissions.Browser", names);
         ComputerPermissionSelect = NewSelect("Settings.Permissions.Computer", names);
-        card.Add(SettingRow("Files", "Controls whether 9to1 may read or change local files requested by tools. Ask requires approval, Deny blocks access, and Allow permits it within the configured scope.", FilePermissionSelect));
-        card.Add(SettingRow("Commands", "Controls local command execution. Commands may start processes, change files or use the network depending on the command; Ask requires approval before execution.", CommandPermissionSelect));
-        card.Add(SettingRow("Browser", "Controls browser actions that can read the current page and perform navigation or form actions. Use Ask when you want approval before 9to1 acts.", BrowserPermissionSelect));
-        card.Add(SettingRow("Device use", "Controls supported device-control actions such as clicking, typing or changing device state. Ask requires approval before the action.", ComputerPermissionSelect));
+        card.Add(SettingRow("Files", "Controls whether 9to1 may read or change local files requested by tools. Ask requires approval, AutoSafe approves low-risk actions automatically, and FullAccess permits actions without prompting within the configured scope.", FilePermissionSelect));
+        card.Add(SettingRow("Commands", "Controls local command execution. Ask requires approval before execution, AutoSafe approves low-risk commands automatically, and FullAccess permits commands without prompting.", CommandPermissionSelect));
+        card.Add(SettingRow("Browser", "Controls browser actions that can read the current page and perform navigation or form actions. Ask requires approval, AutoSafe approves low-risk actions automatically, and FullAccess permits actions without prompting.", BrowserPermissionSelect));
+        card.Add(SettingRow("Device use", "Controls supported device-control actions such as clicking, typing or changing device state. Ask requires approval, AutoSafe approves low-risk actions automatically, and FullAccess permits actions without prompting.", ComputerPermissionSelect));
         SavePermissionsButton = new HavenButton { Name = "Settings.Permissions.Save", Content = "Save permission defaults", Variant = ButtonVariant.Primary };
         card.Add(AvatarActionRow("Settings.Permissions.SaveActions", SavePermissionsButton));
         section.Add(card);

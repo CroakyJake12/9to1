@@ -36,6 +36,11 @@ internal sealed class NativeHomeThemeCreator : IDisposable
         var catalog = new CuiThemeDefinitionCatalog();
         _context = new(source, catalog);
         _bindings.Set("ShowInlineThemeSave", true);
+        _bindings.Set("ThemeCreatorBodyColumns", "1.3fr 0.9fr");
+        _bindings.Set("ThemeCreatorBodyRows", "Auto");
+        _bindings.Set("ThemeCreatorPreviewRow", 0);
+        _bindings.Set("ThemeCreatorPreviewColumn", 1);
+        _mount.PropertyChanged += OnMountBoundsChanged;
         _editor = new(_bindings, _bindings, source, catalog, canEdit,
             (theme, opening, token) => source.SaveThemeDraftAsync(theme, opening, apply, token));
         _loader.SetThemePreferenceContext(_context);
@@ -74,6 +79,16 @@ internal sealed class NativeHomeThemeCreator : IDisposable
             _mount.Content = result.Root;
         }
         _editor.Open();
+    }
+
+    private void OnMountBoundsChanged(object? sender, Avalonia.AvaloniaPropertyChangedEventArgs args)
+    {
+        if (args.Property != Control.BoundsProperty) return;
+        var wide = _mount.Bounds.Width <= 0 || _mount.Bounds.Width >= 780;
+        _bindings.Set("ThemeCreatorBodyColumns", wide ? "1.3fr 0.9fr" : "1fr");
+        _bindings.Set("ThemeCreatorBodyRows", wide ? "Auto" : "Auto Auto");
+        _bindings.Set("ThemeCreatorPreviewRow", wide ? 0 : 1);
+        _bindings.Set("ThemeCreatorPreviewColumn", wide ? 1 : 0);
     }
 
     private void OnEditorKey(object? sender, KeyEventArgs args)
@@ -138,6 +153,7 @@ internal sealed class NativeHomeThemeCreator : IDisposable
 
     public void Dispose()
     {
+        _mount.PropertyChanged -= OnMountBoundsChanged;
         if (_disposed) return;
         _disposed = true;
         _editor.PropertyChanged -= SyncOpen;

@@ -10,7 +10,7 @@ internal sealed partial class WordWriteHavenScene
     {
         button.Variant = ButtonVariant.Text;
         button.SetValue(HavenProperties.Background, selected ? "AccentMuted" : "Transparent");
-        button.SetValue(HavenProperties.Foreground, selected ? "ButtonTextPrimary" : "ButtonTextSecondary");
+        button.SetValue(HavenProperties.Foreground, selected ? "ButtonTextSecondary" : "TextSecondary");
         button.SetValue(HavenProperties.FontSize, 13d);
         button.SetValue(HavenProperties.FontWeight, selected ? 700 : 500);
         button.SetValue(HavenProperties.Padding, HavenThickness.Parse("6px 12px"));

@@ -114,8 +114,8 @@
                 <Repeat Source="{Binding hub.apps}" As="app" Key="{Binding app.identity}" ItemRow="{Binding app.row}" ItemColumn="{Binding app.column}">
                   <Container id="home-app-row" Type="Grid" ColumnSizes="1fr Auto" MinHeight="91" Padding="3"
                              Background="{Resource CuiPanelBrush}" CornerRadius="{Binding apps.rowRadius}">
-                    <Button id="home-app-tile" Action="OpenApp" AccessibleName="{Binding app.openLabel}" Tooltip="{Binding app.detail}"
-                            IsEnabled="{Binding app.canOpen}" HorizontalContentAlignment="Stretch" Padding="14 13 10 13"
+                    <Button id="home-app-tile" ColumnSpan="2" Action="OpenApp" AccessibleName="{Binding app.openLabel}" Tooltip="{Binding app.detail}"
+                            IsEnabled="{Binding app.canOpen}" HorizontalContentAlignment="Stretch" Padding="14 13 50 13"
                             Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="{Binding apps.rowRadius}">
                       <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="11">
                         <Image id="home-app-icon" Source="{Binding app.iconSource}" Width="36" Height="36" VerticalAlignment="Center" />
@@ -128,7 +128,7 @@
                     </Button>
                     <Button id="home-app-pin" Column="1" Action="PinApp" AccessibleName="{Binding app.pinLabel}"
                             Tooltip="{Binding app.pinLabel}" IsEnabled="{Binding app.canPin}" Selected="{Binding app.isPinned}"
-                            Width="34" Height="34" Padding="4 1" Margin="0 0 7 0" VerticalAlignment="Center" Chromeless="True" CornerRadius="12">
+                            Width="34" Height="34" Padding="4 1" Margin="0 0 8 0" VerticalAlignment="Center" HorizontalAlignment="Right" Chromeless="True" CornerRadius="12">
                       <Image Source="icon:pin" Width="18" Height="18" />
                     </Button>
                   </Container>

@@ -499,7 +499,7 @@ internal sealed partial class WordWriteHavenScene
         foreach (var child in SectionFormHost.Children.ToList()) child.Parent?.Remove(child);
         var heading = new HavenText(title) { Name = "Write.Sections.Form.Title", Level = TextLevel.Paragraph };
         heading.SetValue(HavenProperties.FontWeight, 700);
-        heading.SetValue(HavenProperties.Foreground, "ButtonTextPrimary");
+        heading.SetValue(HavenProperties.Foreground, "TextPrimary");
         SectionFormHost.Add(heading);
         SectionFormHost.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
     }

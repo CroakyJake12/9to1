@@ -71,14 +71,24 @@
   <Prefab (Definition) id="ThemeCreatorPanel" Type="dynamic">
     <If condition="{Binding ThemeCreatorOpen, fallback=false}">
     <Container id="theme-creator" Active="{Binding ThemeCreatorOpen, fallback=false}" Type="Vertical Stack" CellGap="12" Margin="0 0 0 24">
-      <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Margin="0 0 0 28">
-        <Text id="theme-creator-title" Text="Create theme" FontSize="36" FontWeight="800" TextWrapping="Wrap" />
-        <Button Column="1" Action="ThemeCreatorSave" IsVisible="{Binding ShowInlineThemeSave, fallback=true}" Content="Save theme" AccentRole="Primary" Interactive="{Binding ThemeCreatorCanSave}" AccessibleName="Save custom theme" CornerRadius="18" Padding="14 8" VerticalAlignment="Center" />
+      <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Margin="0 0 0 20">
+        <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
+          <Text id="theme-creator-title" Text="Create theme" FontSize="36" FontWeight="800" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <Container Type="Overlay" Padding="10 4" CornerRadius="12" Background="{Resource CuiAccentSoftBrush}" VerticalAlignment="Center">
+            <Text Text="Unsaved preview" FontSize="12" FontWeight="700" Foreground="{Resource CuiAccentPrimaryBrush}" />
+          </Container>
+        </Container>
+        <Container Column="1" Type="Horizontal Stack" CellGap="8" VerticalAlignment="Center">
+          <Button Action="ThemeCreatorCancel" Content="Cancel" Interactive="{Binding ThemeCreatorCanEdit}" AccessibleName="Cancel custom theme changes" CornerRadius="18" Padding="14 8" />
+          <Button Action="ThemeCreatorSave" IsVisible="{Binding ShowInlineThemeSave, fallback=true}" Content="Save theme" AccentRole="Primary" Interactive="{Binding ThemeCreatorCanSave}" AccessibleName="Save custom theme" CornerRadius="18" Padding="14 8" />
+        </Container>
       </Container>
       <Container id="theme-creator-name-row" Type="Grid" ColumnSizes="4fr 3fr" CellGap="12" BorderColor="{Resource CuiLineBrush}" BorderWidth="0 0 0 1" MinHeight="62" Padding="0 12">
         <Text Text="Theme Name" FontWeight="600" VerticalAlignment="Center" />
         <Input id="theme-name" Column="1" Type="Text" Value="{Binding ThemeCreatorName, mode=TwoWay, type=string}" AccessibleName="Theme name" FocusRequested="{Binding ThemeCreatorFocusName}" SelectOnFocusRequest="True" Interactive="{Binding ThemeCreatorCanEdit}" />
       </Container>
+      <Container id="theme-creator-body" Type="Grid" ColumnSizes="{Binding ThemeCreatorBodyColumns, fallback=1.3fr 0.9fr}" RowSizes="{Binding ThemeCreatorBodyRows, fallback=Auto}" CellGap="24">
+      <Container id="theme-creator-controls" Type="Vertical Stack" CellGap="12">
       <Container id="theme-creator-inherits-row" Type="Grid" ColumnSizes="4fr 3fr" CellGap="12" BorderColor="{Resource CuiLineBrush}" BorderWidth="0 0 0 1" MinHeight="62" Padding="0 12">
         <Text Text="Inherits" FontWeight="600" VerticalAlignment="Center" />
         <Input Column="1" Type="Select" ItemsSource="{Binding ThemeCreatorBaseThemes}" SelectedIndex="{Binding ThemeCreatorBaseThemeIndex, mode=TwoWay, type=int}" AccessibleName="Base theme" Interactive="{Binding ThemeCreatorCanEdit}" />
@@ -122,9 +132,13 @@
         <Input Type="Slider" Minimum="0" Maximum="100" Value="{Binding ThemeCreatorRoundness, mode=TwoWay, type=double}" AccessibleName="Button roundness percent" Interactive="{Binding ThemeCreatorCanEdit}" />
         <Text Column="1" Text="{Binding ThemeCreatorRoundnessLabel}" />
       </Container>
-      <Text Text="Live preview" FontWeight="SemiBold" />
+      <Text Text="{Binding ThemeCreatorStatus}" AccessibleName="Theme creator status" TextWrapping="Wrap" />
+      <Button Active="{Binding ThemeCreatorCanUseCurrentRevision}" Action="ThemeCreatorUseCurrentRevision" Content="Use current revision" AccessibleName="Keep draft and use reviewed current preference revision" Interactive="{Binding ThemeCreatorCanUseCurrentRevision}" HorizontalAlignment="Left" />
+      </Container>
+      <Container id="theme-creator-preview-column" Row="{Binding ThemeCreatorPreviewRow, fallback=0}" Column="{Binding ThemeCreatorPreviewColumn, fallback=1}" Type="Vertical Stack" CellGap="10" VerticalAlignment="Top">
+      <Text Text="Live preview" FontWeight="SemiBold" FontSize="16" />
       <Theme Name="9to1 Draft Theme Preview">
-      <Container Type="Vertical Stack" CellGap="10" Padding="16" Background="{Resource CuiWorkspaceBrush}" CornerRadius="14">
+      <Container Type="Vertical Stack" CellGap="12" Padding="20" Background="{Resource CuiWorkspaceBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
         <Text Text="Your workspace" FontRole="Main" TextWrapping="Wrap" />
         <Text Text="A theme of your own" FontRole="Heading" TextWrapping="Wrap" />
         <Text Text="Colour, texture and typography work together." FontRole="Body" TextWrapping="Wrap" />
@@ -136,11 +150,7 @@
         <Text Text="theme.preview = true" FontRole="Code" TextWrapping="Wrap" />
       </Container>
       </Theme>
-
-      <Text Text="{Binding ThemeCreatorStatus}" AccessibleName="Theme creator status" TextWrapping="Wrap" />
-      <Button Active="{Binding ThemeCreatorCanUseCurrentRevision}" Action="ThemeCreatorUseCurrentRevision" Content="Use current revision" AccessibleName="Keep draft and use reviewed current preference revision" Interactive="{Binding ThemeCreatorCanUseCurrentRevision}" HorizontalAlignment="Left" />
-      <Container Type="Wrap" CellGap="8">
-        <Button Action="ThemeCreatorCancel" Content="Cancel" Interactive="{Binding ThemeCreatorCanEdit}" AccessibleName="Cancel custom theme changes" />
+      </Container>
       </Container>
     </Container>
     </If>

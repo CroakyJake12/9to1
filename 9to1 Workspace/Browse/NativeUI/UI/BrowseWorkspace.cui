@@ -180,20 +180,20 @@
             <Text id="BrowseExploreBriefText" Text="{Binding ExploreBriefText}" FontSize="13" TextWrapping="Wrap" />
           </Container>
         </Container>
-      <Container id="BrowseContentViewport" Type="Grid" Row="1" Column="0" ColumnSizes="1fr" RowSizes="1fr" MinHeight="180">
-        <Object Type="browse.engine" id="BrowseEngineView" MinHeight="180" AccessibleName="Original native browser engine surface" />
-        <Object Type="organise.conversation" id="BrowseOrganiseConversationHost" Column="0" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.OrganiseConversationOpen}" AccessibleName="Organise embedded conversation" />
-        <Object Type="task.effects" id="BrowseTaskEffectsHost" Column="0" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.TaskEffectsOpen}" AccessibleName="Task effect activity" />
-        <Object Type="blitz.workspace" id="BrowseBlitzHost" Column="0" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.BlitzOpen}" AccessibleName="Blitz computer-use" />
-        <Object Type="create.workspace" id="BrowseCreateHost" Column="0" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.CreateOpen}" AccessibleName="Create brief and candidates" />
-        <Object Type="work.document" id="BrowseWorkHost" Column="0" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.WorkOpen}" AccessibleName="Work document content context" />
-        <Object Type="editable.outputs" id="BrowseOutputsHost" Column="0" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.OutputsOpen}" AccessibleName="Editable outputs and change review" />
-        <Object Type="experiments.trials" id="BrowseExperimentsHost" Column="0" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.ExperimentsOpen}" AccessibleName="Experiment trials and selection" />
-        <Object Type="manage.tasks" id="BrowseManageHost" Column="0" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.ManageOpen}" AccessibleName="Manage task inventory and Spaces workbench" />
-        <Object Type="dev.contextual-agent" id="BrowseDevAgentHost" Column="0" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.DevAgentOpen}" AccessibleName="Development contextual Agent" />
-        <Object Type="organise.actions" id="BrowseActionsHost" Column="0" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.ActionsOpen}" AccessibleName="Organise composer and ACT-01 action review" />
-        <Object Type="intel.integrations" id="BrowseIntegrationsHost" Column="0" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.IntegrationsOpen}" AccessibleName="Integration management" />
-        <Container id="BrowseContextAgentPanel" Type="Vertical Stack" Column="0" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="8" IsVisible="{Binding Haven.ContextAgentOpen}" AccessibleName="Haven contextual agent">
+      <Container id="BrowseContentViewport" Type="Grid" Row="1" Column="0" ColumnSizes="1fr Auto" RowSizes="1fr" MinHeight="180">
+        <Object Type="browse.engine" id="BrowseEngineView" Column="0" MinHeight="180" AccessibleName="Original native browser engine surface" />
+        <Object Type="organise.conversation" id="BrowseOrganiseConversationHost" Column="1" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.OrganiseConversationOpen}" AccessibleName="Organise embedded conversation" />
+        <Object Type="task.effects" id="BrowseTaskEffectsHost" Column="1" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.TaskEffectsOpen}" AccessibleName="Task effect activity" />
+        <Object Type="blitz.workspace" id="BrowseBlitzHost" Column="1" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.BlitzOpen}" AccessibleName="Blitz computer-use" />
+        <Object Type="create.workspace" id="BrowseCreateHost" Column="1" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.CreateOpen}" AccessibleName="Create brief and candidates" />
+        <Object Type="work.document" id="BrowseWorkHost" Column="1" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.WorkOpen}" AccessibleName="Work document content context" />
+        <Object Type="editable.outputs" id="BrowseOutputsHost" Column="1" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.OutputsOpen}" AccessibleName="Editable outputs and change review" />
+        <Object Type="experiments.trials" id="BrowseExperimentsHost" Column="1" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.ExperimentsOpen}" AccessibleName="Experiment trials and selection" />
+        <Object Type="manage.tasks" id="BrowseManageHost" Column="1" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.ManageOpen}" AccessibleName="Manage task inventory and Spaces workbench" />
+        <Object Type="dev.contextual-agent" id="BrowseDevAgentHost" Column="1" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.DevAgentOpen}" AccessibleName="Development contextual Agent" />
+        <Object Type="organise.actions" id="BrowseActionsHost" Column="1" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.ActionsOpen}" AccessibleName="Organise composer and ACT-01 action review" />
+        <Object Type="intel.integrations" id="BrowseIntegrationsHost" Column="1" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" IsVisible="{Binding Haven.IntegrationsOpen}" AccessibleName="Integration management" />
+        <Container id="BrowseContextAgentPanel" Type="Vertical Stack" Column="1" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="8" IsVisible="{Binding Haven.ContextAgentOpen}" AccessibleName="Haven contextual agent">
           <Container id="BrowseContextAgentHeader" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
             <Container Type="Vertical Stack" CellGap="2">
               <Text Text="Haven contextual agent" FontSize="16" FontWeight="750" />
