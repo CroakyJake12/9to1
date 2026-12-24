@@ -184,7 +184,7 @@ Permitted statuses: `Discovered`, `Reproduced`, `In progress`, `Awaiting depende
 | `UI-004` | Chat | Active composer | White Stop circle (`send-button`) overlaps `<`, `>`, `⚙` buttons | P0 | 01 | Implemented (`ChatComposer.cui` shelf `128×44`, preview `24×24 @ x=74`; single-action centered verified in `verify-w12e/04-spaces.png`; multi-action pending live check) | `interface-engineering` |
 | `UI-005` | Chat | Active header & `...` menu | Displays `Model: Hf` and raw ID `dulche-local:local-...` (`D-0065`/`D-0070`) | P2 | 01, 17 | Discovered (real `dulche-local` dir name) | `interface-engineering` / `product-engineering` |
 | `UI-006` | Chat | Active response | `Working for 64s` empty body with no progress detail/recovery (`D-0070`) | P2 | 01 | Discovered | `product-engineering` / `interface-engineering` |
-| `UI-007` | Chat | Active / `...` menu | Unstyled floating `Recover conversation` button | P2 | 01, 17 | Discovered | `interface-engineering` |
+| `UI-007` | Chat | Active / `...` menu | Unstyled floating `Recover conversation` button | P2 | 01, 17 | Implemented (`ChatHavenScene.cs:860` bordered `12px`/`30px` pill) | `interface-engineering` |
 | `UI-008` | Chat | Specialists | Weak hierarchy (`Enabled` vs body, tiny blue link), sparse void, lonely `Return to conversation` | P2 | 02 | **Verified** (`verify-w13/06-chat-specialists.png`) | `interface-engineering` |
 | `UI-009` | Chat | Chat Groups empty | Bare `"No saved Chat groups are available."` text without icon/explanation/CTA | P2 | 03 | **Verified** (`verify-w13/05-chat-groups.png`) | `interface-engineering` |
 | `UI-010` | Chat | Focused composer | Harsh bright-blue outer focus ring; tight top padding around `"Ask anything"` | P2 | 04 | Discovered | `interface-engineering` |
@@ -201,10 +201,10 @@ Permitted statuses: `Discovered`, `Reproduced`, `In progress`, `Awaiting depende
 | `UI-021` | Shell | Notifications (1 unread) | Lowercase `chat` metadata, generous card gap, missing app icon | P3 | 12 | **Verified** (`verify-w12d/05-notifications.png`; source capitalized + `12px`/`28px`) | `interface-engineering` |
 | `UI-022` | Shell | Top bar `Ask` button | Label changes from `"Ask"` to raw `"Close"` when panel is open | P1 | 13, 14, 21 | **Verified** (`verify-w12b/04-ask-open.png`) | `interface-engineering` |
 | `UI-023` | Shell | Haven contextual agent | `"Ask about this page."` lacks input box border/hint; controls pushed far right; cramped `Spaces Details ×` pills | P2 | 13 | Discovered | `interface-engineering` |
-| `UI-024` | Shell | Profile menu | `"Account/User"` placeholder text when signed out | P3 | 15 | Discovered | `interface-engineering` |
+| `UI-024` | Shell | Profile menu | `"Account/User"` placeholder text when signed out | P3 | 15 | **Verified** (`verify-w14/03-profile.png` — `"Local profile"`) | `interface-engineering` |
 | `UI-025` | Shell | Profile menu > Browser Tools | Bright focus ring on `Browser Tools`, chunky engine/site pills inside 300px popover | P2 | 15 | Discovered | `interface-engineering` |
 | `UI-026` | Shell | Compact Model Picker | Duplicate outer grey `"Close"` button (`PanelShowHeaderClose` excludes only `_isNotificationPopover`, not `IsCompactModelPicker`) | P1 | 16 | **Verified** (`verify-w12b/03-model-picker.png`) | `interface-engineering` |
-| `UI-027` | Agent | Main workspace | Clones generic Chat (`"How can I help?"`) + utility sidebar (`Task Space Only`, disabled `Previous`/`Next`) | P1 | 18 | Discovered | `interface-engineering` |
+| `UI-027` | Agent | Main workspace | Clones generic Chat (`"How can I help?"`) + utility sidebar (`Task Space Only`, disabled `Previous`/`Next`) | P1 | 18 | **Verified** (`verify-w14b/01-agent.png` — `"What task should I work on?"`, `New task`/`Task history`) | `interface-engineering` |
 | `UI-028` | Study | Subjects / Planner | Sidebar active item (`Subjects` / `Planner`) not highlighted | P2 | 19, 20 | **Verified** (`verify-w13/04-study-planner.png`) | `interface-engineering` |
 | `UI-029` | Study | Subjects / Detail | Double primary blue buttons (`New Study session` + `Create subject` / edit) | P2 | 19, 22 | **Verified** (`verify-w12f/07-study.png`, `verify-w13/03-study-maths-card.png`) | `interface-engineering` |
 | `UI-030` | Study | Planner / Revision Bank | Sparse void (`"No saved items in this view yet."`), no card/CTA | P2 | 20, 21 | **Verified** (`verify-w13/02-study-home.png`, `04-study-planner.png`) | `interface-engineering` |
@@ -216,9 +216,9 @@ Permitted statuses: `Discovered`, `Reproduced`, `In progress`, `Awaiting depende
 | `UI-036` | Spaces | Space selector popover | Detached centered menu; mixed center-aligned & left-aligned rows | P1 | 27 | Discovered | `interface-engineering` |
 | `UI-037` | Apps | Work group grid | `Canvas` orphaned on row 5 alone under `Work` | P3 | 28 | Discovered | `interface-engineering` |
 | `UI-038` | Settings | Installed Apps | Sparse right pane (`Home app library` + unavailable copy) | P3 | 29 | Discovered | `interface-engineering` |
-| `UI-039` | Explore | Landing | Large empty center void | P2 | 30 | Discovered | `interface-engineering` |
+| `UI-039` | Explore | Landing | Large empty center void | P2 | 30 | **Verified** (`verify-w14/01-explore.png` — grounded heading, bordered pills, no redundant eyebrow) | `interface-engineering` |
 | `UI-040` | Shared | Disabled primary pills | Muddy low-contrast disabled blue pills (`Find an app`, `Ask AI`, `Create Specialist`, `Check and create`, etc.) | P2 | 30, 32, 34, 41 | **Verified** (`CuiDisabledPrimaryBrush`, `97/97` tests, `verify-w12d/01-automations.png`, `06-explore.png`) | `interface-engineering` |
-| `UI-041` | Dashboard | `audio.cpp-gguf` / Glance | Narrow card width, dense 2-line hardware string, `Your day at a glance` peek clipped | P2 | 31 | Discovered | `interface-engineering` |
+| `UI-041` | Dashboard | `audio.cpp-gguf` / Glance | Narrow card width, dense 2-line hardware string, `Your day at a glance` peek clipped | P2 | 31 | In progress (`effectiveColumns` added; CUI `Grid` column rebind still renders 1/3 width in `verify-w14/02-dashboard.png`) | `interface-engineering` |
 | `UI-042` | Files | Setup screen | Honest principal refusal; refine card spacing/copy clarity without altering guard | P3 | 33 | Discovered | `interface-engineering` |
 | `UI-043` | Apps | Filters dropdown | Slight floating gap from trigger | P3 | 35 | Discovered | `interface-engineering` |
 | `UI-044` | Models | Discover catalogue | Raw `Hf` name; repeated `"Installation unverified"` pill x6; tight `Find or install models` | P2 | 36 | Discovered | `interface-engineering` |
@@ -228,8 +228,8 @@ Permitted statuses: `Discovered`, `Reproduced`, `In progress`, `Awaiting depende
 | `UI-048` | Build | Projects list | Duplicate `"Your development workspace"` eyebrow/subtitle; disabled `Open Space`, `Previous`/`Next` on empty list | P2 | 40 | Discovered | `interface-engineering` (coordinate w/ `product-engineering`) |
 | `UI-049` | Build | New project | Legacy `"Game (Godot)"` copy; large dead disabled Rust/Website boxes; muddy disabled CTA | P2 | 41 | Discovered | `interface-engineering` + `games-unreal` + `product-engineering` |
 | `UI-050` | Build | Open project | Duplicate empty `"Your projects"` section below | P3 | 42 | Discovered | `interface-engineering` |
-| `UI-051` | Write | Editor canvas | Duplicate `Library` + `Save` floating pills inside canvas body | P1 | 44 | Discovered | `interface-engineering` |
-| `UI-052` | Write | Editor page | Dark page box way too narrow (~420px on `1920px`); `"1 of 1 · v0"` | P2 | 44 | Discovered | `interface-engineering` |
+| `UI-051` | Write | Editor canvas | Duplicate `Library` + `Save` floating pills inside canvas body | P1 | 44 | **Verified** (`verify-w14/06-write-editor.png` — calm ghost inline `Library`/`Save` preserving `WritePageTests`; ghost `Insert` implemented) | `interface-engineering` |
+| `UI-052` | Write | Editor page | Dark page box way too narrow (~420px on `1920px`); `"1 of 1 · v0"` | P2 | 44 | **Verified** (`verify-w14/06-write-editor.png` — 96-DPI `686px` centered page; `"1 section"` pluralisation implemented) | `interface-engineering` |
 | `UI-053` | Write | Start surface | Sparse (`+ Blank document` only); lacks search recent, Templates, separated Open/Import, location/availability (`D-0044`/`D-0052`) | P2 | 45 | Discovered | `interface-engineering` |
 | `UI-054` | Present | Status bar | Duplicate `Fit` control (`Fit` + `+` + `Fit`) | P2 | 46 | **Verified** (`verify-w12f/04-present-start.png`) | `interface-engineering` |
 | `UI-055` | Present | Toolbar | Low-contrast dark text on pink `+ Add slide` | P2 | 46 | **Verified** (`verify-w12f/04-present-start.png`) | `interface-engineering` |
@@ -237,10 +237,10 @@ Permitted statuses: `Discovered`, `Reproduced`, `In progress`, `Awaiting depende
 | `UI-057` | Present | Notes pane | Duplicate `"Slide Notes"` label | P3 | 46 | **Verified** (`verify-w12f/04-present-start.png`) | `interface-engineering` |
 | `UI-058` | Present | Toolbar | `Insert` button remains pink while menu is closed | P2 | 46 | **Verified** (`verify-w12f/04-present-start.png`) | `interface-engineering` |
 | `UI-059` | Present | Insert menu | Slight top gap from trigger | P3 | 47 | Discovered | `interface-engineering` |
-| `UI-060` | Boards | Paragraph dropdown | Opens scrolled to bottom (`Heading 5/6/Paragraph`) | P2 | 49 | Discovered | `interface-engineering` |
-| `UI-061` | Boards | Toolbar / Sidebar | Purple circular focus ring clipping `⌄` chevron; `+ Add` sidebar button tight on left | P2 | 49 | In progress (`+ Add` centered verified in `verify-w13b/03-boards-editor.png`; focus ring pending) | `interface-engineering` |
+| `UI-060` | Boards | Paragraph dropdown | Opens scrolled to bottom (`Heading 5/6/Paragraph`) | P2 | 49 | **Verified** (`verify-w14b/02-boards-paragraph.png` — `Paragraph`, `Heading 1`, `Heading 2`) | `interface-engineering` |
+| `UI-061` | Boards | Toolbar / Sidebar | Purple circular focus ring clipping `⌄` chevron; `+ Add` sidebar button tight on left | P2 | 49 | **Verified** (`verify-w13b/03`, `verify-w14b/03` — `+ Add` centered, focus ring clean around `Paragraph ▾`) | `interface-engineering` |
 | `UI-062` | Boards | Board menu | Slight overlap on toolbar `+ Add` | P3 | 51 | Discovered | `interface-engineering` |
-| `UI-063` | Boards | Highlight color menu | Missing color swatch dots beside color names | P2 | 53 | Discovered | `interface-engineering` |
+| `UI-063` | Boards | Highlight color menu | Missing color swatch dots beside color names | P2 | 53 | Implemented (`swatch:` vector resolver in `BoardsCuiIconResolver.cs` + `BoardsAdaptiveToolbar.cui`; visual screenshot pending at full width) | `interface-engineering` |
 | `UI-064` | Boards | Font dropdown | Lists Windows fonts (`Segoe UI`, `Times New Roman`, `Cascadia Mono`, `Inter`) and omits bundled `Montserrat` | P2 | 54 | **Verified** (`verify-w13b/04-boards-fonts.png`) | `interface-engineering` |
 | `UI-065` | Shared | Literal small `FontSize<=11` | `251` of `518` literal `FontSize="8..11"` overrides upgraded to `12` across 41 owned `.cui` files (`0` build errors; verified in `verify-w13/08-models.png`). Remaining: `GamesWorkspace.cui` (157), `Dev/UI/Developer*.cui` (87), `action-shelf-position` dots (1). | P2 | All | In progress (owned clean files complete; coord `games-unreal` & `product-engineering`) | `interface-engineering` |
 | `UI-066` | Work | `CaptureActiveWorkDocument()` | Fallback reports `"Write · Write | current | Current view"` | P2 | — | Implemented (`App.UnifiedWorkspaceHost.cs:715` returns `null` for Write Start) | `interface-engineering` |

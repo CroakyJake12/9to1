@@ -91,14 +91,16 @@ public sealed partial class NewDashboardPage
 
     private void PublishRecommendedModelRows()
     {
-        _dashboardBindings.Set("ModelColumns", string.Join(" ", Enumerable.Repeat("1fr", _modelColumns)));
-        _dashboardBindings.Set("RecommendedModels", (_modelSnapshot?.Models ?? []).Select((model, index) =>
+        var models = _modelSnapshot?.Models ?? [];
+        var effectiveColumns = Math.Max(1, Math.Min(_modelColumns, models.Count == 0 ? 1 : models.Count));
+        _dashboardBindings.Set("ModelColumns", string.Join(" ", Enumerable.Repeat("1fr", effectiveColumns)));
+        _dashboardBindings.Set("RecommendedModels", models.Select((model, index) =>
             new Dictionary<string, object?>
             {
                 ["Key"] = model.Key, ["Name"] = model.Name, ["Publisher"] = model.Publisher,
                 ["Format"] = model.Format, ["DownloadSize"] = model.DownloadSize,
                 ["FitLabel"] = model.FitLabel, ["Explanation"] = model.Fit.Explanation,
-                ["Row"] = index / _modelColumns, ["Column"] = index % _modelColumns
+                ["Row"] = index / effectiveColumns, ["Column"] = index % effectiveColumns
             }).ToArray());
     }
 

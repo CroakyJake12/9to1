@@ -309,8 +309,18 @@ internal sealed partial class ChatHavenScene : IDisposable
         ManageAttachments.SetValue(HavenProperties.Visibility, hasAttachments ? HavenVisibility.Visible : HavenVisibility.Collapsed);
     }
 
-    public void SetTaskMode(bool enabled) =>
+    public void SetTaskMode(bool enabled)
+    {
         TaskActions.SetValue(HavenProperties.Visibility, enabled ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        var texts = EmptyState.DescendantsAndSelf().OfType<HavenText>().ToArray();
+        if (texts.Length >= 2)
+        {
+            texts[0].Content = enabled ? "What task should I work on?" : "How can I help?";
+            texts[1].Content = enabled
+                ? "Describe a goal, attach context, and review progress and approvals as it runs."
+                : "Start a conversation or attach context below.";
+        }
+    }
 
     /// <summary>Shows or hides the genuine CUI "Manage local models" recovery action next to the
     /// chat status. It is a routing affordance only: it requests the shared Home local-model
@@ -848,7 +858,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                   <Container Name="ContextCard" Layout="Vertical" Width="100%" HorizontalAlignment="Center" Gap="6px" Padding="12px 14px" Visibility="Collapsed">
                     <Container Name="ContextHeaderRow" Layout="Horizontal" Width="100%" Gap="8px">
                       <Button Name="ContextToggle" Variant="Ghost" Content="Show context" MinHeight="30px" />
-                      <Text Name="ContextSummary" Content="" FontSize="11" Foreground="TextSecondary" VerticalAlignment="Center" Visibility="Collapsed" />
+                      <Text Name="ContextSummary" Content="" FontSize="12" Foreground="TextSecondary" VerticalAlignment="Center" Visibility="Collapsed" />
                       <Button Name="ContextClose" Variant="Ghost" Content="Close" MinHeight="30px" />
                     </Container>
                     <Container Name="ContextBody" Layout="Vertical" Width="100%" MaxHeight="260px" Overflow="Scroll" Clip="true" Gap="4px" Visibility="Collapsed" />
@@ -857,10 +867,10 @@ internal sealed partial class ChatHavenScene : IDisposable
                     <Button Name="NewTask" Variant="Ghost" Content="New task" MinHeight="34px" />
                     <Button Name="TaskHistory" Variant="Ghost" Content="Task history" MinHeight="34px" />
                   </Container>
-                  <Button Name="ResolveProblems" Variant="Ghost" Content="Recover conversation" FontSize="11" MinHeight="26px" HorizontalAlignment="End" Visibility="Collapsed" />
-                  <Text Name="Status" Content="" FontSize="11" Foreground="TextSecondary" HorizontalAlignment="Center" Visibility="Collapsed" />
+                  <Button Name="ResolveProblems" Variant="Ghost" Content="Recover conversation" FontSize="12" MinHeight="30px" Padding="12px 6px" Background="SurfaceRaised" BorderColor="Border" BorderWidth="1px" Radius="12px" HorizontalAlignment="End" Visibility="Collapsed" />
+                  <Text Name="Status" Content="" FontSize="12" Foreground="TextSecondary" HorizontalAlignment="Center" Visibility="Collapsed" />
                   <NativeHost Name="RecoveryHost" Width="100%" MinHeight="32px" HorizontalAlignment="Center" Visibility="Collapsed" />
-                  <Text Name="AttachmentStatus" Content="" FontSize="11" Foreground="TextSecondary" HorizontalAlignment="Center" Visibility="Collapsed" />
+                  <Text Name="AttachmentStatus" Content="" FontSize="12" Foreground="TextSecondary" HorizontalAlignment="Center" Visibility="Collapsed" />
                   <Button Name="ManageAttachments" Variant="Ghost" Content="Manage attachments" MinHeight="32px" HorizontalAlignment="Center" Visibility="Collapsed" />
                   <Container Name="QueuedMessagesPill" Layout="Horizontal" HorizontalAlignment="Start" Background="SurfaceRaised" Padding="6px 12px" Radius="16px" Visibility="Collapsed">
                     <Text Name="QueuedMessagesLabel" Content="" FontSize="12" FontWeight="600" Foreground="TextPrimary" />

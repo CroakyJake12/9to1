@@ -741,16 +741,17 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
 
         SectionGeometry GeometryFor(NotesSection section)
         {
+            const double pointsToDip = 96d / 72d;
             var setup = _editor!.EffectivePageSetup(section);
-            var authoredWidth = Math.Max(360, setup.WidthPoints * _zoom);
-            var height = Math.Max(480, setup.HeightPoints * _zoom);
+            var authoredWidth = Math.Max(360, setup.WidthPoints * pointsToDip * _zoom);
+            var height = Math.Max(480, setup.HeightPoints * pointsToDip * _zoom);
             var width = twoUp
                 ? Math.Min(authoredWidth, Math.Max(260, (viewportWidth - pageGap - 24) / 2))
                 : authoredWidth;
-            var ml = Math.Clamp(setup.MarginLeftPoints * _zoom, 18 * _zoom, width * .32);
-            var mr = Math.Clamp(setup.MarginRightPoints * _zoom, 18 * _zoom, width * .32);
-            var mt = Math.Clamp(setup.MarginTopPoints * _zoom, 18 * _zoom, height * .25);
-            var mb = Math.Clamp(setup.MarginBottomPoints * _zoom, 18 * _zoom, height * .25);
+            var ml = Math.Clamp(setup.MarginLeftPoints * pointsToDip * _zoom, 18 * _zoom, width * .32);
+            var mr = Math.Clamp(setup.MarginRightPoints * pointsToDip * _zoom, 18 * _zoom, width * .32);
+            var mt = Math.Clamp(setup.MarginTopPoints * pointsToDip * _zoom, 18 * _zoom, height * .25);
+            var mb = Math.Clamp(setup.MarginBottomPoints * pointsToDip * _zoom, 18 * _zoom, height * .25);
             return new SectionGeometry(section, width, height, ml, mr, mt, mb, Math.Max(120, width - ml - mr));
         }
 

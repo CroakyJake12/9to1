@@ -40,6 +40,18 @@ public static class BoardsCuiIconResolver
                 BoardsBrandObservers.GetValue(imageControl, static control => new BoardsBrandAppearanceObserver(control)).Start();
             return image;
         }
+        if (source.StartsWith("swatch:", StringComparison.Ordinal))
+        {
+            var spec = source[7..];
+            var stroke = target.TryFindResource("CuiLineBrush", out var line) && line is IBrush b ? b : Brushes.Gray;
+            var isNone = string.Equals(spec, "none", StringComparison.OrdinalIgnoreCase);
+            IBrush fill = !isNone && Color.TryParse(spec, out var swatchColor) ? new SolidColorBrush(swatchColor) : Brushes.Transparent;
+            var group = new DrawingGroup();
+            group.Children.Add(new GeometryDrawing { Brush = fill, Pen = new Pen(stroke, 1.2), Geometry = new EllipseGeometry(new Rect(1, 1, 12, 12)) });
+            if (isNone)
+                group.Children.Add(new GeometryDrawing { Pen = new Pen(stroke, 1.4), Geometry = new LineGeometry(new Point(3, 11), new Point(11, 3)) });
+            return new DrawingImage(group);
+        }
         if (!source.StartsWith("icon:", StringComparison.Ordinal)) return null;
         if (!target.TryFindResource("CuiTextBrush", out var resource) || resource is not IBrush)
             throw new InvalidOperationException("A Boards catalog icon requires the scoped CUI text brush.");
