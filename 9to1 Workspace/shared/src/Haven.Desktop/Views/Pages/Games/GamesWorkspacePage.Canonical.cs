@@ -541,6 +541,7 @@ internal sealed partial class GamesWorkspacePage
         var project = await _canonicalStore.CreateAsync(parent, name, request.View,
             GameEngineFoundation.PinnedUe6Revision, token);
         var root = Path.Combine(parent, name);
+        var ue6Project = await GamesUe6ProjectScaffold.EnsureAsync(root, null, token);
         var stage = await _canonicalStore.StageAsync(root, token);
         _canonicalProjectRoot = root;
         _canonicalProject = project;
@@ -561,8 +562,9 @@ internal sealed partial class GamesWorkspacePage
         _canonicalSelectedProperty = null;
         _canonicalPropertyShown = null;
         Input("canonical-asset-path").Text = "";
-        _canonicalNotice = "Created the canonical .9to1game project and staged " + stage.Map.Length +
-            " items. No UE6 editor binary is built, so the project cannot open in the editor or Play yet.";
+        _canonicalNotice = "Created the canonical .9to1game project, its UE6 project skeleton (" +
+            Path.GetFileName(ue6Project.ProjectFile) + " + /" + ue6Project.ContentPluginName + "/) and staged " +
+            stage.Map.Length + " items. Editor launch and Play are not verified from this panel yet.";
         AddCanonicalListing(_canonicalListings, new GamesCanonicalProjectListing(root, project.Name, project.Id, true, null));
         _canonicalListings = _canonicalListings.OrderBy(listing => listing.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(listing => listing.Root, StringComparer.Ordinal).ToList();
@@ -572,7 +574,8 @@ internal sealed partial class GamesWorkspacePage
         _activeView = "projects";
         Present();
         Label("status", "Created the UE6 canonical project " + name + " in " + root +
-            ". It is staged as derived data only; no editor opened and Play is unavailable.");
+            " with its UE6 project skeleton " + Path.GetFileName(ue6Project.ProjectFile) +
+            ". Canonical files are staged as derived data; editor launch and Play are not verified yet.");
         return project;
     }
 

@@ -75,6 +75,12 @@ internal static class Program
                     await store.SetPropertyAsync(args[1], args[2], args[3], args[4], args[5], Scalar(args[6]), token);
                     Console.WriteLine("property " + args[5] + " set");
                     return 0;
+                case "scaffold-ue6":
+                    Require(args, 2, "scaffold-ue6 <projectRoot> [editorBridgeSourceDirectory]");
+                    var scaffolded = await GamesUe6ProjectScaffold.EnsureAsync(args[1], args.Length > 2 ? args[2] : null, token);
+                    Console.WriteLine("ue6_project file=" + scaffolded.ProjectFile + " contentPlugin=" + scaffolded.ContentPluginName +
+                        " folder=" + scaffolded.ContentPluginFolder + " map=" + scaffolded.DefaultMapPath);
+                    return 0;
                 case "add-component":
                     Require(args, 7, "add-component <projectRoot> <scenePath> <entityId> <type> <name> <reference>");
                     var addedComponent = await store.AddComponentAsync(args[1], args[2], args[3], args[4], args[5], args[6], token);
@@ -569,6 +575,7 @@ internal static class Program
               attach-csharp <projectRoot> <scenePath> <entityId> <name> <scriptPath> <property=value>...
               set-property <projectRoot> <scenePath> <entityId> <componentId> <key> <value>
               entities <projectRoot> <scenePath>
+              scaffold-ue6 <projectRoot> [editorBridgeSourceDirectory]
               add-component <projectRoot> <scenePath> <entityId> <type> <name> <reference>
               remove-component <projectRoot> <scenePath> <entityId> <componentId>
               rename-entity <projectRoot> <scenePath> <entityId> <newName>
