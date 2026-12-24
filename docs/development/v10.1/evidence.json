@@ -2396,6 +2396,16 @@
       "V10-REQ-02178",
       "V10-REQ-02179",
       "V10-REQ-02180"
+    ],
+    "train.scope-workspace-configuration": [
+      "V10-REQ-02183",
+      "V10-REQ-02184",
+      "V10-REQ-02185",
+      "V10-REQ-02186",
+      "V10-REQ-02187",
+      "V10-REQ-02188",
+      "V10-REQ-02189",
+      "V10-REQ-02190"
     ]
   },
   "product_checks": [

@@ -327,6 +327,7 @@ public sealed class VerificationRunner
         await Add(checks, "story.steps-linked-activities", StoryStepsLinkedActivitiesAsync).ConfigureAwait(false);
         await Add(checks, "story.route-conditions-validation", StoryRouteConditionsValidationAsync).ConfigureAwait(false);
         await Add(checks, "story.preview-publication-reading", StoryPreviewPublicationReadingAsync).ConfigureAwait(false);
+        await Add(checks, "train.scope-workspace-configuration", TrainScopeWorkspaceConfigurationAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -54261,6 +54262,247 @@ public sealed class VerificationRunner
         !v.ResumeOmitsStepResponsesRepeatsActivityOnRetryOrLosesProgressOnBlockedSource &&
         !v.NewRevisionAutoMigratesAttemptsMigrationReviewIncompleteOrNewAttemptLosesPrevious &&
         !v.CompletionOmitsOutcomeHistoryActionsConflatesRestartWithClearOrClearDeletesSequenceActivities;
+
+    private async Task<string> TrainScopeWorkspaceConfigurationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<TrainView> TrainAsync(TrainRequest request) =>
+            await rt.Train.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await TrainAsync(new TrainRequest("OpenTrain")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Train workspace and configuration" &&
+               all.Action == "OpenTrain" && all.SelectedRun == "run-4" &&
+               all.SelectedCandidate == "candidate-2" && all.SelectedDataset == "dataset-7" &&
+               all.SelectedCheckpoint == "checkpoint-3" &&
+               all.PrimaryViews.SequenceEqual(
+                   ["Overview", "Setup", "Run", "Episodes", "Candidate", "Checkpoints", "Preferences"],
+                   StringComparer.Ordinal) &&
+               all.SetupViews.SequenceEqual(
+                   ["Data & eligibility", "Rewards", "Update lineage", "Evaluation plan",
+                    "Run & recovery", "Retention", "Method & adapter"], StringComparer.Ordinal) &&
+               all.SelectedView == "Overview" && all.TrainDistinctAppAndApprovedScope &&
+               all.HomeNavigationRetainedWithModelsSelected &&
+               all.HeadingHasTrainLabelTitleSubtitle &&
+               all.PrimaryAndSetupRowsHorizontallyScrollableWithTouchTargets &&
+               all.ViewsShareIdentitiesAndSwitchDoesNotStartOrPromoteOrChangeRoute &&
+               all.DreamingPolicyReachedViaMoonSettingsSurface &&
+               all.OverviewSummaryCards.SequenceEqual(
+                   ["Current run", "Serving checkpoint", "Dreaming"], StringComparer.Ordinal) &&
+               all.OverviewExplanatoryCards.SequenceEqual(
+                   ["Start with an exact target", "Evaluate before promotion"], StringComparer.Ordinal) &&
+               all.CurrentRunLabel == "No run started" &&
+               all.ServingCheckpointValue == "checkpoint-3 serving" &&
+               all.DreamingState == "Waiting for idle" &&
+               all.OverviewActions.SequenceEqual(
+                   ["Set up fine-tuning", "Dreaming policy", "Inspect candidate", "Manage checkpoints"],
+                   StringComparer.Ordinal) &&
+               all.RecentWorkRows.SequenceEqual(
+                   ["run-4: No run started | Open run", "candidate-2: awaiting evaluation | Review",
+                    "Response preference pair-3 | Review pair"], StringComparer.Ordinal) &&
+               all.OverviewCardsEqualAndReflectOwningRecords &&
+               all.UnstartedRunReadsNoRunStarted &&
+               !all.PendingCandidateShownAsVerifiedImprovement &&
+               all.NarrowLayoutStacksCardsWithoutLosingActions &&
+               all.SchedulerConditionCallout == "Waiting for idle; configuration rev-3 saved" &&
+               all.DreamingShowsSchedulerCalloutBelowHeading &&
+               all.DreamingEnableRowWithMoonButton && all.FirstUseEnableHeading == "Set up Dreaming" &&
+               all.FirstUseEnableOpensSetupWithAllFieldsAndSaveEnable &&
+               all.MissingTargetReviewerDatasetOrLimitShowsAttentionCallout &&
+               !all.DreamingInvalidConfiguration &&
+               all.SaveAndEnableCommitsConfigurationAndWaitsForIdle &&
+               !all.DreamingSaveStartsEpisodeImmediately &&
+               all.AlreadyConfiguredDeviceCanEnableSavedPolicy &&
+               all.DisablePreventsAdmissionPreservesCheckpointsNoDeletionOrPromotion &&
+               all.SetupCards.SequenceEqual(
+                   ["Target & independent review", "Eligible data"], StringComparer.Ordinal) &&
+               all.WorkflowOptions.SequenceEqual(
+                   ["Fine-tuning", "Dreaming", "Evaluation", "Checkpoint management"], StringComparer.Ordinal) &&
+               all.Workflow == "Fine-tuning" &&
+               all.TrainingTargets.SequenceEqual(
+                   ["Qwen3.8 base", "Compatible base alternative"], StringComparer.Ordinal) &&
+               all.TrainingTarget == "Qwen3.8 base" && all.SelectedMethod == "LoRA" &&
+               all.AdapterIdentity == "adapter:alpha" && all.AdapterRevision == "rev-2" &&
+               all.CompatibleBase == "Qwen3.8 base" &&
+               all.NoAdapterExplanation == "Original compatible training target remains available" &&
+               all.SetupPlacesTargetReviewExceptEligibleData &&
+               all.SelectedMethodAdapterBlockShowsMethodAdapterRevisionBase &&
+               all.AdapterTargetMismatchPromptsCorrectTargetAndBlocksAdmission &&
+               !all.ChoosingAdapterSilentlyChangesTarget &&
+               all.TargetPropertyRows.SequenceEqual(
+                   ["Adapter: adapter:alpha rev-2", "Backend: CUDA", "Inspect target capabilities"],
+                   StringComparer.Ordinal) &&
+               all.CapabilityDrawerSections.SequenceEqual(
+                   ["Target", "Weights available", "Training method", "Inference selection", "Review"],
+                   StringComparer.Ordinal) &&
+               all.TrainingCapabilityDrawerInspectableAndHostedInferenceUnsupported &&
+               all.PromotionOptions.SequenceEqual(
+                   ["Manual review", "Automatic after declared gates"], StringComparer.Ordinal) &&
+               all.SelectedPromotionPolicy == "Manual review" &&
+               all.ReviewerOwnRoleAndRouteAndPromotionChoices &&
+               all.AdmissionCapturesBaseMethodAdapterRevisionBackendReviewerPromotion &&
+               !all.LaterSetupEditsRedirectExistingRun &&
+               all.EligibleDataCheckboxes.SequenceEqual(
+                   ["Practice scenarios", "Eligible response preferences"], StringComparer.Ordinal) &&
+               all.EligibleDataSeparatePracticeAndPreferenceConsent &&
+               all.DataEligibilityOpensDetailedScope &&
+               all.CollectionRows.SequenceEqual(
+                   ["Include: checked | Course notes | kind: notes rev-4 source-family: course | eligibility: eligible | Partition: Train | Access: Revoke source",
+                    "Include: disabled | Temporary uploads | kind: upload source-family: temp | eligibility: temporary origin disabled | Partition: Validation | Access: unavailable",
+                    "Include: disabled | Unauthorised drive | kind: drive source-family: drive | eligibility: unauthorised | Partition: Held-out | Access: unavailable"],
+                   StringComparer.Ordinal) &&
+               all.CollectionDesktopColumns == 4 &&
+               all.TemporaryOriginOrUnauthorisedSourcesDisabledWithReasons &&
+               all.NarrowCollectionRowsStackedWithVisibleControls &&
+               all.DataPolicyActions.SequenceEqual(
+                   ["Save data policy", "Discard changes", "Create snapshot"], StringComparer.Ordinal) &&
+               all.SaveValidatesTrainAndHeldOutFamiliesNoFamilyCrossing &&
+               all.SnapshotRetainedProperties.SequenceEqual(
+                   ["Source revisions", "Authorised transformations", "Family-level partitioning",
+                    "Exclusions", "Consent revision"], StringComparer.Ordinal) &&
+               all.CreateSnapshotRetainsRevisionsTransformationsPartitioningExclusionsConsent &&
+               all.SnapshotListItems.SequenceEqual(
+                   ["dataset-7 rev-1: 2 Train, 1 Validation"], StringComparer.Ordinal) &&
+               all.SnapshotListSelectableWithPropertiesBeside &&
+               all.RevokeSourceReview == "Review: revoke source Course notes; affects snapshots dataset-7 and serving config" &&
+               all.RevokeSourceActions.SequenceEqual(["Cancel", "Revoke source"], StringComparer.Ordinal) &&
+               all.RevokeSourcePreventsAdmissionInvalidatesSnapshotsQuarantinesCandidates &&
+               !all.RevokeDeletesOriginalSourceOrClaimsEraseWeightInfluence &&
+               all.PreferenceConsentSeparateFromSourceSelectionOrVoting &&
+               all.DeviceAllocationFields.SequenceEqual(
+                   ["Named device", "Memory ceiling (GiB)", "Power ceiling (W)",
+                    "Temperature ceiling (°C)", "User inactivity (minutes)"], StringComparer.Ordinal) &&
+               all.SavedAllocationRows.SequenceEqual(
+                   ["Saved revision rev-3", "Requested memory 16 GiB", "Effective allocation 16 GiB",
+                    "Foreground-work handling: pause background learning"], StringComparer.Ordinal) &&
+               all.DeviceAllocationCardBelowSetupCardsWithLabelledFields &&
+               all.SavedAllocationStateUsesRowsOrExplanatoryText &&
+               all.AllocationActions.SequenceEqual(
+                   ["Save configuration", "Cancel changes"], StringComparer.Ordinal) &&
+               all.SaveValidatesTargetDataAndResourceCombinationCreatesRevision &&
+               all.UnavailableAllocationExplainedBeforeSave &&
+               all.ValidationMessagesAboveFormWithEnteredValuesPreserved &&
+               all.CancelRestoresLastSavedAndStartsNoRun &&
+               all.NarrowFieldsLabelledOneColumn &&
+               all.MultiGpuUsedOnlyWhenActualBackendSupportsDistribution &&
+               all.MissingBridgeBoundedDevelopmentObjectiveVerifiedBeforeUse &&
+               all.ReducedFallbackLabelledAndPreservesProgress &&
+               !all.CombinedMemoryClaimedUnifiedAddressSpaceWithoutProof &&
+               !all.ResourceAdmissionBypassesThermalPowerMemorySecurity &&
+               all.DreamingLifecycleStates.SequenceEqual(
+                   ["Disabled", "Waiting for idle", "Running", "Paused", "Blocked"], StringComparer.Ordinal) &&
+               all.DreamingLearningControlRows.SequenceEqual(
+                   ["Dreaming enable/disable row", "Learn from response preferences", "Training data",
+                    "Promotion", "Edit configuration", "Preference evidence"], StringComparer.Ordinal) &&
+               all.DreamingResourcePolicyRows.SequenceEqual(
+                   ["Configuration", "Target", "Review route", "Memory ceiling", "Foreground work",
+                    "Hosted-weight support"], StringComparer.Ordinal) &&
+               all.DreamingActions.SequenceEqual(
+                   ["Open Train", "Pause Dreaming", "Current run", "Resume Dreaming"], StringComparer.Ordinal) &&
+               all.DreamingStatusState == "Waiting for idle" &&
+               all.DreamingSettingsSurfaceHasNavigationTitleSubtitleAndOpenTrain &&
+               all.DreamingStatusCalloutShowsStateAndRevisionOrFirstUse &&
+               all.DreamingTwoCardsLearningControlsAndResourcePolicy &&
+               all.PausePreventsNewEpisodesRetainsCheckpoint &&
+               all.ResumeReturnsSchedulerToIdleEligibility &&
+               all.PauseUnavailableWhileDisabled &&
+               all.AiAndComputerMustBothSatisfyPolicyUnknownUnavailableNotIdle &&
+               trainAll(all) && trainNone(all),
+            "Train scope/workspace/configuration did not satisfy navigation primary/setup view rows/shared identities/no work on switch/Dreaming Settings route, overview equal summary cards/explanatory cards/actions/recent owning records/No run started/unverified candidate/narrow stacking, Dreaming first-use setup/Save & enable attention/no immediate episode/disable preserves checkpoints, Target & review/selected method-adapter block/mismatch blocks admission/adapter doesn't change target/capability drawer/hosted inference unsupported/promotion choices/admission captures configuration, Eligible data checkboxes/detailed scope/four-column collections/disabled unauthorised reasons/narrow stacked/save family validation/snapshot properties/selectable list/revoke review non-destructive/consent separate, Device allocation fields/saved rows/validation/cancel/narrow/multi-GPU proven/fallback/no bypass, or Dreaming lifecycle states/controls/resource policy rows/actions/pause checkpoint/resume idle/disabled pause unavailable/policy observations");
+
+        var wrong = await TrainAsync(new TrainRequest("",
+            SelectedRun: "", SelectedCandidate: "", SelectedDataset: "", SelectedCheckpoint: "",
+            PrimaryViews: [], SetupViews: [], SelectedView: "Other",
+            TrainDistinctAppAndApprovedScope: false, HomeNavigationRetainedWithModelsSelected: false,
+            HeadingHasTrainLabelTitleSubtitle: false,
+            PrimaryAndSetupRowsHorizontallyScrollableWithTouchTargets: false,
+            ViewsShareIdentitiesAndSwitchDoesNotStartOrPromoteOrChangeRoute: false,
+            DreamingPolicyReachedViaMoonSettingsSurface: false, OverviewSummaryCards: [],
+            OverviewExplanatoryCards: [], CurrentRunLabel: "", ServingCheckpointValue: "",
+            DreamingState: "", OverviewActions: [], RecentWorkRows: [],
+            OverviewCardsEqualAndReflectOwningRecords: false,
+            UnstartedRunReadsNoRunStarted: false,
+            PendingCandidateShownAsVerifiedImprovement: true,
+            NarrowLayoutStacksCardsWithoutLosingActions: false, SchedulerConditionCallout: "",
+            DreamingShowsSchedulerCalloutBelowHeading: false,
+            DreamingEnableRowWithMoonButton: false, FirstUseEnableHeading: "",
+            FirstUseEnableOpensSetupWithAllFieldsAndSaveEnable: false,
+            MissingTargetReviewerDatasetOrLimitShowsAttentionCallout: false,
+            DreamingInvalidConfiguration: true, SaveAndEnableCommitsConfigurationAndWaitsForIdle: true,
+            DreamingSaveStartsEpisodeImmediately: true,
+            AlreadyConfiguredDeviceCanEnableSavedPolicy: false,
+            DisablePreventsAdmissionPreservesCheckpointsNoDeletionOrPromotion: false,
+            SetupCards: [], WorkflowOptions: [], Workflow: "", TrainingTargets: [],
+            TrainingTarget: "", SelectedMethod: "", AdapterIdentity: "", AdapterRevision: "",
+            CompatibleBase: "", NoAdapterExplanation: "",
+            SetupPlacesTargetReviewExceptEligibleData: false,
+            SelectedMethodAdapterBlockShowsMethodAdapterRevisionBase: false,
+            AdapterTargetMismatchPromptsCorrectTargetAndBlocksAdmission: false,
+            ChoosingAdapterSilentlyChangesTarget: true, TargetPropertyRows: [],
+            CapabilityDrawerSections: [],
+            TrainingCapabilityDrawerInspectableAndHostedInferenceUnsupported: false,
+            PromotionOptions: [], SelectedPromotionPolicy: "",
+            ReviewerOwnRoleAndRouteAndPromotionChoices: false,
+            AdmissionCapturesBaseMethodAdapterRevisionBackendReviewerPromotion: false,
+            LaterSetupEditsRedirectExistingRun: true, EligibleDataCheckboxes: [],
+            EligibleDataSeparatePracticeAndPreferenceConsent: false,
+            DataEligibilityOpensDetailedScope: false, CollectionRows: [],
+            CollectionDesktopColumns: 2,
+            TemporaryOriginOrUnauthorisedSourcesDisabledWithReasons: false,
+            NarrowCollectionRowsStackedWithVisibleControls: false, DataPolicyActions: [],
+            SaveValidatesTrainAndHeldOutFamiliesNoFamilyCrossing: false,
+            SnapshotRetainedProperties: [],
+            CreateSnapshotRetainsRevisionsTransformationsPartitioningExclusionsConsent: false,
+            SnapshotListItems: [], SnapshotListSelectableWithPropertiesBeside: false,
+            RevokeSourceReview: "", RevokeSourceActions: [],
+            RevokeSourcePreventsAdmissionInvalidatesSnapshotsQuarantinesCandidates: false,
+            RevokeDeletesOriginalSourceOrClaimsEraseWeightInfluence: true,
+            PreferenceConsentSeparateFromSourceSelectionOrVoting: false,
+            DeviceAllocationFields: [], SavedAllocationRows: [],
+            DeviceAllocationCardBelowSetupCardsWithLabelledFields: false,
+            SavedAllocationStateUsesRowsOrExplanatoryText: false, AllocationActions: [],
+            SaveValidatesTargetDataAndResourceCombinationCreatesRevision: false,
+            UnavailableAllocationExplainedBeforeSave: false,
+            ValidationMessagesAboveFormWithEnteredValuesPreserved: false,
+            CancelRestoresLastSavedAndStartsNoRun: false, NarrowFieldsLabelledOneColumn: false,
+            MultiGpuUsedOnlyWhenActualBackendSupportsDistribution: false,
+            MissingBridgeBoundedDevelopmentObjectiveVerifiedBeforeUse: false,
+            ReducedFallbackLabelledAndPreservesProgress: false,
+            CombinedMemoryClaimedUnifiedAddressSpaceWithoutProof: true,
+            ResourceAdmissionBypassesThermalPowerMemorySecurity: true,
+            DreamingLifecycleStates: [], DreamingLearningControlRows: [],
+            DreamingResourcePolicyRows: [], DreamingActions: [], DreamingStatusState: "Unknown",
+            DreamingSettingsSurfaceHasNavigationTitleSubtitleAndOpenTrain: false,
+            DreamingStatusCalloutShowsStateAndRevisionOrFirstUse: false,
+            DreamingTwoCardsLearningControlsAndResourcePolicy: false,
+            PausePreventsNewEpisodesRetainsCheckpoint: false,
+            ResumeReturnsSchedulerToIdleEligibility: false, PauseUnavailableWhileDisabled: false,
+            AiAndComputerMustBothSatisfyPolicyUnknownUnavailableNotIdle: false))
+            .ConfigureAwait(false);
+        Expect(wrong.SelectedRun.Length == 0 && !trainAll(wrong) && trainNone(wrong),
+            "Blank/partial Train navigation/overview/Dreaming/target/data/allocation/policy fields or prohibited unverified candidate/crossing families/destructive revoke/unavailable allocation unsaved/unified-memory claim/bypassed protections/unknown idle were treated as valid");
+
+        return "Train scope and workspace: Train is a distinct application for fine-tuning, Dreaming, evaluation and checkpoint management (general pretraining and arbitrary manual weight editing excluded), retains Home navigation with Models selected, Train label/title/subtitle, horizontal rounded primary view strip (Overview, Setup, Run, Episodes, Candidate, Checkpoints, Preferences) and quieter setup row (Data & eligibility, Rewards, Update lineage, Evaluation plan, Run & recovery, Retention, Method & adapter plus Dreaming Settings surface), with touch-sized named buttons and shared selected run/candidate/dataset/checkpoint identities that are not mutated by switching views. Overview has three equal Current run/Serving checkpoint/Dreaming cards reflecting owning records, Start with an exact target and Evaluate before promotion cards with Set up/Review configuration, Dreaming policy, Inspect candidate and Manage checkpoints actions, full-width Recent work rows with actions, No run started for unstarted work, no unverified candidate improvement, and narrow stacked cards keeping actions. Dreaming first-use Enable opens Set up Dreaming with all fields and Save & enable Dreaming, validation attention callout for missing/invalid target, reviewer, dataset or limits, successful save commits configuration and moves scheduler to Waiting for idle without starting an episode, already configured devices enable saved policy, and Disable prevents admission while preserving inspectable checkpoints without deletion or promotion. Setup places Target & independent review beside Eligible data, shows selected method/adapter identity/revision/compatible base in an inset block, prompts correct target on mismatch and blocks admission, never silently changes target, exposes adapter/backend rows and target capabilities drawer with inference-only hosted weights unsupported, reviewer role/route, Manual/automatic promotion choices, and captures base/method/adapter revision/backend/reviewer/promotion in admission without later edits redirecting existing runs. Eligible data separates Practice scenarios and response preferences provenance/comparison, detailed Data & eligibility has four desktop columns Include/Collection & scope/Partition/Access, disabled reasons for temporary/unauthorised sources, narrow stacked rows keeping controls, Save/Discard/Create snapshot actions, family-safe train/held-out validation, snapshots retaining revisions/transformations/partitions/exclusions/consent with selectable list beside properties, Revoke source inline review/actions preventing admission, invalidating snapshots and quarantining candidates without deleting sources or claiming erased weight influence, and separate preference consent. Device allocation & limits card has labelled named-device/memory/power/temperature/inactivity fields, saved rows or explanation, Save/Cancel actions validating complete target/data/resource with unavailable allocations explained, entered values preserved above form, Cancel restores last saved without starting a run, narrow single column, multi-GPU only with proven backend distribution, bounded verified bridge before use, labelled progress-preserving fallback, no unproven unified memory claim and no bypass of thermal/power/memory/security protection. Dreaming policy surfaces navigation/title/subtitle/Open Train, status callout with actual state and revision/first-use, Learning controls and Resource policy & reviewer cards with listed rows/actions, Pause retaining a safe checkpoint and preventing episodes, Resume returning to idle eligibility, pause unavailable while disabled, and both AI and computer policy satisfied with unknown/unavailable not idle. Validation certified";
+    }
+
+    private static bool trainAll(TrainView v) =>
+        v.TrainWorkspaceSectionDeclared &&
+        v.TrainScopeNavigationViewsIdentityAndDreamingSurfaceSatisfied &&
+        v.OverviewSummaryExplanatoryRecentRecordsUnstartedCandidateNarrowSatisfied &&
+        v.DreamingFirstUseEnableSaveAndEnableAttentionNoImmediateEpisodeDisablePreservesSatisfied &&
+        v.TargetReviewerAdapterMethodBlockMismatchPromotionAdmissionSnapshotSatisfied &&
+        v.EligibleDataCollectionsPartitionsSnapshotsRevokeConsentNarrowSatisfied &&
+        v.DeviceAllocationFieldsSavedStateValidationCancelNarrowMultiGpuFallbackSatisfied &&
+        v.DreamingPolicyLifecycleControlsResourceRowsPauseResumeIdlePolicySatisfied;
+
+    private static bool trainNone(TrainView v) =>
+        !v.TrainScopeNavigationMissingViewsIdentityChangedSwitchStartsOrChangesRoute &&
+        !v.OverviewCardsUnequalWrongStandingCountersUnstartedOrCandidateMisrepresentedOrNarrowLosesActions &&
+        !v.DreamingFirstUseSkipsSetupInvalidShowsEnabledStartsEpisodeDeletesCheckpointsOrPromotes &&
+        !v.TargetAdapterBlockMissingMismatchAllowsAdmissionAdapterChangesTargetOrLaterEditsRedirectRun &&
+        !v.EligibleDataScopeConflatedSourcesEnabledCrossFamilySaveSnapshotIncompleteRevokeDestructiveOrConsentCoupled &&
+        !v.DeviceAllocationFieldsUnlabelledUnavailableUnsavedValidationHiddenCancelStartsRunGpuUnprovenUnifiedMemoryOrBypassesLimits &&
+        !v.DreamingLifecycleMissingStatesCardsActionsPauseRetainsNothingResumeNotIdleDisabledPauseAllowedOrUnknownIdle;
 
     private async Task<string> McpConnectorsAsync()
     {
