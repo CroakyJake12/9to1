@@ -643,6 +643,7 @@ public static class CuiControlTemplates
         var popup = Name(new Popup
         {
             PlacementTarget = owner,
+            Placement = PlacementMode.BottomEdgeAlignedLeft,
             IsLightDismissEnabled = true,
             // A select is non-modal: the outside gesture belongs to the clicked control.
             // The popup still owns all pointer input within the choices themselves.

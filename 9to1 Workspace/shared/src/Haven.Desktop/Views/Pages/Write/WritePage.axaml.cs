@@ -1701,7 +1701,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         if (!CanPublishOriginal) return;
         Document = null; _dirty = false; _documentIndex = 0; _hasCanonicalSave = false; _canonicalFilePath = null;
         Publish(() => _route.SetLibrary(_documents));
-        Publish(() => _route.SetStatus(_documents.Count == 0 ? "No local documents yet. Create one or import a supported file." : "Choose a local document to open."));
+        Publish(() => _route.SetStatus(_documents.Count == 0 ? string.Empty : "Choose a local document to open."));
         Publish(() => _bus.Fire("Write.Library.Opened"));
     }
 

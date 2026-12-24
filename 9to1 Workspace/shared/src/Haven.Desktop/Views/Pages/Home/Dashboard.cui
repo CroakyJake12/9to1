@@ -133,8 +133,8 @@
                 <Text Text="{Binding DeviceMemory}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
               <Container id="dashboard-model-cards" Type="Grid" ColumnSizes="{Binding ModelColumns}" RowSizes="Auto Auto Auto" CellGap="12">
-                <Repeat Source="{Binding RecommendedModels}" As="model" Key="{Binding model.Key}">
-                  <Container id="dashboard-model-card" Row="{Binding model.Row}" Column="{Binding model.Column}" Type="Grid" RowSizes="Auto 1fr Auto" Padding="16" CellGap="14" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
+                <Repeat Source="{Binding RecommendedModels}" As="model" Key="{Binding model.Key}" ItemRow="{Binding model.Row}" ItemColumn="{Binding model.Column}">
+                  <Container id="dashboard-model-card" Type="Grid" RowSizes="Auto 1fr Auto" Padding="16" CellGap="14" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
                     <Container Type="Vertical Stack" CellGap="5">
                       <Text Text="{Binding model.Publisher}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                       <Text Text="{Binding model.Name}" FontSize="17" FontWeight="SemiBold" Foreground="{Resource CuiTextBrush}" TextWrapping="Wrap" />
