@@ -349,6 +349,19 @@ public sealed class OrganisationActionReviewService : IOrganisationActionReviewS
         return dispatch;
     }
 
+    public async Task<IReadOnlyList<OrganisationActionReviewView>> ListRecentActionsAsync(RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var actions = await _state.ReadAsync(persisted => persisted.Actions.Values
+            .Where(action => string.Equals(action.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+            .OrderByDescending(action => action.At)
+            .Take(32)
+            .Select(ToView)
+            .ToArray(), ct).ConfigureAwait(false);
+        return actions;
+    }
+
     private async Task<StoredAction> ReadOwnedAsync(string actionId, RequestContext ctx, CancellationToken ct)
     {
         var current = await _state.ReadAsync(persisted =>

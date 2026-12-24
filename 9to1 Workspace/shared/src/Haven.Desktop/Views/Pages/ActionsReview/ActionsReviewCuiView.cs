@@ -20,8 +20,9 @@ internal sealed class ActionsReviewCuiView : ContentControl, IBrowseCompanionDra
 {
     private readonly V10OrganisationActionService? _service;
     private readonly CuiSceneHost _host;
+    private IReadOnlyList<OrganisationActionReviewView> _actions = [];
+    private int _actionIndex = -1;
     private OrganisationActionReviewView? _action;
-    private string _actionId = string.Empty;
     private string _receiptSummary = string.Empty;
     private string _status = "Review guarded actions, exact approvals and receipts.";
     private bool _busy;
@@ -39,8 +40,13 @@ internal sealed class ActionsReviewCuiView : ContentControl, IBrowseCompanionDra
     public event EventHandler? CloseRequested;
     public new event PropertyChangedEventHandler? PropertyChanged;
 
-    public void OnDrawerOpened() => Notify();
-    public void OnActiveContextChanged() { }
+    public void OnDrawerOpened()
+    {
+        Notify();
+        _ = RefreshAsync();
+    }
+
+    public void OnActiveContextChanged() => _ = RefreshAsync();
 
     private async void InitializeAsync()
     {
@@ -58,10 +64,59 @@ internal sealed class ActionsReviewCuiView : ContentControl, IBrowseCompanionDra
         catch (Exception exception) { _status = "Action review could not start: " + exception.Message; Notify(); }
     }
 
+    private async Task RefreshAsync(CancellationToken token = default)
+    {
+        if (_service is null || _disposed) return;
+        try
+        {
+            var previousId = _actionIndex >= 0 && _actionIndex < _actions.Count ? _actions[_actionIndex].ActionId : null;
+            var actions = await _service.ListRecentActionsAsync(token);
+            if (_disposed) return;
+            _actions = actions;
+            _actionIndex = 0;
+            if (!string.IsNullOrEmpty(previousId))
+            {
+                for (var i = 0; i < actions.Count; i++)
+                    if (string.Equals(actions[i].ActionId, previousId, StringComparison.Ordinal)) { _actionIndex = i; break; }
+            }
+            if (actions.Count == 0) _actionIndex = -1;
+            _action = null;
+            _receiptSummary = string.Empty;
+            _status = actions.Count == 0
+                ? "No actions are recorded yet."
+                : $"Loaded {actions.Count} recent action(s).";
+            Notify();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { _status = ex.Message; Notify(); }
+    }
+
+    private string[] ActionOptions()
+    {
+        var rows = new string[_actions.Count];
+        for (var i = 0; i < _actions.Count; i++)
+        {
+            var action = _actions[i];
+            rows[i] = $"{action.KindLabel} · {action.Target} ({action.State})";
+        }
+        return rows;
+    }
+
+    private bool ValidActionIndex(int index) => index >= 0 && index < _actions.Count;
+
     public bool TrySetValue(string path, object? value)
     {
-        if (path == "Actions.ActionId") { _actionId = value?.ToString() ?? string.Empty; Notify(); return true; }
-        return false;
+        if (path != "Actions.ActionIndex") return false;
+        var index = -1;
+        if (value is int typed) index = typed;
+        else if (value is string text && int.TryParse(text, System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var parsed)) index = parsed;
+        if (index < 0 && value is not null) return false;
+        _actionIndex = ValidActionIndex(index) ? index : -1;
+        _action = null;
+        _receiptSummary = string.Empty;
+        Notify();
+        return true;
     }
 
     public bool TryGetValue(string path, out object? value)
@@ -69,17 +124,20 @@ internal sealed class ActionsReviewCuiView : ContentControl, IBrowseCompanionDra
         value = path switch
         {
             "Actions.Status" => _status,
-            "Actions.ActionId" => _actionId,
+            "Actions.ActionOptions" => ActionOptions(),
+            "Actions.ActionIndex" => ValidActionIndex(_actionIndex) ? _actionIndex : -1,
+            "Actions.NoRecords" => _actions.Count == 0,
             "Actions.ShowEmpty" => _action is null,
             "Actions.HasAction" => _action is not null,
             "Actions.KindLabel" => _action?.KindLabel ?? string.Empty,
             "Actions.StateLabel" => _action is null ? string.Empty : char.ToUpperInvariant(_action.State[0]) + _action.State[1..].Replace('-', ' '),
             "Actions.TargetSummary" => _action is null ? string.Empty : $"{_action.OwningService} · {_action.Target}",
             "Actions.EffectSummary" => _action?.ProposedEffect ?? string.Empty,
-            "Actions.PolicySummary" => _action is null ? string.Empty : _action.Message,
+            "Actions.PolicySummary" => _action?.Message ?? string.Empty,
             "Actions.NeedsApproval" => _action?.State == "review-required",
             "Actions.IsAuthorised" => _action?.ExecutionAuthorised == true,
-            "Actions.CanOpen" => !_busy && _service is not null && !string.IsNullOrWhiteSpace(_actionId),
+            "Actions.CanRefresh" => !_busy && _service is not null,
+            "Actions.CanOpen" => !_busy && _service is not null && ValidActionIndex(_actionIndex),
             "Actions.CanReview" => !_busy && _service is not null && _action is not null,
             "Actions.CanApprove" => !_busy && _service is not null && _action?.State == "review-required",
             "Actions.CanExecute" => !_busy && _service is not null && _action?.ExecutionAuthorised == true,
@@ -96,7 +154,8 @@ internal sealed class ActionsReviewCuiView : ContentControl, IBrowseCompanionDra
     public bool? IsActionAvailable(string command) => command switch
     {
         "actions.close" => true,
-        "actions.open-action" => !_busy && _service is not null && !string.IsNullOrWhiteSpace(_actionId),
+        "actions.refresh" => !_busy && _service is not null,
+        "actions.open-action" => !_busy && _service is not null && ValidActionIndex(_actionIndex),
         "actions.review-action" => !_busy && _service is not null && _action is not null,
         "actions.approve-exact" => !_busy && _service is not null && _action?.State == "review-required",
         "actions.execute-action" => !_busy && _service is not null && _action?.ExecutionAuthorised == true,
@@ -112,9 +171,15 @@ internal sealed class ActionsReviewCuiView : ContentControl, IBrowseCompanionDra
         Notify();
         try
         {
-            if (command == "actions.open-action")
+            if (command == "actions.refresh")
             {
-                _action = await _service.OpenActionAsync(_actionId.Trim(), token);
+                _busy = false;
+                await RefreshAsync(token);
+                return;
+            }
+            if (command == "actions.open-action" && ValidActionIndex(_actionIndex))
+            {
+                _action = await _service.OpenActionAsync(_actions[_actionIndex].ActionId, token);
                 _receiptSummary = string.IsNullOrWhiteSpace(_action.ExecutionReceiptId) ? string.Empty : $"Receipt {_action.ExecutionReceiptId}";
                 _status = _action.Message;
             }

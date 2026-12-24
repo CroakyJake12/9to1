@@ -529,6 +529,7 @@ public interface ITrainingService
     Task<TrainingRun> PromoteAsync(string trainingRunId, RequestContext ctx, CancellationToken ct = default);
     Task<TrainingRun> RollbackAsync(string trainingRunId, RequestContext ctx, CancellationToken ct = default);
     Task<TrainingRun> GetAsync(string trainingRunId, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<TrainingRun>> ListRecentRunsAsync(RequestContext ctx, CancellationToken ct = default);
 }
 
 /// <summary>User direction over an agent task: inspect current objective, intervene

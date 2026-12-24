@@ -641,7 +641,8 @@ public sealed partial class App
                 blitzView: new Haven.Desktop.Views.Pages.Blitz.BlitzWorkspaceCuiView(
                     _services.GetService<V10FreefallBlitzService>()),
                 createView: new Haven.Desktop.Views.Pages.Create.CreateWorkspaceCuiView(
-                    _services.GetService<V10CreateCandidateService>()),
+                    _services.GetService<V10CreateCandidateService>(),
+                    CaptureActiveCreateTarget),
                 workView: new Haven.Desktop.Views.Pages.Work.WorkDocumentContextCuiView(
                     _services.GetService<V10WorkDocumentContextService>(),
                     CaptureActiveWorkDocument),
@@ -681,6 +682,16 @@ public sealed partial class App
             // legacy fallback. It may remain visible in a transient action-status
             // strip; no opacity inference or change to the CUI material is made.
             _actualWindow.UseOriginalUnifiedWorkspaceStaticFallback(this);
+        }
+
+        private Haven.Desktop.Views.Pages.Create.CreateWorkspaceTarget? CaptureActiveCreateTarget()
+        {
+            if (_chrome is null || _workspace is null) return null;
+            var tab = _chrome.State.SelectedTab;
+            var title = string.IsNullOrWhiteSpace(tab.Title)
+                ? (tab.Address.Authority is { Length: > 0 } authority ? authority : "Workspace")
+                : tab.Title.Trim();
+            return new Haven.Desktop.Views.Pages.Create.CreateWorkspaceTarget(title, "current");
         }
 
         private Haven.Desktop.Views.Pages.Work.WorkDocumentSnapshot? CaptureActiveWorkDocument()

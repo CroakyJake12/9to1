@@ -80,7 +80,7 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
                 await Assert.ThrowsAnyAsync<Exception>(() => activation.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
                 observedRefusal = true; Assert.True(activation.IsFaulted);
                 Assert.True(page.TryGetValue("Identities", out var identities));
-                Assert.Equal("No canonical task is recorded.", identities);
+                Assert.Equal("No task is recorded yet.", identities);
                 Assert.True(page.TryGetValue("Checkpoint", out var checkpoint));
                 Assert.Equal("No acknowledged checkpoint is recorded.", checkpoint);
             }

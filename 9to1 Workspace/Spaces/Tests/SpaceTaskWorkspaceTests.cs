@@ -140,7 +140,7 @@ public sealed class SpaceTaskWorkspaceTests
         var observation = await rig.Service.ReadAsync(rig.Space.Id, rig.Conversation.Id);
         Assert.Null(observation.Snapshot);
         Assert.Null(observation.Projection);
-        Assert.Contains("No canonical task", observation.ExecutionObservation);
+        Assert.Contains("No task has been started", observation.ExecutionObservation);
         rig.Conversations.Page = [rig.Conversation, rig.Conversation];
         await Assert.ThrowsAsync<InvalidDataException>(() => rig.Service.ReadPageAsync(rig.Space.Id));
         Assert.Equal(0, rig.Tasks.Writes);

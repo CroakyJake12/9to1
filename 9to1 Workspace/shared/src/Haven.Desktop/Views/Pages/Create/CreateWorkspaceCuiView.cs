@@ -13,6 +13,7 @@ using NineToOne.V10.Contracts;
 namespace Haven.Desktop.Views.Pages.Create;
 
 internal sealed record CreateCandidateRow(string CandidateId, string VersionLabel, string StateLabel, string Summary);
+internal sealed record CreateWorkspaceTarget(string TargetId, string TargetRevision);
 
 /// <summary>Customer-facing Creative Brief &amp; Candidates drawer for Frame, Wave,
 /// Motion and Sculpt (R-0017 / V10-REQ-00517..00518). Backed by canonical
@@ -21,7 +22,12 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
     ICuiWritableBindingContext, ICuiActionDispatcher, ICuiActionAvailability,
     ICuiRepeatItemBindingContext, INotifyPropertyChanged, IDisposable
 {
+    private static readonly string[] AppLabels = ["Frame", "Wave", "Motion", "Sculpt"];
+    private static readonly string[] AppKeys = ["frame", "wave", "motion", "sculpt"];
+    private static readonly string[] OutputLabels = ["Image", "Audio", "Video", "3D model"];
+    private static readonly string[] OutputKeys = ["image", "audio", "video", "3d"];
     private readonly V10CreateCandidateService? _service;
+    private readonly Func<CreateWorkspaceTarget?>? _captureActiveTarget;
     private readonly CuiSceneHost _host;
     private readonly List<CreateCandidateRow> _candidates = [];
     private string? _workspaceId;
@@ -38,9 +44,12 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
     private bool _busy;
     private bool _disposed;
 
-    public CreateWorkspaceCuiView(V10CreateCandidateService? service)
+    public CreateWorkspaceCuiView(
+        V10CreateCandidateService? service,
+        Func<CreateWorkspaceTarget?>? captureActiveTarget = null)
     {
         _service = service;
+        _captureActiveTarget = captureActiveTarget;
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
         _host = new CuiSceneHost(registry);
         Content = _host;
@@ -51,7 +60,7 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
     public new event PropertyChangedEventHandler? PropertyChanged;
 
     public void OnDrawerOpened() => Notify();
-    public void OnActiveContextChanged() { }
+    public void OnActiveContextChanged() => Notify();
 
     private async void InitializeAsync()
     {
@@ -77,8 +86,14 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
         var text = value?.ToString() ?? string.Empty;
         switch (path)
         {
-            case "Create.App": _app = text; Notify(); return true;
-            case "Create.OutputType": _outputType = text; Notify(); return true;
+            case "Create.AppIndex":
+                if (TryIndex(value, AppKeys.Length, out var appIndex))
+                { _app = AppKeys[appIndex]; Notify(); return true; }
+                return false;
+            case "Create.OutputIndex":
+                if (TryIndex(value, OutputKeys.Length, out var outputIndex))
+                { _outputType = OutputKeys[outputIndex]; Notify(); return true; }
+                return false;
             case "Create.Constraints": _constraints = text; Notify(); return true;
             case "Create.RefineInstruction": _refineInstruction = text; Notify(); return true;
             default: return false;
@@ -90,8 +105,10 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
         value = path switch
         {
             "Create.Status" => _status,
-            "Create.App" => _app,
-            "Create.OutputType" => _outputType,
+            "Create.AppOptions" => AppLabels,
+            "Create.AppIndex" => Math.Max(0, Array.IndexOf(AppKeys, _app)),
+            "Create.OutputOptions" => OutputLabels,
+            "Create.OutputIndex" => Math.Max(0, Array.IndexOf(OutputKeys, _outputType)),
             "Create.Constraints" => _constraints,
             "Create.RefineInstruction" => _refineInstruction,
             "Create.HasBrief" => HasBrief,
@@ -157,11 +174,14 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
                 var ws = $"create-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds():x}";
                 var app = _app.Trim().ToLowerInvariant() is "wave" or "motion" or "sculpt" ? _app.Trim().ToLowerInvariant() : "frame";
                 var output = string.IsNullOrWhiteSpace(_outputType) ? "image" : _outputType.Trim();
+                var active = _captureActiveTarget?.Invoke();
+                var targetId = string.IsNullOrWhiteSpace(active?.TargetId) ? "Workspace" : active!.TargetId.Trim();
+                var targetRevision = string.IsNullOrWhiteSpace(active?.TargetRevision) ? "current" : active!.TargetRevision.Trim();
                 var constraints = _constraints.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
                 var view = await _service.StartBriefAsync(new CreateBriefStartRequest(
-                    ws, app, "asset", "active-target", _projectRevision,
-                    [new CreateSourceAsset("active-source", output, _projectRevision)],
-                    output, constraints, _projectRevision), token);
+                    ws, app, "asset", targetId, targetRevision,
+                    [new CreateSourceAsset(targetId, output, targetRevision)],
+                    output, constraints, targetRevision), token);
                 _workspaceId = ws;
                 _candidates.Clear();
                 _nextCandidateSeq = 1;
@@ -230,6 +250,15 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
         }
         catch (Exception exception) { _status = exception.Message; }
         finally { _busy = false; Notify(); }
+    }
+
+    private static bool TryIndex(object? value, int count, out int index)
+    {
+        index = -1;
+        if (value is int typed) index = typed;
+        else if (value is string text && int.TryParse(text, System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var parsed)) index = parsed;
+        return index >= 0 && index < count;
     }
 
     private void Notify() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));

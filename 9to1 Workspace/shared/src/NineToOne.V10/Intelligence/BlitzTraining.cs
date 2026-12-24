@@ -654,6 +654,24 @@ public sealed class TrainingService : ITrainingService
         }
     }
 
+    public async Task<IReadOnlyList<TrainingRun>> ListRecentRunsAsync(RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.ReadAsync(state => state.Runs.Values
+                .OrderByDescending(run => run.CreatedAt)
+                .Take(32)
+                .ToArray(), ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     private static TrainingRun Read(TrainingStore state, string trainingRunId) =>
         state.Runs.TryGetValue(trainingRunId, out var run)
             ? run

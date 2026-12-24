@@ -14,7 +14,7 @@
           </Container>
           <Container Column="1" Type="Horizontal Stack" CellGap="8" VerticalAlignment="Center">
             <Button id="present-working-steer" action="SteerPresentAgent" content="Steer" MinHeight="36" CornerRadius="12" Padding="12,6" Interactive="{Binding working.canSteer}" accessible-name="Steer presentation specialist without taking over active object" />
-            <Button id="present-working-open" action="OpenPresentArtifact" content="Open in Present" MinHeight="36" CornerRadius="12" Padding="12,6" Interactive="{Binding working.canOpen}" accessible-name="Open canonical presentation artifact" />
+            <Button id="present-working-open" action="OpenPresentArtifact" content="Open in Present" MinHeight="36" CornerRadius="12" Padding="12,6" Interactive="{Binding working.canOpen}" accessible-name="Open presentation" />
           </Container>
         </Container>
         <Text id="present-working-cursor" Text="{Binding working.activeCursorSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />

@@ -95,7 +95,7 @@
             <Text id="organisation-specialist-updated" Text="{Binding organisation.updated}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
             <Button id="organisation-specialist-attach" action="Attach" Interactive="{Binding organisation.canAttach}" Content="Attach to conversation" HorizontalAlignment="Left" AccentRole="Primary" />
             <Text id="organisation-specialist-attach-reason" Text="{Binding organisation.attachReason}" TextWrapping="Wrap" FontSize="12" />
-            <Text id="organisation-specialist-configuration-reason" Text="AI Studio configuration is unavailable in this native workspace. This view does not change the canonical definition." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="organisation-specialist-configuration-reason" Text="AI Studio configuration is unavailable in this native workspace. This view does not change the saved definition." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
         </Container>
       </Container>

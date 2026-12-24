@@ -44,7 +44,7 @@
         <If Condition="!{Binding HasRows}">
           <Text id="tasks-empty" text="{Binding EmptyLabel}" TextWrapping="Wrap" />
         </If>
-        <Container id="tasks-recent-rows" Type="Vertical Stack" CellGap="0" MinHeight="40" Background="{Resource CuiPanelBrush}" CornerRadius="17" accessible-name="Existing canonical task tiles">
+        <Container id="tasks-recent-rows" Type="Vertical Stack" CellGap="0" MinHeight="40" Background="{Resource CuiPanelBrush}" CornerRadius="17" accessible-name="Existing task tiles">
           <Container Type="Context Menu">
             <Button id="tasks-context-scope" Type="Menu Item" content="Shown Tasks" Interactive="{Binding CanChangeScope}">
               <Button id="tasks-context-only" Type="Menu Item" content="Task Space Only" action="tasks.scope-only" ToggleType="Radio" Checked="{Binding IsTaskSpaceOnly}" />
@@ -81,7 +81,7 @@
                 <Container id="tasks-tile-details" Type="Vertical Stack" CellGap="6" accessible-name="Task diagnostics">
                   <Text id="tasks-tile-observation" text="{Binding task.observationText}" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   <Text id="tasks-tile-checkpoint" text="{Binding task.checkpoint}" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                  <Text id="tasks-tile-identity" text="{Binding task.identity}" foreground="{Resource CuiTextSoftBrush}" font-size="12" TextWrapping="Wrap" accessible-name="Canonical task and run identities" />
+                  <Text id="tasks-tile-identity" text="{Binding task.identity}" foreground="{Resource CuiTextSoftBrush}" font-size="12" TextWrapping="Wrap" accessible-name="Task and run details" />
                 </Container>
               </If>
               <Container Type="Vertical Stack" Height="1" Background="{Resource CuiLineBrush}" />
@@ -89,7 +89,7 @@
           </Repeat>
         </Container>
         <If Condition="{Binding IsAllTasks}">
-          <Container Type="Horizontal Stack" CellGap="8" accessible-name="Canonical task pages">
+          <Container Type="Horizontal Stack" CellGap="8" accessible-name="Task pages">
             <Button id="tasks-previous-page" content="Previous page" action="tasks.previous" Interactive="{Binding CanPreviousPage}" />
             <Button id="tasks-next-page" content="Next page" action="tasks.next" Interactive="{Binding CanNextPage}" />
           </Container>

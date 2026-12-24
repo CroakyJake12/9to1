@@ -605,6 +605,19 @@ public sealed class ExperimentService : IExperimentService
         return match;
     }
 
+    public async Task<IReadOnlyList<ExperimentTrialView>> ListRecentTrialsAsync(RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var trials = await _state.ReadAsync(persisted => persisted.Trials.Values
+            .Where(trial => string.Equals(trial.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+            .OrderByDescending(trial => trial.At)
+            .Take(32)
+            .Select(ToTrialView)
+            .ToArray(), ct).ConfigureAwait(false);
+        return trials;
+    }
+
     private async Task<StoredTrial> ReadOwnedTrialAsync(string trialId, RequestContext ctx, CancellationToken ct)
     {
         var current = await _state.ReadAsync(persisted =>

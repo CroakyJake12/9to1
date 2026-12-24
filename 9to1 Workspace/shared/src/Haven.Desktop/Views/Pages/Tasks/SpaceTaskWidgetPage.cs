@@ -692,7 +692,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
             "PauseLabel" => PendingHeaderRunControl == "task.pause" ? "Pausing…" : "Pause",
             "ResumeLabel" => PendingHeaderRunControl == "task.resume-original" ? "Resuming…" : "Resume",
             "StopLabel" => PendingHeaderRunControl == "task.stop" ? "Stopping…" : "Stop",
-            "Identities" => task is null ? "No canonical task is recorded." : $"Task {task.TaskId:D}\nRun {task.ExecutionId:D}\nContext {task.ContextId:D}\nSaved revision {task.PersistenceRevision}",
+            "Identities" => task is null ? "No task is recorded yet." : $"Task {task.TaskId:D}\nRun {task.ExecutionId:D}\nContext {task.ContextId:D}\nSaved revision {task.PersistenceRevision}",
             "Objective" => task?.PromptSummary ?? "Open an existing task conversation; this widget does not start a new task.",
             "Observation" => view?.ExecutionObservation ?? "The original task observation has not been loaded.",
             "Plan" => task is null || task.Plan.Count == 0 ? "No plan action is recorded." : string.Join("\n", task.Plan.Select(action =>

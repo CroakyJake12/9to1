@@ -168,7 +168,7 @@
                           <Button id="library-confirm-board-folder" Action="ConfirmBoardFolder" Content="Create" AccessibleName="Create Board in selected folder" IsEnabled="{Binding CanConfirmBoardFolder, fallback=false}" />
                           <Button id="library-cancel-board-folder" Action="CancelBoardFolder" Content="Cancel" AccessibleName="Cancel Board creation" IsEnabled="{Binding CanCancelBoardFolder, fallback=false}" />
                           <If Condition="{Binding CanOpenBoardFilesSetup, fallback=false}">
-                            <Button id="library-setup-board-files" Action="OpenBoardFilesSetup" Content="Set up Files" AccessibleName="Open canonical Files workspace setup, then return to this Board choice" />
+                            <Button id="library-setup-board-files" Action="OpenBoardFilesSetup" Content="Set up Files" AccessibleName="Open Files workspace setup, then return to this Board choice" />
                           </If>
                           <Button id="library-refresh-board-folders" Action="RefreshLibrary" Content="Refresh folders" IsEnabled="{Binding CanSearchLibrary, fallback=false}" />
                         </Container>

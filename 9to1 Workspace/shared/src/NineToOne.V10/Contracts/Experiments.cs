@@ -124,4 +124,6 @@ public interface IExperimentService
         CancellationToken ct = default);
     Task<ExperimentSelectionView> ApplySelectionAsync(string selectionId, ExperimentApplyRequest request,
         RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<ExperimentTrialView>> ListRecentTrialsAsync(RequestContext ctx,
+        CancellationToken ct = default);
 }

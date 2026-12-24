@@ -433,7 +433,7 @@ public sealed record SpaceTaskObservation(
     public bool HasObservedLiveExecution => Activity is { IsLive: true } live && Snapshot is { State: TaskExecutionLifecycle.Running } task &&
         live.TaskId == task.TaskId && live.ExecutionId == task.ExecutionId && live.ContextId == Conversation.Id &&
         live.PersistenceRevision == task.PersistenceRevision;
-    public string ExecutionObservation => Snapshot is null ? "No canonical task has been started for this conversation."
+    public string ExecutionObservation => Snapshot is null ? "No task has been started for this conversation."
         : HasObservedLiveExecution ? $"Live original execution observed at {Activity!.ObservedAt:O}; recorded task: {Snapshot.State}."
         : Snapshot.Attempts.Count == 0 ? $"Saved task: {Snapshot.State}. No provider attempt is recorded."
         : OriginalAttemptRetained ? $"Saved task: {Snapshot.State}. Original attempt admission is retained; this is not a live activity witness."

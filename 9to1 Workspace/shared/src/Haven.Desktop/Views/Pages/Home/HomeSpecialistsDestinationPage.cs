@@ -209,7 +209,7 @@ internal sealed class HomeSpecialistsDestinationPage : UserControl, ICuiWritable
                     }
                     original.DemandPublication();
                     var settled = Task.WhenAll(original.Task, WhenActionsIdleAsync());
-                    _status = _configure!(request, settled) ? "Opening the canonical AI Studio definition." :
+                    _status = _configure!(request, settled) ? "Opening the AI Studio definition." :
                         "The configuration owner is unavailable. The definition was preserved.";
                     RefreshBindings(); return;
                 }
@@ -310,7 +310,7 @@ internal sealed class HomeSpecialistsDestinationPage : UserControl, ICuiWritable
         Set("specialists.emptyTitle", _definitions.Length == 0 ? "No Specialists configured" : "No Specialists found");
         Set("specialists.emptyDetail", _definitions.Length == 0 ? "Specialist definitions are managed in AI Studio." : "Try another search or choose All Specialists.");
         Set("specialists.canCreate", IsActionAvailable("specialists.create") == true);
-        Set("specialists.configurationReason", _configure is null ? ConfigurationUnavailable : "Open the canonical AI Studio configuration.");
+        Set("specialists.configurationReason", _configure is null ? ConfigurationUnavailable : "Open the AI Studio configuration.");
         Set("specialists.configurationUnavailable", _configure is null);
         Set("specialists.hasSelection", selected is not null);
         Set("specialist.name", selected?.Definition.Name ?? string.Empty);

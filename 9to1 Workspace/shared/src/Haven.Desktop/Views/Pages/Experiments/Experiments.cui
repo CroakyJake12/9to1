@@ -4,6 +4,7 @@
     <Action name="experiments.open-trial" command="experiments.open-trial" />
     <Action name="experiments.compare" command="experiments.compare" />
     <Action name="experiments.open-training" command="experiments.open-training" />
+    <Action name="experiments.refresh" command="experiments.refresh" />
   </Actions>
   <Theme Name="user_preference">
     <Page id="experiments-page" OwnsBackdrop="False">
@@ -26,9 +27,14 @@
                      BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
             <Text Text="INSPECT TRIAL" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
-              <Input Type="Text" Value="{Binding Experiments.TrialId, mode=TwoWay}" PlaceholderText="Trial reference" AccessibleName="Trial reference" MinHeight="34" CornerRadius="12" />
+              <Text Text="INSPECT TRIAL" FontSize="10" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+              <Button Column="1" Action="experiments.refresh" Content="Refresh" Interactive="{Binding Experiments.CanRefresh}" MinHeight="26" Padding="10 2" CornerRadius="10" FontSize="11" />
+            </Container>
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
+              <Input Type="Select" ItemsSource="{Binding Experiments.TrialOptions}" SelectedIndex="{Binding Experiments.TrialIndex, mode=TwoWay}" AccessibleName="Trial" MinHeight="34" CornerRadius="12" />
               <Button Column="1" Action="experiments.open-trial" Content="Open" AccentRole="Primary" Interactive="{Binding Experiments.CanOpenTrial}" MinHeight="34" Padding="12 4" CornerRadius="12" FontSize="12" />
             </Container>
+            <Text Text="No trials recorded yet. Start a trial from an experiment surface to inspect it here." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" IsVisible="{Binding Experiments.NoTrials}" />
             <Container Type="Vertical Stack" CellGap="4" Padding="10 8" Background="{Resource CuiPanel2Brush}" CornerRadius="10" IsVisible="{Binding Experiments.HasTrial}">
               <Text Text="{Binding Experiments.TrialTitle}" FontSize="13" FontWeight="700" TextWrapping="Wrap" />
               <Text Text="{Binding Experiments.TrialSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
@@ -39,8 +45,8 @@
                      BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
             <Text Text="COMPARE TRIALS" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
             <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="6">
-              <Input Type="Text" Value="{Binding Experiments.LeftTrialId, mode=TwoWay}" PlaceholderText="Baseline trial" AccessibleName="Baseline trial" MinHeight="32" CornerRadius="12" />
-              <Input Column="1" Type="Text" Value="{Binding Experiments.RightTrialId, mode=TwoWay}" PlaceholderText="Candidate trial" AccessibleName="Candidate trial" MinHeight="32" CornerRadius="12" />
+              <Input Type="Select" ItemsSource="{Binding Experiments.LeftTrialOptions}" SelectedIndex="{Binding Experiments.LeftTrialIndex, mode=TwoWay}" AccessibleName="Baseline trial" MinHeight="32" CornerRadius="12" />
+              <Input Column="1" Type="Select" ItemsSource="{Binding Experiments.RightTrialOptions}" SelectedIndex="{Binding Experiments.RightTrialIndex, mode=TwoWay}" AccessibleName="Candidate trial" MinHeight="32" CornerRadius="12" />
             </Container>
             <Button Action="experiments.compare" Content="Compare" Interactive="{Binding Experiments.CanCompare}" HorizontalAlignment="Left" MinHeight="30" Padding="12 4" CornerRadius="12" FontSize="12" />
             <Text Text="{Binding Experiments.ComparisonSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" IsVisible="{Binding Experiments.HasComparison}" />
@@ -50,9 +56,10 @@
                      BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
             <Text Text="TRAINING RUN STATUS" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
-              <Input Type="Text" Value="{Binding Experiments.TrainingRunId, mode=TwoWay}" PlaceholderText="Training run reference" AccessibleName="Training run reference" MinHeight="34" CornerRadius="12" />
+              <Input Type="Select" ItemsSource="{Binding Experiments.TrainingRunOptions}" SelectedIndex="{Binding Experiments.TrainingRunIndex, mode=TwoWay}" AccessibleName="Training run" MinHeight="34" CornerRadius="12" />
               <Button Column="1" Action="experiments.open-training" Content="Check" Interactive="{Binding Experiments.CanOpenTraining}" MinHeight="34" Padding="12 4" CornerRadius="12" FontSize="12" />
             </Container>
+            <Text Text="No training runs recorded yet." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" IsVisible="{Binding Experiments.NoTrainingRuns}" />
             <Text Text="{Binding Experiments.TrainingSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" IsVisible="{Binding Experiments.HasTraining}" />
           </Container>
         </Container>

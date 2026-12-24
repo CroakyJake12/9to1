@@ -3,7 +3,7 @@
     <Page AccessibleName="Assistant teams" Background="{Resource CuiTransparentBrush}">
       <Container id="team-root" Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
         <Text Text="Assistant teams" FontSize="16" FontWeight="750" />
-        <Text Text="A team bound to this conversation defines who receives 'Send to team'. Participants are canonical Assistant identities (namespace:definition), one per line." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        <Text Text="A team bound to this conversation defines who receives 'Send to team'. Participants are Assistant identities (namespace:definition), one per line." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         <Input id="team-teams" Type="Select" AccessibleName="Saved assistant teams" HorizontalAlignment="Stretch" MinHeight="34" />
         <Container Type="Wrap" CellGap="8">
           <Button id="team-refresh" Content="Refresh teams" AccessibleName="Refresh saved assistant teams" MinHeight="32" Padding="12 6" />

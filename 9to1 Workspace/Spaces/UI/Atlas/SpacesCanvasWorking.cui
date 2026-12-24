@@ -14,7 +14,7 @@
           </Container>
           <Container Column="1" Type="Horizontal Stack" CellGap="8" VerticalAlignment="Center">
             <Button id="canvas-working-steer" action="SteerCanvasAgent" content="Steer" MinHeight="36" CornerRadius="12" Padding="12,6" Interactive="{Binding working.canSteer}" accessible-name="Steer canvas specialist without taking over active object" />
-            <Button id="canvas-working-open" action="OpenCanvasArtifact" content="Open in Canvas" MinHeight="36" CornerRadius="12" Padding="12,6" Interactive="{Binding working.canOpen}" accessible-name="Open canonical canvas scene" />
+            <Button id="canvas-working-open" action="OpenCanvasArtifact" content="Open in Canvas" MinHeight="36" CornerRadius="12" Padding="12,6" Interactive="{Binding working.canOpen}" accessible-name="Open canvas scene" />
           </Container>
         </Container>
         <Text id="canvas-working-cursor" Text="{Binding working.activeCursorSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />

@@ -331,7 +331,7 @@ internal sealed class SpacesHavenScene : IDisposable
         Write(() => ManageLayout.Content = available ? "Manage Layout / Additional Logic" : "Manage Layout / Additional Logic · waiting for shared editor");
         Write(() => LayoutState.Content = available
             ? "Uses 9to1's shared node editor."
-            : "The canonical shared NodeEditor is still being landed by the Data/Automations workstream; Spaces will consume it rather than create a second graph editor.");
+            : "The shared Space flow editor is not available yet; Spaces will use the shared editor rather than create a second one.");
     }
 
     public void SetEditWithHavenAvailable(bool available)

@@ -120,4 +120,18 @@ internal sealed class V10ExperimentService
         var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
         return await runtime.Training.GetAsync(trainingRunId, runtime.OwnerContext, token).ConfigureAwait(false);
     }
+
+    public async Task<IReadOnlyList<ExperimentTrialView>> ListRecentTrialsAsync(
+        CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.Experiments.ListRecentTrialsAsync(runtime.OwnerContext, token).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<TrainingRun>> ListRecentTrainingRunsAsync(
+        CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.Training.ListRecentRunsAsync(runtime.OwnerContext, token).ConfigureAwait(false);
+    }
 }

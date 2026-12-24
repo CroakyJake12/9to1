@@ -76,4 +76,6 @@ public interface IOrganisationActionReviewService
         CancellationToken ct = default);
     Task<OperationDispatchResult> ExecuteAsync(string actionId, IOperationHandler handler,
         RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<OrganisationActionReviewView>> ListRecentActionsAsync(RequestContext ctx,
+        CancellationToken ct = default);
 }

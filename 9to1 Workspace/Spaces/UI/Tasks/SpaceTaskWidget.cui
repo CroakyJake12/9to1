@@ -124,7 +124,7 @@
               <Text id="space-task-authored-text-05" text="{Binding StopLabel}" />
             </Container>
           </Button>
-          <Button id="space-task-refresh" action="task.refresh" content="Refresh task" MinHeight="40" CornerRadius="14" accessible-name="Refresh this canonical task" />
+          <Button id="space-task-refresh" action="task.refresh" content="Refresh task" MinHeight="40" CornerRadius="14" accessible-name="Refresh this task" />
           <Button id="task-workspace-write-review-trigger" action="ReviewWorkspaceWrite" content="Review file changes" IsVisible="{Binding HasWorkspaceWriteReview}" IsEnabled="{Binding CanReviewWorkspaceWrite}" MinHeight="40" CornerRadius="14" accessible-name="Review this task's proposed file changes" />
         </Container>
       </Container>
@@ -296,9 +296,9 @@
             <Container id="space-task-action-log-view" Type="Vertical Stack" CellGap="8" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16" IsVisible="{Binding ActionLogView}" accessible-name="Action Log view">
               <Text id="space-task-authored-text-46" text="Action Log" font-size="16" font-weight="850" />
               <Text id="space-task-authored-text-47" text="{Binding ActionLogStatus}" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" accessible-name="Action Log status" />
-              <Container id="space-task-v10-action-log" Type="Vertical Stack" CellGap="6" IsVisible="{Binding V10ActionLogAvailable, fallback=false}" accessible-name="V10 canonical Action Log">
-                <Text text="V10 canonical Action Log" font-weight="SemiBold" font-size="13" />
-                <Text text="{Binding V10ActionLogSummary}" foreground="{Resource CuiTextSoftBrush}" font-size="12" text-wrapping="Wrap" accessible-name="V10 Action Log summary" />
+              <Container id="space-task-v10-action-log" Type="Vertical Stack" CellGap="6" IsVisible="{Binding V10ActionLogAvailable, fallback=false}" accessible-name="Recorded actions">
+                <Text text="Recorded actions" font-weight="SemiBold" font-size="13" />
+                <Text text="{Binding V10ActionLogSummary}" foreground="{Resource CuiTextSoftBrush}" font-size="12" text-wrapping="Wrap" accessible-name="Action history summary" />
                 <Repeat Source="{Binding V10ActionLogRows}" As="v10log" Key="{Binding v10log.Id}">
                   <Container Type="Vertical Stack" CellGap="3" Padding="12" Background="{Resource CuiWorkspaceBrush}" CornerRadius="10">
                     <Text text="{Binding v10log.Title}" font-weight="SemiBold" text-wrapping="Wrap" />
@@ -344,9 +344,9 @@
               </Container>
               <Text text="{Binding AssumptionCountLabel}" foreground="{Resource CuiTextSoftBrush}" font-size="12" text-wrapping="Wrap" accessible-name="Matching assumptions count" />
               <Text text="{Binding AssumptionStatus}" IsVisible="{Binding AssumptionHasStatus}" text-wrapping="Wrap" accessible-name="Assumptions status" />
-              <Container id="space-task-v10-assumptions" Type="Vertical Stack" CellGap="6" IsVisible="{Binding V10AssumptionBankAvailable, fallback=false}" accessible-name="V10 canonical Assumptions Bank">
-                <Text text="V10 canonical Assumptions Bank" font-weight="SemiBold" font-size="13" />
-                <Text text="{Binding V10AssumptionBankSummary}" foreground="{Resource CuiTextSoftBrush}" font-size="12" text-wrapping="Wrap" accessible-name="V10 Assumptions Bank summary" />
+              <Container id="space-task-v10-assumptions" Type="Vertical Stack" CellGap="6" IsVisible="{Binding V10AssumptionBankAvailable, fallback=false}" accessible-name="Recorded assumptions">
+                <Text text="Recorded assumptions" font-weight="SemiBold" font-size="13" />
+                <Text text="{Binding V10AssumptionBankSummary}" foreground="{Resource CuiTextSoftBrush}" font-size="12" text-wrapping="Wrap" accessible-name="Assumptions summary" />
                 <Repeat Source="{Binding V10AssumptionBankRows}" As="v10card" Key="{Binding v10card.Id}">
                   <Container Type="Vertical Stack" CellGap="3" Padding="12" Background="{Resource CuiWorkspaceBrush}" CornerRadius="10">
                     <Text text="{Binding v10card.Heading}" font-weight="SemiBold" text-wrapping="Wrap" />
@@ -507,17 +507,17 @@
                 <If Condition="{Binding TaskDetailsOpen}">
                   <Container id="space-task-authored-container-33" Type="Vertical Stack" CellGap="10">
                     <Text id="space-task-authored-text-53" text="Identity and observation" font-weight="SemiBold" />
-                    <Text id="space-task-authored-text-54" text="{Binding Identities}" text-wrapping="Wrap" accessible-name="Canonical task and run identities" />
+                    <Text id="space-task-authored-text-54" text="{Binding Identities}" text-wrapping="Wrap" accessible-name="Task and run details" />
                     <Text id="space-task-authored-text-55" text="{Binding Observation}" text-wrapping="Wrap" accessible-name="Execution observation" />
                     <Text id="space-task-authored-text-56" text="Action records" font-weight="SemiBold" />
-                    <Text id="space-task-authored-text-57" text="{Binding Plan}" text-wrapping="Wrap" accessible-name="Canonical action graph" />
+                    <Text id="space-task-authored-text-57" text="{Binding Plan}" text-wrapping="Wrap" accessible-name="Action plan" />
                     <Text id="space-task-authored-text-58" text="{Binding Checkpoint}" text-wrapping="Wrap" accessible-name="Acknowledged checkpoint" />
                     <Text id="space-task-authored-text-59" text="Attempts and recovery" font-weight="SemiBold" />
                     <Text id="space-task-authored-text-60" text="{Binding Attempts}" text-wrapping="Wrap" accessible-name="Provider attempts" />
                     <Text id="space-task-authored-text-61" text="{Binding Recovery}" text-wrapping="Wrap" accessible-name="Recovery observation" />
                     <Text id="space-task-authored-text-62" text="{Binding Continuation}" text-wrapping="Wrap" accessible-name="Continuation availability" />
                     <Text id="space-task-authored-text-63" text="Development context" font-weight="SemiBold" />
-                    <Text id="space-task-authored-text-64" text="{Binding Project}" text-wrapping="Wrap" accessible-name="Canonical Dev project" />
+                    <Text id="space-task-authored-text-64" text="{Binding Project}" text-wrapping="Wrap" accessible-name="Development project" />
                     <Text id="space-task-authored-text-65" text="History observation" font-weight="SemiBold" />
                     <Text id="space-task-authored-text-66" text="{Binding TaskHistoryDetails}" text-wrapping="Wrap" />
                   </Container>

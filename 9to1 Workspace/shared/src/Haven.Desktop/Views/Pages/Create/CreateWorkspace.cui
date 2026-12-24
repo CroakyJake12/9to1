@@ -30,8 +30,8 @@
           <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
                      BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
             <Text Text="CREATIVE BRIEF" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-            <Input Type="Text" Value="{Binding Create.App, mode=TwoWay}" PlaceholderText="App (Frame, Wave, Motion or Sculpt)" AccessibleName="Target app" MinHeight="32" CornerRadius="12" />
-            <Input Type="Text" Value="{Binding Create.OutputType, mode=TwoWay}" PlaceholderText="Output type (image, audio, video, 3D)" AccessibleName="Output type" MinHeight="32" CornerRadius="12" />
+            <Input Type="Select" ItemsSource="{Binding Create.AppOptions}" SelectedIndex="{Binding Create.AppIndex, mode=TwoWay}" AccessibleName="Target app" MinHeight="32" CornerRadius="12" />
+            <Input Type="Select" ItemsSource="{Binding Create.OutputOptions}" SelectedIndex="{Binding Create.OutputIndex, mode=TwoWay}" AccessibleName="Output type" MinHeight="32" CornerRadius="12" />
             <Input Type="Text" Value="{Binding Create.Constraints, mode=TwoWay}" PlaceholderText="Describe the style, mood or constraints…" AccessibleName="Brief constraints" MinHeight="36" CornerRadius="12" />
             <Button Action="create.start-brief" Content="Start brief" AccentRole="Primary" Interactive="{Binding Create.CanStartBrief}"
                     HorizontalAlignment="Left" MinHeight="32" Padding="14 5" CornerRadius="12" FontSize="12" />

@@ -233,7 +233,7 @@ public sealed class SpaceBuilderController
         if (snapshot.Draft.CapabilityBindings.GroupBy(binding => (binding.Kind, binding.CapabilityId)).Any(group => group.Count() > 1) ||
             snapshot.Draft.CapabilityBindings.Any(binding => string.IsNullOrWhiteSpace(binding.CapabilityId) ||
                 !Enum.IsDefined(binding.Kind) || !Enum.IsDefined(binding.Override)))
-            issues.Add("Canonical capability bindings must be valid and unique.");
+            issues.Add("Capability selections must be valid and unique.");
         if (snapshot.Draft.LayoutDocument is { } layout)
         {
             try { SpaceRegistry.ValidateLayoutDocument(layout); }
@@ -817,8 +817,8 @@ public sealed class SpaceBuilderController
             _editVersion++;
             next = _state = _state with { Draft = draft, Preview = null, ValidationIssues = [], HasChanges = draft != _baseline,
                 StatusMessage = filesReference
-                    ? "Canonical Files reference selected with read intent for this Space. This does not grant Home access or read content; the Files owner must authorize actual use. Save to persist."
-                    : "Canonical Boards source selected. Save to persist; its body still requires original Home approval when used." };
+                    ? "Files reference selected with read intent for this Space. This does not grant Home access or read content; the Files owner must authorize actual use. Save to persist."
+                    : "Boards source selected. Save to persist; its body still requires original Home approval when used." };
         }
         StateChanged?.Invoke(next); return true;
     }
@@ -867,8 +867,8 @@ public sealed class SpaceBuilderController
             _editVersion++;
             next = _state = _state with { Draft = draft, Preview = null, ValidationIssues = [], HasChanges = draft != _baseline,
                 StatusMessage = included
-                    ? "Canonical source selected for automatic context. Its original owner still checks permission when used. Save to persist."
-                    : "Canonical source excluded from automatic context. The reference remains attached and its owner is unchanged. Save to persist." };
+                    ? "Source selected for automatic context. Its original owner still checks permission when used. Save to persist."
+                    : "Source excluded from automatic context. The reference remains attached and its owner is unchanged. Save to persist." };
         }
         StateChanged?.Invoke(next);
         return true;
@@ -892,7 +892,7 @@ public sealed class SpaceBuilderController
             var draft = _state.Draft with { ContextReferences = Array.AsReadOnly(rows) };
             _editVersion++;
             next = _state = _state with { Draft = draft, Preview = null, ValidationIssues = [], HasChanges = draft != _baseline,
-                StatusMessage = "Canonical source priority changed. Earlier included references in this Space are considered before later local references; inherited parent order remains ahead. Save to persist." };
+                StatusMessage = "Source priority changed. Earlier included references in this Space are considered before later local references; inherited parent order remains ahead. Save to persist." };
         }
         StateChanged?.Invoke(next);
         return true;

@@ -157,7 +157,7 @@ public sealed class SpaceTasksDashboardCuiScene : UserControl, ICuiWritableBindi
             "hasPermissionReview" => row.PermissionReview is { CanRespond: true },
             "waiting" => Waiting(row),
             "status" => Status(row), "completed" => task?.State == TaskExecutionLifecycle.Completed,
-            "summary" => task is null ? "No canonical task has been started." : task.PromptSummary,
+            "summary" => task is null ? "No task has been started yet." : task.PromptSummary,
             "origin" => row is AuthorizedTaskContextObservation external
                 ? external.OriginSpaceName is { Length: > 0 } name ? "From " + name
                     : external.OriginalConversation is not null ? "Original conversation" : "Original task context"

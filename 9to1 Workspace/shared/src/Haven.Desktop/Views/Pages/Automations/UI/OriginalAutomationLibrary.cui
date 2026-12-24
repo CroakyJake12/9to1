@@ -43,7 +43,7 @@
       <Container Type="Vertical Stack" Row="1" Column="1" id="automation-library-atlas-detail" Padding="20,16" CellGap="14" VerticalScrolling="True" HorizontalScrolling="False">
         <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding HasCreationSource}" Background="{Resource CuiPanelBrush}" CornerRadius="12" Padding="16">
           <Text Text="Create an Automation Draft" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
-          <Text Text="Save a disabled draft for Home review. No schedule is configured or started." TextWrapping="Wrap" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="Save a disabled workflow draft for Home review. No schedule is configured or started." TextWrapping="Wrap" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" />
           <Input id="automation-library-new-name" Type="Text" PlaceholderText="Name your new Automation" Value="{Binding NewAutomationName, Mode=TwoWay}" Interactive="{Binding CanNameNewAutomation}" AccessibleName="New Automation name" MinHeight="36" />
           <Container Type="Wrap" CellGap="8">
             <Button id="automation-library-create-draft" action="create-draft" Interactive="{Binding CanCreateDraft}" HorizontalAlignment="Left" MinHeight="38" CornerRadius="12" Padding="16,8" FontSize="13" FontWeight="700" AccentRole="Primary">Create Draft</Button>

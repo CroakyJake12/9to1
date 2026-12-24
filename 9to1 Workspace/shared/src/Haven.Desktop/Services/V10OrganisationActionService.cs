@@ -69,6 +69,14 @@ internal sealed class V10OrganisationActionService
             .ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<OrganisationActionReviewView>> ListRecentActionsAsync(
+        CancellationToken token = default)
+    {
+        var runtime = await RuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.OrganisationActions.ListRecentActionsAsync(runtime.OwnerContext, token)
+            .ConfigureAwait(false);
+    }
+
     public async Task<OrganisationActionReviewView> OpenActionAsync(string actionId,
         CancellationToken token = default)
     {

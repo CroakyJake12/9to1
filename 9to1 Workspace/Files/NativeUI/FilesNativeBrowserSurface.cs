@@ -742,15 +742,15 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             _canonicalSearchResults = rows;
             _canonicalSearchVisible = true;
             _canonicalSearchSummary = rows.Length == 0
-                ? $"V10 canonical search — no indexed Files result for ‘{query}’."
-                : $"V10 canonical search — {rows.Length} indexed result{(rows.Length == 1 ? "" : "s")} for ‘{query}’.";
+                ? $"Files search — no result for ‘{query}’."
+                : $"Files search — {rows.Length} result{(rows.Length == 1 ? "" : "s")} for ‘{query}’.";
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception)
         {
             _canonicalSearchResults = [];
             _canonicalSearchVisible = true;
-            _canonicalSearchSummary = "V10 canonical search is unavailable; the folder listing is shown.";
+            _canonicalSearchSummary = "Files search is unavailable; the folder listing is shown.";
         }
     }
 

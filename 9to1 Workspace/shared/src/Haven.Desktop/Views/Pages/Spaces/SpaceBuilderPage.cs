@@ -178,7 +178,7 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
                         if (_controller.State.SpaceRevision != revision)
                             throw new InvalidOperationException("The Space changed while the source chooser was open. Refresh it.");
                         _boardsChoices = options; _boardsChoicesRevision = revision;
-                        _controller.ReportSourceStatus(options.Count == 0 ? "No canonical Boards notebooks were found in the reviewed library."
+                        _controller.ReportSourceStatus(options.Count == 0 ? "No Boards notebooks were found in your library."
                             : "Choose a reviewed Boards notebook to add its reference. Source bodies still require Home approval when used.");
                     }
                     else
@@ -293,7 +293,7 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
                             $"Loaded {_installedSkills.Count} Skills and {_installedPlugins.Count} Plugins. " + string.Join("; ", catalogFailures));
                     else
                         _controller.ReportSourceStatus($"Loaded {_installedSkills.Count} installed Skills and {_installedPlugins.Count} installed Plugins. " +
-                            "Space bindings remain canonical references and do not grant permissions.");
+                            "Space bindings remain references and do not grant permissions.");
                 }
                 else if (loaded)
                     _controller.ReportSourceStatus("Installed Skills/Plugins are unavailable in this host; existing Space bindings were preserved.");
@@ -527,7 +527,7 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
             var listed = _installedSkills.FirstOrDefault(skill => skill.SkillId == skillId);
             if (listed is null)
             {
-                _controller.ReportSourceStatus("This Skill is no longer in the page's canonical catalog; no new binding was added and saved bindings were preserved.");
+                _controller.ReportSourceStatus("This Skill is no longer available; no new binding was added and saved bindings were preserved.");
                 return;
             }
             var (draftSnapshot, draftEditEpoch) = CaptureDraftSnapshot();
@@ -542,9 +542,9 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
                 if (!TryAttachCapability(new SpaceCapabilityBinding(skill.SkillId, SpaceCapabilityKind.Skill,
                     SpaceCapabilityOverride.Inherit, skill.PackageVersion))) return;
                 if (!skill.IsAvailable)
-                    _controller.ReportSourceStatus("The Skill is currently unavailable; its canonical binding is an unsaved draft reference and does not install or enable it. Save to persist.");
+                    _controller.ReportSourceStatus("The Skill is currently unavailable; its binding is an unsaved draft reference and does not install or enable it. Save to persist.");
                 else if (!StringComparer.Ordinal.Equals(skill.PackageVersion, listed.PackageVersion))
-                    _controller.ReportSourceStatus($"Skill catalog changed; current canonical version {skill.PackageVersion} is attached to the unsaved draft. Save to persist.");
+                    _controller.ReportSourceStatus($"Skill catalog changed; current version {skill.PackageVersion} is attached to the unsaved draft. Save to persist.");
             }
             return;
         }
@@ -553,7 +553,7 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
             var listed = _installedPlugins.FirstOrDefault(plugin => plugin.Manifest.PackageId == pluginId);
             if (listed is null)
             {
-                _controller.ReportSourceStatus("This Plugin is no longer in the page's canonical catalog; no new binding was added and saved bindings were preserved.");
+                _controller.ReportSourceStatus("This Plugin is no longer available; no new binding was added and saved bindings were preserved.");
                 return;
             }
             var (draftSnapshot, draftEditEpoch) = CaptureDraftSnapshot();
@@ -571,11 +571,11 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
                 if (!TryAttachCapability(new SpaceCapabilityBinding(plugin.Manifest.PackageId, SpaceCapabilityKind.Plugin,
                     SpaceCapabilityOverride.Inherit, plugin.Manifest.Version))) return;
                 if (!plugin.IsEnabled)
-                    _controller.ReportSourceStatus($"Plugin is disabled (state {plugin.State}); the canonical draft binding does not enable it or grant permission. Save to persist.");
+                    _controller.ReportSourceStatus($"Plugin is disabled (state {plugin.State}); the draft binding does not enable it or grant permission. Save to persist.");
                 else if (plugin.State != ExtensionInstallState.Enabled)
-                    _controller.ReportSourceStatus($"Plugin reports state {plugin.State}; the canonical draft binding does not change package state or grant permission. Save to persist.");
+                    _controller.ReportSourceStatus($"Plugin reports state {plugin.State}; the draft binding does not change package state or grant permission. Save to persist.");
                 else if (!StringComparer.Ordinal.Equals(plugin.Manifest.Version, listed.Manifest.Version))
-                    _controller.ReportSourceStatus($"Plugin catalog changed; current canonical version {plugin.Manifest.Version} is attached to the unsaved draft. Save to persist.");
+                    _controller.ReportSourceStatus($"Plugin catalog changed; current version {plugin.Manifest.Version} is attached to the unsaved draft. Save to persist.");
             }
             return;
         }
@@ -658,7 +658,7 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
                         catch (Exception error)
                         {
                             if (original.IsPublicationCurrent)
-                                _controller.ReportSourceStatus($"Could not revalidate the canonical {resourceKind}; no binding was changed: {error.Message}");
+                                _controller.ReportSourceStatus($"Could not revalidate the {resourceKind}; no binding was changed: {error.Message}");
                             throw;
                         }
                     }
