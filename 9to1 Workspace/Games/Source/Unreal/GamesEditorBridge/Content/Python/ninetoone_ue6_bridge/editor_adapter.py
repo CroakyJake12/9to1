@@ -1,16 +1,25 @@
 """Unreal Engine 6 editor adapter for the 9to1 Games bridge.
 
-This module is imported only inside the Unreal Editor 6 process by init_unreal.py.
-It uses the real LevelEditorSubsystem methods declared in the UE6 source:
-editor_request_begin_play, editor_request_end_play, is_in_play_in_editor,
-set_play_session_paused, is_play_session_paused and save_all_dirty_levels.
+Imported only inside the Unreal Editor 6 process by init_unreal.py. It calls
+real UE6 editor subsystems on the Slate game thread:
 
-It does NOT yet implement viewport embedding, selection, transaction/undo,
-Scene Graph entity authoring, C# component hosting, asset import or packaging.
-Those commands are refused as unsupported; nothing here claims them.
+- LevelEditorSubsystem for NewLevel/LoadLevel/SaveCurrentLevel and PIE
+  begin/end/pause/resume state;
+- SceneGraphEditorSubsystem (PythonCallable API from UE6 EntityEditor) for
+  DescribeWorld/ListEntities/ListEntityClasses/ListComponentClasses,
+  CreateEntity, DeleteEntity, RenameEntity, ReparentEntity, DuplicateEntity,
+  AddComponent/RemoveComponent, GetComponents, Get/SetEntityTransform and
+  Get/SelectEntities (Create/Add/Transform/Delete are wrapped in real
+  FScopedTransaction by the engine).
+
+Undo/Redo use the engine's console TRANSACTION UNDO/REDO command. Direct
+property reads/writes use UE Python reflection; they are stored in the UE
+object on the editor side and do not claim a C# host or Verse transaction.
+Anything outside the advertised capability list is refused.
 """
 from __future__ import annotations
 
+import os
 import queue
 import threading
 
@@ -19,7 +28,240 @@ import unreal
 from .protocol import CommandError
 
 ENGINE_NAME = "Unreal Engine 6"
-CAPABILITIES = ("status", "play", "stop", "pause", "resume", "save")
+CAPABILITIES = (
+    "status", "play", "stop", "pause", "resume", "save",
+    "level.create", "level.open", "level.save", "level.current",
+    "scene.describe", "scene.entities", "scene.entityClasses", "scene.componentClasses",
+    "entity.create", "entity.delete", "entity.rename", "entity.reparent", "entity.duplicate",
+    "entity.getTransform", "entity.setTransform",
+    "component.add", "component.remove", "component.list",
+    "property.get", "property.set",
+    "selection.get", "selection.set",
+    "undo", "redo", "quit",
+)
+
+
+def _get(obj, *names, default=None):
+    for name in names:
+        if hasattr(obj, name):
+            value = getattr(obj, name)
+            if value is not None:
+                return value
+    return default
+
+
+def _vec(value):
+    return [float(value.x), float(value.y), float(value.z)]
+
+
+def _rot(value):
+    if hasattr(value, "pitch") and hasattr(value, "yaw") and hasattr(value, "roll"):
+        return {"pitch": float(value.pitch), "yaw": float(value.yaw), "roll": float(value.roll)}
+    if hasattr(value, "x") and hasattr(value, "y") and hasattr(value, "z") and hasattr(value, "w"):
+        # UE6 FTransform stores Rotation as FQuat; mirror FQuat::Rotator().
+        import math
+        x = float(value.x); y = float(value.y); z = float(value.z); w = float(value.w)
+        singularity = z * x - w * y
+        if singularity < -0.4999995:
+            pitch = -90.0
+            yaw = -2.0 * math.atan2(x, w) * 180.0 / math.pi
+            roll = 0.0
+        elif singularity > 0.4999995:
+            pitch = 90.0
+            yaw = 2.0 * math.atan2(x, w) * 180.0 / math.pi
+            roll = 0.0
+        else:
+            yaw_y = 2.0 * (w * z + x * y)
+            yaw_x = 1.0 - 2.0 * (y * y + z * z)
+            pitch = math.asin(max(-1.0, min(1.0, 2.0 * singularity))) * 180.0 / math.pi
+            yaw = math.atan2(yaw_y, yaw_x) * 180.0 / math.pi
+            roll = math.atan2(-2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + y * y)) * 180.0 / math.pi
+        return {"pitch": pitch, "yaw": yaw, "roll": roll}
+    raise ValueError("rotation value is neither a Rotator nor a Quat")
+
+
+def _transform_to_data(value):
+    translation = _get(value, "translation", "location")
+    rotation = _get(value, "rotation")
+    scale = _get(value, "scale3d", "scale")
+    return {
+        "location": _vec(translation) if translation is not None else [0.0, 0.0, 0.0],
+        "rotation": _rot(rotation) if rotation is not None else {"pitch": 0.0, "yaw": 0.0, "roll": 0.0},
+        "scale": _vec(scale) if scale is not None else [1.0, 1.0, 1.0],
+    }
+
+
+def _make_transform(data):
+    if not isinstance(data, dict):
+        raise CommandError("invalid_argument", "transform must be an object with location/rotation/scale.")
+    location = data.get("location", [0.0, 0.0, 0.0])
+    rotation = data.get("rotation", {"pitch": 0.0, "yaw": 0.0, "roll": 0.0})
+    scale = data.get("scale", [1.0, 1.0, 1.0])
+    if not (isinstance(location, list) and len(location) == 3 and isinstance(scale, list) and len(scale) == 3):
+        raise CommandError("invalid_argument", "transform location/scale must be [x, y, z] arrays.")
+    try:
+        if isinstance(rotation, dict):
+            pitch = float(rotation.get("pitch", 0.0))
+            yaw = float(rotation.get("yaw", 0.0))
+            roll = float(rotation.get("roll", 0.0))
+        elif isinstance(rotation, list) and len(rotation) == 3:
+            pitch, yaw, roll = (float(v) for v in rotation)
+        else:
+            raise ValueError("rotation must be {pitch,yaw,roll} or [pitch,yaw,roll]")
+        loc = unreal.Vector(float(location[0]), float(location[1]), float(location[2]))
+        try:
+            rot = unreal.Rotator(pitch=pitch, yaw=yaw, roll=roll)
+        except TypeError:
+            rot = unreal.Rotator(pitch, yaw, roll)
+        scl = unreal.Vector(float(scale[0]), float(scale[1]), float(scale[2]))
+        try:
+            return unreal.Transform(location=loc, rotation=rot, scale=scl)
+        except TypeError:
+            return unreal.Transform(loc, rot, scl)
+    except CommandError:
+        raise
+    except Exception as error:
+        raise CommandError("invalid_argument", f"transform is not valid: {error}") from error
+
+
+def _object_path(value):
+    if value is None:
+        return None
+    try:
+        if hasattr(value, "get_path_name"):
+            return str(value.get_path_name())
+        if hasattr(value, "get_name"):
+            return str(value.get_name())
+    except Exception:
+        pass
+    return None
+
+
+def _soft_path(value):
+    """Reads FSoftClassPath/FSoftObjectPath as its asset path string."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    for method in ("export_text", "to_string"):
+        candidate = getattr(value, method, None)
+        if callable(candidate):
+            try:
+                text = str(candidate())
+                if text:
+                    return text
+            except Exception:
+                pass
+    if hasattr(value, "get_path_name"):
+        try:
+            return str(value.get_path_name())
+        except Exception:
+            pass
+    return str(value)
+
+
+def _class_info(value):
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return {"path": value, "name": value.rsplit(".", 1)[-1]}
+    path = _object_path(value)
+    name = None
+    try:
+        name = str(value.get_name()) if hasattr(value, "get_name") else None
+    except Exception:
+        pass
+    if name is None and path:
+        name = path.rsplit(".", 1)[-1].rsplit("/", 1)[-1]
+    return {"path": path, "name": name}
+
+
+def _entity_info_data(info):
+    if info is None:
+        return None
+    entity = _get(info, "entity")
+    entity_class = _get(info, "entity_class", "entity_class_path")
+    return {
+        "id": _object_path(entity),
+        "name": _get(info, "name", default=""),
+        "uniqueName": _get(info, "unique_name", "uniqueName", default=""),
+        "class": _class_info(entity_class) if entity_class is not None else None,
+    }
+
+
+def _component_info_data(info):
+    if info is None:
+        return None
+    component = _get(info, "component")
+    component_class = _get(info, "component_class", "component_class_path")
+    return {
+        "id": _object_path(component),
+        "name": _get(info, "component_name", "componentName", default=""),
+        "class": _class_info(component_class) if component_class is not None else None,
+    }
+
+
+def _class_entry_data(entry):
+    return {
+        "path": _soft_path(_get(entry, "class_path", "classPath")) or "",
+        "name": str(_get(entry, "class_name", "className", default="")),
+        "isPrefab": bool(_get(entry, "is_prefab", "b_is_prefab", "bIsPrefab", default=False)),
+    }
+
+
+def _property_data(entry):
+    return {
+        "name": str(_get(entry, "name", default="")),
+        "rawName": str(_get(entry, "raw_name", "rawName", default="")),
+        "type": str(_get(entry, "type", default="")),
+        "value": str(_get(entry, "value", default="")),
+        "overridden": bool(_get(entry, "overridden", "b_overridden", "is_overridden", default=False)),
+    }
+
+
+def _component_desc_data(desc):
+    component = _get(desc, "component")
+    return {
+        "component": _component_info_data(component),
+        "outerPath": _get(desc, "outer_path", "outerPath", default=""),
+        "properties": [_property_data(p) for p in (_get(desc, "properties", default=[]) or [])],
+        "isMesh": bool(_get(desc, "is_mesh", "b_is_mesh", default=False)),
+        "isReplication": bool(_get(desc, "is_replication", "b_is_replication", default=False)),
+        "collidable": bool(_get(desc, "collidable", "b_collidable", default=False)),
+        "queryable": bool(_get(desc, "queryable", "b_queryable", default=False)),
+    }
+
+
+def _entity_desc_data(desc):
+    info = _entity_info_data(_get(desc, "entity"))
+    translation = _get(desc, "translation")
+    rotation = _get(desc, "rotation")
+    scale = _get(desc, "scale")
+    return {
+        "entity": info,
+        "id": info["id"] if info else None,
+        "parentId": _object_path(_get(desc, "parent_entity", "parentEntity")),
+        "parentIndex": int(_get(desc, "parent_id", "parentId", default=-1)),
+        "index": int(_get(desc, "id", default=0)),
+        "depth": int(_get(desc, "depth", default=0)),
+        "hasTransform": bool(_get(desc, "has_transform_component", "b_has_transform_component", default=False)),
+        "hasLocalTransform": bool(_get(desc, "has_local_transform", "b_has_local_transform", default=False)),
+        "translation": _vec(translation) if translation is not None else None,
+        "rotation": _rot(rotation) if rotation is not None else None,
+        "scale": _vec(scale) if scale is not None else None,
+        "components": [_component_desc_data(c) for c in (_get(desc, "components", default=[]) or [])],
+        "properties": [_property_data(p) for p in (_get(desc, "properties", default=[]) or [])],
+        "packageName": _get(desc, "package_name", "packageName", default=""),
+    }
+
+
+def _level_info_data(tree):
+    return [{
+        "levelPackage": _get(level, "level_package", "levelPackage", default=""),
+        "root": _entity_info_data(_get(level, "root")),
+        "numChildren": int(_get(level, "num_children", "numChildren", default=0)),
+        "numEntitiesExpanded": int(_get(level, "num_entities_expanded", "numEntitiesExpanded", default=0)),
+    } for level in (_get(tree, "levels", default=[]) or [])]
 
 
 class EditorAdapter:
@@ -27,55 +269,545 @@ class EditorAdapter:
 
     def __init__(self) -> None:
         self.capabilities = CAPABILITIES
+        self._entity_cache: dict[str, object] = {}
+        self._component_cache: dict[str, object] = {}
+        self._property_name_cache: dict[str, dict[str, str]] = {}
 
-    def status(self) -> dict:
-        subsystem = self._subsystem()
-        playing = bool(subsystem.is_in_play_in_editor())
-        paused = bool(subsystem.is_play_session_paused()) if playing else False
-        return {
-            "engine": ENGINE_NAME,
-            "engineVersion": str(unreal.SystemLibrary.get_engine_version()),
-            "projectDir": str(unreal.Paths.project_dir()),
-            "contentDir": str(unreal.Paths.project_content_dir()),
-            "isPlaying": playing,
-            "isPaused": paused,
-            "capabilities": list(CAPABILITIES),
-            "sceneGraphAuthoring": False,
-            "csharpHosting": False,
-            "viewportEmbedding": False,
-        }
-
-    def execute(self, command: str, args: dict) -> dict:
-        if command == "status":
-            return self.status()
-        subsystem = self._subsystem()
-        try:
-            if command == "play":
-                subsystem.editor_request_begin_play()
-                return {"requested": "play"}
-            if command == "stop":
-                subsystem.editor_request_end_play()
-                return {"requested": "stop"}
-            if command == "pause":
-                subsystem.set_play_session_paused(True)
-                return {"paused": True}
-            if command == "resume":
-                subsystem.set_play_session_paused(False)
-                return {"paused": False}
-            if command == "save":
-                return {"saved": bool(subsystem.save_all_dirty_levels())}
-        except Exception as error:  # convert editor script errors to truthful refusals
-            if command in ("pause", "resume"):
-                raise CommandError("not_playing", "Start Play before pausing or resuming the session.") from error
-            raise CommandError("editor_failed", f"Unreal Editor refused {command}: {error}") from error
-        raise CommandError("unsupported_command", f"The editor bridge does not implement '{command}' in this version.")
-
+    # ---- subsystems -----------------------------------------------------
     @staticmethod
-    def _subsystem():
+    def _level_subsystem():
         subsystem = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
         if subsystem is None:
             raise CommandError("editor_unavailable", "The Level Editor subsystem is not available in this editor session.")
         return subsystem
+
+    @staticmethod
+    def _scene_graph():
+        subsystem = getattr(unreal, "SceneGraphEditorSubsystem", None)
+        if subsystem is None:
+            raise CommandError("editor_unavailable", "SceneGraphEditorSubsystem is not available in this editor build (enable EntityFramework).")
+        instance = unreal.get_editor_subsystem(subsystem)
+        if instance is None:
+            raise CommandError("editor_unavailable", "The Scene Graph editor subsystem is not available in this editor session.")
+        return instance
+
+    def _current_level_path(self):
+        try:
+            level = self._level_subsystem().get_current_level()
+            if level is None:
+                return None
+            return _object_path(level)
+        except Exception:
+            return None
+
+    # ---- entity/component resolution -----------------------------------
+    def _remember_entity(self, value):
+        if value is None:
+            return None
+        path = _object_path(value)
+        if path:
+            self._entity_cache[path] = value
+        return path
+
+    def _remember_component(self, value):
+        if value is None:
+            return None
+        path = _object_path(value)
+        if path:
+            self._component_cache[path] = value
+        return path
+
+    def _resolve_entity(self, identifier):
+        if not isinstance(identifier, str) or not identifier:
+            raise CommandError("invalid_argument", "entityId must be a non-empty entity path from entity.create/scene.describe.")
+        cached = self._entity_cache.get(identifier)
+        if cached is not None:
+            try:
+                if not hasattr(cached, "is_valid") or cached.is_valid():
+                    return cached
+            except Exception:
+                pass
+            self._entity_cache.pop(identifier, None)
+        sg = self._scene_graph()
+        try:
+            listing = sg.list_entities(None, "", None, True, 5000, "")
+        except Exception as error:
+            raise CommandError("editor_failed", f"Could not list Scene Graph entities: {error}") from error
+        for info in (_get(listing, "entities", default=[]) or []):
+            entity = _get(info, "entity")
+            path = self._remember_entity(entity)
+            if path == identifier:
+                return entity
+        raise CommandError("entity_missing", f"No Scene Graph entity exists with id '{identifier}' in the open editor world.")
+
+    def _resolve_component(self, entity, identifier, class_path=None):
+        if isinstance(identifier, str) and identifier:
+            cached = self._component_cache.get(identifier)
+            if cached is not None:
+                return cached
+        sg = self._scene_graph()
+        components = sg.get_components(entity) or []
+        for info in components:
+            component = _get(info, "component")
+            path = self._remember_component(component)
+            if path == identifier:
+                return component
+        if class_path:
+            component_class = self._load_class(class_path)
+            for info in components:
+                component = _get(info, "component")
+                component_class_obj = _get(info, "component_class")
+                if component_class_obj is not None and _object_path(component_class_obj) == _object_path(component_class):
+                    self._remember_component(component)
+                    return component
+        raise CommandError("component_missing", f"No component '{identifier or class_path}' exists on entity {_object_path(entity)}.")
+
+    @staticmethod
+    def _load_class(class_path):
+        if not isinstance(class_path, str) or not class_path:
+            raise CommandError("invalid_argument", "classPath must be a non-empty class path.")
+        path = class_path.strip()
+        if path.startswith("<Struct"):
+            raise CommandError("class_missing", f"Unreal class path '{class_path}' is not a valid asset path.")
+        candidates = [path]
+        if path.startswith("/Script/") is False and "." not in path:
+            candidates.append(path)
+        for candidate in candidates:
+            for loader in (getattr(unreal, "load_class", None), getattr(unreal, "load_object", None)):
+                if callable(loader):
+                    try:
+                        loaded = loader(None, candidate)
+                    except Exception:
+                        loaded = None
+                    if loaded is not None:
+                        return loaded
+            try:
+                loaded = unreal.SystemLibrary.load_class(None, candidate, None, True)
+                if loaded is not None:
+                    return loaded
+            except Exception:
+                pass
+        # Some Scene Graph classes are loaded already but have no asset path form; ask the subsystem's class list by name.
+        raise CommandError("class_missing", f"Unreal class '{class_path}' could not be loaded.")
+
+    # ---- status ---------------------------------------------------------
+    def status(self) -> dict:
+        subsystem = self._level_subsystem()
+        playing = bool(subsystem.is_in_play_in_editor())
+        paused = bool(subsystem.is_play_session_paused()) if playing else False
+        scene_graph_enabled = None
+        try:
+            sg = self._scene_graph()
+            enabled = getattr(sg, "is_scene_graph_enabled", None)
+            if callable(enabled):
+                try:
+                    scene_graph_enabled = bool(enabled())
+                except Exception:
+                    scene_graph_enabled = False
+        except CommandError:
+            pass
+        project_dir = str(unreal.Paths.project_dir())
+        content_dir = str(unreal.Paths.project_content_dir())
+        if not os.path.isabs(project_dir):
+            project_dir = os.path.abspath(project_dir)
+            content_dir = os.path.abspath(content_dir)
+        return {
+            "engine": ENGINE_NAME,
+            "engineVersion": str(unreal.SystemLibrary.get_engine_version()),
+            "projectDir": project_dir,
+            "contentDir": content_dir,
+            "currentLevel": self._current_level_path(),
+            "sceneGraphEnabled": scene_graph_enabled,
+            "isPlaying": playing,
+            "isPaused": paused,
+            "capabilities": list(CAPABILITIES),
+            "sceneGraphAuthoring": True,
+            "csharpHosting": False,
+            "viewportEmbedding": False,
+            "ue6Editor": True,
+            "verifiedBy": "unreal-editor-api",
+        }
+
+    # ---- dispatch -------------------------------------------------------
+    def execute(self, command: str, args: dict) -> dict:
+        if command == "status":
+            return self.status()
+        if command == "quit":
+            unreal.SystemLibrary.quit_editor()
+            return {"requested": "quit"}
+        if command == "undo":
+            unreal.SystemLibrary.execute_console_command(None, "TRANSACTION UNDO")
+            return {"requested": "undo"}
+        if command == "redo":
+            unreal.SystemLibrary.execute_console_command(None, "TRANSACTION REDO")
+            return {"requested": "redo"}
+        if command == "play":
+            self._level_subsystem().editor_request_begin_play()
+            return {"requested": "play"}
+        if command == "stop":
+            self._level_subsystem().editor_request_end_play()
+            return {"requested": "stop"}
+        if command == "pause":
+            try:
+                self._level_subsystem().set_play_session_paused(True)
+            except Exception as error:
+                raise CommandError("not_playing", "Start Play before pausing the session.") from error
+            return {"paused": True}
+        if command == "resume":
+            try:
+                self._level_subsystem().set_play_session_paused(False)
+            except Exception as error:
+                raise CommandError("not_playing", "Start Play before resuming the session.") from error
+            return {"paused": False}
+        if command == "save":
+            return {"saved": bool(self._level_subsystem().save_all_dirty_levels()),
+                    "current": bool(self._level_subsystem().save_current_level())}
+        if command == "level.current":
+            return {"level": self._current_level_path()}
+        if command == "level.create":
+            return self._level_create(args)
+        if command == "level.open":
+            return self._level_open(args)
+        if command == "level.save":
+            return {"saved": bool(self._level_subsystem().save_current_level()),
+                    "level": self._current_level_path()}
+        if command == "scene.describe":
+            return self._scene_describe(args)
+        if command == "scene.entities":
+            return self._scene_entities(args)
+        if command == "scene.entityClasses":
+            return self._scene_classes(args, entity=True)
+        if command == "scene.componentClasses":
+            return self._scene_classes(args, entity=False)
+        if command == "entity.create":
+            return self._entity_create(args)
+        if command == "entity.delete":
+            entity = self._resolve_entity(args.get("entityId"))
+            self._scene_graph().delete_entity(entity)
+            self._entity_cache.pop(_object_path(entity) or "", None)
+            return {"deleted": _object_path(entity)}
+        if command == "entity.rename":
+            entity = self._resolve_entity(args.get("entityId"))
+            name = args.get("name")
+            if not isinstance(name, str) or not name:
+                raise CommandError("invalid_argument", "name must be a non-empty string.")
+            info = self._scene_graph().rename_entity(entity, name)
+            data = _entity_info_data(info)
+            if data and data.get("id"):
+                self._remember_entity(_get(info, "entity"))
+            return {"entity": data}
+        if command == "entity.reparent":
+            entity = self._resolve_entity(args.get("entityId"))
+            parent_id = args.get("parentId")
+            parent = self._resolve_entity(parent_id) if parent_id else None
+            info = self._scene_graph().reparent_entity(entity, parent)
+            return {"entity": _entity_info_data(info)}
+        if command == "entity.duplicate":
+            entity = self._resolve_entity(args.get("entityId"))
+            info = self._scene_graph().duplicate_entity(entity)
+            data = _entity_info_data(info)
+            if data and data.get("id"):
+                self._remember_entity(_get(info, "entity"))
+            return {"entity": data}
+        if command == "entity.getTransform":
+            entity = self._resolve_entity(args.get("entityId"))
+            world_space = bool(args.get("worldSpace", True))
+            transform = self._scene_graph().get_entity_transform(entity, world_space)
+            return {"transform": _transform_to_data(transform), "worldSpace": world_space,
+                    "entityId": _object_path(entity)}
+        if command == "entity.setTransform":
+            entity = self._resolve_entity(args.get("entityId"))
+            transform = _make_transform(args.get("transform"))
+            world_space = bool(args.get("worldSpace", True))
+            self._scene_graph().set_entity_transform(entity, transform, world_space)
+            return {"entityId": _object_path(entity), "transform": _transform_to_data(
+                self._scene_graph().get_entity_transform(entity, world_space)), "worldSpace": world_space}
+        if command == "component.add":
+            entity = self._resolve_entity(args.get("entityId"))
+            component_class = self._load_class(args.get("classPath"))
+            info = self._scene_graph().add_component(entity, component_class)
+            data = _component_info_data(info)
+            if data and data.get("id"):
+                self._remember_component(_get(info, "component"))
+            return {"component": data}
+        if command == "component.remove":
+            entity = self._resolve_entity(args.get("entityId"))
+            identifier = args.get("componentId")
+            class_path = args.get("classPath")
+            if identifier:
+                component = self._resolve_component(entity, identifier, class_path)
+                component_class = component.get_class() if hasattr(component, "get_class") else self._load_class(class_path)
+            elif class_path:
+                component = self._resolve_component(entity, None, class_path)
+                component_class = self._load_class(class_path)
+            else:
+                raise CommandError("invalid_argument", "component.remove needs componentId or classPath.")
+            self._scene_graph().remove_component(entity, component_class)
+            self._component_cache.pop(_object_path(component) or "", None)
+            return {"removed": _object_path(component), "entityId": _object_path(entity)}
+        if command == "component.list":
+            entity = self._resolve_entity(args.get("entityId"))
+            components = self._scene_graph().get_components(entity) or []
+            result = []
+            for info in components:
+                data = _component_info_data(info)
+                if data and data.get("id"):
+                    self._remember_component(_get(info, "component"))
+                result.append(data)
+            return {"entityId": _object_path(entity), "components": result}
+        if command == "property.get":
+            entity = self._resolve_entity(args.get("entityId"))
+            component = self._resolve_component(entity, args.get("componentId"), args.get("classPath"))
+            name = args.get("name")
+            if not isinstance(name, str) or not name:
+                raise CommandError("invalid_argument", "property.get needs a property name.")
+            raw_name = self._resolve_property_name(component, name)
+            try:
+                value = component.get_editor_property(raw_name)
+            except Exception as direct_error:
+                raise CommandError("property_missing", f"Property '{name}' could not be read on component {_object_path(component)}: {direct_error}") from direct_error
+            return {"entityId": _object_path(entity), "componentId": _object_path(component),
+                    "name": name, "rawName": raw_name, "value": _json_value(value)}
+        if command == "property.set":
+            entity = self._resolve_entity(args.get("entityId"))
+            component = self._resolve_component(entity, args.get("componentId"), args.get("classPath"))
+            name = args.get("name")
+            value = args.get("value")
+            if not isinstance(name, str) or not name:
+                raise CommandError("invalid_argument", "property.set needs a property name.")
+            raw_name = self._resolve_property_name(component, name)
+            try:
+                component.set_editor_property(raw_name, value)
+                actual = component.get_editor_property(raw_name)
+            except Exception as direct_error:
+                raise CommandError("property_failed", f"Property '{name}' could not be written on component {_object_path(component)}: {direct_error}") from direct_error
+            return {"entityId": _object_path(entity), "componentId": _object_path(component),
+                    "name": name, "rawName": raw_name, "value": _json_value(actual), "written": _json_value(value)}
+        if command == "selection.get":
+            sg = self._scene_graph()
+            selected = sg.get_selected_entities(None) or []
+            entities = []
+            for item in selected:
+                if item is None:
+                    continue
+                path = self._remember_entity(item)
+                entities.append({"id": path, "name": _safe_name(item), "class": _class_info(item.get_class() if hasattr(item, "get_class") else None)})
+            return {"entities": entities}
+        if command == "selection.set":
+            ids = args.get("entityIds", [])
+            if not isinstance(ids, list):
+                raise CommandError("invalid_argument", "entityIds must be an array.")
+            entities = [self._resolve_entity(item) for item in ids]
+            self._scene_graph().select_entities(entities, None)
+            return {"selected": [_object_path(item) for item in entities]}
+        raise CommandError("unsupported_command", f"The editor bridge does not implement '{command}' in this version.")
+
+    def _resolve_property_name(self, component, name):
+        """Map a descriptor property name (e.g. 'radius') to the reflected UPROPERTY name
+        (Verse properties are exposed as __verse_0x..._Radius). The descriptor owns this
+        mapping; Python reflection only accepts the real reflected name."""
+        cls = _component_class_obj(component)
+        class_path = _object_path(cls) or ""
+        cached = self._property_name_cache.get(class_path)
+        if cached is not None and name in cached:
+            return cached[name]
+        if cached is not None and name.startswith("__verse_"):
+            # A raw name supplied directly is still accepted by reflection below.
+            return name
+        sg = self._scene_graph()
+        try:
+            tree = sg.describe_world(None, -1, 5000, False, False, True, False)
+        except Exception:
+            return name
+        component_path = _object_path(component)
+        for desc in (_get(tree, "entities", default=[]) or []):
+            for cdesc in (_get(desc, "components", default=[]) or []):
+                cobj = _get(_get(cdesc, "component"), "component")
+                if _object_path(cobj) != component_path:
+                    continue
+                mapping = {}
+                for prop in (_get(cdesc, "properties", default=[]) or []):
+                    logical = str(_get(prop, "name", default=""))
+                    raw = str(_get(prop, "raw_name", "rawName", default=""))
+                    if logical and raw:
+                        mapping[logical] = raw
+                        mapping[logical.lower()] = raw
+                if class_path:
+                    self._property_name_cache[class_path] = mapping
+                return mapping.get(name, mapping.get(name.lower(), name))
+        return name
+
+    def _level_create(self, args):
+        path = args.get("path")
+        if not isinstance(path, str) or not path.startswith("/") or ".." in path.split("/"):
+            raise CommandError("invalid_argument", "level.create needs an asset path like '/GamesSandbox/Maps/Main'.")
+        level_sub = self._level_subsystem()
+        try:
+            created = bool(level_sub.new_level(path, False))
+        except Exception as error:
+            raise CommandError("level_failed", f"Unreal Editor refused to create level {path}: {error}") from error
+        if not created:
+            raise CommandError("level_failed", f"Unreal Editor did not create level {path}.")
+        saved = bool(level_sub.save_current_level())
+        enabled = None
+        try:
+            enabled = bool(self._scene_graph().is_scene_graph_enabled(path))
+        except Exception:
+            enabled = False
+        return {"created": path, "saved": saved, "level": self._current_level_path(), "sceneGraphEnabled": enabled}
+
+    def _level_open(self, args):
+        path = args.get("path")
+        if not isinstance(path, str) or not path.startswith("/"):
+            raise CommandError("invalid_argument", "level.open needs an asset path like '/GamesSandbox/Maps/Main'.")
+        level_sub = self._level_subsystem()
+        policy = None
+        if args.get("discardUnsaved", False):
+            enum = getattr(unreal, "LevelEditorUnsavedChangesPolicy", None)
+            policy = getattr(enum, "DISCARD", None) if enum is not None else None
+        else:
+            enum = getattr(unreal, "LevelEditorUnsavedChangesPolicy", None)
+            policy = getattr(enum, "FAIL", None) if enum is not None else None
+        try:
+            opened = bool(level_sub.load_level(path, policy)) if policy is not None else bool(level_sub.load_level(path))
+        except Exception as error:
+            raise CommandError("level_failed", f"Unreal Editor refused to open level {path}: {error}") from error
+        if not opened:
+            raise CommandError("level_failed", f"Unreal Editor did not open level {path}.")
+        return {"opened": path, "level": self._current_level_path()}
+
+    def _scene_describe(self, args):
+        sg = self._scene_graph()
+        max_depth = int(args.get("maxDepth", -1))
+        max_entities = int(args.get("maxEntities", 2000))
+        options = {
+            "max_depth": max_depth, "max_entities": max_entities,
+            "include_overrides": False, "descend_into_nested_instances": False,
+            "include_properties": bool(args.get("includeProperties", False)),
+            "include_subobjects": False,
+        }
+        try:
+            try:
+                tree = sg.describe_world(None, **options)
+            except TypeError:
+                tree = sg.describe_world(None, max_depth, max_entities, False, False,
+                                        bool(args.get("includeProperties", False)), False)
+        except Exception as error:
+            raise CommandError("scene_failed", f"Unreal could not describe the editor Scene Graph: {error}") from error
+        entities = []
+        for desc in (_get(tree, "entities", default=[]) or []):
+            data = _entity_desc_data(desc)
+            if data.get("id"):
+                self._entity_cache[data["id"]] = _get(_get(desc, "entity"), "entity")
+                for component_desc in (_get(desc, "components", default=[]) or []):
+                    component = _get(_get(component_desc, "component"), "component")
+                    if component is not None:
+                        self._remember_component(component)
+            entities.append(data)
+        return {
+            "levels": _level_info_data(tree),
+            "entities": entities,
+            "coverageGaps": [str(gap) for gap in (_get(tree, "coverage_gaps", "coverageGaps", default=[]) or [])],
+            "sceneGraphEnabled": bool(sg.is_scene_graph_enabled()),
+        }
+
+    def _scene_entities(self, args):
+        sg = self._scene_graph()
+        root_id = args.get("rootEntityId")
+        root = self._resolve_entity(root_id) if root_id else None
+        name_filter = str(args.get("nameFilter", ""))
+        recursive = bool(args.get("recursive", True))
+        max_results = int(args.get("maxResults", 1000))
+        try:
+            listing = sg.list_entities(root, name_filter, None, recursive, max_results, "")
+        except Exception as error:
+            raise CommandError("scene_failed", f"Unreal could not list Scene Graph entities: {error}") from error
+        entities = []
+        for info in (_get(listing, "entities", default=[]) or []):
+            data = _entity_info_data(info)
+            if data and data.get("id"):
+                self._remember_entity(_get(info, "entity"))
+            entities.append(data)
+        return {"entities": entities, "matching": int(_get(listing, "num_matching_entities", "numMatchingEntities", default=len(entities))),
+                "coverageGaps": [str(gap) for gap in (_get(listing, "coverage_gaps", "coverageGaps", default=[]) or [])]}
+
+    def _scene_classes(self, args, entity):
+        sg = self._scene_graph()
+        name_filter = str(args.get("nameFilter", ""))
+        max_results = int(args.get("maxResults", 200))
+        try:
+            listing = (sg.list_entity_classes if entity else sg.list_component_classes)(name_filter, max_results)
+        except Exception as error:
+            kind = "entity" if entity else "component"
+            raise CommandError("scene_failed", f"Unreal could not list Scene Graph {kind} classes: {error}") from error
+        classes = [_class_entry_data(entry) for entry in (_get(listing, "classes", default=[]) or [])]
+        return {"classes": classes, "matching": int(_get(listing, "num_matching_classes", "numMatchingClasses", default=len(classes))),
+                "coverageGaps": [str(gap) for gap in (_get(listing, "coverage_gaps", "coverageGaps", default=[]) or [])]}
+
+    def _entity_create(self, args):
+        sg = self._scene_graph()
+        class_path = args.get("classPath")
+        if class_path:
+            entity_class = self._load_class(class_path)
+        else:
+            entity_class = None
+            try:
+                entries = sg.list_entity_classes("", 50)
+                classes = [c for c in (_get(entries, "classes", default=[]) or []) if _object_path(_get(c, "class_path"))]
+                base = next((c for c in classes if str(_get(c, "class_path", default="")).lower().endswith(
+                    ("/script/entityframework.entity", "/script/entityframework.baseentity", ".entity"))), None)
+                chosen = base or (classes[0] if classes else None)
+                if chosen is not None:
+                    entity_class = self._load_class(str(_get(chosen, "class_path", default="")))
+            except Exception:
+                entity_class = None
+            if entity_class is None:
+                raise CommandError("class_missing", "No Scene Graph entity class is available; check EntityFramework and EnableSceneGraph on the project plugin.")
+        transform = _make_transform(args.get("transform", {
+            "location": [0.0, 0.0, 0.0], "rotation": {"pitch": 0.0, "yaw": 0.0, "roll": 0.0}, "scale": [1.0, 1.0, 1.0]}))
+        name = str(args.get("name", ""))
+        parent_id = args.get("parentId")
+        parent = self._resolve_entity(parent_id) if parent_id else None
+        world_space = bool(args.get("worldSpace", True))
+        try:
+            try:
+                info = sg.create_entity(entity_class, transform, name, parent, world_space)
+            except TypeError:
+                info = sg.create_entity(entity_class, transform, name, parent, world_space)
+        except Exception as error:
+            raise CommandError("entity_failed", f"Unreal refused to create the Scene Graph entity: {error}") from error
+        data = _entity_info_data(info)
+        if not data or not data.get("id"):
+            raise CommandError("entity_failed", "Unreal created an entity but returned no handle.")
+        self._remember_entity(_get(info, "entity"))
+        return {"entity": data}
+
+
+def _component_class_obj(component):
+    return component.get_class() if hasattr(component, "get_class") else None
+
+
+def _safe_name(value):
+    try:
+        return str(value.get_name())
+    except Exception:
+        return _object_path(value)
+
+
+def _json_value(value):
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, (list, tuple)):
+        return [_json_value(item) for item in value[:500]]
+    if isinstance(value, dict):
+        return {str(key): _json_value(item) for key, item in list(value.items())[:500]}
+    if hasattr(value, "x") and hasattr(value, "y") and hasattr(value, "z"):
+        return [float(value.x), float(value.y), float(value.z)]
+    if hasattr(value, "pitch") and hasattr(value, "yaw") and hasattr(value, "roll"):
+        return {"pitch": float(value.pitch), "yaw": float(value.yaw), "roll": float(value.roll)}
+    if hasattr(value, "get_path_name"):
+        return str(value.get_path_name())
+    return str(value)
 
 
 class EditorDispatch:
