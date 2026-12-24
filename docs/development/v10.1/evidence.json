@@ -2378,6 +2378,24 @@
       "V10-REQ-02162",
       "V10-REQ-02163",
       "V10-REQ-02164"
+    ],
+    "story.route-conditions-validation": [
+      "V10-REQ-02166",
+      "V10-REQ-02167",
+      "V10-REQ-02168",
+      "V10-REQ-02169",
+      "V10-REQ-02170",
+      "V10-REQ-02171",
+      "V10-REQ-02172"
+    ],
+    "story.preview-publication-reading": [
+      "V10-REQ-02174",
+      "V10-REQ-02175",
+      "V10-REQ-02176",
+      "V10-REQ-02177",
+      "V10-REQ-02178",
+      "V10-REQ-02179",
+      "V10-REQ-02180"
     ]
   },
   "product_checks": [

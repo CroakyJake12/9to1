@@ -325,6 +325,8 @@ public sealed class VerificationRunner
         await Add(checks, "ai-studio.resources-release", AiStudioResourcesReleaseAsync).ConfigureAwait(false);
         await Add(checks, "story.authoring-workspace", StoryAuthoringWorkspaceAsync).ConfigureAwait(false);
         await Add(checks, "story.steps-linked-activities", StoryStepsLinkedActivitiesAsync).ConfigureAwait(false);
+        await Add(checks, "story.route-conditions-validation", StoryRouteConditionsValidationAsync).ConfigureAwait(false);
+        await Add(checks, "story.preview-publication-reading", StoryPreviewPublicationReadingAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -53956,6 +53958,309 @@ public sealed class VerificationRunner
         !v.CheckpointLosesStateResubmitsOrPreviewCreatesRealAttempt &&
         !v.OutcomeAmbiguousTerminalNoKindsNotRecordedOrInfersPercentage &&
         !v.SourceStatesMissingRevokedUnboundedNoRepairOrGrantsReaderAuthorAccess;
+
+    private async Task<string> StoryRouteConditionsValidationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<StoryRoutesView> RoutesAsync(StoryRoutesRequest request) =>
+            await rt.StoryRoutes.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await RoutesAsync(new StoryRoutesRequest("OpenRoutePanel")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Story Sequences route conditions and validation" &&
+               all.Action == "OpenRoutePanel" && all.SequenceId == "sequence-1" &&
+               all.StepId == "step-2-choice" && all.ChoiceId == "choice-A" &&
+               all.DraftRevision == "rev-5" && all.ChoiceLabel == "Path one" &&
+               all.TargetStep == "step-5" &&
+               all.ActualSteps.SequenceEqual(
+                   ["step-1-start", "step-2-choice", "step-5", "step-8"], StringComparer.Ordinal) &&
+               all.TargetSelectorUsesActualStepsNotFreeText &&
+               all.ConditionValueName == "score" && all.ConditionValueType == "Numeric" &&
+               all.ConditionValueRange == "0..100" &&
+               all.AvailableComparisons.SequenceEqual(
+                   ["is present", "= (equals)", ">= (at least)", "<= (at most)", "< (less than)", "> (greater than)"],
+                   StringComparer.Ordinal) &&
+               all.SelectedComparison == ">= (at least)" && all.ThresholdValue == "60" &&
+               all.UnsupportedComparisonExplanation == "Comparison 'contains text' unavailable for Numeric" &&
+               all.ConditionIdentifiesValueTypeAndRange && all.AvailableComparisonsMatchType &&
+               all.NumericThresholdValidatedAgainstDeclaredRange &&
+               all.UnsupportedComparisonsUnavailableWithExplanation &&
+               all.MissingValueChoices.SequenceEqual(
+                   ["Stay here and ask for a response", "Show an unavailable state", "Use authored fallback route"],
+                   StringComparer.Ordinal) &&
+               all.SelectedMissingValueBehaviour == "Stay here and ask for a response" &&
+               all.DistinctInputs.SequenceEqual(
+                   ["missing", "false", "unavailable", "error"], StringComparer.Ordinal) &&
+               all.MissingFalseUnavailableErrorRemainDistinct &&
+               !all.MissingChosenRandomlyOrTreatedAsAffirmative &&
+               all.SampleValues.SequenceEqual(
+                   ["score=75", "score=40", "score missing"], StringComparer.Ordinal) &&
+               all.AffectedChoicesTestResults.SequenceEqual(
+                   ["choice-A Available (75 >= 60)", "choice-B Unavailable (40 < 60)",
+                    "choice-C Unavailable (missing handled by Stay here and ask for a response)"],
+                   StringComparer.Ordinal) &&
+               all.TestRoutePreviewState == "Disposable preview state only" &&
+               all.TestRouteChangesOnlyDisposablePreviewState &&
+               all.TestRouteStatesNoRealReaderAttemptChanged &&
+               all.TestRouteFallbackChoice == "Fallback: ask for support -> step-8" &&
+               all.FallbackChoiceRemainsIdentified &&
+               all.MissingTargetError == "Target step is required (field: route.target)" &&
+               all.InvalidThresholdError == "Threshold 120 outside range 0..100 (field: route.threshold)" &&
+               all.ConditionError == "Condition incomplete (field: route.condition)" &&
+               all.FallbackError == "Fallback missing (field: route.fallback)" &&
+               all.ValidateAndSaveChecksTargetConditionFallbackBeforeCommit &&
+               all.ErrorsStayInPanelWithEditedFieldsIntact &&
+               all.GraphEdgeLabelAndChoiceListReflectSameSavedRule &&
+               all.DismissingUncommittedEditLeavesBothViewsUnchanged &&
+               all.SavedGraphEdgeLabel == "Path one -> step-5 when score >= 60" &&
+               all.SavedChoiceListRule == "Path one -> step-5 when score >= 60" &&
+               all.ValidationChecksPerformed.SequenceEqual(
+                   ["Starting step", "Missing targets", "Unreachable required outcomes",
+                    "Incompatible activity results", "Uncontrolled automatic loops"],
+                   StringComparer.Ordinal) &&
+               all.ValidationResults.SequenceEqual(
+                   ["step-1-start: valid start", "step-2-choice -> step-9: missing target",
+                    "Outcome step-7 unreachable from start",
+                    "Activity step-4 result incompatible with Choice condition",
+                    "Unintended cycle shown separately from authored bounded retry"], StringComparer.Ordinal) &&
+               all.ClickToFocusLinks.SequenceEqual(
+                   ["focus:step-2-choice", "focus:edge:step-2-choice->step-9", "focus:step-7",
+                    "focus:step-4", "focus:cycle:information-a-choice-b"], StringComparer.Ordinal) &&
+               all.BoundedAuthoredRetry == "Authored retry: attempt support step up to 2 times" &&
+               all.UnintendedCycle == "Unintended cycle: Information A -> Choice B -> Information A" &&
+               all.WholeValidationChecksStartTargetsOutcomesActivityResultsAndLoops &&
+               all.ResultsListExactStepsEdgesWithClickToFocus &&
+               all.BoundedAuthoredRetriesDistinguishableFromCycles &&
+               all.EligibleAutomaticRoutes.SequenceEqual(
+                   ["route-1 score >= 60 priority 1", "route-2 fallback priority 2"], StringComparer.Ordinal) &&
+               all.SelectionRule == "Priority order: highest authored priority then earliest route order" &&
+               all.DefinitionContainsClearSelectionRule &&
+               all.NoEligibleRouteResult == "Recoverable blocked state: no eligible route; author fallback offered" &&
+               all.RecoverableBlockedStateOrAuthoredFallback &&
+               all.AiExplanation == "AI suggests another route" &&
+               all.CommittedTargetAfterAiExplanation == "step-5" &&
+               !all.AiExplanationChangesCommittedTarget &&
+               all.RetainedTransitionRule == "Rule: score >= 60 priority 1" &&
+               all.RetainedTransitionRevision == "rev-5" &&
+               all.TransitionRetainsRuleAndRevisionUsed &&
+               routesAll(all) && routesNone(all),
+            "Story Sequences route conditions/validation did not satisfy route panel choice/draft/label/actual-step target/Show when value comparison threshold missing behaviour, typed condition value type/range/type-matched comparisons/range-validated threshold/unsupported explanation, explicit missing-value choices/distinct missing-false-unavailable-error/no random or affirmative, test route samples/Available-Unavailable results/disposable state/no real attempt statement/fallback identification, validate-and-save checks/panel errors keeping fields/graph-choice consistency/dismiss unchanged, whole-sequence validation checks/exact click-to-focus links/bounded retry distinct from cycle, or routing result selection rule/blocked or fallback/AI cannot change target/rule and revision retained");
+
+        var wrong = await RoutesAsync(new StoryRoutesRequest("",
+            SequenceId: "", StepId: "", ChoiceId: "", DraftRevision: "", ChoiceLabel: "",
+            TargetStep: "similar-name-free-text", ActualSteps: [],
+            TargetSelectorUsesActualStepsNotFreeText: false, ConditionValueName: "",
+            ConditionValueType: "", ConditionValueRange: "0..100", AvailableComparisons: [],
+            SelectedComparison: "contains text", ThresholdValue: "120",
+            UnsupportedComparisonExplanation: "",
+            ConditionIdentifiesValueTypeAndRange: false, AvailableComparisonsMatchType: false,
+            NumericThresholdValidatedAgainstDeclaredRange: false,
+            UnsupportedComparisonsUnavailableWithExplanation: false, MissingValueChoices: [],
+            SelectedMissingValueBehaviour: "random", DistinctInputs: [],
+            MissingFalseUnavailableErrorRemainDistinct: false,
+            MissingChosenRandomlyOrTreatedAsAffirmative: true, SampleValues: [],
+            AffectedChoicesTestResults: [], TestRoutePreviewState: "",
+            TestRouteChangesOnlyDisposablePreviewState: false,
+            TestRouteStatesNoRealReaderAttemptChanged: false, TestRouteFallbackChoice: "",
+            FallbackChoiceRemainsIdentified: false, MissingTargetError: "",
+            InvalidThresholdError: "", ConditionError: "", FallbackError: "",
+            ValidateAndSaveChecksTargetConditionFallbackBeforeCommit: false,
+            ErrorsStayInPanelWithEditedFieldsIntact: false,
+            GraphEdgeLabelAndChoiceListReflectSameSavedRule: false,
+            DismissingUncommittedEditLeavesBothViewsUnchanged: false,
+            SavedGraphEdgeLabel: "edge", SavedChoiceListRule: "choice",
+            ValidationChecksPerformed: [], ValidationResults: [], ClickToFocusLinks: [],
+            BoundedAuthoredRetry: "cycle", UnintendedCycle: "cycle",
+            WholeValidationChecksStartTargetsOutcomesActivityResultsAndLoops: false,
+            ResultsListExactStepsEdgesWithClickToFocus: false,
+            BoundedAuthoredRetriesDistinguishableFromCycles: false,
+            EligibleAutomaticRoutes: [], SelectionRule: "",
+            DefinitionContainsClearSelectionRule: false, NoEligibleRouteResult: "",
+            RecoverableBlockedStateOrAuthoredFallback: false, AiExplanation: "",
+            CommittedTargetAfterAiExplanation: "step-9",
+            AiExplanationChangesCommittedTarget: true, RetainedTransitionRule: "",
+            RetainedTransitionRevision: "", TransitionRetainsRuleAndRevisionUsed: false))
+            .ConfigureAwait(false);
+        Expect(wrong.SequenceId.Length == 0 && !routesAll(wrong) && routesNone(wrong),
+            "Blank/partial route/typed-condition/missing-value/test/save/whole-validation/routing fields or prohibited free-text target/out-of-range threshold/missing affirmative/real-state test/partial save/retry-cycle conflation/AI target change/rule revision drop were treated as valid");
+
+        return "Story Sequences route conditions and validation: selecting a choice route opens a compact panel naming choice and draft revision with Choice label, actual-step Target step and Show when value/comparison/threshold/missing-value behaviour; target selection uses actual steps rather than free text. The condition editor identifies the response/state value and type/range, offers only type-matched comparisons, validates numeric thresholds against the declared range and disables unsupported comparisons with an explanation beside the control. Missing values use an explicit choice (Stay here and ask for a response / Show an unavailable state / authored fallback), keeping missing, false, unavailable and error distinct and never choosing randomly or treating missing as affirmative. Test this draft accepts sample values, shows each affected choice as Available or Unavailable with condition result using only disposable preview state, states no real reader attempt changed and keeps any authored fallback identified. Validate & save checks target, condition and fallback before committing; errors remain in the panel with edited fields intact, and graph edge label plus choice list reflect the same saved rule; dismissing an uncommitted edit partially updates neither view. Validate checks starting step, missing targets, unreachable required outcomes, incompatible activity results and uncontrolled automatic loops, listing exact steps/edges with click-to-focus links and distinguishing bounded authored retries from unintended cycles. Routing results use a clear selection rule when several automatic routes are eligible, expose recoverable blocked state or authored fallback when none is eligible, never let an AI explanation change the committed target and retain the rule and revision used. Validation certified";
+    }
+
+    private static bool routesAll(StoryRoutesView v) =>
+        v.StoryRoutesSectionDeclared &&
+        v.RoutePanelChoiceDraftLabelTargetShowWhenValueComparisonThresholdMissingActualStepsSatisfied &&
+        v.TypedConditionValueTypeRangeComparisonsThresholdUnsupportedExplanationSatisfied &&
+        v.MissingValueExplicitChoiceDistinctInputsNoRandomOrAffirmativeSatisfied &&
+        v.TestRouteSamplesAffectedChoicesPreviewOnlyNoRealAttemptFallbackIdentifiedSatisfied &&
+        v.SaveRouteValidationPanelErrorsGraphChoiceConsistencyDismissUnchangedSatisfied &&
+        v.WholeValidationStartTargetsOutcomesActivityLoopsFocusLinksBoundedRetrySatisfied &&
+        v.RoutingResultSelectionRuleBlockedOrFallbackAiCannotChangeRuleRevisionRetainedSatisfied;
+
+    private static bool routesNone(StoryRoutesView v) =>
+        !v.RoutePanelMissingChoiceDraftFieldsActualTargetorShowWhenDetails &&
+        !v.TypedConditionConflatesTypesMismatchedComparisonsThresholdOutOfRangeOrUnsupportedAvailable &&
+        !v.MissingValueNoExplicitChoiceConflatesInputsRandomOrAffirmative &&
+        !v.TestRouteNoSamplesAffectedResultsRealStateChangeNoStatementOrFallbackHidden &&
+        !v.SaveRouteSkipsChecksDropsFieldsPartialUpdatesOrDismissChangesOneView &&
+        !v.WholeValidationMissingChecksNoExactLinksOrRetriesConflatedWithCycles &&
+        !v.RoutingResultNoSelectionRuleNoBlockedFallbackAiChangesTargetOrDropsRuleRevision;
+
+    private async Task<string> StoryPreviewPublicationReadingAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<StoryReaderView> ReaderAsync(StoryReaderRequest request) =>
+            await rt.StoryReader.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ReaderAsync(new StoryReaderRequest("OpenPreview")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Story Sequences preview, publication and reading" &&
+               all.Action == "OpenPreview" && all.SequenceId == "sequence-1" &&
+               all.DraftRevision == "rev-5" && all.PreviewLabel == "Preview" &&
+               all.PreviewState == "Disposable preview progress at step-2-choice" &&
+               all.PreviewShowsProminentLabelAndRevision &&
+               all.ReaderControlsOperateOnDisposableProgress &&
+               all.PreviewStateAfterReset == "Cleared" &&
+               all.AuthoredContentAfterReturn == "Authored content preserved" &&
+               all.StepUnderInspectionAfterReturn == "step-2-choice" &&
+               all.ResetPreviewClearsDisposableStateOnly &&
+               all.ReturningToEditorPreservesContentAndInspectedStep &&
+               all.ValidatedRevision == "rev-5" && all.StartingStep == "step-1-start" &&
+               all.AvailableSources.SequenceEqual(
+                   ["Forms publication form-2 (pinned rev-4)", "Knowledge source notes (live)"],
+                   StringComparer.Ordinal) &&
+               all.IntendedAudience == "Local signed-in readers" &&
+               all.PublishedReaderRevision == "published-rev-5" &&
+               all.PublishReviewsValidatedRevisionStartSourcesAudience &&
+               all.PublishingCreatesReaderRevisionWithoutMigratingAttempts &&
+               all.ExistingAttemptRevisionAfterPublish == "published-rev-4" &&
+               !all.PublicationFailed &&
+               all.PublicationFailureBlocking == "Blocked: source model route unavailable" &&
+               all.DraftAfterFailedPublication == "draft rev-5 preserved" &&
+               all.PreviousValidPublication == "published-rev-4 preserved" &&
+               all.FailedPublicationPreservesDraftAndPreviousPublication &&
+               all.ReaderCurrentStep == "step-2-choice" &&
+               all.ReaderCurrentContent == "Question: choose a path" &&
+               all.ReaderAvailableActions.SequenceEqual(
+                   ["Continue", "Back", "Open linked activity"], StringComparer.Ordinal) &&
+               all.ReaderProgressDescription.SequenceEqual(
+                   ["Visited step-1-start", "Reached checkpoint step-3", "Current step-2-choice"],
+                   StringComparer.Ordinal) &&
+               !all.ReaderExposesAuthoringHandlesOrUnpublishedGraph &&
+               all.ReaderShowsCurrentContentActualActionsAndProgress &&
+               all.BackResult == "Previous readable content; no repeated completed activity or external effect" &&
+               all.BackDoesNotRepeatActivityOrEffect &&
+               all.AttemptId == "attempt-12" && all.AttemptRevision == "published-rev-5" &&
+               all.AttemptReader == "Local guest (explicitly labelled)" &&
+               all.AttemptCurrentStep == "step-2-choice" &&
+               all.AttemptVisitedRoutes.SequenceEqual(["step-1-start -> step-2-choice"], StringComparer.Ordinal) &&
+               all.AttemptAcceptedResponses.SequenceEqual(["choice-A accepted"], StringComparer.Ordinal) &&
+               all.AttemptCompletionReceipts.SequenceEqual(["receipt-step-1-completed"], StringComparer.Ordinal) &&
+               all.RefreshOrRetryResult == "Resumed attempt-12 without duplicate progress" &&
+               all.StartCreatesDistinctAttemptBoundToPublishedRevisionAndReader &&
+               all.RefreshOrRetryResumesAttemptWithoutDuplicates &&
+               all.ResumeRestoredStep == "step-2-choice" &&
+               all.ResumePermittedResponses.SequenceEqual(["choice-A accepted"], StringComparer.Ordinal) &&
+               all.PendingTransitionReconciliation == "Pending transition reconciled from receipt before continuing" &&
+               all.PendingTransitionReconcilesReceiptsBeforeContinue &&
+               !all.ResumeRepeatsActivityOnNetworkRetry && !all.MissingSourceAccess &&
+               all.MissingSourceBlockedState == "Blocked: source access missing; repair available; retained progress intact" &&
+               all.RetainedProgress == "step-2-choice and accepted responses retained" &&
+               all.MissingSourceShowsRepairableBlockedStateKeepingProgress &&
+               all.CapturedAttemptRevision == "published-rev-4" &&
+               all.NewPublishedRevision == "published-rev-5" &&
+               all.ExistingAttemptStaysOnCapturedRevisionUnlessMigrationAdopted &&
+               !all.AttemptAutoMigratedToNewRevision &&
+               all.MigrationReview.SequenceEqual(
+                   ["Mapped: step-1-start -> step-1-start-new", "Changed: step-2-choice prompt updated",
+                    "Removed: step-6-retired"], StringComparer.Ordinal) &&
+               all.MigrationReviewShowsMappedRemovedAndChangedSteps && all.MigrationAdopted &&
+               all.MigrationResultStep == "step-3-choice-new" &&
+               all.PreviousAttemptRetention == "Previous attempt preserved under retention policy" &&
+               all.StartingAgainCreatesNewAttemptPreservingPrevious &&
+               all.AttemptStatus == "Completed" && all.ActualOutcome == "Completed: Successful completion" &&
+               all.CompletionHistory.SequenceEqual(
+                   ["step-1-start completed", "step-2-choice accepted choice-A", "Completed outcome recorded"],
+                   StringComparer.Ordinal) &&
+               all.RestartActions.SequenceEqual(
+                   ["Start a new attempt", "Review prior attempt history", "Clear stored progress"],
+                   StringComparer.Ordinal) &&
+               all.CompletionShowsActualOutcomeAndHistoryActions &&
+               all.RestartAction == "Start a new attempt" &&
+               all.ClearProgressAction == "Clear stored progress for attempt-12" &&
+               all.ClearProgressConsequences == "Attempt-12 progress cleared; sequence and linked source activities remain intact" &&
+               all.RestartDistinguishedFromClearStoredProgress &&
+               !all.ClearingProgressDeletesUnderlyingSequenceOrActivities &&
+               all.ClearingIdentifiesAffectedAttemptAndConsequences &&
+               readerAll(all) && readerNone(all),
+            "Story Sequences preview/publication/reading did not satisfy preview label/revision/disposable controls/reset/editor preservation, publish review/reader revision/no attempt migration/failure preserves draft and previous publication, reader content/actions/progress/no authoring exposure/back no repeat, attempt identity/revision/reader/state/resume on refresh, resume receipts/no double activity/blocked source retaining progress, new revision capture/deliberate migration review/new attempt preserves previous, or completion outcome/history/restart distinct from non-destructive clear progress");
+
+        var wrong = await ReaderAsync(new StoryReaderRequest("",
+            SequenceId: "", DraftRevision: "", PreviewLabel: "Normal", PreviewState: "",
+            PreviewShowsProminentLabelAndRevision: false,
+            ReaderControlsOperateOnDisposableProgress: false, PreviewStateAfterReset: "",
+            AuthoredContentAfterReturn: "", StepUnderInspectionAfterReturn: "step-9",
+            ResetPreviewClearsDisposableStateOnly: false,
+            ReturningToEditorPreservesContentAndInspectedStep: false, ValidatedRevision: "",
+            StartingStep: "", AvailableSources: [], IntendedAudience: "",
+            PublishedReaderRevision: "", PublishReviewsValidatedRevisionStartSourcesAudience: false,
+            PublishingCreatesReaderRevisionWithoutMigratingAttempts: false,
+            ExistingAttemptRevisionAfterPublish: "published-rev-5", PublicationFailed: true,
+            PublicationFailureBlocking: "", DraftAfterFailedPublication: "",
+            PreviousValidPublication: "",
+            FailedPublicationPreservesDraftAndPreviousPublication: false, ReaderCurrentStep: "",
+            ReaderCurrentContent: "", ReaderAvailableActions: [], ReaderProgressDescription: [],
+            ReaderExposesAuthoringHandlesOrUnpublishedGraph: true,
+            ReaderShowsCurrentContentActualActionsAndProgress: false, BackResult: "Back",
+            BackDoesNotRepeatActivityOrEffect: false, AttemptId: "", AttemptRevision: "",
+            AttemptReader: "", AttemptCurrentStep: "",
+            AttemptVisitedRoutes: [], AttemptAcceptedResponses: [], AttemptCompletionReceipts: [],
+            RefreshOrRetryResult: "created duplicate",
+            StartCreatesDistinctAttemptBoundToPublishedRevisionAndReader: false,
+            RefreshOrRetryResumesAttemptWithoutDuplicates: false, ResumeRestoredStep: "",
+            ResumePermittedResponses: [],
+            PendingTransitionReconciliation: "",
+            PendingTransitionReconcilesReceiptsBeforeContinue: false,
+            ResumeRepeatsActivityOnNetworkRetry: true, MissingSourceAccess: true,
+            MissingSourceBlockedState: "", RetainedProgress: "",
+            MissingSourceShowsRepairableBlockedStateKeepingProgress: false,
+            CapturedAttemptRevision: "", NewPublishedRevision: "",
+            ExistingAttemptStaysOnCapturedRevisionUnlessMigrationAdopted: false,
+            AttemptAutoMigratedToNewRevision: true, MigrationReview: [],
+            MigrationReviewShowsMappedRemovedAndChangedSteps: false, MigrationAdopted: true,
+            MigrationResultStep: "", PreviousAttemptRetention: "",
+            StartingAgainCreatesNewAttemptPreservingPrevious: false, AttemptStatus: "Running",
+            ActualOutcome: "", CompletionHistory: [], RestartActions: [],
+            CompletionShowsActualOutcomeAndHistoryActions: false, RestartAction: "same",
+            ClearProgressAction: "same", ClearProgressConsequences: "",
+            RestartDistinguishedFromClearStoredProgress: false,
+            ClearingProgressDeletesUnderlyingSequenceOrActivities: true,
+            ClearingIdentifiesAffectedAttemptAndConsequences: false))
+            .ConfigureAwait(false);
+        Expect(wrong.SequenceId.Length == 0 && !readerAll(wrong) && readerNone(wrong),
+            "Blank/partial preview/publish/reader/attempt/resume/revision/completion fields or prohibited real preview progress, attempt migration, authoring chrome, repeated back effect, duplicate refresh, double activity retry, lost blocked-source progress, auto-migration, incomplete review, conflated restart/clear or destructive clear were treated as valid");
+
+        return "Story Sequences preview, publication and reading: Preview / Test opens the selected draft with prominent Preview label and revision, reader controls act on disposable progress, Reset preview clears only disposable state, and returning to the editor preserves authored content and inspected step. Publish reviews validated revision, starting step, available sources and intended audience, creates a reader-accessible revision without migrating existing attempts, and failed publication preserves draft and previous valid publication with blocking dependency/permission identified. Reader view shows current step content and actual available actions with progress via visited steps/checkpoints/outcomes, exposes no authoring handles or unpublished graph, and Back returns to prior readable content without repeating completed activity or external effect. Start creates a distinct attempt tied to published revision and actual reader or explicitly labelled local guest, holding current step, visited routes, accepted responses and completion receipts; refresh/retry resumes rather than duplicating progress. Resume restores last committed step and permitted responses, reconciles pending transition receipts before continuing so network retry never repeats the activity, and a missing source shows a repairable blocked state while retaining progress. New published revisions leave existing attempts on their captured revision unless a deliberate validated migration is adopted; migration review shows mapped, removed and changed steps; starting again creates a new attempt and preserves the previous under retention policy. Completed attempts show actual outcome and history/restart actions; Restart is distinct from clearing stored progress, and clearing identifies the affected attempt and consequences without deleting the underlying sequence or linked source activities. Validation certified";
+    }
+
+    private static bool readerAll(StoryReaderView v) =>
+        v.StoryReaderSectionDeclared &&
+        v.PreviewLabelRevisionDisposableControlsResetAndEditorPreservationSatisfied &&
+        v.PublishReviewReaderRevisionNoAttemptMigrationFailurePreservesDraftAndPublicationSatisfied &&
+        v.ReaderContentActionsProgressNoAuthoringHandlesBackNoRepeatSatisfied &&
+        v.AttemptIdentityDistinctRevisionReaderStateAndRefreshRetryResumeSatisfied &&
+        v.ResumeRestoresStepResponsesReconcilesReceiptsNoDoubleActivityBlockedSourceProgressPreservedSatisfied &&
+        v.NewRevisionsKeepCapturedUntilDeliberateValidatedMigrationReviewNewAttemptPreservesPreviousSatisfied &&
+        v.CompletionOutcomeHistoryRestartDistinctFromClearProgressNonDestructiveSatisfied;
+
+    private static bool readerNone(StoryReaderView v) =>
+        !v.PreviewMissingLabelRevisionUsesRealProgressOrResetClearsAllOrEditorStateLost &&
+        !v.PublishSkipsReviewMigratesAttemptsOrFailureLosesDraftOrPreviousPublication &&
+        !v.ReaderShowsAuthoringChromeUnavailableActionsOrBackRepeatsActivityEffect &&
+        !v.AttemptUnboundDuplicateOnRefreshLosesStateOrRevisionReader &&
+        !v.ResumeOmitsStepResponsesRepeatsActivityOnRetryOrLosesProgressOnBlockedSource &&
+        !v.NewRevisionAutoMigratesAttemptsMigrationReviewIncompleteOrNewAttemptLosesPrevious &&
+        !v.CompletionOmitsOutcomeHistoryActionsConflatesRestartWithClearOrClearDeletesSequenceActivities;
 
     private async Task<string> McpConnectorsAsync()
     {
