@@ -2427,6 +2427,13 @@
       "V10-REQ-02209",
       "V10-REQ-02211",
       "V10-REQ-02212"
+    ],
+    "voice.conversation-modes": [
+      "V10-REQ-02214",
+      "V10-REQ-02215",
+      "V10-REQ-02216",
+      "V10-REQ-02217",
+      "V10-REQ-02218"
     ]
   },
   "product_checks": [

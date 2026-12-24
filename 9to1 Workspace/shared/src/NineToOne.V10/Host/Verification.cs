@@ -331,6 +331,7 @@ public sealed class VerificationRunner
         await Add(checks, "train.run-recovery-background", TrainRunRecoveryBackgroundAsync).ConfigureAwait(false);
         await Add(checks, "train.evaluation-checkpoints-feedback", TrainEvaluationCheckpointsFeedbackAsync).ConfigureAwait(false);
         await Add(checks, "voice.entry-live-capture", VoiceEntryLiveCaptureAsync).ConfigureAwait(false);
+        await Add(checks, "voice.conversation-modes", VoiceConversationModesAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -55134,6 +55135,173 @@ public sealed class VerificationRunner
         !v.EntryMissingLabelConversationReturnCardsSelectorsCheckboxesActionsOrStartsCapture &&
         !v.LiveMissingHeadingSelectorsBadgePanelsInspectorCardsSameIdentityOrSideEffect &&
         !v.CaptureControlsWrongOrderStateIconsSendEnabledEmptyFailureLosesDraftRetentionImpliedOverlayDivergesOrInvalidGrantResumed;
+
+    private async Task<string> VoiceConversationModesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<VoiceVisionModesView> ModesAsync(VoiceVisionModesRequest request) =>
+            await rt.VoiceVisionModes.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ModesAsync(new VoiceVisionModesRequest("OpenMode")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Voice & Vision conversation modes" &&
+               all.Action == "OpenMode" && all.SessionId == "voice-session-3" &&
+               all.ConversationId == "conversation-7" && all.Mode == "Conversational" &&
+               all.ConversationalHeading == "I’m listening." &&
+               all.ConversationalStates.SequenceEqual(
+                   ["Listening", "UserSpeaking", "Processing", "AssistantSpeaking"],
+                   StringComparer.Ordinal) &&
+               all.ConversationalState == "Listening" &&
+               all.ConversationalInstruction == "Speak, interrupt, or type precisely below." &&
+               all.ConversationalTurns.SequenceEqual(
+                   ["User: What is condensation?", "Assistant: Water vapour becoming liquid water."],
+                   StringComparer.Ordinal) &&
+               all.ConversationalOrbCentredAboveBoldHeading &&
+               all.ConversationalHeadingAndChipsVisibleIndependentOfOrb &&
+               all.ConversationTurnsBelongToExistingConversationAndSpeakers &&
+               all.ConversationalInterruptStopsOrDucksOutputAcceptsInputRetainsReceipts &&
+               all.ConversationalCaptionBlockCaptureButtonsAndTypedFieldRemainBelow &&
+               all.MonologueObjective == "Explain the water cycle" &&
+               all.MonologueProgress == "Section 2 of 5" &&
+               all.MonologuePlaybackPosition == "00:32" &&
+               all.MonologueOutline.SequenceEqual(
+                   ["Evaporation", "Condensation", "Precipitation", "Collection", "Review"],
+                   StringComparer.Ordinal) &&
+               all.MonologueCurrentTitle == "Condensation" &&
+               all.MonologueNarration == "Water vapour cools and condenses into clouds." &&
+               all.MonologueActions.SequenceEqual(
+                   ["Previous section", "Next section", "Pause", "Resume"], StringComparer.Ordinal) &&
+               all.MonologueNote == "Pausing retains both the selected section and playback position." &&
+               all.MonologueNarrationWorkspaceWithObjectiveAndProgress &&
+               all.MonologueSectionNavigationBoundaryDisabledStates &&
+               all.MonologuePauseRetainsSectionAndPositionResumeContinues &&
+               all.MonologueSectionChangeResetsOnlyThatPositionKeepsObjectiveAndOutline &&
+               all.MonologueCommonCaptureAndTypedInputRemainBelow &&
+               all.LiveNotesHeading == "Live notes" && all.DraftBadge == "Draft extraction" &&
+               all.LiveNotesExplanation == "Provisional notes are separate from retained audio." &&
+               all.ExtractedNotes.SequenceEqual(
+                   ["Note: Evaporation happens earlier | Needs confirmation",
+                    "Todo: Ask about precipitation | Needs confirmation"], StringComparer.Ordinal) &&
+               all.EditNoteDrawer == "Review extracted note" &&
+               all.EditNoteFields.SequenceEqual(
+                   ["Note text", "Still uncertain checkbox", "Save note edit", "Cancel"],
+                   StringComparer.Ordinal) &&
+               all.LiveListenerDraftExtractionAndProvisionalExplanation &&
+               all.ExtractedEntryBadgesAndEditNoteAction &&
+               all.EditNoteDrawerCloseXAndFieldsWithSaveCancel &&
+               all.SavingNoteEditPreservesUncertainty &&
+               all.SaveNotesDestination == "Space Research / Saved notes" &&
+               all.LiveNotesActions.SequenceEqual(
+                   ["Save notes to Space Research / Saved notes", "Save reviewed notes", "Saved notes"],
+                   StringComparer.Ordinal) &&
+               all.SavingCreatesAttributableNoteWithDestinationSessionRevision &&
+               !all.SavingNotesTurnsOnRecordingOrRetention &&
+               all.TranslateSelectors.SequenceEqual(
+                   ["Source language", "Direction"], StringComparer.Ordinal) &&
+               all.SourceLanguage == "English (United Kingdom)" &&
+               all.DirectionOptions.SequenceEqual(
+                   ["One way", "Bidirectional", "Multilingual"], StringComparer.Ordinal) &&
+               all.Direction == "Bidirectional" &&
+               all.TargetLanguages.SequenceEqual(
+                   ["French (France) fr-FR", "Welsh (United Kingdom) cy-GB"], StringComparer.Ordinal) &&
+               all.Glossary == "Course glossary rev-3" && all.GlossaryState == "Selected" &&
+               all.SpeakTranslatedOutput && all.TranslateSelectorsLabelsAboveSideBySide &&
+               all.DirectionOptionsIncludeOneWayBidirectionalMultilingual &&
+               all.TargetLanguagesSeparatelySelectableWithLocale &&
+               all.GlossaryLeftSpeakOutputRightIndependent &&
+               all.GlossaryMayBeNoneAndInspectEnabledWhenSelected &&
+               all.GlossaryDrawer == "Course glossary rev-3 — source/scope and entries" &&
+               all.GlossaryPropertyRows.SequenceEqual(
+                   ["Source: course glossary", "Scope: course", "Entry condensation = cyddwyo"],
+                   StringComparer.Ordinal) &&
+               all.CommittedTurnAttachesLanguagesGlossaryRevisionAndSourceSession &&
+               all.UncertainLanguageDetectionVisible && !all.TranslationChangesWidenPermissions &&
+               all.PartialRecognitionLabel == "Partial recognition · replaceable" &&
+               all.PartialHypothesis == "Water cycle begins with evaporation" &&
+               all.CorrectedTextLabel == "Correct recognised text before committing" &&
+               all.CorrectedTextDraft == "The water cycle begins with evaporation." &&
+               all.CommitActions.SequenceEqual(
+                   ["Commit corrected turn", "Inspect glossary"], StringComparer.Ordinal) &&
+               all.CommitRequiresTargetLanguageAndNonEmptySource &&
+               all.CommittedSourceLabel == "Committed source" &&
+               all.CommittedSourceText == "The water cycle begins with evaporation." &&
+               all.CommittedOutputs.SequenceEqual(
+                   ["French (France): Le cycle de l’eau commence par l’évaporation.",
+                    "Welsh (United Kingdom): Mae’r cylch dŵr yn dechrau gyda anweddiad."],
+                   StringComparer.Ordinal) &&
+               all.PostCommitActions.SequenceEqual(
+                   ["Save translated note", "Inspect glossary"], StringComparer.Ordinal) &&
+               all.PartialRecognitionBlockReplaceableAndCorrectedTextarea &&
+               all.CommitReplacesHypothesisWithReviewedSourceAndDistinctOutputs &&
+               all.SaveTranslatedNoteRetainsReviewedSourceAndTranslations &&
+               all.PreResultHelperExplainsCaptionsDoNotEnableRetention &&
+               all.UnsupportedTranslationUnavailableNotInvented &&
+               modesAll(all) && modesNone(all),
+            "Voice & Vision conversation modes did not satisfy Conversational orb/bold heading/state distinctions/instruction/recent attributed turns/orb not sole indicator/interrupt behavior/shared controls below, Monologue objective/progress/playback/outline/title/narration/Previous-Next boundaries/note/pause-resume/section reset/shared controls, Live Listener heading/draft badge/explanations/entries badges/Edit note drawer fields/uncertainty preservation/attributable save/notes link/no retention toggle, Live Translate selectors/directions/locales/glossary independent checkbox/None/Inspect drawer properties/attached turn revision/session/uncertain detection/no permission widening, or corrected translation partial replaceable block/textarea/commit requirements/committed source/distinct language outputs/save translated note/helper retention/unavailable capability");
+
+        var wrong = await ModesAsync(new VoiceVisionModesRequest("",
+            SessionId: "", ConversationId: "", Mode: "", ConversationalHeading: "",
+            ConversationalStates: [], ConversationalState: "Unknown", ConversationalInstruction: "",
+            ConversationalTurns: [], ConversationalOrbCentredAboveBoldHeading: false,
+            ConversationalHeadingAndChipsVisibleIndependentOfOrb: false,
+            ConversationTurnsBelongToExistingConversationAndSpeakers: false,
+            ConversationalInterruptStopsOrDucksOutputAcceptsInputRetainsReceipts: false,
+            ConversationalCaptionBlockCaptureButtonsAndTypedFieldRemainBelow: false,
+            MonologueObjective: "", MonologueProgress: "", MonologuePlaybackPosition: "",
+            MonologueOutline: [], MonologueCurrentTitle: "", MonologueNarration: "",
+            MonologueActions: [], MonologueNote: "",
+            MonologueNarrationWorkspaceWithObjectiveAndProgress: false,
+            MonologueSectionNavigationBoundaryDisabledStates: false,
+            MonologuePauseRetainsSectionAndPositionResumeContinues: false,
+            MonologueSectionChangeResetsOnlyThatPositionKeepsObjectiveAndOutline: false,
+            MonologueCommonCaptureAndTypedInputRemainBelow: false, LiveNotesHeading: "",
+            DraftBadge: "", LiveNotesExplanation: "", ExtractedNotes: [], EditNoteDrawer: "",
+            EditNoteFields: [], LiveListenerDraftExtractionAndProvisionalExplanation: false,
+            ExtractedEntryBadgesAndEditNoteAction: false,
+            EditNoteDrawerCloseXAndFieldsWithSaveCancel: false,
+            SavingNoteEditPreservesUncertainty: false, SaveNotesDestination: "",
+            LiveNotesActions: [], SavingCreatesAttributableNoteWithDestinationSessionRevision: false,
+            SavingNotesTurnsOnRecordingOrRetention: true, TranslateSelectors: [],
+            SourceLanguage: "", DirectionOptions: [], Direction: "", TargetLanguages: [],
+            Glossary: "", GlossaryState: "", SpeakTranslatedOutput: false,
+            TranslateSelectorsLabelsAboveSideBySide: false,
+            DirectionOptionsIncludeOneWayBidirectionalMultilingual: false,
+            TargetLanguagesSeparatelySelectableWithLocale: false,
+            GlossaryLeftSpeakOutputRightIndependent: false,
+            GlossaryMayBeNoneAndInspectEnabledWhenSelected: false, GlossaryDrawer: "",
+            GlossaryPropertyRows: [],
+            CommittedTurnAttachesLanguagesGlossaryRevisionAndSourceSession: false,
+            UncertainLanguageDetectionVisible: false, TranslationChangesWidenPermissions: true,
+            PartialRecognitionLabel: "", PartialHypothesis: "", CorrectedTextLabel: "",
+            CorrectedTextDraft: "", CommitActions: [],
+            CommitRequiresTargetLanguageAndNonEmptySource: false, CommittedSourceLabel: "",
+            CommittedSourceText: "", CommittedOutputs: [], PostCommitActions: [],
+            PartialRecognitionBlockReplaceableAndCorrectedTextarea: false,
+            CommitReplacesHypothesisWithReviewedSourceAndDistinctOutputs: false,
+            SaveTranslatedNoteRetainsReviewedSourceAndTranslations: false,
+            PreResultHelperExplainsCaptionsDoNotEnableRetention: false,
+            UnsupportedTranslationUnavailableNotInvented: false))
+            .ConfigureAwait(false);
+        Expect(wrong.SessionId.Length == 0 && !modesAll(wrong) && modesNone(wrong),
+            "Blank/partial Voice conversation-mode fields or prohibited orb-only indicator, missing states/turns, interrupt receipt loss, replaced shared controls, monologue missing workspace/boundaries/lost position/hidden controls, listener missing draft/explanation/uncertainty converted/retention toggled, translate unlabelled/missing locales/widened permissions, or corrected translation partial not replaceable/commit skipping requirements/invented unsupported were treated as valid");
+
+        return "Voice & Vision conversation modes: Conversational mode centres a large voice orb above a bold state heading with distinct Listening/UserSpeaking/Processing/AssistantSpeaking states, listening heading or microphone muted, concise instruction inviting speech/interruption/precise typing, recent recognised or typed turns as inset blocks with speaker labels belonging to the existing conversation, heading and source chips visible independent of the decorative orb, interruption stopping/ducking spoken output while accepting new input and retaining completed receipts, and shared captions/capture buttons/typed field remaining below. Monologue replaces the orb with left-aligned narration workspace: labelled Objective textarea, progress group with Section n of total/playback position/full-width bar, current bold title and narration, Previous/Next chevrons disabled at boundaries, note explaining pause retains position, Pause/Resume preserving section/position, deliberate section change resetting only that position while keeping objective and outline, and common capture/typed input below. Live Listener shows Live notes heading and Draft extraction badge, distinguishes provisional notes from retained audio, extracted entries with kind and Needs confirmation badges plus Edit note, opens right-aligned Review extracted note drawer with Close X, Note text, Still uncertain checkbox, Save note edit and Cancel, preserves uncertainty, offers Save notes to named destination beside Save reviewed notes/Saved notes, creates attributable note with destination/session/revision and never turns on recording or retention. Live Translate has side-by-side labelled Source language/Direction selectors with One way/Bidirectional/Multilingual, separately selectable locale-labelled target-language checkboxes, Glossary selector left and independent Speak translated output right, None glossary allowed and Inspect glossary enabled when selected opening identity/revision/source-scope/entries drawer, committed turn attaching languages/glossary revision/source session, uncertain language detection visibly uncertain, and presentation/target/speech changes not widening permissions. Corrected translation turns show tinted Partial recognition · replaceable block with hypothesis, labelled Correct recognised text before committing textarea, filled Commit corrected turn with Inspect glossary beside it disabled without glossary, commit requiring target language and non-empty source, committed result with Committed source label/reviewed text, distinct bold language headings/translations per target, Save translated note retaining reviewed source/translations, pre-result helper explaining captions do not enable transcript retention, unstable hypothesis replaced on commit and unsupported translation unavailable rather than invented. Validation certified";
+    }
+
+    private static bool modesAll(VoiceVisionModesView v) =>
+        v.VoiceModesSectionDeclared &&
+        v.ConversationalOrbHeadingStatesTurnsInterruptionAndSharedControlsSatisfied &&
+        v.MonologueObjectiveProgressOutlineNavigationPauseResumeResetAndSharedControlsSatisfied &&
+        v.LiveListenerDraftExplanationsEntriesDrawerUncertaintyAttributableSaveNoRetentionToggleSatisfied &&
+        v.TranslateConfigurationSelectorsDirectionsLocalesGlossaryDrawerAttachmentNoWideningSatisfied &&
+        v.CorrectedTranslationPartialBlockTextareaCommitOutputsSaveNoteHelperUnavailableSatisfied;
+
+    private static bool modesNone(VoiceVisionModesView v) =>
+        !v.ConversationalOrbSoleIndicatorStatesMissingTurnsUnattributedInterruptLosesReceiptsOrControlsReplaced &&
+        !v.MonologueMissingObjectiveProgressWorkspaceBoundariesPauseLosesPositionSectionResetsAllOrControlsHidden &&
+        !v.LiveListenerNoDraftExplanationEntriesDrawerMissingUncertaintyConvertedSaveNotAttributableTurnsOnRetention &&
+        !v.TranslateSelectorsUnlabelledDirectionMissingLocaleGlossaryInspectWrongAttachedMissingUncertainHiddenOrWidensPermissions &&
+        !v.CorrectedTranslationPartialNotReplaceableCommitSkipsRequirementsHypothesisRemainsOutputsMergedNoteDropsSourceHelperWrongOrInventsUnsupported;
 
     private async Task<string> McpConnectorsAsync()
     {
