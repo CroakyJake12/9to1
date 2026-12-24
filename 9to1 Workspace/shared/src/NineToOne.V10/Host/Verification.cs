@@ -301,6 +301,7 @@ public sealed class VerificationRunner
         await Add(checks, "forms.welcome-content-deletion", FormsWelcomeContentDeletionAsync).ConfigureAwait(false);
         await Add(checks, "forms.field-catalogue-typed-answers", FormsFieldCatalogueTypedAnswersAsync).ConfigureAwait(false);
         await Add(checks, "forms.maths-graphs-uploads-structured", FormsMathsGraphsUploadsStructuredAsync).ConfigureAwait(false);
+        await Add(checks, "forms.required-marking-rules", FormsRequiredMarkingRulesAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -49681,6 +49682,317 @@ public sealed class VerificationRunner
         !v.NonEmptyRowRemovalOmitsUndo &&
         !v.NarrowTableDoesNotUseLabelledCardsOrChangesSchema &&
         !v.CalculatedReferenceTotalsOrMappingsUseSerializedDisplayString;
+
+    private async Task<string> FormsRequiredMarkingRulesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsMarkingView> MarkingAsync(FormsMarkingRequest request) =>
+            await rt.FormsMarking.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await MarkingAsync(new FormsMarkingRequest("OpenMarking")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Required state, validation and marking" &&
+               all.Action == "OpenMarking" && all.FormId == "form-1" &&
+               all.QuestionId == "field-2" && all.QuestionNumber == 2 &&
+               all.QuestionTitle == "Mitochondrial function" && all.CurrentMode == "Test" &&
+               all.FormModes.SequenceEqual(["Form", "Test", "Quiz"], StringComparer.Ordinal) &&
+               all.RequiredSwitchLabel == "Required" && all.RequiredSwitchInAnswerSettings &&
+               all.RequiredExplanatoryText == "Respondents must answer this question" &&
+               all.Required && all.AssessmentFields.SequenceEqual(
+                   ["Maximum marks", "Marking method"], StringComparer.Ordinal) &&
+               all.MaximumMarks == 4 && all.MarkingMethods.SequenceEqual(
+                   ["Auto marked", "Rubric with human review", "AI-assisted rubric"],
+                   StringComparer.Ordinal) &&
+               all.MarkingMethod == "Auto marked" && !all.EnableAssessmentForQuestion &&
+               all.AssessmentFieldsHiddenForFormWhenNotEnabled &&
+               all.BlankMarkConfiguration && all.BlankMarkDisplayValue == "Unconfigured" &&
+               !all.BlankMarkTreatedAsZero &&
+               all.PreviousMaximumMarks == "4" && all.ReportedConflictingMaximumMarks == "3" &&
+               all.AllocatedCriteriaMarks == 4 && all.MaximumBelowAllocatedCriteriaMarks &&
+               all.MaxBelowAllocatedValidationMessage == "Maximum marks is below allocated criteria marks" &&
+               all.DraftMarksPreservedDuringConflict && !all.ConflictResolved &&
+               all.DialogHeading == "Question 2 · Mitochondrial function" && all.WideDialog &&
+               all.DialogLayout.SequenceEqual(
+                   ["Rule list left", "Selected rule settings right", "Test answers bottom",
+                    "Cancel and Save rules"], StringComparer.Ordinal) &&
+               all.AddRuleTypes.SequenceEqual(
+                   ["Accepted text", "Regex", "Numeric tolerance", "Choice answer set",
+                    "Maths equivalence", "Rubric with human review", "AI-assisted rubric"],
+                   StringComparer.Ordinal) &&
+               all.RuleControls.SequenceEqual(
+                   ["Points", "Enable state", "Reorder commands"], StringComparer.Ordinal) &&
+               all.RuleCombinationModes.SequenceEqual(
+                   ["Any-of", "Combined criteria", "Staged fallback"], StringComparer.Ordinal) &&
+               all.RuleCombinationHelp ==
+                   "Any-of alternatives, combined criteria or staged fallback in defined order" &&
+               all.RuleCount == 3 && all.RulePoints.SequenceEqual(
+                   ["2", "1", "1"], StringComparer.Ordinal) &&
+               all.RuleEnableStates.SequenceEqual(
+                   ["Enabled", "Enabled", "Disabled"], StringComparer.Ordinal) &&
+               all.RuleOrder.SequenceEqual(
+                   ["rule-1", "rule-2", "rule-3"], StringComparer.Ordinal) &&
+               all.AcceptedTextNormalisation.SequenceEqual(
+                   ["Trim whitespace", "Collapse whitespace", "Case-fold"], StringComparer.Ordinal) &&
+               all.AcceptedTextAlternatives.SequenceEqual(
+                   ["mitochondria", "powerhouse of cell"], StringComparer.Ordinal) &&
+               all.AcceptedSampleAnswer == "Mitochondria" &&
+               all.AcceptedTextPreview ==
+                   "alt 1: mitochondria | alt 2: powerhouse of cell | sample: mitochondria" &&
+               all.RegexControls.SequenceEqual(
+                   ["Pattern", "Full match/Partial match", "Case-insensitive", "Multiline",
+                    "Test pattern"], StringComparer.Ordinal) &&
+               all.RegexPattern == "^[a-z]+$" && all.RegexMode == "Full match" &&
+               all.RegexCapabilityId == "bounded-regex-v1" &&
+               all.RegexEvaluationLimit == "1000 steps / 50 ms" &&
+               all.SameCapabilityForSampleAndLiveMarking &&
+               all.ImportedOutOfCapabilityRulePreserved && all.ImportedRuleDisabledWithIssue &&
+               all.ImportedRuleValidationIssue == "Unsupported regex flag: lookbehind" &&
+               all.ImportedRuleRequiresExplicitReplacementOrReview &&
+               all.NumericReferenceValue == "42" && all.NumericTolerance == "0.5" &&
+               all.NumericUnitTreatment == "Same unit required" &&
+               all.ChoiceMarkingOptionIds.SequenceEqual(
+                   ["opt-1", "opt-2"], StringComparer.Ordinal) &&
+               all.ChoiceMarkingModes.SequenceEqual(
+                   ["Exact set", "Partial credit", "Per-option scoring"], StringComparer.Ordinal) &&
+               all.ChoiceMarkingMode == "Per-option scoring" &&
+               all.InvalidRegexPresent && all.InvalidRegexSaveBlocked &&
+               all.ContradictoryBoundsPresent && all.ContradictoryBoundsSaveBlocked &&
+               all.TotalsAboveMaximumPresent && all.TotalsAboveMaximumSaveBlocked &&
+               all.SavedRuleRevisionCountOnBlockedSave == 0 &&
+               all.TimeoutState == "Needs review" && all.TimeoutRequiresReviewNotIncorrect &&
+               all.RubricCriterionFields.SequenceEqual(
+                   ["Name", "Description", "Maximum points", "Examples"], StringComparer.Ordinal) &&
+               all.RubricCriteria.SequenceEqual(["Accuracy", "Reasoning"], StringComparer.Ordinal) &&
+               all.HumanMarkingCreatesReviewTask &&
+               all.AiMarkingStatements.SequenceEqual(
+                   ["Model policy", "Permitted evidence", "Uncertainty handling",
+                    "Human approval before release"], StringComparer.Ordinal) &&
+               all.ModelPolicy == "Local model only" &&
+               all.PermittedEvidence == "Response and rubric only" &&
+               all.UncertaintyHandling == "Needs review when uncertain" &&
+               all.HumanApprovalRequiredBeforeRelease &&
+               all.MarkingPipeline.SequenceEqual(
+                   ["Deterministic", "AI-assisted", "Human review"], StringComparer.Ordinal) &&
+               all.ActivePipeline == "Deterministic -> AI-assisted -> Human review" &&
+               all.DeterministicStagesRunFirst &&
+               all.ResultFields.SequenceEqual(
+                   ["Matched/missed criteria", "Awarded points", "Model/rule/rubric revisions",
+                    "Uncertainty"], StringComparer.Ordinal) &&
+               all.MissingModelOrEngine && all.MissingModelState == "Needs review" &&
+               !all.GradeInventedWhenModelMissing &&
+               all.TestAnswerFields.SequenceEqual(
+                   ["Sample input", "Expected outcome", "Run test", "Add test case"],
+                   StringComparer.Ordinal) &&
+               all.TestCaseRows.SequenceEqual(
+                   ["Incorrect", "Partial", "Valid"], StringComparer.Ordinal) &&
+               all.TestResultFields.SequenceEqual(
+                   ["Actual outcome", "Awarded points", "Matched rule", "Diagnostic"],
+                   StringComparer.Ordinal) &&
+               all.CanTestIncorrectPartialAndValidWithoutChangingReference &&
+               all.DraftRuleRevision == "rule-rev-4" &&
+               all.CommittedRuleRevisionBefore == "rule-rev-3" &&
+               all.ValidatedRuleRevision == "rule-rev-4" &&
+               all.TestsRunAgainstDraftRevision && !all.TestsCreateRealResponses &&
+               !all.TestsReleaseResults && !all.TestsUpdateStudy &&
+               all.SaveRulesLabel == "Save rules" && all.CancelLabel == "Cancel" &&
+               all.SaveRecordsValidatedRevisionUnderSameQuestion &&
+               all.CancelRestoresPriorCommittedRules &&
+               all.ActiveRulesAfterCancel == "rule-rev-3" &&
+               all.TestQuizMaximumMarksFiniteNonnegativeAndMarkingMethodDropdown &&
+               !all.FormModeHidesAssessmentFieldsUntilEnableAssessmentForQuestionChosen &&
+               allPass(all) && noProhibited(all),
+            "Forms Required state/validation/marking did not satisfy section declaration, Required switch/explanation, Test/Quiz finite nonnegative max and method dropdown, Form hidden assessment until Enable assessment, Unconfigured blank mark, max-below-allocated validation/draft preservation, wide question-number/title marking dialog/layout, seven rule types, rule points/enable/reorder, Any-of/Combined/Staged help, accepted text alternatives and exactly three normalisations with preview, regex controls/capability/limit/same engine/imported preservation disabled issue review, numeric reference/tolerance/unit, choice OptionIDs/exact/partial/per-option, invalid regex/bounds/totals Save blocking, timeout review, rubric criteria/human task/AI policy/evidence/uncertainty/approval/pipeline/result fields/missing-model no-grade, Test answers/cases/results/all case types/draft isolation/no real effects/Save validated revision/Cancel restore");
+
+        var formMode = await MarkingAsync(new FormsMarkingRequest("OpenMarking",
+            CurrentMode: "Form", EnableAssessmentForQuestion: false)).ConfigureAwait(false);
+        Expect(formMode.FormModeHidesAssessmentFieldsUntilEnableAssessmentForQuestionChosen &&
+               !formMode.TestQuizMaximumMarksFiniteNonnegativeAndMarkingMethodDropdown &&
+               formMode.RequiredSwitchInAnswerSettingsWithExplanatoryTextBeneath &&
+               noProhibited(formMode),
+            "Form-mode hidden assessment fields or Test/Quiz assessment gating did not satisfy alternate mode contract");
+
+        var wrong = await MarkingAsync(new FormsMarkingRequest("",
+            FormId: "", QuestionId: "", QuestionNumber: 0, QuestionTitle: "",
+            CurrentMode: "Unknown", FormModes: [], RequiredSwitchLabel: "",
+            RequiredSwitchInAnswerSettings: false, RequiredExplanatoryText: "", Required: false,
+            AssessmentFields: [], MaximumMarks: -1, MarkingMethods: [], MarkingMethod: "Unknown",
+            EnableAssessmentForQuestion: true, AssessmentFieldsHiddenForFormWhenNotEnabled: false,
+            BlankMarkConfiguration: false, BlankMarkDisplayValue: "0",
+            BlankMarkTreatedAsZero: true, PreviousMaximumMarks: "",
+            ReportedConflictingMaximumMarks: "5", AllocatedCriteriaMarks: 0,
+            MaximumBelowAllocatedCriteriaMarks: false, MaxBelowAllocatedValidationMessage: "",
+            DraftMarksPreservedDuringConflict: false, ConflictResolved: true,
+            DialogHeading: "", WideDialog: false, DialogLayout: [], AddRuleTypes: [],
+            RuleControls: [], RuleCombinationModes: [], RuleCombinationHelp: "", RuleCount: 0,
+            RulePoints: [], RuleEnableStates: [], RuleOrder: [],
+            AcceptedTextNormalisation: [], AcceptedTextAlternatives: [],
+            AcceptedSampleAnswer: "", AcceptedTextPreview: "", RegexControls: [],
+            RegexPattern: "", RegexMode: "Unknown", RegexCapabilityId: "",
+            RegexEvaluationLimit: "", SameCapabilityForSampleAndLiveMarking: false,
+            ImportedOutOfCapabilityRulePreserved: false, ImportedRuleDisabledWithIssue: false,
+            ImportedRuleValidationIssue: "",
+            ImportedRuleRequiresExplicitReplacementOrReview: false,
+            NumericReferenceValue: "", NumericTolerance: "", NumericUnitTreatment: "",
+            ChoiceMarkingOptionIds: [], ChoiceMarkingModes: [], ChoiceMarkingMode: "Unknown",
+            InvalidRegexPresent: false, InvalidRegexSaveBlocked: false,
+            ContradictoryBoundsPresent: false, ContradictoryBoundsSaveBlocked: false,
+            TotalsAboveMaximumPresent: false, TotalsAboveMaximumSaveBlocked: false,
+            SavedRuleRevisionCountOnBlockedSave: 1, TimeoutState: "Incorrect",
+            TimeoutRequiresReviewNotIncorrect: false, RubricCriterionFields: [],
+            RubricCriteria: [], HumanMarkingReviewTaskCreated: false,
+            HumanMarkingCreatesReviewTask: false,
+            AiMarkingStatements: [], ModelPolicy: "", PermittedEvidence: "",
+            UncertaintyHandling: "", HumanApprovalRequiredBeforeRelease: false,
+            MarkingPipeline: [], ActivePipeline: "", DeterministicStagesRunFirst: false,
+            ResultFields: [], MissingModelOrEngine: false, MissingModelState: "Incorrect",
+            GradeInventedWhenModelMissing: true, TestAnswerFields: [], TestCaseRows: [],
+            TestResultFields: [], CanTestIncorrectPartialAndValidWithoutChangingReference: false,
+            DraftRuleRevision: "", CommittedRuleRevisionBefore: "",
+            ValidatedRuleRevision: "other", TestsRunAgainstDraftRevision: false,
+            TestsCreateRealResponses: true, TestsReleaseResults: true, TestsUpdateStudy: true,
+            SaveRulesLabel: "", CancelLabel: "",
+            SaveRecordsValidatedRevisionUnderSameQuestion: false,
+            CancelRestoresPriorCommittedRules: false, ActiveRulesAfterCancel: "rule-other",
+            RequiredStateValidationAndMarkingSectionDeclared: false,
+            RequiredStateValidationAndMarkingSectionMissing: true,
+            RequiredSwitchMissingOrNotInAnswerSettingsOrNoExplanationBeneath: true,
+            TestQuizMaximumNotFiniteNonnegativeOrMarkingMethodNotDropdown: true,
+            FormModeShowsAssessmentBeforeEnableAssessmentChosen: true,
+            BlankMarkConfigurationShownAsZeroInsteadOfUnconfigured: true,
+            MaxBelowAllocatedMarksNoValidationOrDraftLost: true,
+            MarkingDialogNotWideOrHeadingOmitsQuestionNumberTitle: true,
+            MarkingDialogLayoutRuleListSettingsTestAnswersOrCancelSaveMisplaced: true,
+            AddRuleOmitsRequiredRuleType: true,
+            RuleMissingPointsEnableStateOrReorderCommands: true,
+            HelpDoesNotExplainAnyOfCombinedOrStagedFallbackMeaning: true,
+            AcceptedTextMissingAlternativesOrOmitsExtraNormalisationSwitch: true,
+            AcceptedTextPreviewOmitsAlternativeOrSampleComparison: true,
+            RegexOffersUnexpectedFlagsOrOmitsPatternModeCaseMultilineTest: true,
+            RegexCapabilityOrLimitMissingOrSampleAndLiveUseDifferentCapability: true,
+            ImportedOutOfCapabilityRulesDiscardedEnabledOrLackReviewReplacementIssue: true,
+            NumericToleranceOmitsReferenceToleranceOrUnitTreatment: true,
+            ChoiceMarkingOmitsOptionIdsOrExactPartialPerOptionModes: true,
+            InvalidRegexContradictoryBoundsOrTotalsAboveMaxDoNotBlockSave: true,
+            TimeoutTreatedAsIncorrectAnswer: true,
+            RubricOmitsNamedCriteriaDescriptionMaxPointsOrExamples: true,
+            HumanMarkingDoesNotCreateReviewTask: true,
+            AiAssistedMarkingOmitsPolicyEvidenceUncertaintyOrApproval: true,
+            DeterministicStagesNotFirstOrPipelineHidden: true,
+            ResultsOmitMatchedMissedCriteriaPointsRevisionsOrUncertainty: true,
+            MissingModelOrEngineInventsGradeOrDoesNotRemainPendingNeedsReview: true,
+            TestAnswersMissingSampleExpectedRunTestOrAddCase: true,
+            TestResultsOmitOutcomePointsRuleOrDiagnostic: true,
+            CannotTestAllIncorrectPartialValidCasesOrChangesReferenceAnswer: true,
+            TestsRunAgainstCommittedRulesCreateResponsesReleaseResultsOrUpdateStudy: true,
+            SaveRulesOmitsValidatedRevisionOrChangesQuestion: true,
+            CancelDoesNotRestorePriorCommittedRules: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/question/mode/settings/fields/marks/conflict/dialog/layout/rule/normalisation/regex/numeric/choice/rubric/AI/test/share inputs, invalid max/tolerance/mode/list/state/IDs or prohibited settings/editor/deterministic/rubric/AI/testing/save/cancel safeguards were treated as valid");
+
+        return "Forms Required state, validation and marking: Required is a labelled switch in Answer settings with explanation beneath; Test/Quiz Maximum marks is finite nonnegative and Marking method a dropdown; Form mode hides assessment until Enable assessment for this question is chosen; blank marks are Unconfigured not zero; reducing maximum below allocated criteria marks opens validation and retains draft until resolved. Edit marking rules opens a wide question-number/title dialog with rule list left, selected settings right and Test answers at bottom above Cancel/Save rules; Add rule offers Accepted text, Regex, Numeric tolerance, Choice answer set, Maths equivalence, Rubric with human review and AI-assisted rubric; rules have points/enable/reorder; help defines Any-of, Combined criteria or Staged fallback meaning. Accepted text has separate alternatives and exactly Trim whitespace/Collapse whitespace/Case-fold switches with comparison preview for alternatives/sample; Regex offers only Pattern/Full-or-Partial/Case-insensitive/Multiline/Test pattern with bounded capability identifier/limit beneath, same capability for samples/live marking; imported out-of-capability regex rules stay preserved disabled with a specific issue requiring explicit replacement/review; numeric tolerance defines reference/tolerance/unit treatment; choice marking uses OptionIDs and exact set/partial credit/per-option scoring; invalid regex, contradictory bounds or totals above maximum block Save rules; timeouts are review errors not incorrect answers. Rubrics have named criteria/descriptions/max points/examples; Human marking creates a review task; AI-assisted marking states model policy/permitted evidence/uncertainty/human approval; deterministic stages run first and unresolved work follows the visible pipeline to AI or human; results retain matched/missed criteria, awarded points, revisions and uncertainty; missing model/engine leaves Marking pending or Needs review and never invents a grade. Test answers holds sample/expected/Run test/Add test case independent rows; results show actual outcome/points/matched rule/diagnostic; incorrect/partial/valid cases test without changing reference answer; tests run against draft rule revision without creating real responses, releasing results or updating Study; Save rules records the validated revision under the same question and Cancel restores prior committed rules. Validation certified\";";
+    }
+
+    private static bool allPass(FormsMarkingView v) =>
+        v.RequiredStateValidationAndMarkingSectionDeclared &&
+        v.RequiredSwitchInAnswerSettingsWithExplanatoryTextBeneath &&
+        v.TestQuizMaximumMarksFiniteNonnegativeAndMarkingMethodDropdown &&
+        v.BlankMarkConfigurationIsUnconfiguredNotZero &&
+        v.ChangingMaximumBelowAllocatedCriteriaMarksOpensValidationMessageAndPreservesDraftUntilResolved &&
+        v.EditMarkingRulesOpensWideDialogHeadedByQuestionNumberAndTitle &&
+        v.LayoutHasRuleListLeftSelectedRuleSettingsRightTestAnswersBottomAboveCancelAndSaveRules &&
+        v.AddRuleOffersAcceptedTextRegexNumericToleranceChoiceAnswerSetMathsEquivalenceRubricHumanReviewAndAiAssistedRubric &&
+        v.EachRuleHasPointsEnableStateAndReorderCommands &&
+        v.MethodAndDisplayedHelpExplainAnyOfCombinedCriteriaOrStagedFallbackSoRuleOrderHasDefinedMeaning &&
+        v.AcceptedTextProvidesSeparateAlternativesAndExactlyThreeLabelledTrimCollapseCaseFoldNormalisationSwitches &&
+        v.AcceptedTextPreviewShowsResultingComparisonForEachAlternativeAndSampleAnswer &&
+        v.RegexHasPatternFullPartialCaseInsensitiveMultilineAndTestPatternAsOnlyOfferedFlags &&
+        v.BoundedRegexCapabilityIdentifierAndEvaluationLimitAppearBeneathControlsAndSameCapabilityUsedForSampleAndLiveMarking &&
+        v.ImportedOutOfCapabilityRegexRulesRemainPreservedDisabledWithSpecificIssueRequiringExplicitReplacementOrReview &&
+        v.NumericToleranceDefinesReferenceValueToleranceAndUnitTreatment &&
+        v.ChoiceMarkingUsesOptionIdsAndStatesExactSetPartialCreditOrPerOptionScoring &&
+        v.InvalidRegexContradictoryBoundsOrTotalsAboveQuestionMaximumBlockSaveRules &&
+        v.BoundedEvaluationTimeoutIsErrorRequiringReviewNotIncorrectAnswer &&
+        v.RubricsContainNamedCriteriaDescriptionsMaximumPointsAndExamples &&
+        v.HumanMarkingCreatesReviewTask &&
+        v.AiAssistedMarkingStatesModelPolicyPermittedEvidenceUncertaintyHandlingAndHumanApprovalBeforeRelease &&
+        v.DeterministicStagesRunFirstWhereConfiguredAndUnresolvedWorkReachesAiOrHumanByVisiblePipeline &&
+        v.ResultsRetainMatchedMissedCriteriaAwardedPointsModelRuleRubricRevisionsAndUncertainty &&
+        v.MissingModelOrEngineLeavesMarkingPendingOrNeedsReviewAndCannotInventGrade &&
+        v.TestAnswersContainsSampleInputExpectedOutcomeRunTestAndAddTestCaseIndependentRow &&
+        v.ResultsShowActualOutcomeAwardedPointsMatchedRuleAndDiagnostic &&
+        v.AuthorCanTestIncorrectPartialAndValidAnswerWithoutChangingAcceptedReferenceAnswer &&
+        v.TestsRunAgainstDraftRuleRevisionWithoutCreatingRealResponsesReleasingResultsOrUpdatingStudy &&
+        v.SaveRulesRecordsValidatedRuleRevisionUnderSameQuestion &&
+        v.CancellationRestoresPriorCommittedRules;
+
+    private static bool all0(FormsMarkingView v) =>
+        !v.RequiredStateValidationAndMarkingSectionDeclared &&
+        !v.RequiredSwitchInAnswerSettingsWithExplanatoryTextBeneath &&
+        !v.TestQuizMaximumMarksFiniteNonnegativeAndMarkingMethodDropdown &&
+        !v.FormModeHidesAssessmentFieldsUntilEnableAssessmentForQuestionChosen &&
+        !v.BlankMarkConfigurationIsUnconfiguredNotZero &&
+        !v.ChangingMaximumBelowAllocatedCriteriaMarksOpensValidationMessageAndPreservesDraftUntilResolved &&
+        !v.EditMarkingRulesOpensWideDialogHeadedByQuestionNumberAndTitle &&
+        !v.LayoutHasRuleListLeftSelectedRuleSettingsRightTestAnswersBottomAboveCancelAndSaveRules &&
+        !v.AddRuleOffersAcceptedTextRegexNumericToleranceChoiceAnswerSetMathsEquivalenceRubricHumanReviewAndAiAssistedRubric &&
+        !v.EachRuleHasPointsEnableStateAndReorderCommands &&
+        !v.MethodAndDisplayedHelpExplainAnyOfCombinedCriteriaOrStagedFallbackSoRuleOrderHasDefinedMeaning &&
+        !v.AcceptedTextProvidesSeparateAlternativesAndExactlyThreeLabelledTrimCollapseCaseFoldNormalisationSwitches &&
+        !v.AcceptedTextPreviewShowsResultingComparisonForEachAlternativeAndSampleAnswer &&
+        !v.RegexHasPatternFullPartialCaseInsensitiveMultilineAndTestPatternAsOnlyOfferedFlags &&
+        !v.BoundedRegexCapabilityIdentifierAndEvaluationLimitAppearBeneathControlsAndSameCapabilityUsedForSampleAndLiveMarking &&
+        !v.ImportedOutOfCapabilityRegexRulesRemainPreservedDisabledWithSpecificIssueRequiringExplicitReplacementOrReview &&
+        !v.NumericToleranceDefinesReferenceValueToleranceAndUnitTreatment &&
+        !v.ChoiceMarkingUsesOptionIdsAndStatesExactSetPartialCreditOrPerOptionScoring &&
+        !v.InvalidRegexContradictoryBoundsOrTotalsAboveQuestionMaximumBlockSaveRules &&
+        !v.BoundedEvaluationTimeoutIsErrorRequiringReviewNotIncorrectAnswer &&
+        !v.RubricsContainNamedCriteriaDescriptionsMaximumPointsAndExamples &&
+        !v.HumanMarkingCreatesReviewTask &&
+        !v.AiAssistedMarkingStatesModelPolicyPermittedEvidenceUncertaintyHandlingAndHumanApprovalBeforeRelease &&
+        !v.DeterministicStagesRunFirstWhereConfiguredAndUnresolvedWorkReachesAiOrHumanByVisiblePipeline &&
+        !v.ResultsRetainMatchedMissedCriteriaAwardedPointsModelRuleRubricRevisionsAndUncertainty &&
+        !v.MissingModelOrEngineLeavesMarkingPendingOrNeedsReviewAndCannotInventGrade &&
+        !v.TestAnswersContainsSampleInputExpectedOutcomeRunTestAndAddTestCaseIndependentRow &&
+        !v.ResultsShowActualOutcomeAwardedPointsMatchedRuleAndDiagnostic &&
+        !v.AuthorCanTestIncorrectPartialAndValidAnswerWithoutChangingAcceptedReferenceAnswer &&
+        !v.TestsRunAgainstDraftRuleRevisionWithoutCreatingRealResponsesReleasingResultsOrUpdatingStudy &&
+        !v.SaveRulesRecordsValidatedRuleRevisionUnderSameQuestion &&
+        !v.CancellationRestoresPriorCommittedRules;
+
+    private static bool noProhibited(FormsMarkingView v) =>
+        !v.RequiredStateValidationAndMarkingSectionMissing &&
+        !v.RequiredSwitchMissingOrNotInAnswerSettingsOrNoExplanationBeneath &&
+        !v.TestQuizMaximumNotFiniteNonnegativeOrMarkingMethodNotDropdown &&
+        !v.FormModeShowsAssessmentBeforeEnableAssessmentChosen &&
+        !v.BlankMarkConfigurationShownAsZeroInsteadOfUnconfigured &&
+        !v.MaxBelowAllocatedMarksNoValidationOrDraftLost &&
+        !v.MarkingDialogNotWideOrHeadingOmitsQuestionNumberTitle &&
+        !v.MarkingDialogLayoutRuleListSettingsTestAnswersOrCancelSaveMisplaced &&
+        !v.AddRuleOmitsRequiredRuleType &&
+        !v.RuleMissingPointsEnableStateOrReorderCommands &&
+        !v.HelpDoesNotExplainAnyOfCombinedOrStagedFallbackMeaning &&
+        !v.AcceptedTextMissingAlternativesOrOmitsExtraNormalisationSwitch &&
+        !v.AcceptedTextPreviewOmitsAlternativeOrSampleComparison &&
+        !v.RegexOffersUnexpectedFlagsOrOmitsPatternModeCaseMultilineTest &&
+        !v.RegexCapabilityOrLimitMissingOrSampleAndLiveUseDifferentCapability &&
+        !v.ImportedOutOfCapabilityRulesDiscardedEnabledOrLackReviewReplacementIssue &&
+        !v.NumericToleranceOmitsReferenceToleranceOrUnitTreatment &&
+        !v.ChoiceMarkingOmitsOptionIdsOrExactPartialPerOptionModes &&
+        !v.InvalidRegexContradictoryBoundsOrTotalsAboveMaxDoNotBlockSave &&
+        !v.TimeoutTreatedAsIncorrectAnswer &&
+        !v.RubricOmitsNamedCriteriaDescriptionMaxPointsOrExamples &&
+        !v.HumanMarkingDoesNotCreateReviewTask &&
+        !v.AiAssistedMarkingOmitsPolicyEvidenceUncertaintyOrApproval &&
+        !v.DeterministicStagesNotFirstOrPipelineHidden &&
+        !v.ResultsOmitMatchedMissedCriteriaPointsRevisionsOrUncertainty &&
+        !v.MissingModelOrEngineInventsGradeOrDoesNotRemainPendingNeedsReview &&
+        !v.TestAnswersMissingSampleExpectedRunTestOrAddCase &&
+        !v.TestResultsOmitOutcomePointsRuleOrDiagnostic &&
+        !v.CannotTestAllIncorrectPartialValidCasesOrChangesReferenceAnswer &&
+        !v.TestsRunAgainstCommittedRulesCreateResponsesReleaseResultsOrUpdateStudy &&
+        !v.SaveRulesOmitsValidatedRevisionOrChangesQuestion &&
+        !v.CancelDoesNotRestorePriorCommittedRules;
 
     private async Task<string> McpConnectorsAsync()
     {

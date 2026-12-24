@@ -2198,6 +2198,14 @@
       "V10-REQ-02007",
       "V10-REQ-02008",
       "V10-REQ-02009"
+    ],
+    "forms.required-marking-rules": [
+      "V10-REQ-02010",
+      "V10-REQ-02011",
+      "V10-REQ-02012",
+      "V10-REQ-02013",
+      "V10-REQ-02014",
+      "V10-REQ-02015"
     ]
   },
   "product_checks": [
