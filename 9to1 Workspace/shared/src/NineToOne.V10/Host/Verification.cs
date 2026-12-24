@@ -324,6 +324,7 @@ public sealed class VerificationRunner
         await Add(checks, "ai-studio.testing-comparison", AiStudioTestingComparisonAsync).ConfigureAwait(false);
         await Add(checks, "ai-studio.resources-release", AiStudioResourcesReleaseAsync).ConfigureAwait(false);
         await Add(checks, "story.authoring-workspace", StoryAuthoringWorkspaceAsync).ConfigureAwait(false);
+        await Add(checks, "story.steps-linked-activities", StoryStepsLinkedActivitiesAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -53823,6 +53824,138 @@ public sealed class VerificationRunner
         !v.AddStepUnstableOrMissingGraphOutlineCancelAddsRouteOrReachableWithoutExplicit &&
         !v.RenameBreaksRefsDeleteHidesImpactNoRepairOrUnresolvedSilentlyRedirects &&
         !v.ConnectImplicitNoPendingEdgeSkipsRouteValidationEscapeFailsOrFitRouteAltersConnections;
+
+    private async Task<string> StoryStepsLinkedActivitiesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<StoryStepsView> StepsAsync(StoryStepsRequest request) =>
+            await rt.StorySteps.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await StepsAsync(new StoryStepsRequest("OpenSteps")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Story Sequences steps and linked activities" &&
+               all.Action == "OpenSteps" && all.SequenceId == "sequence-1" && all.StepId == "step-4" &&
+               all.InformationStructuredText == "Welcome to the learning path" &&
+               all.InformationEmbeddedContent.SequenceEqual(
+                   ["Image: learning diagram", "Video: introduction clip"], StringComparer.Ordinal) &&
+               all.InformationContinuationAction == "Continue" &&
+               all.InformationFormattingControls == "Shared content controls" &&
+               all.StepIdentityBeforeTextEdit == "step-4" && all.StepIdentityAfterTextEdit == "step-4" &&
+               all.RouteBeforeTextEdit == "step-4 -> step-5 (continue)" &&
+               all.RouteAfterTextEdit == "step-4 -> step-5 (continue)" &&
+               all.InformationHasStructuredTextEmbeddedContentAndContinuation &&
+               all.FormattingUsesSharedContentControls && all.EditingTextKeepsIdentityAndRoute &&
+               all.ChoicePrompt == "Which path do you choose?" &&
+               all.ChoiceRows.SequenceEqual(
+                   ["A: Path one | target step-5 | availability always",
+                    "B: Path two | target step-6 | availability always"], StringComparer.Ordinal) &&
+               all.ChoiceRowsShowTargetAndAvailabilityRule && all.AddedChoiceLabel == "Extra choice" &&
+               all.AddChoiceCreatesEditableRow &&
+               all.ChoiceOrderBeforeReorder == "A: Path one -> step-5; B: Path two -> step-6" &&
+               all.ChoiceOrderAfterReorder == "B: Path two -> step-6; A: Path one -> step-5" &&
+               all.ChoiceTargetsBeforeReorder.SequenceEqual(
+                   ["Path one -> step-5", "Path two -> step-6"], StringComparer.Ordinal) &&
+               all.ChoiceTargetsAfterReorder.SequenceEqual(
+                   ["Path two -> step-6", "Path one -> step-5"], StringComparer.Ordinal) &&
+               all.ReorderChangesPresentationNotTargets &&
+               all.EmptyChoiceError == "Choice label cannot be empty (field: choice.3.label)" &&
+               all.UnresolvedChoiceTargetError == "Choice target missing (field: choice.3.target)" &&
+               all.EmptyLabelOrUnresolvedTargetProducesFieldError &&
+               all.ActivityReference == "Forms publication form-2" &&
+               all.ActivityIdentity == "forms:publication:form-2" &&
+               all.ActivityRevisionPolicy == "Pinned revision rev-4" &&
+               all.ActivityCompletionCondition == "Typed Forms submission accepted" &&
+               all.ActivityOwnerRoute == "Forms / form-2 / rev-4" &&
+               all.ActivityReaderResult == "Typed result: submission-88 accepted" &&
+               all.ActivityShowsIdentityRevisionPolicyCompletionCondition &&
+               all.OpenSourceNavigatesToOwner && !all.ThumbnailOrAiStatementCompletesActivity &&
+               all.CheckpointRetainedState == "Committed step 3 and Choice response A" &&
+               all.CheckpointReachingRecordsCommittedState &&
+               !all.CheckpointResubmitsEarlierActivities &&
+               all.PreviewCheckpointEffect == "Disposable preview state only; no real attempt created; checkpoint recorded in preview" &&
+               all.AuthorPreviewUsesDisposableStateNoRealAttempt &&
+               all.OutcomeText == "You completed the module" &&
+               all.OutcomeKind == "Successful completion" &&
+               all.OutcomeNextDestination == "Explicitly authored: Library" &&
+               all.OutcomeKinds.SequenceEqual(
+                   ["Successful completion", "Alternative ending", "Early exit", "Needs support"],
+                   StringComparer.Ordinal) &&
+               all.OutcomeRecordedForAttempt == "Outcome recorded: Successful completion" &&
+               all.NonLinearRouteProgress == "Route progress: 2 of authored branches; no percentage inferred" &&
+               all.OutcomeStatesTerminalResultOrExplicitDestination &&
+               all.AuthorDistinguishesSuccessfulCompletionFromOtherEnding &&
+               all.ReachingOutcomeRecordsOutcomeForAttempt &&
+               !all.NonlinearRouteInfersPercentageFromOutline &&
+               all.LinkedContentStates.SequenceEqual(
+                   ["Live/following", "Pinned revision", "Unavailable", "Access required"], StringComparer.Ordinal) &&
+               all.LinkedContentCurrentState == "Pinned revision" &&
+               all.LinkedContentStatePresentation.SequenceEqual(
+                   ["Live/following: follows latest published revision", "Pinned revision: pinned rev-4",
+                    "Unavailable: owner source offline",
+                    "Access required: reader must request access from owner"], StringComparer.Ordinal) &&
+               all.RevokedActivityBlockedState == "Blocked: linked activity revoked; repair path: choose replacement activity" &&
+               all.RepairPath == "Return to authoring repair / replace activity" &&
+               all.LinkedContentShowsLivePinnedUnavailableAccessState &&
+               all.RevokedActivityProducesBoundedBlockedStateAndRepair &&
+               !all.ReaderAccessGrantedBecauseAuthorCouldOpen &&
+               stepsAll(all) && stepsNone(all),
+            "Story Sequences steps/linked activities did not satisfy Information structure/embedded content/continuation/shared formatting/stable identity and route, Choice prompt/ordered rows/targets and availability/add/reorder preserving targets/field errors, Activity reference identity/revision/completion/owner/typed result/no thumbnail or AI completion, Checkpoint committed state/no resubmit/disposable preview no real attempt, Outcome terminal/explicit destination/kinds/recording/no inferred percentage, or source availability states/revoked bounded blocked repair/no reader access transfer");
+
+        var wrong = await StepsAsync(new StoryStepsRequest("",
+            SequenceId: "", StepId: "", InformationStructuredText: "",
+            InformationEmbeddedContent: [], InformationContinuationAction: "",
+            InformationFormattingControls: "", StepIdentityBeforeTextEdit: "step-4",
+            StepIdentityAfterTextEdit: "step-9", RouteBeforeTextEdit: "a -> b",
+            RouteAfterTextEdit: "a -> c",
+            InformationHasStructuredTextEmbeddedContentAndContinuation: false,
+            FormattingUsesSharedContentControls: false, EditingTextKeepsIdentityAndRoute: false,
+            ChoicePrompt: "", ChoiceRows: [], ChoiceRowsShowTargetAndAvailabilityRule: false,
+            AddedChoiceLabel: "", AddChoiceCreatesEditableRow: false,
+            ChoiceOrderBeforeReorder: "same", ChoiceOrderAfterReorder: "same",
+            ChoiceTargetsBeforeReorder: ["A -> B"], ChoiceTargetsAfterReorder: ["B -> C"],
+            ReorderChangesPresentationNotTargets: false, EmptyChoiceError: "",
+            UnresolvedChoiceTargetError: "", EmptyLabelOrUnresolvedTargetProducesFieldError: false,
+            ActivityReference: "", ActivityIdentity: "", ActivityRevisionPolicy: "",
+            ActivityCompletionCondition: "", ActivityOwnerRoute: "", ActivityReaderResult: "",
+            ActivityShowsIdentityRevisionPolicyCompletionCondition: false,
+            OpenSourceNavigatesToOwner: false, ThumbnailOrAiStatementCompletesActivity: true,
+            CheckpointRetainedState: "", CheckpointReachingRecordsCommittedState: false,
+            CheckpointResubmitsEarlierActivities: true, PreviewCheckpointEffect: "",
+            AuthorPreviewUsesDisposableStateNoRealAttempt: false, OutcomeText: "", OutcomeKind: "",
+            OutcomeNextDestination: "", OutcomeKinds: [], OutcomeRecordedForAttempt: "",
+            NonLinearRouteProgress: "",
+            OutcomeStatesTerminalResultOrExplicitDestination: false,
+            AuthorDistinguishesSuccessfulCompletionFromOtherEnding: false,
+            ReachingOutcomeRecordsOutcomeForAttempt: false,
+            NonlinearRouteInfersPercentageFromOutline: true, LinkedContentStates: [],
+            LinkedContentCurrentState: "", LinkedContentStatePresentation: [],
+            RevokedActivityBlockedState: "", RepairPath: "",
+            LinkedContentShowsLivePinnedUnavailableAccessState: false,
+            RevokedActivityProducesBoundedBlockedStateAndRepair: false,
+            ReaderAccessGrantedBecauseAuthorCouldOpen: true))
+            .ConfigureAwait(false);
+        Expect(wrong.SequenceId.Length == 0 && !stepsAll(wrong) && stepsNone(wrong),
+            "Blank/partial Information/Choice/Activity/Checkpoint/Outcome/source fields or prohibited identity change, missing field errors, reorder target changes, thumbnail completion, checkpoint resubmission, real preview attempt, inferred percentage, unbounded revoked state or reader access transfer were treated as valid");
+
+        return "Story Sequences steps and linked activities: Information steps contain structured text and supported embedded content with a clear reader continuation action, shared content formatting controls, and text edits preserve step identity and routes. Choice steps contain a prompt and ordered labelled choices; each row identifies target and availability rule; Add choice creates editable rows; reordering changes reader presentation without changing targets; empty label or unresolved target yields field-level errors. Activity steps reference an owning-app activity with identity, revision policy and completion condition; Open source navigates to the owner; readers complete through the typed result, never by viewing a thumbnail or an AI statement. Checkpoint identifies retained progress and responses, records committed state on reach without resubmitting earlier activities, and author Preview affects disposable preview state without creating a real learner/reader attempt. Outcome states a terminal result or explicit destination, distinguishes successful completion from other endings, records the outcome for the attempt and never infers a fabricated percentage from outline position on nonlinear routes. Linked content shows Live/following, Pinned revision, Unavailable and Access-required states; revoked activities produce a bounded blocked state with repair path, and reader access is not granted merely because the author could open the source. Validation certified";
+    }
+
+    private static bool stepsAll(StoryStepsView v) =>
+        v.StoryStepsSectionDeclared &&
+        v.InformationStructuredEmbeddedContinuationSharedFormattingIdentityRouteSatisfied &&
+        v.ChoicePromptOrderedRowsTargetsAvailabilityAddReorderFieldErrorsSatisfied &&
+        v.ActivityReferenceIdentityRevisionCompletionOwnerTypedResultSatisfied &&
+        v.CheckpointCommittedStateNoResubmitPreviewDisposableNoRealAttemptSatisfied &&
+        v.OutcomeTerminalExplicitDestinationKindsRecordedNoInferredPercentageSatisfied &&
+        v.SourceAvailabilityStatesRevokedBlockedRepairNoAuthorAccessTransferSatisfied;
+
+    private static bool stepsNone(StoryStepsView v) =>
+        !v.InformationMissingStructureContentContinuationOrFormattingLosesIdentityRoute &&
+        !v.ChoiceRowsLackTargetsAvailabilityAddBrokenReorderChangesTargetsOrNoFieldErrors &&
+        !v.ActivityMissingReferenceFieldsOwnerRouteNoTypedCompletionOrThumbnailCompletes &&
+        !v.CheckpointLosesStateResubmitsOrPreviewCreatesRealAttempt &&
+        !v.OutcomeAmbiguousTerminalNoKindsNotRecordedOrInfersPercentage &&
+        !v.SourceStatesMissingRevokedUnboundedNoRepairOrGrantsReaderAuthorAccess;
 
     private async Task<string> McpConnectorsAsync()
     {

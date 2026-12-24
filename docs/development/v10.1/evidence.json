@@ -2370,6 +2370,14 @@
       "V10-REQ-02155",
       "V10-REQ-02156",
       "V10-REQ-02157"
+    ],
+    "story.steps-linked-activities": [
+      "V10-REQ-02159",
+      "V10-REQ-02160",
+      "V10-REQ-02161",
+      "V10-REQ-02162",
+      "V10-REQ-02163",
+      "V10-REQ-02164"
     ]
   },
   "product_checks": [
