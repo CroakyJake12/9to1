@@ -208,7 +208,7 @@ public static class HomeAppHubCatalogue
         if (byIdentity.TryGetValue("reference:connect", out var connect)) byIdentity["reference:mail"] = connect;
         var orderedPins = pins.OrderBy(pin => pin.SortOrder).ThenBy(pin => pin.PinnedAt).ThenBy(pin => pin.Id).ToArray();
         var pinnedIds = orderedPins.Select(pin => pin.ModeId).ToHashSet();
-        var columns = contentWidth > 900 ? 3 : contentWidth > 500 ? 2 : 1;
+        var columns = contentWidth > 1360 ? 4 : contentWidth > 900 ? 3 : contentWidth > 500 ? 2 : 1;
         var pinnedColumns = contentWidth > 900 ? 6 : contentWidth > 500 ? 3 : 2;
         // Catalogue() aliases display name/description to the standard hub spec;
         // search must still match the registered record's own fields (e.g. Canvas

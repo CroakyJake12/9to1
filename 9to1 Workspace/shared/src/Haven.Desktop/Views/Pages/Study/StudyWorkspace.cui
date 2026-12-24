@@ -145,7 +145,7 @@
             </Container>
             <Container Row="2" Type="Wrap" CellGap="8" HorizontalAlignment="Right">
               <Button id="study-topic-rename-cancel" action="CancelStudyRename" Content="Cancel" MinHeight="44" />
-              <Button id="study-topic-rename-save" action="SaveStudyTopic" Content="Save name" MinHeight="44" IsEnabled="{Binding study.canEditRename}" Background="{Resource CuiAccentPrimaryBrush}" />
+              <Button id="study-topic-rename-save" action="SaveStudyTopic" Content="Save name" MinHeight="44" IsEnabled="{Binding study.canEditRename}" AccentRole="Primary" />
             </Container>
           </Container>
         </Container>

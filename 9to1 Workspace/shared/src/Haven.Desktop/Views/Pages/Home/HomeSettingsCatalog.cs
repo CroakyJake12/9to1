@@ -98,7 +98,12 @@ internal static class HomeSettingsCatalog
             Actions: [Related("local-apps"), Related("local-models"), Related("local-notifications")]),
         new("local-apps", "local", "Installed Apps", "apps", "Apps and packages available on this device.",
             "installed apps updates packages", "Package installation, updates and rollback are unavailable here.",
-            Actions: [Open("Home app library", "Browse apps available to the current profile.", "browse://home")]),
+            Actions: [
+                Open("Home app library", "Browse apps available to the current profile.", "browse://home"),
+                Related("local-models", "Manage local model files and residency."),
+                Related("local-notifications", "Review device notifications."),
+                Launch("Files", "Browse local workspaces and files.", "files"),
+                Launch("Automations", "Review local reusable workflows.", "automations")]),
         new("local-models", "local", "Installed Models", "cpu", "Models and runtime resources on this device.",
             "model files memory residency ollama", "Local model files, residency and memory limits cannot be managed here.",
             Actions: [Open("Discover models", "Browse the model catalogue.", "browse://home/models"),

@@ -69,8 +69,11 @@ public sealed partial class NewDashboardPage
             _modelSnapshot = snapshot;
             var hardware = snapshot.Hardware;
             var gpu = hardware.Gpus.Count == 0 ? "GPU memory unavailable" : string.Join(" · ", hardware.Gpus.Select(item =>
-                item.Name + (item.TotalBytes is { } bytes ? " · " + LocalModelMemoryEstimator.FormatBytes(bytes) + " VRAM" : " · VRAM unknown")));
-            _dashboardBindings.Set("DeviceSummary", $"{hardware.Architecture} · {hardware.LogicalProcessors} logical processors · {gpu}");
+            {
+                var cleanName = System.Text.RegularExpressions.Regex.Replace(item.Name, @"\s*\([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]\)", string.Empty);
+                return cleanName + (item.TotalBytes is { } bytes ? $" ({LocalModelMemoryEstimator.FormatBytes(bytes)} VRAM)" : " (VRAM unknown)");
+            }));
+            _dashboardBindings.Set("DeviceSummary", $"{hardware.Architecture} · {hardware.LogicalProcessors} threads · {gpu}");
             var memory = hardware.TotalRamBytes is { } total ? LocalModelMemoryEstimator.FormatBytes(total) + " RAM" : "RAM unknown";
             memory += hardware.AvailableRamBytes is { } available ? " · " + LocalModelMemoryEstimator.FormatBytes(available) + " available" : " · available RAM unknown";
             _dashboardBindings.Set("DeviceMemory", memory + $" · measured {hardware.ObservedAt.ToLocalTime():t}. " + hardware.Limitation);

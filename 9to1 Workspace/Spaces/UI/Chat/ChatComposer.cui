@@ -38,6 +38,7 @@
     <Action name="composer.close-formatting-and-focus"><Set Target="FormattingOpen" Value="False" /><Set Target="FormatFocusRequested" Value="True" /></Action>
     <Action name="composer.focus-draft" command="composer.focus-draft"><Set Target="FormatFocusRequested" Value="False" /></Action>
     <Action name="composer.close-attach" command="composer.close-attach" />
+    <Action name="composer.close-emoji" command="composer.close-emoji" />
     <Action name="composer.toggle-options-policy"><Toggle Target="OptionsPolicyOpen" /></Action>
     <Action name="composer.emoji-prev" command="query.previous" />
     <Action name="composer.emoji-next" command="query.next" />
@@ -47,6 +48,8 @@
     <Effect name="compact-composer" Condition="!{Binding Composer.IsExpanded}" Action="composer.layout-compact" />
     <Effect name="attach-closes-formatting" Condition="{Binding Composer.IsAttachOpen}" Action="composer.close-formatting" />
     <Effect name="formatting-closes-attach" Condition="{Binding FormattingOpen}" Action="composer.close-attach" />
+    <Effect name="emoji-closes-formatting" Condition="{Binding Composer.ShowEmoji}" Action="composer.close-formatting" />
+    <Effect name="formatting-closes-emoji" Condition="{Binding FormattingOpen}" Action="composer.close-emoji" />
     <Effect name="formatting-close-focus" Condition="{Binding FormatFocusRequested}" Action="composer.focus-draft" />
   </Effects>
   <Variable Type="integer" ID="InputColumn">1</Variable>
@@ -68,7 +71,7 @@
       <Container id="haven-context-row" Type="Vertical Stack" CellGap="6" IsVisible="{Binding Composer.HasHavenContext}" accessible-name="Haven browser context">
         <Container id="haven-context-pills" Type="Wrap" CellGap="6" MaxHeight="168" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Composer.HasHavenContextPills}">
           <Repeat Source="{Binding Composer.HavenContextPills}" As="pill" Key="{Binding pill.PillId}">
-            <Container id="haven-context-pill" Type="Horizontal Stack" CellGap="4" Padding="8 4" CornerRadius="15" Background="{Resource CuiAccentSoftBrush}" accessible-name="{Binding pill.AccessibleName}">
+            <Container id="haven-context-pill" Type="Horizontal Stack" CellGap="6" Padding="10 5" CornerRadius="15" Background="{Resource CuiAccentSoftBrush}" accessible-name="{Binding pill.AccessibleName}">
               <Image Source="{Binding pill.IconSource}" Width="14" Height="14" VerticalAlignment="Center" />
               <Text id="haven-context-pill-title" Text="{Binding pill.Title}" FontSize="12" FontWeight="650" VerticalAlignment="Center" />
               <Text id="haven-context-pill-state" Text="Stale" IsVisible="{Binding pill.ShowStateLabel}" FontSize="12" FontWeight="700" Foreground="{Resource CuiAccentPrimaryBrush}" VerticalAlignment="Center" />
@@ -82,7 +85,7 @@
           <Container id="haven-context-attach" Type="Vertical Stack" CellGap="5" Padding="10" Background="{Resource CuiPanelBrush}" CornerRadius="12" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" accessible-name="Attach browser context target">
             <Container id="haven-context-attach-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
               <Text id="haven-context-attach-heading" Text="Attach browser context" FontSize="12" FontWeight="650" VerticalAlignment="Center" />
-              <Button id="haven-context-attach-close" Column="1" action="composer.close-attach" content="×" Width="26" Height="26" MinWidth="0" MinHeight="0" Padding="2" CornerRadius="9" Chromeless="True" accessible-name="Close attach browser context" />
+              <Button id="haven-context-attach-close" Column="1" action="composer.close-attach" content="×" FontSize="16" Width="28" Height="28" MinWidth="0" MinHeight="0" Padding="2" CornerRadius="9" Chromeless="True" accessible-name="Close attach browser context" />
             </Container>
             <Input id="haven-context-attach-search" Type="Text" Value="{Binding Composer.HavenContextAttachQuery}" placeholdertext="Filter open tabs, groups, workspace or artifacts" MinHeight="32" accessible-name="Filter browser context targets to attach" />
             <Text id="haven-context-attach-message" Text="{Binding Composer.HavenContextAttachMessage}" IsVisible="{Binding Composer.ShowHavenContextAttachMessage}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -105,7 +108,7 @@
       <Input id="composer-input" Type="Text" AcceptsReturn="True" SubmitAction="composer.submit" Value="{Binding Composer.Draft}"
              IsEnabled="{Binding Composer.CanEditDraft}"
              placeholdertext="{Binding Composer.Placeholder}" embedded-input="true" BorderWidth="0"
-             background="Transparent" Padding="{Binding Composer.DraftPadding}" FontSize="15" FontWeight="650" TextWrapping="Wrap" MinHeight="{Binding Composer.DraftMinimumHeight}" MaxHeight="176" accessible-name="Message" />
+             background="Transparent" Padding="{Binding Composer.DraftPadding}" FontSize="15" FontWeight="500" TextWrapping="Wrap" MinHeight="{Binding Composer.DraftMinimumHeight}" MaxHeight="176" accessible-name="Message" />
       <Container id="chips-row" Type="Wrap" CellGap="4" MaxHeight="84" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Composer.HasChips}">
         <Repeat Source="{Binding Composer.Chips}" As="chip" Key="{Binding chip.Id}">
           <Container Type="Horizontal Stack" CellGap="6" padding="7 3" background="{Resource CuiAccentSoftBrush}" CornerRadius="9">
@@ -274,7 +277,7 @@
       </Container>
     </If>
 
-    <Container id="emoji-panel" Type="Vertical Stack" CellGap="6" padding="8"
+    <Container id="emoji-panel" Type="Vertical Stack" CellGap="6" padding="8" MaxWidth="420" HorizontalAlignment="Left"
           background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14"
           IsVisible="{Binding Composer.ShowEmoji}" accessible-name="Emoji panel">
       <Container id="emoji-query" Type="QueryViewport" CellGap="6" Source="{Binding Composer.EmojiCatalogueSource}">
@@ -313,7 +316,7 @@
           <Text Column="1" Text="Sandbox · inherited" IsVisible="{Binding Composer.ShowApprovalMenu}" FontSize="12"
                 Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center"
                 tooltip="Approval choices retain the existing sandbox and permitted source scope." />
-          <Button id="options-close" Column="2" action="composer.cancel-options" Content="×" Width="44" Height="44"
+          <Button id="options-close" Column="2" action="composer.cancel-options" Content="×" FontSize="18" Width="44" Height="44"
                   accessible-name="Close options" Chromeless="True" />
         </Container>
         <Container id="options-scroll-body" Row="1" Type="Vertical Stack" CellGap="12" MinHeight="0"
@@ -419,7 +422,7 @@
           <Container Type="Wrap" HorizontalAlignment="Right" CellGap="8">
             <Button id="options-cancel" action="composer.cancel-options" Content="Cancel" accessible-name="Cancel permissions" MinHeight="44" />
             <Button id="options-save" action="composer.save-options" IsEnabled="{Binding Composer.HasPermissionChanges}" Content="Save permissions" MinHeight="44"
-                    Background="{Resource CuiAccentPrimaryBrush}" Foreground="{Resource CuiAccentPrimaryForegroundBrush}" />
+                    AccentRole="Primary" />
           </Container>
         </Container>
       </Container>
@@ -430,12 +433,12 @@
           background="{Resource CuiPopupSurfaceBrush}" CornerRadius="14" IsVisible="{Binding FormattingOpen}"
           accessible-name="Formatting toolbar">
       <Button action="composer.format.Bold" content="B" font-weight="Bold" MinWidth="36" MinHeight="36" accessible-name="Bold" tooltip="Bold" />
-      <Button action="composer.format.Italic" content="I" font-style="Italic" MinWidth="36" MinHeight="36" accessible-name="Italic" tooltip="Italic" />
+      <Button action="composer.format.Italic" content="I" font-weight="SemiBold" font-style="Italic" MinWidth="36" MinHeight="36" accessible-name="Italic" tooltip="Italic" />
       <Button action="composer.format.Code" content="{ }" MinWidth="36" MinHeight="36" accessible-name="Inline code" tooltip="Inline code" />
       <Button action="composer.format.Link" content="🔗" MinWidth="36" MinHeight="36" accessible-name="Link" tooltip="Link" />
       <Button action="composer.format.Quote" content="❝" MinWidth="36" MinHeight="36" accessible-name="Quote" tooltip="Quote" />
       <Button action="composer.format.Bullet" content="•" MinWidth="36" MinHeight="36" accessible-name="Bullet list" tooltip="Bullet list" />
-      <Button id="format-close" action="composer.close-formatting-and-focus" content="×" MinWidth="36" MinHeight="36"
+      <Button id="format-close" action="composer.close-formatting-and-focus" content="×" font-size="16" MinWidth="36" MinHeight="36"
               Chromeless="True" accessible-name="Close formatting" tooltip="Close formatting" />
     </Container>
     </Container>

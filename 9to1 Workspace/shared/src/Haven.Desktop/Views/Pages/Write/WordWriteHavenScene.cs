@@ -428,12 +428,11 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
         heading.SetValue(HavenProperties.Gap, HavenLength.Px(12));
         var copy = new Container { Layout = HavenLayout.Vertical };
         copy.SetValue(HavenProperties.Gap, HavenLength.Px(6));
-        copy.Add(Caption("9to1 Write"));
         var title = new HavenText("Your documents");
         title.SetValue(HavenProperties.FontSize, 28d);
-        title.SetValue(HavenProperties.FontWeight, 700);
+        title.SetValue(HavenProperties.FontWeight, 800);
         copy.Add(title);
-        copy.Add(Caption("Create, open or import a file."));
+        copy.Add(Caption("Create, open or import a document (.docx, .md or .txt)."));
         heading.Add(copy);
         var import = Btn("Write.Pill.Import", "Open / Import");
         import.SetValue(HavenProperties.Background, "SurfaceRaised");
@@ -455,7 +454,8 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
         actions.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
         var create = Btn("Write.Pill.New", "＋  Blank document", ButtonVariant.Primary);
         create.Accessibility.AccessibleName = "Create blank document";
-        create.SetValue(HavenProperties.MinHeight, HavenLength.Px(50));
+        create.SetValue(HavenProperties.MinHeight, HavenLength.Px(48));
+        create.SetValue(HavenProperties.Padding, HavenThickness.Parse("12px 20px"));
         create.Invoked += (_, _) => OwnOriginalCallback(() => { NewRequested?.Invoke(this, EventArgs.Empty); });
         actions.Add(create); actions.Add(Caption("Start from scratch")); start.Add(actions);
 

@@ -355,8 +355,8 @@ public static class CuiThemeResourceApplier
             Math.Max(0, shadowBounds.Right - 1), Math.Max(0, shadowBounds.Bottom - 1));
         resources["CuiPopupShadowMargin"] = shadowMargin;
         resources["CuiPopupHorizontalOffset"] = -shadowMargin.Left;
-        resources["CuiPopupVerticalOffset"] = 4 * spacing - shadowMargin.Top;
-        resources["CuiSubmenuHorizontalOffset"] = 4 * spacing - shadowMargin.Left;
+        resources["CuiPopupVerticalOffset"] = 2 * spacing - shadowMargin.Top;
+        resources["CuiSubmenuHorizontalOffset"] = 2 * spacing - shadowMargin.Left;
         resources["CuiSubmenuVerticalOffset"] = -shadowMargin.Top;
         resources["CuiDisabledOpacity"] = settings.HighContrast ? .7d : .5d;
         // Attention is a filled-surface role, not an error outline. Derive the

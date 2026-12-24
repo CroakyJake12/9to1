@@ -427,6 +427,11 @@ public sealed class HomeDashboardCuiRenderTests
                 Assert.True(card.Bounds.Width > 0);
                 Assert.NotNull(card.Background);
             }
+            if (width == 1280)
+            {
+                var distinctXs = cards.Select(card => Math.Round(card.TranslatePoint(default, page)!.Value.X)).Distinct().Count();
+                Assert.True(distinctXs >= 2, "Recommended model cards must occupy distinct grid columns at 1280px instead of stacking in column 0.");
+            }
             Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), control => control.Text?.Contains("Fixture GPU", StringComparison.Ordinal) == true);
             var review = cards[0].GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Review & install"));
             review.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

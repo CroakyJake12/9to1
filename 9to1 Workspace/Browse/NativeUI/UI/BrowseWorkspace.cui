@@ -200,7 +200,7 @@
               <Text Text="Haven contextual agent" FontSize="16" FontWeight="750" />
               <Text Text="Explicit page, group, workspace and artifact context in the shared composer." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
-            <Button id="BrowseContextAgentCloseButton" Column="1" action="9to1.Browse.CloseContextAgent" AccessibleName="Close contextual agent" Tooltip="Close contextual agent" Interactive="{Binding Can.CloseContextAgent}" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10">×</Button>
+            <Button id="BrowseContextAgentCloseButton" Column="1" action="9to1.Browse.CloseContextAgent" AccessibleName="Close contextual agent" Tooltip="Close contextual agent" Interactive="{Binding Can.CloseContextAgent}" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10" FontSize="16">×</Button>
           </Container>
           <Text id="BrowseContextAgentStatus" Text="{Binding Haven.ContextAgentStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Object Type="contextual.agent" id="BrowseContextAgentComposer" MinHeight="180" AccessibleName="Haven contextual agent shared composer" />
@@ -397,7 +397,7 @@
             <Text Column="2" Text="{Binding WebToolsChevron}" FontSize="14" Color="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
           </Container>
         </Button>
-        <Container id="BrowseWebToolsGroup" Type="Vertical Stack" CellGap="4" IsVisible="{Binding ToolsOpen}" Padding="8 4 6 8">
+        <Container id="BrowseWebToolsGroup" Type="Vertical Stack" CellGap="6" IsVisible="{Binding ToolsOpen}" Padding="8 6 6 10">
           <Container Type="Wrap" CellGap="4">
             <Button action="9to1.Browse.Back" Interactive="{Binding CanBack}" AccessibleName="Go back" Padding="8 6">Back</Button>
             <Button action="9to1.Browse.Forward" Interactive="{Binding CanForward}" AccessibleName="Go forward" Padding="8 6">Forward</Button>
@@ -433,13 +433,13 @@
           </Container>
           <Text Text="Site preferences" FontWeight="SemiBold" FontSize="12" Color="{Resource CuiTextSoftBrush}" />
           <Container Type="Wrap" CellGap="4">
-            <Button id="BrowseFirefoxSiteButton" action="9to1.Browse.FirefoxSite" Interactive="{Binding Can.FirefoxSite}" AccessibleName="Prefer Firefox for this site">Site: Firefox</Button>
-            <Button id="BrowseChromiumSiteButton" action="9to1.Browse.ChromiumSite" Interactive="{Binding Can.ChromiumSite}" AccessibleName="Prefer Chromium for this site">Site: Chromium</Button>
+            <Button id="BrowseFirefoxSiteButton" action="9to1.Browse.FirefoxSite" Interactive="{Binding Can.FirefoxSite}" AccessibleName="Prefer Firefox for this site">Firefox</Button>
+            <Button id="BrowseChromiumSiteButton" action="9to1.Browse.ChromiumSite" Interactive="{Binding Can.ChromiumSite}" AccessibleName="Prefer Chromium for this site">Chromium</Button>
             <Container Type="Horizontal Stack" CellGap="8">
               <Text Text="Allow pop-ups" VerticalAlignment="Center" FontSize="12" />
               <Input Type="Switch" id="BrowseAllowPopupsSwitch" Checked="{Binding AllowPopups, Mode=TwoWay}" Interactive="{Binding Can.AllowPopups}" AccessibleName="Allow pop-ups for this site" />
             </Container>
-            <Button id="BrowseResetSiteEngineButton" action="9to1.Browse.ResetSiteEngine" Interactive="{Binding Can.ResetSiteEngine}">Reset site engine</Button>
+            <Button id="BrowseResetSiteEngineButton" action="9to1.Browse.ResetSiteEngine" Interactive="{Binding Can.ResetSiteEngine}" AccessibleName="Reset site engine">Reset</Button>
           </Container>
           <Text Text="{Binding Security}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           <Text Text="{Binding Profile}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />

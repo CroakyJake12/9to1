@@ -15,7 +15,7 @@ public sealed record PopupMenuItem(
 public sealed class PopupMenu : Container
 {
     private const double Edge = 8d;
-    private const double AnchorGap = 4d;
+    private const double AnchorGap = 2d;
 
     public PopupMenu(HavenElement anchor, HavenElement sceneRoot, IReadOnlyList<PopupMenuItem> items, double menuWidth = 220d, string accessibleName = "Actions menu")
     {

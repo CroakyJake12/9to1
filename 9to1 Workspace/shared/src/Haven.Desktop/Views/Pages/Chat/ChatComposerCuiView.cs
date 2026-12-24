@@ -440,7 +440,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             "composer.pause" => _source.CanPause,
             "composer.resume" => _source.CanResume,
             "composer.add" => _source.HasAdd,
-            "composer.close-attach" or "composer.focus-draft" => true,
+            "composer.close-attach" or "composer.close-emoji" or "composer.focus-draft" => true,
             "composer.emoji" or "composer.emoji-toggle" or "composer.emoji-search" or "composer.emoji-insert" => _source.HasFormatting,
             "composer.settings" or "composer.permissions" => _source.HasSettings,
             "composer.toggle-permissions" => HasCurrentOptions,
@@ -542,6 +542,13 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                     "Link formatting requires the live composer input."));
             case "composer.format" when parameter is string formatCommand:
                 return _source.FormatSelection(formatCommand);
+            case "composer.close-emoji":
+                if (_emojiOpen)
+                {
+                    _emojiOpen = false;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+                }
+                return ValueTask.CompletedTask;
             case "composer.emoji" or "composer.emoji-toggle":
                 _emojiOpen = !_emojiOpen;
                 if (_emojiOpen) _expanded = true;
