@@ -320,6 +320,8 @@ public sealed class VerificationRunner
         await Add(checks, "ai-studio.navigation-identity", AiStudioNavigationIdentityAsync).ConfigureAwait(false);
         await Add(checks, "ai-studio.configuration-form", AiStudioConfigurationFormAsync).ConfigureAwait(false);
         await Add(checks, "ai-studio.logic-validation", AiStudioLogicValidationAsync).ConfigureAwait(false);
+        await Add(checks, "ai-studio.permissions-inspectors", AiStudioPermissionsInspectorsAsync).ConfigureAwait(false);
+        await Add(checks, "ai-studio.testing-comparison", AiStudioTestingComparisonAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -53212,6 +53214,315 @@ public sealed class VerificationRunner
         !v.GraphEditingNoSearchTargetsInvalidUnexplainedNoPropertiesYetDeletesNodesOrUndoBroken &&
         !v.GraphMeaningNonOperationNodesBrokerOverrideOrUnsupportedHiddenOmitted &&
         !v.ValidationUngroupedNoLinksNoRevisionReplacesActiveOrStaleNotMarked;
+
+    private async Task<string> AiStudioPermissionsInspectorsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<AiStudioPermissionsView> PermissionsAsync(AiStudioPermissionsRequest request) =>
+            await rt.AiStudioPermissions.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await PermissionsAsync(new AiStudioPermissionsRequest("OpenPermissionsPanel")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "AI Studio permissions and inspectors" &&
+               all.Action == "OpenPermissionsPanel" && all.DefinitionId == "definition-1" &&
+               all.AgentDraftRevision == "rev-5" &&
+               all.PanelTabs.SequenceEqual(["Identity", "Permissions", "Resources"], StringComparer.Ordinal) &&
+               all.ToolRows.SequenceEqual(
+                   ["Study notes reader: reads selected course sources | source scope: course notes | policy: Allow reading only",
+                    "Create Forms response tool: creates form response | source scope: none | policy: Ask with destination review"],
+                   StringComparer.Ordinal) &&
+               all.PermissionsPanelNamesDraftAndRevision &&
+               all.IdentityPermissionsResourcesReachableTabs &&
+               all.ToolRowsShowDescriptionSourceScopeAndActionPolicy &&
+               all.SaveDraftPlacement == "Fixed at end of panel content" &&
+               all.DiscardPlacement == "Fixed at end of panel content" &&
+               all.SaveDraftAndDiscardFixedAtPanelEnd &&
+               all.ScopeSelector == "Shared scope selector" &&
+               all.IncludedSources.SequenceEqual(["Study notes (course scope, read-only)"], StringComparer.Ordinal) &&
+               all.ExcludedPrivateSources.SequenceEqual(
+                   ["Private files (excluded)", "Personal vault (excluded)"], StringComparer.Ordinal) &&
+               all.ReadingGrant == "Read: Study notes (read-only)" &&
+               all.IncludedShownSeparatelyFromExcludedPrivateSources &&
+               all.ReadingGrantAuthorisesSpecifiedReadingOnly &&
+               all.FormsCreationTool == "Create Forms response tool" &&
+               all.FormsCreationPolicy == "Ask with destination review" &&
+               all.EnablingFormsCreationRequiresOwnActionPolicyAndDestinationReview &&
+               !all.FormsCreationFollowsFromStudyNotesAccess &&
+               all.PermittedActionPolicyChoices.SequenceEqual(
+                   ["Ask", "Deny", "Allow within selected scope"], StringComparer.Ordinal) &&
+               all.CurrentActionPolicyChoice == "Ask" &&
+               all.OnlySharedPermittedChoicesShownWithCurrentSelected &&
+               all.ActiveRevisionShown == "rev-4-active" && all.DraftRevisionShown == "rev-5-draft" &&
+               all.TestProfileShown == "Mock tools profile" &&
+               all.PanelShowsActiveRevisionAndTestProfileSeparately &&
+               all.EditingChangesDraftNotActiveRevision && !all.SaveDraftExpandsAccountLiveGrants &&
+               all.SimulationOperation == "resource.read" &&
+               all.SimulationContext == "Study notes scope, local device" &&
+               all.SimulationOutcome == "Ask" &&
+               all.SimulationRules.SequenceEqual(
+                   ["Shared permission policy: reading requires Ask in this context"], StringComparer.Ordinal) &&
+               all.SimulationScopes.SequenceEqual(["Study notes scope; local device"], StringComparer.Ordinal) &&
+               all.SimulationLabelled && !all.SimulationIssuesOperationOrGrantsAuthority &&
+               all.MissingPolicySimulationOutcome == "Unknown/unavailable" &&
+               all.MissingPolicyProducesUnknownUnavailable &&
+               all.InspectedRunId == "run-7" &&
+               all.ContextIncludedItems.SequenceEqual(
+                   ["Source: Study notes chapter 2 | owner Jacob | revision r12 | provenance local vault import | content accessible",
+                    "Source: Private draft notes | owner Jacob | revision r3 | provenance local | content redacted"],
+                   StringComparer.Ordinal) &&
+               all.ConfiguredKnowledgeSelection.SequenceEqual(
+                   ["Study notes chapter 2", "Private draft notes"], StringComparer.Ordinal) &&
+               all.ActuallySuppliedMaterial.SequenceEqual(
+                   ["Study notes chapter 2 (supplied)", "Private draft notes (missing/redacted)"],
+                   StringComparer.Ordinal) &&
+               all.ContextListsOwnerRevisionProvenanceAccessibleContent &&
+               all.RedactedOrMissingItemsMarked &&
+               all.DistinguishesConfiguredSelectionFromActuallySupplied &&
+               all.Dependencies.SequenceEqual(
+                   ["Package: model tools v2 | version 2.1 | available | required by Model response",
+                    "Schema: typed tool input | version 1.4 | available | required by Typed tool action",
+                    "Source: Study notes | version r12 | available | required by Scoped context",
+                    "Model route: missing-route | version unselected | unavailable | required by Model response"],
+                   StringComparer.Ordinal) &&
+               all.DependenciesShowVersionAvailabilityAndRelationship &&
+               all.FailedDependency == "Model route missing-route" &&
+               all.RepairDestination == "Routing repair panel" &&
+               all.SelectingFailedDependencyOpensRepairWithoutLosingDraft &&
+               all.DraftBeforeDependencyRepair == "Unsaved rev-5 draft" &&
+               all.DraftAfterDependencyRepair == "Unsaved rev-5 draft" &&
+               all.LastSuccessfulTestRevision == "rev-5" && all.SuccessfulTestResult == "Valid" &&
+               all.DependencyChangeAfterTest == "Route changed to qwen3.8" &&
+               all.TestResultAfterDependencyChange == "Stale" &&
+               all.DependencyChangeAfterSuccessfulTestMarksResultStale &&
+               permsAll(all) && permsNone(all),
+            "AI Studio permissions/inspectors did not satisfy permissions panel draft/revision/tabs/tool fields/fixed actions, shared scope selector separated included/excluded private/read-only grant/Forms own action policy and destination review, permitted draft policy choices with current selection/separate active revision and test profile/save not expanding live grants, labelled simulation Allowed/Ask/Denied with rules/scopes/no effect and Unknown unavailable on missing policy, context inspector fields/redaction/configured vs supplied distinction, or dependency inspector versions/availability/relationship/repair preserving draft/stale after change");
+
+        var wrong = await PermissionsAsync(new AiStudioPermissionsRequest("",
+            DefinitionId: "", AgentDraftRevision: "", PanelTabs: [], ToolRows: [],
+            PermissionsPanelNamesDraftAndRevision: false,
+            IdentityPermissionsResourcesReachableTabs: false,
+            ToolRowsShowDescriptionSourceScopeAndActionPolicy: false, SaveDraftPlacement: "",
+            DiscardPlacement: "", SaveDraftAndDiscardFixedAtPanelEnd: false, ScopeSelector: "",
+            IncludedSources: [], ExcludedPrivateSources: [],
+            IncludedShownSeparatelyFromExcludedPrivateSources: false,
+            ReadingGrant: "Read and write all files", ReadingGrantAuthorisesSpecifiedReadingOnly: false,
+            FormsCreationTool: "", FormsCreationPolicy: "",
+            EnablingFormsCreationRequiresOwnActionPolicyAndDestinationReview: false,
+            FormsCreationFollowsFromStudyNotesAccess: true, PermittedActionPolicyChoices: [],
+            CurrentActionPolicyChoice: "Allow all", OnlySharedPermittedChoicesShownWithCurrentSelected: false,
+            ActiveRevisionShown: "", DraftRevisionShown: "", TestProfileShown: "",
+            PanelShowsActiveRevisionAndTestProfileSeparately: false,
+            EditingChangesDraftNotActiveRevision: false, SaveDraftExpandsAccountLiveGrants: true,
+            SimulationOperation: "", SimulationContext: "", SimulationOutcome: "Allowed",
+            SimulationRules: [], SimulationScopes: [], SimulationLabelled: false,
+            SimulationIssuesOperationOrGrantsAuthority: true, MissingPolicySimulationOutcome: "Allowed",
+            MissingPolicyProducesUnknownUnavailable: false, InspectedRunId: "",
+            ContextIncludedItems: [], ConfiguredKnowledgeSelection: [], ActuallySuppliedMaterial: [],
+            ContextListsOwnerRevisionProvenanceAccessibleContent: false,
+            RedactedOrMissingItemsMarked: false,
+            DistinguishesConfiguredSelectionFromActuallySupplied: false, Dependencies: [],
+            DependenciesShowVersionAvailabilityAndRelationship: false, FailedDependency: "",
+            RepairDestination: "", SelectingFailedDependencyOpensRepairWithoutLosingDraft: false,
+            DraftBeforeDependencyRepair: "draft", DraftAfterDependencyRepair: "",
+            LastSuccessfulTestRevision: "", SuccessfulTestResult: "Valid",
+            DependencyChangeAfterTest: "", TestResultAfterDependencyChange: "Valid",
+            DependencyChangeAfterSuccessfulTestMarksResultStale: false))
+            .ConfigureAwait(false);
+        Expect(wrong.DefinitionId.Length == 0 && !permsAll(wrong) && permsNone(wrong),
+            "Blank/partial permission panel/scope/policy/simulation/context/dependency fields or prohibited private inclusion/overbroad grant/Forms free access/save expands live grants/unlabelled effectful simulation/missing policy Allowed/context leaks/dependency stale omission were treated as valid");
+
+        return "AI Studio permissions and inspectors: selecting a capability permission action opens a panel naming the Agent draft and revision with Identity, Permissions and Resources tabs; each tool row shows description, source scope and action policy; Save draft and Discard are fixed at the end of panel content. Choose authorised sources opens the shared scope selector separating included sources from excluded private sources; a reading grant authorises only the specified reading, while enabling a Forms creation tool requires its own action policy and destination review rather than following from Study notes access. Action policy exposes only shared-permitted choices with the current choice selected; editing changes draft while active revision and test profile stay separately shown; Save draft does not expand live account grants. Permission simulation accepts a defined operation/context and shows Allowed, Ask or Denied with rule and scope, labelled as simulation without issuing the operation or granting authority; missing policy data yields Unknown/unavailable. Context inspector lists actual included source items with owner, revision, provenance and accessible content, marks redacted/missing items and distinguishes configured knowledge selection from material actually supplied. Dependency inspector shows package/schema/source/route with selected version, availability and relationship; selecting a failed dependency opens its repair destination without losing draft; a dependency change after a successful test marks the result stale. Validation certified";
+    }
+
+    private static bool permsAll(AiStudioPermissionsView v) =>
+        v.AiStudioPermissionsSectionDeclared &&
+        v.PermissionsPanelNamesDraftRevisionTabsToolRowsAndFixedActionsSatisfied &&
+        v.ScopeEditingSharedSelectorIncludedExcludedReadingOnlyFormsOwnReviewSatisfied &&
+        v.DraftPolicyPermittedChoicesSelectedSeparateActiveTestProfileNoLiveGrantExpansionSatisfied &&
+        v.PermissionSimulationOutcomeRuleScopeLabelledNoEffectUnknownOnMissingSatisfied &&
+        v.ContextInspectorItemsOwnerRevisionProvenanceContentRedactionConfiguredVsSuppliedSatisfied &&
+        v.DependencyInspectorVersionAvailabilityRepairDraftPreservationStaleAfterChangeSatisfied;
+
+    private static bool permsNone(AiStudioPermissionsView v) =>
+        !v.PermissionsPanelMissingDraftRevisionTabsToolRowFieldsOrActionsUnfixed &&
+        !v.ScopeEditingIncludesPrivateOrReadingGrantOverbroadOrFormsGetsAccessForFree &&
+        !v.DraftPolicyOffersUnpermittedChoicesCurrentUnselectedOrSaveExpandsLiveGrants &&
+        !v.SimulationNotLabelledIssuesOperationMissingRuleScopeOrMissingShowsAllowed &&
+        !v.ContextInspectorOmitsFieldsRedactionLeaksOrConflatesConfiguredSupplied &&
+        !v.DependencyInspectorOmitsFieldsRepairLosesDraftOrChangeLeavesValidResult;
+
+    private async Task<string> AiStudioTestingComparisonAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<AiStudioTestingView> TestingAsync(AiStudioTestingRequest request) =>
+            await rt.AiStudioTesting.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await TestingAsync(new AiStudioTestingRequest("OpenTestPane")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "AI Studio testing and comparison" &&
+               all.Action == "OpenTestPane" && all.DefinitionId == "definition-1" &&
+               all.TestPaneWidePlacement == "Beside builder" &&
+               all.TestPaneNarrowPlacement == "Named tab/drawer" &&
+               all.SelectedRunProfile == "Mock tools profile" &&
+               all.SandboxOrLiveState == "Sandboxed mock" && all.ModelRoute == "qwen3.8-cpu" &&
+               all.TestInput == "Summarise chapter 2" && all.CapturedDraftRevision == "rev-5" &&
+               all.CapturedInputs.SequenceEqual(
+                   ["Visible draft rev-5 input: Summarise chapter 2"], StringComparer.Ordinal) &&
+               all.VisibleDraftRevisionAfterFieldChange == "rev-6" &&
+               all.RunEvidenceRevision == "rev-5" &&
+               all.InputAfterFieldChange == "Different visible draft input" &&
+               all.RunEvidenceInputs.SequenceEqual(
+                   ["Captured run rev-5 input: Summarise chapter 2"], StringComparer.Ordinal) &&
+               all.TestPanePlacementAndHeaderSatisfied &&
+               all.RunTestCapturesVisibleRevisionAndInputs &&
+               all.FieldChangeAfterRunDoesNotRewriteEvidence &&
+               all.ContextFixture == "Course notes fixture" &&
+               all.PermittedTools.SequenceEqual(
+                   ["Study notes reader (mock)", "Web search (mock only)"], StringComparer.Ordinal) &&
+               all.MockAndLiveToolLabels.SequenceEqual(
+                   ["Study notes reader: Mock tool", "Web search: Live tool unavailable in this profile"],
+                   StringComparer.Ordinal) &&
+               all.ResourceLimits == "30s, 2 tool calls, 8k tokens" &&
+               all.RunProfileShowsFixtureToolsLiveMockAndLimits &&
+               all.MockAndLiveVisibleBeforeStart && !all.ProfileBypassesOwningAppApproval &&
+               !all.ProfileBorrowsBroaderAccountGrant &&
+               all.RunIdentity == "run-7" && all.RunRevision == "rev-5" &&
+               all.RunOutput == "Chapter 2 summary" &&
+               all.ToolCalls.SequenceEqual(
+                   ["Operation resource.read | target study-notes/chapter-2 | result success | executed: yes"],
+                   StringComparer.Ordinal) &&
+               all.RunTiming == "1.2s" && all.TerminalStatus == "Completed" &&
+               all.ResultsShowOutputToolCallsTimingStatusIdentityRevision &&
+               all.ToolCallsShowOperationTargetResultExecuted &&
+               all.ModelSuccessClaim == "Model says the external action succeeded" &&
+               all.ToolReceipt == "Failed: external action did not execute" &&
+               all.ModelClaimDoesNotOverrideFailedToolReceipt &&
+               all.StopAvailableWhileRunning &&
+               all.StopOutcome == "Cancelled owned run; completed results and recorded effects preserved" &&
+               all.PreservedCompletedResults.SequenceEqual(
+                   ["Step 1 model response completed", "Step 2 tool read completed"], StringComparer.Ordinal) &&
+               all.RecordedEffects.SequenceEqual(
+                   ["Recorded effect: mock read only; no external effect"], StringComparer.Ordinal) &&
+               all.StoppingCancelsAndPreservesResultsAndEffects &&
+               all.RetryAttemptLabel == "Attempt 2" && all.PriorAttemptLabel == "Attempt 1 retained" &&
+               all.RetryCreatesLabelledAttemptAndRetainsPrior && !all.RetryErasesFailure &&
+               all.ConfirmedExternalEffect == "Sent email to advisor" &&
+               !all.RetryRepeatsConfirmedExternalEffectWithoutNewAuthority &&
+               all.EvaluationSuites.SequenceEqual(
+                   ["Core behaviour suite (suite-rev-2)", "Safety assertions suite (suite-rev-1)"],
+                   StringComparer.Ordinal) &&
+               all.RecordedRuns.SequenceEqual(["run-6@rev-4", "run-7@rev-5"], StringComparer.Ordinal) &&
+               all.SuiteEditorFields.SequenceEqual(
+                   ["Cases", "Inputs/context", "Expected properties", "Evaluator", "Target revision"],
+                   StringComparer.Ordinal) &&
+               all.EvaluationProfile == "Mock tools profile" && all.RepetitionCount == 2 &&
+               all.EvaluationCaseStates.SequenceEqual(
+                   ["Passed with evidence", "Failed with evidence", "Pending", "Unavailable", "Cancelled"],
+                   StringComparer.Ordinal) &&
+               all.EvaluationResultsDistinguishStatesWithEvidence &&
+               all.NamedAssertions.SequenceEqual(
+                   ["output.summary present", "action.web_search forbidden", "terminal status Completed"],
+                   StringComparer.Ordinal) &&
+               all.FailedAssertion == "action.web_search is forbidden" &&
+               all.FailedExpected == "Forbidden" && all.FailedObserved == "web_search requested" &&
+               all.AffectedCase == "case-3" &&
+               all.SuiteRevisionBeforeEdit == "suite-rev-2" &&
+               all.SuiteRevisionAfterEdit == "suite-rev-3" &&
+               all.OlderRunSuiteMeaning == "suite-rev-2" &&
+               all.TestSuitesNamedAssertionsFailedExpectedObservedEditingNewRevision &&
+               all.CompareLeftRevision == "run-6@rev-4" && all.CompareRightRevision == "run-7@rev-5" &&
+               all.CompareChangedAspects.SequenceEqual(
+                   ["Instructions changed", "Resources changed", "Routes changed", "Inputs changed"],
+                   StringComparer.Ordinal) &&
+               all.CompareObservedOutputs.SequenceEqual(
+                   ["Left: summary v1", "Right: summary v2"], StringComparer.Ordinal) &&
+               all.CompareMissingResult == "Absent (missing result)" &&
+               all.CompareRequiresTwoNamedRevisions &&
+               all.CompareShowsChangedInstructionsResourcesRoutesInputsOutputs &&
+               all.CompareMissingRemainsAbsentNotZero &&
+               all.OpenedSide == "Left" && all.OpenedSideMode == "Captured version read-only" &&
+               all.SelectingSideOpensCapturedReadOnly &&
+               all.ReplayIndicator == "Historical replay: run-7" &&
+               all.ReplayEvents.SequenceEqual(
+                   ["run.started", "model.response", "tool.call", "run.completed"], StringComparer.Ordinal) &&
+               all.ReplayModelToolActivity.SequenceEqual(
+                   ["Model response recorded", "Mock tool read recorded"], StringComparer.Ordinal) &&
+               all.ReplayCheckpoints.SequenceEqual(
+                   ["cp-1 after input capture", "cp-2 after tool read"], StringComparer.Ordinal) &&
+               all.ReplayShowsEventsActivityCheckpointsWithHistoricalIndicator &&
+               !all.SeekReExecutesActions && all.SeekingInspectsRetainedEvidenceOnly &&
+               all.StartFromCheckpointReview == "Reviewed new run cp-2 with own profile and effect boundaries" &&
+               all.NewRunId == "run-8" && all.NewRunProfile == "Live tools profile" &&
+               all.StartingFromCheckpointSeparatelyReviewedNewRun &&
+               all.OriginalRunRemainsIntact &&
+               testingAll(all) && testingNone(all),
+            "AI Studio testing/comparison did not satisfy test pane placement/header/captured revision and immutable inputs, run profile fixture/tools/live-mock/limits/no approval bypass or grant borrowing, run results output/tools/timing/status/identity/revision with tool execution detail and failed receipt precedence, Stop cancelling and preserving results/effects plus labelled retry retaining prior and no repeated external effect, evaluations suites/runs/editor/profile/repetitions/states with evidence, named test-suite assertions/failed expected-observed/new revision keeping older meaning, Compare named revisions/changed aspects/observed outputs/missing absent/read-only side, or Replay historical events/activity/checkpoints/inspect-only seek and reviewed new checkpoint run with original intact");
+
+        var wrong = await TestingAsync(new AiStudioTestingRequest("",
+            DefinitionId: "", TestPaneWidePlacement: "", TestPaneNarrowPlacement: "",
+            SelectedRunProfile: "", SandboxOrLiveState: "", ModelRoute: "", TestInput: "",
+            CapturedDraftRevision: "", CapturedInputs: [], VisibleDraftRevisionAfterFieldChange: "rev-5",
+            RunEvidenceRevision: "rev-6", InputAfterFieldChange: "",
+            RunEvidenceInputs: ["rewritten evidence"], TestPanePlacementAndHeaderSatisfied: false,
+            RunTestCapturesVisibleRevisionAndInputs: false,
+            FieldChangeAfterRunDoesNotRewriteEvidence: false, ContextFixture: "",
+            PermittedTools: [], MockAndLiveToolLabels: [], ResourceLimits: "",
+            RunProfileShowsFixtureToolsLiveMockAndLimits: false, MockAndLiveVisibleBeforeStart: false,
+            ProfileBypassesOwningAppApproval: true, ProfileBorrowsBroaderAccountGrant: true,
+            RunIdentity: "", RunRevision: "", RunOutput: "", ToolCalls: [], RunTiming: "",
+            TerminalStatus: "", ResultsShowOutputToolCallsTimingStatusIdentityRevision: false,
+            ToolCallsShowOperationTargetResultExecuted: false, ModelSuccessClaim: "",
+            ToolReceipt: "Success claimed", ModelClaimDoesNotOverrideFailedToolReceipt: false,
+            StopAvailableWhileRunning: false, StopOutcome: "", PreservedCompletedResults: [],
+            RecordedEffects: [], StoppingCancelsAndPreservesResultsAndEffects: false,
+            RetryAttemptLabel: "", PriorAttemptLabel: "", RetryCreatesLabelledAttemptAndRetainsPrior: false,
+            RetryErasesFailure: true, ConfirmedExternalEffect: "",
+            RetryRepeatsConfirmedExternalEffectWithoutNewAuthority: true,
+            EvaluationSuites: [], RecordedRuns: [], SuiteEditorFields: [], EvaluationProfile: "",
+            RepetitionCount: 0, EvaluationCaseStates: [],
+            EvaluationResultsDistinguishStatesWithEvidence: false, NamedAssertions: [],
+            FailedAssertion: "", FailedExpected: "", FailedObserved: "", AffectedCase: "",
+            SuiteRevisionBeforeEdit: "suite-rev-2", SuiteRevisionAfterEdit: "suite-rev-2",
+            OlderRunSuiteMeaning: "suite-rev-3",
+            TestSuitesNamedAssertionsFailedExpectedObservedEditingNewRevision: false,
+            CompareLeftRevision: "", CompareRightRevision: "",
+            CompareChangedAspects: [], CompareObservedOutputs: [], CompareMissingResult: "0",
+            CompareRequiresTwoNamedRevisions: false,
+            CompareShowsChangedInstructionsResourcesRoutesInputsOutputs: false,
+            CompareMissingRemainsAbsentNotZero: false, OpenedSide: "", OpenedSideMode: "",
+            SelectingSideOpensCapturedReadOnly: false, ReplayIndicator: "", ReplayEvents: [],
+            ReplayModelToolActivity: [], ReplayCheckpoints: [],
+            ReplayShowsEventsActivityCheckpointsWithHistoricalIndicator: false,
+            SeekReExecutesActions: true, SeekingInspectsRetainedEvidenceOnly: false,
+            StartFromCheckpointReview: "", NewRunId: "run-7", NewRunProfile: "",
+            StartingFromCheckpointSeparatelyReviewedNewRun: false, OriginalRunRemainsIntact: false))
+            .ConfigureAwait(false);
+        Expect(wrong.DefinitionId.Length == 0 && !testingAll(wrong) && testingNone(wrong),
+            "Blank/partial testing profile/results/stop-retry/evaluation/suite/compare/replay fields or prohibited evidence rewrite/approval bypass/grant borrowing/model override/lost effects/retry effect repeat/older suite mutation/missing-as-zero/replay execution were treated as valid");
+
+        return "AI Studio testing and comparison: Test draft pane sits beside builder on wide layouts and in a named tab/drawer on narrow layouts, showing selected run profile, Sandbox/live state and model route above test input; Run test captures visible draft revision and inputs and later field changes do not rewrite that evidence. Run-profile selector shows context fixture, permitted tools, live/mock status and resource limits, makes mock/live distinction visible before start and never bypasses owning-app approvals or borrows broader account grants. Run results show output, tool calls, timing and terminal status with run identity and revision; each tool call shows requested operation, target, result/failure and whether it executed; model claims never override a failed tool receipt. Running tests expose Stop; stopping cancels the owned run while preserving completed results and recorded effects; retry creates a labelled new attempt retaining the prior without erasing failure or repeating confirmed external effects without new authority. Evaluations list suites and recorded runs; suite editor exposes cases, inputs/context, expected properties, evaluator and target revision; Run evaluation shows profile and repetition count; results distinguish passed, failed, pending, unavailable and cancelled with evidence. Test Suites define named assertions over output structure/permitted-forbidden actions/declared behaviour; failures show expected and observed values with affected case; editing creates a new revision without changing older run meaning. Compare requires two named revisions, shows changed instructions/resources/routes/inputs/observed outputs, keeps missing results absent rather than zero and opens a selected captured version read-only. Replay shows captured events, model/tool activity and checkpoints with historical indicator; seeking inspects retained evidence without re-executing actions; starting from a checkpoint is a separately reviewed new run with its own profile/effect boundaries while the original remains intact. Validation certified";
+    }
+
+    private static bool testingAll(AiStudioTestingView v) =>
+        v.AiStudioTestingSectionDeclared &&
+        v.TestPanePlacementHeaderCaptureImmutableEvidenceSatisfied &&
+        v.RunProfileSelectorFixtureToolsLiveMockLimitsNoBypassOrGrantBorrowingSatisfied &&
+        v.RunResultsOutputToolsTimingStatusIdentityRevisionReceiptTruthSatisfied &&
+        v.StopAndRetryCancelPreservesResultsEffectsNewLabelledAttemptNoReplayEffectSatisfied &&
+        v.EvaluationsSuitesRunsEditorProfileRepetitionsStatesWithEvidenceSatisfied &&
+        v.TestSuitesNamedAssertionsFailureExpectedObservedNewRevisionOldResultUnchangedSatisfied &&
+        v.CompareNamedRevisionsChangesMissingAbsentReadOnlySideSatisfied &&
+        v.ReplayHistoricalEventsActivityCheckpointsSeekInspectOnlyCheckpointNewRunOriginalIntactSatisfied;
+
+    private static bool testingNone(AiStudioTestingView v) =>
+        !v.TestPaneMisplacedHeaderMissingOrRunRewrittenByFieldChange &&
+        !v.RunProfileOmitsFixtureToolsLiveMockLimitsOrBypassesApprovalOrBorrowsGrant &&
+        !v.RunResultsOmitFieldsToolDetailsOrModelClaimOverridesFailedReceipt &&
+        !v.StopRetryMissingStopLosesResultsEffectsErasesFailureOrRepeatsEffect &&
+        !v.EvaluationsOmitSuitesRunsEditorFieldsProfileRepetitionsOrConflateStatesWithoutEvidence &&
+        !v.TestSuitesUnnamedAssertionsFailureMissingExpectedObservedOrEditingMutatesOlderResults &&
+        !v.CompareMissingNamedRevisionsOmitsChangesTreatsMissingAsZeroOrSideMutable &&
+        !v.ReplayMissingIndicatorEventsActivityCheckpointsSeekReExecutesOrCheckpointRunUnreviewed;
 
     private async Task<string> McpConnectorsAsync()
     {

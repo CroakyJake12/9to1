@@ -336,6 +336,8 @@ public sealed class V10Runtime
         AiStudioNavigation = new AiStudioNavigationService();
         AiStudioConfiguration = new AiStudioConfigurationService();
         AiStudioLogic = new AiStudioLogicService();
+        AiStudioPermissions = new AiStudioPermissionsService();
+        AiStudioTesting = new AiStudioTestingService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -636,6 +638,8 @@ public sealed class V10Runtime
     public IAiStudioNavigationService AiStudioNavigation { get; }
     public IAiStudioConfigurationService AiStudioConfiguration { get; }
     public IAiStudioLogicService AiStudioLogic { get; }
+    public IAiStudioPermissionsService AiStudioPermissions { get; }
+    public IAiStudioTestingService AiStudioTesting { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");
