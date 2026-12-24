@@ -2227,6 +2227,13 @@
       "V10-REQ-02028",
       "V10-REQ-02029",
       "V10-REQ-02030"
+    ],
+    "forms.publication-access": [
+      "V10-REQ-02031",
+      "V10-REQ-02032",
+      "V10-REQ-02033",
+      "V10-REQ-02034",
+      "V10-REQ-02035"
     ]
   },
   "product_checks": [

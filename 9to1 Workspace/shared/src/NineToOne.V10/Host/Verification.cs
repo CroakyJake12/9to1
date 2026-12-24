@@ -305,6 +305,7 @@ public sealed class VerificationRunner
         await Add(checks, "forms.branching-logic-hidden-answers", FormsBranchingLogicHiddenAnswersAsync).ConfigureAwait(false);
         await Add(checks, "forms.modes-banks-attempts", FormsModesBanksAttemptsAsync).ConfigureAwait(false);
         await Add(checks, "forms.theme-isolated-preview", FormsThemeIsolatedPreviewAsync).ConfigureAwait(false);
+        await Add(checks, "forms.publication-access", FormsPublicationAccessAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -50652,6 +50653,294 @@ public sealed class VerificationRunner
         !v.MathsParseErrorLosesInputOrGraphUploadFailureLosesOtherAnswers &&
         !v.PreviewBypassesFailuresWithDecorativeControls &&
         !v.CannotReturnToBuildAtFailedFieldOrPreviewRecoveryStateLost;
+
+    private async Task<string> FormsPublicationAccessAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<FormsPublicationView> PublicationAsync(FormsPublicationRequest request) =>
+            await rt.FormsPublication.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await PublicationAsync(new FormsPublicationRequest("OpenPublishReview")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Publication and access" &&
+               all.Action == "OpenPublishReview" && all.FormId == "form-1" &&
+               all.DraftRevision == "draft-rev-4" && all.PreviousLiveVersion == "form-version-2" &&
+               all.PublishReviewSections.SequenceEqual(
+                   ["Change summary", "Validation results", "Respondent access",
+                    "Collection availability", "Result release"], StringComparer.Ordinal) &&
+               all.ChangeSummary == "Added two questions; updated theme" &&
+               all.ValidationResults.SequenceEqual(
+                   ["Passed: 12 checks", "Failed: 0"], StringComparer.Ordinal) &&
+               all.RespondentAccessOptions.SequenceEqual(
+                   ["Only me", "Signed-in users", "Invited people", "Anyone with the link"],
+                   StringComparer.Ordinal) &&
+               all.SelectedRespondentAccess == "Invited people" && all.HostSupportsSelectedAccess &&
+               all.InviteeDirectoryIdentityIds.SequenceEqual(
+                   ["user:alice", "user:bob"], StringComparer.Ordinal) &&
+               all.ResolvedInviteeIdentities.SequenceEqual(all.InviteeDirectoryIdentityIds, StringComparer.Ordinal) &&
+               all.InviteesResolvedBeforeSaving &&
+               all.ShareAuthoringDistinct && all.CopyDraftLinkDistinct && all.PublishDistinct &&
+               !all.InheritsBroaderAudienceSilently &&
+               all.FooterActions.SequenceEqual(["Cancel", "Publish this version"], StringComparer.Ordinal) &&
+               all.RequiredPublishChecks.SequenceEqual(
+                   ["Valid questions", "Branches", "Answer renderers", "Marking configuration",
+                    "Assets", "Source access", "Data bindings"], StringComparer.Ordinal) &&
+               all.FailedChecks.SequenceEqual(
+                   ["Answer renderer unavailable", "Data binding conflict"], StringComparer.Ordinal) &&
+               all.FailedChecksListRevealAndCorrectiveActions &&
+               all.ExistingLiveVersionStatus == "Active" &&
+               all.ExistingLiveVersionRemainsActiveOnFailure &&
+               all.NewFormVersionId == "form-version-3" && all.FormVersionCountCreated == 1 &&
+               all.ImmutableFormVersionCreated && all.Activated &&
+               all.RespondentUrl == "https://haven.local/forms/form-1/v3" &&
+               all.CopyLinkLabel == "Copy link" &&
+               all.OpenPublishedFormLabel == "Open published form" &&
+               all.DisplaysActualUrlWithCopyAndOpen && all.PublicationAcknowledgementUncertain &&
+               all.UncertainPublicationState == "Checking publication" &&
+               all.ReconcilesSameOperationBeforeRetry && all.PublicationRetryCount == 1 &&
+               all.DraftEditsIsolatedFromPublishedDefinition &&
+               all.PublishedDefinitionRevision == "form-version-3" &&
+               all.PinnedQuestionIds.SequenceEqual(["field-1", "field-2"], StringComparer.Ordinal) &&
+               all.PinnedOptionIds.SequenceEqual(["opt-1", "opt-2"], StringComparer.Ordinal) &&
+               all.PinnedMarkingScheme == "marking-v3" && all.PinnedMappingPolicy == "mapping-policy-v1" &&
+               all.AttemptPinnedQuestionIds.SequenceEqual(all.PinnedQuestionIds, StringComparer.Ordinal) &&
+               all.AttemptPinnedOptionIds.SequenceEqual(all.PinnedOptionIds, StringComparer.Ordinal) &&
+               all.AttemptMarkingScheme == all.PinnedMarkingScheme &&
+               all.AttemptMappingPolicy == all.PinnedMappingPolicy &&
+               all.BindingResolutionRevision == "binding-res-v5" &&
+               all.FormVersionId == "form-version-3" &&
+               all.BindingResolutionRevision != all.FormVersionId &&
+               all.AttemptStartBindingPolicy == all.PinnedMappingPolicy &&
+               all.AttemptStartResolvedMappingRevision == all.BindingResolutionRevision &&
+               all.DataWriteReceiptPolicy == all.AttemptStartBindingPolicy &&
+               all.DataWriteReceiptMappingRevision == all.AttemptStartResolvedMappingRevision &&
+               all.InProgressAttemptRetainsCapturedResolution &&
+               all.LaterCompatibleResolutionForSubsequentAttemptsOnly &&
+               all.OutOfPolicyChangeRequiresNewPublishedVersion &&
+               all.PublishedVersionDetailsFields.SequenceEqual(
+                   ["Definition", "Publication time", "Audience", "Authorised response information"],
+                   StringComparer.Ordinal) &&
+               all.EditFromThisVersionCreatesNewDraftRevision &&
+               all.NewDraftRevisionAfterEdit == "draft-rev-5" &&
+               all.CorrectedVersionPublishedWhileExistingAttemptsContinue &&
+               all.PublishedStatusMenu.SequenceEqual(
+                   ["Open responses", "Close responses", "Schedule collection", "Copy published link",
+                    "Publication history"], StringComparer.Ordinal) &&
+               all.CloseExplainsNewStartsAndActiveAttempts &&
+               all.DefaultCloseEffect == "Stop new starts; permit active attempts to finish" &&
+               all.DefaultAllowsStartedAttemptsToFinish &&
+               all.EndActiveAttemptsSeparateReviewedAction &&
+               all.AffectedAttemptIds.SequenceEqual(
+                   ["attempt-101", "attempt-102"], StringComparer.Ordinal) &&
+               all.RetainedAnswerHandling == "Retain answers until explicit retention action" &&
+               all.ClosingRetainsAcceptedResponses &&
+               all.ScheduleOwner == "Automations" &&
+               all.ScheduleUnavailableReason == "Automations capability unavailable" &&
+               all.ScheduleUnavailableEntryShowsReason &&
+               all.ManualOpenCloseAvailableForAuthorisedPublishers &&
+               all.ScheduleDialogFields.SequenceEqual(
+                   ["Enable opening", "Enable closing", "Opening date/time", "Closing date/time",
+                    "Timezone", "Effect on active attempts", "Owner-job status"],
+                   StringComparer.Ordinal) &&
+               all.EnableOpening && all.EnableClosing &&
+               all.OpeningDateTime == "2026-12-25T09:00:00Z" &&
+               all.ClosingDateTime == "2026-12-26T17:00:00Z" &&
+               all.Timezone == "Europe/London" &&
+               all.ActiveAttemptsEffect == "Already started attempts continue" &&
+               all.OwnerJobStatus == "Active" &&
+               all.AbsoluteOpeningTime == "2026-12-25T09:00:00Z" &&
+               all.AbsoluteClosingTime == "2026-12-26T17:00:00Z" &&
+               all.PreviewsAbsoluteTransitionTimes &&
+               all.RejectsAmbiguousInvalidDatesOrCloseBeforeOpening && all.ScheduleInputValid &&
+               all.CancelScheduleDiscardsChanges && all.ScheduleAfterCancel == "No schedule" &&
+               all.ApplyRechecksPublishAndAutomationsAuthority && all.ScheduleAuthorityRechecked &&
+               all.ActiveOnlyAfterOwnerJobReceipt && all.OwnerJobReceiptReturned &&
+               all.ScheduleUnknownAcknowledgement &&
+               all.CheckingScheduleState == "Checking schedule" && all.ScheduleReconcilesSameJob &&
+               all.MissedTransitionStatus == "Missed" &&
+               all.CurrentCollectionState == "Closed" &&
+               all.CollectionStateAfterMissed == all.CurrentCollectionState &&
+               all.ReviewMissedAction == "Review missed" &&
+               all.MissedTransitionActions.SequenceEqual(
+                   ["Apply now", "Skip", "Reschedule"], StringComparer.Ordinal) &&
+               all.RescheduleReopensEditor && !all.ClientTimerFabricatesJobOrSilentlyReplays &&
+               allPass(all) && noProhibited(all),
+            "Forms Publication/access did not satisfy section declaration, review draft/live naming and section order, access option set with host capability, resolved invitees, distinct authoring share/draft-link/publish without silent broader audience, Cancel-before-Publish footer, seven required checks, failed-check Reveal/corrective actions with live version retained, one immutable committed version/URL/Copy/Open, Checking publication reconciliation, draft isolation, pinned attempt identities/scheme/policy, separate binding revision and start/receipt capture, retained in-progress resolution, new-version for out-of-policy, published details, Edit-to-new-draft, corrected version with active attempts, status menu, close semantics, separate End active attempts, retained responses, schedule unavailable reason/manual Open-Close, schedule dialog fields, absolute preview/validation, Cancel/Apply authority/owner receipt, Checking schedule reconciliation, Missed status/unchanged collection/Review missed actions or no client-timer fabrication");
+
+        var wrong = await PublicationAsync(new FormsPublicationRequest("",
+            FormId: "", DraftRevision: "", PreviousLiveVersion: "", PublishReviewSections: [],
+            ChangeSummary: "", ValidationResults: [], RespondentAccessOptions: [],
+            SelectedRespondentAccess: "Unknown", HostSupportsSelectedAccess: false,
+            InviteeDirectoryIdentityIds: [], ResolvedInviteeIdentities: [],
+            InviteesResolvedBeforeSaving: false, ShareAuthoringDistinct: false,
+            CopyDraftLinkDistinct: false, PublishDistinct: false,
+            InheritsBroaderAudienceSilently: true, FooterActions: [], RequiredPublishChecks: [],
+            FailedChecks: [], FailedChecksListRevealAndCorrectiveActions: false,
+            ExistingLiveVersionStatus: "Inactive", ExistingLiveVersionRemainsActiveOnFailure: false,
+            NewFormVersionId: "", FormVersionCountCreated: 2, ImmutableFormVersionCreated: false,
+            Activated: false, RespondentUrl: "", CopyLinkLabel: "", OpenPublishedFormLabel: "",
+            DisplaysActualUrlWithCopyAndOpen: false, PublicationAcknowledgementUncertain: false,
+            UncertainPublicationState: "", ReconcilesSameOperationBeforeRetry: false,
+            PublicationRetryCount: 2, DraftEditsIsolatedFromPublishedDefinition: false,
+            PublishedDefinitionRevision: "", PinnedQuestionIds: [], PinnedOptionIds: [],
+            PinnedMarkingScheme: "", PinnedMappingPolicy: "", AttemptPinnedQuestionIds: [],
+            AttemptPinnedOptionIds: [], AttemptMarkingScheme: "", AttemptMappingPolicy: "",
+            BindingResolutionRevision: "", FormVersionId: "", AttemptStartBindingPolicy: "",
+            AttemptStartResolvedMappingRevision: "", DataWriteReceiptPolicy: "",
+            DataWriteReceiptMappingRevision: "", InProgressAttemptRetainsCapturedResolution: false,
+            LaterCompatibleResolutionForSubsequentAttemptsOnly: false,
+            OutOfPolicyChangeRequiresNewPublishedVersion: false, PublishedVersionDetailsFields: [],
+            EditFromThisVersionCreatesNewDraftRevision: false, NewDraftRevisionAfterEdit: "",
+            CorrectedVersionPublishedWhileExistingAttemptsContinue: false, PublishedStatusMenu: [],
+            CloseExplainsNewStartsAndActiveAttempts: false, DefaultCloseEffect: "",
+            DefaultAllowsStartedAttemptsToFinish: false,
+            EndActiveAttemptsSeparateReviewedAction: false, AffectedAttemptIds: [],
+            RetainedAnswerHandling: "", ClosingRetainsAcceptedResponses: false, ScheduleOwner: "",
+            ScheduleUnavailableReason: "", ScheduleUnavailableEntryShowsReason: false,
+            ManualOpenCloseAvailableForAuthorisedPublishers: false, ScheduleDialogFields: [],
+            EnableOpening: false, EnableClosing: false, OpeningDateTime: "", ClosingDateTime: "",
+            Timezone: "", ActiveAttemptsEffect: "", OwnerJobStatus: "", AbsoluteOpeningTime: "",
+            AbsoluteClosingTime: "", PreviewsAbsoluteTransitionTimes: false,
+            RejectsAmbiguousInvalidDatesOrCloseBeforeOpening: false, ScheduleInputValid: false,
+            CancelScheduleDiscardsChanges: false, ScheduleAfterCancel: "Scheduled",
+            ApplyRechecksPublishAndAutomationsAuthority: false, ScheduleAuthorityRechecked: false,
+            ActiveOnlyAfterOwnerJobReceipt: false, OwnerJobReceiptReturned: false,
+            ScheduleUnknownAcknowledgement: false, CheckingScheduleState: "",
+            ScheduleReconcilesSameJob: false, MissedTransitionStatus: "Not missed",
+            CurrentCollectionState: "", CollectionStateAfterMissed: "", ReviewMissedAction: "",
+            MissedTransitionActions: [], RescheduleReopensEditor: false,
+            ClientTimerFabricatesJobOrSilentlyReplays: true,
+            PublicationAndAccessSectionDeclared: false,
+            PublicationAndAccessSectionMissing: true,
+            PublishReviewOmitsDraftPreviousOrSectionsOrder: true,
+            RespondentAccessOmitsOptionOrBypassesHostCapability: true,
+            InviteesNotResolvedOrBroadenAudienceSilently: true,
+            SharingCopyDraftAndPublishNotDistinct: true,
+            FooterOrderWrongOrPublishLabelMissing: true,
+            RequiredPublishChecksIncomplete: true,
+            FailedChecksOmitRevealCorrectionOrReplaceLiveVersion: true,
+            CommitCreatesMultipleMutableVersionsOrOmitsActualUrlCopyOpen: true,
+            UncertainPublicationNotCheckingOrRetriesBeforeReconcile: true,
+            DraftEditsMutatePublishedDefinition: true,
+            AttemptNotPinnedToStartVersionIdentitiesSchemeOrPolicy: true,
+            BindingResolutionCollapsedWithFormVersionOrReceiptOmitsPolicyRevision: true,
+            InProgressAttemptUsesLaterResolutionOrLaterPolicyAppliedToCurrentAttempt: true,
+            OutOfPolicyChangeAllowedWithoutNewVersion: true,
+            PublishedDetailsOmitDefinitionTimeAudienceOrResponseInfo: true,
+            EditFromVersionMutatesHistoryInsteadOfNewDraft: true,
+            CorrectedVersionBlocksExistingAttempts: true,
+            PublishedStatusMenuOmitsAction: true,
+            CloseOmitsEffectOrBlocksStartedAttemptsByDefault: true,
+            EndActiveAttemptsNotSeparateReviewedOrOmitsAffectedAttemptsHandling: true,
+            ClosingDeletesAcceptedResponses: true,
+            ScheduleUnavailableOmitsReasonOrDisablesManualOpenClose: true,
+            ScheduleDialogOmitsSwitchesDatesTimezoneActiveEffectOrOwnerStatus: true,
+            ScheduleOmitsAbsolutePreviewOrAcceptsAmbiguousInvalidCloseBeforeOpen: true,
+            CancelKeepsScheduleOrApplySkipsAuthorityOrShowsActiveBeforeReceipt: true,
+            UnknownScheduleNotCheckingOrReconcilesDifferentJob: true,
+            MissedTransitionLosesOwnerStatusChangesStateOrOmitsApplyNowSkipReschedule: true,
+            ClientTimerFabricatesJobOrSilentlyReplaysMissedTransition: true))
+            .ConfigureAwait(false);
+        Expect(all0(wrong) && noProhibited(wrong),
+            "Blank/partial form/revision/live/sections/summary/validation/access/invitee/footer/check/failed/live-status/version/URL/copy/open/uncertain/draft/definition/IDs/marking/policy/binding/receipt/details/new-draft/status-menu/close/attempts/retention/schedule/job/date/timezone/owner/state/actions inputs, invalid counts/flags or prohibited review/access/invitee/action/footer/check/failure/commit/uncertain/draft/pinned/binding/resolution/policy/details/edit/corrected/menu/close/end-active/closing/schedule/dialog/validation/apply/unknown/missed/timer safeguards were treated as valid");
+
+        return "Forms Publication and access: Publish opens a review page naming exact draft and previous live version, ordered Change summary, Validation results, Respondent access, Collection availability and Result release; access offers Only me, Signed-in users, Invited people and Anyone with the link subject to real host capability; invitee selection resolves actual identities before save; sharing an authoring document, copying a draft link and publishing are distinct without silent broader audience. Footer places Cancel before Publish this version; required checks cover valid questions, branches, answer renderers, marking configuration, assets, source access and Data bindings; failed checks show Reveal and corrective actions while existing live version stays active; successful commit creates one immutable FormVersionID, activates it and shows actual respondent URL with Copy link/Open published form; uncertain acknowledgement shows Checking publication and reconciles the same operation before retry. Draft edits never mutate published definitions; attempts pin version/question/option/marking/mapping policy; binding resolution has a separate revision captured at attempt start and recorded with policy on Data receipts; in-progress attempts retain captured resolution while later compatible resolutions affect subsequent attempts only; out-of-policy change needs a newly published version; published details show definition, publication time, audience and authorised response info; Edit from version starts a new draft; corrected versions can publish while existing attempts continue. Published-status menu offers Open, Close, Schedule, Copy link and Publication history; Close explains new-start/active-attempt effects and defaults to stopping new starts while permitting active attempts to finish; End active attempts is separate and reviewed naming affected attempts and retained-answer handling; closing never deletes accepted responses. Schedule collection is Automations-owned; absent capability shows Unavailable with reason while manual Open/Close remains available; available dialog provides enable switches, separate date/time inputs, timezone, active-attempt effect and owner-job status; it previews absolute transition times and rejects invalid/ambiguous or close-before-open; Cancel discards, Apply rechecks Publish and Automations authority and shows Active only after real owner receipt; unknown acknowledgement shows Checking schedule for same job; missed transition shows Missed and unchanged collection state with Review missed offering Apply now/Skip/Reschedule; no client timer fabricates jobs or silently replays transitions. Validation certified\";";
+    }
+
+    private static bool allPass(FormsPublicationView v) =>
+        v.PublicationAndAccessSectionDeclared &&
+        v.PublishOpensReviewPageNamingExactDraftRevisionAndPreviousLiveVersion &&
+        v.ReviewOrderIsChangeSummaryValidationResultsRespondentAccessCollectionAvailabilityResultRelease &&
+        v.RespondentAccessOffersOnlyMeSignedInInvitedAnyoneSubjectToHostCapability &&
+        v.InviteeSelectionResolvesActualIdentitiesBeforeSaving &&
+        v.AuthoringShareCopyDraftLinkAndPublishAreDistinctWithoutSilentBroaderAudience &&
+        v.FooterPlacesCancelBeforePublishThisVersion &&
+        v.RequiredChecksIncludeValidQuestionsBranchesRenderersMarkingAssetsSourceAccessDataBindings &&
+        v.FailedChecksListRevealAndCorrectiveActionsLeavingExistingLiveVersionActive &&
+        v.SuccessfulCommitCreatesOneImmutableFormVersionActivatesAndDisplaysActualUrlWithCopyAndOpen &&
+        v.UncertainAcknowledgementShowsCheckingPublicationAndReconcilesSameOperationBeforeRetry &&
+        v.DraftEditsAfterPublicationNeverMutatePublishedDefinition &&
+        v.AttemptPinnedToStartVersionIncludingQuestionOptionIdentitiesMarkingSchemeAndMappingPolicy &&
+        v.BindingResolutionRevisionSeparateFromFormVersionAttemptCapturesPolicyResolutionAtStartAndDataReceiptRecordsBoth &&
+        v.InProgressAttemptRetainsCapturedResolutionAndLaterCompatibleResolutionOnlyForSubsequentAttempts &&
+        v.OutOfPolicyChangeRequiresNewlyPublishedVersion &&
+        v.PublishedVersionDetailsShowDefinitionPublicationTimeAudienceAuthorisedResponseInfo &&
+        v.EditFromThisVersionCreatesNewDraftRevisionNotHistory &&
+        v.CorrectedVersionCanPublishWhileExistingAttemptsContinue &&
+        v.PublishedStatusMenuOffersOpenCloseScheduleCopyLinkPublicationHistory &&
+        v.CloseExplainsNewStartsActiveAttemptsDefaultStopsNewPermitsStartedToFinish &&
+        v.EndActiveAttemptsSeparateReviewedActionNamesAffectedAttemptsAndRetainedAnswerHandling &&
+        v.ClosingNeverDeletesAcceptedResponses &&
+        v.ScheduleEntryShowsUnavailableWithCapabilityReasonWhenAbsentWhileManualOpenCloseRemainAvailable &&
+        v.ScheduleDialogProvidesEnableOpeningClosingDateTimesTimezoneActiveEffectOwnerJobStatus &&
+        v.SchedulePreviewsAbsoluteTransitionTimesRejectsInvalidOrCloseBeforeOpening &&
+        v.CancelDiscardsScheduleChangesAndApplyRechecksAuthoritiesDisplaysActiveOnlyAfterOwnerReceipt &&
+        v.UnknownScheduleAcknowledgementShowsCheckingScheduleReconcilesSameJob &&
+        v.MissedTransitionShowsOwnerMissedStatusUnchangedStateWithReviewMissedApplyNowSkipReschedule &&
+        v.NoClientTimerFabricatesJobOrSilentlyReplaysMissedTransition;
+
+    private static bool all0(FormsPublicationView v) =>
+        !v.PublicationAndAccessSectionDeclared &&
+        !v.PublishOpensReviewPageNamingExactDraftRevisionAndPreviousLiveVersion &&
+        !v.ReviewOrderIsChangeSummaryValidationResultsRespondentAccessCollectionAvailabilityResultRelease &&
+        !v.RespondentAccessOffersOnlyMeSignedInInvitedAnyoneSubjectToHostCapability &&
+        !v.InviteeSelectionResolvesActualIdentitiesBeforeSaving &&
+        !v.AuthoringShareCopyDraftLinkAndPublishAreDistinctWithoutSilentBroaderAudience &&
+        !v.FooterPlacesCancelBeforePublishThisVersion &&
+        !v.RequiredChecksIncludeValidQuestionsBranchesRenderersMarkingAssetsSourceAccessDataBindings &&
+        !v.FailedChecksListRevealAndCorrectiveActionsLeavingExistingLiveVersionActive &&
+        !v.SuccessfulCommitCreatesOneImmutableFormVersionActivatesAndDisplaysActualUrlWithCopyAndOpen &&
+        !v.UncertainAcknowledgementShowsCheckingPublicationAndReconcilesSameOperationBeforeRetry &&
+        !v.DraftEditsAfterPublicationNeverMutatePublishedDefinition &&
+        !v.AttemptPinnedToStartVersionIncludingQuestionOptionIdentitiesMarkingSchemeAndMappingPolicy &&
+        !v.BindingResolutionRevisionSeparateFromFormVersionAttemptCapturesPolicyResolutionAtStartAndDataReceiptRecordsBoth &&
+        !v.InProgressAttemptRetainsCapturedResolutionAndLaterCompatibleResolutionOnlyForSubsequentAttempts &&
+        !v.OutOfPolicyChangeRequiresNewlyPublishedVersion &&
+        !v.PublishedVersionDetailsShowDefinitionPublicationTimeAudienceAuthorisedResponseInfo &&
+        !v.EditFromThisVersionCreatesNewDraftRevisionNotHistory &&
+        !v.CorrectedVersionCanPublishWhileExistingAttemptsContinue &&
+        !v.PublishedStatusMenuOffersOpenCloseScheduleCopyLinkPublicationHistory &&
+        !v.CloseExplainsNewStartsActiveAttemptsDefaultStopsNewPermitsStartedToFinish &&
+        !v.EndActiveAttemptsSeparateReviewedActionNamesAffectedAttemptsAndRetainedAnswerHandling &&
+        !v.ClosingNeverDeletesAcceptedResponses &&
+        !v.ScheduleEntryShowsUnavailableWithCapabilityReasonWhenAbsentWhileManualOpenCloseRemainAvailable &&
+        !v.ScheduleDialogProvidesEnableOpeningClosingDateTimesTimezoneActiveEffectOwnerJobStatus &&
+        !v.SchedulePreviewsAbsoluteTransitionTimesRejectsInvalidOrCloseBeforeOpening &&
+        !v.CancelDiscardsScheduleChangesAndApplyRechecksAuthoritiesDisplaysActiveOnlyAfterOwnerReceipt &&
+        !v.UnknownScheduleAcknowledgementShowsCheckingScheduleReconcilesSameJob &&
+        !v.MissedTransitionShowsOwnerMissedStatusUnchangedStateWithReviewMissedApplyNowSkipReschedule &&
+        !v.NoClientTimerFabricatesJobOrSilentlyReplaysMissedTransition;
+
+    private static bool noProhibited(FormsPublicationView v) =>
+        !v.PublicationAndAccessSectionMissing &&
+        !v.PublishReviewOmitsDraftPreviousOrSectionsOrder &&
+        !v.RespondentAccessOmitsOptionOrBypassesHostCapability &&
+        !v.InviteesNotResolvedOrBroadenAudienceSilently &&
+        !v.SharingCopyDraftAndPublishNotDistinct &&
+        !v.FooterOrderWrongOrPublishLabelMissing &&
+        !v.RequiredPublishChecksIncomplete &&
+        !v.FailedChecksOmitRevealCorrectionOrReplaceLiveVersion &&
+        !v.CommitCreatesMultipleMutableVersionsOrOmitsActualUrlCopyOpen &&
+        !v.UncertainPublicationNotCheckingOrRetriesBeforeReconcile &&
+        !v.DraftEditsMutatePublishedDefinition &&
+        !v.AttemptNotPinnedToStartVersionIdentitiesSchemeOrPolicy &&
+        !v.BindingResolutionCollapsedWithFormVersionOrReceiptOmitsPolicyRevision &&
+        !v.InProgressAttemptUsesLaterResolutionOrLaterPolicyAppliedToCurrentAttempt &&
+        !v.OutOfPolicyChangeAllowedWithoutNewVersion &&
+        !v.PublishedDetailsOmitDefinitionTimeAudienceOrResponseInfo &&
+        !v.EditFromVersionMutatesHistoryInsteadOfNewDraft &&
+        !v.CorrectedVersionBlocksExistingAttempts &&
+        !v.PublishedStatusMenuOmitsAction &&
+        !v.CloseOmitsEffectOrBlocksStartedAttemptsByDefault &&
+        !v.EndActiveAttemptsNotSeparateReviewedOrOmitsAffectedAttemptsHandling &&
+        !v.ClosingDeletesAcceptedResponses &&
+        !v.ScheduleUnavailableOmitsReasonOrDisablesManualOpenClose &&
+        !v.ScheduleDialogOmitsSwitchesDatesTimezoneActiveEffectOrOwnerStatus &&
+        !v.ScheduleOmitsAbsolutePreviewOrAcceptsAmbiguousInvalidCloseBeforeOpen &&
+        !v.CancelKeepsScheduleOrApplySkipsAuthorityOrShowsActiveBeforeReceipt &&
+        !v.UnknownScheduleNotCheckingOrReconcilesDifferentJob &&
+        !v.MissedTransitionLosesOwnerStatusChangesStateOrOmitsApplyNowSkipReschedule &&
+        !v.ClientTimerFabricatesJobOrSilentlyReplaysMissedTransition;
 
     private async Task<string> McpConnectorsAsync()
     {

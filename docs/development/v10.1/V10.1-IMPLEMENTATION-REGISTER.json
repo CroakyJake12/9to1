@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-24T11:40:42.258073+00:00",
+  "generated_at": "2026-12-24T12:09:39.574326+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 1363,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1604,
+      "NOT_STARTED": 1358,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1609,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
@@ -21,7 +21,7 @@
       "BLOCKED_OWNER_DECISION": 4
     },
     "foundation_runtime_status_requirements_by_foundation": {
-      "F-INFO": 633,
+      "F-INFO": 638,
       "F-TRUST": 102,
       "F-INTEL": 28,
       "F-PLAT": 103,
@@ -44,9 +44,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 283,
+      "passed": 284,
       "failed": 0,
-      "total": 283,
+      "total": 284,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -3230,14 +3230,16 @@
         "V10-REQ-01998",
         "V10-REQ-02016",
         "V10-REQ-02021",
-        "V10-REQ-02026"
+        "V10-REQ-02026",
+        "V10-REQ-02031"
       ],
-      "remaining_requirement_count": 4,
+      "remaining_requirement_count": 3,
       "evidence_checks": [
         "forms.branching-logic-hidden-answers",
         "forms.creation-workspace-builder",
         "forms.field-catalogue-typed-answers",
         "forms.modes-banks-attempts",
+        "forms.publication-access",
         "forms.theme-isolated-preview",
         "forms.welcome-content-deletion"
       ],
@@ -3264,14 +3266,16 @@
         "V10-REQ-02008",
         "V10-REQ-02020",
         "V10-REQ-02022",
-        "V10-REQ-02024"
+        "V10-REQ-02024",
+        "V10-REQ-02034"
       ],
-      "remaining_requirement_count": 1,
+      "remaining_requirement_count": 0,
       "evidence_checks": [
         "forms.branching-logic-hidden-answers",
         "forms.field-catalogue-typed-answers",
         "forms.maths-graphs-uploads-structured",
-        "forms.modes-banks-attempts"
+        "forms.modes-banks-attempts",
+        "forms.publication-access"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
@@ -3328,9 +3332,12 @@
         "V10-REQ-02023",
         "V10-REQ-02025",
         "V10-REQ-02028",
-        "V10-REQ-02029"
+        "V10-REQ-02029",
+        "V10-REQ-02032",
+        "V10-REQ-02033",
+        "V10-REQ-02035"
       ],
-      "remaining_requirement_count": 13,
+      "remaining_requirement_count": 10,
       "evidence_checks": [
         "forms.branching-logic-hidden-answers",
         "forms.creation-workspace-builder",
@@ -3338,6 +3345,7 @@
         "forms.field-inspector-owner-capabilities",
         "forms.maths-graphs-uploads-structured",
         "forms.modes-banks-attempts",
+        "forms.publication-access",
         "forms.required-marking-rules",
         "forms.theme-isolated-preview",
         "forms.welcome-content-deletion"
@@ -33533,9 +33541,11 @@
       "owning_capability": "CAP-FORMS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "forms.publication-access"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02032",
@@ -33544,9 +33554,11 @@
       "owning_capability": "CAP-FORMS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "forms.publication-access"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02033",
@@ -33555,9 +33567,11 @@
       "owning_capability": "CAP-FORMS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "forms.publication-access"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02034",
@@ -33566,9 +33580,11 @@
       "owning_capability": "CAP-FORMS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "forms.publication-access"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02035",
@@ -33577,9 +33593,11 @@
       "owning_capability": "CAP-FORMS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "forms.publication-access"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02036",
