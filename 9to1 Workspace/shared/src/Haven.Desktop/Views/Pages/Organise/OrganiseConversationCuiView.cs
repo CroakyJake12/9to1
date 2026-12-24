@@ -202,7 +202,12 @@ internal sealed class OrganiseConversationCuiView : ContentControl, IBrowseCompa
             _items.Add(new(item.ItemId, item.Title, $"{item.Kind} · {item.SourceIdentity}"));
         _moves.Clear();
         foreach (var move in view.ProposedMovesRenames)
-            _moves.Add(new(move.ProposalId, move.ItemTitle, $"{move.Original} → {move.Destination}", move.State));
+        {
+            var state = string.IsNullOrWhiteSpace(move.State)
+                ? "Proposed"
+                : char.ToUpperInvariant(move.State[0]) + move.State[1..].Replace('_', ' ');
+            _moves.Add(new(move.ProposalId, move.ItemTitle, $"{move.Original} → {move.Destination}", state));
+        }
     }
 
     private void Notify() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));

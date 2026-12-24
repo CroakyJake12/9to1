@@ -156,7 +156,7 @@ internal sealed partial class PresentHavenScene : IDisposable
         NotesHost.SetValue(HavenProperties.Padding, HavenThickness.Parse("8px 10px"));
         NotesHost.SetValue(HavenProperties.Gap, HavenLength.Px(4));
         NotesLabel = Caption("Slide Notes"); NotesHost.Add(NotesLabel);
-        NotesInput = new Input { Name = "Present.Slide.Notes", Placeholder = "Add speaker notes...", Multiline = true };
+        NotesInput = new Input { Name = "Present.Slide.Notes", Placeholder = "Add speaker notes…", Multiline = true };
         NotesInput.Accessibility.AccessibleName = "Slide Notes";
         NotesInput.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         NotesInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(72));
