@@ -145,6 +145,15 @@ internal sealed partial class GamesWorkspacePage
     private readonly Dictionary<string, GamesCsharpComponentSession> _canonicalHudSessions = new(StringComparer.Ordinal);
     private GamesCsharpStateStore? _canonicalCsharpStateStore;
     private List<CanonicalPropertyChoice> _canonicalProperties = [];
+    private List<CanonicalPropertyChoice> _canonicalPropertiesShown = [];
+    private static bool SameCanonicalProperties(List<CanonicalPropertyChoice> left, List<CanonicalPropertyChoice> right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left.Count != right.Count) return false;
+        for (var index = 0; index < left.Count; index++)
+            if (!ReferenceEquals(left[index], right[index])) return false;
+        return true;
+    }
     private CanonicalPropertyChoice? _canonicalSelectedProperty;
     private CanonicalPropertyChoice? _canonicalPropertyShown;
     private List<CanonicalSceneChoice> _canonicalSceneChoices = [];
@@ -164,6 +173,7 @@ internal sealed partial class GamesWorkspacePage
     private CanonicalComponentTypeChoice? _canonicalSelectedComponentType;
     private string? _canonicalPendingComponentId;
     private List<CanonicalBindingRow> _canonicalBindingRows = [];
+    private CanonicalBindingRow? _canonicalSelectedBindingRow;
     private List<CanonicalBindingEventChoice> _canonicalBindingEvents = [];
     private List<CanonicalBindingTargetChoice> _canonicalBindingTargets = [];
     private List<CanonicalBindingMethodChoice> _canonicalBindingMethods = [];
@@ -248,6 +258,13 @@ internal sealed partial class GamesWorkspacePage
             SelectCanonicalEntity();
             Present();
         };
+        Select("canonical-bindings").SelectionChanged += (_, _) =>
+        {
+            if (_presentingCanonical || _disposed) return;
+            _canonicalSelectedBindingRow = Select("canonical-bindings").SelectedItem as CanonicalBindingRow;
+            Enabled("canonical-remove-binding", _initialized && !_busy && !_retiring && !_disposed
+                && _canonicalProjectRoot is not null && _canonicalSelectedBindingRow is not null);
+        };
         Select("canonical-components").SelectionChanged += (_, _) =>
         {
             if (_presentingCanonical || _disposed) return;
@@ -284,6 +301,7 @@ internal sealed partial class GamesWorkspacePage
             ("canonical-remove-component", "remove-component"),
             ("canonical-add-component", "add-component"),
             ("canonical-add-binding", "add-binding"),
+            ("canonical-remove-binding", "remove-binding"),
             ("canonical-choose-asset", "choose-asset"),
             ("canonical-import-asset", "import-asset"),
             ("canonical-add-hud", "add-hud-button"),
@@ -801,6 +819,20 @@ internal sealed partial class GamesWorkspacePage
                 message = "Set parent of " + reparented.Name + " (id " + reparented.Id + ") in " + selected.ScenePath +
                     " to " + (parentChoice.ParentId is null ? "no parent (scene root)" :
                         parentChoice.Name + " (id " + parentChoice.ParentId + ")") + ".";
+            }
+            else if (action == "remove-binding")
+            {
+                var bindingEntity = _canonicalSelectedEntity
+                    ?? throw new GamesCanonicalException("Choose the entity that owns the binding, then its shared component.");
+                var bindingComponent = _canonicalSelectedComponent
+                    ?? throw new GamesCanonicalException("Choose the shared component that owns the binding.");
+                var selectedBinding = _canonicalSelectedBindingRow
+                    ?? throw new GamesCanonicalException("Choose a typed event binding in the list to remove.");
+                var removedBinding = await _canonicalStore.RemoveEventBindingAsync(root, bindingEntity.ScenePath,
+                    bindingEntity.EntityId, bindingComponent.ComponentId, selectedBinding.BindingId, token);
+                _canonicalSelectedBindingRow = null;
+                message = "Removed event binding " + removedBinding.SourceEvent + " → " + removedBinding.TargetMethod +
+                    " from " + bindingComponent.Name + " on " + bindingEntity.Name + " in " + bindingEntity.ScenePath + ".";
             }
             else if (action == "add-binding")
             {
@@ -1483,8 +1515,6 @@ internal sealed partial class GamesWorkspacePage
 
             var ready = _initialized && !_busy && !_retiring && !_disposed;
             var propertyList = Select("canonical-properties");
-            if (!ReferenceEquals(propertyList.ItemsSource, _canonicalProperties))
-                propertyList.ItemsSource = _canonicalProperties;
             if (!open)
             {
                 _canonicalSelectedProperty = null;
@@ -1688,6 +1718,8 @@ internal sealed partial class GamesWorkspacePage
                         var targetDefinition = _canonicalSharedRegistry.Resolve(component.Definition ?? "", component.DefinitionVersion);
                         return new CanonicalBindingTargetChoice(component.Id, component.Name, targetDefinition?.Id ?? component.Definition ?? "");
                     }).ToList();
+                _canonicalSelectedBindingRow = _canonicalSelectedBindingRow is null ? null
+                    : _canonicalBindingRows.FirstOrDefault(row => row.BindingId == _canonicalSelectedBindingRow.BindingId);
                 _canonicalSelectedBindingEvent = _canonicalBindingEvents.FirstOrDefault(choice => choice.Event == _canonicalSelectedBindingEvent?.Event);
                 _canonicalSelectedBindingTarget = _canonicalBindingTargets.FirstOrDefault(choice => choice.ComponentId == _canonicalSelectedBindingTarget?.ComponentId)
                     ?? _canonicalBindingTargets.FirstOrDefault();
@@ -1717,6 +1749,7 @@ internal sealed partial class GamesWorkspacePage
             else
             {
                 _canonicalBindingRows = [];
+                _canonicalSelectedBindingRow = null;
                 _canonicalBindingEvents = [];
                 _canonicalBindingTargets = [];
                 _canonicalBindingMethods = [];
@@ -1737,7 +1770,9 @@ internal sealed partial class GamesWorkspacePage
                     "C# and CUI components use their own wiring contracts.");
             }
             if (!ReferenceEquals(bindingList.ItemsSource, _canonicalBindingRows)) bindingList.ItemsSource = _canonicalBindingRows;
+            if (!ReferenceEquals(bindingList.SelectedItem, _canonicalSelectedBindingRow)) bindingList.SelectedItem = _canonicalSelectedBindingRow;
             Enabled("canonical-bindings", _canonicalBindingRows.Count > 0);
+            Enabled("canonical-remove-binding", ready && _canonicalSelectedBindingRow is not null);
             var componentTypeSelect = Select("canonical-component-type");
             if (!ReferenceEquals(componentTypeSelect.ItemsSource, _canonicalComponentTypes))
                 componentTypeSelect.ItemsSource = _canonicalComponentTypes;
@@ -1779,11 +1814,37 @@ internal sealed partial class GamesWorkspacePage
                 : _canonicalEntities.Count == 0
                     ? "No entities in the main scene. Add entity creates one."
                     : "Choose an entity to edit its canonical position, rotation and scale. The scene preview maps position from the .scene file.");
+            // Show only the editable configuration properties of the component selected in the
+            // Inspector list. Listing every property from every scene made the list long and made
+            // it impossible to tell which component an edit would target.
+            var visibleProperties = _canonicalSelectedComponent is { } propertyOwnerComponent
+                ? _canonicalProperties.Where(choice =>
+                    string.Equals(choice.ScenePath, propertyOwnerComponent.ScenePath, StringComparison.Ordinal) &&
+                    string.Equals(choice.EntityId, propertyOwnerComponent.EntityId, StringComparison.Ordinal) &&
+                    string.Equals(choice.ComponentId, propertyOwnerComponent.ComponentId, StringComparison.Ordinal)).ToList()
+                : [];
+            if (!SameCanonicalProperties(_canonicalPropertiesShown, visibleProperties))
+            {
+                _canonicalPropertiesShown = visibleProperties;
+                propertyList.ItemsSource = visibleProperties;
+                if (_canonicalSelectedProperty is not null && !visibleProperties.Any(choice =>
+                        string.Equals(choice.ScenePath, _canonicalSelectedProperty.ScenePath, StringComparison.Ordinal) &&
+                        string.Equals(choice.EntityId, _canonicalSelectedProperty.EntityId, StringComparison.Ordinal) &&
+                        string.Equals(choice.ComponentId, _canonicalSelectedProperty.ComponentId, StringComparison.Ordinal) &&
+                        string.Equals(choice.Key, _canonicalSelectedProperty.Key, StringComparison.Ordinal)))
+                    _canonicalSelectedProperty = null;
+                propertyList.SelectedItem = _canonicalSelectedProperty;
+            }
             if (_canonicalSelectedProperty is not null &&
-                !_canonicalProperties.Any(choice => ReferenceEquals(choice, _canonicalSelectedProperty)))
+                !_canonicalPropertiesShown.Any(choice => ReferenceEquals(choice, _canonicalSelectedProperty)
+                    || (string.Equals(choice.ScenePath, _canonicalSelectedProperty.ScenePath, StringComparison.Ordinal) &&
+                        string.Equals(choice.EntityId, _canonicalSelectedProperty.EntityId, StringComparison.Ordinal) &&
+                        string.Equals(choice.ComponentId, _canonicalSelectedProperty.ComponentId, StringComparison.Ordinal) &&
+                        string.Equals(choice.Key, _canonicalSelectedProperty.Key, StringComparison.Ordinal))))
                 _canonicalSelectedProperty = null;
             if (!ReferenceEquals(propertyList.SelectedItem, _canonicalSelectedProperty))
                 propertyList.SelectedItem = _canonicalSelectedProperty;
+            Input("canonical-property-value").IsReadOnly = !(ready && _canonicalSelectedProperty is not null);
             // Populate the value field only when the selected property object
             // changed, never on an unrelated Present: a Present caused by focus
             // or layout must not overwrite the owner's typed value.

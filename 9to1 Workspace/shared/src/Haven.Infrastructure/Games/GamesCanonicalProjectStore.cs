@@ -1912,6 +1912,41 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
         return binding;
     }
 
+    public async Task<GamesCanonicalEventBinding> RemoveEventBindingAsync(string projectRoot, string scenePath,
+        string entityId, string componentId, string bindingId, CancellationToken token)
+    {
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var relative = ValidateScenePath(scenePath);
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        if (project.Scenes.All(scene => scene.Path != relative))
+            throw new GamesCanonicalException("The scene " + relative + " is not part of this project.");
+        var scene = await OpenSceneAsync(root, relative, token).ConfigureAwait(false);
+        var entity = scene.Entities.FirstOrDefault(item => item.Id == entityId)
+            ?? throw new GamesCanonicalException("The entity " + entityId + " does not exist in " + relative + ".");
+        var component = entity.Components.FirstOrDefault(item => item.Id == componentId)
+            ?? throw new GamesCanonicalException("The component " + componentId + " does not exist on entity " + entity.Name + ".");
+        if (component.Type != "component")
+            throw new GamesCanonicalException("Event bindings belong to shared Scene Graph components; " + component.Name + " is a " + component.Type + " component.");
+        var existingBindings = component.EventBindings ?? [];
+        var binding = existingBindings.FirstOrDefault(item => string.Equals(item.Id, bindingId, StringComparison.Ordinal))
+            ?? throw new GamesCanonicalException("The event binding " + bindingId + " does not exist on component " + component.Name + ".");
+        var updatedComponent = component with
+        {
+            EventBindings = existingBindings.Where(item => !string.Equals(item.Id, bindingId, StringComparison.Ordinal)).ToArray()
+        };
+        var updatedEntity = entity with
+        {
+            Components = entity.Components.Select(item => item.Id == componentId ? updatedComponent : item).ToArray()
+        };
+        var updatedScene = scene with
+        {
+            Entities = scene.Entities.Select(item => item.Id == entityId ? updatedEntity : item).ToArray()
+        };
+        ValidateScene(updatedScene);
+        await WriteAtomicAsync(Path.Combine(root, relative), Serialize(updatedScene), token).ConfigureAwait(false);
+        return binding;
+    }
+
     public async Task<GamesCanonicalScriptRef> CreateScriptAsync(string projectRoot, string name, string language,
         string? folder, CancellationToken token)
     {

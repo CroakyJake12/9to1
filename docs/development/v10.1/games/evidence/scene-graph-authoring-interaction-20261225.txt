@@ -1,0 +1,96 @@
+9to1 Games — Scene Graph authoring interaction pass (25 December 2026)
+=======================================================================
+
+Private Xvfb `:91`, Release product, canonical project `Orbit Forge` (main scene `scenes/main.scene`,
+entities `Root` and `Rifle`). Every observation below is from the real product UI on that display;
+file state was verified by reading the canonical files on disk afterwards. Screenshots are in
+`docs/development/v10.1/games/evidence/sg-*-20261225.png`.
+
+1. Canonical Inspector: component-scoped property editing
+---------------------------------------------------------
+- Selecting entity `Rifle` shows its components (`Transform · 4 properties`,
+  `Mesh · 7 properties`, `Hitscan_Weapon · 29 properties`, …) and the entity transform/hierarchy.
+- Selecting `Mesh` now lists only that component's editable configuration properties
+  (`Mesh.MeshAsset`, `Mesh.Material`, `Mesh.Visible`, `Mesh.CastShadow`,
+  `Mesh.Collidable`, `Mesh.Queryable`, `Mesh.Tint`) instead of every property of every scene
+  (`sg-inspector-filtered-properties-20261225.png`). The heading is `Properties on selected
+  component`, the value field documents the JSON value forms and is read-only until a property
+  is selected.
+- Selecting `Mesh.Visible = true`, replacing the value with `false` and clicking **Set value**
+  wrote `"Visible": false` to `scenes/main.scene`; the refreshed list shows
+  `Rifle · Mesh.Visible = false`. (Earlier `CastShadow`, `Collidable` etc. remained as before.)
+- Selecting `Hitscan_Weapon` lists its 29 properties (`Enabled = true`, `FireMode = Automatic`,
+  `FireRate = 8`, …) and its typed event bindings.
+
+2. Typed event bindings: add and remove in the Inspector
+---------------------------------------------------------
+- With `Hitscan_Weapon` selected, the three binding pickers list the component's events
+  (`OnFire`, `OnRelease`, `OnAim`, …), the other shared components on the same entity as targets
+  (`Transform`, `Mesh`, `Animation`, `Sound`, `Visual_Effect`, `Reticle`, `Camera`, …) and the
+  target component's public methods (e.g. Reticle `Show`, `Hide`, `SetAiming`, `SetSpread`,
+  `ShowHitMarker`, `SetColor`).
+- Choosing event `OnFire`, target `Reticle`, method `ShowHitMarker` and clicking **Add binding**
+  added `fa5aee0a428e480d86f073bc0f095344 OnFire → Reticle.ShowHitMarker(critical = literal:false)`
+  to `Hitscan_Weapon` (binding count 12 → 13); the shared planner mapped the optional `critical`
+  parameter to its declared default. The new row appeared in the bindings list
+  (`sg-inspector-binding-added-20261225.png`).
+- Selecting that row enabled **Remove selected binding**; clicking it removed the binding and
+  returned the component to its original 12 bindings (`OnFire → Animation.Play`,
+  `OnFire → Sound.Play`, `OnFire → Visual_Effect.Play` remain). `sg-inspector-binding-removed-20261225.png`.
+  Store/CLI: new `RemoveEventBindingAsync` (`IGamesCanonicalProjectStore`) and CLI
+  `remove-binding <projectRoot> <scenePath> <entityId> <componentId> <bindingId>`.
+
+3. Entity Prefab creation and double-click advance
+---------------------------------------------------
+- Header **Create → Entity Prefab** opens the prefab template chooser: large `Create Entity Prefab`
+  heading, search, visible `Main`, `Systems`, `Inventory` headings, distinct 3D isometric
+  illustrations, right preview with illustration, name `Blank`, `Entity Prefab · Main` badge,
+  description, real `Constituent Scene Graph components` (Transform: 4 properties · 6 methods ·
+  1 events · v1.0.0), `Assemble manually`, `Prefab name` input (default `Entity`), destination
+  `Project resources · assets/prefabs/<name>.prefab`, **Cancel** and **Create Prefab**
+  (`sg-entity-prefab-chooser-20261225.png`).
+- Double-clicking the `Physics Object` tile within 500 ms advanced directly to creation using the
+  template default name: the gallery closed, `assets/prefabs/physicsobject.prefab` was written
+  (schema `9to1.scene-graph-prefab`, version 1, template `systems.physics-object`, ordinary
+  components) and listed in `project.9to1game` assets as `PhysicsObject` (`kind: prefab`).
+  `sg-prefab-created-20261225.png`, prefab JSON inspected on disk.
+
+4. Component tile: attach from the creation gallery
+----------------------------------------------------
+- Header **Create → Component** opens the `Create Component` picker: "Showing 86 components · 50
+  enabled for this project. Attaching a component is a separate operation from enabling it.",
+  illustrated tiles with state/category badges (Available/Enabled · Core/Rendering/…).
+  Searching `Health` filters to `Damage_Receiver`, `Health`, `Shield` (Enabled · Combat).
+- Choosing `Health` opens `Create Health`: Name `Health`, Entity dropdown defaulting to the
+  selected `Rifle`, info card `Enabled · Combat · version 1.0.0 · Built-in 9to1 capability ·
+  9to1.builtin · 8 properties · 7 methods · 5 events · 0 dependencies`, explanation that it
+  creates a versioned reference with default properties and no copied source.
+  (`sg-component-create-attach-20261225.png`.)
+- **Create** attached `Health` (`9to1.combat.health@1.0.0`) to `Rifle` in `scenes/main.scene` with
+  its 5 configuration properties seeded from defaults (`MaxHealth: 100`, `StartingHealth: 100`,
+  `RegenerationPerSecond: 0`, …); the directory count then showed 51 enabled capabilities for the
+  project. `sg-component-attached-20261225.png`.
+
+5. Project source resources: open and atomic save
+-------------------------------------------------
+- The gallery's `Project source resources` section lists real project files (`newscript.verse`,
+  `userticker.cs`, `steelplate.9material.json`, `physicsobject.prefab`, …).
+- Selecting `scripts/newscript.verse` opened `Source resource` with line-numbered content in the
+  shared code editor and **Save source** ("Saving writes atomically to the project source
+  resource"). Editing the file in the editor (appending `# edited via 9to1 source editor`) and
+  clicking **Save source** persisted the exact text to `scripts/newscript.verse` (read back from
+  disk). `sg-source-resource-editor-20261225.png`.
+
+6. Glow theme visual pass
+-------------------------
+- With the profile preference set to the built-in `Glow` theme and the product relaunched, the
+  canonical project panel, creation gallery and Component & Feature Directory all render with the
+  Glow palette (accent header/nav, maroon gallery/directory surfaces, readable text, accent chips
+  and focus field). No unstyled/invisible controls were observed in these views.
+  `sg-creation-gallery-glow-20261225.png`, `sg-component-directory-glow-20261225.png`.
+
+7. Checks
+---------
+- Release `Haven.Desktop` and `GamesCanonicalAcceptance` builds: 0 errors.
+- `scene_graph_acceptance.py`: `SCENE_GRAPH_ACCEPTANCE=PASS scenes=1 entities=20 assets=19`.
+- `acceptance.py`: `ACCEPTANCE=PASS`.

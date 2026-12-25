@@ -135,6 +135,9 @@
                   <Input id="games-canonical-binding-method" Column="2" Type="Select" AccessibleName="Target method to invoke" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
                   <Button id="games-canonical-add-binding" Column="3" Content="Add binding" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add a typed event binding from the selected component to a target method" />
                 </Container>
+                <Container Type="Wrap" CellGap="8" id="games-canonical-bindings-actions">
+                  <Button id="games-canonical-remove-binding" Content="Remove selected binding" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Remove the selected typed event binding from the selected shared component" />
+                </Container>
                 <Text id="games-canonical-bindings-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Text Text="Add component to selected entity" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-add-component-title" />
                 <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="8" id="games-canonical-component-type-row">
@@ -146,11 +149,11 @@
                   <Button id="games-canonical-add-component" Column="1" Content="Add component" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add a supported component to the selected entity in this canonical scene" />
                 </Container>
                 <Text id="games-canonical-add-component-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Text Text="Exposed C# properties" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-properties-title" />
-                <Input id="games-canonical-properties" Type="List" AccessibleName="Exposed C# component properties; choose one to edit" MinHeight="44" MaxHeight="110" FontSize="12" />
+                <Text Text="Properties on selected component" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-properties-title" />
+                <Input id="games-canonical-properties" Type="List" AccessibleName="Editable configuration properties of the selected component; choose one to edit" MinHeight="44" MaxHeight="110" FontSize="12" />
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-auto-57">
-                  <Input id="games-canonical-property-value" Type="Text" AccessibleName="Value for the selected exposed property" PlaceholderText="225, true or text" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
-                  <Button id="games-canonical-set-property" Column="1" Content="Set value" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected exposed C# property to this value" />
+                  <Input id="games-canonical-property-value" Type="Text" AccessibleName="Value for the selected component property as JSON" PlaceholderText="JSON value: 60, true, [1,2,3] or object" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-set-property" Column="1" Content="Set value" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected component property to this JSON value" />
                 </Container>
                 <Text Text="Import asset" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-asset-title" />
                 <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8" id="games-auto-58">

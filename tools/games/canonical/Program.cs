@@ -142,6 +142,11 @@ internal static class Program
                     Console.WriteLine("binding " + createdBinding.Id + " " + createdBinding.SourceEvent + " -> " + createdBinding.TargetMethod +
                         " arguments=" + string.Join(",", createdBinding.Arguments.Select(argument => argument.ParameterName + ":" + argument.Source)));
                     return 0;
+                case "remove-binding":
+                    Require(args, 6, "remove-binding <projectRoot> <scenePath> <entityId> <componentId> <bindingId>");
+                    var removedBinding = await store.RemoveEventBindingAsync(args[1], args[2], args[3], args[4], args[5], token);
+                    Console.WriteLine("removed binding " + removedBinding.Id + " " + removedBinding.SourceEvent + " -> " + removedBinding.TargetMethod);
+                    return 0;
                 case "create-script":
                     Require(args, 4, "create-script <projectRoot> <name> <language> [folder]");
                     var script = await store.CreateScriptAsync(args[1], args[2], args[3], args.Length > 4 ? args[4] : null, token);

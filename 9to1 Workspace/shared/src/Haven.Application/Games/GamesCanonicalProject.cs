@@ -273,6 +273,9 @@ public interface IGamesCanonicalProjectStore
         string sourceComponentId, string sourceEvent, string targetComponentId, string targetMethod,
         IReadOnlyDictionary<string, JsonElement>? arguments, CancellationToken token);
 
+    Task<GamesCanonicalEventBinding> RemoveEventBindingAsync(string projectRoot, string scenePath, string entityId,
+        string componentId, string bindingId, CancellationToken token);
+
     Task<GamesCapabilityState> GetCapabilitiesAsync(string projectRoot, CancellationToken token);
 
     Task<GamesCapabilityState> SetCapabilityAsync(string projectRoot, string capabilityId, bool enabled, CancellationToken token);

@@ -1374,3 +1374,20 @@ attach/third-party entries; Glow/custom theme visual verification; built-in 9to1
 runtime inside UE6 PIE (extension module/Verse component work); Foundations review/wiring of the
 shared `Haven.SceneGraph` foundation (R-0035 / C-0025); upstream UE6 asset factory registry audit
 document.
+
+### 29.1 Authoring interaction pass (same day)
+
+- Canonical Inspector properties are now scoped to the selected component (`Properties on
+  selected component`, read-only value field until selection, JSON value hint); verified editing
+  `Mesh.Visible` true→false on `Rifle` in `scenes/main.scene`.
+- Typed event bindings can now be removed as well as added: `RemoveEventBindingAsync` on
+  `IGamesCanonicalProjectStore` / store, CLI `remove-binding`, binding-list selection and
+  **Remove selected binding**. Verified in the product: `OnFire → Reticle.ShowHitMarker(critical =
+  literal:false)` added (12→13 bindings) and removed (13→12).
+- Verified the Entity Prefab chooser (`Create Entity Prefab`), double-click advance (500 ms) on
+  `Physics Object` → `assets/prefabs/physicsobject.prefab` created/listed; the **Create →
+  Component** picker (86 components, states, search) → `Health` attach form → `9to1.combat.health`
+  attached to `Rifle` with default configuration properties; source resource editor open and
+  atomic save (`scripts/newscript.verse`); and the Glow theme across canonical panel, creation
+  gallery and Component Directory. Evidence: `evidence/scene-graph-authoring-interaction-20261225.txt`
+  and `evidence/sg-*-20261225.png`.
