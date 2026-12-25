@@ -1,0 +1,71 @@
+namespace NineToOne.V10.Contracts;
+
+/// <summary>Briefing dedicated New Tab destination, source ownership, unread state,
+/// availability and scope contracts.</summary>
+public sealed record HavenBriefingRequest(
+    string Action = "OpenBriefing",
+    string TabId = "tab-briefing",
+    string DestinationName = "Briefing",
+    string DedicatedNewTabPlacement = "Dedicated New Tab destination in the shared New Tab sidebar",
+    bool DedicatedDestinationSeparateFromDashboardWidgetsAndExploreSuggestions = true,
+    IReadOnlyList<string>? SourceSections = null,
+    IReadOnlyList<string>? OwnerSourceReferences = null,
+    bool ReferencesActualPermittedOwnerRecords = true,
+    bool SelectingItemOpensCanonicalItem = true,
+    bool CreatesNoDuplicateInboxesOrCalendarRecords = true,
+    string DuplicateStoreStatus = "No duplicate inbox or calendar records created; Briefing owns projections only",
+    IReadOnlyList<string>? UnreadStates = null,
+    bool ShowsActualUnreadWhereSourceSupports = true,
+    bool UnsupportedUnreadShownAsNotSupported = true,
+    bool VisitingBriefingDoesNotMarkAllRead = true,
+    string VisitUnreadResult = "Visiting Briefing left unread state unchanged; calendar records have no read state",
+    IReadOnlyList<string>? SourceAvailability = null,
+    bool MissingDisconnectedUnavailableClearlyIdentified = true,
+    bool UnavailableNeverShownAsNoUpdates = true,
+    IReadOnlyList<string>? AvailabilityRoutes = null,
+    string ScopeStatement = "Detailed Briefing layout, ordering and read/dismiss interactions remain to be specified",
+    bool DetailedLayoutOrderingReadDismissUnspecified = true,
+    string Message = "Haven Briefing destination source ownership unread availability scope");
+
+public interface IHavenBriefingService
+{
+    Task<HavenBriefingView> ApplyAsync(HavenBriefingRequest request, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record HavenBriefingView(
+    string SectionHeading,
+    string Action,
+    string TabId,
+    string DestinationName,
+    string DedicatedNewTabPlacement,
+    bool DedicatedDestinationSeparateFromDashboardWidgetsAndExploreSuggestions,
+    IReadOnlyList<string> SourceSections,
+    IReadOnlyList<string> OwnerSourceReferences,
+    bool ReferencesActualPermittedOwnerRecords,
+    bool SelectingItemOpensCanonicalItem,
+    bool CreatesNoDuplicateInboxesOrCalendarRecords,
+    string DuplicateStoreStatus,
+    IReadOnlyList<string> UnreadStates,
+    bool ShowsActualUnreadWhereSourceSupports,
+    bool UnsupportedUnreadShownAsNotSupported,
+    bool VisitingBriefingDoesNotMarkAllRead,
+    string VisitUnreadResult,
+    IReadOnlyList<string> SourceAvailability,
+    bool MissingDisconnectedUnavailableClearlyIdentified,
+    bool UnavailableNeverShownAsNoUpdates,
+    IReadOnlyList<string> AvailabilityRoutes,
+    string ScopeStatement,
+    bool DetailedLayoutOrderingReadDismissUnspecified,
+    bool HavenBriefingSectionDeclared,
+    bool DedicatedBriefingDestinationSeparateFromDashboardAndExploreSatisfied,
+    bool SourceOwnershipActualPermittedOwnerRecordsCanonicalOpenNoDuplicateInboxCalendarSatisfied,
+    bool UnreadActualStatusWhereSupportedNotSupportedExplicitVisitDoesNotMarkAllReadSatisfied,
+    bool AvailabilityMissingDisconnectedClearlyIdentifiedNeverNoUpdatesRepairRoutesSatisfied,
+    bool ScopeDetailedLayoutOrderingReadDismissRemainUnspecifiedSatisfied,
+    bool BriefingNotDedicatedDestinationOrConflatedWithDashboardExplore,
+    bool SourceOwnershipDuplicatesOwnerRecordsWrongOwnerOrLosesCanonicalOpen,
+    bool UnreadInventedMissingActualStatusOrVisitMarksAllRead,
+    bool AvailabilityMissingDisconnectedHiddenOrRepresentedAsNoUpdatesNoRepairRoute,
+    bool ScopeUnspecifiedLayoutOrderingReadDismissInvented,
+    string Message,
+    DateTimeOffset At);

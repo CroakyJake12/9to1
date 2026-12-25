@@ -346,6 +346,7 @@ public sealed class VerificationRunner
         await Add(checks, "haven.explore-newtab-composition", HavenExploreNewTabCompositionAsync).ConfigureAwait(false);
         await Add(checks, "haven.dashboard-layout-attention-continue-progress", HavenDashboardLayoutAttentionContinueProgressAsync).ConfigureAwait(false);
         await Add(checks, "haven.dashboard-customisation-freshness-generative", HavenDashboardCustomisationFreshnessGenerativeAsync).ConfigureAwait(false);
+        await Add(checks, "haven.briefing-destination-source-unread-availability", HavenBriefingDestinationSourceUnreadAvailabilityAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -57151,6 +57152,107 @@ public sealed class VerificationRunner
         v.DashboardNotSoleSurfaceMissingControlsPickerFormerNewTabLockedNotSelectableOrMovesOrLayoutDependsExplore &&
         v.LiveTilesMissingFreshnessErrorRetryStaleLastKnownRefreshRepeatsActionsOrClaimsAbsentUpdated &&
         v.GenerativeChoicesNotIndependentBriefingRearrangesLayoutGrantsAccessGeneratedMissingSourcesTimeProposalNotPreviewableReversible;
+
+    private async Task<string> HavenBriefingDestinationSourceUnreadAvailabilityAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenBriefingView> BriefingAsync(HavenBriefingRequest request) =>
+            await rt.HavenBriefing.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await BriefingAsync(new HavenBriefingRequest("OpenBriefing")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven Briefing dedicated destination, ownership, unread, availability and scope" &&
+               all.Action == "OpenBriefing" &&
+               all.TabId == "tab-briefing" &&
+               all.DestinationName == "Briefing" &&
+               all.DedicatedNewTabPlacement == "Dedicated New Tab destination in the shared New Tab sidebar" &&
+               all.DedicatedDestinationSeparateFromDashboardWidgetsAndExploreSuggestions &&
+               all.SourceSections.SequenceEqual(
+                   ["Unread emails", "AI messages", "Connect updates", "Calendar events"], StringComparer.Ordinal) &&
+               all.OwnerSourceReferences.SequenceEqual(
+                   ["Unread emails | Connect Mail | mail:inbox/msg-1042 | Unread: yes | Open canonical message",
+                    "AI messages | Spaces/Assistants | conversation:space-7/msg-88 | Unread: yes | Open canonical conversation",
+                    "Connect updates | Connect | connect:update/upd-31 | Unread: yes | Open canonical update",
+                    "Calendar events | Planner | planner:event/evt-2026-12-29-0930 | Unread: not supported | Open canonical event"],
+                   StringComparer.Ordinal) &&
+               all.ReferencesActualPermittedOwnerRecords &&
+               all.SelectingItemOpensCanonicalItem &&
+               all.CreatesNoDuplicateInboxesOrCalendarRecords &&
+               all.DuplicateStoreStatus == "No duplicate inbox or calendar records created; Briefing owns projections only" &&
+               all.UnreadStates.SequenceEqual(
+                   ["Unread emails: 2 unread", "AI messages: 1 unread", "Connect updates: 1 unread",
+                    "Calendar events: unread status not supported"], StringComparer.Ordinal) &&
+               all.ShowsActualUnreadWhereSourceSupports &&
+               all.UnsupportedUnreadShownAsNotSupported &&
+               all.VisitingBriefingDoesNotMarkAllRead &&
+               all.VisitUnreadResult == "Visiting Briefing left unread state unchanged; calendar records have no read state" &&
+               all.SourceAvailability.SequenceEqual(
+                   ["Unread emails | Available | Connect Mail connected",
+                    "AI messages | Available | Spaces/Assistants connected",
+                    "Connect updates | Disconnected | Reconnect Connect to load updates; not represented as no updates",
+                    "Calendar events | Missing | Connect Planner calendar source; not represented as no updates"],
+                   StringComparer.Ordinal) &&
+               all.MissingDisconnectedUnavailableClearlyIdentified &&
+               all.UnavailableNeverShownAsNoUpdates &&
+               all.AvailabilityRoutes.SequenceEqual(
+                   ["Connect updates -> Reconnect Connect", "Calendar events -> Connect Planner"],
+                   StringComparer.Ordinal) &&
+               all.ScopeStatement == "Detailed Briefing layout, ordering and read/dismiss interactions remain to be specified" &&
+               all.DetailedLayoutOrderingReadDismissUnspecified &&
+               all.HavenBriefingSectionDeclared && briefingAll(all) && briefingClean(all),
+            "Haven Briefing did not satisfy dedicated New Tab destination for unread emails/AI messages/Connect updates/calendar events separate from Dashboard widgets and Explore search suggestions; source ownership referencing actual permitted owner records with canonical item open and no duplicate inboxes/calendar records; actual unread status where supported, unsupported explicitly marked, visiting not marking all read; missing/disconnected/unavailable clearly identified rather than represented as no updates with repair routes; or scope leaving detailed layout/ordering/read-dismiss interactions unspecified");
+
+        var wrong = await BriefingAsync(new HavenBriefingRequest("",
+            TabId: "",
+            DestinationName: "",
+            DedicatedNewTabPlacement: "",
+            DedicatedDestinationSeparateFromDashboardWidgetsAndExploreSuggestions: false,
+            SourceSections: [],
+            OwnerSourceReferences: [],
+            ReferencesActualPermittedOwnerRecords: false,
+            SelectingItemOpensCanonicalItem: false,
+            CreatesNoDuplicateInboxesOrCalendarRecords: false,
+            DuplicateStoreStatus: "",
+            UnreadStates: [],
+            ShowsActualUnreadWhereSourceSupports: false,
+            UnsupportedUnreadShownAsNotSupported: false,
+            VisitingBriefingDoesNotMarkAllRead: false,
+            VisitUnreadResult: "",
+            SourceAvailability: [],
+            MissingDisconnectedUnavailableClearlyIdentified: false,
+            UnavailableNeverShownAsNoUpdates: false,
+            AvailabilityRoutes: [],
+            ScopeStatement: "",
+            DetailedLayoutOrderingReadDismissUnspecified: false))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.DestinationName.Length == 0 &&
+               !briefingAll(wrong) && briefingRejected(wrong),
+            "Blank/partial Briefing fields or prohibited missing dedicated destination/conflated with Dashboard-Explore, duplicate/wrong-owner references or canonical open lost, invented unread/visit marking all read, missing/disconnected hidden or represented as no updates/repair route absent, or unspecified layout/ordering/read-dismiss behaviour invented were treated as valid");
+
+        return "Haven Briefing: a dedicated New Tab destination surfaces unread emails, AI messages, Connect updates and calendar events separately from Dashboard's configurable widgets and Explore's search suggestions. Briefing references actual permitted records from their owning apps and opens the canonical item when selected, creating no duplicate inboxes or calendar records. Actual unread status is shown where the source supports it, unsupported unread state is explicit, and merely visiting Briefing never marks all items read. Missing, disconnected or unavailable sources are clearly identified with reconnect/connect repair routes rather than represented as having no updates. Detailed Briefing layout, ordering and read/dismiss interactions remain explicitly unspecified. Validation certified";
+    }
+
+    private static bool briefingAll(HavenBriefingView v) =>
+        v.HavenBriefingSectionDeclared &&
+        v.DedicatedBriefingDestinationSeparateFromDashboardAndExploreSatisfied &&
+        v.SourceOwnershipActualPermittedOwnerRecordsCanonicalOpenNoDuplicateInboxCalendarSatisfied &&
+        v.UnreadActualStatusWhereSupportedNotSupportedExplicitVisitDoesNotMarkAllReadSatisfied &&
+        v.AvailabilityMissingDisconnectedClearlyIdentifiedNeverNoUpdatesRepairRoutesSatisfied &&
+        v.ScopeDetailedLayoutOrderingReadDismissRemainUnspecifiedSatisfied;
+
+    private static bool briefingClean(HavenBriefingView v) =>
+        !v.BriefingNotDedicatedDestinationOrConflatedWithDashboardExplore &&
+        !v.SourceOwnershipDuplicatesOwnerRecordsWrongOwnerOrLosesCanonicalOpen &&
+        !v.UnreadInventedMissingActualStatusOrVisitMarksAllRead &&
+        !v.AvailabilityMissingDisconnectedHiddenOrRepresentedAsNoUpdatesNoRepairRoute &&
+        !v.ScopeUnspecifiedLayoutOrderingReadDismissInvented;
+
+    private static bool briefingRejected(HavenBriefingView v) =>
+        v.BriefingNotDedicatedDestinationOrConflatedWithDashboardExplore &&
+        v.SourceOwnershipDuplicatesOwnerRecordsWrongOwnerOrLosesCanonicalOpen &&
+        v.UnreadInventedMissingActualStatusOrVisitMarksAllRead &&
+        v.AvailabilityMissingDisconnectedHiddenOrRepresentedAsNoUpdatesNoRepairRoute &&
+        v.ScopeUnspecifiedLayoutOrderingReadDismissInvented;
 
     private async Task<string> McpConnectorsAsync()
     {

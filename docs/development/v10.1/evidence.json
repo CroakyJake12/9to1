@@ -2574,6 +2574,13 @@
       "V10-REQ-02313",
       "V10-REQ-02314",
       "V10-REQ-02315"
+    ],
+    "haven.briefing-destination-source-unread-availability": [
+      "V10-REQ-02317",
+      "V10-REQ-02318",
+      "V10-REQ-02319",
+      "V10-REQ-02320",
+      "V10-REQ-02321"
     ]
   },
   "product_checks": [
