@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using Haven.Application.Games;
+using Haven.Infrastructure.Games.Unreal;
 using Haven.SceneGraph;
 
 namespace Haven.Desktop.Views.Pages.Games;
@@ -123,12 +124,15 @@ internal sealed partial class GamesWorkspacePage
     {
         Mount("creation-gallery-host", _creationGalleryHost);
         Mount("component-directory-host", _componentDirectoryHost);
+        Mount("ue6-editor-host", _ue6EditorHost);
         foreach (var (key, action) in new[]
         {
             ("open-creation", "gallery"),
             ("open-components", "directory"),
             ("canonical-open-creation", "gallery"),
-            ("canonical-open-components", "directory")
+            ("canonical-open-components", "directory"),
+            ("canonical-open-ue6", "ue6"),
+            ("open-ue6", "ue6")
         })
         {
             var button = new Button();
@@ -136,6 +140,7 @@ internal sealed partial class GamesWorkspacePage
             button.Click += (_, _) =>
             {
                 if (action == "gallery") OpenCreationGallery();
+                else if (action == "ue6") _ = OpenUe6EditorSessionAsync();
                 else OpenComponentDirectory();
             };
         }
@@ -211,7 +216,7 @@ internal sealed partial class GamesWorkspacePage
         if (StudioLeaves.TryGetValue(tileId, out var leaf)) return leaf;
         if (tileId.StartsWith("component:", StringComparison.Ordinal))
         {
-            var definition = SceneGraphBuiltInCatalog.CreateRegistry(includeHidden: true).Resolve(tileId["component:".Length..]);
+            var definition = GamesUe6NativeCapabilities.CreateRegistry(includeHidden: true).Resolve(tileId["component:".Length..]);
             if (definition is not null)
                 return new StudioLeaf(tileId, definition.DisplayName, definition.Summary, definition.IconKey, "component", Badge: definition.Category);
         }
@@ -462,7 +467,7 @@ internal sealed partial class GamesWorkspacePage
 
     private Control BuildComponentGallery()
     {
-        var registry = SceneGraphBuiltInCatalog.CreateRegistry();
+        var registry = GamesUe6NativeCapabilities.CreateRegistry();
         var capabilities = _studioCapabilities ?? (_studioCapabilities = TryLoadStudioCapabilities());
         var enabled = capabilities?.EnabledComponents.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var search = _creationSearch.Trim();
@@ -548,7 +553,7 @@ internal sealed partial class GamesWorkspacePage
             || template.Tags.Any(tag => tag.Contains(search, StringComparison.OrdinalIgnoreCase))
             || template.Components.Any(component =>
             {
-                var definition = SceneGraphBuiltInCatalog.CreateRegistry(includeHidden: true).Resolve(component.DefinitionId);
+                var definition = GamesUe6NativeCapabilities.CreateRegistry(includeHidden: true).Resolve(component.DefinitionId);
                 return definition is not null && (definition.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase)
                     || definition.Summary.Contains(search, StringComparison.OrdinalIgnoreCase));
             })).ToArray();
@@ -623,7 +628,7 @@ internal sealed partial class GamesWorkspacePage
     {
         if (template is null)
             return StudioSurface(StudioText("Select a template to preview its components.", 13, FontWeight.Normal, "CuiTextSoftBrush"), new Thickness(18), 16);
-        var registry = SceneGraphBuiltInCatalog.CreateRegistry(includeHidden: true);
+        var registry = GamesUe6NativeCapabilities.CreateRegistry(includeHidden: true);
         var stack = new StackPanel { Spacing = 12 };
         stack.Children.Add(new GamesTemplateIllustration
         {
@@ -720,7 +725,7 @@ internal sealed partial class GamesWorkspacePage
             case "asset": _creationName = "New " + StudioCleanTitle(leaf.Title); break;
             case "component":
             {
-                var definition = SceneGraphBuiltInCatalog.CreateRegistry(includeHidden: true).Resolve(tileId["component:".Length..]);
+                var definition = GamesUe6NativeCapabilities.CreateRegistry(includeHidden: true).Resolve(tileId["component:".Length..]);
                 _creationName = StudioIdentifier(definition?.DisplayName ?? "NewComponent");
                 _creationAttachEntityId = _canonicalSelectedEntity?.EntityId ?? _canonicalEntities.FirstOrDefault()?.EntityId;
                 break;
@@ -768,7 +773,7 @@ internal sealed partial class GamesWorkspacePage
         }
         else if (leaf.Kind == "component")
         {
-            var definition = SceneGraphBuiltInCatalog.CreateRegistry(includeHidden: true).Resolve(_creationLeaf["component:".Length..]);
+            var definition = GamesUe6NativeCapabilities.CreateRegistry(includeHidden: true).Resolve(_creationLeaf["component:".Length..]);
             stack.Children.Add(StudioText("Entity", 12.5, FontWeight.SemiBold, "CuiTextSoftBrush", false));
             var entities = _canonicalEntities ?? [];
             var entityChoices = entities.Select(entity => new StudioEntityOption(entity.EntityId, entity.Name)).ToArray();
@@ -977,7 +982,8 @@ internal sealed partial class GamesWorkspacePage
             await RunGalleryOperationAsync(async token =>
             {
                 var asset = await _canonicalStore.CreateAssetResourceAsync(root, tileId, name, source.Length == 0 ? null : source, token);
-                return "Created " + asset.Kind + " asset " + asset.Name + " at " + asset.Path + ".";
+                var nativeNote = await TryCreateUe6NativeAssetAsync(asset, tileId, name, token);
+                return "Created " + asset.Kind + " asset " + asset.Name + " at " + asset.Path + ". " + nativeNote;
             });
             return;
         }

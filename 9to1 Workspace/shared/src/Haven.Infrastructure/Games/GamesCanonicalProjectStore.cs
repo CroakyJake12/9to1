@@ -2210,7 +2210,8 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
         "# 9to1 modelled cube mesh: " + name + "\n" +
         "o " + Slug(name).Replace('-', '_') + "\n" +
         "v -50 -50 -50\nv 50 -50 -50\nv 50 50 -50\nv -50 50 -50\nv -50 -50 50\nv 50 -50 50\nv 50 50 50\nv -50 50 50\n" +
-        "f 1 2 3 4\nf 5 8 7 6\nf 1 5 6 2\nf 2 6 7 3\nf 3 7 8 4\nf 4 8 5 1\n";
+        "vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n" +
+        "f 1/1 2/2 3/3 4/4\nf 5/1 8/4 7/3 6/2\nf 1/1 5/2 6/3 2/4\nf 2/1 6/2 7/3 3/4\nf 3/1 7/2 8/3 4/4\nf 4/1 8/2 5/3 1/4\n";
 
     private static string ScriptTemplate(string language, string name) => language switch
     {

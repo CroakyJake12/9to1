@@ -1466,9 +1466,11 @@ internal sealed partial class GamesWorkspacePage
                 _creationGalleryHost.Content = null;
                 _componentDirectoryHost.Content = null;
                 _studioCapabilities = null;
+                if (_ue6EditorOpen || _ue6Launch is not null || _ue6Bridge is not null) _ = CloseUe6EditorSessionAsync();
             }
             _bindings.Set("Games.CreationGallery", _creationGalleryOpen);
             _bindings.Set("Games.ComponentDirectory", _componentDirectoryOpen);
+            _bindings.Set("Games.Ue6Editor", _ue6EditorOpen);
             _bindings.Set("Games.CanonicalProject", open);
             _bindings.Set("Games.CanonicalProjectList", _canonicalListings.Count > 0);
             var projectList = Select("canonical-projects");

@@ -14,6 +14,7 @@
             <Button id="games-contents" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Contents" Selected="{Binding Games.ContentsView}" AccessibleName="Open the project contents browser" />
             <Button id="games-open-creation" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Create" Selected="{Binding Games.CreationGallery}" IsVisible="{Binding Games.CanonicalProject}" AccessibleName="Open the Content Browser creation gallery" />
             <Button id="games-open-components" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Components" Selected="{Binding Games.ComponentDirectory}" IsVisible="{Binding Games.CanonicalProject}" AccessibleName="Open the Component and Feature Directory" />
+            <Button id="games-open-ue6" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="UE6 Editor" Selected="{Binding Games.Ue6Editor}" IsVisible="{Binding Games.CanonicalProject}" AccessibleName="Open the real Unreal Engine 6 editor session" />
             <Button id="games-settings" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Project Settings" Selected="{Binding Games.SettingsView}" AccessibleName="Open project input, rendering, physics, dependency and export settings" />
           </Container>
         </Container>
@@ -168,7 +169,8 @@
                            CornerRadius="8" ClipToBounds="True" id="games-canonical-hud-preview" />
                 <Text id="games-canonical-csharp" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
                 <Container Type="Wrap" CellGap="8" id="games-auto-56">
-                  <Button id="games-canonical-open-creation" Content="Content Browser" MinHeight="32" Padding="12 6" FontWeight="650" AccentRole="Primary" AccessibleName="Open the Content Browser creation gallery for this canonical UE6 project" />
+                  <Button id="games-canonical-open-ue6" Content="Open in UE6 Editor" MinHeight="32" Padding="12 6" FontWeight="650" AccentRole="Primary" AccessibleName="Launch and embed the real Unreal Engine 6 editor for this canonical project" />
+                  <Button id="games-canonical-open-creation" Content="Content Browser" MinHeight="32" Padding="12 6" FontWeight="650" AccessibleName="Open the Content Browser creation gallery for this canonical UE6 project" />
                   <Button id="games-canonical-open-components" Content="Components &amp; Features" MinHeight="32" Padding="12 6" FontWeight="650" AccessibleName="Open the Component and Feature Directory for this canonical UE6 project" />
                   <Button id="games-canonical-add-entity" Content="Add entity" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add an entity to the main scene of the canonical UE6 project" />
                   <Button id="games-canonical-attach" Content="Attach C# component" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Attach a C# source component to an entity in the canonical UE6 project" />
@@ -1038,6 +1040,9 @@
         </Container>
         <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.ComponentDirectory}" Background="#99000000" id="games-component-directory-layer">
           <Container id="games-component-directory-host" Margin="22" IsHitTestVisible="True" />
+        </Container>
+        <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.Ue6Editor}" Background="{Resource CuiWorkspaceBrush}" id="games-ue6-editor-layer">
+          <Container id="games-ue6-editor-host" IsHitTestVisible="True" />
         </Container>
       </Container>
     </Page>

@@ -1541,6 +1541,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         DisposeProjectTaskPresentation();
         ReleaseCsharpExportInspection();
         ReleaseCanonicalHudSessions();
+        DisposeUe6EditorSession();
         _disposed = true; _draftTimer.Stop(); _lifetime.Cancel(); _lifetime.Dispose(); _loader.Dispose();
     }
 }
