@@ -311,7 +311,7 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
         RibbonContent.Add(UndoButton);
         RibbonContent.Add(RedoButton);
         RibbonContent.Add(SaveButton);
-        var insert = Btn("Write.Toolbar.Insert", "Insert", ButtonVariant.Primary);
+        var insert = Btn("Write.Toolbar.Insert", "Insert", ButtonVariant.Ghost);
         insert.Accessibility.Description = "Open the insert catalogue";
         insert.Invoked += (_, _) => OwnOriginalCallback(OpenInsertCatalogue);
         RibbonContent.Add(insert);
@@ -399,7 +399,7 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
         documentActions.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
         var library = Btn("Write.Pill.Library", "Library");
         library.Invoked += (_, _) => OwnOriginalCallback(() => { LibraryRequested?.Invoke(this, EventArgs.Empty); });
-        var save = Btn("Write.Pill.Save", "Save", ButtonVariant.Primary);
+        var save = Btn("Write.Pill.Save", "Save", ButtonVariant.Ghost);
         save.Invoked += (_, _) => OwnOriginalCallback(() => { SaveRequested?.Invoke(this, EventArgs.Empty); });
         documentActions.Add(library); documentActions.Add(save); DocumentHost.Add(documentActions);
         DocumentSurface.SetEditor(_editor); DocumentHost.Add(DrawingHost);
@@ -618,7 +618,7 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
         ShowPopup(_libraryTemplatesButton ?? HeaderFileButton, items, "Write.Library.TemplatesMenu", "Templates");
     }
 
-    private HavenButton Format(string name, string label, bool selected, WriteCharacterFormat format) { var button = Btn(name, label, selected ? ButtonVariant.Primary : ButtonVariant.Tertiary); button.SetValue(HavenProperties.FontWeight, 800); button.Invoked += (_, _) => OwnOriginalCallback(() => { Apply(editor => { editor.ToggleSelectionCharacter(format); return true; }); }); return button; }
+    private HavenButton Format(string name, string label, bool selected, WriteCharacterFormat format) { var button = Btn(name, label, selected ? ButtonVariant.Primary : ButtonVariant.Ghost); button.SetValue(HavenProperties.FontWeight, 800); button.Invoked += (_, _) => OwnOriginalCallback(() => { Apply(editor => { editor.ToggleSelectionCharacter(format); return true; }); }); return button; }
     private Input NumberField(string name, string accessible, double value, Action<double> apply, double width) { var input = Field(name, accessible, value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)); input.Text = value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture); input.SetValue(HavenProperties.Width, HavenLength.Px(width)); input.Invalidated += (_, _) => OwnOriginalCallback(() => { if (_suppress || !double.TryParse(input.Text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed)) return; apply(parsed); }); return input; }
     private void Apply(Func<WriteDocumentEditor, bool> action) { if (_editor is null || !action(_editor)) return; RebuildAll(); }
     private void UpdateStats() { if (_editor is null) return; var stats = _editor.Statistics; StatusText.Content = $"{stats.Words} words · {stats.Characters} characters · {stats.ReadingMinutes} min read · autosave on"; ZoomStatusText.Content = $"{Math.Round(DocumentSurface.Zoom * 100)}%"; UpdatePagePosition(); UpdateSectionsFooter(); }
