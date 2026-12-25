@@ -524,10 +524,23 @@ public sealed partial class App
                 {
                     DemandCurrent();
                     var actor = _actor ?? throw new UnauthorizedAccessException("The original Home profile is unavailable.");
+                    var foundation = _services.GetRequiredService<V10FoundationService>();
+                    HomePermissionAuditReader platformAudit = async token =>
+                    {
+                        var runtime = await foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+                        return await V10PermissionActivityProjection.ReadAsync(runtime, token).ConfigureAwait(false);
+                    };
                     var activity = new HavenOS.Home.PermissionsTrustNotifications.HomePermissionActivitySource(
-                        _home.Permissions, _home.Profiles, actor);
-                    return new HomeEventsDestinationPage(new HomeEventsService([activity], activity),
-                        token => AdmitHomeAsync(request, token));
+                        _home.Permissions, _home.Profiles, actor, platformAudit);
+                    HomeEventsDestinationPage? eventsPage = null;
+                    var links = new HomeEventsPermissionLinkRouter(token => AdmitHomeAsync(request, token),
+                        () => IsCurrent,
+                        (address, settlement) => _workspace is { } workspace &&
+                            workspace.QueueNavigation(new(request.TabId, address, OpenInNewTab: false), settlement),
+                        () => eventsPage?.WhenActionsIdleAsync() ?? Task.CompletedTask);
+                    eventsPage = new HomeEventsDestinationPage(new HomeEventsService([activity], activity),
+                        token => AdmitHomeAsync(request, token), links);
+                    return eventsPage;
                 },
                 settings: request => new HomeSettingsDestinationPage(actualTheme,
                     token => AdmitHomeSettingsAsync(request, token), _services.GetRequiredService<DulcheLocalClient>(),
