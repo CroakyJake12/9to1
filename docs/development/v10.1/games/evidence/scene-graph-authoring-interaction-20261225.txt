@@ -94,3 +94,19 @@ file state was verified by reading the canonical files on disk afterwards. Scree
 - Release `Haven.Desktop` and `GamesCanonicalAcceptance` builds: 0 errors.
 - `scene_graph_acceptance.py`: `SCENE_GRAPH_ACCEPTANCE=PASS scenes=1 entities=20 assets=19`.
 - `acceptance.py`: `ACCEPTANCE=PASS`.
+
+8. Additional gallery tiles with the hidden live UE6 session
+-------------------------------------------------------------
+- Header **Create → Sound → PGC Audio (MetaSound)**, name `Pulse`, **Create**: canonical
+  `assets/audio/pulse.9metasound.json` written and native
+  `Plugins/OrbitForgeGame/Content/9to1/Audio/Pulse.uasset` (`MetaSoundSource`) created while the
+  UE6 editor session was hidden with Back to project (`sg-sound-pgc-create-form-20261225.png`,
+  `sg-sound-pgc-native-created-20261225.png`).
+- Header **Create → Mesh → Modelled Mesh**, name `CrateMesh`, **Create**: canonical
+  `assets/meshes/cratemesh.obj` (cube with `vt` UVs) written and the bridge imported it through
+  Interchange into native
+  `Plugins/OrbitForgeGame/Content/9to1/Meshes/CrateMesh.uasset` (`StaticMesh`); notice: "Created
+  mesh asset CrateMesh at assets/meshes/cratemesh.obj. UE6 native StaticMesh created at
+  /OrbitForgeGame/9to1/Meshes/CrateMesh." (`sg-mesh-modelled-create-form-20261225.png`,
+  `sg-mesh-modelled-native-created-20261225.png`). The hidden session was then resumed and closed
+  cleanly with Close session.
