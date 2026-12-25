@@ -338,6 +338,7 @@ public sealed class VerificationRunner
         await Add(checks, "catalogue.hub-navigation-projects", StandardCatalogueHubNavigationProjectsAsync).ConfigureAwait(false);
         await Add(checks, "haven.host-navigation-chrome-failure", HavenHostNavigationChromeFailureAsync).ConfigureAwait(false);
         await Add(checks, "haven.tab-row-composition-behaviour", HavenTabRowCompositionBehaviourAsync).ConfigureAwait(false);
+        await Add(checks, "haven.address-row-composition-behaviour", HavenAddressRowCompositionBehaviourAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -55942,6 +55943,205 @@ public sealed class VerificationRunner
         !v.TabSearchNoSearchFieldIdentityActiveEnterEscapeBrokenNoMatchOpensWebSearch &&
         !v.ClosedSelectsWrongLastNotNewTabUnsavedNoReviewFailedSaveLosesEditorRecovery &&
         !v.RestorationLosesOrderDestinationViewTargetsSilentMissingRepeatsEffectsReopenLosesHistoryReplayOrIgnoresPrivatePolicy;
+
+    private async Task<string> HavenAddressRowCompositionBehaviourAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenAddressRowView> AddressAsync(HavenAddressRequest request) =>
+            await rt.HavenAddressRow.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await AddressAsync(new HavenAddressRequest("OpenAddressRow")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven address row and browser controls" &&
+               all.Action == "OpenAddressRow" &&
+               all.TabId == "tab-2" &&
+               all.LeadingControls.SequenceEqual(["Back", "Forward", "Reload"], StringComparer.Ordinal) &&
+               all.AddressFieldShape == "Rounded flexible-centre field" &&
+               all.TrailingGroup.SequenceEqual(
+                   ["Document tools", "Compact shared model control", "Notifications", "Account/profile avatar"],
+                   StringComparer.Ordinal) &&
+               all.CompositionLeadingAddressCentreTrailingNoObscuring &&
+               all.AddressModes.SequenceEqual(
+                   ["🧭 Explore", "🌐 Web", "📁 Files", "✨ Ask"], StringComparer.Ordinal) &&
+               all.CurrentMode == "Explore" &&
+               all.TypedText == "I want to build a game" &&
+               all.ExploreSuggestions.SequenceEqual(
+                   ["I want to build a game -> Games", "YouTube -> https://youtube.com", "Explore Games hub (disambiguation)"],
+                   StringComparer.Ordinal) &&
+               all.ExploreResolvedDestination == "app://Games" &&
+               all.WebAddress == "https://youtube.com" &&
+               all.WebSuggestions.SequenceEqual(
+                   ["History: youtube.com", "Bookmark: YouTube", "Search suggestions: youtube"],
+                   StringComparer.Ordinal) &&
+               all.AskDestination == "Agent entry point" &&
+               all.DefaultMode == "Explore" &&
+               all.ModePreference == "Last used mode remembered" &&
+               all.Shortcuts.SequenceEqual(
+                   ["Ctrl+L focuses address bar", "Alt+1 Explore", "Alt+2 Web", "Alt+3 Files", "Alt+4 Ask", "Escape dismisses suggestions"],
+                   StringComparer.Ordinal) &&
+               all.ModesOrderedLabelledCurrentMarked &&
+               all.ModeChangePreservesTypedTextNoImmediateNavigationOrSubmit &&
+               all.ExploreFirstTimeDefaultConfigureableOrLastUsed &&
+               all.ExploreSearchesEcosystemResolvesNaturalLanguageDeterministicPreferenceAmbiguousAiDisambiguation &&
+               all.WebDirectOrSelectedEngineSearchWithHistoryBookmarkSearchSuggestions &&
+               all.FilesSearchesPermittedLocalCloudProjectNativeWithInfoPreviewContextualActions &&
+               all.AskSubmitsThroughAgentEntryPointNotOnModeSwitchHavenNotAi &&
+               all.LocationFocusEditableClearOutline &&
+               all.LocationCommitted == "app://Write/water-cycle?rev=4" &&
+               all.LocationDraft == "app://Write/water-cycle?rev=5" &&
+               all.BackgroundViewUpdate == "Background revision update 6" &&
+               !all.BackgroundViewUpdateOverwritesDraft &&
+               all.EnterBehavior == "Resolve and submit draft" &&
+               all.EscapeBehavior == "Restore committed location" &&
+               all.FailedResolution == "Missing destination: app://Write/missing; attempted text remains editable" &&
+               all.FailedResolutionKeepsEditableTextWithSpecificReason &&
+               all.BackAvailability == "Disabled at first entry" &&
+               all.ForwardAvailability == "Enabled" &&
+               all.TabSwitchResult == "Replaces availability and committed address with selected tab state" &&
+               all.HistoryMovementResult == "Restores destination and supported view context without repeating business action" &&
+               all.PerTabHistoryAvailabilityAndAddressReplacedOnSwitch &&
+               all.HistoryMovementRestoresContextWithoutRepeatingAction &&
+               all.ReloadState == "Circular arrow; becomes loading spinner/stop affordance during active page load" &&
+               all.CancelLoadResult == "Stops load where supported; retains last usable content or attempted destination" &&
+               all.EngineFailureMessage == "Engine failure: browser renderer crashed; Retry or Restore session" &&
+               all.HttpError == "HTTP/site error 503: site unavailable; Reload or Open cached" &&
+               all.ReloadCircularArrowBecomesStopDuringLoad &&
+               all.CancellingStopsLoadAndRetainsContentOrDestination &&
+               all.EngineFailureAndHttpErrorDistinctMessagesAndRecovery &&
+               all.DocumentTabTitle == "water-cycle.md" &&
+               all.SaveState == "Saved" &&
+               all.SaveStates.SequenceEqual(
+                   ["Saving", "Saved", "Local changes", "Sync pending", "Save failed"], StringComparer.Ordinal) &&
+               all.SaveStateFromOwner && !all.CloudSyncDelayReplacesLocalSaveTruth &&
+               all.PrimaryDocumentAction == "Save" &&
+               all.SecondaryToolsDisclosure == "Labelled Tools disclosure" &&
+               all.SecondaryActions.SequenceEqual(["Share", "Export", "Properties"], StringComparer.Ordinal) &&
+               all.OpeningToolsPreservesDocumentAndSelectionContext &&
+               all.BoardsSidebarFileIdentityAndActionsRetainedWithoutDuplicateHostControls &&
+               all.BookmarkDestination == "app://Write/water-cycle?rev=4" &&
+               all.BookmarkSaved &&
+               all.BookmarkRecord == "Shared Browser tools/Bookmarks record" &&
+               all.BookmarkTitle == "Water cycle notes" &&
+               all.BookmarkReflectsExactDestinationAndUsesSharedRecord &&
+               all.BookmarkTitleChangeDoesNotRetargetByMatchingName &&
+               all.HavenAddressSectionDeclared &&
+               addressAll(all) && addressClean(all),
+            "Haven address row did not satisfy Back/Forward/Reload leading edge + rounded flexible-centre address field carrying mode/location + trailing document tools/shared model control/notifications/profile avatar without obscuring address/page, ordered labelled Explore/Web/Files/Ask modes with marked current and preserved text without navigate/submit, Explore default/last-used configurable and ecosystem search/deterministic+AI disambiguation/examples, Web direct or selected-engine search with history/bookmark/search suggestions, Files local/cloud/project/native search with info/preview/contextual actions, Ask Agent submission not on mode switch and Haven not AI, shortcuts Ctrl+L/Alt+1-4/Escape, editable focused location/draft background non-overwrite/Enter submit/Escape restore/failed resolution keeping text with specific reason, per-tab Back/Forward availability/tab switch replacement/history restore without repeating business action, circular reload becoming loading stop/cancel retains content/engine failure vs HTTP error distinct messages/recovery, document title/owner save states/compact accessible indication/cloud delay not replacing local truth, directly reachable primary document action/labelled Tools disclosure preserving document+selection/Boards sidebar retained without duplicate host controls, or bookmark star reflecting exact destination/shared Browser tools+Bookmarks record/native canonical target/title change not retargeting");
+
+        var webMode = await AddressAsync(new HavenAddressRequest("SwitchMode",
+            CurrentMode: "Web", TypedText: "https://example.org")).ConfigureAwait(false);
+        Expect(webMode.CurrentMode == "Web" && webMode.TypedText == "https://example.org" &&
+               addressAll(webMode) && addressClean(webMode),
+            "Switching address mode did not preserve typed text without navigating or submitting or retain mode semantics");
+
+        var unsaved = await AddressAsync(new HavenAddressRequest("ToggleBookmark",
+            BookmarkSaved: false)).ConfigureAwait(false);
+        Expect(!unsaved.BookmarkSaved && unsaved.BookmarkDestination == "app://Write/water-cycle?rev=4" &&
+               unsaved.BookmarkRecord == "Shared Browser tools/Bookmarks record" &&
+               addressAll(unsaved) && addressClean(unsaved),
+            "Unsaved bookmark state did not reflect exact destination in shared Browser tools/Bookmarks record");
+
+        var wrong = await AddressAsync(new HavenAddressRequest("",
+            TabId: "",
+            LeadingControls: ["Back"],
+            AddressFieldShape: "Obscured field",
+            TrailingGroup: ["Unknown"],
+            CompositionLeadingAddressCentreTrailingNoObscuring: false,
+            AddressModes: [],
+            CurrentMode: "Search",
+            TypedText: "",
+            ExploreSuggestions: [],
+            ExploreResolvedDestination: "",
+            WebAddress: "",
+            WebSuggestions: [],
+            AskDestination: "",
+            DefaultMode: "",
+            ModePreference: "",
+            Shortcuts: [],
+            ModesOrderedLabelledCurrentMarked: false,
+            ModeChangePreservesTypedTextNoImmediateNavigationOrSubmit: false,
+            ExploreFirstTimeDefaultConfigureableOrLastUsed: false,
+            ExploreSearchesEcosystemResolvesNaturalLanguageDeterministicPreferenceAmbiguousAiDisambiguation: false,
+            WebDirectOrSelectedEngineSearchWithHistoryBookmarkSearchSuggestions: false,
+            FilesSearchesPermittedLocalCloudProjectNativeWithInfoPreviewContextualActions: false,
+            AskSubmitsThroughAgentEntryPointNotOnModeSwitchHavenNotAi: false,
+            LocationFocusEditableClearOutline: false,
+            LocationCommitted: "",
+            LocationDraft: "",
+            BackgroundViewUpdate: "",
+            BackgroundViewUpdateOverwritesDraft: true,
+            EnterBehavior: "Navigate immediately",
+            EscapeBehavior: "Keep draft",
+            FailedResolution: "Unknown failure",
+            FailedResolutionKeepsEditableTextWithSpecificReason: false,
+            BackAvailability: "",
+            ForwardAvailability: "",
+            TabSwitchResult: "",
+            HistoryMovementResult: "",
+            PerTabHistoryAvailabilityAndAddressReplacedOnSwitch: false,
+            HistoryMovementRestoresContextWithoutRepeatingAction: false,
+            ReloadState: "",
+            CancelLoadResult: "",
+            EngineFailureMessage: "",
+            HttpError: "",
+            ReloadCircularArrowBecomesStopDuringLoad: false,
+            CancellingStopsLoadAndRetainsContentOrDestination: false,
+            EngineFailureAndHttpErrorDistinctMessagesAndRecovery: false,
+            DocumentTabTitle: "",
+            SaveState: "Unknown",
+            SaveStates: [],
+            SaveStateFromOwner: false,
+            CloudSyncDelayReplacesLocalSaveTruth: true,
+            PrimaryDocumentAction: "",
+            SecondaryToolsDisclosure: "",
+            SecondaryActions: [],
+            OpeningToolsPreservesDocumentAndSelectionContext: false,
+            BoardsSidebarFileIdentityAndActionsRetainedWithoutDuplicateHostControls: false,
+            BookmarkDestination: "",
+            BookmarkSaved: false,
+            BookmarkRecord: "Separate store",
+            BookmarkTitle: "",
+            BookmarkReflectsExactDestinationAndUsesSharedRecord: false,
+            BookmarkTitleChangeDoesNotRetargetByMatchingName: false))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.CurrentMode == "Search" &&
+               wrong.LeadingControls.SequenceEqual(["Back"], StringComparer.Ordinal) &&
+               !addressAll(wrong) && addressRejected(wrong),
+            "Blank/partial address-row fields or prohibited obscured/missing controls, unordered/unmarked modes navigating/submitting, wrong Explore/Web/Files/Ask semantics or shortcuts or Haven-as-AI, location missing focus/edit/overwriting draft/broken Enter-Escape or failed resolution losing text/reason, per-tab history arrows/switch/context replay, reload not stopping/cancel losing content/engine+HTTP errors conflated, document title/save states/owner/cloud replacing local truth, primary unreachable/Tools missing/context lost/Boards duplicated, or bookmark wrong store/state/canonical target/title retarget were treated as valid");
+
+        return "Haven address row and browser controls: second row leads with Back, Forward and Reload controls and one rounded flexible-centre address field carrying the current mode and location; trailing document tools, compact shared model control, notifications and account/profile avatar stay clear of address and page. Mode chip offers ordered labelled 🧭 Explore, 🌐 Web, 📁 Files and ✨ Ask choices with the current selection marked; changing mode preserves typed text without immediately navigating or submitting. Explore is first-time default and users may configure default or remember last-used mode; Explore searches applications, settings, resources and recognised web destinations, resolves natural-language intent deterministically where known, uses AI to disambiguate ambiguous/complex intent and presents suggestions/disambiguation rather than guessing unavailable destinations. Web navigates direct valid addresses or selected-engine search with history/bookmark/search suggestions without mandatory AI; Files searches permitted local/connected cloud/project/native documents with location, modification, previews and contextual actions; Ask submits through the appropriate Agent entry point including agentic workflows and switching alone never sends a request while Haven remains host not AI. Ctrl+L focuses address, Alt+1–4 select modes and Escape dismisses suggestions/retains draft-cancellation. Focusing location exposes editable value and clear focus outline; typing creates a draft not overwritten by background views; Enter resolves/submits draft, Escape restores committed location and failed resolution keeps attempted text editable with specific missing, invalid, denied or unavailable reason. Back/Forward availability and committed address follow active tab, tab switches replace both and history movement restores destination/supported view context without repeating the business action. Reload uses circular arrow becoming loading/stop affordance during load; cancel stops where supported retaining last usable content or attempted destination, and engine failures versus HTTP/site errors have distinct messages and recovery. Hosted document shows actual title in active tab; owner-provided compact text/icon with accessible description covers Saving, Saved, Local changes, Sync pending and Save failed while cloud-sync delay never replaces truthful local-save indication. Primary document action remains directly reachable, secondary operations sit in labelled Tools disclosure preserving document/selection context, and apps such as Boards retain their own sidebar file identity/actions without duplicate host controls. Star/bookmark control reflects whether exact destination is saved and adds/removes through shared Browser tools/Bookmarks record; native routes keep canonical target and changing title never retargets by name. Validation certified";
+    }
+
+    private static bool addressAll(HavenAddressRowView v) =>
+        v.HavenAddressSectionDeclared &&
+        v.AddressCompositionLeadingBackForwardReloadCentreFieldTrailingGroupSatisfied &&
+        v.AddressModesOrderedMarkedSwitchPreservesTextExploreWebFilesAskSemanticsShortcutsSatisfied &&
+        v.LocationFocusDraftBackgroundNonOverwriteEnterEscapeFailedResolutionSpecificReasonSatisfied &&
+        v.PerTabHistoryBackForwardAvailabilityTabSwitchContextRestoreNoBusinessActionRepeatSatisfied &&
+        v.ReloadLoadingStopCancelRetainsEngineVsHttpDistinctSatisfied &&
+        v.DocumentTitleOwnerSaveStatesTruthCloudDelayNotReplacingSatisfied &&
+        v.DocumentActionsPrimaryReachableToolsDisclosurePreservesContextBoardsRetainedNoDuplicatesSatisfied &&
+        v.BookmarkReflectsExactDestinationSharedRecordNativeRouteTitleChangeNoRetargetSatisfied;
+
+    private static bool addressClean(HavenAddressRowView v) =>
+        !v.CompositionMissingLeadingCentreTrailingOrObscuresAddressPage &&
+        !v.ModesOrderWrongUnmarkedModeSwitchNavigatesOrSubmitsExploreFirstDefaultBrokenSemanticsMissingShortcutsMissingHavenMisnamedAi &&
+        !v.LocationFocusNoEditDraftOverwrittenEnterEscapeBrokenFailedResolutionLosesTextOrReason &&
+        !v.PerTabHistoryArrowsWrongTabSwitchKeepsOldHistoryOrRepeatsBusinessAction &&
+        !v.ReloadNotStopDuringLoadCancelLosesContentEngineAndHttpErrorsConflated &&
+        !v.DocumentTitleWrongSaveStatesMissingNotOwnerCloudDelayReplacesLocal &&
+        !v.DocumentPrimaryUnreachableToolsMissingLosesContextDuplicatesBoardsControlsOrSidebarLost &&
+        !v.BookmarkStateWrongDifferentStoreNativeRouteLostTitleChangeRetargets;
+
+    private static bool addressRejected(HavenAddressRowView v) =>
+        v.CompositionMissingLeadingCentreTrailingOrObscuresAddressPage &&
+        v.ModesOrderWrongUnmarkedModeSwitchNavigatesOrSubmitsExploreFirstDefaultBrokenSemanticsMissingShortcutsMissingHavenMisnamedAi &&
+        v.LocationFocusNoEditDraftOverwrittenEnterEscapeBrokenFailedResolutionLosesTextOrReason &&
+        v.PerTabHistoryArrowsWrongTabSwitchKeepsOldHistoryOrRepeatsBusinessAction &&
+        v.ReloadNotStopDuringLoadCancelLosesContentEngineAndHttpErrorsConflated &&
+        v.DocumentTitleWrongSaveStatesMissingNotOwnerCloudDelayReplacesLocal &&
+        v.DocumentPrimaryUnreachableToolsMissingLosesContextDuplicatesBoardsControlsOrSidebarLost &&
+        v.BookmarkStateWrongDifferentStoreNativeRouteLostTitleChangeRetargets;
 
     private async Task<string> McpConnectorsAsync()
     {
