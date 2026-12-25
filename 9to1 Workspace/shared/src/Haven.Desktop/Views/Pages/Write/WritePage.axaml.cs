@@ -113,6 +113,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _route.AiApplyRequested += OnAiApplyRequested;
         _route.AiRejectRequested += OnAiRejectRequested;
         _route.NewRequested += OnNewRequested;
+        _route.OpenRequested += OnOpenRequested;
         _route.ImportRequested += OnImportRequested;
         _route.ExportRequested += OnExportRequested;
         _route.SaveRequested += OnSaveRequested;
@@ -207,6 +208,8 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         try
         {
             await RefreshDocumentsAsync(cancellationToken);
+            if (!CanPublishOriginal) return;
+            RefreshTemplates();
             if (!CanPublishOriginal) return;
             if (_initialDocumentId is { } initialDocumentId)
             {
@@ -1168,6 +1171,153 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
     private async Task OnNextRequestedCoreAsync(object? sender, EventArgs e) =>
         await RunBusyAsync(() => MoveAsync(1), "open the next document");
 
+    private void OnOpenRequested(object? sender, EventArgs e) => RunOriginalEvent(() => OnOpenRequestedCoreAsync(sender, e));
+
+    private async Task OnOpenRequestedCoreAsync(object? sender, EventArgs e) =>
+        await RunBusyAsync(PickOpenAsync, "open a Write document");
+
+    private async Task PickOpenAsync()
+    {
+        var top = TopLevel.GetTopLevel(this);
+        if (top?.StorageProvider is null)
+        {
+            Publish(() => _route.SetStatus("Open isn’t available from this platform surface."));
+            return;
+        }
+        var files = await ObserveOriginalAsync(() => top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Open Write document",
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("9to1 Write document") { Patterns = ["*" + WriteNativeDocumentPackageMetadata.Extension] }]
+        }));
+        var file = files.FirstOrDefault();
+        if (file is null || !CanPublishOriginal) return;
+        var localPath = file.TryGetLocalPath();
+        if (!string.IsNullOrWhiteSpace(localPath))
+        {
+            await OpenFromPathAsync(localPath);
+            return;
+        }
+        var extension = Path.GetExtension(file.Name);
+        var temporaryPath = Path.Combine(Path.GetTempPath(), $"haven-write-open-{Guid.NewGuid():N}{extension}");
+        try
+        {
+            var source = await ObserveOriginalAsync(() => file.OpenReadAsync());
+            await using var sourceDisposal = OwnOriginalStreamDisposal(source);
+            var target = File.Create(temporaryPath);
+            await using var targetDisposal = OwnOriginalStreamDisposal(target);
+            await ObserveOriginalAsync(() => source.CopyToAsync(target));
+            await OpenFromPathAsync(temporaryPath);
+        }
+        catch (Exception ex)
+        {
+            _work.Executing?.Retain(ex);
+            Publish(() => _route.SetStatus("Couldn’t open this document: " + ex.Message));
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath)) DeleteTemporaryFile(temporaryPath);
+        }
+    }
+
+    internal Task<bool> OpenFromPathAsync(
+        string sourcePath,
+        CancellationToken cancellationToken = default) =>
+        RunOriginalAsync(() => OpenFromPathCoreAsync(sourcePath, cancellationToken));
+
+    private async Task<bool> OpenFromPathCoreAsync(string sourcePath, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+        if (!Path.GetExtension(sourcePath).Equals(WriteNativeDocumentPackageMetadata.Extension, StringComparison.OrdinalIgnoreCase))
+        {
+            Publish(() => _route.SetStatus("Open supports Write .9to1w documents. Use Import for other file formats."));
+            return false;
+        }
+        if (_nativePackageStore is null)
+        {
+            Publish(() => _route.SetStatus("Opening .9to1w documents is unavailable because the package service is not registered."));
+            return false;
+        }
+        var document = Document;
+        var documentId = document?.Id;
+        var generation = _editGeneration;
+        bool IsOriginalEditor() => ReferenceEquals(Document, document) && Document?.Id == documentId && _editGeneration == generation;
+        if (document is not null && (_dirty || document.Recovery.HasUnsavedRecovery) &&
+            !await PreserveCurrentAsync("Autosave before open", cancellationToken))
+            return false;
+        if (!CanPublishOriginal) return false;
+        if (!IsOriginalEditor())
+        {
+            Publish(() => _route.SetStatus("The open document changed before opening another file. Its current content remains open."));
+            return false;
+        }
+        var version = document?.Version;
+        bool CanReplaceEditor() => IsOriginalEditor() && Document?.Version == version && !_dirty && Document?.Recovery.HasUnsavedRecovery != true;
+        try
+        {
+            var package = await ObserveOriginalAsync(() => _nativePackageStore.OpenAsync(sourcePath, cancellationToken));
+            if (!package.IsSuccess)
+            {
+                var error = package.Error;
+                Publish(() => _route.SetStatus(error is null
+                    ? "Couldn’t open this document because the package service returned no document."
+                    : $"Couldn’t open this document ({error.Code}): {error.Message}"));
+                return false;
+            }
+            var opened = package.Value ?? throw new InvalidDataException("The native package service returned no document.");
+            if (!CanPublishOriginal) return false;
+            if (!CanReplaceEditor())
+            {
+                Publish(() => _route.SetStatus("The open document changed while this file was loading. Its current content remains open; save your changes and retry."));
+                return false;
+            }
+            if (_documents.Any(item => item.Id == opened.Id))
+            {
+                if (!await OpenDocumentByIdAsync(opened.Id, cancellationToken, saveBeforeSwitch: false)) return false;
+                Publish(() => _route.SetStatus($"Opened '{opened.Title}' from the local library."));
+                return true;
+            }
+            opened.Version = 0;
+            opened.UpdatedAt = DateTimeOffset.UtcNow;
+            opened.Recovery = new NotesRecoveryState();
+            opened.Revisions.Add(new NotesRevision
+            {
+                Kind = NotesRevisionKind.Imported,
+                Summary = "Opened " + Path.GetFileName(sourcePath),
+                Author = Environment.UserName,
+                CreatedAt = opened.UpdatedAt
+            });
+            var save = await ObserveOriginalAsync(() => _repository.SaveAsync(opened, "Opened " + Path.GetFileName(sourcePath), cancellationToken));
+            opened.Version = save.Version;
+            await RefreshDocumentsAsync(cancellationToken);
+            if (!CanPublishOriginal) return false;
+            if (!CanReplaceEditor())
+            {
+                Publish(() => _route.SetStatus("Opened the document in the library, but the current document changed before it could be shown."));
+                return false;
+            }
+            Document = opened;
+            _hasCanonicalSave = true;
+            _canonicalFilePath = null;
+            _documentIndex = IndexOfDocument(opened.Id);
+            _dirty = false;
+            Publish(() => _route.SetDocument(opened, _documentIndex, _documents.Count));
+            Publish(() => _route.SetStatus($"Opened {Path.GetFileName(sourcePath)}"));
+            Publish(() => _bus.Fire("Write.Document.Opened"));
+            return true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _work.Executing?.Retain(ex);
+            Publish(() => _route.SetStatus("Couldn’t open this document: " + ex.Message));
+            return false;
+        }
+    }
+
     private void OnImportRequested(object? sender, EventArgs e) => RunOriginalEvent(() => OnImportRequestedCoreAsync(sender, e));
 
     private async Task OnImportRequestedCoreAsync(object? sender, EventArgs e) =>
@@ -1889,6 +2039,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _route.AiApplyRequested -= OnAiApplyRequested;
         _route.AiRejectRequested -= OnAiRejectRequested;
         _route.NewRequested -= OnNewRequested;
+        _route.OpenRequested -= OnOpenRequested;
         _route.ImportRequested -= OnImportRequested;
         _route.ExportRequested -= OnExportRequested;
         _route.SaveRequested -= OnSaveRequested;
