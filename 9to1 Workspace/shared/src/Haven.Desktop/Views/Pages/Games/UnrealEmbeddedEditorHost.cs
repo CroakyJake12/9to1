@@ -8,26 +8,35 @@ namespace Haven.Desktop.Views.Pages.Games;
 
 /// <summary>Hosts the exact UnrealEditor process launched for the open project as
 /// a native X11 child inside the 9to1 Games surface. Only a window whose
-/// _NET_WM_PID equals the process started by 9to1 is adopted; no window is
-/// chosen by title. The editor keeps its own renderer, input and process; this
-/// host only reparents/resizes the native window.</summary>
+/// NET_WM_PID equals the process started by 9to1 is adopted; the main editor
+/// window is chosen by size among that process's top-level windows (never by an
+/// unrelated window or title-only heuristic). The editor keeps its own renderer,
+/// input and process; this host only reparents/resizes the native window.
+/// Auxiliary top-level editor windows (for example the separate Content Browser
+/// window) stay inside the host or are kept unmapped so they cannot cover the 9to1
+/// interface. Suspend() hides the adopted editor window while keeping its XID so it
+/// can be reparented back when the editor view is shown again.</summary>
 internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
 {
     private IPlatformHandle? _handle;
     private X11Attachment? _attachment;
-    private bool _attached, _disposed;
+    private bool _attached, _disposed, _suspended;
 
     public event EventHandler? StateChanged;
     public bool IsReady => _handle is { HandleDescriptor: "XID" } && _attached && IsEffectivelyVisible;
     public bool HasAttachedEditor => _attachment is { IsAttached: true };
     public int AttachedPid { get; private set; }
+    /// <summary>Layout size of the surrounding viewport cell. Used before the
+    /// native host is made visible (a hidden control has zero bounds, so it cannot
+    /// supply its own target size while the editor window is being adopted).</summary>
+    public (int Width, int Height) FallbackSize { get; set; }
 
     public UnrealEmbeddedEditorHost()
     {
         Focusable = true;
         SizeChanged += (_, _) =>
         {
-            if (_attachment is { IsAttached: true } attachment)
+            if (!_suspended && _attachment is { IsAttached: true } attachment)
             {
                 var bounds = Bounds;
                 var scaling = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
@@ -56,7 +65,10 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
     {
         if (ReferenceEquals(_handle, control))
         {
-            try { _attachment?.Detach(); } catch (Exception) { }
+            if (!_suspended)
+            {
+                try { _attachment?.Detach(); } catch (Exception) { }
+            }
             _handle = null;
             _attached = false;
         }
@@ -90,6 +102,7 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
                 if (_attachment.TryAttach(process.Id, _handle.Handle, size.Width, size.Height))
                 {
                     AttachedPid = process.Id;
+                    _suspended = false;
                     StateChanged?.Invoke(this, EventArgs.Empty);
                     return true;
                 }
@@ -100,8 +113,28 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
         return false;
     }
 
+    /// <summary>Hides the adopted editor window without killing the editor or losing
+    /// its window identity. Call <see cref="AttachAsync"/> to bring it back when the
+    /// editor view is shown again.</summary>
+    public void Suspend()
+    {
+        _suspended = true;
+        try { _attachment?.Suspend(); } catch (Exception) { }
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Keeps auxiliary top-level windows of the adopted editor process (Content
+    /// Browser, notification dialogs) out of the way of the 9to1 CUI. The editor's own
+    /// in-window panels (Content Drawer, Output Log, Details) remain fully usable.</summary>
+    public void HideSecondaryWindows()
+    {
+        if (AttachedPid <= 0) return;
+        try { _attachment?.HideSecondaryWindows(AttachedPid); } catch (Exception) { }
+    }
+
     public void Detach()
     {
+        _suspended = false;
         try { _attachment?.Detach(); } catch (Exception) { }
         AttachedPid = 0;
         StateChanged?.Invoke(this, EventArgs.Empty);
@@ -109,10 +142,15 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
 
     private (int Width, int Height) NativeSize()
     {
-        var scaling = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
-        var width = (int)Math.Round(Bounds.Width * scaling);
-        var height = (int)Math.Round(Bounds.Height * scaling);
-        return width is >= 32 and <= 8192 && height is >= 32 and <= 8192 ? (width, height) : (0, 0);
+        if (IsEffectivelyVisible)
+        {
+            var scaling = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+            var width = (int)Math.Round(Bounds.Width * scaling);
+            var height = (int)Math.Round(Bounds.Height * scaling);
+            if (width is >= 32 and <= 8192 && height is >= 32 and <= 8192) return (width, height);
+        }
+        var fallback = FallbackSize;
+        return fallback.Width is >= 32 and <= 8192 && fallback.Height is >= 32 and <= 8192 ? fallback : (0, 0);
     }
 
     public void Dispose()
@@ -127,14 +165,14 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
 
     private sealed class X11Attachment : IDisposable
     {
-        private nint _display, _pidAtom, _child, _previousErrorHandler;
+        private nint _display, _pidAtom, _netWmNameAtom, _utf8StringAtom, _child, _previousErrorHandler;
         private int _pid;
-        private bool _disposed;
+        private bool _disposed, _suspended;
         private readonly XErrorHandler _errorHandler;
 
         private delegate int XErrorHandler(nint display, nint errorEvent);
 
-        public bool IsAttached => _child != 0 && _display != 0;
+        public bool IsAttached => _child != 0 && _display != 0 && !_suspended;
 
         public X11Attachment()
         {
@@ -148,41 +186,84 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
             if (_display == 0) throw new InvalidOperationException("The native X11 connection could not be opened.");
             _previousErrorHandler = XSetErrorHandler(Marshal.GetFunctionPointerForDelegate(_errorHandler));
             _pidAtom = XInternAtom(_display, "_NET_WM_PID", false);
+            _netWmNameAtom = XInternAtom(_display, "_NET_WM_NAME", false);
+            _utf8StringAtom = XInternAtom(_display, "UTF8_STRING", false);
             if (_pidAtom == 0) throw new InvalidOperationException("The native process identity property is unavailable.");
         }
 
         public bool TryAttach(int pid, nint host, int width, int height)
         {
             if (_disposed || _display == 0) throw new ObjectDisposedException(nameof(X11Attachment));
+            if (_child != 0)
+            {
+                // Returning to the editor view after Suspend(): the same editor window is
+                // reparented into the (possibly rebuilt) host handle and shown again.
+                if (Pid(_child) != pid) { _child = 0; return false; }
+                return AttachTo(pid, host, width, height);
+            }
             _pid = pid;
             var root = XDefaultRootWindow(_display);
-            var queue = new Queue<(nint Window, int Depth)>();
-            queue.Enqueue((root, 0));
-            var seen = new HashSet<nint>();
-            var visited = 0;
-            while (queue.Count > 0 && visited++ < 4096)
+            nint chosen = 0;
+            long bestArea = 0;
+            foreach (var window in Children(root))
             {
-                var (window, depth) = queue.Dequeue();
-                if (!seen.Add(window)) continue;
-                if (window != root && window != host && Pid(window) == pid)
-                {
-                    if (Parent(window) != host)
-                        XReparentWindow(_display, window, host, 0, 0);
-                    XMoveResizeWindow(_display, window, 0, 0, (uint)width, (uint)height);
-                    XMapWindow(_display, window);
-                    XSync(_display, false);
-                    if (Parent(window) != host || Pid(window) != pid) return false;
-                    _child = window;
-                    return true;
-                }
-                if (depth >= 4) continue;
-                foreach (var child in Children(window))
-                {
-                    if (queue.Count + visited >= 4096) break;
-                    queue.Enqueue((child, depth + 1));
-                }
+                if (Pid(window) != pid) continue;
+                var (w, h) = Geometry(window);
+                if (w < 480 || h < 320) continue;
+                // The main editor window is titled "<Project> - Unreal Editor"; secondary
+                // windows (Message Log, Content Browser, Output Log, dialogs) can be equally
+                // large at startup, so the titled editor window takes precedence.
+                var name = WindowName(window);
+                var score = name.Contains("Unreal Editor", StringComparison.OrdinalIgnoreCase) ? 1_000_000_000_000L + (long)w * h : (long)w * h;
+                if (score > bestArea) { bestArea = score; chosen = window; }
             }
-            return false;
+            if (chosen == 0) return false;
+            _child = chosen;
+            if (!AttachTo(pid, host, width, height)) { _child = 0; return false; }
+            return true;
+        }
+
+        private bool AttachTo(int pid, nint host, int width, int height)
+        {
+            if (Parent(_child) != host)
+                XReparentWindow(_display, _child, host, 0, 0);
+            XMoveResizeWindow(_display, _child, 0, 0, (uint)width, (uint)height);
+            XMapWindow(_display, _child);
+            XRaiseWindow(_display, _child);
+            XSync(_display, false);
+            if (Parent(_child) != host || Pid(_child) != pid) return false;
+            _suspended = false;
+            return true;
+        }
+
+        public void Suspend()
+        {
+            if (_disposed || _display == 0 || _child == 0) return;
+            _suspended = true;
+            // Avalonia destroys the native control host child window when the editor
+            // overlay is hidden; X11 destroys children with their parent. Move the adopted
+            // editor window out to the root (still unmapped) so it survives until the
+            // editor view is shown again and it is reparented into the new host handle.
+            XUnmapWindow(_display, _child);
+            var root = XDefaultRootWindow(_display);
+            if (Parent(_child) != root)
+                XReparentWindow(_display, _child, root, 40, 40);
+            XFlush(_display);
+        }
+
+        public void HideSecondaryWindows(int pid)
+        {
+            if (_disposed || _display == 0) return;
+            var root = XDefaultRootWindow(_display);
+            foreach (var window in Children(root))
+            {
+                if (window == _child) continue;
+                if (Pid(window) != pid) continue;
+                var (w, h) = Geometry(window);
+                if (w < 16 || h < 16) continue;
+                XUnmapWindow(_display, window);
+            }
+            XFlush(_display);
         }
 
         public void Resize(int width, int height)
@@ -194,6 +275,7 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
 
         public void Detach()
         {
+            _suspended = false;
             if (_disposed || _display == 0 || _child == 0) return;
             try
             {
@@ -208,6 +290,30 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
             }
             catch (Exception) { }
             _child = 0;
+        }
+
+        private (int Width, int Height) Geometry(nint window)
+        {
+            try
+            {
+                if (XGetGeometry(_display, window, out _, out _, out _, out var width, out var height,
+                        out _, out _) == 0) return (0, 0);
+                return ((int)width, (int)height);
+            }
+            catch (Exception) { return (0, 0); }
+        }
+
+        private string WindowName(nint window)
+        {
+            if (_netWmNameAtom == 0 || _utf8StringAtom == 0) return "";
+            var result = XGetWindowProperty(_display, window, _netWmNameAtom, 0, 256, false, _utf8StringAtom,
+                out _, out var format, out var count, out _, out var data);
+            try
+            {
+                if (result != 0 || format != 8 || count == 0 || data == 0) return "";
+                return Marshal.PtrToStringUTF8(data, (int)Math.Min(count, 512U)) ?? "";
+            }
+            finally { if (data != 0) XFree(data); }
         }
 
         private int Pid(nint window)
@@ -266,9 +372,13 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
             out nuint count, out nuint bytesAfter, out nint propertyData);
         [DllImport("libX11.so.6")] private static extern int XQueryTree(nint display, nint window, out nint root,
             out nint parent, out nint children, out uint count);
+        [DllImport("libX11.so.6")] private static extern int XGetGeometry(nint display, nint drawable, out nint root,
+            out int x, out int y, out uint width, out uint height, out uint borderWidth, out uint depth);
         [DllImport("libX11.so.6")] private static extern int XReparentWindow(nint display, nint window, nint parent, int x, int y);
         [DllImport("libX11.so.6")] private static extern int XMoveResizeWindow(nint display, nint window, int x, int y, uint width, uint height);
         [DllImport("libX11.so.6")] private static extern int XMapWindow(nint display, nint window);
+        [DllImport("libX11.so.6")] private static extern int XUnmapWindow(nint display, nint window);
+        [DllImport("libX11.so.6")] private static extern int XRaiseWindow(nint display, nint window);
         [DllImport("libX11.so.6")] private static extern int XSync(nint display, bool discard);
         [DllImport("libX11.so.6")] private static extern int XFlush(nint display);
         [DllImport("libX11.so.6")] private static extern nint XSetErrorHandler(nint handler);

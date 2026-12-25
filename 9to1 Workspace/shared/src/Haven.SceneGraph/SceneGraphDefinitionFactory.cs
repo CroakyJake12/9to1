@@ -30,30 +30,30 @@ public static class SceneGraphDefinitionFactory
 
     public static SceneGraphPropertyDefinition Str(string name, string? value, string summary, string group = "General",
         int? max = null, int? min = null, bool runtime = false, bool editable = true)
-        => new(name, SceneGraphValueType.String(max, min), value is null ? null : Json(value), summary, group) { Runtime = runtime, Editable = editable };
+        => new(name, SceneGraphValueType.String(max, min), value is null ? null : Json(value), summary, group) { Runtime = runtime, Editable = editable && !runtime };
 
     public static SceneGraphPropertyDefinition Bool(string name, bool value, string summary, string group = "General",
         bool runtime = false, bool editable = true)
-        => new(name, SceneGraphValueType.Boolean(), Json(value), summary, group) { Runtime = runtime, Editable = editable };
+        => new(name, SceneGraphValueType.Boolean(), Json(value), summary, group) { Runtime = runtime, Editable = editable && !runtime };
 
     public static SceneGraphPropertyDefinition Num(string name, double value, string summary, string group = "General",
         double? min = null, double? max = null, string? unit = null, bool runtime = false, bool editable = true)
-        => new(name, SceneGraphValueType.Number(min, max), Json(value), summary, group) { Runtime = runtime, Editable = editable, Unit = unit };
+        => new(name, SceneGraphValueType.Number(min, max), Json(value), summary, group) { Runtime = runtime, Editable = editable && !runtime, Unit = unit };
 
     public static SceneGraphPropertyDefinition Int(string name, int value, string summary, string group = "General",
         double? min = null, double? max = null, string? unit = null, bool runtime = false, bool editable = true)
-        => new(name, SceneGraphValueType.IntegerValue(min, max), Json(value), summary, group) { Runtime = runtime, Editable = editable, Unit = unit };
+        => new(name, SceneGraphValueType.IntegerValue(min, max), Json(value), summary, group) { Runtime = runtime, Editable = editable && !runtime, Unit = unit };
 
     public static SceneGraphPropertyDefinition Enum(string name, string value, string[] choices, string summary, string group = "General",
         bool runtime = false, bool editable = true)
-        => new(name, SceneGraphValueType.Enumeration(choices), Json(value), summary, group) { Runtime = runtime, Editable = editable, Choices = choices };
+        => new(name, SceneGraphValueType.Enumeration(choices), Json(value), summary, group) { Runtime = runtime, Editable = editable && !runtime, Choices = choices };
 
     public static SceneGraphPropertyDefinition Asset(string name, string value, string kind, string summary, string group = "General")
         => new(name, SceneGraphValueType.Asset(kind), Json(value), summary, group);
 
     public static SceneGraphPropertyDefinition Vector(string name, double x, double y, double z, string summary, string group = "General",
         bool runtime = false, bool editable = true)
-        => new(name, SceneGraphValueType.Vector(), Json(new Dictionary<string, object?> { ["x"] = x, ["y"] = y, ["z"] = z }), summary, group) { Runtime = runtime, Editable = editable };
+        => new(name, SceneGraphValueType.Vector(), Json(new Dictionary<string, object?> { ["x"] = x, ["y"] = y, ["z"] = z }), summary, group) { Runtime = runtime, Editable = editable && !runtime };
 
     public static SceneGraphPropertyDefinition Color(string name, string value, string summary, string group = "General")
         => new(name, SceneGraphValueType.Color(), Json(value), summary, group);

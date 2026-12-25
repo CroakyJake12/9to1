@@ -1,0 +1,129 @@
+9to1 Games — embedded Unreal Engine 6 editor session acceptance (25 December 2026)
+==================================================================================
+
+Environment
+-----------
+- Product: built Release Haven.Desktop (`dotnet build ... -c Release`), launched from
+  `9to1 Workspace/shared/src/Haven.Desktop/bin/x64/Release/net10.0`.
+- Private Xvfb display `:91` (1600x1000), private HOME `/tmp/opencode/games-sg-home`, private
+  HAVEN_DATA_DIR `/tmp/opencode/games-sg-profile`, project `Orbit Forge`
+  (`/tmp/opencode/games-sg-home/Documents/9to1/Games/Orbit Forge`).
+- UE6 engine checkout: `/home/jacob/Documents/GitHub/9to1-games-unreal`, engine version reported by
+  the editor: `6.0.0-0+UE6`. The editor process is launched by the 9to1 product for the open
+  canonical project (`OrbitForge.uproject`) and adopted into the game's CUI workspace by PID-scoped
+  `_NET_WM_PID` lookup (never by title; no other editor session is touched).
+- A cold Derived Data Cache in the private HOME required >3 minutes of engine shader compilation on
+  the first launch. The product now waits up to 600 s with elapsed-time progress and surfaces a
+  "Start editor again" action on failure. A second launch opens the project's map directly.
+- GPU note: a second UE6 editor needs ~2-3 GB free VRAM; the earlier sandbox editor started by this
+  workstream was stopped to free its 2.7 GB. Vulkan crashes observed with <1.3 GB free VRAM were
+  environmental (reported in engine crash log), not product failures.
+
+Flow exercised (all in the real product window on :91)
+------------------------------------------------------
+1. Games → saved canonical project Orbit Forge auto-reopened after relaunch.
+2. Header **UE6 Editor** → product launched real `UnrealEditor` for `OrbitForge.uproject`
+   (`-log -nosplash -windowed -nohighdpi -resx=1280 -resy=800`), waited for the plugin handshake
+   (`Saved/9to1/editor-bridge.json`, protocol 1, per-launch 256-bit token), connected the C# bridge
+   client, adopted the X11 window into `UnrealEmbeddedEditorHost` and embedded it in the three-pane
+   workspace (Scene Tree · real UE6 editor · Inspector).
+   Evidence: `ue6-embedded-editor-20261225.png`.
+3. First opening on a brand-new project: the editor shows `Untitled` because no map exists yet.
+   Clicking **New level** calls bridge `level.create` with `/OrbitForgeGame/Maps/Main` (the
+   content-plugin map path configured as `EditorStartupMap`), creates and saves a real `.umap`.
+   On a new Scene Graph level, `scene.describe` truthfully reports "No level open for editing has a
+   scene graph" until the first entity is created; creating an entity initialises the engine
+   `ALevelEntity` root for the persistent level.
+4. **Add entity** (name `Crate`) → bridge `entity.create` without explicit class path now resolves
+   the engine's `/EntityFramework/_Verse/VNI/Entity.entity` class through the class list, creates
+   `Crate` under the level entity inside a real `FScopedTransaction`, refreshes the Scene Tree
+   (now 3 entities: LevelEntity, Entity_1, Crate), auto-selects the created entity and calls
+   `selection.set`, which is reflected in the editor.
+   Evidence: `ue6-embedded-add-entity-20261225.png`.
+5. Selecting `Entity_1` in the Scene Tree fills Transform fields from real `scene.describe`
+   translation `[250, 50, 150]` (set in step 7), rotation `{0,0,0}`, scale `[1,1,1]`, lists its real
+   native components `transform_component_0` and `capsule_mesh_component_0`, and selects it inside
+   UE6 (the editor's menu context switches to Element and the capsule gets a selection outline).
+6. Component add: choosing `capsule_mesh_component` in the Inspector class list and clicking
+   **Add** calls bridge `component.add` (`SceneGraphEditorSubsystem.add_component`) and the real
+   component appears in the entity's component list.
+   Property edit: selecting property `radius` (type double, value 34.000000) shows it in the
+   Property value field; typing `60` and clicking **Set property** calls bridge `property.set`
+   (logical descriptor name resolved to the reflected Verse property
+   `__verse_0x017FA8F0__Radius`). A fresh `scene.describe` returns
+   `radius __verse_0x017FA8F0__Radius double = 60.000000`.
+   Evidence: `ue6-embedded-property-set-20261225.png`.
+7. Transform edit: typing Position 250 / 50 / 150 and clicking **Apply transform** calls bridge
+   `entity.setTransform` (real `SetEntityTransform` transaction). A fresh `scene.describe` returns
+   `Entity_1 [250.0, 50.0, 150.0] {pitch:0,yaw:0,roll:-0.0} [1,1,1]`, and the viewport shows the
+   capsule selection outline at that location after the entity is selected.
+   Evidence: `ue6-embedded-transform-20261225.png` (fields and notice), `ue6-50.png` (selected
+   capsule wireframe in the embedded UE6 viewport).
+8. **Undo** sends the engine console command `TRANSACTION UNDO`; `scene.describe` then reports
+   `Entity_1 [0.0, 0.0, 100.0]`. **Redo** restores `[250.0, 50.0, 150.0]`.
+9. **Save** calls `LevelEditorSubsystem.save_all_dirty_levels()` / `save_current_level()`; the real
+   map file `Plugins/OrbitForgeGame/Content/Maps/Main.umap` is rewritten on disk (observed mtime and
+   size 14,965 bytes at 25 Dec 02:38) and the notice reports "Saved dirty levels in Unreal Engine 6."
+   Evidence: `ue6-42.png`.
+10. **Play**: PIE begins in the real editor (embedded editor switches to its PIE viewport and play
+    controls; `status` returns `isPlaying=True, isPaused=False`). **Pause** → `isPlaying=True,
+    isPaused=True`. **Resume** → `isPlaying=True, isPaused=False`. **Stop** → `isPlaying=False`,
+    `isPaused=False`, current level back to `/OrbitForgeGame/Maps/Main.Main:PersistentLevel`,
+    authored transform `250/50/150` and all entities preserved.
+    Evidence: `ue6-embedded-pie-playing-20261225.png`, `ue6-embedded-pie-stopped-20261225.png`.
+11. **Delete entity** on the selected `Crate`: bridge `entity.delete` removes it (fresh describe lists
+    only `LevelEntity`), the Inspector clears its selection fields (no stale values). **Undo**
+    restores `Crate` (`LevelEntity, Entity_1, Crate`) and the UE editor shows its own
+    "Undo: Delete Entity" toast; the Scene Tree refreshes to 3 entities.
+    Evidence: `ue6-63.png` (cleared inspector), `ue6-embedded-undo-restored-20261225.png`.
+12. Component remove on `Entity_1` → bridge `component.remove`; fresh describe shows only
+    `transform_component`. **Undo** restores `capsule_mesh_component` with `radius = 60.000000`
+    preserved. Evidence: `ue6-52.png`.
+13. **Close session** → bridge `quit` (`UnrealEditor` exits; process no longer present) and the CUI
+    returns to the canonical project panel. **Reopening** the UE6 Editor tab launches a fresh
+    editor on the saved map; the Scene Tree lists `LevelEntity` and `Entity_1` from disk, selecting
+    `Entity_1` shows translation `[250.0, 50.0, 150.0]` and `capsule_mesh_component` `radius =
+    60.000000` — persisted across a full editor restart.
+    Evidence: `ue6-54.png` / `ue6-55.png`.
+
+Bridge outputs captured with an independent read-only authenticated probe
+(`_NET_WM_PID`-agnostic, same per-launch token read from `Saved/9to1/editor-bridge.json`):
+- after property set: `radius __verse_0x017FA8F0__Radius double = 60.000000`,
+  `height __verse_0x0960A50__Height double = 100.000000`, `enabled ... bool = True`,
+  `collidable ... bool = True`
+- after transform: `Entity_1 [250.0, 50.0, 150.0]`
+- after undo: `Entity_1 [0.0, 0.0, 100.0]`; after redo: `[250.0, 50.0, 150.0]`
+- after delete: `['LevelEntity']`; after undo: `['LevelEntity', 'Entity_1', 'Crate']`
+- after component remove: `['transform_component']`; after undo:
+  `['transform_component', 'capsule_mesh_component']` with `radius 60.000000`
+
+Defects found and fixed during this acceptance
+-----------------------------------------------
+- 180 s handshake timeout failed on a cold shader cache; the status line remained "Starting editor"
+  after failure. Fixed: 600 s wait with progress and a truthful failure state plus retry button.
+- Window adoption was attempted only once for 25 s and the hidden native host had zero bounds, so
+  the real editor window stayed top-level. Fixed: layout-size fallback and retry adoption on each
+  1.5 s status poll; `-nohighdpi` launch argument; hide overlay while not attached.
+- Viewport control was added to grid column 0 and covered the Scene Tree. Fixed: column 1.
+- `entity.create` without `classPath` always failed because struct fields were read with
+  `_object_path`; fixed to use `_class_entry_data` and load the path.
+- Reopening the editor session after Close session threw "UnrealEmbeddedEditorHost already has a
+  visual parent Grid" (unobserved task exception; the UE6 overlay layer stayed logically visible
+  with empty content and blanked the page at the next tab click). Fixed by detaching the reused
+  native host from its previous parent and rolling back session state if surface construction
+  fails.
+- A crashed editor left the CUI status "Editor connected". Fixed: bridge poll detects connection
+  loss and moves to a closed session state with a Start editor again action.
+- After deleting the selected entity the Inspector kept stale transform/property text; fixed by
+  clearing selection fields when no entity is selected.
+- Newly created entities were not auto-selected because UE sanitises spaces to underscores in the
+  entity name; fixed by selecting the newly appeared entity id.
+
+Not yet covered by this pass
+----------------------------
+- PIE execution of 9to1 built-in shared components / canonical template materialisation onto UE6
+  entities (candidate runtime currently executes them engine-independently; native mappings are
+  metadata).
+- Native UE6 asset creation through `AssetTools` from the creation gallery (bridge commands are
+  being added next and verified separately).
+- Glow theme visual pass and keyboard traversal audit for the new UE6 editor surface.

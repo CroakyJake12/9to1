@@ -19,6 +19,7 @@ Anything outside the advertised capability list is refused.
 """
 from __future__ import annotations
 
+import json
 import os
 import queue
 import threading
@@ -37,6 +38,8 @@ CAPABILITIES = (
     "component.add", "component.remove", "component.list",
     "property.get", "property.set",
     "selection.get", "selection.set",
+    "asset.factories", "asset.create",
+    "scene.materialize",
     "undo", "redo", "quit",
 )
 
@@ -262,6 +265,57 @@ def _level_info_data(tree):
         "numChildren": int(_get(level, "num_children", "numChildren", default=0)),
         "numEntitiesExpanded": int(_get(level, "num_entities_expanded", "numEntitiesExpanded", default=0)),
     } for level in (_get(tree, "levels", default=[]) or [])]
+
+
+def _safe_asset_name(value):
+    text = "".join(ch if (ch.isalnum() or ch == "_") else "_" for ch in str(value or "").strip())
+    if not text:
+        raise CommandError("invalid_argument", "asset name must be non-empty.")
+    if text[0].isdigit():
+        text = "A_" + text
+    if len(text) > 80:
+        text = text[:80]
+    return text
+
+
+def _starter_png_bytes(width=32, height=32):
+    import struct
+    import zlib
+    rows = []
+    for y in range(height):
+        row = bytearray([0])
+        for x in range(width):
+            border = x in (0, width - 1) or y in (0, height - 1)
+            check = ((x // 4) + (y // 4)) % 2 == 0
+            row += bytes((240, 130, 70, 255) if border else ((86, 156, 214, 255) if check else (30, 42, 60, 255)))
+        rows.append(bytes(row))
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b""))
+
+
+def _starter_wav_bytes(duration_seconds, frequency_hz, one_shot):
+    import io
+    import math
+    import struct
+    import wave
+    rate = 22050
+    frames = int(rate * duration_seconds)
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as output:
+        output.setnchannels(1)
+        output.setsampwidth(2)
+        output.setframerate(rate)
+        data = bytearray()
+        for index in range(frames):
+            t = index / rate
+            envelope = 1.0
+            if one_shot:
+                envelope = max(0.0, 1.0 - t / max(duration_seconds, 0.001))
+            data += struct.pack("<h", int(11000 * envelope * math.sin(2.0 * math.pi * frequency_hz * t)))
+        output.writeframes(bytes(data))
+    return buffer.getvalue()
 
 
 class EditorAdapter:
@@ -600,6 +654,12 @@ class EditorAdapter:
             entities = [self._resolve_entity(item) for item in ids]
             self._scene_graph().select_entities(entities, None)
             return {"selected": [_object_path(item) for item in entities]}
+        if command == "asset.factories":
+            return self._asset_factories()
+        if command == "asset.create":
+            return self._asset_create(args)
+        if command == "scene.materialize":
+            return self._scene_materialize(args)
         raise CommandError("unsupported_command", f"The editor bridge does not implement '{command}' in this version.")
 
     def _resolve_property_name(self, component, name):
@@ -744,6 +804,453 @@ class EditorAdapter:
         return {"classes": classes, "matching": int(_get(listing, "num_matching_classes", "numMatchingClasses", default=len(classes))),
                 "coverageGaps": [str(gap) for gap in (_get(listing, "coverage_gaps", "coverageGaps", default=[]) or [])]}
 
+    # ---- canonical Scene Graph materialisation onto native entities -----
+    @staticmethod
+    def _default_entity_class(sg):
+        entries = sg.list_entity_classes("", 50)
+        classes = [_class_entry_data(entry) for entry in (_get(entries, "classes", default=[]) or [])]
+        classes = [entry for entry in classes if entry.get("path") and not entry.get("isPrefab")]
+        base = next((entry for entry in classes if str(entry["path"]).lower().endswith(
+            ("/script/entityframework.entity", "/script/entityframework.baseentity", ".entity"))), None)
+        chosen = base or (classes[0] if classes else None)
+        if chosen is None:
+            raise CommandError("class_missing", "No Scene Graph entity class is available in this editor session.")
+        return EditorAdapter._load_class(chosen["path"])
+
+    @staticmethod
+    def _native_property_value(value):
+        if isinstance(value, list) and len(value) == 3 and all(isinstance(item, (int, float)) and not isinstance(item, bool) for item in value):
+            return unreal.Vector(float(value[0]), float(value[1]), float(value[2]))
+        if isinstance(value, dict):
+            keys = set(value.keys())
+            if keys == {"pitch", "yaw", "roll"}:
+                try:
+                    return unreal.Rotator(pitch=float(value["pitch"]), yaw=float(value["yaw"]), roll=float(value["roll"]))
+                except TypeError:
+                    return unreal.Rotator(float(value["pitch"]), float(value["yaw"]), float(value["roll"]))
+            if keys == {"x", "y", "z", "w"}:
+                return unreal.Quat(float(value["x"]), float(value["y"]), float(value["z"]), float(value["w"]))
+            if keys == {"r", "g", "b", "a"}:
+                return unreal.LinearColor(float(value["r"]), float(value["g"]), float(value["b"]), float(value["a"]))
+        return value
+
+    def _scene_materialize(self, args):
+        entities = args.get("entities")
+        if not isinstance(entities, list) or not entities:
+            raise CommandError("invalid_argument", "scene.materialize needs a non-empty 'entities' array.")
+        if len(entities) > 2000:
+            raise CommandError("invalid_argument", "scene.materialize accepts at most 2000 entities per call.")
+        sg = self._scene_graph()
+        prepared = []
+        keys = {}
+        for index, raw in enumerate(entities):
+            if not isinstance(raw, dict):
+                raise CommandError("invalid_argument", f"entities[{index}] must be an object.")
+            name = str(raw.get("name", "")).strip()
+            if not name:
+                raise CommandError("invalid_argument", f"entities[{index}] needs a non-empty name.")
+            key = str(raw.get("key") or name)
+            if key in keys:
+                raise CommandError("invalid_argument", f"Duplicate entity key '{key}'.")
+            keys[key] = index
+            prepared.append({
+                "key": key,
+                "name": name,
+                "parent_key": raw.get("parentKey"),
+                "transform": _make_transform(raw.get("transform") or {
+                    "location": [0.0, 0.0, 0.0], "rotation": {"pitch": 0.0, "yaw": 0.0, "roll": 0.0}, "scale": [1.0, 1.0, 1.0]}),
+                "components": raw.get("components") or [],
+            })
+        for item in prepared:
+            parent_key = item["parent_key"]
+            if parent_key is not None and parent_key not in keys:
+                raise CommandError("invalid_argument", f"Entity '{item['key']}' references unknown parentKey '{parent_key}'.")
+        # Stable topological order for parent/child creation.
+        ordered = []
+        done = set()
+        remaining = list(prepared)
+        while remaining:
+            progressed = False
+            for item in list(remaining):
+                parent_key = item["parent_key"]
+                if parent_key is None or parent_key in done:
+                    ordered.append(item)
+                    done.add(item["key"])
+                    remaining.remove(item)
+                    progressed = True
+            if not progressed:
+                raise CommandError("invalid_argument", "Entity parentKey references form a cycle.")
+        entity_class = self._default_entity_class(sg)
+        existing = {}
+        try:
+            tree = sg.describe_world(None, -1, 5000, False, False, False, False)
+            counts = {}
+            for desc in (_get(tree, "entities", default=[]) or []):
+                info = _get(desc, "entity")
+                if info is None:
+                    continue
+                entity_obj = _get(info, "entity")
+                path = _object_path(entity_obj)
+                name = str(_get(info, "name", default=""))
+                if path and name:
+                    existing.setdefault(name, []).append((path, entity_obj))
+                    counts[name] = counts.get(name, 0) + 1
+            existing = {name: items[0] for name, items in existing.items() if len(items) == 1}
+        except Exception:
+            existing = {}
+        by_key = {}
+        report = []
+        totals = {"created": 0, "reused": 0, "nativeComponentsAdded": 0, "nativeComponentsExisting": 0, "canonicalOnly": 0}
+        for item in ordered:
+            parent = by_key.get(item["parent_key"]) if item["parent_key"] is not None else None
+            path_existing = existing.get(item["name"])
+            if path_existing is not None and item["parent_key"] is None:
+                entity = path_existing[1]
+                created = False
+                sg.set_entity_transform(entity, item["transform"], True)
+                totals["reused"] += 1
+            else:
+                parent_id = _object_path(parent) if parent is not None else None
+                try:
+                    info = sg.create_entity(entity_class, item["transform"], item["name"], parent, True)
+                except Exception as error:
+                    raise CommandError("materialize_failed", f"Unreal refused to create entity '{item['name']}': {error}") from error
+                entity = _get(info, "entity")
+                if entity is None or not _object_path(entity):
+                    raise CommandError("materialize_failed", f"Unreal created no handle for entity '{item['name']}' (parent={parent_id}).")
+                self._remember_entity(entity)
+                created = True
+                totals["created"] += 1
+            by_key[item["key"]] = entity
+            entity_id = _object_path(entity)
+            current_components = []
+            for comp_info in (sg.get_components(entity) or []):
+                comp_obj = _get(comp_info, "component")
+                comp_class = _get(comp_info, "component_class")
+                current_components.append((comp_obj, _object_path(comp_class) or "", comp_obj.get_class() if hasattr(comp_obj, "get_class") else None))
+            entry = {
+                "key": item["key"], "name": item["name"], "id": entity_id, "created": created,
+                "componentsAdded": [], "componentsExisting": [], "canonicalOnly": [],
+                "componentIssues": [], "propertyIssues": [],
+            }
+            for component in item["components"]:
+                if not isinstance(component, dict):
+                    continue
+                native_path = component.get("nativeClassPath")
+                definition = str(component.get("definition") or "")
+                if not native_path:
+                    entry["canonicalOnly"].append(definition)
+                    totals["canonicalOnly"] += 1
+                    continue
+                native_path = str(native_path)
+                found = None
+                for comp_obj, comp_path, comp_class_obj in current_components:
+                    if comp_path == native_path or (comp_class_obj is not None and _object_path(comp_class_obj) == native_path):
+                        found = comp_obj
+                        break
+                if found is None:
+                    try:
+                        loaded_class = self._load_class(native_path)
+                        comp_info = sg.add_component(entity, loaded_class)
+                        found = _get(comp_info, "component")
+                        if found is not None:
+                            self._remember_component(found)
+                            current_components.append((found, native_path, loaded_class))
+                            entry["componentsAdded"].append(native_path)
+                            totals["nativeComponentsAdded"] += 1
+                    except Exception as error:
+                        entry["componentIssues"].append({"component": native_path, "error": str(error)[:400]})
+                        continue
+                else:
+                    entry["componentsExisting"].append(native_path)
+                    totals["nativeComponentsExisting"] += 1
+                properties = component.get("properties") or {}
+                if isinstance(component.get("propertiesJson"), str) and component.get("propertiesJson").strip():
+                    try:
+                        decoded = json.loads(component.get("propertiesJson"))
+                        if isinstance(decoded, dict):
+                            properties = decoded
+                    except Exception as error:
+                        entry["propertyIssues"].append({"component": native_path, "property": "(propertiesJson)", "error": str(error)[:300]})
+                if isinstance(properties, dict):
+                    for prop_name, prop_value in list(properties.items())[:200]:
+                        try:
+                            raw_name = self._resolve_property_name(found, str(prop_name))
+                            found.set_editor_property(raw_name, self._native_property_value(prop_value))
+                        except Exception as error:
+                            entry["propertyIssues"].append({"component": native_path, "property": str(prop_name), "error": str(error)[:300]})
+            report.append(entry)
+        return {
+            "entities": report,
+            "created": totals["created"],
+            "reused": totals["reused"],
+            "nativeComponentsAdded": totals["nativeComponentsAdded"],
+            "nativeComponentsExisting": totals["nativeComponentsExisting"],
+            "canonicalOnly": totals["canonicalOnly"],
+            "level": self._current_level_path(),
+        }
+
+    # ---- native assets (AssetTools factories) ---------------------------
+    def _asset_factories(self):
+        factories = sorted(name for name in dir(unreal) if "Factory" in name and name[:1].isupper())
+        classes = {}
+        for name in ("Material", "MaterialInstanceConstant", "SoundWave", "SoundCue", "MetaSoundSource",
+                     "NiagaraSystem", "StaticMesh", "AnimSequence", "AnimComposite", "LevelSequence",
+                     "DataAsset", "DataTable", "Texture2D", "FileMediaSource", "Font", "FontFace",
+                     "PhysicalMaterial"):
+            classes[name] = hasattr(unreal, name)
+        return {"factories": factories, "assetClasses": classes,
+                "assetTools": hasattr(unreal, "AssetToolsHelpers"),
+                "editorAssetLibrary": hasattr(unreal, "EditorAssetLibrary")}
+
+    def _asset_create(self, args):
+        kind = str(args.get("kind", "")).strip().lower()
+        name = _safe_asset_name(args.get("name"))
+        package_path = str(args.get("packagePath", "/OrbitForgeGame/9to1/Assets")).strip().rstrip("/")
+        parts = package_path.split("/")
+        if (not package_path.startswith("/") or ".." in parts or package_path.startswith(("/Engine", "/Script"))
+                or any(not part for part in parts[1:])):
+            raise CommandError("invalid_argument",
+                               "packagePath must be a project asset folder such as '/OrbitForgeGame/9to1/Assets'.")
+        source = args.get("sourcePath")
+        if source is not None:
+            if not isinstance(source, str) or not source or not os.path.isfile(source):
+                raise CommandError("invalid_argument", f"sourcePath does not exist as a file: {source}")
+        if not hasattr(unreal, "AssetToolsHelpers"):
+            raise CommandError("editor_unavailable", "AssetToolsHelpers is not exposed by this UE6 build.")
+        tools = unreal.AssetToolsHelpers.get_asset_tools()
+        library = getattr(unreal, "EditorAssetLibrary", None)
+        full_path = package_path + "/" + name
+        if library is not None and hasattr(library, "does_asset_exist") and library.does_asset_exist(full_path):
+            raise CommandError("asset_exists", f"An Unreal asset already exists at {full_path}.")
+        import tempfile
+
+        def save(asset_path):
+            try:
+                if library is not None and hasattr(library, "save_asset"):
+                    return bool(library.save_asset(asset_path, False))
+            except Exception:
+                pass
+            try:
+                return bool(unreal.EditorLoadingAndSavingUtils.save_packages([unreal.load_asset(asset_path)], False, True))
+            except Exception:
+                return False
+
+        def finish(asset, factory_name, support=None, extra=None):
+            if asset is None:
+                raise CommandError("asset_failed", f"Unreal did not create {full_path} with {factory_name}.")
+            saved = save(full_path)
+            class_name = ""
+            try:
+                class_name = str(asset.get_class().get_name())
+            except Exception:
+                class_name = type(asset).__name__
+            data = {"assetPath": full_path, "className": class_name, "factory": factory_name, "saved": saved}
+            if support:
+                data["supportAssets"] = support
+            if extra:
+                data.update(extra)
+            return data
+
+        def create_new(asset_class_name, factory_name, properties=None):
+            asset_class = getattr(unreal, asset_class_name, None)
+            factory_type = getattr(unreal, factory_name, None)
+            if asset_class is None or factory_type is None:
+                raise CommandError("factory_missing",
+                                   f"This UE6 build does not expose {asset_class_name} / {factory_name} to Python.")
+            factory = factory_type()
+            for key, value in (properties or {}).items():
+                try:
+                    factory.set_editor_property(key, value)
+                except Exception:
+                    pass
+            try:
+                asset = tools.create_asset(name, package_path, asset_class, factory)
+            except Exception as error:
+                raise CommandError("asset_failed", f"UE6 refused to create {full_path}: {error}") from error
+            return finish(asset, factory_name)
+
+        def import_file(filename, factory_type_name=None, accepted_classes=None):
+            task = unreal.AssetImportTask()
+            task.set_editor_property("filename", filename)
+            task.set_editor_property("destination_path", package_path)
+            task.set_editor_property("destination_name", name)
+            task.set_editor_property("automated", True)
+            task.set_editor_property("replace_existing", True)
+            task.set_editor_property("save", True)
+            factory_name = "Interchange"
+            if factory_type_name:
+                factory_type = getattr(unreal, factory_type_name, None)
+                if factory_type is None:
+                    raise CommandError("factory_missing", f"This UE6 build does not expose {factory_type_name} to Python.")
+                task.set_editor_property("factory", factory_type())
+                factory_name = factory_type_name
+            try:
+                tools.import_asset_tasks([task])
+            except Exception as error:
+                raise CommandError("asset_import_failed", f"UE6 refused to import {os.path.basename(filename)}: {error}") from error
+            paths = []
+            try:
+                paths = [str(item) for item in (task.get_editor_property("imported_asset_paths") or [])]
+            except Exception:
+                paths = []
+            # Some UE6 import factories populate imported_asset_paths only after the
+            # task has been processed by the asset tools, and Interchange-based
+            # imports leave the array empty while still writing the package to the
+            # requested destination path. Verify the destination and list the folder
+            # as a fallback instead of trusting the empty array alone.
+            if not paths and library is not None and hasattr(library, "does_asset_exist") and library.does_asset_exist(full_path):
+                paths = [full_path]
+            if not paths and library is not None and hasattr(library, "list_assets"):
+                try:
+                    for item in library.list_assets(package_path, False, False) or []:
+                        item_text = str(item)
+                        if item_text.rsplit("/", 1)[-1].rsplit(".", 1)[0] == name:
+                            paths.append(item_text)
+                except Exception:
+                    pass
+            valid = [item for item in paths if library is None or not hasattr(library, "does_asset_exist") or library.does_asset_exist(item)]
+            chosen = None
+            for item in valid:
+                try:
+                    loaded = library.load_asset(item) if library is not None and hasattr(library, "load_asset") else unreal.load_asset(item)
+                except Exception:
+                    loaded = None
+                if loaded is None:
+                    continue
+                if chosen is None:
+                    chosen = (item, loaded)
+                if accepted_classes and type(loaded).__name__ in accepted_classes:
+                    chosen = (item, loaded)
+                    break
+            if chosen is None:
+                raise CommandError("asset_import_failed",
+                                   f"Unreal imported {os.path.basename(filename)} but reported no asset at {full_path} (paths={paths}).")
+            item_path, asset = chosen
+            data = finish(asset, factory_name)
+            data["assetPath"] = item_path
+            data["requestedPath"] = full_path
+            return data
+
+        def temp_file(extension, bytes_value):
+            handle = tempfile.NamedTemporaryFile(prefix="9to1-ue6-", suffix=extension, delete=False)
+            try:
+                handle.write(bytes_value)
+                handle.flush()
+            finally:
+                handle.close()
+            return handle.name
+
+        if kind == "material.base":
+            return create_new("Material", "MaterialFactoryNew")
+        if kind == "material.object":
+            parent_path = args.get("parentPath")
+            support = []
+            parent = None
+            if isinstance(parent_path, str) and parent_path.strip():
+                parent_path = parent_path.strip()
+                parent = library.load_asset(parent_path) if (library is not None and hasattr(library, "load_asset")) else None
+                if parent is None:
+                    raise CommandError("parent_missing", f"Parent material {parent_path} could not be loaded.")
+            else:
+                parent_name = "M_" + name + "_Base"
+                parent_full = package_path + "/" + parent_name
+                if library is not None and library.does_asset_exist(parent_full):
+                    parent = library.load_asset(parent_full)
+                elif hasattr(unreal, "MaterialFactoryNew") and hasattr(unreal, "Material"):
+                    parent = tools.create_asset(parent_name, package_path, unreal.Material, unreal.MaterialFactoryNew())
+                    if parent is None:
+                        raise CommandError("asset_failed", "Could not create a parent base material for the instance.")
+                    save(parent_full)
+                    support.append(parent_full)
+                if parent is None:
+                    raise CommandError("parent_missing", "No parent material exists and MaterialFactoryNew is unavailable.")
+            factory_type = getattr(unreal, "MaterialInstanceConstantFactoryNew", None)
+            if factory_type is None or not hasattr(unreal, "MaterialInstanceConstant"):
+                raise CommandError("factory_missing", "MaterialInstanceConstantFactoryNew is not exposed by this UE6 build.")
+            factory = factory_type()
+            try:
+                factory.set_editor_property("initial_parent", parent)
+            except Exception:
+                pass
+            asset = tools.create_asset(name, package_path, unreal.MaterialInstanceConstant, factory)
+            data = finish(asset, "MaterialInstanceConstantFactoryNew")
+            if support:
+                data["supportAssets"] = support
+            return data
+        if kind == "sound.pgc":
+            return create_new("MetaSoundSource", "MetaSoundSourceFactory")
+        if kind == "vfx.niagara":
+            return create_new("NiagaraSystem", "NiagaraSystemFactoryNew")
+        if kind == "animation.sequence":
+            return create_new("LevelSequence", "LevelSequenceFactoryNew")
+        if kind == "animation.skeletal":
+            if source:
+                return import_file(source, None, {"AnimSequence"})
+            raise CommandError("source_required",
+                               "A native UE6 AnimSequence needs a skeleton, so Skeletal Animation requires a source animation file (.fbx). "
+                               "The project's canonical .9animation.json resource was still created.")
+        if kind == "animation.object":
+            raise CommandError("canonical_only",
+                               "Object Animation is a 9to1 Scene Graph transform-channel resource (canonical .9animation.json); "
+                               "UE6 exposes no generic object animation asset factory without a skeleton.")
+        if kind == "animation.graph":
+            raise CommandError("canonical_only",
+                               "Animation Graph is a 9to1 parameter-driven graph resource (canonical .9animation-graph.json); "
+                               "UDataAsset is abstract in UE6 and cannot be saved as a generic asset.")
+        if kind == "data.table":
+            raise CommandError("canonical_only",
+                               "Data tables need a concrete row struct in UE6; the 9to1 Data resource is stored as canonical .9data.json. "
+                               "Use a project-defined row type when a native DataTable is required.")
+        if kind == "other.data-asset":
+            raise CommandError("canonical_only",
+                               "UDataAsset is abstract in UE6 and requires a concrete C++ or Blueprint subclass; "
+                               "the 9to1 Data Asset is stored as canonical .9data-asset.json.")
+        if kind == "other.physical-material":
+            return create_new("PhysicalMaterial", "PhysicalMaterialFactoryNew")
+        if kind == "texture.2d":
+            if source:
+                return import_file(source, "TextureFactory", {"Texture2D"})
+            generated = temp_file(".png", _starter_png_bytes())
+            try:
+                return import_file(generated, "TextureFactory", {"Texture2D"})
+            finally:
+                try: os.remove(generated)
+                except Exception: pass
+        if kind in ("sound.effect", "sound.looping"):
+            if source:
+                return import_file(source, "SoundFactory", {"SoundWave"})
+            generated = temp_file(".wav", _starter_wav_bytes(0.25 if kind == "sound.effect" else 1.0,
+                                                              440.0 if kind == "sound.effect" else 220.0,
+                                                              kind == "sound.effect"))
+            try:
+                return import_file(generated, "SoundFactory", {"SoundWave"})
+            finally:
+                try: os.remove(generated)
+                except Exception: pass
+        if kind in ("mesh.imported", "mesh.modelled"):
+            if not source:
+                raise CommandError("invalid_argument", "Mesh creation needs a sourcePath mesh file (for example the project's generated cube OBJ).")
+            return import_file(source, None, {"StaticMesh"})
+        if kind == "other.video":
+            if not source:
+                raise CommandError("invalid_argument", "Video creation needs a sourcePath video file.")
+            data = create_new("FileMediaSource", "FileMediaSourceFactoryNew")
+            try:
+                asset = library.load_asset(full_path) if library is not None else None
+                if asset is not None:
+                    asset.set_editor_property("file_path", source)
+                    save(full_path)
+                    data["sourcePath"] = source
+            except Exception as error:
+                raise CommandError("asset_failed", f"Created FileMediaSource but could not set its file path: {error}") from error
+            return data
+        if kind == "other.font":
+            if not source:
+                raise CommandError("invalid_argument", "Font creation needs a sourcePath .ttf or .otf font file.")
+            return import_file(source, "FontFileImportFactory", {"FontFace", "Font"})
+        raise CommandError("unsupported_kind", f"No native UE6 asset factory mapping exists for '{kind}'.")
+
     def _entity_create(self, args):
         sg = self._scene_graph()
         class_path = args.get("classPath")
@@ -753,12 +1260,13 @@ class EditorAdapter:
             entity_class = None
             try:
                 entries = sg.list_entity_classes("", 50)
-                classes = [c for c in (_get(entries, "classes", default=[]) or []) if _object_path(_get(c, "class_path"))]
-                base = next((c for c in classes if str(_get(c, "class_path", default="")).lower().endswith(
+                classes = [_class_entry_data(entry) for entry in (_get(entries, "classes", default=[]) or [])]
+                classes = [entry for entry in classes if entry.get("path")]
+                base = next((entry for entry in classes if str(entry["path"]).lower().endswith(
                     ("/script/entityframework.entity", "/script/entityframework.baseentity", ".entity"))), None)
                 chosen = base or (classes[0] if classes else None)
                 if chosen is not None:
-                    entity_class = self._load_class(str(_get(chosen, "class_path", default="")))
+                    entity_class = self._load_class(chosen["path"])
             except Exception:
                 entity_class = None
             if entity_class is None:

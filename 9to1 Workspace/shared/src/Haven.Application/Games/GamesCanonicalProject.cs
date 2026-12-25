@@ -56,12 +56,27 @@ public sealed record GamesCanonicalUiBinding(
     string TargetComponentId,
     string TargetMethod);
 
+/// <summary>One typed event argument binding in a canonical scene. Source is "$" for the
+/// sole payload field, "$payload.&lt;field&gt;" for a named payload field,
+/// "property:&lt;component&gt;.&lt;property&gt;" for a live property or "literal:&lt;json&gt;"
+/// with an explicit Literal value. Resolution and validation use the shared Scene Graph
+/// binding planner, so authoring surfaces and runtime agree.</summary>
+public sealed record GamesCanonicalBindingArgument(string ParameterName, string Source, JsonElement? Literal = null);
+
+public sealed record GamesCanonicalEventBinding(
+    string Id,
+    string SourceEvent,
+    string TargetComponentId,
+    string TargetMethod,
+    GamesCanonicalBindingArgument[] Arguments);
+
 /// <summary>A component belongs to one entity. <see cref="Type"/> is one of the
 /// registered authoring kinds: "csharp" (Script is a project-relative .cs file;
-/// Properties are exposed scalar properties; Methods are callable public methods)
-/// or "cui" (Resource is a project-relative .cui UI asset; Bindings connect its
-/// button events to C# component methods). Unknown types are refused rather than
-/// reinterpreted.</summary>
+/// Properties are exposed scalar properties; Methods are callable public methods),
+/// "cui" (Resource is a project-relative .cui UI asset; Bindings connect its button
+/// events to C# component methods) or "component" (Definition identifies a versioned
+/// capability from the shared Scene Graph registry; no source is copied into the
+/// project). Unknown types are refused rather than reinterpreted.</summary>
 public sealed record GamesCanonicalComponent(
     string Id,
     string Type,
@@ -73,7 +88,39 @@ public sealed record GamesCanonicalComponent(
 {
     public string[]? Methods { get; init; }
     public GamesCanonicalUiBinding[]? Bindings { get; init; }
+    /// <summary>Shared Scene Graph component definition id for Type "component".</summary>
+    public string? Definition { get; init; }
+    /// <summary>Definition version resolved through the shared registry.</summary>
+    public string? DefinitionVersion { get; init; }
+    /// <summary>Typed event-to-method bindings for a shared Scene Graph component.</summary>
+    public GamesCanonicalEventBinding[]? EventBindings { get; init; }
 }
+
+/// <summary>Project-level Scene Graph capability state. Built-in features and
+/// components are enabled explicitly; creating a template or component enables missing
+/// required capabilities and reports that change honestly.</summary>
+public sealed record GamesCapabilityState(
+    string[] EnabledFeatures,
+    string[] EnabledComponents);
+
+/// <summary>A created source resource in the canonical project. Runtime capabilities
+/// differ per language and are described separately; creating a file is not a claim that
+/// an engine compiled or executed it.</summary>
+public sealed record GamesCanonicalScriptRef(
+    string Name,
+    string Language,
+    string Path,
+    string Sha256,
+    string RuntimeStatus);
+
+public sealed record GamesEntityTemplateResult(
+    GamesCanonicalEntity Entity,
+    string[] EnabledCapabilities,
+    string[] CreatedResources);
+
+public sealed record GamesPrefabCreationResult(
+    GamesCanonicalAssetRef Asset,
+    string[] EnabledCapabilities);
 
 /// <summary>The resolved canonical HUD button and its explicit wiring. The host
 /// event contract has resolved the CUI button id and event to a declared C# method;
@@ -212,6 +259,42 @@ public interface IGamesCanonicalProjectStore
 
     Task<GamesCanonicalComponent> AddComponentAsync(string projectRoot, string scenePath, string entityId,
         string type, string name, string reference, CancellationToken token);
+
+    Task<GamesCanonicalComponent> AttachBuiltInComponentAsync(string projectRoot, string scenePath, string entityId,
+        string definitionId, string name, IReadOnlyDictionary<string, JsonElement>? properties, CancellationToken token);
+
+    Task<GamesEntityTemplateResult> ApplyEntityTemplateAsync(string projectRoot, string scenePath, string templateId,
+        string name, string? parentEntityId, CancellationToken token);
+
+    Task<GamesPrefabCreationResult> CreateEntityPrefabAsync(string projectRoot, string templateId, string name,
+        CancellationToken token);
+
+    Task<GamesCanonicalEventBinding> AddEventBindingAsync(string projectRoot, string scenePath, string entityId,
+        string sourceComponentId, string sourceEvent, string targetComponentId, string targetMethod,
+        IReadOnlyDictionary<string, JsonElement>? arguments, CancellationToken token);
+
+    Task<GamesCanonicalEventBinding> RemoveEventBindingAsync(string projectRoot, string scenePath, string entityId,
+        string componentId, string bindingId, CancellationToken token);
+
+    Task<GamesPrefabCreationResult> CreatePrefabFromEntityAsync(string projectRoot, string scenePath, string entityId,
+        string name, CancellationToken token);
+
+    Task<GamesCapabilityState> GetCapabilitiesAsync(string projectRoot, CancellationToken token);
+
+    Task<GamesCapabilityState> SetCapabilityAsync(string projectRoot, string capabilityId, bool enabled, CancellationToken token);
+
+    Task<GamesCanonicalScriptRef> CreateScriptAsync(string projectRoot, string name, string language, string? folder,
+        CancellationToken token);
+
+    Task<GamesCanonicalScriptRef> CreateVisualGraphAsync(string projectRoot, string scenePath, string entityId,
+        string name, string? folder, CancellationToken token);
+
+    Task<GamesCanonicalAssetRef> CreateAssetResourceAsync(string projectRoot, string tileId, string name,
+        string? sourcePath, CancellationToken token);
+
+    Task<string> ReadResourceAsync(string projectRoot, string relativePath, CancellationToken token);
+
+    Task WriteResourceAsync(string projectRoot, string relativePath, string text, CancellationToken token);
 
     Task SetPropertyAsync(string projectRoot, string scenePath, string entityId, string componentId,
         string key, JsonElement value, CancellationToken token);

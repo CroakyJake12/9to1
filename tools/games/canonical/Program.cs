@@ -88,6 +88,92 @@ internal static class Program
                         addedComponent.Type + " reference=" + (addedComponent.Script ?? addedComponent.Resource ?? ""));
                     Console.WriteLine(JsonSerializer.Serialize(addedComponent, JsonOptions));
                     return 0;
+                case "capabilities":
+                    Require(args, 2, "capabilities <projectRoot>");
+                    var capabilityState = await store.GetCapabilitiesAsync(args[1], token);
+                    Console.WriteLine("features=" + string.Join(",", capabilityState.EnabledFeatures));
+                    Console.WriteLine("components=" + string.Join(",", capabilityState.EnabledComponents));
+                    return 0;
+                case "enable-capability":
+                case "disable-capability":
+                    Require(args, 3, args[0] + " <projectRoot> <capabilityId>");
+                    var changedCapabilities = await store.SetCapabilityAsync(args[1], args[2], args[0] == "enable-capability", token);
+                    Console.WriteLine("features=" + string.Join(",", changedCapabilities.EnabledFeatures));
+                    Console.WriteLine("components=" + string.Join(",", changedCapabilities.EnabledComponents));
+                    return 0;
+                case "apply-template":
+                    Require(args, 5, "apply-template <projectRoot> <scenePath> <templateId> <name> [parentEntityId|-]");
+                    var templateResult = await store.ApplyEntityTemplateAsync(args[1], args[2], args[3], args[4],
+                        args.Length > 5 && args[5] != "-" ? args[5] : null, token);
+                    Console.WriteLine("entity " + templateResult.Entity.Id + " name=\"" + templateResult.Entity.Name + "\" components=" +
+                        templateResult.Entity.Components.Length + " bindings=" + templateResult.Entity.Components.Sum(component => component.EventBindings?.Length ?? 0));
+                    if (templateResult.EnabledCapabilities.Length > 0)
+                        Console.WriteLine("enabled=" + string.Join(",", templateResult.EnabledCapabilities));
+                    if (templateResult.CreatedResources.Length > 0)
+                        Console.WriteLine("resources=" + string.Join(",", templateResult.CreatedResources));
+                    Console.WriteLine(JsonSerializer.Serialize(templateResult.Entity, JsonOptions));
+                    return 0;
+                case "create-prefab":
+                    Require(args, 4, "create-prefab <projectRoot> <templateId> <name>");
+                    var prefabResult = await store.CreateEntityPrefabAsync(args[1], args[2], args[3], token);
+                    Console.WriteLine("prefab " + prefabResult.Asset.Id + " name=\"" + prefabResult.Asset.Name + "\" path=" +
+                        prefabResult.Asset.Path + " kind=" + prefabResult.Asset.Kind + " sha256=" + prefabResult.Asset.Sha256);
+                    if (prefabResult.EnabledCapabilities.Length > 0)
+                        Console.WriteLine("enabled=" + string.Join(",", prefabResult.EnabledCapabilities));
+                    return 0;
+                case "attach-builtin":
+                    Require(args, 6, "attach-builtin <projectRoot> <scenePath> <entityId> <definitionId> <name> [property=value ...]");
+                    var builtinProperties = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+                    for (var index = 6; index < args.Length; index++)
+                    {
+                        var split = args[index].IndexOf('=');
+                        if (split <= 0) throw new GamesCanonicalException("A property must be written name=value: " + args[index]);
+                        builtinProperties[args[index][..split]] = Scalar(args[index][(split + 1)..]);
+                    }
+                    var builtinComponent = await store.AttachBuiltInComponentAsync(args[1], args[2], args[3], args[4], args[5], builtinProperties, token);
+                    Console.WriteLine("component " + builtinComponent.Id + " name=\"" + builtinComponent.Name + "\" definition=" +
+                        builtinComponent.Definition + "@" + builtinComponent.DefinitionVersion + " properties=" +
+                        builtinComponent.Properties?.Count);
+                    Console.WriteLine(JsonSerializer.Serialize(builtinComponent, JsonOptions));
+                    return 0;
+                case "bind-event":
+                    Require(args, 8, "bind-event <projectRoot> <scenePath> <entityId> <sourceComponentId> <sourceEvent> <targetComponentId> <targetMethod>");
+                    var createdBinding = await store.AddEventBindingAsync(args[1], args[2], args[3], args[4], args[5], args[6], args[7], null, token);
+                    Console.WriteLine("binding " + createdBinding.Id + " " + createdBinding.SourceEvent + " -> " + createdBinding.TargetMethod +
+                        " arguments=" + string.Join(",", createdBinding.Arguments.Select(argument => argument.ParameterName + ":" + argument.Source)));
+                    return 0;
+                case "remove-binding":
+                    Require(args, 6, "remove-binding <projectRoot> <scenePath> <entityId> <componentId> <bindingId>");
+                    var removedBinding = await store.RemoveEventBindingAsync(args[1], args[2], args[3], args[4], args[5], token);
+                    Console.WriteLine("removed binding " + removedBinding.Id + " " + removedBinding.SourceEvent + " -> " + removedBinding.TargetMethod);
+                    return 0;
+                case "create-prefab-from-entity":
+                    Require(args, 5, "create-prefab-from-entity <projectRoot> <scenePath> <entityId> <name>");
+                    var entityPrefab = await store.CreatePrefabFromEntityAsync(args[1], args[2], args[3], args[4], token);
+                    Console.WriteLine("prefab " + entityPrefab.Asset.Id + " name=\"" + entityPrefab.Asset.Name + "\" path=" +
+                        entityPrefab.Asset.Path + " sha256=" + entityPrefab.Asset.Sha256 + " kind=" + entityPrefab.Asset.Kind);
+                    return 0;
+                case "create-visual-graph":
+                    Require(args, 5, "create-visual-graph <projectRoot> <scenePath> <entityId> <name> [folder]");
+                    var visualGraph = await store.CreateVisualGraphAsync(args[1], args[2], args[3], args[4],
+                        args.Length > 5 ? args[5] : null, token);
+                    Console.WriteLine("script " + visualGraph.Name + " language=" + visualGraph.Language +
+                        " path=" + visualGraph.Path + " sha256=" + visualGraph.Sha256);
+                    Console.WriteLine("runtime=" + visualGraph.RuntimeStatus);
+                    return 0;
+                case "create-script":
+                    Require(args, 4, "create-script <projectRoot> <name> <language> [folder]");
+                    var script = await store.CreateScriptAsync(args[1], args[2], args[3], args.Length > 4 ? args[4] : null, token);
+                    Console.WriteLine("script " + script.Name + " language=" + script.Language + " path=" + script.Path +
+                        " sha256=" + script.Sha256);
+                    Console.WriteLine("runtime=" + script.RuntimeStatus);
+                    return 0;
+                case "create-asset":
+                    Require(args, 4, "create-asset <projectRoot> <tileId> <name> [sourcePath]");
+                    var createdAsset = await store.CreateAssetResourceAsync(args[1], args[2], args[3], args.Length > 4 ? args[4] : null, token);
+                    Console.WriteLine("asset " + createdAsset.Id + " name=\"" + createdAsset.Name + "\" kind=" + createdAsset.Kind +
+                        " path=" + createdAsset.Path + " sha256=" + createdAsset.Sha256);
+                    return 0;
                 case "remove-component":
                     Require(args, 5, "remove-component <projectRoot> <scenePath> <entityId> <componentId>");
                     var componentEntity = await store.RemoveComponentAsync(args[1], args[2], args[3], args[4], token);

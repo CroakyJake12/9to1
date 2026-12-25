@@ -1,0 +1,207 @@
+=== shared Scene Graph catalog/template check ===
+registry providers=1 components=50 features=19 categories=20 templates=20 visibleTemplates=19
+category core hidden=false components=2
+category rendering hidden=false components=2
+category character hidden=false components=1
+category fort-character hidden=true components=0
+category vehicle hidden=false components=7
+category inventory hidden=false components=5
+category combat hidden=false components=7
+category physics hidden=false components=2
+category ai hidden=false components=2
+category navigation hidden=false components=1
+category input hidden=false components=2
+category animation hidden=false components=2
+category sound hidden=false components=2
+category vfx hidden=false components=1
+category ui hidden=false components=2
+category camera hidden=false components=1
+category networking hidden=false components=1
+category utilities hidden=false components=6
+category environment hidden=false components=1
+category gameplay-systems hidden=false components=3
+template main.blank components=1 bindings=0 issues=0
+template main.object components=2 bindings=0 issues=0
+template main.player components=6 bindings=1 issues=0
+template main.user-interface components=2 bindings=0 issues=0
+template systems.npc components=8 bindings=1 issues=0
+template systems.creature components=9 bindings=1 issues=0
+hidden-template systems.fort-character
+template systems.physics-object components=4 bindings=0 issues=0
+template systems.vehicle components=14 bindings=6 issues=0
+template inventory.system components=3 bindings=0 issues=0
+template inventory.item components=5 bindings=0 issues=0
+template inventory.ranged-hitscan components=12 bindings=17 issues=0
+template inventory.ranged-projectile components=10 bindings=11 issues=0
+template inventory.ranged-pellet components=10 bindings=10 issues=0
+template inventory.melee-weapon components=8 bindings=6 issues=0
+template utilities.object-spawner components=3 bindings=1 issues=0
+template utilities.trigger-zone components=2 bindings=0 issues=0
+template utilities.audio-player components=3 bindings=1 issues=0
+template utilities.sequence-player components=5 bindings=3 issues=0
+template utilities.barrier components=2 bindings=0 issues=0
+SCENE_GRAPH_CHECK=PASS failures=0
+
+=== shared Scene Graph canonical runtime check ===
+ok hitscan input press fires one round
+ok hitscan hit applies weapon damage to target health
+ok hitscan typed OnFire and OnHit events
+ok hitscan bindings drive Animation, Sound, Visual_Effect and Reticle
+ok hitscan automatic fire advances with time and rate
+ok hitscan trigger release event
+ok hitscan aim binding updates weapon and reticle
+ok hitscan aim binding changes camera zoom
+ok hitscan aim release restores camera zoom
+ok reload input starts reload
+ok reload completes after reload duration
+ok reload completion event
+ok projectile weapon consumes ammunition and launches
+ok projectile travels and damages collider target
+ok projectile hit triggers bound impact effects
+ok pellet weapon consumes a shell
+ok pellet weapon resolves hits
+ok pellet hits reduce target health
+ok melee swing resolves a hit
+ok melee hit applies configured damage
+ok melee combo increases damage after release and cooldown
+ok vehicle throttle binding starts drive
+ok vehicle drive accelerates with time
+ok vehicle moves along its forward axis
+ok vehicle jump binding emits jump and bound sound cue
+ok vehicle handbrake binding
+ok vehicle drift starts while moving
+ok vehicle drift accumulates score
+ok vehicle drift stop emits score event
+ok vehicle window shatters
+ok vehicle suspension API configures stiffness
+ok player jump input triggers Character_Movement.Jump
+ok character rises during jump
+ok character lands and emits OnLanded
+ok character movement accepts a direction
+ok character moves while input is applied
+ok perception OnDetected binding targets the detected entity
+ok AI controller enters chase after detection
+ok AI controller moves toward its target
+ok trigger zone overlap invokes Object_Spawner and creates a template entity
+ok spawner tracks active instances
+ok spawned entity carries ordinary template components
+ok audio player timer completion triggers Sound.Play cue binding
+ok sequence player advances and emits cue events
+ok sequence player completes after duration
+ok teleporter moves the target entity Transform
+ok inventory AddItem updates weight and stacks
+ok inventory CountItem returns quantity
+ok inventory RemoveItem fences weight and quantity
+ok inventory TransferTo moves quantity between inventory components
+ok equipment equips an item entity into a compatible slot
+ok item pickup grants quantity to inventory
+ok inventory remains operable after equipment and pickup
+ok instantiated prefab passes shared document validation with remapped bindings
+ok prefab instance fires through remapped event bindings
+ok runtime undo/redo restores authored transform
+ok runtime property edit persists in exported document
+ok runtime document round-trips through shared serialisation
+ok no runtime diagnostics during template scenarios
+RUNTIME_CHECK=PASS checks_events=16 failures=0
+
+=== canonical creation acceptance ===
+ues=0
+template main.object components=2 bindings=0 issues=0
+template main.player components=6 bindings=1 issues=0
+template main.user-interface components=2 bindings=0 issues=0
+template systems.npc components=8 bindings=1 issues=0
+template systems.creature components=9 bindings=1 issues=0
+hidden-template systems.fort-character
+template systems.physics-object components=4 bindings=0 issues=0
+template systems.vehicle components=14 bindings=6 issues=0
+template inventory.system components=3 bindings=0 issues=0
+template inventory.item components=5 bindings=0 issues=0
+template inventory.ranged-hitscan components=12 bindings=17 issues=0
+template inventory.ranged-projectile components=10 bindings=11 issues=0
+template inventory.ranged-pellet components=10 bindings=10 issues=0
+template inventory.melee-weapon components=8 bindings=6 issues=0
+template utilities.object-spawner components=3 bindings=1 issues=0
+template utilities.trigger-zone components=2 bindings=0 issues=0
+template utilities.audio-player components=3 bindings=1 issues=0
+template utilities.sequence-player components=5 bindings=3 issues=0
+template utilities.barrier components=2 bindings=0 issues=0
+SCENE_GRAPH_CHECK=PASS failures=0
+hase after detection
+ok AI controller moves toward its target
+ok trigger zone overlap invokes Object_Spawner and creates a template entity
+ok spawner tracks active instances
+ok spawned entity carries ordinary template components
+ok audio player timer completion triggers Sound.Play cue binding
+ok sequence player advances and emits cue events
+ok sequence player completes after duration
+ok teleporter moves the target entity Transform
+ok inventory AddItem updates weight and stacks
+ok inventory CountItem returns quantity
+ok inventory RemoveItem fences weight and quantity
+ok inventory TransferTo moves quantity between inventory components
+ok equipment equips an item entity into a compatible slot
+ok item pickup grants quantity to inventory
+ok inventory remains operable after equipment and pickup
+ok instantiated prefab passes shared document validation with remapped bindings
+ok prefab instance fires through remapped event bindings
+ok runtime undo/redo restores authored transform
+ok runtime property edit persists in exported document
+ok runtime document round-trips through shared serialisation
+ok no runtime diagnostics during template scenarios
+RUNTIME_CHECK=PASS checks_events=16 failures=0
+ok apply template main.blank
+ok apply template main.object
+ok apply template main.player
+ok apply template main.user-interface
+ok apply template systems.npc
+ok apply template systems.creature
+ok apply template systems.physics-object
+ok apply template systems.vehicle
+ok apply template inventory.system
+ok apply template inventory.item
+ok apply template inventory.ranged-hitscan
+ok apply template inventory.ranged-projectile
+ok apply template inventory.ranged-pellet
+ok apply template inventory.melee-weapon
+ok apply template utilities.object-spawner
+ok apply template utilities.trigger-zone
+ok apply template utilities.audio-player
+ok apply template utilities.sequence-player
+ok apply template utilities.barrier
+ok prefab asset exists
+ok prefab asset is a serialised shared Scene Graph prefab
+ok script resource 9#
+ok script resource Verse
+ok script resource C++
+ok script resource Rust
+ok script resource Python
+ok script resource Visual
+ok script resource csharp
+ok visual script uses shared Automations Graph format
+ok asset tile material.base
+ok asset tile material.object
+ok asset tile sound.effect
+ok asset tile sound.looping
+ok asset tile sound.pgc
+ok asset tile vfx.niagara
+ok asset tile mesh.modelled
+ok asset tile animation.skeletal
+ok asset tile animation.object
+ok asset tile animation.graph
+ok asset tile animation.sequence
+ok asset tile data.table
+ok asset tile texture.2d
+ok asset tile other.data-asset
+ok asset tile other.physical-material
+ok typed binding added
+ok every visible template and direct entity persisted
+ok hitscan template persisted components and typed bindings
+ok built-in component reference and property persist without copied source
+ok built-in components do not copy generated C# source into the project
+ok canonical project reopens and verifies after all creation operations
+SCENE_GRAPH_ACCEPTANCE=PASS scenes=1 entities=20 assets=19
+
+=== baseline canonical acceptance (regression) ===
+
+=== result ===
+ACCEPTANCE=PASS project=Orbit Foundry scenes=2 entities=2 components=1 assets=1 digest=a515c308b01a180481b8c913ed2ee03c3c383a9aebdbabb605d06ab63ade5913

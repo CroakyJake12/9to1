@@ -1,0 +1,139 @@
+9to1 Games — UE6 bridge native assets, persistent editor session and scene materialisation (25 December 2026)
+=============================================================================================================
+
+Environment: same private Xvfb `:91` session, project `Orbit Forge`, UE6 `6.0.0-0+UE6`
+(Release product built from this worktree; editor launched and owned by the product for the
+project's `OrbitForge.uproject`). Bridge protocol 1, authenticated per launch.
+
+1. Bridge native asset factory commands (`asset.factories`, `asset.create`)
+---------------------------------------------------------------------------
+Capability discovery (`asset.factories`) returned the real `unreal` AssetTools/factory surface:
+`AssetToolsHelpers`, `EditorAssetLibrary`, all queried asset classes present, and the factory
+types used below (MaterialFactoryNew, MaterialInstanceConstantFactoryNew, SoundFactory,
+MetaSoundSourceFactory, NiagaraSystemFactoryNew, LevelSequenceFactoryNew, AnimSequenceFactory,
+DataTableFactory, DataAssetFactory, TextureFactory, Interchange (no factory), FileMediaSourceFactoryNew,
+FontFileImportFactory, PhysicalMaterialFactoryNew, ...).
+
+Live `asset.create` results against `/OrbitForgeGame/9to1/Probe2` (and `.../Probe`):
+
+| kind | result | class / factory / notes |
+| --- | --- | --- |
+| material.base | created | Material via MaterialFactoryNew, saved |
+| material.object | created | MaterialInstanceConstant via MaterialInstanceConstantFactoryNew; parent auto-created as `M_MI_Probe_Base` (supportAssets) and saved |
+| sound.effect | created (import) | SoundWave from real WAV (generated starter / canonical) via SoundFactory (`imported_asset_paths` is empty for this UE6 factory; destination verified via EditorAssetLibrary) |
+| sound.looping | created (import) | SoundWave, real looping WAV |
+| sound.pgc | created | MetaSoundSource via MetaSoundSourceFactory |
+| vfx.niagara | created | NiagaraSystem via NiagaraSystemFactoryNew |
+| animation.sequence | created | LevelSequence via LevelSequenceFactoryNew |
+| texture.2d | created (import) | Texture2D from real 32x32 PNG via TextureFactory |
+| mesh.modelled | created (import) | StaticMesh via Interchange from OBJ; note the first probe OBJ lacked `vt` UVs and triggered an Interchange ensure, the canonical 9to1 cube OBJ now writes `vt`/`v/vt` faces |
+| other.font | created (import) | FontFace via FontFileImportFactory from a real TTF |
+| other.video | created | FileMediaSource via FileMediaSourceFactoryNew, `file_path` set to source video |
+| other.physical-material | created | PhysicalMaterial via PhysicalMaterialFactoryNew |
+| animation.skeletal | refused without source | `source_required`: UE6 needs a skeleton for AnimSequence; source .fbx import path not exercised in this pass |
+| animation.object | refused | `canonical_only`: 9to1 transform-channel resource (.9animation.json); UE6 has no generic object animation asset without skeleton |
+| animation.graph | refused | `canonical_only`: 9to1 parameter graph resource (.9animation-graph.json); UDataAsset is abstract |
+| data.table | refused | `canonical_only`: DataTable needs a concrete row struct; 9to1 Data stored as .9data.json |
+| other.data-asset | refused | `canonical_only`: UDataAsset/UPrimaryDataAsset are abstract in UE6 and need a concrete C++/Blueprint subclass; 9to1 Data Asset stored as .9data-asset.json |
+
+`other.font` / imported assets were written as real `.uasset` files under
+`Plugins/OrbitForgeGame/Content/9to1/Probe2/...`.
+
+Product integration verified end-to-end:
+- Header **UE6 Editor** launched the editor; **Back to project** suspended the session (the
+  embedded editor window is unmapped and reparented to root; the editor process and bridge stay
+  alive) — `ue6-back-to-project-20261225.png`.
+- With the session hidden, header **Create** opened the Content Browser creation gallery
+  (`sg-gallery-session-hidden-20261225.png`); **Create → Scene** created canonical
+  `scenes/arena.scene` (`sg-scene-create-form-20261225.png`, `sg-scene-created-20261225.png`) and
+  **Create → Material → Base Material** named `SteelPlate` created both the canonical
+  `assets/materials/steelplate.9material.json` and the native UE6 asset
+  `/OrbitForgeGame/9to1/Materials/SteelPlate.uasset`; the canonical panel notice reported both
+  (`sg-material-create-form-20261225.png`, `sg-material-native-created-20261225.png`).
+- Clicking **UE6 Editor** again brought the same editor session back (same PID) without launching
+  another editor and without the auxiliary Content Browser window covering the 9to1 CUI
+  (`ue6-resumed-after-gallery-20261225.png`).
+- Auxiliary top-level Unreal windows (the separate UE6 Content Browser window restored by the
+  editor layout) are kept unmapped by the host; the in-editor Content Drawer remains available.
+
+2. Canonical Scene Graph materialisation into the real UE6 level (`scene.materialize`)
+------------------------------------------------------------------------------------
+The UE6 editor toolbar has **Materialize scene**. It reads the selected canonical `.scene` from
+the canonical store, resolves every `type: "component"` instance through the shared registry
+(`GamesUe6NativeCapabilities.CreateRegistry`) and sends entities with their authored transform,
+hierarchy and per-component native mapping (`NativeMapping` class path) plus authored properties
+(serialized as a JSON string to respect the bridge protocol's bounded nesting depth) to the
+editor's `scene.materialize` command. The adapter creates/reuses real Scene Graph entities via
+`SceneGraphEditorSubsystem.create_entity`, applies the real transform, adds missing native
+components and writes native properties with logical-to-reflected name resolution.
+
+Observed against the canonical `Main` scene (entities `Root`, `Rifle`; `Rifle` has 12 shared
+components: Transform, Mesh, Hitscan_Weapon, Animation, Sound, Visual_Effect, Reticle, Camera,
+Item, FireInput, AimInput, ReloadInput):
+- First **Materialize scene** (level already had the manual `Entity_1` and `Crate`):
+  Scene Tree becomes 5 entities: `LevelEntity`, `Entity_1`, `Crate`, `Root`, `Rifle`; notice:
+  "Materialised scene Main into the UE6 level: 2 entities created, 0 reused, 1 native components
+  added, 0 already present; 10 built-in component instances remain in the shared canonical
+  runtime (no native UE6 class yet). Use Save to persist the level."
+  (`ue6-materialize-first-run-20261225.png`, `ue6-90.png`). A read-only bridge `scene.describe`
+  confirms `Rifle` has `transform_component` + `mesh_component` with `collidable=True`,
+  `visible=True`, `castShadow=True` (authored `CastShadow=true`, `Collidable=true`, `Queryable=true`
+  applied; the mesh_component has no `Tint`/`Material` native properties, so those authored
+  values stay canonical and are reported as property mappings needing review on reuse).
+- Second **Materialize scene**: no duplicates; notice "0 entities created, 2 reused, 0 native
+  components added, 1 already present; 10 built-in component instances remain in the shared
+  canonical runtime ...; 3 property mappings need review. Use Save to persist the level."
+  The 3 mappings are `MeshAsset`, `Material`, `Tint` on `mesh_component` (there is no native
+  property of those names; empty asset references are now skipped and `MeshAsset` is sent as
+  `mesh` in the latest build). (`ue6-materialize-idempotent-20261225.png`.)
+  Note: an earlier build run before the reuse-name fix created duplicate `Root2`/`Rifle2`; the
+  cause (reading `.entity` instead of the descriptor struct for the entity name) was fixed in the
+  adapter and the clean run above shows 0 created / 2 reused.
+- **Save** wrote `Plugins/OrbitForgeGame/Content/Maps/Main.umap` (16,716 bytes at 05:45);
+  **Play** entered PIE in the real editor (`isPlaying=True, isPaused=False`) with the materialised
+  entities in the level; **Stop** returned to editing with all 5 entities preserved
+  (`ue6-materialized-pie-20261225.png`); **Close session** stopped only the launched editor;
+  reopening the editor loaded the saved map with all 5 entities and `Rifle`/`mesh_component`
+  intact (`ue6-materialized-reopened-20261225.png`).
+- Honest scope: the 10 built-in component instances on `Rifle` that have no native UE6 class
+  mapping (Hitscan_Weapon, Animation, Sound, Visual_Effect, Reticle, Camera, Item, FireInput,
+  AimInput, ReloadInput) remain authored in `.scene` and executed by the shared canonical
+  runtime. They are not executed inside UE6 PIE yet. Native mappings currently materialised:
+  transform (entity transform), mesh_component; physics/light/vehicle/replication mappings are
+  declared by the shared registry and follow the same path but were not exercised by this template.
+
+3. Connection-loss recovery observed
+------------------------------------
+During a development run where the protocol nesting limit rejected a payload, the server closed
+the connection as specified for protocol errors. The product detected the closed bridge, ended
+the session truthfully ("Unreal Engine 6 editor session ended: The UE6 editor bridge closed the
+connection…"), showed **Start editor again**, and did not pretend Play/Save succeeded
+(`ue6-connection-lost-recovery-20261225.png`). The follow-up launch worked. The payload now uses
+`propertiesJson` so nesting stays within the protocol bound.
+
+4. Checks
+---------
+- `dotnet build .../Haven.Desktop.csproj -c Release`: 0 errors.
+- `python3 tools/games/canonical/scene_graph_acceptance.py`: `SCENE_GRAPH_ACCEPTANCE=PASS
+  scenes=1 entities=20 assets=19`.
+- `python3 tools/games/canonical/acceptance.py`: `ACCEPTANCE=PASS project=Orbit Foundry scenes=2
+  entities=2 components=1 assets=1 digest=3069fa2aa128fc297d6545e38b5f94da56445a1f8ecf4dfe516ceb040d910342`.
+
+5. Additional native mapping probe (unsaved disposable entities)
+----------------------------------------------------------------
+A direct authenticated `scene.materialize` call with three disposable entities exercised the
+other declared native mappings without saving the level:
+- `ProbeLight` with `9to1.rendering.light` → `directional_light_component` added. Authored
+  `Intensity` has no native property of that name (the UE6 component exposes `illuminance`);
+  reported as a property mapping that stays canonical.
+- `ProbePhysics` with `9to1.physics.body` + `9to1.networking.replication` →
+  `physics_component` + `replication_component` added. `physics_component` exposes only
+  `enabled`/`hitEvent` in this UE6 build (no `Mass`), reported truthfully.
+- `ProbeVehicle` with `9to1.vehicle.body` + `9to1.vehicle.suspension` +
+  `9to1.vehicle.drive` → `Vehicles_vehicle_component` and
+  `Vehicles_vehicle_suspension_component` added; `Vehicles_driving_vehicle_component` was refused
+  by the engine because it shares the component key type of `Vehicles_vehicle_component` (UE6
+  allows one component per key type per entity). The adapter now reports component-add refusals
+  separately from property mappings (`componentIssues`) and the C# notice distinguishes them.
+The three probe entities were discarded by closing the editor without saving; the saved level
+still contains the five persisted entities.

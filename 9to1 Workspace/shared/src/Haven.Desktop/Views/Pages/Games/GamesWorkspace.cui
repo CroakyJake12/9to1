@@ -12,6 +12,9 @@
             <Button id="games-projects" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Projects" Selected="{Binding Games.Projects}" AccessibleName="Open saved game projects" />
             <Button id="games-scene" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Scene" Selected="{Binding Games.Scene}" AccessibleName="Open the project scene workspace" />
             <Button id="games-contents" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Contents" Selected="{Binding Games.ContentsView}" AccessibleName="Open the project contents browser" />
+            <Button id="games-open-creation" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Create" Selected="{Binding Games.CreationGallery}" IsVisible="{Binding Games.CanonicalProject}" AccessibleName="Open the Content Browser creation gallery" />
+            <Button id="games-open-components" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Components" Selected="{Binding Games.ComponentDirectory}" IsVisible="{Binding Games.CanonicalProject}" AccessibleName="Open the Component and Feature Directory" />
+            <Button id="games-open-ue6" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="UE6 Editor" Selected="{Binding Games.Ue6Editor}" IsVisible="{Binding Games.CanonicalProject}" AccessibleName="Open the real Unreal Engine 6 editor session" />
             <Button id="games-settings" FontSize="13" FontWeight="600" Padding="11 6" MinHeight="30" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Content="Project Settings" Selected="{Binding Games.SettingsView}" AccessibleName="Open project input, rendering, physics, dependency and export settings" />
           </Container>
         </Container>
@@ -117,6 +120,10 @@
                   <Input id="games-canonical-entity-parent" Type="Select" AccessibleName="Parent for the selected entity in this scene" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
                   <Button id="games-canonical-reparent-entity" Column="1" Content="Set parent" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected entity's parent within this scene" />
                 </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-canonical-prefab-row">
+                  <Input id="games-canonical-prefab-name" Type="Text" AccessibleName="Name for the prefab saved from the selected entity" PlaceholderText="Prefab name" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-save-prefab" Column="1" Content="Save entity as prefab" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Save the selected entity and its descendants as a reusable canonical prefab asset" />
+                </Container>
                 <Text id="games-canonical-hierarchy-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Text Text="Components on selected entity" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-components-title" />
                 <Input id="games-canonical-components" Type="List" AccessibleName="Components on the selected entity; choose one to inspect or remove" MinHeight="44" MaxHeight="110" FontSize="12" />
@@ -124,6 +131,19 @@
                   <Button id="games-canonical-remove-component" Content="Remove component" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Remove the selected component from the entity in this canonical scene" />
                 </Container>
                 <Text id="games-canonical-components-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text Text="Event bindings on selected component" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-bindings-title" />
+                <Input id="games-canonical-bindings" Type="List" AccessibleName="Typed event bindings on the selected shared Scene Graph component" MinHeight="44" MaxHeight="110" FontSize="12" />
+                <Container Type="Grid" ColumnSizes="1fr 1fr 1fr Auto" CellGap="8" id="games-canonical-binding-row">
+                  <Input id="games-canonical-binding-event" Type="Select" AccessibleName="Source event on the selected component" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Input id="games-canonical-binding-target" Column="1" Type="Select" AccessibleName="Target component on the same entity" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Input id="games-canonical-binding-method" Column="2" Type="Select" AccessibleName="Target method to invoke" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-add-binding" Column="3" Content="Add binding" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add a typed event binding from the selected component to a target method" />
+                </Container>
+                <Container Type="Wrap" CellGap="8" id="games-canonical-bindings-actions">
+                  <Button id="games-canonical-remove-binding" Content="Remove selected binding" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Remove the selected typed event binding from the selected shared component" />
+                  <Button id="games-canonical-create-visual-graph" Content="Create visual graph" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Project the selected entity's typed event bindings into a shared Automations Graph visual script resource" />
+                </Container>
+                <Text id="games-canonical-bindings-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Text Text="Add component to selected entity" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-add-component-title" />
                 <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="8" id="games-canonical-component-type-row">
                   <Input id="games-canonical-component-type" Type="Select" AccessibleName="Supported component type to add to the selected entity" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
@@ -134,11 +154,11 @@
                   <Button id="games-canonical-add-component" Column="1" Content="Add component" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add a supported component to the selected entity in this canonical scene" />
                 </Container>
                 <Text id="games-canonical-add-component-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Text Text="Exposed C# properties" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-properties-title" />
-                <Input id="games-canonical-properties" Type="List" AccessibleName="Exposed C# component properties; choose one to edit" MinHeight="44" MaxHeight="110" FontSize="12" />
+                <Text Text="Properties on selected component" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-properties-title" />
+                <Input id="games-canonical-properties" Type="List" AccessibleName="Editable configuration properties of the selected component; choose one to edit" MinHeight="44" MaxHeight="110" FontSize="12" />
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-auto-57">
-                  <Input id="games-canonical-property-value" Type="Text" AccessibleName="Value for the selected exposed property" PlaceholderText="225, true or text" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
-                  <Button id="games-canonical-set-property" Column="1" Content="Set value" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected exposed C# property to this value" />
+                  <Input id="games-canonical-property-value" Type="Text" AccessibleName="Value for the selected component property as JSON" PlaceholderText="JSON value: 60, true, [1,2,3] or object" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-set-property" Column="1" Content="Set value" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected component property to this JSON value" />
                 </Container>
                 <Text Text="Import asset" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-asset-title" />
                 <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8" id="games-auto-58">
@@ -157,6 +177,9 @@
                            CornerRadius="8" ClipToBounds="True" id="games-canonical-hud-preview" />
                 <Text id="games-canonical-csharp" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
                 <Container Type="Wrap" CellGap="8" id="games-auto-56">
+                  <Button id="games-canonical-open-ue6" Content="Open in UE6 Editor" MinHeight="32" Padding="12 6" FontWeight="650" AccentRole="Primary" AccessibleName="Launch and embed the real Unreal Engine 6 editor for this canonical project" />
+                  <Button id="games-canonical-open-creation" Content="Content Browser" MinHeight="32" Padding="12 6" FontWeight="650" AccessibleName="Open the Content Browser creation gallery for this canonical UE6 project" />
+                  <Button id="games-canonical-open-components" Content="Components &amp; Features" MinHeight="32" Padding="12 6" FontWeight="650" AccessibleName="Open the Component and Feature Directory for this canonical UE6 project" />
                   <Button id="games-canonical-add-entity" Content="Add entity" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Add an entity to the main scene of the canonical UE6 project" />
                   <Button id="games-canonical-attach" Content="Attach C# component" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Attach a C# source component to an entity in the canonical UE6 project" />
                   <Button id="games-canonical-stage-again" Content="Stage again" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Regenerate the derived GFA staging from canonical project files" />
@@ -1019,6 +1042,15 @@
               <Button id="games-project-create" Content="Create game" AccentRole="Primary" FontWeight="650" Padding="14 6" MinHeight="32" AccessibleName="Create the new game project" />
             </Container>
           </Container>
+        </Container>
+        <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.CreationGallery}" Background="#99000000" id="games-creation-gallery-layer">
+          <Container id="games-creation-gallery-host" Margin="22" IsHitTestVisible="True" />
+        </Container>
+        <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.ComponentDirectory}" Background="#99000000" id="games-component-directory-layer">
+          <Container id="games-component-directory-host" Margin="22" IsHitTestVisible="True" />
+        </Container>
+        <Container Type="Overlay" Row="0" RowSpan="2" Column="0" IsVisible="{Binding Games.Ue6Editor}" Background="{Resource CuiWorkspaceBrush}" id="games-ue6-editor-layer">
+          <Container id="games-ue6-editor-host" IsHitTestVisible="True" />
         </Container>
       </Container>
     </Page>

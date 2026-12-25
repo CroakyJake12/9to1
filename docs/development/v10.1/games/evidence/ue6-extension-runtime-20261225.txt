@@ -1,0 +1,24 @@
+9to1 Games UE6 project Verse extension runtime — persisted PIE evidence (2026-12-25)
+Project: /tmp/opencode/games-sg-home/Documents/9to1/Games/Orbit Forge (OrbitForge.uproject)
+Content plugin: Plugins/OrbitForgeGame/Content/NineToOneExtension.verse (VersePath /OrbitForge/OrbitForgeGame)
+Saved level: /OrbitForgeGame/Maps/Main (after Save + Close session + full app relaunch + reopen editor)
+Extension classes exposed: /OrbitForgeGame/_Verse.<class> (8 components)
+PIE: play -> 5s -> stop (clean). LogVerse excerpt:
+LogVerse: 9to1 Animation component simulating: Speed=1.000000 DefaultCueDuration=1.000000
+LogVerse: 9to1 Sound component simulating: Volume=1.000000 Pitch=1.000000
+LogVerse: 9to1 Reticle component simulating: HipSpread=24.000000
+LogVerse: 9to1 Camera component simulating: FieldOfView=90.000000 Zoom=1.000000
+LogVerse: 9to1 Health component simulating: MaxHealth=100.000000 CurrentHealth=100.000000
+LogVerse: 9to1 Health component simulating: MaxHealth=100.000000 CurrentHealth=40.000000
+LogVerse: 9to1 Timer component simulating: Duration=1.000000
+LogVerse: 9to1 Health regenerated: CurrentHealth=50.000000
+LogVerse: 9to1 Timer completed interval 1
+LogVerse: 9to1 Health regenerated: CurrentHealth=60.000000
+LogVerse: 9to1 Timer completed interval 2
+LogVerse: 9to1 Health regenerated: CurrentHealth=70.000000
+LogVerse: 9to1 Timer completed interval 3
+LogVerse: 9to1 Health regenerated: CurrentHealth=80.000000
+
+Persisted component state after relaunch (scene.describe):
+Rifle: transform_component, mesh_component, nine_to_one_hitscan_weapon_component, nine_to_one_animation_component, nine_to_one_sound_component, nine_to_one_reticle_component, nine_to_one_camera_component, nine_to_one_health_component
+RuntimeProbe: transform_component, nine_to_one_health_component (maxHealth=100 startingHealth=40 regenerationPerSecond=10 regenerationDelay=0), nine_to_one_timer_component (duration=1 autoStart=true repeat=true repeatCount=3)

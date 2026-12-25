@@ -70,6 +70,17 @@ internal abstract class ComponentBehaviour
     public virtual void Removed(RuntimeContext context, RuntimeComponent component) { }
 }
 
+/// <summary>Native engine components are implemented by their engine provider; the
+/// engine-independent canonical runtime tracks their properties without pretending to
+/// execute native behaviour.</summary>
+internal sealed class NativePassThroughBehaviour : ComponentBehaviour
+{
+    public override JsonElement? Invoke(RuntimeContext context, RuntimeComponent component, string method,
+        IReadOnlyDictionary<string, JsonElement> arguments) =>
+        throw new SceneGraphRuntimeException("native_component", "Native component " + component.Definition.DisplayName +
+            " is executed by Unreal Engine 6, not by the canonical runtime.");
+}
+
 internal sealed class RuntimeComponent
 {
     public RuntimeComponent(SceneGraphEntity entity, SceneGraphComponentInstance instance, SceneGraphComponentDefinition definition, ComponentBehaviour behaviour)
@@ -631,7 +642,7 @@ internal sealed class RuntimeContext
             Properties = properties.Count == 0 ? null : properties,
             Bindings = []
         };
-        var behaviour = SceneGraphRuntime.GetBehaviour(definition.Id);
+        var behaviour = SceneGraphRuntime.GetBehaviour(definition);
         var runtimeComponent = new RuntimeComponent(entity, instance, definition, behaviour);
         entity.Components.Add(instance);
         Register(runtimeComponent);
@@ -653,7 +664,7 @@ internal sealed class RuntimeContext
         foreach (var instance in entity.Components)
         {
             var definition = Registry.Resolve(instance.DefinitionId, instance.DefinitionVersion)!;
-            var behaviour = SceneGraphRuntime.GetBehaviour(definition.Id);
+            var behaviour = SceneGraphRuntime.GetBehaviour(definition);
             var component = new RuntimeComponent(entity, instance, definition, behaviour);
             Register(component);
             behaviour.Initialize(this, component);
@@ -672,7 +683,7 @@ internal sealed class RuntimeContext
             {
                 var definition = Registry.Resolve(instance.DefinitionId, instance.DefinitionVersion)
                     ?? throw new SceneGraphRuntimeException("component_missing", "Prefab component definition '" + instance.DefinitionId + "' is not registered.");
-                var behaviour = SceneGraphRuntime.GetBehaviour(definition.Id);
+                var behaviour = SceneGraphRuntime.GetBehaviour(definition);
                 var component = new RuntimeComponent(entity, instance, definition, behaviour);
                 Register(component);
                 behaviour.Initialize(this, component);
@@ -782,7 +793,7 @@ public sealed partial class SceneGraphRuntime : ISceneGraphRuntime
                 var definition = _registry.Resolve(instance.DefinitionId, instance.DefinitionVersion)
                     ?? throw new SceneGraphException("component_missing", "Component " + instance.Name + " needs definition " + instance.DefinitionId + " " + instance.DefinitionVersion + ".");
                 EnsureDefaultProperties(instance, definition);
-                var behaviour = GetBehaviour(definition.Id);
+                var behaviour = GetBehaviour(definition);
                 var component = new RuntimeComponent(entity, instance, definition, behaviour);
                 components[instance.Id] = component;
                 behaviour.Initialize(context, component);
@@ -803,11 +814,17 @@ public sealed partial class SceneGraphRuntime : ISceneGraphRuntime
     }
 
     private static readonly Dictionary<string, ComponentBehaviour> Behaviours = CreateBehaviours();
+    private static readonly ComponentBehaviour NativePassThrough = new NativePassThroughBehaviour();
 
-    internal static ComponentBehaviour GetBehaviour(string definitionId) =>
-        Behaviours.TryGetValue(definitionId, out var behaviour)
-            ? behaviour
-            : throw new SceneGraphRuntimeException("behaviour_missing", "No runtime behaviour is registered for built-in component '" + definitionId + "'.");
+    internal static ComponentBehaviour GetBehaviour(SceneGraphComponentDefinition definition) =>
+        GetBehaviour(definition.Id, definition.SourceKind);
+
+    internal static ComponentBehaviour GetBehaviour(string definitionId) => GetBehaviour(definitionId, SceneGraphSourceKind.BuiltIn);
+
+    private static ComponentBehaviour GetBehaviour(string definitionId, SceneGraphSourceKind sourceKind) =>
+        Behaviours.TryGetValue(definitionId, out var behaviour) ? behaviour
+        : sourceKind == SceneGraphSourceKind.Native ? NativePassThrough
+        : throw new SceneGraphRuntimeException("behaviour_missing", "No runtime behaviour is registered for built-in component '" + definitionId + "'.");
 
     private static Dictionary<string, ComponentBehaviour> CreateBehaviours()
     {
@@ -894,7 +911,7 @@ public sealed partial class SceneGraphRuntime : ISceneGraphRuntime
         foreach (var instance in entity.Components)
         {
             var definition = _registry.Resolve(instance.DefinitionId, instance.DefinitionVersion)!;
-            var behaviour = GetBehaviour(definition.Id);
+            var behaviour = GetBehaviour(definition);
             var component = new RuntimeComponent(entity, instance, definition, behaviour);
             _context.Register(component);
             behaviour.Initialize(_context, component);
@@ -920,7 +937,7 @@ public sealed partial class SceneGraphRuntime : ISceneGraphRuntime
         foreach (var instance in entity.Components)
         {
             var definition = _registry.Resolve(instance.DefinitionId, instance.DefinitionVersion)!;
-            var behaviour = GetBehaviour(definition.Id);
+            var behaviour = GetBehaviour(definition);
             var component = new RuntimeComponent(entity, instance, definition, behaviour);
             _context.Register(component);
             behaviour.Initialize(_context, component);
@@ -958,7 +975,7 @@ public sealed partial class SceneGraphRuntime : ISceneGraphRuntime
             foreach (var instance in entity.Components)
             {
                 var definition = _registry.Resolve(instance.DefinitionId, instance.DefinitionVersion)!;
-                var behaviour = GetBehaviour(definition.Id);
+                var behaviour = GetBehaviour(definition);
                 var component = new RuntimeComponent(entity, instance, definition, behaviour);
                 _context.Register(component);
                 behaviour.Initialize(_context, component);

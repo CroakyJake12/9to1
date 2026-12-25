@@ -75,7 +75,7 @@ public static class Ue6EditorProcess
         }
         Directory.CreateDirectory(Path.Combine(fullRoot, "Saved", "9to1"));
         var log = Path.Combine(fullRoot, "Saved", "9to1", "launcher.log");
-        var arguments = "\"" + fullProject + "\" -log -nosplash -windowed -resx=1440 -resy=900";
+        var arguments = "\"" + fullProject + "\" -log -nosplash -windowed -nohighdpi -resx=1280 -resy=800";
         var info = new ProcessStartInfo
         {
             FileName = executable,
@@ -102,9 +102,18 @@ public static class Ue6EditorProcess
     /// <summary>Waits for the plugin's handshake file to appear while the editor
     /// process remains alive. The handshake is only a discovery record; callers
     /// still authenticate with <see cref="Ue6EditorBridgeClient.ConnectAsync"/>.</summary>
-    public static async Task WaitForHandshakeAsync(Ue6EditorLaunch launch, TimeSpan timeout, CancellationToken token)
+    public static Task WaitForHandshakeAsync(Ue6EditorLaunch launch, TimeSpan timeout, CancellationToken token)
+        => WaitForHandshakeAsync(launch, timeout, token, null);
+
+    /// <summary>Waits for the bridge handshake and reports elapsed progress. A cold
+    /// Derived Data Cache (first launch on a machine, or a new user profile) compiles
+    /// engine shaders before the editor reaches plugin startup, so callers should allow
+    /// several minutes and surface progress rather than treating slow startup as failure.</summary>
+    public static async Task WaitForHandshakeAsync(Ue6EditorLaunch launch, TimeSpan timeout, CancellationToken token, Action<TimeSpan>? progress)
     {
-        var deadline = DateTime.UtcNow + timeout;
+        var started = DateTime.UtcNow;
+        var deadline = started + timeout;
+        var nextProgress = TimeSpan.FromSeconds(5);
         while (DateTime.UtcNow < deadline)
         {
             token.ThrowIfCancellationRequested();
@@ -122,11 +131,17 @@ public static class Ue6EditorProcess
                 }
                 catch (Ue6EditorBridgeException) { }
             }
+            var elapsed = DateTime.UtcNow - started;
+            if (progress is not null && elapsed >= nextProgress)
+            {
+                try { progress(elapsed); } catch (Exception) { }
+                nextProgress = elapsed + TimeSpan.FromSeconds(5);
+            }
             await Task.Delay(250, token).ConfigureAwait(false);
         }
         throw new Ue6EditorBridgeException("editor_timeout",
             "UnrealEditor started (pid " + SafePid(launch) + ") but the 9to1 Games Editor Bridge handshake did not appear within " +
-            (int)timeout.TotalSeconds + " seconds. Enable the GamesEditorBridge plugin in the project and check Saved/9to1/launcher.log.");
+            (int)timeout.TotalSeconds + " seconds. On a first launch, shader compilation can delay editor startup; check Saved/Logs for the editor log and Saved/9to1/launcher.log.");
     }
 
     private static string SafeExitCode(Ue6EditorLaunch launch)

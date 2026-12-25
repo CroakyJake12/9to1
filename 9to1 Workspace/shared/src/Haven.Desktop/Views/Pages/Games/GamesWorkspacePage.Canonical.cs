@@ -9,6 +9,7 @@ using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
 using Haven.Application.Games;
 using Haven.Infrastructure.Games;
+using Haven.SceneGraph;
 
 namespace Haven.Desktop.Views.Pages.Games;
 
@@ -72,6 +73,26 @@ internal sealed partial class GamesWorkspacePage
         public override string ToString() => Name;
     }
 
+    private sealed record CanonicalBindingEventChoice(string Event, string Summary)
+    {
+        public override string ToString() => Event;
+    }
+
+    private sealed record CanonicalBindingTargetChoice(string ComponentId, string Name, string DefinitionId)
+    {
+        public override string ToString() => Name;
+    }
+
+    private sealed record CanonicalBindingMethodChoice(string Method, string Summary)
+    {
+        public override string ToString() => Method;
+    }
+
+    private sealed record CanonicalBindingRow(string BindingId, string Summary)
+    {
+        public override string ToString() => Summary;
+    }
+
     private sealed record CanonicalComponentTypeChoice(string Type, string Label)
     {
         public override string ToString() => Label;
@@ -124,6 +145,15 @@ internal sealed partial class GamesWorkspacePage
     private readonly Dictionary<string, GamesCsharpComponentSession> _canonicalHudSessions = new(StringComparer.Ordinal);
     private GamesCsharpStateStore? _canonicalCsharpStateStore;
     private List<CanonicalPropertyChoice> _canonicalProperties = [];
+    private List<CanonicalPropertyChoice> _canonicalPropertiesShown = [];
+    private static bool SameCanonicalProperties(List<CanonicalPropertyChoice> left, List<CanonicalPropertyChoice> right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left.Count != right.Count) return false;
+        for (var index = 0; index < left.Count; index++)
+            if (!ReferenceEquals(left[index], right[index])) return false;
+        return true;
+    }
     private CanonicalPropertyChoice? _canonicalSelectedProperty;
     private CanonicalPropertyChoice? _canonicalPropertyShown;
     private List<CanonicalSceneChoice> _canonicalSceneChoices = [];
@@ -142,6 +172,15 @@ internal sealed partial class GamesWorkspacePage
     ];
     private CanonicalComponentTypeChoice? _canonicalSelectedComponentType;
     private string? _canonicalPendingComponentId;
+    private List<CanonicalBindingRow> _canonicalBindingRows = [];
+    private CanonicalBindingRow? _canonicalSelectedBindingRow;
+    private List<CanonicalBindingEventChoice> _canonicalBindingEvents = [];
+    private List<CanonicalBindingTargetChoice> _canonicalBindingTargets = [];
+    private List<CanonicalBindingMethodChoice> _canonicalBindingMethods = [];
+    private CanonicalBindingEventChoice? _canonicalSelectedBindingEvent;
+    private CanonicalBindingTargetChoice? _canonicalSelectedBindingTarget;
+    private CanonicalBindingMethodChoice? _canonicalSelectedBindingMethod;
+    private readonly SceneGraphComponentRegistry _canonicalSharedRegistry = SceneGraphBuiltInCatalog.CreateRegistry(includeHidden: true);
     private bool _presentingCanonical;
 
     private void MountCanonicalControls()
@@ -170,9 +209,34 @@ internal sealed partial class GamesWorkspacePage
         Mount("canonical-transform-note", new TextBlock());
         Mount("canonical-entity-name", new TextBox());
         Mount("canonical-entity-parent", new ComboBox());
+        Mount("canonical-prefab-name", new TextBox());
         Mount("canonical-hierarchy-note", new TextBlock());
         Mount("canonical-components", new ListBox());
         Mount("canonical-components-note", new TextBlock());
+        Mount("canonical-bindings", new ListBox());
+        Mount("canonical-bindings-note", new TextBlock());
+        Mount("canonical-binding-event", new ComboBox());
+        Mount("canonical-binding-target", new ComboBox());
+        Mount("canonical-binding-method", new ComboBox());
+        Select("canonical-binding-event").SelectionChanged += (_, _) =>
+        {
+            if (_presentingCanonical || _disposed) return;
+            _canonicalSelectedBindingEvent = Select("canonical-binding-event").SelectedItem as CanonicalBindingEventChoice;
+            Present();
+        };
+        Select("canonical-binding-target").SelectionChanged += (_, _) =>
+        {
+            if (_presentingCanonical || _disposed) return;
+            _canonicalSelectedBindingTarget = Select("canonical-binding-target").SelectedItem as CanonicalBindingTargetChoice;
+            _canonicalSelectedBindingMethod = null;
+            Present();
+        };
+        Select("canonical-binding-method").SelectionChanged += (_, _) =>
+        {
+            if (_presentingCanonical || _disposed) return;
+            _canonicalSelectedBindingMethod = Select("canonical-binding-method").SelectedItem as CanonicalBindingMethodChoice;
+            Present();
+        };
         Mount("canonical-component-type", new ComboBox());
         Mount("canonical-component-name", new TextBox());
         Mount("canonical-component-reference", new TextBox());
@@ -194,6 +258,13 @@ internal sealed partial class GamesWorkspacePage
             if (_presentingCanonical || _disposed) return;
             SelectCanonicalEntity();
             Present();
+        };
+        Select("canonical-bindings").SelectionChanged += (_, _) =>
+        {
+            if (_presentingCanonical || _disposed) return;
+            _canonicalSelectedBindingRow = Select("canonical-bindings").SelectedItem as CanonicalBindingRow;
+            Enabled("canonical-remove-binding", _initialized && !_busy && !_retiring && !_disposed
+                && _canonicalProjectRoot is not null && _canonicalSelectedBindingRow is not null);
         };
         Select("canonical-components").SelectionChanged += (_, _) =>
         {
@@ -228,8 +299,12 @@ internal sealed partial class GamesWorkspacePage
             ("canonical-set-scale", "set-scale"),
             ("canonical-rename-entity", "rename-entity"),
             ("canonical-reparent-entity", "reparent-entity"),
+            ("canonical-save-prefab", "save-prefab"),
             ("canonical-remove-component", "remove-component"),
             ("canonical-add-component", "add-component"),
+            ("canonical-add-binding", "add-binding"),
+            ("canonical-remove-binding", "remove-binding"),
+            ("canonical-create-visual-graph", "create-visual-graph"),
             ("canonical-choose-asset", "choose-asset"),
             ("canonical-import-asset", "import-asset"),
             ("canonical-add-hud", "add-hud-button"),
@@ -397,9 +472,19 @@ internal sealed partial class GamesWorkspacePage
                 {
                     if (string.Equals(component.Type, "csharp", StringComparison.Ordinal)) components++;
                     if (component.Properties is null) continue;
+                    var sharedDefinition = string.Equals(component.Type, "component", StringComparison.Ordinal)
+                        ? _canonicalSharedRegistry.Resolve(component.Definition ?? "", component.DefinitionVersion)
+                        : null;
                     foreach (var (key, value) in component.Properties)
+                    {
+                        if (sharedDefinition is not null)
+                        {
+                            var sharedProperty = sharedDefinition.Properties.FirstOrDefault(item => string.Equals(item.Name, key, StringComparison.Ordinal));
+                            if (sharedProperty is null || !sharedProperty.Editable) continue;
+                        }
                         properties.Add(new CanonicalPropertyChoice(sceneRef.Path, entity.Id, entity.Name, component.Id,
                             component.Name, key, value.Clone()));
+                    }
                 }
         }
         _canonicalProject = project;
@@ -664,6 +749,17 @@ internal sealed partial class GamesWorkspacePage
                 message = "Attached C# component " + component.Name + " to " + entity.Name + " (" + script +
                     "). The source is saved as canonical data; no C# host compiled or executed it.";
             }
+            else if (action == "save-prefab")
+            {
+                var selectedEntity = _canonicalSelectedEntity
+                    ?? throw new GamesCanonicalException("Choose an entity to save as a reusable prefab.");
+                var prefabName = Input("canonical-prefab-name").Text?.Trim() ?? "";
+                if (prefabName.Length == 0) prefabName = selectedEntity.Name + "Prefab";
+                var createdPrefab = await _canonicalStore.CreatePrefabFromEntityAsync(root, selectedEntity.ScenePath,
+                    selectedEntity.EntityId, prefabName, token);
+                message = "Saved " + selectedEntity.Name + " (and its descendants) as reusable prefab " + createdPrefab.Asset.Name +
+                    " at " + createdPrefab.Asset.Path + " with fresh ids and remapped typed event bindings.";
+            }
             else if (action == "set-property")
             {
                 var selected = _canonicalSelectedProperty
@@ -737,6 +833,52 @@ internal sealed partial class GamesWorkspacePage
                 message = "Set parent of " + reparented.Name + " (id " + reparented.Id + ") in " + selected.ScenePath +
                     " to " + (parentChoice.ParentId is null ? "no parent (scene root)" :
                         parentChoice.Name + " (id " + parentChoice.ParentId + ")") + ".";
+            }
+            else if (action == "create-visual-graph")
+            {
+                var graphEntity = _canonicalSelectedEntity
+                    ?? throw new GamesCanonicalException("Choose the entity whose typed event bindings should become a visual graph.");
+                var graphStem = "Visual" + new string(graphEntity.Name.Where(char.IsAsciiLetterOrDigit).ToArray());
+                if (graphStem.Length > 56) graphStem = graphStem[..56];
+                if (graphStem.Length <= "Visual".Length) graphStem += "Entity";
+                var graphRef = await _canonicalStore.CreateVisualGraphAsync(root, graphEntity.ScenePath, graphEntity.EntityId,
+                    graphStem, "scripts", token);
+                message = "Created shared Automations Graph visual script " + graphRef.Name + " at " + graphRef.Path + " from " +
+                    graphEntity.Name + "'s typed event bindings. " + graphRef.RuntimeStatus;
+            }
+            else if (action == "remove-binding")
+            {
+                var bindingEntity = _canonicalSelectedEntity
+                    ?? throw new GamesCanonicalException("Choose the entity that owns the binding, then its shared component.");
+                var bindingComponent = _canonicalSelectedComponent
+                    ?? throw new GamesCanonicalException("Choose the shared component that owns the binding.");
+                var selectedBinding = _canonicalSelectedBindingRow
+                    ?? throw new GamesCanonicalException("Choose a typed event binding in the list to remove.");
+                var removedBinding = await _canonicalStore.RemoveEventBindingAsync(root, bindingEntity.ScenePath,
+                    bindingEntity.EntityId, bindingComponent.ComponentId, selectedBinding.BindingId, token);
+                _canonicalSelectedBindingRow = null;
+                message = "Removed event binding " + removedBinding.SourceEvent + " → " + removedBinding.TargetMethod +
+                    " from " + bindingComponent.Name + " on " + bindingEntity.Name + " in " + bindingEntity.ScenePath + ".";
+            }
+            else if (action == "add-binding")
+            {
+                var selected = _canonicalSelectedEntity
+                    ?? throw new GamesCanonicalException("Choose an entity in the selected scene, choose its shared component, source event, target component and method, then Add binding.");
+                var sourceComponent = _canonicalSelectedComponent is { Type: "component" } inspected
+                    ? inspected
+                    : throw new GamesCanonicalException("Choose a shared Scene Graph component on the selected entity, then Add binding.");
+                var eventChoice = _canonicalSelectedBindingEvent
+                    ?? throw new GamesCanonicalException("Choose a source event on " + sourceComponent.Name + ", then Add binding.");
+                var targetChoice = _canonicalSelectedBindingTarget
+                    ?? throw new GamesCanonicalException("Choose a target component on the same entity, then Add binding.");
+                var methodChoice = _canonicalSelectedBindingMethod
+                    ?? throw new GamesCanonicalException("Choose a target method, then Add binding.");
+                var binding = await _canonicalStore.AddEventBindingAsync(root, selected.ScenePath, selected.EntityId,
+                    sourceComponent.ComponentId, eventChoice.Event, targetChoice.ComponentId, methodChoice.Method, null, token);
+                message = "Added typed event binding " + sourceComponent.Name + "." + binding.SourceEvent + " → " +
+                    targetChoice.Name + "." + binding.TargetMethod + " on " + selected.Name + " in " + selected.ScenePath +
+                    ". Arguments: " + (binding.Arguments.Length == 0 ? "none" : string.Join(", ", binding.Arguments.Select(argument =>
+                        argument.ParameterName + " = " + argument.Source))) + ". The binding is stored in the canonical .scene file; Play uses the shared runtime.";
             }
             else if (action == "add-component")
             {
@@ -847,6 +989,7 @@ internal sealed partial class GamesWorkspacePage
             Input("canonical-scale-y").Text = FormatPreviewNumber(selected.ScaleY);
             Input("canonical-scale-z").Text = FormatPreviewNumber(selected.ScaleZ);
             Input("canonical-entity-name").Text = selected.Name;
+            Input("canonical-prefab-name").Text = selected.Name + "Prefab";
             var parentSelect = Select("canonical-entity-parent");
             if (!ReferenceEquals(parentSelect.ItemsSource, _canonicalParentChoices))
                 parentSelect.ItemsSource = _canonicalParentChoices;
@@ -854,7 +997,11 @@ internal sealed partial class GamesWorkspacePage
                 ?? _canonicalParentChoices.FirstOrDefault();
             _canonicalEntityShown = selected;
         }
-        else _canonicalEntityShown = null;
+        else
+        {
+            Input("canonical-prefab-name").Text = "";
+            _canonicalEntityShown = null;
+        }
         var canEdit = _initialized && !_busy && !_retiring && !_disposed
             && _canonicalProjectRoot is not null && _canonicalSelectedEntity is not null;
         Enabled("canonical-set-position", canEdit);
@@ -1375,6 +1522,18 @@ internal sealed partial class GamesWorkspacePage
         try
         {
             var open = _canonicalProjectRoot is not null && _canonicalProject is not null;
+            if (!open)
+            {
+                _creationGalleryOpen = false;
+                _componentDirectoryOpen = false;
+                _creationGalleryHost.Content = null;
+                _componentDirectoryHost.Content = null;
+                _studioCapabilities = null;
+                if (_ue6EditorOpen || _ue6Launch is not null || _ue6Bridge is not null) _ = CloseUe6EditorSessionAsync();
+            }
+            _bindings.Set("Games.CreationGallery", _creationGalleryOpen);
+            _bindings.Set("Games.ComponentDirectory", _componentDirectoryOpen);
+            _bindings.Set("Games.Ue6Editor", _ue6EditorOpen);
             _bindings.Set("Games.CanonicalProject", open);
             _bindings.Set("Games.CanonicalProjectList", _canonicalListings.Count > 0);
             var projectList = Select("canonical-projects");
@@ -1387,8 +1546,6 @@ internal sealed partial class GamesWorkspacePage
 
             var ready = _initialized && !_busy && !_retiring && !_disposed;
             var propertyList = Select("canonical-properties");
-            if (!ReferenceEquals(propertyList.ItemsSource, _canonicalProperties))
-                propertyList.ItemsSource = _canonicalProperties;
             if (!open)
             {
                 _canonicalSelectedProperty = null;
@@ -1422,6 +1579,8 @@ internal sealed partial class GamesWorkspacePage
                 Enabled("canonical-set-rotation", false);
                 Enabled("canonical-set-scale", false);
                 Enabled("canonical-rename-entity", false);
+                Enabled("canonical-save-prefab", false);
+                Input("canonical-prefab-name").Text = "";
                 Enabled("canonical-reparent-entity", false);
                 Enabled("canonical-entity-parent", false);
                 Input("canonical-entity-name").Text = "";
@@ -1523,6 +1682,7 @@ internal sealed partial class GamesWorkspacePage
                     Input("canonical-scale-y").Text = FormatPreviewNumber(chosenEntity.ScaleY);
                     Input("canonical-scale-z").Text = FormatPreviewNumber(chosenEntity.ScaleZ);
                     Input("canonical-entity-name").Text = chosenEntity.Name;
+                    Input("canonical-prefab-name").Text = chosenEntity.Name + "Prefab";
                     hierarchySelect.SelectedItem = _canonicalParentChoices.FirstOrDefault(choice => choice.ParentId == chosenEntity.ParentId)
                         ?? _canonicalParentChoices.FirstOrDefault();
                 }
@@ -1532,6 +1692,7 @@ internal sealed partial class GamesWorkspacePage
                         foreach (var component in new[] { "x", "y", "z" })
                             Input("canonical-" + axis + "-" + component).Text = "";
                     Input("canonical-entity-name").Text = "";
+                    Input("canonical-prefab-name").Text = "";
                     hierarchySelect.SelectedItem = null;
                 }
                 _canonicalEntityShown = _canonicalSelectedEntity;
@@ -1568,6 +1729,86 @@ internal sealed partial class GamesWorkspacePage
                     : _canonicalComponentChoices.Count == 0
                         ? "Selected entity has no components. Add component adds one to this entity."
                         : "Choose a component on the selected entity to inspect or remove it. HUD-bound targets are refused while referenced.");
+            // Typed event binding inspector for the selected shared Scene Graph component.
+            var bindingList = Select("canonical-bindings");
+            GamesCanonicalComponent? selectedSharedComponent = null;
+            if (_canonicalSelectedEntity is { } bindingEntity && _canonicalSelectedComponent is { Type: "component" } bindingChoice)
+                selectedSharedComponent = _canonicalPreviewScene?.Entities.FirstOrDefault(entity => entity.Id == bindingEntity.EntityId)?
+                    .Components.FirstOrDefault(component => component.Id == bindingChoice.ComponentId);
+            if (selectedSharedComponent is not null && _canonicalSelectedEntity is { } bindingOwner)
+            {
+                var sourceDefinition = _canonicalSharedRegistry.Resolve(selectedSharedComponent.Definition ?? "", selectedSharedComponent.DefinitionVersion);
+                _canonicalBindingEvents = sourceDefinition?.Events.Select(item => new CanonicalBindingEventChoice(item.Name, item.Summary)).ToList() ?? [];
+                var entityComponents = _canonicalPreviewScene?.Entities.FirstOrDefault(entity => entity.Id == bindingOwner.EntityId)?.Components ?? [];
+                _canonicalBindingRows = (selectedSharedComponent.EventBindings ?? []).Select(binding =>
+                {
+                    var target = entityComponents.FirstOrDefault(component => component.Id == binding.TargetComponentId);
+                    return new CanonicalBindingRow(binding.Id, binding.SourceEvent + " → " + (target?.Name ?? binding.TargetComponentId) + "." + binding.TargetMethod +
+                        (binding.Arguments.Length == 0 ? "" : "(" + string.Join(", ", binding.Arguments.Select(argument => argument.ParameterName + " = " + argument.Source)) + ")"));
+                }).ToList();
+                _canonicalBindingTargets = entityComponents.Where(component => component.Type == "component"
+                    && !string.Equals(component.Id, selectedSharedComponent.Id, StringComparison.Ordinal))
+                    .Select(component =>
+                    {
+                        var targetDefinition = _canonicalSharedRegistry.Resolve(component.Definition ?? "", component.DefinitionVersion);
+                        return new CanonicalBindingTargetChoice(component.Id, component.Name, targetDefinition?.Id ?? component.Definition ?? "");
+                    }).ToList();
+                _canonicalSelectedBindingRow = _canonicalSelectedBindingRow is null ? null
+                    : _canonicalBindingRows.FirstOrDefault(row => row.BindingId == _canonicalSelectedBindingRow.BindingId);
+                _canonicalSelectedBindingEvent = _canonicalBindingEvents.FirstOrDefault(choice => choice.Event == _canonicalSelectedBindingEvent?.Event);
+                _canonicalSelectedBindingTarget = _canonicalBindingTargets.FirstOrDefault(choice => choice.ComponentId == _canonicalSelectedBindingTarget?.ComponentId)
+                    ?? _canonicalBindingTargets.FirstOrDefault();
+                var targetDef = _canonicalSelectedBindingTarget is null ? null : _canonicalSharedRegistry.Resolve(_canonicalSelectedBindingTarget.DefinitionId);
+                _canonicalBindingMethods = targetDef?.Methods.Select(item => new CanonicalBindingMethodChoice(item.Name, item.Summary)).ToList() ?? [];
+                _canonicalSelectedBindingMethod = _canonicalBindingMethods.FirstOrDefault(choice => choice.Method == _canonicalSelectedBindingMethod?.Method)
+                    ?? _canonicalBindingMethods.FirstOrDefault();
+                var eventSelect = Select("canonical-binding-event");
+                if (!ReferenceEquals(eventSelect.ItemsSource, _canonicalBindingEvents)) eventSelect.ItemsSource = _canonicalBindingEvents;
+                if (!ReferenceEquals(eventSelect.SelectedItem, _canonicalSelectedBindingEvent)) eventSelect.SelectedItem = _canonicalSelectedBindingEvent;
+                var targetSelect = Select("canonical-binding-target");
+                if (!ReferenceEquals(targetSelect.ItemsSource, _canonicalBindingTargets)) targetSelect.ItemsSource = _canonicalBindingTargets;
+                if (!ReferenceEquals(targetSelect.SelectedItem, _canonicalSelectedBindingTarget)) targetSelect.SelectedItem = _canonicalSelectedBindingTarget;
+                var methodSelect = Select("canonical-binding-method");
+                if (!ReferenceEquals(methodSelect.ItemsSource, _canonicalBindingMethods)) methodSelect.ItemsSource = _canonicalBindingMethods;
+                if (!ReferenceEquals(methodSelect.SelectedItem, _canonicalSelectedBindingMethod)) methodSelect.SelectedItem = _canonicalSelectedBindingMethod;
+                var canBind = ready && _canonicalBindingEvents.Count > 0 && _canonicalBindingTargets.Count > 0 && _canonicalBindingMethods.Count > 0;
+                Enabled("canonical-binding-event", ready && _canonicalBindingEvents.Count > 0);
+                Enabled("canonical-binding-target", ready && _canonicalBindingTargets.Count > 0);
+                Enabled("canonical-binding-method", ready && _canonicalBindingMethods.Count > 0);
+                Enabled("canonical-add-binding", canBind);
+                Label("canonical-bindings-note", "Typed bindings connect " + selectedSharedComponent.Name + " events to methods on other shared components of " +
+                    bindingOwner.Name + ". Arguments map automatically from matching event payload fields, with configured defaults for optional parameters. " +
+                    "Bindings persist in the canonical .scene and are validated by the shared Scene Graph planner; " +
+                    (_canonicalBindingTargets.Count == 0 ? "add another shared component to this entity to bind a target." : "select an event, target and method, then Add binding."));
+            }
+            else
+            {
+                _canonicalBindingRows = [];
+                _canonicalSelectedBindingRow = null;
+                _canonicalBindingEvents = [];
+                _canonicalBindingTargets = [];
+                _canonicalBindingMethods = [];
+                _canonicalSelectedBindingEvent = null;
+                _canonicalSelectedBindingTarget = null;
+                _canonicalSelectedBindingMethod = null;
+                Select("canonical-binding-event").ItemsSource = _canonicalBindingEvents;
+                Select("canonical-binding-target").ItemsSource = _canonicalBindingTargets;
+                Select("canonical-binding-method").ItemsSource = _canonicalBindingMethods;
+                Select("canonical-binding-event").SelectedItem = null;
+                Select("canonical-binding-target").SelectedItem = null;
+                Select("canonical-binding-method").SelectedItem = null;
+                Enabled("canonical-binding-event", false);
+                Enabled("canonical-binding-target", false);
+                Enabled("canonical-binding-method", false);
+                Enabled("canonical-add-binding", false);
+                Label("canonical-bindings-note", "Choose a shared Scene Graph component on the selected entity to inspect and add typed event bindings. " +
+                    "C# and CUI components use their own wiring contracts.");
+            }
+            if (!ReferenceEquals(bindingList.ItemsSource, _canonicalBindingRows)) bindingList.ItemsSource = _canonicalBindingRows;
+            if (!ReferenceEquals(bindingList.SelectedItem, _canonicalSelectedBindingRow)) bindingList.SelectedItem = _canonicalSelectedBindingRow;
+            Enabled("canonical-bindings", _canonicalBindingRows.Count > 0);
+            Enabled("canonical-remove-binding", ready && _canonicalSelectedBindingRow is not null);
+            Enabled("canonical-create-visual-graph", ready && _canonicalSelectedEntity is not null);
             var componentTypeSelect = Select("canonical-component-type");
             if (!ReferenceEquals(componentTypeSelect.ItemsSource, _canonicalComponentTypes))
                 componentTypeSelect.ItemsSource = _canonicalComponentTypes;
@@ -1609,11 +1850,37 @@ internal sealed partial class GamesWorkspacePage
                 : _canonicalEntities.Count == 0
                     ? "No entities in the main scene. Add entity creates one."
                     : "Choose an entity to edit its canonical position, rotation and scale. The scene preview maps position from the .scene file.");
+            // Show only the editable configuration properties of the component selected in the
+            // Inspector list. Listing every property from every scene made the list long and made
+            // it impossible to tell which component an edit would target.
+            var visibleProperties = _canonicalSelectedComponent is { } propertyOwnerComponent
+                ? _canonicalProperties.Where(choice =>
+                    string.Equals(choice.ScenePath, propertyOwnerComponent.ScenePath, StringComparison.Ordinal) &&
+                    string.Equals(choice.EntityId, propertyOwnerComponent.EntityId, StringComparison.Ordinal) &&
+                    string.Equals(choice.ComponentId, propertyOwnerComponent.ComponentId, StringComparison.Ordinal)).ToList()
+                : [];
+            if (!SameCanonicalProperties(_canonicalPropertiesShown, visibleProperties))
+            {
+                _canonicalPropertiesShown = visibleProperties;
+                propertyList.ItemsSource = visibleProperties;
+                if (_canonicalSelectedProperty is not null && !visibleProperties.Any(choice =>
+                        string.Equals(choice.ScenePath, _canonicalSelectedProperty.ScenePath, StringComparison.Ordinal) &&
+                        string.Equals(choice.EntityId, _canonicalSelectedProperty.EntityId, StringComparison.Ordinal) &&
+                        string.Equals(choice.ComponentId, _canonicalSelectedProperty.ComponentId, StringComparison.Ordinal) &&
+                        string.Equals(choice.Key, _canonicalSelectedProperty.Key, StringComparison.Ordinal)))
+                    _canonicalSelectedProperty = null;
+                propertyList.SelectedItem = _canonicalSelectedProperty;
+            }
             if (_canonicalSelectedProperty is not null &&
-                !_canonicalProperties.Any(choice => ReferenceEquals(choice, _canonicalSelectedProperty)))
+                !_canonicalPropertiesShown.Any(choice => ReferenceEquals(choice, _canonicalSelectedProperty)
+                    || (string.Equals(choice.ScenePath, _canonicalSelectedProperty.ScenePath, StringComparison.Ordinal) &&
+                        string.Equals(choice.EntityId, _canonicalSelectedProperty.EntityId, StringComparison.Ordinal) &&
+                        string.Equals(choice.ComponentId, _canonicalSelectedProperty.ComponentId, StringComparison.Ordinal) &&
+                        string.Equals(choice.Key, _canonicalSelectedProperty.Key, StringComparison.Ordinal))))
                 _canonicalSelectedProperty = null;
             if (!ReferenceEquals(propertyList.SelectedItem, _canonicalSelectedProperty))
                 propertyList.SelectedItem = _canonicalSelectedProperty;
+            Input("canonical-property-value").IsReadOnly = !(ready && _canonicalSelectedProperty is not null);
             // Populate the value field only when the selected property object
             // changed, never on an unrelated Present: a Present caused by focus
             // or layout must not overwrite the owner's typed value.
@@ -1653,6 +1920,8 @@ internal sealed partial class GamesWorkspacePage
             Enabled("canonical-set-scale", ready && _canonicalSelectedEntity is not null);
             Enabled("canonical-rename-entity", ready && _canonicalSelectedEntity is not null);
             Enabled("canonical-reparent-entity", ready && _canonicalSelectedEntity is not null);
+            Enabled("canonical-save-prefab", ready && _canonicalSelectedEntity is not null);
+            Input("canonical-prefab-name").IsReadOnly = !(ready && _canonicalSelectedEntity is not null);
             Enabled("canonical-entity-parent", ready && _canonicalSelectedEntity is not null);
             Enabled("canonical-choose-asset", ready);
             Enabled("canonical-import-asset", ready);
@@ -1691,8 +1960,8 @@ internal sealed partial class GamesWorkspacePage
         {
             var parsed = JsonSerializer.Deserialize<JsonElement>(text);
             if (parsed.ValueKind is JsonValueKind.String or JsonValueKind.Number
-                or JsonValueKind.True or JsonValueKind.False) return parsed;
-            throw new GamesCanonicalException("Exposed properties accept only a string, number or boolean. For text containing JSON punctuation, wrap it in quotes.");
+                or JsonValueKind.True or JsonValueKind.False or JsonValueKind.Object or JsonValueKind.Array) return parsed;
+            throw new GamesCanonicalException("Property values accept JSON text, numbers, booleans, arrays or objects.");
         }
         catch (JsonException)
         {
