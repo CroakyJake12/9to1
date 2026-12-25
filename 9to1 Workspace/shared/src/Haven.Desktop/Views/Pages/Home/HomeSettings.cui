@@ -18,6 +18,10 @@
     <Action name="SettingsV10ExploreSearchModeWeb" command="SettingsV10ExploreSearchMode" parameter="Web Search" />
     <Action name="SettingsV10ExploreSearchModeAsk" command="SettingsV10ExploreSearchMode" parameter="Ask AI" />
     <Action name="SettingsV10ExploreSearchModeContent" command="SettingsV10ExploreSearchMode" parameter="Search Your Content" />
+    <Action name="SettingsV10AppsFilterInstalled" command="SettingsV10AppsFilter" parameter="Installed" />
+    <Action name="SettingsV10AppsFilterAll" command="SettingsV10AppsFilter" parameter="All apps" />
+    <Action name="SettingsV10AppsFilterPinned" command="SettingsV10AppsFilter" parameter="Pinned" />
+    <Action name="SettingsV10AppsHubDevelop" command="SettingsV10AppsHubSwitch" parameter="Develop" />
   </Actions>
   <Theme Name="user_preference">
     <Page AccessibleName="Home Settings">
@@ -203,6 +207,50 @@
                 <Text id="home-settings-v10-briefing-unread" Text="{Binding SettingsV10BriefingUnread}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Text id="home-settings-v10-briefing-availability" Text="{Binding SettingsV10BriefingAvailability}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Text id="home-settings-v10-briefing-scope" Text="{Binding SettingsV10BriefingScope}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+              <Container id="home-settings-v10-apps-hubs" Type="Vertical Stack" CellGap="10" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
+                <Text Text="Apps and hubs" FontSize="16" FontRole="SectionTitle" />
+                <Text id="home-settings-v10-apps-header" Text="{Binding SettingsV10AppsHeader}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                  <Input id="home-settings-v10-apps-search" Type="Text" AccessibleName="Search apps" PlaceholderText="Search apps by name or description" MinHeight="36" />
+                  <Button id="home-settings-v10-apps-search-button" Column="1" Action="SettingsV10AppsSearch" Content="Search apps" />
+                </Container>
+                <Container id="home-settings-v10-apps-filters" Type="Wrap" CellGap="8">
+                  <Button id="home-settings-v10-apps-filter-installed" Action="SettingsV10AppsFilterInstalled" Content="Installed"
+                          Selected="{Binding SettingsV10AppsFilterInstalledSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
+                  <Button id="home-settings-v10-apps-filter-all" Action="SettingsV10AppsFilterAll" Content="All apps"
+                          Selected="{Binding SettingsV10AppsFilterAllSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
+                  <Button id="home-settings-v10-apps-filter-pinned" Action="SettingsV10AppsFilterPinned" Content="Pinned"
+                          Selected="{Binding SettingsV10AppsFilterPinnedSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
+                  <Button id="home-settings-v10-apps-manage" Action="SettingsV10AppsManage" Content="Manage apps" />
+                </Container>
+                <Text id="home-settings-v10-apps-status" Text="{Binding SettingsV10AppsStatus}" FontSize="13" TextWrapping="Wrap" />
+                <Text id="home-settings-v10-apps-catalogue" Text="{Binding SettingsV10AppsCatalogue}" FontSize="12" TextWrapping="Wrap" />
+                <Text id="home-settings-v10-apps-search-summary" Text="{Binding SettingsV10AppsSearchSummary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-apps-pinned" Text="{Binding SettingsV10AppsPinned}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container id="home-settings-v10-apps-pinned-actions" Type="Wrap" CellGap="8">
+                  <Button id="home-settings-v10-apps-move-earlier" Action="SettingsV10AppsMoveEarlier" Content="Move earlier" />
+                  <Button id="home-settings-v10-apps-move-later" Action="SettingsV10AppsMoveLater" Content="Move later" />
+                  <Button id="home-settings-v10-apps-unpin" Action="SettingsV10AppsUnpin" Content="Unpin Frame" />
+                </Container>
+                <Container id="home-settings-v10-apps-launcher-actions" Type="Wrap" CellGap="8">
+                  <Button id="home-settings-v10-apps-launcher-open" Action="SettingsV10AppsLauncherOpen" Content="Open 9to1 Apps launcher" />
+                  <Button id="home-settings-v10-apps-launcher-dismiss" Action="SettingsV10AppsLauncherDismiss" Content="Dismiss launcher" />
+                </Container>
+                <Text id="home-settings-v10-apps-launcher" Text="{Binding SettingsV10AppsLauncher}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container id="home-settings-v10-apps-hubs-actions" Type="Wrap" CellGap="8">
+                  <Button id="home-settings-v10-apps-hub-develop" Action="SettingsV10AppsHubDevelop" Content="Switch to Develop hub" />
+                  <Button id="home-settings-v10-apps-custom-hubs-toggle" Action="SettingsV10AppsCustomHubsToggle" Content="{Binding SettingsV10AppsCustomHubsLabel}" />
+                  <Button id="home-settings-v10-apps-customise-hubs" Action="SettingsV10AppsCustomiseHubs" Content="Customise hubs" />
+                </Container>
+                <Text id="home-settings-v10-apps-hubs-summary" Text="{Binding SettingsV10AppsHubs}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-apps-custom-hubs" Text="{Binding SettingsV10AppsCustomHubs}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-apps-packages" Text="{Binding SettingsV10AppsPackages}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container id="home-settings-v10-apps-package-actions" Type="Wrap" CellGap="8">
+                  <Button id="home-settings-v10-apps-install" Action="SettingsV10AppsInstall" Content="Install app" />
+                  <Button id="home-settings-v10-apps-install-retry" Action="SettingsV10AppsInstallRetry" Content="Retry install" />
+                  <Button id="home-settings-v10-apps-uninstall" Action="SettingsV10AppsUninstall" Content="Uninstall app" />
+                </Container>
               </Container>
               <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="16">
                 <Container Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">

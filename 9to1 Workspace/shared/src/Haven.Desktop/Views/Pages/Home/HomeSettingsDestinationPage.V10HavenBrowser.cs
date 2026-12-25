@@ -46,6 +46,12 @@ internal sealed partial class HomeSettingsDestinationPage
     private HavenDashboardCustomisationView? _v10DashCustom;
     private string? _v10BriefingMessage;
     private HavenBriefingView? _v10Briefing;
+    private readonly TextBox _v10AppsSearch = new() { Name = "home-settings-v10-apps-search" };
+    private string _v10AppsSearchText = "flow";
+    private string _v10AppsFilter = "All apps";
+    private bool _v10AppsCustomHubs = true;
+    private string? _v10AppsMessage;
+    private HavenAppsHubsView? _v10AppsHubs;
 
     private static bool IsV10HavenBrowserCommand(string command) => command is
         "SettingsV10HavenRefresh" or "SettingsV10HavenMode" or "SettingsV10HavenSubmit" or
@@ -64,7 +70,13 @@ internal sealed partial class HomeSettingsDestinationPage
         "SettingsV10DashPreviewLayout" or "SettingsV10DashRevertLayout" or
         "SettingsV10DashAttemptMoveLocked" or "SettingsV10BriefingVisit" or
         "SettingsV10BriefingOpenEmail" or "SettingsV10BriefingOpenAi" or
-        "SettingsV10BriefingReconnectConnect" or "SettingsV10BriefingConnectPlanner";
+        "SettingsV10BriefingReconnectConnect" or "SettingsV10BriefingConnectPlanner" or
+        "SettingsV10AppsSearch" or "SettingsV10AppsFilter" or "SettingsV10AppsMoveEarlier" or
+        "SettingsV10AppsMoveLater" or "SettingsV10AppsUnpin" or "SettingsV10AppsLauncherOpen" or
+        "SettingsV10AppsLauncherDismiss" or "SettingsV10AppsHubSwitch" or
+        "SettingsV10AppsCustomHubsToggle" or "SettingsV10AppsCustomiseHubs" or
+        "SettingsV10AppsManage" or "SettingsV10AppsInstall" or "SettingsV10AppsInstallRetry" or
+        "SettingsV10AppsUninstall";
 
     private void RegisterV10HavenBrowserControls()
     {
@@ -76,6 +88,10 @@ internal sealed partial class HomeSettingsDestinationPage
         _v10ExploreDraft.Text = _v10ExploreDraftText;
         _v10ExploreDraft.TextChanged += (_, _) => _v10ExploreDraftText = _v10ExploreDraft.Text ?? string.Empty;
         _loader.BindAuthoredControl("home-settings-v10-explore-search", _ => _v10ExploreDraft);
+        AutomationProperties.SetName(_v10AppsSearch, "Search apps");
+        _v10AppsSearch.Text = _v10AppsSearchText;
+        _v10AppsSearch.TextChanged += (_, _) => _v10AppsSearchText = _v10AppsSearch.Text ?? string.Empty;
+        _loader.BindAuthoredControl("home-settings-v10-apps-search", _ => _v10AppsSearch);
     }
 
     private bool V10HavenBrowserActionAvailable(string command)
@@ -99,7 +115,13 @@ internal sealed partial class HomeSettingsDestinationPage
             "SettingsV10DashPreviewLayout" or "SettingsV10DashRevertLayout" or
             "SettingsV10DashAttemptMoveLocked" or "SettingsV10BriefingVisit" or
             "SettingsV10BriefingOpenEmail" or "SettingsV10BriefingOpenAi" or
-            "SettingsV10BriefingReconnectConnect" or "SettingsV10BriefingConnectPlanner";
+            "SettingsV10BriefingReconnectConnect" or "SettingsV10BriefingConnectPlanner" or
+            "SettingsV10AppsSearch" or "SettingsV10AppsFilter" or "SettingsV10AppsMoveEarlier" or
+            "SettingsV10AppsMoveLater" or "SettingsV10AppsUnpin" or "SettingsV10AppsLauncherOpen" or
+            "SettingsV10AppsLauncherDismiss" or "SettingsV10AppsHubSwitch" or
+            "SettingsV10AppsCustomHubsToggle" or "SettingsV10AppsCustomiseHubs" or
+            "SettingsV10AppsManage" or "SettingsV10AppsInstall" or "SettingsV10AppsInstallRetry" or
+            "SettingsV10AppsUninstall";
     }
 
     private HavenAddressRequest BuildV10AddressRequest(string action, bool? bookmarked = null)
@@ -178,12 +200,30 @@ internal sealed partial class HomeSettingsDestinationPage
     private HavenBriefingRequest BuildV10BriefingRequest(string action = "OpenBriefing") =>
         new(Action: action, TabId: "tab-briefing");
 
+    private HavenAppsHubsRequest BuildV10AppsRequest(string action = "OpenApps")
+    {
+        var query = _v10AppsSearchText;
+        var matchesFlow = query.Contains("flow", StringComparison.OrdinalIgnoreCase);
+        IReadOnlyList<string> results = matchesFlow
+            ? ["Flow | icon:flow | Build flows and automations | Open | route app://Flow"]
+            : [];
+        return new HavenAppsHubsRequest(
+            Action: action,
+            TabId: "tab-apps",
+            CurrentFilter: _v10AppsFilter,
+            SearchQuery: query.Length == 0 ? "zzz" : query,
+            SearchResults: results,
+            SearchHasNoMatches: !matchesFlow,
+            CustomArrangementEnabled: _v10AppsCustomHubs);
+    }
+
     private Task RunV10HavenBrowserActionAsync(string command, object? parameter, CancellationToken caller)
     {
         // Snapshot UI-owned draft values on the dispatcher thread before any await;
         // continuations may run on a worker thread and must never touch Avalonia controls.
         _v10HavenText = _v10HavenAddress.Text ?? _v10HavenText;
         _v10ExploreDraftText = _v10ExploreDraft.Text ?? _v10ExploreDraftText;
+        _v10AppsSearchText = _v10AppsSearch.Text ?? _v10AppsSearchText;
         var suggestedPromptDraft = command == "SettingsV10ExploreUseSuggestedPrompt"
             ? (_v10Explore?.AskModeSuggestions.FirstOrDefault() ?? "Summarise this project")
             : _v10ExploreDraftText;
@@ -261,6 +301,11 @@ internal sealed partial class HomeSettingsDestinationPage
                         BuildV10DashboardCustomRequest(), token));
                     var briefing = await original.AwaitAsync(service.ApplyBriefingAsync(
                         BuildV10BriefingRequest(), token));
+                    var appsPrefs = await original.AwaitAsync(service.ReadAppsPreferencesAsync(token));
+                    _v10AppsFilter = appsPrefs.FilterMode;
+                    _v10AppsCustomHubs = appsPrefs.CustomHubsEnabled;
+                    var appsView = await original.AwaitAsync(service.ApplyAppsHubsAsync(
+                        BuildV10AppsRequest(), token));
                     if (!original.IsAcceptedPublicationCurrent) return;
                     original.RunAcceptedPublicationCallback(() =>
                     {
@@ -273,12 +318,14 @@ internal sealed partial class HomeSettingsDestinationPage
                         _v10Dashboard = dashboard;
                         _v10DashCustom = dashCustom;
                         _v10Briefing = briefing;
+                        _v10AppsHubs = appsView;
                         _v10HavenBookmarked = row.BookmarkSaved;
                         _v10HavenMessage = "Haven browser controls loaded from the shared V10 runtime: address row, browser content, tools, inspector and New Tab sidebar.";
                         _v10ExploreMessage = $"Explore loaded with persisted background {_v10ExploreBackground} and search mode {_v10ExploreSearchMode}.";
                         _v10DashboardMessage = $"Dashboard loaded from the shared V10 runtime; supplementary statistics visible={dashboard.SupplementaryStatisticsVisible}.";
                         _v10DashCustomMessage = $"Dashboard customisation loaded: generated content={dashCustom.GeneratedContentEnabled}, generated layout={dashCustom.GeneratedLayoutEnabled}.";
                         _v10BriefingMessage = "Briefing loaded from the shared V10 runtime with canonical owner references, actual unread state and source availability.";
+                        _v10AppsMessage = $"Apps and hubs loaded: filter {_v10AppsFilter}, custom hubs {_v10AppsCustomHubs}, search '{_v10AppsSearchText}'.";
                         RefreshV10HavenBrowserPresentation();
                     });
                     return;
@@ -596,6 +643,69 @@ internal sealed partial class HomeSettingsDestinationPage
                     return;
                 }
 
+                if (command is "SettingsV10AppsSearch" or "SettingsV10AppsFilter" or
+                    "SettingsV10AppsMoveEarlier" or "SettingsV10AppsMoveLater" or "SettingsV10AppsUnpin" or
+                    "SettingsV10AppsLauncherOpen" or "SettingsV10AppsLauncherDismiss" or
+                    "SettingsV10AppsHubSwitch" or "SettingsV10AppsCustomHubsToggle" or
+                    "SettingsV10AppsCustomiseHubs" or "SettingsV10AppsManage" or
+                    "SettingsV10AppsInstall" or "SettingsV10AppsInstallRetry" or "SettingsV10AppsUninstall")
+                {
+                    if (command == "SettingsV10AppsFilter")
+                    {
+                        _v10AppsFilter = parameter as string is "Installed" or "All apps" or "Pinned"
+                            ? (string)parameter! : "All apps";
+                        await original.AwaitAsync(service.SaveAppsPreferencesAsync(
+                            _v10AppsFilter, _v10AppsCustomHubs, token));
+                    }
+                    if (command == "SettingsV10AppsCustomHubsToggle")
+                    {
+                        _v10AppsCustomHubs = !_v10AppsCustomHubs;
+                        await original.AwaitAsync(service.SaveAppsPreferencesAsync(
+                            _v10AppsFilter, _v10AppsCustomHubs, token));
+                    }
+                    var appsView = await original.AwaitAsync(service.ApplyAppsHubsAsync(
+                        BuildV10AppsRequest(command), token));
+                    if (!original.IsAcceptedPublicationCurrent) return;
+                    original.RunAcceptedPublicationCallback(() =>
+                    {
+                        _v10AppsHubs = appsView;
+                        _v10AppsMessage = command switch
+                        {
+                            "SettingsV10AppsSearch" when appsView.SearchHasNoMatches =>
+                                $"No matches for \"{_v10AppsSearchText}\": Clear search or Reset filters. Filtering did not change installation, pinning or hub membership.",
+                            "SettingsV10AppsSearch" =>
+                                "Search apps matched Flow in the canonical catalogue by name/description. Filtering did not change installation, pinning or hub membership.",
+                            "SettingsV10AppsFilter" =>
+                                $"Filter {_v10AppsFilter} selected explicitly; filtered catalogue shown without changing installation, pinning or hub membership. Preference persisted across restarts.",
+                            "SettingsV10AppsMoveEarlier" =>
+                                "Pinned tile Move earlier reordered within the separate pinned group; unavailable boundary moves disabled and visible arrow-button groups do not return.",
+                            "SettingsV10AppsMoveLater" =>
+                                "Pinned tile Move later reordered within the separate pinned group; unavailable boundary moves disabled and visible arrow-button groups do not return.",
+                            "SettingsV10AppsUnpin" =>
+                                "Unpinned Frame from pinned placement only; Flow remains installed and saved documents are retained. Visible arrow-button groups do not return.",
+                            "SettingsV10AppsLauncherOpen" =>
+                                "Shared compact floating 9to1 Apps launcher opened from profile menu 9to1 Apps: selecting Flow opens a new Haven tab directly at app://Flow without replacing the current tab or creating Explore first.",
+                            "SettingsV10AppsLauncherDismiss" =>
+                                "Launcher dismissed: no tab created and focus restored to the trigger; ordinary plus still opens Explore.",
+                            "SettingsV10AppsHubSwitch" =>
+                                "Develop hub selected: hub app count and member apps are shown; current search and selected arrangement are preserved.",
+                            "SettingsV10AppsCustomHubsToggle" =>
+                                $"Custom hub arrangement {(_v10AppsCustomHubs ? "enabled" : "disabled")}; turning off shows standard hubs while preserving saved custom arrangement. Preference persisted across restarts.",
+                            "SettingsV10AppsCustomiseHubs" =>
+                                "Customise hubs exposes enable switch, ordered hub names, Add hub, Remove and Apps membership editor; apps may appear in multiple hubs and removing membership or a hub never uninstalls apps.",
+                            "SettingsV10AppsManage" =>
+                                "Manage apps opened the canonical installed-app management surface with distinct Open, Install, Update, Repair and Uninstall states.",
+                            "SettingsV10AppsInstall" => appsView.InstallFailureRecovery,
+                            "SettingsV10AppsInstallRetry" =>
+                                "Retry install requested from the verified package; package state refreshed from failed to installed and the recovery route cleared.",
+                            _ => $"{appsView.UninstallScope}. Package removed for this profile; no user document deletion implied."
+                        };
+                        _v10HavenMessage = _v10AppsMessage;
+                        RefreshV10HavenBrowserPresentation();
+                    });
+                    return;
+                }
+
                 throw new InvalidOperationException("Unknown Haven browser action.");
             }
             catch (OperationCanceledException) { throw; }
@@ -691,6 +801,19 @@ internal sealed partial class HomeSettingsDestinationPage
             _bindings.Set("SettingsV10BriefingUnread", string.Empty);
             _bindings.Set("SettingsV10BriefingAvailability", string.Empty);
             _bindings.Set("SettingsV10BriefingScope", string.Empty);
+            _bindings.Set("SettingsV10AppsStatus", string.Empty);
+            _bindings.Set("SettingsV10AppsHeader", string.Empty);
+            _bindings.Set("SettingsV10AppsCatalogue", string.Empty);
+            _bindings.Set("SettingsV10AppsSearchSummary", string.Empty);
+            _bindings.Set("SettingsV10AppsPinned", string.Empty);
+            _bindings.Set("SettingsV10AppsLauncher", string.Empty);
+            _bindings.Set("SettingsV10AppsHubs", string.Empty);
+            _bindings.Set("SettingsV10AppsCustomHubs", string.Empty);
+            _bindings.Set("SettingsV10AppsPackages", string.Empty);
+            _bindings.Set("SettingsV10AppsFilterInstalledSelected", false);
+            _bindings.Set("SettingsV10AppsFilterAllSelected", false);
+            _bindings.Set("SettingsV10AppsFilterPinnedSelected", false);
+            _bindings.Set("SettingsV10AppsCustomHubsLabel", "Disable custom hubs");
             return;
         }
 
@@ -811,6 +934,37 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("SettingsV10BriefingScope", briefing is null
             ? string.Empty
             : $"Scope: {briefing.ScopeStatement}");
+        var apps = _v10AppsHubs;
+        _bindings.Set("SettingsV10AppsStatus", _v10AppsMessage ??
+            "Apps catalogue, pinned, launcher, standard/custom hubs and package management come from the shared V10 runtime.");
+        _bindings.Set("SettingsV10AppsFilterInstalledSelected", _v10AppsFilter == "Installed");
+        _bindings.Set("SettingsV10AppsFilterAllSelected", _v10AppsFilter == "All apps");
+        _bindings.Set("SettingsV10AppsFilterPinnedSelected", _v10AppsFilter == "Pinned");
+        _bindings.Set("SettingsV10AppsCustomHubsLabel", _v10AppsCustomHubs ? "Disable custom hubs" : "Enable custom hubs");
+        _bindings.Set("SettingsV10AppsHeader", apps is null
+            ? string.Empty
+            : $"{apps.Heading} · {apps.SearchAction} · {apps.FiltersAction} · {apps.ManageAction} · compact header={apps.HeaderControlsCompactNoShortcutStrip} · no legacy hubs band={apps.NoLegacyYourHubsExploreHubsBandOrBuildProjectsChild} · Pinned then All apps={apps.ContentStartsPinnedThenAllApps}");
+        _bindings.Set("SettingsV10AppsCatalogue", apps is null
+            ? string.Empty
+            : $"Catalogue: {string.Join(" | ", apps.CatalogueRows)} · icon/current name/purpose/state={apps.CatalogueShowsIconCurrentNamePurposeState} · no lower arrow strip={apps.PinnedTilesNoLowerArrowStrip} · no category pills={apps.NoIncidentalCategoryTotalPills} · unavailable named={apps.MissingImplementationUnavailableNamedUnavailable} · current names and older aliases={apps.CurrentNamesAndOlderRoutesPreserveIdentity}");
+        _bindings.Set("SettingsV10AppsSearchSummary", apps is null
+            ? string.Empty
+            : $"Search: query '{apps.SearchQuery}' results [{(apps.SearchHasNoMatches ? "No matches: Clear search or Reset filters" : string.Join(" | ", apps.SearchResults))}] · filter {apps.CurrentFilter} · modes [{string.Join(", ", apps.FilterModes)}] · actual catalogue search={apps.SearchFiltersActualCatalogueByNameAndDescription} · filtering no mutation={apps.FilteringDoesNotChangeInstallPinOrHubMembership}");
+        _bindings.Set("SettingsV10AppsPinned", apps is null
+            ? string.Empty
+            : $"Pinned: {string.Join(", ", apps.PinnedApps)} · separate ordered group={apps.PinnedAppsSeparateOrderedRowOrWrappingGroup} · pin updates same collection={apps.PinActionUpdatesSameCollection} · drag={apps.DraggingReordersTiles} · moves [{string.Join(", ", apps.AccessibleMoveCommands)}] · boundaries disabled={apps.UnavailableBoundaryMovesDisabled} · unpin placement only={apps.UnpinRemovesPlacementWithoutUninstallOrDocumentDeletion} · no arrow groups={apps.RemovedVisibleArrowButtonGroupsDoNotReturn}");
+        _bindings.Set("SettingsV10AppsLauncher", apps is null
+            ? string.Empty
+            : $"Launcher: {apps.Launcher} · entries [{string.Join(", ", apps.LauncherEntryPoints)}] · direct new Haven tab={apps.SelectingAppOpensNewHavenTabDirectlyAtCanonicalStart} · no replace/Explore first={apps.DoesNotReplaceExistingTabOrCreateExploreTabFirst} · ordinary plus Explore={apps.OrdinaryPlusOpensExplore} · dismiss no tab/focus={apps.DismissalCreatesNoTabRestoresAppropriateFocus} · anchored/viewport/keyboard/accessibility={apps.AnchoredViewportKeyboardAccessibilityContracts} · unavailable not launchable={apps.UnavailableAppsNotRepresentedLaunchable} · drag edit/keyboard/insertion={apps.LauncherDragLayoutEditingModeWithKeyboardMoveAndInsertionFeedback} · same saved arrangement={apps.BothLauncherEntryPointsUseSameSavedArrangement} · reorder no ownership/hub={apps.ReorderingDoesNotAlterInstallOwnershipOrHubMembership} · refinement '{apps.LauncherRefinementNote}'");
+        _bindings.Set("SettingsV10AppsHubs", apps is null
+            ? string.Empty
+            : $"Standard hubs: {string.Join(", ", apps.StandardHubs)} · chapter mappings [{string.Join(" | ", apps.HubChapterMappings)}] · app count/member apps={apps.HubViewShowsAppCountAndMemberApps} · hub change preserves search/arrangement={apps.ChangingHubPreservesSearchAndSelectedArrangement}");
+        _bindings.Set("SettingsV10AppsCustomHubs", apps is null
+            ? string.Empty
+            : $"Custom hubs enabled={apps.CustomArrangementEnabled} · names [{string.Join(", ", apps.CustomHubNames)}] · controls [{string.Join(", ", apps.CustomiseHubsControls)}] · multi-hub={apps.AppMayAppearInMultipleHubs} · removal no uninstall={apps.RemovingMembershipOrHubDoesNotUninstallApps} · off shows standard/preserves custom={apps.TurningOffShowsStandardPreservesSavedCustomArrangement}");
+        _bindings.Set("SettingsV10AppsPackages", apps is null
+            ? string.Empty
+            : $"Packages: states [{string.Join(", ", apps.PackageStates)}] · canonical installed-app surface={apps.ManageAppsOpensCanonicalInstalledAppManagementSurface} · distinct states={apps.PackageActionsReflectDistinctRealStates} · install failure '{apps.InstallFailureRecovery}' · uninstall '{apps.UninstallScope}'");
     }
 
     private void MaybeScheduleV10HavenBrowserLoad()

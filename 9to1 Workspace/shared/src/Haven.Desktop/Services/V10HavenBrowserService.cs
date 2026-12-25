@@ -17,6 +17,8 @@ internal sealed class V10HavenBrowserService
         public bool DashboardSupplementaryStatisticsVisible { get; init; } = true;
         public bool DashboardGeneratedContentEnabled { get; init; } = true;
         public bool DashboardGeneratedLayoutEnabled { get; init; }
+        public string AppsFilterMode { get; init; } = "All apps";
+        public bool AppsCustomHubsEnabled { get; init; } = true;
     }
 
     private readonly V10FoundationService _foundation;
@@ -95,6 +97,14 @@ internal sealed class V10HavenBrowserService
             .ConfigureAwait(false);
     }
 
+    public async Task<HavenAppsHubsView> ApplyAppsHubsAsync(
+        HavenAppsHubsRequest request, CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.HavenAppsHubs.ApplyAsync(request, runtime.OwnerContext, token)
+            .ConfigureAwait(false);
+    }
+
     public async Task<(string Background, string SearchMode)> ReadExplorePreferencesAsync(
         CancellationToken token = default)
     {
@@ -137,7 +147,9 @@ internal sealed class V10HavenBrowserService
                 SearchMode = normalisedMode,
                 DashboardSupplementaryStatisticsVisible = existing.DashboardSupplementaryStatisticsVisible,
                 DashboardGeneratedContentEnabled = existing.DashboardGeneratedContentEnabled,
-                DashboardGeneratedLayoutEnabled = existing.DashboardGeneratedLayoutEnabled
+                DashboardGeneratedLayoutEnabled = existing.DashboardGeneratedLayoutEnabled,
+                AppsFilterMode = existing.AppsFilterMode,
+                AppsCustomHubsEnabled = existing.AppsCustomHubsEnabled
             };
             await WriteStoredUnlockedAsync(stored, token).ConfigureAwait(false);
         }
@@ -168,7 +180,9 @@ internal sealed class V10HavenBrowserService
                 SearchMode = existing.SearchMode,
                 DashboardSupplementaryStatisticsVisible = visible,
                 DashboardGeneratedContentEnabled = existing.DashboardGeneratedContentEnabled,
-                DashboardGeneratedLayoutEnabled = existing.DashboardGeneratedLayoutEnabled
+                DashboardGeneratedLayoutEnabled = existing.DashboardGeneratedLayoutEnabled,
+                AppsFilterMode = existing.AppsFilterMode,
+                AppsCustomHubsEnabled = existing.AppsCustomHubsEnabled
             };
             await WriteStoredUnlockedAsync(stored, token).ConfigureAwait(false);
         }
@@ -201,7 +215,47 @@ internal sealed class V10HavenBrowserService
                 SearchMode = existing.SearchMode,
                 DashboardSupplementaryStatisticsVisible = existing.DashboardSupplementaryStatisticsVisible,
                 DashboardGeneratedContentEnabled = generatedContent,
-                DashboardGeneratedLayoutEnabled = generatedLayout
+                DashboardGeneratedLayoutEnabled = generatedLayout,
+                AppsFilterMode = existing.AppsFilterMode,
+                AppsCustomHubsEnabled = existing.AppsCustomHubsEnabled
+            };
+            await WriteStoredUnlockedAsync(stored, token).ConfigureAwait(false);
+        }
+        finally { _preferencesGate.Release(); }
+    }
+
+    public async Task<(string FilterMode, bool CustomHubsEnabled)> ReadAppsPreferencesAsync(
+        CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        await _preferencesGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var stored = await ReadStoredUnlockedAsync(token).ConfigureAwait(false);
+            var filter = stored.AppsFilterMode is "Installed" or "All apps" or "Pinned"
+                ? stored.AppsFilterMode : "All apps";
+            return (filter, stored.AppsCustomHubsEnabled);
+        }
+        finally { _preferencesGate.Release(); }
+    }
+
+    public async Task SaveAppsPreferencesAsync(string filterMode, bool customHubsEnabled,
+        CancellationToken token = default)
+    {
+        var filter = filterMode is "Installed" or "All apps" or "Pinned" ? filterMode : "All apps";
+        await _preferencesGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var existing = await ReadStoredUnlockedAsync(token).ConfigureAwait(false);
+            var stored = new StoredHavenPreferences
+            {
+                Background = existing.Background,
+                SearchMode = existing.SearchMode,
+                DashboardSupplementaryStatisticsVisible = existing.DashboardSupplementaryStatisticsVisible,
+                DashboardGeneratedContentEnabled = existing.DashboardGeneratedContentEnabled,
+                DashboardGeneratedLayoutEnabled = existing.DashboardGeneratedLayoutEnabled,
+                AppsFilterMode = filter,
+                AppsCustomHubsEnabled = customHubsEnabled
             };
             await WriteStoredUnlockedAsync(stored, token).ConfigureAwait(false);
         }

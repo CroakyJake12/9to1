@@ -2598,6 +2598,16 @@
       "V10-REQ-02328",
       "V10-REQ-02329",
       "V10-REQ-02330"
+    ],
+    "product.haven-apps-hubs-ui.catalogue-pinned-launcher-hubs-packages": [
+      "V10-REQ-02323",
+      "V10-REQ-02324",
+      "V10-REQ-02325",
+      "V10-REQ-02326",
+      "V10-REQ-02327",
+      "V10-REQ-02328",
+      "V10-REQ-02329",
+      "V10-REQ-02330"
     ]
   },
   "product_checks": [
@@ -2611,6 +2621,7 @@
     "product.haven-explore-ui.explore-newtab-modes-background-persistence",
     "product.haven-dashboard-ui.layout-attention-continue-progress",
     "product.haven-dashboard-ui.customisation-freshness-generative",
-    "product.haven-briefing-ui.destination-ownership-unread-availability-scope"
+    "product.haven-briefing-ui.destination-ownership-unread-availability-scope",
+    "product.haven-apps-hubs-ui.catalogue-pinned-launcher-hubs-packages"
   ]
 }

@@ -1,0 +1,106 @@
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  NineToOne.V10.Contracts -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/shared/src/NineToOne.V10/Contracts/bin/Release/net10.0/NineToOne.V10.Contracts.dll
+  CakeOS.Cui.Language -> /home/jacob/Documents/GitHub/9to1/framework/CUI/Language/bin/Release/net10.0/CakeOS.Cui.Language.dll
+  DevAnalyzers -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/tools/DevAnalyzers/bin/Release/netstandard2.0/DevAnalyzers.dll
+  Avalonia.Analyzers.CodeFixes.CSharp -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/tools/Avalonia.Analyzers.CodeFixes.CSharp/bin/Release/netstandard2.0/Avalonia.Analyzers.CodeFixes.CSharp.dll
+  Avalonia.Analyzers.CSharp -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/tools/Avalonia.Analyzers.CSharp/bin/Release/netstandard2.0/Avalonia.Analyzers.CSharp.dll
+  Haven.Core -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/shared/src/Haven.Core/bin/Release/net10.0/Haven.Core.dll
+  Avalonia.Remote.Protocol -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Avalonia.Remote.Protocol/bin/Release/net10.0/Avalonia.Remote.Protocol.dll
+  DevGenerators -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/tools/DevGenerators/bin/Release/netstandard2.0/DevGenerators.dll
+  Avalonia.Analyzers.VisualBasic -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/tools/Avalonia.Analyzers.VisualBasic/bin/Release/netstandard2.0/Avalonia.Analyzers.VisualBasic.dll
+  NineToOne.V10.Support -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/shared/src/NineToOne.V10/Support/bin/Release/net10.0/NineToOne.V10.Support.dll
+  Den -> /home/jacob/Documents/GitHub/9to1/9to1 Models/Dulche Alpha/bin/Release/net10.0/Den.dll
+  HavenOS.Cards -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Cards/bin/Release/net10.0/HavenOS.Apps.Cards.dll
+  NineToOne.Dulche.Context -> /home/jacob/Documents/GitHub/9to1/9to1 Models/Dulche Alpha/Context/bin/Release/net10.0/NineToOne.Dulche.Context.dll
+  NineToOne.Cui.AI -> /home/jacob/Documents/GitHub/9to1/framework/CUI/AI/bin/Release/net10.0/NineToOne.Cui.AI.dll
+  Avalonia.Build.Tasks -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Avalonia.Build.Tasks/bin/Release/netstandard2.0/Avalonia.Build.Tasks.dll
+  Avalonia.DBus.Generators -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/tools/Avalonia.DBus.Generators/bin/Release/netstandard2.0/Avalonia.DBus.Generators.dll
+  NineToOne.Accounts.Remote -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Accounts/Remote/bin/Release/net10.0/NineToOne.Accounts.Remote.dll
+  Avalonia.Base -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Avalonia.Base/bin/Release/net10.0/Avalonia.Base.dll
+  Haven.UI -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/shared/src/Haven.UI/bin/Release/net10.0/Haven.UI.dll
+  Avalonia.Markup -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Markup/Avalonia.Markup/bin/Release/net10.0/Avalonia.Markup.dll
+  NineToOne.V10.Information -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/shared/src/NineToOne.V10/Information/bin/Release/net10.0/NineToOne.V10.Information.dll
+  NineToOne.V10.Development -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/shared/src/NineToOne.V10/Development/bin/Release/net10.0/NineToOne.V10.Development.dll
+  HavenOS.Stacks -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Stacks/bin/Release/net10.0/HavenOS.Apps.Stacks.dll
+  NineToOne.V10.Platform -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/shared/src/NineToOne.V10/Platform/bin/Release/net10.0/NineToOne.V10.Platform.dll
+  NineToOne.V10.Trust -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/shared/src/NineToOne.V10/Trust/bin/Release/net10.0/NineToOne.V10.Trust.dll
+  NineToOne.V10.Intelligence -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/shared/src/NineToOne.V10/Intelligence/bin/Release/net10.0/NineToOne.V10.Intelligence.dll
+  CakeOS.Cui.Core -> /home/jacob/Documents/GitHub/9to1/framework/CUI/Core/bin/Release/net10.0/CakeOS.Cui.Core.dll
+  Avalonia.Controls -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Avalonia.Controls/bin/Release/net10.0/Avalonia.Controls.dll
+  HavenOS.Mail -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Mail/bin/Release/net10.0/HavenOS.Mail.dll
+  Haven.Application -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/shared/src/Haven.Application/bin/Release/net10.0/Haven.Application.dll
+  Avalonia.HarfBuzz -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/HarfBuzz/Avalonia.HarfBuzz/bin/Release/net10.0/Avalonia.HarfBuzz.dll
+  Avalonia.Win32.Automation -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Windows/Avalonia.Win32.Automation/bin/Release/net10.0/Avalonia.Win32.Automation.dll
+  Avalonia.Fonts.Inter -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Avalonia.Fonts.Inter/bin/Release/net10.0/Avalonia.Fonts.Inter.dll
+  Avalonia.Vulkan -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Avalonia.Vulkan/bin/Release/net10.0/Avalonia.Vulkan.dll
+  Avalonia.OpenGL -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Avalonia.OpenGL/bin/Release/net10.0/Avalonia.OpenGL.dll
+  Avalonia.MicroCom -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Avalonia.MicroCom/bin/Release/net10.0/Avalonia.MicroCom.dll
+  Dulche.Runtime -> /home/jacob/Documents/GitHub/9to1/9to1 Models/Dulche Alpha/bin/Release/net10.0/Dulche.Runtime.dll
+  Avalonia.Markup.Xaml -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Markup/Avalonia.Markup.Xaml/bin/Release/net10.0/Avalonia.Markup.Xaml.dll
+  NineToOne.V10.Interface -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/shared/src/NineToOne.V10/Interface/bin/Release/net10.0/NineToOne.V10.Interface.dll
+  Avalonia.Metal -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Avalonia.Metal/bin/Release/net10.0/Avalonia.Metal.dll
+  CakeOS.Apps.Boards.Contract -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Boards/contract/bin/Release/net10.0/CakeOS.Apps.Boards.Contract.dll
+  Avalonia.Dialogs -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Avalonia.Dialogs/bin/Release/net10.0/Avalonia.Dialogs.dll
+  Haven.Browser -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/shared/src/Haven.Browser/bin/Release/net10.0/Haven.Browser.dll
+  Avalonia.DesignerSupport -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Avalonia.DesignerSupport/bin/Release/net10.0/Avalonia.DesignerSupport.dll
+  HavenOS.Files.CUI -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Files/CUI/bin/Release/net10.0/HavenOS.Files.CUI.dll
+  Avalonia.Generators -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/tools/Avalonia.Generators/bin/Release/netstandard2.0/Avalonia.Generators.dll
+  HavenOS.Apps.Browse.Core -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Browse/Core/bin/Release/net10.0/HavenOS.Apps.Browse.Core.dll
+  Avalonia.FreeDesktop -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Avalonia.FreeDesktop/bin/Release/net10.0/Avalonia.FreeDesktop.dll
+  CakeOS.Cui.Themes -> /home/jacob/Documents/GitHub/9to1/framework/CUI/Themes/bin/Release/net10.0/CakeOS.Cui.Themes.dll
+  HavenOS.MiniComputer -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/MiniComputer/bin/Release/net10.0/HavenOS.MiniComputer.dll
+  Avalonia.Skia -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Skia/Avalonia.Skia/bin/Release/net10.0/Avalonia.Skia.dll
+  HavenOS.Home -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Home/bin/Release/net10.0/HavenOS.Home.dll
+  HavenOS.Sites -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Sites/bin/HavenOS.Sites/Release/net10.0/HavenOS.Sites.dll
+  Avalonia -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/packages/Avalonia/bin/Release/net10.0/Avalonia.dll
+  Avalonia.Win32 -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Windows/Avalonia.Win32/bin/Release/net10.0/Avalonia.Win32.dll
+  NineToOne.V10.Product -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/shared/src/NineToOne.V10/Product/bin/Release/net10.0/NineToOne.V10.Product.dll
+  Avalonia.FreeDesktop.AtSpi -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Avalonia.FreeDesktop.AtSpi/bin/Release/net10.0/Avalonia.FreeDesktop.AtSpi.dll
+  Avalonia.Native -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Avalonia.Native/bin/Release/net10.0/Avalonia.Native.dll
+  HavenOS.Cards.HomeIntegration -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Cards/HomeIntegration/bin/Release/net10.0/HavenOS.Apps.Cards.HomeIntegration.dll
+  HavenOS.Flow -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Flow/bin/Release/net10.0/HavenOS.Flow.dll
+  Avalonia.Headless -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Headless/Avalonia.Headless/bin/Release/net10.0/Avalonia.Headless.dll
+  HavenOS.Canvas -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Canvas/bin/Release/net10.0/HavenOS.Canvas.dll
+  Haven.Infrastructure -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/shared/src/Haven.Infrastructure/bin/x64/Release/net10.0/Haven.Infrastructure.dll
+/home/jacob/.nuget/packages/webrtcvadsharp/1.3.2/build/WebRtcVadSharp.targets(4,3): warning : This project's platform is set to 'AnyCPU', but it requires a native DLL (WebRtcVad.dll). Defaulting to 'x64' binaries. Explicitly choose a platform in the project's Build properties to remove this warning. [/home/jacob/Documents/GitHub/9to1/9to1 Workspace/shared/src/Haven.Infrastructure/Haven.Infrastructure.csproj]
+  Avalonia.X11 -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Avalonia.X11/bin/Release/net10.0/Avalonia.X11.dll
+  Avalonia.Desktop -> /home/jacob/Documents/GitHub/9to1/framework/CUI/vendor/Avalonia/src/Avalonia.Desktop/bin/Release/net10.0/Avalonia.Desktop.dll
+  CakeOS.Cui.Runtime -> /home/jacob/Documents/GitHub/9to1/framework/CUI/Runtime/bin/Release/net10.0/CakeOS.Cui.Runtime.dll
+  HavenOS.Home.NativeUI -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Home/NativeUI/bin/Release/net10.0/HavenOS.Home.NativeUI.dll
+  HavenOS.Cards.CUI -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Cards/CUI/bin/Release/net10.0/HavenOS.Apps.Cards.CUI.dll
+  HavenOS.Data.RecordsUI -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Data/RecordsUI/bin/Release/net10.0/HavenOS.Data.RecordsUI.dll
+  HavenOS.Stacks.NativeUI -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Stacks/NativeUI/bin/Release/net10.0/HavenOS.Stacks.NativeUI.dll
+  CakeOS.Cui.Compiler -> /home/jacob/Documents/GitHub/9to1/framework/CUI/Compiler/bin/Release/net10.0/CakeOS.Cui.Compiler.dll
+  HavenOS.Sites.NativeUI -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Sites/bin/HavenOS.Sites.NativeUI/Release/net10.0/HavenOS.Sites.NativeUI.dll
+  HavenOS.Apps.Browse.NativeUI -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Browse/NativeUI/bin/Release/net10.0/HavenOS.Apps.Browse.NativeUI.dll
+  CakeOS.Cui.Build.Compiler -> /home/jacob/Documents/GitHub/9to1/framework/CUI/Build.Tasks/bin/Release/net10.0/CakeOS.Cui.Build.Compiler.dll
+  CUI compiled 2 source(s): 1 compiled artifact(s)
+  Haven.SharedHeader -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/shared/src/Haven.SharedHeader/bin/Release/net10.0/Haven.SharedHeader.dll
+  CUI compiled 2 source(s): 1 compiled artifact(s)
+  HavenOS.Dev -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Dev/bin/Release/net10.0/HavenOS.Apps.Dev.dll
+  CUI compiled 11 source(s): 1 compiled artifact(s)
+  HavenOS.Files.NativeHost -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Files/NativeHost/bin/Release/net10.0/HavenOS.Files.NativeHost.dll
+  HavenOS.Assistants.Core -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Assistants/bin/Release/net10.0/HavenOS.Apps.Assistants.Core.dll
+  HavenOS.Assistants.MiniComputer -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Assistants/MiniComputer/bin/Release/net10.0/HavenOS.Apps.Assistants.MiniComputer.dll
+  HavenOS.Assistants.Memory -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Assistants/Memory/bin/Release/net10.0/HavenOS.Apps.Assistants.Memory.dll
+  HavenOS.Assistants.Attachments -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Assistants/Attachments/bin/Release/net10.0/HavenOS.Apps.Assistants.Attachments.dll
+  HavenOS.Flow.NativeUI -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Flow/NativeUI/bin/Release/net10.0/HavenOS.Flow.NativeUI.dll
+  HavenOS.Files.NativeUI -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Files/NativeUI/bin/Release/net10.0/HavenOS.Files.NativeUI.dll
+  CUI compiled 16 source(s): 2 compiled artifact(s)
+  HavenOS.Spaces -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Spaces/bin/Release/net10.0/HavenOS.Spaces.dll
+  HavenOS.Assistants.Migration.Contracts -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Assistants/Migration/Contracts/bin/Release/net10.0/HavenOS.Apps.Assistants.Migration.Contracts.dll
+  CakeOS.Apps.Boards.Embedding -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Boards/app/bin/Release/net10.0/CakeOS.Apps.Boards.Embedding.dll
+  HavenOS.Assistants.NativeUI -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Assistants/NativeUI/bin/Release/net10.0/HavenOS.Assistants.NativeUI.dll
+  HavenOS.Apps.Browse.NativeLinux -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Browse/NativeLinux/bin/Release/net10.0/HavenOS.Apps.Browse.NativeLinux.dll
+  HavenOS.Assistants.Migration -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Assistants/Migration/bin/Release/net10.0/HavenOS.Apps.Assistants.Migration.dll
+  HavenOS.Canvas.NativeUI -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/Canvas/NativeUI/bin/Release/net10.0/HavenOS.Canvas.NativeUI.dll
+  Haven.Desktop -> /home/jacob/Documents/GitHub/9to1/9to1 Workspace/shared/src/Haven.Desktop/bin/x64/Release/net10.0/Haven.dll
+
+Build succeeded.
+
+/home/jacob/.nuget/packages/webrtcvadsharp/1.3.2/build/WebRtcVadSharp.targets(4,3): warning : This project's platform is set to 'AnyCPU', but it requires a native DLL (WebRtcVad.dll). Defaulting to 'x64' binaries. Explicitly choose a platform in the project's Build properties to remove this warning. [/home/jacob/Documents/GitHub/9to1/9to1 Workspace/shared/src/Haven.Infrastructure/Haven.Infrastructure.csproj]
+    1 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:13.70

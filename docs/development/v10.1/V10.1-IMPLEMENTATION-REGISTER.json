@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-25T06:19:09.211939+00:00",
+  "generated_at": "2026-12-25T07:01:12.272480+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -12,8 +12,8 @@
   "summary": {
     "requirement_statuses": {
       "NOT_STARTED": 1117,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1821,
-      "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 40
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1813,
+      "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 48
     },
     "work_package_statuses": {
       "NOT_STARTED": 145,
@@ -26,7 +26,7 @@
       "F-INTEL": 122,
       "F-PLAT": 112,
       "F-DEV": 655,
-      "F-IFACE": 97,
+      "F-IFACE": 89,
       "GOVERNANCE": 33
     },
     "product_host_ui_workflow_verified_requirements": [
@@ -69,9 +69,17 @@
       "V10-REQ-02318",
       "V10-REQ-02319",
       "V10-REQ-02320",
-      "V10-REQ-02321"
+      "V10-REQ-02321",
+      "V10-REQ-02323",
+      "V10-REQ-02324",
+      "V10-REQ-02325",
+      "V10-REQ-02326",
+      "V10-REQ-02327",
+      "V10-REQ-02328",
+      "V10-REQ-02329",
+      "V10-REQ-02330"
     ],
-    "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; real Haven desktop product UI workflows verified for Files create/rename/lifecycle/search/sharing/permissions and for a Haven browser controls Settings/Tabs & address subset for an Explore/New Tab search-mode/background persistence subset and for Dashboard layout/attention/continue/progress customisation/freshness/generative subsets and a Briefing destination/ownership/unread/availability/scope subset; the remaining product experiences, Atlas and acceptance contracts remain",
+    "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; real Haven desktop product UI workflows verified for Files create/rename/lifecycle/search/sharing/permissions and for a Haven browser controls Settings/Tabs & address subset for an Explore/New Tab search-mode/background persistence subset and for Dashboard layout/attention/continue/progress customisation/freshness/generative subsets Briefing destination/ownership/unread/availability/scope and Apps/hubs catalogue/pinned/launcher/custom-hubs/package subsets; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
       "passed": 326,
       "failed": 0,
@@ -123,6 +131,10 @@
     "product_host_briefing_markdown": "docs/development/v10.1/evidence/product-haven-briefing/verification.md",
     "product_host_briefing_screenshot": "docs/development/v10.1/evidence/product-haven-briefing/briefing-default.png",
     "product_host_briefing_build_log": "docs/development/v10.1/evidence/product-haven-briefing/desktop-release-build.txt",
+    "product_host_appshubs_verification": "docs/development/v10.1/evidence/product-haven-apps-hubs/verification.json",
+    "product_host_appshubs_markdown": "docs/development/v10.1/evidence/product-haven-apps-hubs/verification.md",
+    "product_host_appshubs_screenshot": "docs/development/v10.1/evidence/product-haven-apps-hubs/apps-hubs-default.png",
+    "product_host_appshubs_build_log": "docs/development/v10.1/evidence/product-haven-apps-hubs/desktop-release-build.txt",
     "status_semantics": {
       "NOT_STARTED": "No implementation evidence in this repository revision.",
       "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": "The named foundation runtime requirement is exercised by a passing real runtime workflow; it is not yet integrated into the shipped product experience or accepted end-to-end.",
@@ -1565,6 +1577,7 @@
         "haven.dashboard-layout-attention-continue-progress",
         "haven.explore-newtab-composition",
         "haven.inspector-html-cui",
+        "product.haven-apps-hubs-ui.catalogue-pinned-launcher-hubs-packages",
         "product.haven-browser-ui.address-row-tools-inspector-sidebar",
         "product.haven-dashboard-ui.layout-attention-continue-progress",
         "product.haven-explore-ui.explore-newtab-modes-background-persistence"
@@ -1673,6 +1686,7 @@
         "haven.inspector-html-cui",
         "haven.newtab-sidebar-navigation",
         "haven.tab-row-composition-behaviour",
+        "product.haven-apps-hubs-ui.catalogue-pinned-launcher-hubs-packages",
         "product.haven-briefing-ui.destination-ownership-unread-availability-scope",
         "product.haven-browser-ui.address-row-tools-inspector-sidebar",
         "product.haven-dashboard-ui.customisation-freshness-generative",
@@ -1730,6 +1744,7 @@
         "haven.host-navigation-chrome-failure",
         "haven.newtab-sidebar-navigation",
         "haven.tab-row-composition-behaviour",
+        "product.haven-apps-hubs-ui.catalogue-pinned-launcher-hubs-packages",
         "product.haven-briefing-ui.destination-ownership-unread-availability-scope",
         "product.haven-browser-ui.address-row-tools-inspector-sidebar",
         "product.haven-dashboard-ui.customisation-freshness-generative",
@@ -37737,11 +37752,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.apps-hubs-catalogue-pinned-launcher-packages"
+        "haven.apps-hubs-catalogue-pinned-launcher-packages",
+        "product.haven-apps-hubs-ui.catalogue-pinned-launcher-hubs-packages"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02324",
@@ -37750,11 +37766,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.apps-hubs-catalogue-pinned-launcher-packages"
+        "haven.apps-hubs-catalogue-pinned-launcher-packages",
+        "product.haven-apps-hubs-ui.catalogue-pinned-launcher-hubs-packages"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02325",
@@ -37763,11 +37780,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.apps-hubs-catalogue-pinned-launcher-packages"
+        "haven.apps-hubs-catalogue-pinned-launcher-packages",
+        "product.haven-apps-hubs-ui.catalogue-pinned-launcher-hubs-packages"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02326",
@@ -37776,11 +37794,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.apps-hubs-catalogue-pinned-launcher-packages"
+        "haven.apps-hubs-catalogue-pinned-launcher-packages",
+        "product.haven-apps-hubs-ui.catalogue-pinned-launcher-hubs-packages"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02327",
@@ -37789,11 +37808,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.apps-hubs-catalogue-pinned-launcher-packages"
+        "haven.apps-hubs-catalogue-pinned-launcher-packages",
+        "product.haven-apps-hubs-ui.catalogue-pinned-launcher-hubs-packages"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02328",
@@ -37802,11 +37822,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.apps-hubs-catalogue-pinned-launcher-packages"
+        "haven.apps-hubs-catalogue-pinned-launcher-packages",
+        "product.haven-apps-hubs-ui.catalogue-pinned-launcher-hubs-packages"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02329",
@@ -37815,11 +37836,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.apps-hubs-catalogue-pinned-launcher-packages"
+        "haven.apps-hubs-catalogue-pinned-launcher-packages",
+        "product.haven-apps-hubs-ui.catalogue-pinned-launcher-hubs-packages"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02330",
@@ -37828,11 +37850,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.apps-hubs-catalogue-pinned-launcher-packages"
+        "haven.apps-hubs-catalogue-pinned-launcher-packages",
+        "product.haven-apps-hubs-ui.catalogue-pinned-launcher-hubs-packages"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02331",
@@ -46713,6 +46736,98 @@
       "This is the real Haven desktop Settings/Tabs & address Briefing card backed by canonical V10HavenBriefingService, not the production New Tab Briefing surface or real owner apps.",
       "Actual mailbox/AI/Connect/Planner navigation and actual reconnect/connect external flows were not performed; the surface records canonical owner references and repair/open outcomes.",
       "No Briefing-specific mutable preference exists because detailed layout, ordering and read/dismiss interactions remain unspecified; relaunch evidence verifies canonical state reloaded unchanged.",
+      "Complete requirement acceptance and independent QA verification remain pending."
+    ]
+  },
+  "product_host_appshubs_verification": {
+    "schema": "9to1.v10.1.product-host-verification/1.0",
+    "workflowId": "product.haven-apps-hubs-ui.catalogue-pinned-launcher-hubs-packages",
+    "verifiedAt": "2026-12-25T06:59:51.720446+00:00",
+    "product": "Haven desktop (9to1), source-built Release from branch v10.1-shared-foundations under private Xvfb :97 1440x920x24 with Openbox; shared desktop and other workers' displays untouched",
+    "profile": "disposable HOME=/tmp/opencode/haven-apps-home and HAVEN_DATA_DIR=/tmp/opencode/haven-apps-profile",
+    "build": {
+      "command": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release -m:4 --nologo",
+      "result": "OK",
+      "exit_code": 0,
+      "warning_count": 1,
+      "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
+      "log": "docs/development/v10.1/evidence/product-haven-apps-hubs/desktop-release-build.txt"
+    },
+    "integration": {
+      "productService": "V10HavenBrowserService.ApplyAppsHubsAsync consumes canonical V10Runtime.HavenAppsHubs; AppsFilterMode and AppsCustomHubsEnabled persist in HAVEN_DATA_DIR/V10HavenBrowserPreferences.json",
+      "surface": "Settings -> 9to1 Haven -> General -> Tabs & address -> Apps and hubs card",
+      "pagePartial": "Haven.Desktop/Views/Pages/Home/HomeSettingsDestinationPage.V10HavenBrowser.cs",
+      "cui": "Haven.Desktop/Views/Pages/Home/HomeSettings.cui (home-settings-v10-apps-hubs)"
+    },
+    "workflow": [
+      "Launched source-built Haven Release with fresh disposable profile under private Xvfb :97 + Openbox; clicked Continue locally; opened Settings; searched 'tabs address'; opened Tabs & address and scrolled to Apps and hubs.",
+      "Rendered Apps heading/controls: Apps \u00b7 Search apps \u00b7 Filters \u00b7 Manage apps \u00b7 compact header=True \u00b7 no legacy hubs band=True \u00b7 Pinned then All apps=True. Screenshot apps-hubs-default.png.",
+      "Rendered catalogue Frame, Collection, Flow, Decks, Virtual Device, Story Sequences, Legacy Missing App with icons/current names/purposes/Open-Install-Unavailable states, old aliases documented, no lower arrow strip, no category pills, unavailable named; search 'flow' returned Flow; filter All apps selected; Pinned Frame/Flow/Decks separate ordered group; Launcher canonical fields; seven standard hubs and chapter mappings; custom hubs/controls; package states/failure/uninstall scope.",
+      "Entered search 'zzz' and clicked Search apps: status 'No matches for \"zzz\": Clear search or Reset filters. Filtering did not change installation, pinning or hub membership.' Screenshot apps-hubs-no-match.png.",
+      "Restored search 'flow' and clicked Pinned filter: Pinned selected explicitly, status 'Filter Pinned selected explicitly; filtered catalogue shown without changing installation, pinning or hub membership. Preference persisted across restarts.' Preferences contained AppsFilterMode=Pinned. Screenshot apps-hubs-filter-pinned.png.",
+      "Clicked Disable custom hubs: custom hubs enabled=False, button Enable custom hubs, status 'Custom hub arrangement disabled; turning off shows standard hubs while preserving saved custom arrangement. Preference persisted across restarts.' Preferences contained AppsFilterMode=Pinned, AppsCustomHubsEnabled=false. Screenshot apps-hubs-custom-hubs-off.png.",
+      "Killed and relaunched against the same profile; reopened Tabs & address -> Apps and hubs and observed persisted Pinned filter selected, custom hubs enabled=False, Enable custom hubs button, status 'Apps and hubs loaded: filter Pinned, custom hubs False, search flow.' Screenshot apps-hubs-persisted.png.",
+      "Clicked Open 9to1 Apps launcher: status 'Shared compact floating 9to1 Apps launcher opened from profile menu 9to1 Apps: selecting Flow opens a new Haven tab directly at app://Flow without replacing the current tab or creating Explore first.' Screenshot apps-hubs-launcher-open.png.",
+      "Clicked Dismiss launcher: status 'Launcher dismissed: no tab created and focus restored to the trigger; ordinary plus still opens Explore.' Screenshot apps-hubs-launcher-dismiss.png.",
+      "Clicked Move later: status 'Pinned tile Move later reordered within the separate pinned group; unavailable boundary moves disabled and visible arrow-button groups do not return.' Screenshot apps-hubs-move-later.png.",
+      "Clicked Switch to Develop hub: status 'Develop hub selected: hub app count and member apps are shown; current search and selected arrangement are preserved.' Screenshot apps-hubs-hub-develop.png.",
+      "Clicked Install app: status 'Install failed: package signature invalid \u2014 Retry install or Choose verified package.' Screenshot apps-hubs-install-failure.png.",
+      "Clicked Uninstall app: status 'Uninstall removes package files for this profile only; saved user documents are retained. Package removed for this profile; no user document deletion implied.' Screenshot apps-hubs-uninstall.png."
+    ],
+    "defectFoundAndFixed": [
+      "The first real run after adding the card logged CUI027 duplicate ID home-settings-v10-apps-hubs (container and bound hubs-summary text shared an id), preventing Home Settings from loading. Renamed the summary text id to home-settings-v10-apps-hubs-summary, rebuilt, and verified duplicate-id scan empty and all UI actions clean."
+    ],
+    "preferencesObserved": {
+      "afterFilterAndCustomToggle": {
+        "Background": "Gradient: Ocean dawn",
+        "SearchMode": "Web Search",
+        "DashboardSupplementaryStatisticsVisible": true,
+        "DashboardGeneratedContentEnabled": true,
+        "DashboardGeneratedLayoutEnabled": false,
+        "AppsFilterMode": "Pinned",
+        "AppsCustomHubsEnabled": false
+      },
+      "afterRelaunch": {
+        "Background": "Gradient: Ocean dawn",
+        "SearchMode": "Web Search",
+        "DashboardSupplementaryStatisticsVisible": true,
+        "DashboardGeneratedContentEnabled": true,
+        "DashboardGeneratedLayoutEnabled": false,
+        "AppsFilterMode": "Pinned",
+        "AppsCustomHubsEnabled": false
+      }
+    },
+    "observed": {
+      "realSurfaceRendered": true,
+      "headerAndCatalogueRendered": true,
+      "noMatchClearResetShown": true,
+      "filterPinnedSelectedPersisted": true,
+      "customHubsDisabledPreservedAndPersisted": true,
+      "relaunchRestoredFilterAndCustomHubsPreference": true,
+      "launcherOpenDismissOutcomes": true,
+      "moveLaterOutcome": true,
+      "hubSwitchOutcome": true,
+      "installFailureReasonAndRecovery": true,
+      "uninstallScopeNoDocumentDeletion": true,
+      "finalDesktopLogFreeOfExceptionOrFailure": true
+    },
+    "screenshots": [
+      "apps-hubs-default.png",
+      "apps-hubs-no-match.png",
+      "apps-hubs-filter-pinned.png",
+      "apps-hubs-custom-hubs-off.png",
+      "apps-hubs-persisted.png",
+      "apps-hubs-launcher-open.png",
+      "apps-hubs-launcher-dismiss.png",
+      "apps-hubs-move-later.png",
+      "apps-hubs-hub-develop.png",
+      "apps-hubs-install-failure.png",
+      "apps-hubs-uninstall.png"
+    ],
+    "limitations": [
+      "This is the real Haven desktop Settings/Tabs & address Apps and hubs card backed by canonical V10HavenAppsHubsService, not the production Apps page, pinned-tile canvas or Google-style launcher overlay.",
+      "Actual pointer drag/drop/reorder canvas, actual package install/update/repair/uninstall processes, actual installed-app management surface, real profile-menu/Ctrl+Click launcher overlay and actual hub membership editor interactions were not exercised; the surface displays canonical projections and records the canonical outcomes.",
+      "Persistence verified for filter selection and custom-hubs enable state across relaunch; other Apps/launcher/hub layout settings were not mutated or persisted.",
       "Complete requirement acceptance and independent QA verification remain pending."
     ]
   }

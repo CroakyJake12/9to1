@@ -1,0 +1,92 @@
+{
+  "schema": "9to1.v10.1.product-host-verification/1.0",
+  "workflowId": "product.haven-apps-hubs-ui.catalogue-pinned-launcher-hubs-packages",
+  "verifiedAt": "2026-12-25T06:59:51.720446+00:00",
+  "product": "Haven desktop (9to1), source-built Release from branch v10.1-shared-foundations under private Xvfb :97 1440x920x24 with Openbox; shared desktop and other workers' displays untouched",
+  "profile": "disposable HOME=/tmp/opencode/haven-apps-home and HAVEN_DATA_DIR=/tmp/opencode/haven-apps-profile",
+  "build": {
+    "command": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release -m:4 --nologo",
+    "result": "OK",
+    "exit_code": 0,
+    "warning_count": 1,
+    "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
+    "log": "docs/development/v10.1/evidence/product-haven-apps-hubs/desktop-release-build.txt"
+  },
+  "integration": {
+    "productService": "V10HavenBrowserService.ApplyAppsHubsAsync consumes canonical V10Runtime.HavenAppsHubs; AppsFilterMode and AppsCustomHubsEnabled persist in HAVEN_DATA_DIR/V10HavenBrowserPreferences.json",
+    "surface": "Settings -> 9to1 Haven -> General -> Tabs & address -> Apps and hubs card",
+    "pagePartial": "Haven.Desktop/Views/Pages/Home/HomeSettingsDestinationPage.V10HavenBrowser.cs",
+    "cui": "Haven.Desktop/Views/Pages/Home/HomeSettings.cui (home-settings-v10-apps-hubs)"
+  },
+  "workflow": [
+    "Launched source-built Haven Release with fresh disposable profile under private Xvfb :97 + Openbox; clicked Continue locally; opened Settings; searched 'tabs address'; opened Tabs & address and scrolled to Apps and hubs.",
+    "Rendered Apps heading/controls: Apps \u00b7 Search apps \u00b7 Filters \u00b7 Manage apps \u00b7 compact header=True \u00b7 no legacy hubs band=True \u00b7 Pinned then All apps=True. Screenshot apps-hubs-default.png.",
+    "Rendered catalogue Frame, Collection, Flow, Decks, Virtual Device, Story Sequences, Legacy Missing App with icons/current names/purposes/Open-Install-Unavailable states, old aliases documented, no lower arrow strip, no category pills, unavailable named; search 'flow' returned Flow; filter All apps selected; Pinned Frame/Flow/Decks separate ordered group; Launcher canonical fields; seven standard hubs and chapter mappings; custom hubs/controls; package states/failure/uninstall scope.",
+    "Entered search 'zzz' and clicked Search apps: status 'No matches for \"zzz\": Clear search or Reset filters. Filtering did not change installation, pinning or hub membership.' Screenshot apps-hubs-no-match.png.",
+    "Restored search 'flow' and clicked Pinned filter: Pinned selected explicitly, status 'Filter Pinned selected explicitly; filtered catalogue shown without changing installation, pinning or hub membership. Preference persisted across restarts.' Preferences contained AppsFilterMode=Pinned. Screenshot apps-hubs-filter-pinned.png.",
+    "Clicked Disable custom hubs: custom hubs enabled=False, button Enable custom hubs, status 'Custom hub arrangement disabled; turning off shows standard hubs while preserving saved custom arrangement. Preference persisted across restarts.' Preferences contained AppsFilterMode=Pinned, AppsCustomHubsEnabled=false. Screenshot apps-hubs-custom-hubs-off.png.",
+    "Killed and relaunched against the same profile; reopened Tabs & address -> Apps and hubs and observed persisted Pinned filter selected, custom hubs enabled=False, Enable custom hubs button, status 'Apps and hubs loaded: filter Pinned, custom hubs False, search flow.' Screenshot apps-hubs-persisted.png.",
+    "Clicked Open 9to1 Apps launcher: status 'Shared compact floating 9to1 Apps launcher opened from profile menu 9to1 Apps: selecting Flow opens a new Haven tab directly at app://Flow without replacing the current tab or creating Explore first.' Screenshot apps-hubs-launcher-open.png.",
+    "Clicked Dismiss launcher: status 'Launcher dismissed: no tab created and focus restored to the trigger; ordinary plus still opens Explore.' Screenshot apps-hubs-launcher-dismiss.png.",
+    "Clicked Move later: status 'Pinned tile Move later reordered within the separate pinned group; unavailable boundary moves disabled and visible arrow-button groups do not return.' Screenshot apps-hubs-move-later.png.",
+    "Clicked Switch to Develop hub: status 'Develop hub selected: hub app count and member apps are shown; current search and selected arrangement are preserved.' Screenshot apps-hubs-hub-develop.png.",
+    "Clicked Install app: status 'Install failed: package signature invalid \u2014 Retry install or Choose verified package.' Screenshot apps-hubs-install-failure.png.",
+    "Clicked Uninstall app: status 'Uninstall removes package files for this profile only; saved user documents are retained. Package removed for this profile; no user document deletion implied.' Screenshot apps-hubs-uninstall.png."
+  ],
+  "defectFoundAndFixed": [
+    "The first real run after adding the card logged CUI027 duplicate ID home-settings-v10-apps-hubs (container and bound hubs-summary text shared an id), preventing Home Settings from loading. Renamed the summary text id to home-settings-v10-apps-hubs-summary, rebuilt, and verified duplicate-id scan empty and all UI actions clean."
+  ],
+  "preferencesObserved": {
+    "afterFilterAndCustomToggle": {
+      "Background": "Gradient: Ocean dawn",
+      "SearchMode": "Web Search",
+      "DashboardSupplementaryStatisticsVisible": true,
+      "DashboardGeneratedContentEnabled": true,
+      "DashboardGeneratedLayoutEnabled": false,
+      "AppsFilterMode": "Pinned",
+      "AppsCustomHubsEnabled": false
+    },
+    "afterRelaunch": {
+      "Background": "Gradient: Ocean dawn",
+      "SearchMode": "Web Search",
+      "DashboardSupplementaryStatisticsVisible": true,
+      "DashboardGeneratedContentEnabled": true,
+      "DashboardGeneratedLayoutEnabled": false,
+      "AppsFilterMode": "Pinned",
+      "AppsCustomHubsEnabled": false
+    }
+  },
+  "observed": {
+    "realSurfaceRendered": true,
+    "headerAndCatalogueRendered": true,
+    "noMatchClearResetShown": true,
+    "filterPinnedSelectedPersisted": true,
+    "customHubsDisabledPreservedAndPersisted": true,
+    "relaunchRestoredFilterAndCustomHubsPreference": true,
+    "launcherOpenDismissOutcomes": true,
+    "moveLaterOutcome": true,
+    "hubSwitchOutcome": true,
+    "installFailureReasonAndRecovery": true,
+    "uninstallScopeNoDocumentDeletion": true,
+    "finalDesktopLogFreeOfExceptionOrFailure": true
+  },
+  "screenshots": [
+    "apps-hubs-default.png",
+    "apps-hubs-no-match.png",
+    "apps-hubs-filter-pinned.png",
+    "apps-hubs-custom-hubs-off.png",
+    "apps-hubs-persisted.png",
+    "apps-hubs-launcher-open.png",
+    "apps-hubs-launcher-dismiss.png",
+    "apps-hubs-move-later.png",
+    "apps-hubs-hub-develop.png",
+    "apps-hubs-install-failure.png",
+    "apps-hubs-uninstall.png"
+  ],
+  "limitations": [
+    "This is the real Haven desktop Settings/Tabs & address Apps and hubs card backed by canonical V10HavenAppsHubsService, not the production Apps page, pinned-tile canvas or Google-style launcher overlay.",
+    "Actual pointer drag/drop/reorder canvas, actual package install/update/repair/uninstall processes, actual installed-app management surface, real profile-menu/Ctrl+Click launcher overlay and actual hub membership editor interactions were not exercised; the surface displays canonical projections and records the canonical outcomes.",
+    "Persistence verified for filter selection and custom-hubs enable state across relaunch; other Apps/launcher/hub layout settings were not mutated or persisted.",
+    "Complete requirement acceptance and independent QA verification remain pending."
+  ]
+}
