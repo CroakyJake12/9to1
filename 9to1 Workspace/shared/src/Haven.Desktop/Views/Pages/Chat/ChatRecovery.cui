@@ -23,8 +23,8 @@
       <Text id="response-failure-title" Text="{Binding Recovery.ResponseTitle}" FontSize="13" FontWeight="650" Foreground="{Resource CuiTextBrush}" TextWrapping="Wrap" />
       <Text id="response-failure-detail" Text="{Binding Recovery.ResponseDetail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
       <Container id="response-failure-actions" Type="Wrap" CellGap="8">
-        <Button id="response-retry-button" Content="Retry" Action="chat.recovery.retry" Interactive="{Binding Recovery.CanRetryResponse}" MinHeight="30" Padding="12 6" AccessibleName="Retry failed response" AccentRole="Primary" />
-        <Button id="response-change-model-button" Content="Change model" Action="chat.recovery.change-model" Interactive="{Binding Recovery.CanChangeModel}" MinHeight="30" Padding="12 6" AccessibleName="Change model" />
+        <Button id="response-retry-button" Content="Retry" Action="chat.recovery.retry" Interactive="{Binding Recovery.CanRetryResponse}" MinHeight="36" MinWidth="74" Padding="14 8" AccessibleName="Retry failed response" AccentRole="Primary" />
+        <Button id="response-change-model-button" Content="Change model" Action="chat.recovery.change-model" Interactive="{Binding Recovery.CanChangeModel}" MinHeight="36" MinWidth="132" Padding="14 8" AccessibleName="Change model" />
       </Container>
     </Container>
   </Container>
