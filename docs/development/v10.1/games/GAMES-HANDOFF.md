@@ -1443,3 +1443,34 @@ document.
   17 bindings) → `assets/prefabs/rifleprefab.prefab` listed as `RiflePrefab`
   (`sg-save-entity-as-prefab-20261225.png`). Acceptance: `SCENE_GRAPH_ACCEPTANCE=PASS scenes=1
   entities=20 assets=20`; `ACCEPTANCE=PASS`.
+
+### 29.5 9to1 built-in component extension runtime executes inside real UE6 PIE
+
+- **Modular project extension runtime**: each Games UE6 project content plugin
+  (`Plugins/<ProjectGame>/`) now hosts `Content/NineToOneExtension.verse`. The scaffold copies the
+  canonical source from `9to1 Workspace/Games/Source/Unreal/GamesProjectExtension/NineToOneExtension.verse`,
+  adds `VersePath`/`VerseVersion`/`VerseScope`/`EnableSceneGraph` to the `.uplugin` and additively
+  enables `VersePrint` + `UnrealEngineExperimental` in the `.uproject` (existing scaffolded projects
+  upgrade missing entries only). `GamesUe6ExtensionRuntime` maps shared definition IDs to Verse
+  component classes; `scene.materialize` prefers the extension class path over `NativeMapping` and
+  mirrors scalar configuration/runtime properties while leaving complex authored value types in the
+  shared canonical runtime.
+- **Eight 9to1 components implemented as UE6 Scene Graph Verse components**: Health, Shield,
+  Hitscan_Weapon, Timer, Reticle, Camera, Animation, Sound (`nine_to_one_*_component`, reflected at
+  `/<ProjectGame>/_Verse.<class>`; 44 reflected classes = 36 native UE6 + 8 extension). Verse compile
+  succeeded and the Materialize notice dropped the extension property mismatches (`propertyIssues`
+  empty for all materialised extension components).
+- **Real UE6 PIE execution verified**: materialised `Rifle` (Hitscan_Weapon, Animation, Sound,
+  Reticle, Camera, Health) and `RuntimeProbe` (Health `MaxHealth=100 StartingHealth=40
+  RegenerationPerSecond=10 RegenerationDelay=0`; Timer `Duration=1 AutoStart=true Repeat=3`), saved
+  the level, closed the session, relaunched the app, reopened the project and ran PIE. Extension
+  component state persisted in `Main.umap` (startingHealth=40, regenerationPerSecond=10, repeatCount=3)
+  and during Play `LogVerse`/on-screen `Print` showed each component simulating, Health regenerating
+  50→60→70→80 and Timer completing intervals 1/2/3; Stop returned cleanly. Evidence:
+  `evidence/ue6-extension-runtime-20261225.txt`, `evidence/ue6-extension-materialized-20261225.png`,
+  `evidence/ue6-extension-materialize-notice-20261225.png`, `evidence/ue6-extension-pie-20261225.png`.
+- **Honest scope**: 8 of 50 built-in components have a Verse engine runtime; the remaining built-ins
+  stay in the shared canonical runtime until further extension components are added. Typed event
+  bindings and component methods are not yet dispatched to these Verse components in PIE; no
+  no-code graph lowering to Verse yet.
+- Requirement coverage rows F3, G-ENG-05, G-SG-09/11/13/14, GAMES-AT-09/19 updated.

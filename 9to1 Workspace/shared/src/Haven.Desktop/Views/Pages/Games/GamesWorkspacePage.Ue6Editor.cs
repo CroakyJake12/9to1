@@ -1046,6 +1046,7 @@ internal sealed partial class GamesWorkspacePage
             if (sceneRef is null) { SetUe6Notice("This canonical project has no scene to materialise."); return; }
             var scene = await _canonicalStore.OpenSceneAsync(root, sceneRef.Path, token);
             var registry = GamesUe6NativeCapabilities.CreateRegistry(includeHidden: true);
+            var contentPluginName = GamesUe6ProjectScaffold.SafeProjectIdentifier(project.Name) + "Game";
             var payload = new List<Dictionary<string, object?>>();
             foreach (var entity in scene.Entities)
             {
@@ -1057,11 +1058,18 @@ internal sealed partial class GamesWorkspacePage
                     if (definition is null) continue;
                     if (definition.Id == "9to1.core.transform") continue; // applied as the native entity transform
                     var native = definition.NativeMapping;
+                    var extensionClassPath = GamesUe6ExtensionRuntime.ExtensionClassPath(contentPluginName, definition.Id);
+                    var nativeClassPath = extensionClassPath
+                        ?? (!string.IsNullOrWhiteSpace(native) && native!.StartsWith('/') ? native : null);
                     var properties = new Dictionary<string, object?>();
                     if (component.Properties is not null)
                     {
                         foreach (var pair in component.Properties)
                         {
+                            // The project Verse extension components mirror scalar configuration and runtime
+                            // state; complex authored value types (arrays, nested structs, assets, colours) stay
+                            // in the shared canonical runtime and are not reported as missing native properties.
+                            if (extensionClassPath is not null && pair.Value.ValueKind is JsonValueKind.Array or JsonValueKind.Object) continue;
                             object? value;
                             try { value = JsonSerializer.Deserialize<object?>(pair.Value.GetRawText()); }
                             catch (JsonException) { value = pair.Value.GetRawText(); }
@@ -1077,7 +1085,7 @@ internal sealed partial class GamesWorkspacePage
                     components.Add(new Dictionary<string, object?>
                     {
                         ["definition"] = definition.Id,
-                        ["nativeClassPath"] = !string.IsNullOrWhiteSpace(native) && native!.StartsWith('/') ? native : null,
+                        ["nativeClassPath"] = nativeClassPath,
                         ["propertiesJson"] = JsonSerializer.Serialize(properties)
                     });
                 }

@@ -165,7 +165,7 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
 
     private sealed class X11Attachment : IDisposable
     {
-        private nint _display, _pidAtom, _child, _previousErrorHandler;
+        private nint _display, _pidAtom, _netWmNameAtom, _utf8StringAtom, _child, _previousErrorHandler;
         private int _pid;
         private bool _disposed, _suspended;
         private readonly XErrorHandler _errorHandler;
@@ -186,6 +186,8 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
             if (_display == 0) throw new InvalidOperationException("The native X11 connection could not be opened.");
             _previousErrorHandler = XSetErrorHandler(Marshal.GetFunctionPointerForDelegate(_errorHandler));
             _pidAtom = XInternAtom(_display, "_NET_WM_PID", false);
+            _netWmNameAtom = XInternAtom(_display, "_NET_WM_NAME", false);
+            _utf8StringAtom = XInternAtom(_display, "UTF8_STRING", false);
             if (_pidAtom == 0) throw new InvalidOperationException("The native process identity property is unavailable.");
         }
 
@@ -208,8 +210,12 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
                 if (Pid(window) != pid) continue;
                 var (w, h) = Geometry(window);
                 if (w < 480 || h < 320) continue;
-                var area = (long)w * h;
-                if (area > bestArea) { bestArea = area; chosen = window; }
+                // The main editor window is titled "<Project> - Unreal Editor"; secondary
+                // windows (Message Log, Content Browser, Output Log, dialogs) can be equally
+                // large at startup, so the titled editor window takes precedence.
+                var name = WindowName(window);
+                var score = name.Contains("Unreal Editor", StringComparison.OrdinalIgnoreCase) ? 1_000_000_000_000L + (long)w * h : (long)w * h;
+                if (score > bestArea) { bestArea = score; chosen = window; }
             }
             if (chosen == 0) return false;
             _child = chosen;
@@ -295,6 +301,19 @@ internal sealed class UnrealEmbeddedEditorHost : NativeControlHost, IDisposable
                 return ((int)width, (int)height);
             }
             catch (Exception) { return (0, 0); }
+        }
+
+        private string WindowName(nint window)
+        {
+            if (_netWmNameAtom == 0 || _utf8StringAtom == 0) return "";
+            var result = XGetWindowProperty(_display, window, _netWmNameAtom, 0, 256, false, _utf8StringAtom,
+                out _, out var format, out var count, out _, out var data);
+            try
+            {
+                if (result != 0 || format != 8 || count == 0 || data == 0) return "";
+                return Marshal.PtrToStringUTF8(data, (int)Math.Min(count, 512U)) ?? "";
+            }
+            finally { if (data != 0) XFree(data); }
         }
 
         private int Pid(nint window)

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Haven.Application.Games;
 
 namespace Haven.Infrastructure.Games;
@@ -29,7 +30,7 @@ public static class GamesUe6ProjectScaffold
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
-    private static readonly string[] PluginTextExtensions = [".uplugin", ".py", ".md", ".json", ".txt"];
+    private static readonly string[] PluginTextExtensions = [".uplugin", ".py", ".md", ".json", ".txt", ".verse"];
 
     public static string DiscoverEditorBridgeSource(string? explicitDirectory = null)
     {
@@ -62,6 +63,39 @@ public static class GamesUe6ProjectScaffold
             { }
         }
         throw new GamesCanonicalException("The 9to1 Games Editor Bridge plugin source was not found. Set NINE_TO_ONE_GAMES_EDITOR_BRIDGE or build from the Games repository.");
+    }
+
+    public static string DiscoverProjectExtensionSource(string? explicitDirectory = null)
+    {
+        var candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(explicitDirectory)) candidates.Add(explicitDirectory);
+        var environment = Environment.GetEnvironmentVariable("NINE_TO_ONE_GAMES_PROJECT_EXTENSION");
+        if (!string.IsNullOrWhiteSpace(environment)) candidates.Add(environment);
+        candidates.Add(Path.Combine(AppContext.BaseDirectory, "Games", "Unreal", "GamesProjectExtension"));
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        for (var depth = 0; depth < 12 && directory is not null; depth++, directory = directory.Parent)
+        {
+            candidates.Add(Path.Combine(directory.FullName, "9to1 Workspace", "Games", "Source", "Unreal", "GamesProjectExtension"));
+            candidates.Add(Path.Combine(directory.FullName, "Games", "Source", "Unreal", "GamesProjectExtension"));
+        }
+        var current = new DirectoryInfo(Directory.GetCurrentDirectory());
+        for (var depth = 0; depth < 6 && current is not null; depth++, current = current.Parent)
+        {
+            candidates.Add(Path.Combine(current.FullName, "9to1 Workspace", "Games", "Source", "Unreal", "GamesProjectExtension"));
+            candidates.Add(Path.Combine(current.FullName, "Games", "Source", "Unreal", "GamesProjectExtension"));
+        }
+        foreach (var candidate in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(candidate) || candidate.Contains('\0')) continue;
+            try
+            {
+                var full = Path.GetFullPath(candidate);
+                if (File.Exists(Path.Combine(full, "NineToOneExtension.verse"))) return full;
+            }
+            catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
+            { }
+        }
+        throw new GamesCanonicalException("The 9to1 Games project extension Verse source was not found. Set NINE_TO_ONE_GAMES_PROJECT_EXTENSION or build from the Games repository.");
     }
 
     public static string SafeProjectIdentifier(string projectName)
@@ -169,15 +203,77 @@ public static class GamesUe6ProjectScaffold
             "bRestoreOpenAssetTabsOnRestart=False\n";
 
         await WriteIfMissingAsync(projectFile, JsonSerializer.Serialize(uproject, JsonOptions) + "\n", token).ConfigureAwait(false);
-        await WriteIfMissingAsync(Path.Combine(pluginFolder, contentPlugin + ".uplugin"),
-            JsonSerializer.Serialize(plugin, JsonOptions) + "\n", token).ConfigureAwait(false);
+        var pluginFile = Path.Combine(pluginFolder, contentPlugin + ".uplugin");
+        await WriteIfMissingAsync(pluginFile, JsonSerializer.Serialize(plugin, JsonOptions) + "\n", token).ConfigureAwait(false);
         Directory.CreateDirectory(Path.Combine(pluginFolder, "Content"));
         await WriteIfMissingAsync(Path.Combine(configFolder, "DefaultEngine.ini"), engineIni, token).ConfigureAwait(false);
         await WriteIfMissingAsync(Path.Combine(configFolder, "DefaultEditor.ini"), editorIni, token).ConfigureAwait(false);
 
+        // Projects created by earlier scaffolds are upgraded additively (missing entries only)
+        // so the content plugin can compile its Verse extension runtime and the engine has the
+        // VersePrint/Verse simulation plugins the extension components use.
+        var requiredPlugins = new[] { "EntityFramework", "PythonScriptPlugin", "EditorScriptingUtilities", "EditorToolset",
+            "GamesEditorBridge", contentPlugin, "VersePrint", "UnrealEngineExperimental" };
+        await EnsureJsonAsync(projectFile, rootJson =>
+        {
+            if (rootJson["Plugins"] is not JsonArray plugins)
+            {
+                plugins = new JsonArray();
+                rootJson["Plugins"] = plugins;
+            }
+            var changed = false;
+            foreach (var name in requiredPlugins)
+            {
+                var present = plugins.OfType<JsonObject>().Any(entry =>
+                    string.Equals((string?)entry["Name"], name, StringComparison.OrdinalIgnoreCase));
+                if (present) continue;
+                plugins.Add(new JsonObject { ["Name"] = name, ["Enabled"] = true });
+                changed = true;
+            }
+            return changed;
+        }, token).ConfigureAwait(false);
+        await EnsureJsonAsync(pluginFile, rootJson =>
+        {
+            var changed = false;
+            if (rootJson["VersePath"] is null) { rootJson["VersePath"] = "/" + identifier + "/" + contentPlugin; changed = true; }
+            if (rootJson["VerseVersion"] is null) { rootJson["VerseVersion"] = 0; changed = true; }
+            if (rootJson["VerseScope"] is null) { rootJson["VerseScope"] = "PublicUser"; changed = true; }
+            if (rootJson["EnableSceneGraph"] is null) { rootJson["EnableSceneGraph"] = true; changed = true; }
+            return changed;
+        }, token).ConfigureAwait(false);
+
         var bridgeSource = DiscoverEditorBridgeSource(editorBridgeSourceDirectory);
         await CopyBridgeAsync(bridgeSource, bridgeFolder, token).ConfigureAwait(false);
+        var extensionSource = DiscoverProjectExtensionSource();
+        await CopyBridgeAsync(extensionSource, Path.Combine(pluginFolder, "Content"), token).ConfigureAwait(false);
         return new GamesUe6ProjectLayout(root, projectFile, contentPlugin, pluginFolder, defaultMap);
+    }
+
+    private static async Task EnsureJsonAsync(string path, Func<JsonObject, bool> update, CancellationToken token)
+    {
+        if (!File.Exists(path)) return;
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return;
+        JsonObject? rootJson;
+        try
+        {
+            var existing = await File.ReadAllTextAsync(path, Utf8, token).ConfigureAwait(false);
+            rootJson = JsonNode.Parse(existing) as JsonObject;
+        }
+        catch (JsonException) { return; }
+        catch (IOException) { return; }
+        if (rootJson is null) return;
+        if (!update(rootJson)) return;
+        var text = rootJson.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        var temp = path + ".9to1-save-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            await File.WriteAllTextAsync(temp, text, Utf8, token).ConfigureAwait(false);
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            try { if (File.Exists(temp)) File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
     }
 
     private static async Task WriteIfMissingAsync(string path, string text, CancellationToken token)
