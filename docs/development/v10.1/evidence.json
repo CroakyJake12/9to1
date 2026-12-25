@@ -2558,6 +2558,12 @@
       "V10-REQ-02310",
       "V10-REQ-02311",
       "V10-REQ-02312"
+    ],
+    "product.haven-dashboard-ui.layout-attention-continue-progress": [
+      "V10-REQ-02309",
+      "V10-REQ-02310",
+      "V10-REQ-02311",
+      "V10-REQ-02312"
     ]
   },
   "product_checks": [
@@ -2568,6 +2574,7 @@
     "product.haven-files-ui.v10-sharing-grants-multi-principal-search",
     "product.haven-settings-ui.v10-permissions-grants-narrow-revoke-block",
     "product.haven-browser-ui.address-row-tools-inspector-sidebar",
-    "product.haven-explore-ui.explore-newtab-modes-background-persistence"
+    "product.haven-explore-ui.explore-newtab-modes-background-persistence",
+    "product.haven-dashboard-ui.layout-attention-continue-progress"
   ]
 }

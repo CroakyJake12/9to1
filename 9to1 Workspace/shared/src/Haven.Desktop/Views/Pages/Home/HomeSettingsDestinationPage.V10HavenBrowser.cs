@@ -36,6 +36,9 @@ internal sealed partial class HomeSettingsDestinationPage
     private bool _v10ExploreEditShortcuts;
     private string? _v10ExploreMessage;
     private HavenExploreNewTabView? _v10Explore;
+    private bool _v10DashboardStatisticsVisible = true;
+    private string? _v10DashboardMessage;
+    private HavenDashboardView? _v10Dashboard;
 
     private static bool IsV10HavenBrowserCommand(string command) => command is
         "SettingsV10HavenRefresh" or "SettingsV10HavenMode" or "SettingsV10HavenSubmit" or
@@ -44,7 +47,11 @@ internal sealed partial class HomeSettingsDestinationPage
         "SettingsV10HavenSidebar" or "SettingsV10HavenSidebarRemove" or "SettingsV10HavenSidebarRestore" or
         "SettingsV10ExploreSearchMode" or "SettingsV10ExploreSubmit" or "SettingsV10ExploreBackground" or
         "SettingsV10ExploreUnavailableImage" or "SettingsV10ExploreEditShortcuts" or
-        "SettingsV10ExploreUseSuggestedPrompt";
+        "SettingsV10ExploreUseSuggestedPrompt" or "SettingsV10DashboardCustomise" or
+        "SettingsV10DashboardReviewAttention" or "SettingsV10DashboardDismissAttention" or
+        "SettingsV10DashboardRepairMissing" or "SettingsV10DashboardRequestAccess" or
+        "SettingsV10DashboardOpenPlanner" or "SettingsV10DashboardOpenStudy" or
+        "SettingsV10DashboardOpenTask";
 
     private void RegisterV10HavenBrowserControls()
     {
@@ -69,7 +76,11 @@ internal sealed partial class HomeSettingsDestinationPage
             "SettingsV10HavenSidebar" or "SettingsV10HavenSidebarRemove" or "SettingsV10HavenSidebarRestore" or
             "SettingsV10ExploreSearchMode" or "SettingsV10ExploreSubmit" or "SettingsV10ExploreBackground" or
             "SettingsV10ExploreUnavailableImage" or "SettingsV10ExploreEditShortcuts" or
-        "SettingsV10ExploreUseSuggestedPrompt";
+            "SettingsV10ExploreUseSuggestedPrompt" or "SettingsV10DashboardCustomise" or
+            "SettingsV10DashboardReviewAttention" or "SettingsV10DashboardDismissAttention" or
+            "SettingsV10DashboardRepairMissing" or "SettingsV10DashboardRequestAccess" or
+            "SettingsV10DashboardOpenPlanner" or "SettingsV10DashboardOpenStudy" or
+            "SettingsV10DashboardOpenTask";
     }
 
     private HavenAddressRequest BuildV10AddressRequest(string action, bool? bookmarked = null)
@@ -135,6 +146,10 @@ internal sealed partial class HomeSettingsDestinationPage
             BackgroundPreview: $"Preview: {_v10ExploreBackground}",
             UnavailableImageFallback: "Recoverable fallback: keep previous background with Change background and Retry");
     }
+
+    private HavenDashboardRequest BuildV10DashboardRequest() =>
+        new(Action: "OpenDashboard", TabId: "tab-dashboard",
+            SupplementaryStatisticsVisible: _v10DashboardStatisticsVisible);
 
     private Task RunV10HavenBrowserActionAsync(string command, object? parameter, CancellationToken caller)
     {
@@ -208,6 +223,10 @@ internal sealed partial class HomeSettingsDestinationPage
                     _v10ExploreSearchMode = explorePreferences.SearchMode;
                     var explore = await original.AwaitAsync(service.ApplyExploreNewTabAsync(
                         BuildV10ExploreRequest(_v10ExploreSearchMode), token));
+                    _v10DashboardStatisticsVisible = await original.AwaitAsync(
+                        service.ReadDashboardStatisticsVisibleAsync(token));
+                    var dashboard = await original.AwaitAsync(service.ApplyDashboardAsync(
+                        BuildV10DashboardRequest(), token));
                     if (!original.IsAcceptedPublicationCurrent) return;
                     original.RunAcceptedPublicationCallback(() =>
                     {
@@ -217,9 +236,11 @@ internal sealed partial class HomeSettingsDestinationPage
                         _v10HavenInspector = inspector;
                         _v10HavenSidebar = sidebar;
                         _v10Explore = explore;
+                        _v10Dashboard = dashboard;
                         _v10HavenBookmarked = row.BookmarkSaved;
                         _v10HavenMessage = "Haven browser controls loaded from the shared V10 runtime: address row, browser content, tools, inspector and New Tab sidebar.";
                         _v10ExploreMessage = $"Explore loaded with persisted background {_v10ExploreBackground} and search mode {_v10ExploreSearchMode}.";
+                        _v10DashboardMessage = $"Dashboard loaded from the shared V10 runtime; supplementary statistics visible={dashboard.SupplementaryStatisticsVisible}.";
                         RefreshV10HavenBrowserPresentation();
                     });
                     return;
@@ -415,6 +436,47 @@ internal sealed partial class HomeSettingsDestinationPage
                     return;
                 }
 
+                if (command is "SettingsV10DashboardCustomise" or "SettingsV10DashboardReviewAttention" or
+                    "SettingsV10DashboardDismissAttention" or "SettingsV10DashboardRepairMissing" or
+                    "SettingsV10DashboardRequestAccess" or "SettingsV10DashboardOpenPlanner" or
+                    "SettingsV10DashboardOpenStudy" or "SettingsV10DashboardOpenTask")
+                {
+                    if (command == "SettingsV10DashboardCustomise")
+                    {
+                        _v10DashboardStatisticsVisible = !_v10DashboardStatisticsVisible;
+                        await original.AwaitAsync(service.SaveDashboardStatisticsVisibleAsync(
+                            _v10DashboardStatisticsVisible, token));
+                    }
+                    var dashboard = await original.AwaitAsync(service.ApplyDashboardAsync(
+                        BuildV10DashboardRequest(), token));
+                    if (!original.IsAcceptedPublicationCurrent) return;
+                    original.RunAcceptedPublicationCallback(() =>
+                    {
+                        _v10Dashboard = dashboard;
+                        _v10DashboardMessage = command switch
+                        {
+                            "SettingsV10DashboardCustomise" =>
+                                $"Dashboard customised: supplementary statistics {(_v10DashboardStatisticsVisible ? "shown" : "hidden")}; preference persisted across restarts. Default pending-before-statistics layout remains {dashboard.DefaultArrangementPendingBeforeStatistics}.",
+                            "SettingsV10DashboardReviewAttention" =>
+                                $"Review task resolved to the actual owning approval {dashboard.AttentionTarget}.",
+                            "SettingsV10DashboardDismissAttention" =>
+                                "Notification dismissed. The task question remains unanswered, no permission was granted and the work was not marked complete.",
+                            "SettingsV10DashboardRepairMissing" =>
+                                "Missing source Present · app://Present/missing: Repair or Remove. No empty replacement artifact was created.",
+                            "SettingsV10DashboardRequestAccess" =>
+                                "Denied source Write · app://Write/restricted: Request access through its owning app. No empty replacement artifact was created.",
+                            "SettingsV10DashboardOpenPlanner" =>
+                                $"Planner owner view opened using the same records and {dashboard.PlannerTimezone} timezone: {string.Join(" | ", dashboard.PlannerRecords)}.",
+                            "SettingsV10DashboardOpenStudy" =>
+                                $"Study progress source view opened (This week): {dashboard.ProgressTiles.FirstOrDefault()}.",
+                            _ => $"Task progress source view opened (Today): {dashboard.ProgressTiles.LastOrDefault()}."
+                        };
+                        _v10HavenMessage = _v10DashboardMessage;
+                        RefreshV10HavenBrowserPresentation();
+                    });
+                    return;
+                }
+
                 throw new InvalidOperationException("Unknown Haven browser action.");
             }
             catch (OperationCanceledException) { throw; }
@@ -488,6 +550,14 @@ internal sealed partial class HomeSettingsDestinationPage
             _bindings.Set("SettingsV10ExploreAskSelected", false);
             _bindings.Set("SettingsV10ExploreContentSelected", false);
             _bindings.Set("SettingsV10ExploreEditShortcutLabel", "Edit shortcuts");
+            _bindings.Set("SettingsV10DashboardStatus", string.Empty);
+            _bindings.Set("SettingsV10DashboardHeading", string.Empty);
+            _bindings.Set("SettingsV10DashboardSections", string.Empty);
+            _bindings.Set("SettingsV10DashboardAttention", string.Empty);
+            _bindings.Set("SettingsV10DashboardContinue", string.Empty);
+            _bindings.Set("SettingsV10DashboardPlanner", string.Empty);
+            _bindings.Set("SettingsV10DashboardProgress", string.Empty);
+            _bindings.Set("SettingsV10DashboardCustomiseLabel", "Customise");
             return;
         }
 
@@ -548,6 +618,28 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("SettingsV10ExploreMigration", explore is null
             ? string.Empty
             : $"Migration: {string.Join(" | ", explore.LegacyRouteResolutions)} · existing shortcut/background preferences retained; underlying records preserved when retiring New Tab widgets; Dashboard settings and supported widgets remain; suggestions never fabricate unavailable sources.");
+        var dashboard = _v10Dashboard;
+        _bindings.Set("SettingsV10DashboardStatus", _v10DashboardMessage ??
+            "Dashboard layout, attention, Continue working and Planner/progress state come from the shared V10 runtime.");
+        _bindings.Set("SettingsV10DashboardCustomiseLabel", _v10DashboardStatisticsVisible ? "Hide statistics" : "Show statistics");
+        _bindings.Set("SettingsV10DashboardHeading", dashboard is null
+            ? "Dashboard has not been loaded yet."
+            : $"{dashboard.Heading} — {dashboard.Introduction} · Customise action: {dashboard.CustomiseAction}");
+        _bindings.Set("SettingsV10DashboardSections", dashboard is null
+            ? string.Empty
+            : $"Default layout [{string.Join(" → ", dashboard.LayoutSections)}] · pending before statistics={dashboard.DefaultArrangementPendingBeforeStatistics} · supplementary statistics visible={dashboard.SupplementaryStatisticsVisible} · compact title/source/action tiles={dashboard.EachTileKeepsTitleSourceActionInCompactRegion}");
+        _bindings.Set("SettingsV10DashboardAttention", dashboard is null
+            ? string.Empty
+            : $"Attention: {dashboard.AttentionTitle} — {dashboard.AttentionExplanation} · primary action '{dashboard.AttentionPrimaryAction}' resolves to {dashboard.AttentionTarget} · {dashboard.AttentionDismissAction} does not answer, grant permission or complete work.");
+        _bindings.Set("SettingsV10DashboardContinue", dashboard is null
+            ? string.Empty
+            : $"Continue working: {string.Join(" | ", dashboard.ContinueWorkingEntries)} · {dashboard.MissingOrDeniedOutcome} · no empty replacement artifact={dashboard.NoEmptyReplacementArtifactForMissingOrDenied}");
+        _bindings.Set("SettingsV10DashboardPlanner", dashboard is null
+            ? string.Empty
+            : $"Planner ({dashboard.PlannerTimezone} · {dashboard.PlannerSource}): {string.Join(" | ", dashboard.PlannerRecords)}");
+        _bindings.Set("SettingsV10DashboardProgress", dashboard is null
+            ? string.Empty
+            : $"Progress: {string.Join(" | ", dashboard.ProgressTiles)} · open destinations: {string.Join(" | ", dashboard.StatisticOpenDestinations)}");
     }
 
     private void MaybeScheduleV10HavenBrowserLoad()

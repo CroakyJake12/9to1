@@ -10,10 +10,11 @@ namespace Haven.Desktop.Services;
 /// this adapter persists only the small guarded Explore background/search-mode preference file.</summary>
 internal sealed class V10HavenBrowserService
 {
-    private sealed record StoredExplorePreferences
+    private sealed record StoredHavenPreferences
     {
         public string Background { get; init; } = "Gradient: Ocean dawn";
         public string SearchMode { get; init; } = "Web Search";
+        public bool DashboardSupplementaryStatisticsVisible { get; init; } = true;
     }
 
     private readonly V10FoundationService _foundation;
@@ -69,6 +70,13 @@ internal sealed class V10HavenBrowserService
         return await runtime.HavenExploreNewTab.ApplyAsync(request, runtime.OwnerContext, token).ConfigureAwait(false);
     }
 
+    public async Task<HavenDashboardView> ApplyDashboardAsync(
+        HavenDashboardRequest request, CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.HavenDashboard.ApplyAsync(request, runtime.OwnerContext, token).ConfigureAwait(false);
+    }
+
     public async Task<(string Background, string SearchMode)> ReadExplorePreferencesAsync(
         CancellationToken token = default)
     {
@@ -80,7 +88,7 @@ internal sealed class V10HavenBrowserService
             try
             {
                 var raw = await File.ReadAllTextAsync(_preferencesPath, token).ConfigureAwait(false);
-                var stored = JsonSerializer.Deserialize<StoredExplorePreferences>(raw);
+                var stored = JsonSerializer.Deserialize<StoredHavenPreferences>(raw);
                 if (stored is null) return ("Gradient: Ocean dawn", "Web Search");
                 var background = NormaliseExploreBackground(stored.Background);
                 var mode = stored.SearchMode is "Web Search" or "Ask AI" or "Search Your Content"
@@ -101,21 +109,71 @@ internal sealed class V10HavenBrowserService
         var normalisedBackground = NormaliseExploreBackground(background);
         var normalisedMode = searchMode is "Web Search" or "Ask AI" or "Search Your Content"
             ? searchMode : "Web Search";
-        var stored = new StoredExplorePreferences
-        {
-            Background = normalisedBackground,
-            SearchMode = normalisedMode
-        };
         await _preferencesGate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            var directory = Path.GetDirectoryName(_preferencesPath);
-            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-            await File.WriteAllTextAsync(_preferencesPath + ".tmp",
-                JsonSerializer.Serialize(stored), token).ConfigureAwait(false);
-            File.Move(_preferencesPath + ".tmp", _preferencesPath, overwrite: true);
+            var existing = await ReadStoredUnlockedAsync(token).ConfigureAwait(false);
+            var stored = new StoredHavenPreferences
+            {
+                Background = normalisedBackground,
+                SearchMode = normalisedMode,
+                DashboardSupplementaryStatisticsVisible = existing.DashboardSupplementaryStatisticsVisible
+            };
+            await WriteStoredUnlockedAsync(stored, token).ConfigureAwait(false);
         }
         finally { _preferencesGate.Release(); }
+    }
+
+    public async Task<bool> ReadDashboardStatisticsVisibleAsync(CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        await _preferencesGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            return (await ReadStoredUnlockedAsync(token).ConfigureAwait(false))
+                .DashboardSupplementaryStatisticsVisible;
+        }
+        finally { _preferencesGate.Release(); }
+    }
+
+    public async Task SaveDashboardStatisticsVisibleAsync(bool visible, CancellationToken token = default)
+    {
+        await _preferencesGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var existing = await ReadStoredUnlockedAsync(token).ConfigureAwait(false);
+            var stored = new StoredHavenPreferences
+            {
+                Background = existing.Background,
+                SearchMode = existing.SearchMode,
+                DashboardSupplementaryStatisticsVisible = visible
+            };
+            await WriteStoredUnlockedAsync(stored, token).ConfigureAwait(false);
+        }
+        finally { _preferencesGate.Release(); }
+    }
+
+    private async Task<StoredHavenPreferences> ReadStoredUnlockedAsync(CancellationToken token)
+    {
+        try
+        {
+            if (!File.Exists(_preferencesPath)) return new StoredHavenPreferences();
+            var raw = await File.ReadAllTextAsync(_preferencesPath, token).ConfigureAwait(false);
+            return JsonSerializer.Deserialize<StoredHavenPreferences>(raw) ?? new StoredHavenPreferences();
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return new StoredHavenPreferences();
+        }
+    }
+
+    private async Task WriteStoredUnlockedAsync(StoredHavenPreferences stored, CancellationToken token)
+    {
+        var directory = Path.GetDirectoryName(_preferencesPath);
+        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(_preferencesPath + ".tmp",
+            JsonSerializer.Serialize(stored), token).ConfigureAwait(false);
+        File.Move(_preferencesPath + ".tmp", _preferencesPath, overwrite: true);
     }
 
     private static string NormaliseExploreBackground(string? background) =>

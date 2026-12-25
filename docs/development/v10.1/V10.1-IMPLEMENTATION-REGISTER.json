@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-25T04:00:30.968091+00:00",
+  "generated_at": "2026-12-25T04:31:06.219564+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -12,8 +12,8 @@
   "summary": {
     "requirement_statuses": {
       "NOT_STARTED": 1133,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1817,
-      "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 28
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1813,
+      "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 32
     },
     "work_package_statuses": {
       "NOT_STARTED": 145,
@@ -26,7 +26,7 @@
       "F-INTEL": 122,
       "F-PLAT": 112,
       "F-DEV": 655,
-      "F-IFACE": 93,
+      "F-IFACE": 89,
       "GOVERNANCE": 33
     },
     "product_host_ui_workflow_verified_requirements": [
@@ -57,9 +57,13 @@
       "V10-REQ-02301",
       "V10-REQ-02302",
       "V10-REQ-02304",
-      "V10-REQ-02305"
+      "V10-REQ-02305",
+      "V10-REQ-02309",
+      "V10-REQ-02310",
+      "V10-REQ-02311",
+      "V10-REQ-02312"
     ],
-    "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; real Haven desktop product UI workflows verified for Files create/rename/lifecycle/search/sharing/permissions and for a Haven browser controls Settings/Tabs & address subset and for an Explore/New Tab search-mode/background persistence subset; the remaining product experiences, Atlas and acceptance contracts remain",
+    "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; real Haven desktop product UI workflows verified for Files create/rename/lifecycle/search/sharing/permissions and for a Haven browser controls Settings/Tabs & address subset for an Explore/New Tab search-mode/background persistence subset and for a Dashboard layout/attention/continue/progress subset; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
       "passed": 323,
       "failed": 0,
@@ -99,6 +103,10 @@
     "product_host_explore_markdown": "docs/development/v10.1/evidence/product-haven-explore-newtab/verification.md",
     "product_host_explore_screenshot": "docs/development/v10.1/evidence/product-haven-explore-newtab/explore-newtab-loaded-persisted.png",
     "product_host_explore_build_log": "docs/development/v10.1/evidence/product-haven-explore-newtab/desktop-release-build.txt",
+    "product_host_dashboard_verification": "docs/development/v10.1/evidence/product-haven-dashboard/verification.json",
+    "product_host_dashboard_markdown": "docs/development/v10.1/evidence/product-haven-dashboard/verification.md",
+    "product_host_dashboard_screenshot": "docs/development/v10.1/evidence/product-haven-dashboard/dashboard-default.png",
+    "product_host_dashboard_build_log": "docs/development/v10.1/evidence/product-haven-dashboard/desktop-release-build.txt",
     "status_semantics": {
       "NOT_STARTED": "No implementation evidence in this repository revision.",
       "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": "The named foundation runtime requirement is exercised by a passing real runtime workflow; it is not yet integrated into the shipped product experience or accepted end-to-end.",
@@ -1501,7 +1509,8 @@
       ],
       "remaining_requirement_count": 16,
       "evidence_checks": [
-        "haven.dashboard-layout-attention-continue-progress"
+        "haven.dashboard-layout-attention-continue-progress",
+        "product.haven-dashboard-ui.layout-attention-continue-progress"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
@@ -1535,6 +1544,7 @@
         "haven.explore-newtab-composition",
         "haven.inspector-html-cui",
         "product.haven-browser-ui.address-row-tools-inspector-sidebar",
+        "product.haven-dashboard-ui.layout-attention-continue-progress",
         "product.haven-explore-ui.explore-newtab-modes-background-persistence"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -1632,7 +1642,8 @@
         "haven.inspector-html-cui",
         "haven.newtab-sidebar-navigation",
         "haven.tab-row-composition-behaviour",
-        "product.haven-browser-ui.address-row-tools-inspector-sidebar"
+        "product.haven-browser-ui.address-row-tools-inspector-sidebar",
+        "product.haven-dashboard-ui.layout-attention-continue-progress"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
@@ -37491,11 +37502,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.dashboard-layout-attention-continue-progress"
+        "haven.dashboard-layout-attention-continue-progress",
+        "product.haven-dashboard-ui.layout-attention-continue-progress"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02310",
@@ -37504,11 +37516,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.dashboard-layout-attention-continue-progress"
+        "haven.dashboard-layout-attention-continue-progress",
+        "product.haven-dashboard-ui.layout-attention-continue-progress"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02311",
@@ -37517,11 +37530,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.dashboard-layout-attention-continue-progress"
+        "haven.dashboard-layout-attention-continue-progress",
+        "product.haven-dashboard-ui.layout-attention-continue-progress"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02312",
@@ -37530,11 +37544,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.dashboard-layout-attention-continue-progress"
+        "haven.dashboard-layout-attention-continue-progress",
+        "product.haven-dashboard-ui.layout-attention-continue-progress"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02313",
@@ -46396,6 +46411,81 @@
       "Persistence was verified only for background and search mode in HAVEN_DATA_DIR/V10HavenBrowserPreferences.json across relaunch; shortcut removal/custom placement persistence is not claimed.",
       "Narrow evidence verifies card wrapping/scrolling at 860x720 and 620x720; full narrow sidebar temporary-panel behaviour and all overflow states remain pending.",
       "Independent QA remains 0/2,978 VERIFIED."
+    ]
+  },
+  "product_host_dashboard_verification": {
+    "schema": "9to1.v10.1.product-host-verification/1.0",
+    "workflowId": "product.haven-dashboard-ui.layout-attention-continue-progress",
+    "verifiedAt": "2026-12-25T04:29:06.361317+00:00",
+    "product": "Haven desktop (9to1), source-built Release from branch v10.1-shared-foundations under private Xvfb :97 1440x920x24 with Openbox; shared desktop and other workers' displays untouched",
+    "profile": "disposable HOME=/tmp/opencode/haven-dashboard-home and HAVEN_DATA_DIR=/tmp/opencode/haven-dashboard-profile",
+    "build": {
+      "command": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release -m:4 --nologo",
+      "result": "OK",
+      "exit_code": 0,
+      "warning_count": 1,
+      "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
+      "log": "docs/development/v10.1/evidence/product-haven-dashboard/desktop-release-build.txt"
+    },
+    "integration": {
+      "productService": "V10HavenBrowserService.ApplyDashboardAsync consumes canonical V10Runtime.HavenDashboard; dashboard customisation (supplementary statistics visibility) persists in HAVEN_DATA_DIR/V10HavenBrowserPreferences.json alongside Explore preferences",
+      "surface": "Settings -> 9to1 Haven -> General -> Tabs & address -> Dashboard card",
+      "pagePartial": "Haven.Desktop/Views/Pages/Home/HomeSettingsDestinationPage.V10HavenBrowser.cs",
+      "cui": "Haven.Desktop/Views/Pages/Home/HomeSettings.cui (home-settings-v10-dashboard)"
+    },
+    "workflow": [
+      "Launched source-built Haven Release with fresh disposable profile under private Xvfb :97 + Openbox; clicked Continue locally; opened Settings; searched 'tabs address'; opened Tabs & address and scrolled to Dashboard.",
+      "Rendered Dashboard heading 'Dashboard \u2014 Your pending work and recent projects, in one place. \u00b7 Customise action: Customise', default layout [Attention items -> Continue working -> Sourced information tiles], pending-before-statistics=True, supplementary statistics visible=True and compact title/source/action tile=True. Screenshot dashboard-default.png.",
+      "Rendered attention item 'Approve guardian request for Files write \u2014 Review the pending approval before the request can continue. \u00b7 primary action Review task resolves to approval:guardian/approval-42 \u00b7 Dismiss notification does not answer, grant permission or complete work.'",
+      "Rendered Continue working entries with title, owning app/location, last-opened time and save/availability state including Missing source Present \u00b7 app://Present/missing (Repair or Remove) and Denied source Write \u00b7 app://Write/restricted (Request access), with no empty replacement artifact=True.",
+      "Rendered Planner Europe/London same records '09:30 \u2014 Review project brief (Planner) | 14:00 \u2014 Team check-in (Planner)', progress tiles identifying Study Space/Spaces Tasks source and period and distinguishing measured completion from plan/goal, plus statistic open destinations.",
+      "Clicked Customise (Hide statistics): UI changed button to Show statistics, supplementary statistics visible=False, and status read 'Dashboard customised: supplementary statistics hidden; preference persisted across restarts. Default pending-before-statistics layout remains True.' Preferences file contained DashboardSupplementaryStatisticsVisible=false. Screenshot dashboard-customised.png.",
+      "Killed and relaunched against the same profile; reopened Settings -> Tabs & address -> Dashboard and observed Show statistics button, supplementary statistics visible=False and status 'Dashboard loaded from the shared V10 runtime; supplementary statistics visible=False.' Screenshot dashboard-persisted-hidden.png.",
+      "Clicked Dismiss notification: status 'Notification dismissed. The task question remains unanswered, no permission was granted and the work was not marked complete.' Screenshot dashboard-dismissed.png.",
+      "Clicked Repair missing source: status 'Missing source Present \u00b7 app://Present/missing: Repair or Remove. No empty replacement artifact was created.' Screenshot dashboard-repair-missing.png.",
+      "Clicked Request access: status 'Denied source Write \u00b7 app://Write/restricted: Request access through its owning app. No empty replacement artifact was created.' Screenshot dashboard-request-access.png.",
+      "Clicked Review task: status 'Review task resolved to the actual owning approval approval:guardian/approval-42.' Screenshot dashboard-review-attention.png.",
+      "Clicked Open Planner: status 'Planner owner view opened using the same records and Europe/London timezone: 09:30 \u2014 Review project brief (Planner) | 14:00 \u2014 Team check-in (Planner).' Screenshot dashboard-planner-source.png."
+    ],
+    "preferencesObserved": {
+      "afterCustomise": {
+        "Background": "Gradient: Ocean dawn",
+        "SearchMode": "Web Search",
+        "DashboardSupplementaryStatisticsVisible": false
+      },
+      "afterRelaunch": {
+        "Background": "Gradient: Ocean dawn",
+        "SearchMode": "Web Search",
+        "DashboardSupplementaryStatisticsVisible": false
+      }
+    },
+    "observed": {
+      "realSurfaceRendered": true,
+      "defaultLayoutAndStatsVisible": true,
+      "customiseTogglesStatisticsAndPersists": true,
+      "relaunchRestoresHiddenStatisticsPreference": true,
+      "attentionReviewResolvesToOwningApproval": true,
+      "dismissDoesNotAnswerGrantOrComplete": true,
+      "missingSourceRepairOutcomeNoEmptyReplacement": true,
+      "deniedSourceRequestAccessOutcomeNoEmptyReplacement": true,
+      "plannerOwnerViewSameRecordsTimezone": true,
+      "finalDesktopLogFreeOfExceptionOrFailure": true
+    },
+    "screenshots": [
+      "dashboard-default.png",
+      "dashboard-customised.png",
+      "dashboard-persisted-hidden.png",
+      "dashboard-dismissed.png",
+      "dashboard-repair-missing.png",
+      "dashboard-request-access.png",
+      "dashboard-review-attention.png",
+      "dashboard-planner-source.png"
+    ],
+    "limitations": [
+      "This is the real Haven desktop Settings/Tabs & address Dashboard card backed by canonical V10HavenDashboardService, not the production browse://home/dashboard page.",
+      "Opening a Continue working artifact's actual owning editor, actual task/approval UI, actual Planner/Study/Task source views, tile resizing/placement and complete Dashboard widget configuration were not exercised; the surface displays canonical targets and records the owning outcomes.",
+      "Persistence was verified only for supplementary-statistics visibility in V10HavenBrowserPreferences.json across relaunch; no other Dashboard layout persistence is claimed.",
+      "Complete requirement acceptance and independent QA verification remain pending."
     ]
   }
 }

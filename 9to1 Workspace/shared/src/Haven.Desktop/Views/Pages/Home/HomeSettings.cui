@@ -148,6 +148,26 @@
                 <Text id="home-settings-v10-explore-customisation" Text="{Binding SettingsV10ExploreCustomisation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Text id="home-settings-v10-explore-migration" Text="{Binding SettingsV10ExploreMigration}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
+              <Container id="home-settings-v10-dashboard" Type="Vertical Stack" CellGap="10" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
+                <Text Text="Dashboard" FontSize="16" FontRole="SectionTitle" />
+                <Text id="home-settings-v10-dashboard-heading" Text="{Binding SettingsV10DashboardHeading}" FontSize="13" TextWrapping="Wrap" />
+                <Text id="home-settings-v10-dashboard-sections" Text="{Binding SettingsV10DashboardSections}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container id="home-settings-v10-dashboard-actions" Type="Wrap" CellGap="8">
+                  <Button id="home-settings-v10-dashboard-customise" Action="SettingsV10DashboardCustomise" Content="{Binding SettingsV10DashboardCustomiseLabel}" />
+                  <Button id="home-settings-v10-dashboard-review" Action="SettingsV10DashboardReviewAttention" Content="Review task" />
+                  <Button id="home-settings-v10-dashboard-dismiss" Action="SettingsV10DashboardDismissAttention" Content="Dismiss notification" />
+                  <Button id="home-settings-v10-dashboard-repair" Action="SettingsV10DashboardRepairMissing" Content="Repair missing source" />
+                  <Button id="home-settings-v10-dashboard-access" Action="SettingsV10DashboardRequestAccess" Content="Request access" />
+                  <Button id="home-settings-v10-dashboard-planner" Action="SettingsV10DashboardOpenPlanner" Content="Open Planner" />
+                  <Button id="home-settings-v10-dashboard-study" Action="SettingsV10DashboardOpenStudy" Content="Open study progress" />
+                  <Button id="home-settings-v10-dashboard-task" Action="SettingsV10DashboardOpenTask" Content="Open task progress" />
+                </Container>
+                <Text id="home-settings-v10-dashboard-status" Text="{Binding SettingsV10DashboardStatus}" FontSize="13" TextWrapping="Wrap" />
+                <Text id="home-settings-v10-dashboard-attention" Text="{Binding SettingsV10DashboardAttention}" FontSize="12" TextWrapping="Wrap" />
+                <Text id="home-settings-v10-dashboard-continue" Text="{Binding SettingsV10DashboardContinue}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-dashboard-planner-line" Text="{Binding SettingsV10DashboardPlanner}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-dashboard-progress" Text="{Binding SettingsV10DashboardProgress}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
               <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="16">
                 <Container Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
                   <Text Text="Browser content and page controls" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
