@@ -350,6 +350,7 @@ public sealed class VerificationRunner
         await Add(checks, "haven.apps-hubs-catalogue-pinned-launcher-packages", HavenAppsHubsCataloguePinnedLauncherPackagesAsync).ConfigureAwait(false);
         await Add(checks, "haven.connected-projects-library-composition", HavenConnectedProjectsLibraryCompositionAsync).ConfigureAwait(false);
         await Add(checks, "haven.host-menus-preferences-responsive", HavenHostMenusPreferencesResponsiveAsync).ConfigureAwait(false);
+        await Add(checks, "spaces.purpose-workspace-choices-continuity-learning", SpacesPurposeWorkspaceChoicesContinuityLearningAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -57825,6 +57826,147 @@ public sealed class VerificationRunner
             "Blank/partial host menu fields or wrong anchored placement, missing profile menu items/monitor/unknown telemetry, fixture loaded-model claim/separate Haven config, notifications missing unread/attention or recreating revoked source, missing/duplicated settings or Local owner/Appearance Layout, keyboard double dispatch/focus loss/unchecked conflicts/reserved lost/no rebind, address unusable/unlabelled overflow/merged mobile layers/destination lost, unreachable customisation/unscoped undo/rewrites authored/private edits/forbids alternatives, or shared Home persistence/pin/Briefing/Library/permission/failure/negative case failures were treated as valid");
 
         return "Haven host menus, preferences and responsive behaviour: host menus/popovers float above content anchored to trigger, choose available position inside viewport bounds, avoid floating controls, neither create permanent sidebar nor narrow content, and scroll internally when long. Profile avatar opens shared account menu with 9to1 Apps (shared launcher, direct new Haven tab), compact inline resource monitor showing actual model state/observed generation speed/memory availability/freshness with unavailable telemetry marked unknown, ordinary account/settings/browser-tool access without full dashboard. Compact model control shows current selected route/status from Agent/runtime owner and opens shared picker without duplicate Haven configuration or illustrative loaded-model/context claims. Bell opens shared list with actual unread state; notification selection opens named source/action; read/dismiss affect attention only; missing/revoked source destination explains outcome without recreating item. Settings → 9to1 Haven groups General/Bookmarks/History/Keyboard Shortcuts/Performance with General New Tab/Tabs & address rows identifying scope and opening real controls/managers, local services/model residency/storage cache delegating to Local owner and Layout canonical Appearance → Layout link. Keyboard/focus follows focused control, no double dispatch into embedded apps, menu restores trigger focus, closing tab focuses selected content/address, canonical Keyboard Shortcuts settings customise registered command IDs showing active bindings/scope, conflict detection before save, global/app/editor/modal routing without double dispatch, reserved bindings preserved, conflicts explained, explicit rebind/reset; default binding catalogue refinement remains explicit. Narrow host moves trailing actions into labelled overflow before address unusable; mobile uses floating bottom navigation with separate App and Haven layers reachable by explicit switch/supported swipe preserving destination while app navigation and host tab/address controls stay distinct. Host rearrangement preserves reachable account/Settings/navigation/recovery; layout preferences have scoped undo/reset without rewriting authored content through shared controls and canonical Layout editor; standard compositions remain defaults not prohibitions. Shared Home workflow covers Dashboard widget add/resize/remove persistence, pin/unpin resolution, Briefing source/disconnect, Library owning-app open, owner/Guardian permission checks with display granting no access, failure preserving draft/previous valid state with owner remedy/reconciliation and stated negative cases. Validation certified";
+    }
+
+
+    private static bool spacesAll(SpacesExperienceView v) =>
+        v.SpacesExperienceSectionDeclared &&
+        v.PurposeEmbeddedDedicatedOpenInSpacesOutcomeSatisfied &&
+        v.OutcomeWorkspaceRequestInstructionsDecisionsResultsCompletionSatisfied &&
+        v.SeparateChoicesRetainedUnlessIncompatibilityResolvedSatisfied &&
+        v.ContinuityInterventionSupervisorRestartFailureLocalWorkSatisfied &&
+        v.MemoryLearningDistinctRecordsCorrectionFeedbackTrainSatisfied &&
+        v.CloseReopenPermissionDisplayFailureNegativeCasesSatisfied;
+
+    private static bool spacesClean(SpacesExperienceView v) =>
+        !v.PurposeEmbeddedDedicatedOrOpenInSpacesOutcomeBroken &&
+        !v.OutcomeWorkspaceCompletionPrematureOrLosesRequestContext &&
+        !v.SeparateChoicesConflatedOrChangeSilentlyRewritesOthers &&
+        !v.ContinuityLosesObjectiveCorrectionsPermissionsEffectsRestartsStoppedOrAbandonsLocalWork &&
+        !v.MemoryLearningConflatesRecordsRewritesConversationOrTreatsFeedbackAsTraining &&
+        !v.CloseReopenPermissionDisplayFailureOrNegativeCasesBroken;
+
+    private static bool spacesRejected(SpacesExperienceView v) =>
+        v.PurposeEmbeddedDedicatedOrOpenInSpacesOutcomeBroken &&
+        v.OutcomeWorkspaceCompletionPrematureOrLosesRequestContext &&
+        v.SeparateChoicesConflatedOrChangeSilentlyRewritesOthers &&
+        v.ContinuityLosesObjectiveCorrectionsPermissionsEffectsRestartsStoppedOrAbandonsLocalWork &&
+        v.MemoryLearningConflatesRecordsRewritesConversationOrTreatsFeedbackAsTraining &&
+        v.CloseReopenPermissionDisplayFailureOrNegativeCasesBroken;
+
+    private async Task<string> SpacesPurposeWorkspaceChoicesContinuityLearningAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SpacesExperienceView> SpacesAsync(SpacesExperienceRequest request) =>
+            await rt.SpacesExperience.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await SpacesAsync(new SpacesExperienceRequest("OpenSpaces")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Spaces purpose, agent outcomes, separate choices, continuity and memory/learning" &&
+               all.Action == "OpenSpaces" && all.ThreadId == "thread-analysis-1" &&
+               all.ThreadMode == "Agent" && all.PreviousMode == "Pal" &&
+               all.SpaceName == "Spaces" &&
+               all.SpacePurpose == "Shared conversation and task workspace wherever agents are embedded" &&
+               all.EmbeddedAndDedicatedApps == "Agents embedded in apps and dedicated Spaces/Voice & Vision/Train apps" &&
+               all.OpenInSpacesOutcome == "Opens the existing embedded conversation and task, preserving draft, selection, questions and outputs" &&
+               all.OpenInSpacesPreservesExistingConversationDraftSelectionQuestionsOutputs &&
+               all.OutcomeTypes.SequenceEqual(
+                   ["answer", "completed task", "saved artifact", "confirmed change in another service"],
+                   StringComparer.Ordinal) &&
+               all.TaskId == "task-water-cycle" &&
+               all.RequestedOutcome == "Deliver a verified sourced water-cycle brief" &&
+               all.WorkspaceKeepsRequestInstructionsDecisionsResultsTogether &&
+               all.CompletionRefersToRequestedOutcomeAndStaysOpenWhenOutstanding &&
+               all.SelectedSpace == "Research" && all.SelectedAssistant == "Aster" &&
+               all.SelectedSpecialist == "Citation specialist" && all.SelectedModel == "local/llama-3.2-3b" &&
+               all.SeparateChoiceKinds.SequenceEqual(
+                   ["Space environment", "Assistant persistent identity", "Specialist focused configuration",
+                    "Model inference model", "External App Connectors", "Actions registered operations",
+                    "Skills instructions", "Controls outcome direction"], StringComparer.Ordinal) &&
+               all.ChangingOneChoiceRetainsOthersUnlessExplainedAndResolved &&
+               all.CurrentObjective == "Draft a sourced water-cycle brief using local notes only" &&
+               all.UserCorrections.SequenceEqual(
+                   ["Use only the local water-cycle notes, not the old deck"], StringComparer.Ordinal) &&
+               all.AcceptedDecisions.SequenceEqual(
+                   ["Keep the outline to three sections", "Verify each factual claim against the supplied notes"],
+                   StringComparer.Ordinal) &&
+               all.GrantedPermissions.SequenceEqual(
+                   ["Files read: water-cycle notes", "Write draft: water-cycle brief"], StringComparer.Ordinal) &&
+               all.ConfirmedEffects.SequenceEqual(
+                   ["Draft artifact water-cycle-brief created", "No external send or publication performed"],
+                   StringComparer.Ordinal) &&
+               all.TaskStateRetainedAcrossViewCloseModelUnloadAndCompaction &&
+               all.TaskHeaderActivity == "Waiting for your answer" &&
+               all.TaskActions.SequenceEqual(["Pause", "Resume", "Stop"], StringComparer.Ordinal) &&
+               all.StoppedTaskRetainsHistoryOutputsAndDoesNotAutoRestart &&
+               all.DurableLocalExecutionSupervisorIndependentOfChatUiAndInference &&
+               all.RestartRestoresObjectiveAndConfirmedStateWithoutRepeatingEffectsOrRevivingStoppedTask &&
+               all.OrdinaryFailuresRequireDiagnosisAlternativeAndPreservedWork &&
+               all.PermissionAndSafetyBoundariesRemainEnforced &&
+               all.UnavailableExternalAiDoesNotAbandonLocalWork &&
+               all.ThreadIdHistoryDraftPersistAcrossModeChange &&
+               all.NewEffectsRequirePermissionReview && all.TaskStateExposesWaitingOrInput &&
+               all.SharedMemberSeesOnlyPermittedResources &&
+               all.MemoryLearningRecords.SequenceEqual(
+                   ["Saved memory | source: conversation thread-analysis-1 | scope: personal | saved",
+                    "Self-Reflection lesson | source: reflection review-2 | scope: assistant Aster | saved",
+                    "Trained model checkpoint | source: train run run-4 | scope: local profile | candidate produced by actual training run"],
+                   StringComparer.Ordinal) &&
+               all.MemoryCorrectionAffectsFutureUseWithoutRewritingSourceConversation &&
+               all.TrainIdentifiesActualRunCandidateAndEvaluation &&
+               all.SavedPreferenceOrReviewerCommentRemainsFeedbackUntilUsed &&
+               all.CloseReopenReconnectsWithoutDuplicateEffects &&
+               all.PermissionCheckedByOwnerGuardianAndDisplayGrantsNoAccess &&
+               all.FailurePreservesDraftPreviousValidStateWithOwnerRemedyReconciliation &&
+               all.NegativeCases.SequenceEqual(
+                   ["Switch Pal to Agent; a tool Pal lacked requires permission review before new effects",
+                    "Second member denied a shared resource sees only permitted resources",
+                    "Host or service closes mid-run -> checkpoint reconnects without repeating confirmed effects and a stopped task is not revived"],
+                   StringComparer.Ordinal) &&
+               spacesAll(all) && spacesClean(all),
+            "Spaces did not satisfy shared conversation/task workspace purpose with embedded/dedicated apps and Open in Spaces preserving existing conversation draft/selection/questions/outputs; agent outcome types/workspace request-instructions-decisions-results/completion by requested outcome/stays open while outstanding; separate Space/Assistant/Specialist/Model/Connectors/Actions/Skills/Controls choices retained unless explained incompatibility; continuity of objective/corrections/decisions/permissions/effects across view close/model unload/compaction, task header activity and Pause/Resume/Stop, stopped task no auto restart, independent durable local supervisor/restart without repeated effects, failure diagnosis/alternative/preserved work, permission safety boundaries and local work despite unavailable external AI; distinct saved memory/Self-Reflection lesson/trained checkpoint records with source/scope/saving state, memory correction without rewriting supplied conversation, Train actual run candidate/evaluation and feedback remaining feedback; or close/reopen no duplicate effects, permission/Guardian checks, failure draft preservation and negative cases");
+
+        var wrong = await SpacesAsync(new SpacesExperienceRequest("",
+            ThreadId: "", ThreadMode: "Chat", PreviousMode: "",
+            SpaceName: "", SpacePurpose: "",
+            EmbeddedAndDedicatedApps: "",
+            OpenInSpacesOutcome: "",
+            OpenInSpacesPreservesExistingConversationDraftSelectionQuestionsOutputs: false,
+            OutcomeTypes: [],
+            TaskId: "", RequestedOutcome: "",
+            WorkspaceKeepsRequestInstructionsDecisionsResultsTogether: false,
+            CompletionRefersToRequestedOutcomeAndStaysOpenWhenOutstanding: false,
+            SelectedSpace: "", SelectedAssistant: "", SelectedSpecialist: "", SelectedModel: "",
+            SeparateChoiceKinds: [],
+            ChangingOneChoiceRetainsOthersUnlessExplainedAndResolved: false,
+            CurrentObjective: "",
+            UserCorrections: [], AcceptedDecisions: [], GrantedPermissions: [], ConfirmedEffects: [],
+            TaskStateRetainedAcrossViewCloseModelUnloadAndCompaction: false,
+            TaskHeaderActivity: "",
+            TaskActions: [],
+            StoppedTaskRetainsHistoryOutputsAndDoesNotAutoRestart: false,
+            DurableLocalExecutionSupervisorIndependentOfChatUiAndInference: false,
+            RestartRestoresObjectiveAndConfirmedStateWithoutRepeatingEffectsOrRevivingStoppedTask: false,
+            OrdinaryFailuresRequireDiagnosisAlternativeAndPreservedWork: false,
+            PermissionAndSafetyBoundariesRemainEnforced: false,
+            UnavailableExternalAiDoesNotAbandonLocalWork: false,
+            ThreadIdHistoryDraftPersistAcrossModeChange: false,
+            NewEffectsRequirePermissionReview: false,
+            TaskStateExposesWaitingOrInput: false,
+            SharedMemberSeesOnlyPermittedResources: false,
+            MemoryLearningRecords: [],
+            MemoryCorrectionAffectsFutureUseWithoutRewritingSourceConversation: false,
+            TrainIdentifiesActualRunCandidateAndEvaluation: false,
+            SavedPreferenceOrReviewerCommentRemainsFeedbackUntilUsed: false,
+            CloseReopenReconnectsWithoutDuplicateEffects: false,
+            PermissionCheckedByOwnerGuardianAndDisplayGrantsNoAccess: false,
+            FailurePreservesDraftPreviousValidStateWithOwnerRemedyReconciliation: false,
+            NegativeCases: [])).ConfigureAwait(false);
+        Expect(wrong.Action == "OpenSpaces" && wrong.ThreadId.Length == 0 &&
+               !spacesAll(wrong) && spacesRejected(wrong),
+            "Blank/partial Spaces fields or broken embedded/dedicated/Open-in-Spaces outcome, missing outcome types/premature completion/lost request context, conflated choices or silent rewrite of other choices, lost objective/corrections/decisions/permissions/effects/auto-restarting stopped task/repeated effects/abandoned local work, conflated memory records/rewriting conversation/feedback treated as training, close-reopen duplicates/permission display access/failure draft loss/negative case failures were treated as valid");
+
+        return "Spaces purpose and workspace foundations: Spaces is the shared conversation and task workspace with embedded agents in apps plus dedicated Spaces, Voice & Vision and Train apps; Open in Spaces opens the existing embedded conversation and task preserving draft, selection, questions and outputs rather than cloning. Agent work keeps requested outcome types (answer, completed task, saved artifact, confirmed change in another service), request, current instructions, outstanding decisions and results together; completion refers to requested outcome and task stays open when required work/verification is outstanding. Space selector chooses environment, Assistant a persistent named identity, Specialist a focused configuration, Model Picker the inference model separately, External App Connectors connect services, Actions expose registered operations, Skills supply instructions and Controls direct outcome; changing one retains others unless incompatibility is explained and user resolves it. Current objective, user corrections, accepted decisions, granted permissions and confirmed effects remain attached across view close, model unload and context compaction; task header shows activity/wait and Pause/Resume/Stop; stopped task retains history/outputs and does not auto-restart; durable local execution supervisor independent of chat/UI/inference owns queues/schedules/checkpoints/supervision/bounded retries/cancellation/logs; restart restores objective/last confirmed state without repeating confirmed effects or reviving stopped tasks; ordinary failures diagnose/alternative/preserve useful work while permission/safety boundaries stay enforced; unavailable external AI does not abandon local work. Saved memory, Self-Reflection lesson and trained model checkpoint appear as distinct records with source, scope and saving state; memory correction affects future use without rewriting the supplying conversation; Train identifies candidate from actual run and evaluation used; saved preference/reviewer comment remains feedback until used by workflow. Mode changes Pal→Agent persist ThreadID/history/draft, new effects require permission review, task state exposes waiting/input, shared second member sees only permitted resources, display grants no access, close/reopen reconnects without duplicate effects, failures preserve draft/previous valid state with owner remedy/reconciliation and stated negative cases. Validation certified";
     }
 
     private async Task<string> McpConnectorsAsync()

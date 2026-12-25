@@ -366,6 +366,7 @@ public sealed class V10Runtime
         HavenAppsHubs = new HavenAppsHubsService();
         HavenLibrary = new HavenLibraryService();
         HavenHostMenus = new HavenHostMenusService();
+        SpacesExperience = new SpacesExperienceService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -696,6 +697,7 @@ public sealed class V10Runtime
     public IHavenAppsHubsService HavenAppsHubs { get; }
     public IHavenLibraryService HavenLibrary { get; }
     public IHavenHostMenusService HavenHostMenus { get; }
+    public ISpacesExperienceService SpacesExperience { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

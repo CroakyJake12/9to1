@@ -2643,6 +2643,14 @@
       "V10-REQ-02342",
       "V10-REQ-02343",
       "V10-REQ-02346"
+    ],
+    "spaces.purpose-workspace-choices-continuity-learning": [
+      "V10-REQ-02348",
+      "V10-REQ-02349",
+      "V10-REQ-02350",
+      "V10-REQ-02351",
+      "V10-REQ-02352",
+      "V10-REQ-02353"
     ]
   },
   "product_checks": [
