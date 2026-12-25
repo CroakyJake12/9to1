@@ -2588,6 +2588,16 @@
       "V10-REQ-02319",
       "V10-REQ-02320",
       "V10-REQ-02321"
+    ],
+    "haven.apps-hubs-catalogue-pinned-launcher-packages": [
+      "V10-REQ-02323",
+      "V10-REQ-02324",
+      "V10-REQ-02325",
+      "V10-REQ-02326",
+      "V10-REQ-02327",
+      "V10-REQ-02328",
+      "V10-REQ-02329",
+      "V10-REQ-02330"
     ]
   },
   "product_checks": [

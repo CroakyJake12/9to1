@@ -363,6 +363,7 @@ public sealed class V10Runtime
         HavenDashboard = new HavenDashboardService();
         HavenDashboardCustomisation = new HavenDashboardCustomisationService();
         HavenBriefing = new HavenBriefingService();
+        HavenAppsHubs = new HavenAppsHubsService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -690,6 +691,7 @@ public sealed class V10Runtime
     public IHavenDashboardService HavenDashboard { get; }
     public IHavenDashboardCustomisationService HavenDashboardCustomisation { get; }
     public IHavenBriefingService HavenBriefing { get; }
+    public IHavenAppsHubsService HavenAppsHubs { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

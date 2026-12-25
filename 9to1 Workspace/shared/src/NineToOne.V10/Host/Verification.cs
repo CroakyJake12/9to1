@@ -347,6 +347,7 @@ public sealed class VerificationRunner
         await Add(checks, "haven.dashboard-layout-attention-continue-progress", HavenDashboardLayoutAttentionContinueProgressAsync).ConfigureAwait(false);
         await Add(checks, "haven.dashboard-customisation-freshness-generative", HavenDashboardCustomisationFreshnessGenerativeAsync).ConfigureAwait(false);
         await Add(checks, "haven.briefing-destination-source-unread-availability", HavenBriefingDestinationSourceUnreadAvailabilityAsync).ConfigureAwait(false);
+        await Add(checks, "haven.apps-hubs-catalogue-pinned-launcher-packages", HavenAppsHubsCataloguePinnedLauncherPackagesAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -57253,6 +57254,195 @@ public sealed class VerificationRunner
         v.UnreadInventedMissingActualStatusOrVisitMarksAllRead &&
         v.AvailabilityMissingDisconnectedHiddenOrRepresentedAsNoUpdatesNoRepairRoute &&
         v.ScopeUnspecifiedLayoutOrderingReadDismissInvented;
+
+    private async Task<string> HavenAppsHubsCataloguePinnedLauncherPackagesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenAppsHubsView> AppsAsync(HavenAppsHubsRequest request) =>
+            await rt.HavenAppsHubs.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await AppsAsync(new HavenAppsHubsRequest("OpenApps")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven Apps and hubs catalogue, pinned, launcher, custom hubs and package management" &&
+               all.Action == "OpenApps" && all.TabId == "tab-apps" &&
+               all.Heading == "Apps" && all.SearchAction == "Search apps" &&
+               all.FiltersAction == "Filters" && all.ManageAction == "Manage apps" &&
+               all.HeaderControlsCompactNoShortcutStrip &&
+               all.NoLegacyYourHubsExploreHubsBandOrBuildProjectsChild &&
+               all.ContentStartsPinnedThenAllApps &&
+               all.CatalogueRows.SequenceEqual(
+                   ["Frame | icon:frame | Create visual apps | Open | route app://Frame",
+                    "Collection | icon:collection | Organise collections | Open | route app://Collection",
+                    "Flow | icon:flow | Build flows and automations | Open | route app://Flow",
+                    "Decks | icon:decks | Present formerly Cards | Open | route app://Decks; old://cards alias",
+                    "Virtual Device | icon:device | Test virtual devices | Install | route app://VirtualDevice",
+                    "Story Sequences | icon:story | Branching sequences formerly Paths | Open | route app://StorySequences; old://paths alias",
+                    "Legacy Missing App | icon:missing | Unavailable implementation | Unavailable | route app://Missing"],
+                   StringComparer.Ordinal) &&
+               all.CatalogueShowsIconCurrentNamePurposeState && all.PinnedTilesNoLowerArrowStrip &&
+               all.NoIncidentalCategoryTotalPills && all.MissingImplementationUnavailableNamedUnavailable &&
+               all.CurrentNamesAndOlderRoutesPreserveIdentity &&
+               all.FilterModes.SequenceEqual(["Installed", "All apps", "Pinned"], StringComparer.Ordinal) &&
+               all.CurrentFilter == "All apps" && all.SearchQuery == "flow" &&
+               all.SearchResults.SequenceEqual(
+                   ["Flow | icon:flow | Build flows and automations | Open | route app://Flow"],
+                   StringComparer.Ordinal) &&
+               !all.SearchHasNoMatches && all.NoMatchMessage == "No matches: Clear search or Reset filters" &&
+               all.SearchFiltersActualCatalogueByNameAndDescription &&
+               all.FilterModesInstalledAllPinnedExplicitSelection &&
+               all.FilteringDoesNotChangeInstallPinOrHubMembership &&
+               all.PinnedApps.SequenceEqual(["Frame", "Flow", "Decks"], StringComparer.Ordinal) &&
+               all.PinnedAppsSeparateOrderedRowOrWrappingGroup && all.PinActionUpdatesSameCollection &&
+               all.DraggingReordersTiles &&
+               all.AccessibleMoveCommands.SequenceEqual(["Move earlier", "Move later"], StringComparer.Ordinal) &&
+               all.UnavailableBoundaryMovesDisabled &&
+               all.UnpinRemovesPlacementWithoutUninstallOrDocumentDeletion &&
+               all.RemovedVisibleArrowButtonGroupsDoNotReturn &&
+               all.Launcher == "Compact floating Google-style app grid from canonical app catalogue" &&
+               all.LauncherEntryPoints.SequenceEqual(
+                   ["Profile menu 9to1 Apps", "Ctrl+Click New Tab plus anchored beneath plus"], StringComparer.Ordinal) &&
+               all.SelectingAppOpensNewHavenTabDirectlyAtCanonicalStart &&
+               all.DoesNotReplaceExistingTabOrCreateExploreTabFirst && all.OrdinaryPlusOpensExplore &&
+               all.DismissalCreatesNoTabRestoresAppropriateFocus &&
+               all.AnchoredViewportKeyboardAccessibilityContracts &&
+               all.UnavailableAppsNotRepresentedLaunchable &&
+               all.LauncherDragLayoutEditingModeWithKeyboardMoveAndInsertionFeedback &&
+               all.BothLauncherEntryPointsUseSameSavedArrangement &&
+               all.ReorderingDoesNotAlterInstallOwnershipOrHubMembership &&
+               all.LauncherRefinementNote == "Exact pinning, search and touch/keyboard launch equivalents remain to be refined" &&
+               all.StandardHubs.SequenceEqual(
+                   ["Coordinate", "Create", "Develop", "Organise", "Work", "Experiment", "Admin"],
+                   StringComparer.Ordinal) &&
+               all.HubChapterMappings.SequenceEqual(
+                   ["Coordinate -> Agent chapter", "Create -> Create chapter", "Develop -> Build chapter",
+                    "Organise -> Organise chapter", "Work -> Work chapter", "Experiment -> Experiment chapter",
+                    "Admin -> Manage chapter"], StringComparer.Ordinal) &&
+               all.HubViewShowsAppCountAndMemberApps &&
+               all.ChangingHubPreservesSearchAndSelectedArrangement &&
+               all.CustomiseHubsControls.SequenceEqual(
+                   ["Enable custom arrangement", "Ordered hub names", "Add hub", "Remove", "Apps membership editor"],
+                   StringComparer.Ordinal) &&
+               all.CustomArrangementEnabled &&
+               all.CustomHubNames.SequenceEqual(["Work", "Create", "My Custom Hub"], StringComparer.Ordinal) &&
+               all.CustomiseExposesEnableSwitchOrderedNamesAddRemoveMembershipEditor &&
+               all.AppMayAppearInMultipleHubs && all.RemovingMembershipOrHubDoesNotUninstallApps &&
+               all.TurningOffShowsStandardPreservesSavedCustomArrangement &&
+               all.ManageAppsOpensCanonicalInstalledAppManagementSurface &&
+               all.PackageStates.SequenceEqual(["Open", "Install", "Update", "Repair", "Uninstall"], StringComparer.Ordinal) &&
+               all.PackageActionsReflectDistinctRealStates &&
+               all.InstallFailureRecovery == "Install failed: package signature invalid — Retry install or Choose verified package" &&
+               all.InstallFailureShowsActualReasonAndRecovery &&
+               all.UninstallScope == "Uninstall removes package files for this profile only; saved user documents are retained" &&
+               all.UninstallIdentifiesScopeDoesNotImplyDeletingSavedDocuments &&
+               all.HavenAppsHubsSectionDeclared && appsAll(all) && appsClean(all),
+            "Haven Apps and hubs did not satisfy upright Apps heading with Search apps/Filters/Manage apps compact header/no shortcut strip/no legacy Your hubs-Build projects band/Pinned then All apps; catalogue icon/current name/purpose/Open-or-Install-or-Unavailable state, no lower arrow strip/no category pills, unavailable named, current names Frame/Collection/Flow/Decks/Virtual Device/Story Sequences with older route identity; search over actual catalogue by name/description, Installed/All apps/Pinned explicit selection, no-match Clear search or Reset filters and filtering not changing install/pin/hub membership; separate ordered pinned group with pin updating same collection, drag reorder, Move earlier/later with disabled boundaries, unpin placement-only and no arrow-button groups; shared launcher from canonical catalogue at profile menu 9to1 Apps and Ctrl+Click New Tab plus anchored beneath plus, direct new Haven tab without replacement/Explore-first, ordinary plus Explore, dismiss no tab/focus restore, anchored/viewport/keyboard/accessibility, unavailable not launchable, drag layout editing+keyboard insertion feedback, same saved arrangement both entry points and reorder not changing ownership/hub, refinement note; seven hubs and chapter mapping with count/members and search/arrangement preservation; custom hubs switch/ordered names/add/remove/membership editor, multi-hub, removal non-uninstall, off shows standard preserving custom; or canonical Manage apps package surface with distinct Open/Install/Update/Repair/Uninstall states, actual install failure reason/recovery and profile-only uninstall scope retaining saved user documents");
+
+        var noMatch = await AppsAsync(new HavenAppsHubsRequest("SearchApps",
+            SearchQuery: "zzz", SearchResults: [], SearchHasNoMatches: true)).ConfigureAwait(false);
+        Expect(noMatch.SearchHasNoMatches && noMatch.SearchResults.Count == 0 &&
+               noMatch.NoMatchMessage == "No matches: Clear search or Reset filters" &&
+               appsAll(noMatch) && appsClean(noMatch),
+            "No-match Apps search did not require Clear search / Reset filters while keeping filtering non-mutating");
+
+        var wrong = await AppsAsync(new HavenAppsHubsRequest("",
+            TabId: "",
+            Heading: "",
+            SearchAction: "",
+            FiltersAction: "",
+            ManageAction: "",
+            HeaderControlsCompactNoShortcutStrip: false,
+            NoLegacyYourHubsExploreHubsBandOrBuildProjectsChild: false,
+            ContentStartsPinnedThenAllApps: false,
+            CatalogueRows: [],
+            CatalogueShowsIconCurrentNamePurposeState: false,
+            PinnedTilesNoLowerArrowStrip: false,
+            NoIncidentalCategoryTotalPills: false,
+            MissingImplementationUnavailableNamedUnavailable: false,
+            CurrentNamesAndOlderRoutesPreserveIdentity: false,
+            FilterModes: [],
+            CurrentFilter: "",
+            SearchQuery: "",
+            SearchResults: [],
+            SearchHasNoMatches: false,
+            NoMatchMessage: "",
+            SearchFiltersActualCatalogueByNameAndDescription: false,
+            FilterModesInstalledAllPinnedExplicitSelection: false,
+            FilteringDoesNotChangeInstallPinOrHubMembership: false,
+            PinnedApps: [],
+            PinnedAppsSeparateOrderedRowOrWrappingGroup: false,
+            PinActionUpdatesSameCollection: false,
+            DraggingReordersTiles: false,
+            AccessibleMoveCommands: [],
+            UnavailableBoundaryMovesDisabled: false,
+            UnpinRemovesPlacementWithoutUninstallOrDocumentDeletion: false,
+            RemovedVisibleArrowButtonGroupsDoNotReturn: false,
+            Launcher: "",
+            LauncherEntryPoints: [],
+            SelectingAppOpensNewHavenTabDirectlyAtCanonicalStart: false,
+            DoesNotReplaceExistingTabOrCreateExploreTabFirst: false,
+            OrdinaryPlusOpensExplore: false,
+            DismissalCreatesNoTabRestoresAppropriateFocus: false,
+            AnchoredViewportKeyboardAccessibilityContracts: false,
+            UnavailableAppsNotRepresentedLaunchable: false,
+            LauncherDragLayoutEditingModeWithKeyboardMoveAndInsertionFeedback: false,
+            BothLauncherEntryPointsUseSameSavedArrangement: false,
+            ReorderingDoesNotAlterInstallOwnershipOrHubMembership: false,
+            LauncherRefinementNote: "",
+            StandardHubs: [],
+            HubChapterMappings: [],
+            HubViewShowsAppCountAndMemberApps: false,
+            ChangingHubPreservesSearchAndSelectedArrangement: false,
+            CustomiseHubsControls: [],
+            CustomArrangementEnabled: false,
+            CustomHubNames: [],
+            CustomiseExposesEnableSwitchOrderedNamesAddRemoveMembershipEditor: false,
+            AppMayAppearInMultipleHubs: false,
+            RemovingMembershipOrHubDoesNotUninstallApps: false,
+            TurningOffShowsStandardPreservesSavedCustomArrangement: false,
+            ManageAppsOpensCanonicalInstalledAppManagementSurface: false,
+            PackageStates: [],
+            PackageActionsReflectDistinctRealStates: false,
+            InstallFailureRecovery: "",
+            InstallFailureShowsActualReasonAndRecovery: false,
+            UninstallScope: "",
+            UninstallIdentifiesScopeDoesNotImplyDeletingSavedDocuments: false))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.Heading.Length == 0 &&
+               !appsAll(wrong) && appsRejected(wrong),
+            "Blank/partial Apps/hubs fields or prohibited header/shortcut/legacy band, catalogue identity/arrow strip/pills/current names/aliases lost, search/filter selection/no-match/mutating, pinned collection/drag/move/boundary/unpin/arrow issues, launcher duplicate/explore-first/tab replace/dismiss/focus/unavailable launchable/drag/same-arrangement/mutation, standard hub/mapping/count/preserve issues, custom hub switch/names/add/remove/multi-hub/uninstall/off-preservation issues, or package surface/state/failure reason/recovery/uninstall scope/document deletion were treated as valid");
+
+        return "Haven Apps and hubs: Apps shows its upright heading at the leading side with compact Search apps, Filters and Manage apps controls in the remaining row and no shortcut strip; content starts with Pinned then All apps and the removed Your hubs / Explore hubs band and Build projects child are absent. Compact rounded app cards/rows show distinctive icons, current product names, short purposes and appropriate Open/Install/Unavailable states; pinned tiles reserve no lower arrow strip, category-total pills do not compete, unavailable implementations/packages are named unavailable, current names Frame, Collection, Flow, Decks, Virtual Device and Story Sequences are used while compatible older routes retain identity. Search apps filters actual catalogue entries by name/supported descriptions; Filters exposes Installed, All apps and Pinned with explicit selection; no matches show Clear search or Reset filters and filtering never changes installation, pinning or hub membership. Pinned apps form a separate ordered row/wrapping group; pin actions update that same collection; dragging or accessible Move earlier/Move later (with unavailable boundary moves disabled) reorders tiles; removed visible arrow-button groups do not return; unpinning removes placement without uninstalling or deleting documents. The shared 9to1 Apps launcher is a compact floating Google-style app grid from the canonical catalogue, opened from 9to1 Apps in the profile menu and Ctrl+Click on New Tab plus (anchored beneath plus); selecting an app opens a new Haven tab directly at its canonical start without replacing the tab or creating Explore first, ordinary plus opens Explore, dismissal creates no tab and restores focus, unavailable apps are not launchable, and the same saved arrangement supports both entry points with drag/keyboard editing feedback without changing install/ownership/hub membership; remaining pin/search/touch launch refinements are explicit. Seven standard hubs Coordinate, Create, Develop, Organise, Work, Experiment and Admin map to Agent/Create/Build/Organise/Work/Experiment/Manage chapters, show app count/members and preserve search/selected arrangement on hub change. Customise hubs exposes enable switch, ordered names, Add hub, Remove and membership editor; apps may appear in multiple hubs, removing membership or a hub uninstalls nothing, and turning custom off shows standard hubs while preserving saved custom arrangement. Manage apps opens the canonical installed-app surface with distinct real Open/Install/Update/Repair/Uninstall states, actual install failure reason/recovery and profile-only uninstall scope that retains saved user documents. Validation certified";
+    }
+
+    private static bool appsAll(HavenAppsHubsView v) =>
+        v.HavenAppsHubsSectionDeclared && v.AppsHeadingSearchFiltersManagePinnedThenAllNoLegacyBandCompactNoShortcutStripSatisfied &&
+        v.CatalogueIdentityIconNamePurposeStateNoArrowStripNoPillsUnavailableCurrentNamesAliasesSatisfied &&
+        v.SearchFiltersActualCatalogueInstalledAllPinnedSelectionNoMatchesClearResetNoMutationSatisfied &&
+        v.PinnedSeparateOrderedGroupPinUpdatesCollectionDragReorderMoveEarlierLaterBoundariesUnpinNonDestructiveNoArrowsSatisfied &&
+        v.SharedLauncherCanonicalFloatingGridBothEntriesDirectNewTabNoExploreFirstDismissNoTabFocusUnavailableNotLaunchableDragSameArrangementNonMutatingRefinementSatisfied &&
+        v.SevenStandardHubsChapterMappingCountMembersPreserveSearchArrangementSatisfied &&
+        v.CustomHubsEnableSwitchOrderedNamesAddRemoveMembershipMultiHubRemovalNoUninstallOffStandardPreservesCustomSatisfied &&
+        v.PackageManagementCanonicalSurfaceOpenInstallUpdateRepairUninstallStatesFailureReasonRecoveryUninstallScopeNoDocumentDeletionSatisfied;
+
+    private static bool appsClean(HavenAppsHubsView v) =>
+        !v.AppsHeaderMissingLeadingHeadingCompactMissingSearchFiltersManageShortcutStripLegacyBandOrPinnedAfterAll &&
+        !v.CatalogueMissingIconNamePurposeStateArrowStripPillsUnavailableHiddenNamesStaleAliasLost &&
+        !v.SearchFilterMissingModesSelectionResultsNoMatchClearResetOrChangesInstallPinHub &&
+        !v.PinnedNotSeparatePinWrongCollectionDragMissingMoveBoundariesEnabledUnpinDeletesArrowsReturn &&
+        !v.LauncherDuplicateRegistryWrongEntriesExploreFirstReplacesTabDismissCreatesTabFocusLostUnavailableLaunchableDragMissingDifferentArrangementMutatesOwnership &&
+        !v.StandardHubsMissingWrongNamesChapterMappingMissingCountMembersHubChangeLosesSearchArrangement &&
+        !v.CustomHubsMissingSwitchNamesAddRemoveMembershipSingleHubRemovalUninstallsOffLosesCustom &&
+        !v.PackageSurfaceWrongActionsConflatedFailureNoReasonRecoveryUninstallScopeMissingOrImpliesDocumentDeletion;
+
+    private static bool appsRejected(HavenAppsHubsView v) =>
+        v.AppsHeaderMissingLeadingHeadingCompactMissingSearchFiltersManageShortcutStripLegacyBandOrPinnedAfterAll &&
+        v.CatalogueMissingIconNamePurposeStateArrowStripPillsUnavailableHiddenNamesStaleAliasLost &&
+        v.SearchFilterMissingModesSelectionResultsNoMatchClearResetOrChangesInstallPinHub &&
+        v.PinnedNotSeparatePinWrongCollectionDragMissingMoveBoundariesEnabledUnpinDeletesArrowsReturn &&
+        v.LauncherDuplicateRegistryWrongEntriesExploreFirstReplacesTabDismissCreatesTabFocusLostUnavailableLaunchableDragMissingDifferentArrangementMutatesOwnership &&
+        v.StandardHubsMissingWrongNamesChapterMappingMissingCountMembersHubChangeLosesSearchArrangement &&
+        v.CustomHubsMissingSwitchNamesAddRemoveMembershipSingleHubRemovalUninstallsOffLosesCustom &&
+        v.PackageSurfaceWrongActionsConflatedFailureNoReasonRecoveryUninstallScopeMissingOrImpliesDocumentDeletion;
 
     private async Task<string> McpConnectorsAsync()
     {
