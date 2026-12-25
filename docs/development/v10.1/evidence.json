@@ -2515,6 +2515,12 @@
       "V10-REQ-02290",
       "V10-REQ-02291",
       "V10-REQ-02292"
+    ],
+    "haven.newtab-sidebar-navigation": [
+      "V10-REQ-02295",
+      "V10-REQ-02296",
+      "V10-REQ-02297",
+      "V10-REQ-02298"
     ]
   },
   "product_checks": [

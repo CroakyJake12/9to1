@@ -342,6 +342,7 @@ public sealed class VerificationRunner
         await Add(checks, "haven.browser-content-page-controls", HavenBrowserContentPageControlsAsync).ConfigureAwait(false);
         await Add(checks, "haven.browser-tools-history-bookmarks", HavenBrowserToolsHistoryBookmarksAsync).ConfigureAwait(false);
         await Add(checks, "haven.inspector-html-cui", HavenInspectorHtmlCuiAsync).ConfigureAwait(false);
+        await Add(checks, "haven.newtab-sidebar-navigation", HavenNewTabSidebarNavigationAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -56613,6 +56614,140 @@ public sealed class VerificationRunner
         v.SnapshotMissingTimePartialityRefreshChangesTargetLosesSelectionFabricatesUnavailableFields &&
         v.QueryConsoleNotReadOnlyMissingCommandsHintNoLabelledResultsErrorsEnterClearNotLogOnlyOrRunsArbitraryJsMutation &&
         v.TargetChangesRetainsUnauthorisedUnlabelledSnapshotLabelAloneHidesNothingStaleCachesNotReauthorisedOrGrantsEditExecute;
+
+    private async Task<string> HavenNewTabSidebarNavigationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenNewTabSidebarView> SidebarAsync(HavenNewTabSidebarRequest request) =>
+            await rt.HavenNewTabSidebar.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await SidebarAsync(new HavenNewTabSidebarRequest("OpenNewTabSidebar")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven shared New Tab sidebar, navigation and controls" &&
+               all.Action == "OpenNewTabSidebar" &&
+               all.TabId == "tab-new" &&
+               all.SidebarEntries.SequenceEqual(
+                   ["Explore", "Briefing", "Dashboard", "Apps", "Models", "Assistants", "Your Devices", "Settings", "Account"],
+                   StringComparer.Ordinal) &&
+               all.GroupSeparators.SequenceEqual(
+                   ["After Dashboard", "After Your Devices"], StringComparer.Ordinal) &&
+               all.RequiredEntries.SequenceEqual(
+                   ["Explore", "Apps", "Settings", "Account"], StringComparer.Ordinal) &&
+               all.OptionalEntries.SequenceEqual(
+                   ["Briefing", "Dashboard", "Models", "Assistants", "Your Devices"], StringComparer.Ordinal) &&
+               all.RemovedEntries.Count == 0 &&
+               all.EffectiveEntries.SequenceEqual(all.SidebarEntries, StringComparer.Ordinal) &&
+               all.AddedCustomAndPrebuiltTabs.Count == 0 &&
+               all.NewTabDefaultDestination == "Explore" &&
+               !all.SeparateNewTabSidebarEntry &&
+               all.FullRowSelection && all.SeamlessBackground &&
+               all.ConsistentIcons && all.UprightTypography &&
+               all.CurrentHostContext == "Current host context" &&
+               all.NavigationRows.SequenceEqual(
+                   ["Explore -> Explore (default new tab destination)",
+                    "Briefing -> Briefing",
+                    "Dashboard -> Dashboard",
+                    "Apps -> Apps",
+                    "Models -> Models canonical destination",
+                    "Assistants -> Assistants canonical destination",
+                    "Your Devices -> 9to1 Mesh device management",
+                    "Settings -> existing Settings owner",
+                    "Account -> existing Account owner"],
+                   StringComparer.Ordinal) &&
+               all.AdditionalRoutes.SequenceEqual(
+                   ["Files -> canonical route remains reachable",
+                    "Library -> canonical route remains reachable",
+                    "Specialists -> canonical route remains reachable"],
+                   StringComparer.Ordinal) &&
+               all.DestinationNavigationInCurrentHostContext &&
+               all.AbsenceFromSidebarDoesNotRemoveCapabilities &&
+               all.OverflowBehaviour == "Sidebar scrolls independently when available height is insufficient" &&
+               all.SectionLabelsAndActiveItemsRemainReadable &&
+               all.AccountAccessRemainsReachable &&
+               all.NarrowWidthBehaviour == "Labelled navigation button opens the same hierarchy in a temporary panel" &&
+               all.NarrowDoesNotCompressLabelsIllegible &&
+               all.ControlSupport == "Control your New Tab adds custom and pre-built sidebar tabs, removes optional tabs and restores default navigation; custom-tab types and detailed editing interactions remain to be specified" &&
+               all.SelectionPersistence == "Saved selection of destinations persists across new browser tabs and restarts" &&
+               all.AddCustomAndPrebuiltTabs && all.RemoveOptionalTabs && all.RestoreDefaultNavigation &&
+               all.RemovalDoesNotDeleteDestinationOrData &&
+               all.DashboardLayoutIndependent && all.ExploreShortcutSettingsIndependent &&
+               all.HavenNewTabSidebarSectionDeclared && sidebarAll(all) && sidebarClean(all),
+            "Haven shared New Tab sidebar did not satisfy default ordered entries Explore/Briefing/Dashboard/Apps/Models/Assistants/Your Devices/Settings/Account with group separators, required Explore/Apps/Settings/Account non-removable and optional Briefing/Dashboard/Models/Assistants/Your Devices removable without deleting data, Explore default new tab destination and no separate New Tab entry/full-row selection/seamless background/consistent icons/upright typography; navigation canonical in current host context with Your Devices->9to1 Mesh management, Settings/Account existing owners, Models/Assistants canonical destinations and Files/Library/Specialists reachable despite sidebar absence; independent overflow scroll with readable labels/active items/account reachable and narrow labelled navigation button opening same hierarchy in temporary panel without label compression; or Control your New Tab adding custom/pre-built tabs/removing optional tabs/restoring defaults, persisted saved selection across new tabs/restarts, removal not deleting destination/data, Dashboard layout and Explore shortcut settings independent");
+
+        var removed = await SidebarAsync(new HavenNewTabSidebarRequest("RemoveSidebarEntry",
+            RemovedEntries: ["Dashboard"])).ConfigureAwait(false);
+        Expect(removed.RemovedEntries.SequenceEqual(["Dashboard"], StringComparer.Ordinal) &&
+               removed.EffectiveEntries.SequenceEqual(
+                   ["Explore", "Briefing", "Apps", "Models", "Assistants", "Your Devices", "Settings", "Account"],
+                   StringComparer.Ordinal) &&
+               removed.SidebarEntries.Contains("Dashboard", StringComparer.Ordinal) &&
+               sidebarAll(removed) && sidebarClean(removed),
+            "Removing optional Dashboard sidebar entry did not retain the default definition, remove only its placement and preserve optional/required controls");
+
+        var requiredRemoval = await SidebarAsync(new HavenNewTabSidebarRequest("RemoveSidebarEntry",
+            RemovedEntries: ["Explore"])).ConfigureAwait(false);
+        Expect(!sidebarAll(requiredRemoval) &&
+               requiredRemoval.SharedSidebarEntriesWrongOrderGroupsMissingRequiredRemovableDefaultExploreNoNewTabEntrySelectionIconsOrTypographyBroken,
+            "Removing required Explore sidebar entry was accepted");
+
+        var wrong = await SidebarAsync(new HavenNewTabSidebarRequest("",
+            TabId: "",
+            SidebarEntries: [],
+            GroupSeparators: [],
+            RequiredEntries: [],
+            OptionalEntries: [],
+            RemovedEntries: ["Explore"],
+            AddedCustomAndPrebuiltTabs: [],
+            NewTabDefaultDestination: "",
+            SeparateNewTabSidebarEntry: true,
+            FullRowSelection: false,
+            SeamlessBackground: false,
+            ConsistentIcons: false,
+            UprightTypography: false,
+            CurrentHostContext: "",
+            NavigationRows: [],
+            AdditionalRoutes: [],
+            DestinationNavigationInCurrentHostContext: false,
+            AbsenceFromSidebarDoesNotRemoveCapabilities: false,
+            OverflowBehaviour: "",
+            SectionLabelsAndActiveItemsRemainReadable: false,
+            AccountAccessRemainsReachable: false,
+            NarrowWidthBehaviour: "",
+            NarrowDoesNotCompressLabelsIllegible: false,
+            ControlSupport: "",
+            SelectionPersistence: "",
+            AddCustomAndPrebuiltTabs: false,
+            RemoveOptionalTabs: false,
+            RestoreDefaultNavigation: false,
+            RemovalDoesNotDeleteDestinationOrData: false,
+            DashboardLayoutIndependent: false,
+            ExploreShortcutSettingsIndependent: false))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.NewTabDefaultDestination.Length == 0 &&
+               !sidebarAll(wrong) && sidebarRejected(wrong),
+            "Blank/partial New Tab sidebar fields or prohibited wrong entry order/groups/required removal/duplicate New Tab entry/broken selection-background-icons-typography, missing canonical destinations or Mesh/Settings/Account owners or additional routes lost, overflow not independent or labels/active/account inaccessible/narrow compresses labels or loses temporary panel, missing add custom/prebuilt/remove optional/restore defaults/persistence/removal preserves data/Dashboard-Explore independence were treated as valid");
+
+        return "Haven shared New Tab sidebar, navigation and controls: default sidebar shows ordered rows Explore, Briefing, Dashboard | Apps, Models, Assistants, Your Devices | Settings, Account with group separators. Explore, Apps, Settings and Account are required; Briefing, Dashboard, Models, Assistants and Your Devices can be removed from the sidebar without deleting underlying data. Explore is the default destination when a new tab opens, there is no separate New Tab sidebar entry, and full-row selection, seamless background, consistent icons and upright typography are retained. Each entry opens its canonical destination in the current host context: Your Devices opens 9to1 Mesh device management, Settings and Account open their existing owners, Models and Assistants open existing canonical destinations, and Files, Library and Specialists remain reachable via canonical routes without requiring default sidebar placement. The sidebar scrolls independently when height is insufficient while section labels and active items remain readable and account access stays reachable; at narrow widths a labelled navigation button opens the same hierarchy in a temporary panel without compressing every label. Control your New Tab provides adding custom and pre-built sidebar tabs, removing optional tabs and restoring default navigation; saved destination selection persists across new browser tabs and restarts, custom-tab types/detailed editing remain to be specified, removing a placement deletes no destination/data, and Dashboard layout and Explore shortcut settings remain independent. Validation certified";
+    }
+
+    private static bool sidebarAll(HavenNewTabSidebarView v) =>
+        v.HavenNewTabSidebarSectionDeclared &&
+        v.SharedSidebarDefaultEntriesOrderGroupsRequiredOptionalRemovalNoNewTabEntrySelectionIconsTypographySatisfied &&
+        v.NavigationCanonicalDestinationsCurrentContextYourDevicesMeshSettingsAccountOwnersModelsAssistantsAdditionalRoutesReachableSatisfied &&
+        v.OverflowIndependentScrollReadableActiveAccountNarrowLabelledButtonTemporaryPanelNoCompressionSatisfied &&
+        v.ControlAddCustomPrebuiltRemoveOptionalRestoreDefaultsPersistSelectionRemovalNonDestructiveDashboardExploreIndependentSatisfied;
+
+    private static bool sidebarClean(HavenNewTabSidebarView v) =>
+        !v.SharedSidebarEntriesWrongOrderGroupsMissingRequiredRemovableDefaultExploreNoNewTabEntrySelectionIconsOrTypographyBroken &&
+        !v.NavigationMissingCanonicalDestinationWrongYourDevicesMeshSettingsAccountOwnersModelsAssistantsOrAdditionalRoutesLost &&
+        !v.OverflowDoesNotScrollIndependentlyLabelsActiveUnreadableAccountUnreachableNarrowCompressesLabelsOrLosesPanel &&
+        !v.ControlMissingAddPrebuiltRemoveRestorePersistenceRemovalDeletesDataOrBreaksDashboardExploreIndependence;
+
+    private static bool sidebarRejected(HavenNewTabSidebarView v) =>
+        v.SharedSidebarEntriesWrongOrderGroupsMissingRequiredRemovableDefaultExploreNoNewTabEntrySelectionIconsOrTypographyBroken &&
+        v.NavigationMissingCanonicalDestinationWrongYourDevicesMeshSettingsAccountOwnersModelsAssistantsOrAdditionalRoutesLost &&
+        v.OverflowDoesNotScrollIndependentlyLabelsActiveUnreadableAccountUnreachableNarrowCompressesLabelsOrLosesPanel &&
+        v.ControlMissingAddPrebuiltRemoveRestorePersistenceRemovalDeletesDataOrBreaksDashboardExploreIndependence;
 
     private async Task<string> McpConnectorsAsync()
     {
