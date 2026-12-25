@@ -357,6 +357,7 @@ public sealed class V10Runtime
         HavenAddressRow = new HavenAddressRowService();
         HavenBrowserContent = new HavenBrowserContentService();
         HavenBrowserTools = new HavenBrowserToolsService();
+        HavenInspector = new HavenInspectorService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -678,6 +679,7 @@ public sealed class V10Runtime
     public IHavenAddressRowService HavenAddressRow { get; }
     public IHavenBrowserContentService HavenBrowserContent { get; }
     public IHavenBrowserToolsService HavenBrowserTools { get; }
+    public IHavenInspectorService HavenInspector { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

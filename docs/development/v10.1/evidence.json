@@ -2507,6 +2507,14 @@
       "V10-REQ-02283",
       "V10-REQ-02284",
       "V10-REQ-02285"
+    ],
+    "haven.inspector-html-cui": [
+      "V10-REQ-02287",
+      "V10-REQ-02288",
+      "V10-REQ-02289",
+      "V10-REQ-02290",
+      "V10-REQ-02291",
+      "V10-REQ-02292"
     ]
   },
   "product_checks": [

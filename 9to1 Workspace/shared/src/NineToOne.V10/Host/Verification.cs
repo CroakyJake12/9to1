@@ -341,6 +341,7 @@ public sealed class VerificationRunner
         await Add(checks, "haven.address-row-composition-behaviour", HavenAddressRowCompositionBehaviourAsync).ConfigureAwait(false);
         await Add(checks, "haven.browser-content-page-controls", HavenBrowserContentPageControlsAsync).ConfigureAwait(false);
         await Add(checks, "haven.browser-tools-history-bookmarks", HavenBrowserToolsHistoryBookmarksAsync).ConfigureAwait(false);
+        await Add(checks, "haven.inspector-html-cui", HavenInspectorHtmlCuiAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -56472,6 +56473,146 @@ public sealed class VerificationRunner
         v.BookmarkPreviewWrongOrderMissingActionStarSyncSavedEntriesManageOrMissingTargetUnidentified &&
         v.BookmarkManagementMissingTitleDestinationRemoveFocusRenameRetargetsReorderMissingOrRemoveDeletesTarget &&
         v.ManagerTransplantsAuthUsesWrongDeniedStateOrCloseLosesFocusHostTab;
+
+    private async Task<string> HavenInspectorHtmlCuiAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenInspectorView> InspectorAsync(HavenInspectorRequest request) =>
+            await rt.HavenInspector.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await InspectorAsync(new HavenInspectorRequest("OpenInspector")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven inspector HTML and 9UI inspection" &&
+               all.Action == "OpenInspector" &&
+               all.TabId == "tab-3" &&
+               all.ActiveTarget == "https://example.org/article" &&
+               all.ActiveSurface == "Web page" &&
+               all.DeveloperToolsEntries.SequenceEqual(
+                   ["Inspect this page", "HTML inspector", "9UI inspector"], StringComparer.Ordinal) &&
+               all.AutomaticInspectorSelection == "Inspect this page selects HTML inspector for the active Web page surface" &&
+               all.UnsupportedTargetMessage == "Unsupported target: explain inspectable HTML and 9UI surfaces; never show unrelated previous-page data" &&
+               all.EntryDistinctIconsLabels &&
+               all.AutomaticSelectsAppropriateInspectorForSurface &&
+               all.UnsupportedTargetExplainsInspectableNoStaleData &&
+               all.SelectedInspectorKind == "HTML inspector" &&
+               all.HeaderTargetAddress == "https://example.org/article" &&
+               all.ReturnToPageAction == "Return to page" &&
+               all.InspectorTabs.SequenceEqual(["HTML inspector", "9UI inspector"], StringComparer.Ordinal) &&
+               all.PageSnapshotLabel == "Page snapshot" &&
+               all.RefreshSnapshotAction == "Refresh snapshot" &&
+               all.BodyLayout == "Searchable element tree left; selected-element details right; query console below" &&
+               all.HeaderShowsKindTargetAndReturn &&
+               all.TabsPageSnapshotLabelRefreshAndBodyLayout &&
+               all.TreeNodes.SequenceEqual(
+                   ["html [children]", "body [children]", "main", "article selected"], StringComparer.Ordinal) &&
+               all.ExpandCollapseChevronsBesideParents &&
+               all.SelectionHighlightsCompleteRowExposesIdentityPropertiesSeparateFromExpansion &&
+               all.FilteringPreservesAncestorContext &&
+               all.KeyboardArrowsNavigateHierarchyWithoutActivatingPage &&
+               all.SnapshotCapturedAt == "2026-12-25T00:40:00Z" &&
+               !all.SnapshotIsPartial &&
+               all.PartialSnapshotLabel == "Complete snapshot unless marked Partial snapshot" &&
+               all.SnapshotRefresh == "Refresh captures the same current target and preserves a valid selection where possible" &&
+               all.SnapshotIdentifiesCaptureTimeAndPartiality &&
+               all.RefreshSameTargetPreservesValidSelection &&
+               all.AvailableDetailFields.SequenceEqual(["tag", "id", "class", "role", "bounds"], StringComparer.Ordinal) &&
+               all.UnavailableFieldsBehaviour == "Only fields available to this inspector; unavailable layout, source or runtime information is not fabricated" &&
+               all.DetailsShowOnlyAvailableFieldsNoFabrication &&
+               all.SupportedQueries.SequenceEqual(
+                   ["count <selector>", "find <selector>", "attrs <selector>", "bounds <selector>"], StringComparer.Ordinal) &&
+               all.ConsoleHint == "Read-only queries: count, find, attrs, bounds. Enter runs a query; Clear console clears the log only" &&
+               all.QueryLog.SequenceEqual(
+                   ["find article -> 1 match [article]", "attrs article -> id=water-cycle"], StringComparer.Ordinal) &&
+               all.ReadOnlyQueriesAgainstCapturedSnapshot &&
+               all.EnterRunsQueryClearConsoleLogOnly &&
+               all.NoArbitraryJavaScriptOrMutation &&
+               all.HistoricalSnapshotPolicy == "After navigation or closure retain only an expressly authorised historical snapshot labelled Historical snapshot" &&
+               all.HistoricalSnapshotAuthorised && all.HistoricalSnapshotLabelled &&
+               all.PermissionLossHidesInvalidatesOrRedactsCachedData &&
+               all.HistoricalLabelAloneNotSufficient &&
+               all.RefreshQueryReturnReauthoriseExactSource &&
+               all.InspectionGrantsNoEditingOrExecutionPermission &&
+               all.HavenInspectorSectionDeclared && inspectorAll(all) && inspectorClean(all),
+            "Haven inspector did not satisfy Developer tools Inspect this page/HTML inspector/9UI inspector distinct icons+labels, automatic inspector appropriate to active surface and unsupported target explaining inspectable surfaces without stale previous-page data; header kind/target address/Return to page, HTML+9UI tabs, Page snapshot label/Refresh snapshot action, searchable tree left/details right/console below; expand-collapse chevrons for parents, complete-row selection exposing identity/properties separate from expansion, filtering preserving ancestor context and keyboard hierarchy navigation without activating page controls; snapshot capture time/partiality, refresh same current target preserving valid selection and only available fields without fabricating unavailable layout/source/runtime; read-only declared-command console with hint/help/labelled results-errors log, Enter runs query, Clear console log-only and no arbitrary JavaScript or mutation; or target-change retention only expressly authorised labelled historical snapshot, permission loss hiding/invalidating/redacting cached trees/results/previews, label alone insufficient, Refresh/query/Return reauthorising exact source and inspection not granting editing/execution permissions");
+
+        var wrong = await InspectorAsync(new HavenInspectorRequest("",
+            TabId: "",
+            ActiveTarget: "",
+            ActiveSurface: "",
+            DeveloperToolsEntries: [],
+            AutomaticInspectorSelection: "",
+            UnsupportedTargetMessage: "",
+            EntryDistinctIconsLabels: false,
+            AutomaticSelectsAppropriateInspectorForSurface: false,
+            UnsupportedTargetExplainsInspectableNoStaleData: false,
+            SelectedInspectorKind: "",
+            HeaderTargetAddress: "",
+            ReturnToPageAction: "",
+            InspectorTabs: [],
+            PageSnapshotLabel: "",
+            RefreshSnapshotAction: "",
+            BodyLayout: "",
+            HeaderShowsKindTargetAndReturn: false,
+            TabsPageSnapshotLabelRefreshAndBodyLayout: false,
+            TreeNodes: [],
+            ExpandCollapseChevronsBesideParents: false,
+            SelectionHighlightsCompleteRowExposesIdentityPropertiesSeparateFromExpansion: false,
+            FilteringPreservesAncestorContext: false,
+            KeyboardArrowsNavigateHierarchyWithoutActivatingPage: false,
+            SnapshotCapturedAt: "",
+            SnapshotIsPartial: true,
+            PartialSnapshotLabel: "",
+            SnapshotRefresh: "",
+            SnapshotIdentifiesCaptureTimeAndPartiality: false,
+            RefreshSameTargetPreservesValidSelection: false,
+            AvailableDetailFields: [],
+            UnavailableFieldsBehaviour: "",
+            DetailsShowOnlyAvailableFieldsNoFabrication: false,
+            SupportedQueries: [],
+            ConsoleHint: "",
+            QueryLog: [],
+            ReadOnlyQueriesAgainstCapturedSnapshot: false,
+            EnterRunsQueryClearConsoleLogOnly: false,
+            NoArbitraryJavaScriptOrMutation: false,
+            HistoricalSnapshotPolicy: "",
+            HistoricalSnapshotAuthorised: false,
+            HistoricalSnapshotLabelled: false,
+            PermissionLossHidesInvalidatesOrRedactsCachedData: false,
+            HistoricalLabelAloneNotSufficient: false,
+            RefreshQueryReturnReauthoriseExactSource: false,
+            InspectionGrantsNoEditingOrExecutionPermission: false))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.ActiveTarget.Length == 0 &&
+               !inspectorAll(wrong) && inspectorRejected(wrong),
+            "Blank/partial inspector fields or prohibited missing distinct entries/wrong automatic surface/unclear unsupported stale data, missing header kind/target/Return/tabs/snapshot label-refresh/tree-details-console layout, missing tree chevrons/complete-row selection/identity properties/separate expansion/ancestor filter/keyboard page activation, missing snapshot time/partiality or refresh changing target/losing selection/fabricating unavailable fields, console not read-only/missing commands+hint/labelled results errors/Enter-clear log only or arbitrary JS mutation, or unauthorised/unlabelled historical snapshot/label alone/hiding nothing stale caches/not reauthorising exact source/granting edit-execute were treated as valid");
+
+        return "Haven HTML and 9UI inspection: Developer tools offers Inspect this page, HTML inspector and 9UI inspector with distinct icons and labels; automatic inspection selects the inspector appropriate to the active surface, and an unsupported target explains what can be inspected rather than showing unrelated previous-page data. The inspector header shows its kind, target address and Return to page; below it HTML and 9UI tabs identify the selected view with Page snapshot label and Refresh snapshot action, and the body places a searchable element tree on the left, selected-element details on the right and the query console below. Element tree expand/collapse chevrons appear beside nodes with children; selection highlights the complete row, exposes available node identity/properties and remains separate from expansion; filtering preserves enough ancestor context to identify matches and keyboard arrows navigate the hierarchy without activating inspected-page controls. A snapshot identifies capture time and whether it is partial; Refresh captures the same current target and preserves a valid selection where possible, and details show only fields available to that inspector without fabricating unavailable layout, source or runtime information. The baseline console performs declared read-only queries against the captured snapshot, displays labelled results or errors in a log, identifies supported commands in input hint/help, runs a query on Enter and Clear console clears only the log, never evaluating arbitrary JavaScript or mutating the inspected application. After navigation or closure only an expressly authorised historical snapshot is retained and explicitly labelled; permission loss hides affected data and invalidates or redacts cached trees, results and previews rather than relying on a historical label; Refresh, query and Return to page reauthorise the exact source and resolve its actual destination, and inspection grants no editing or execution permission. Validation certified";
+    }
+
+    private static bool inspectorAll(HavenInspectorView v) =>
+        v.HavenInspectorSectionDeclared &&
+        v.InspectorEntryDistinctActionsAutomaticSurfaceUnsupportedInspectableNoStaleDataSatisfied &&
+        v.InspectorLayoutHeaderKindTargetReturnTabsSnapshotRefreshTreeDetailsConsoleSatisfied &&
+        v.ElementTreeChevronsCompleteRowSelectionIdentityPropertiesSeparateExpansionFilterAncestorsKeyboardNoPageActivationSatisfied &&
+        v.SnapshotTimePartialityRefreshSameTargetPreserveSelectionAvailableFieldsNoFabricationSatisfied &&
+        v.QueryConsoleReadOnlyDeclaredCommandsHintResultsErrorsEnterClearLogOnlyNoArbitraryJsMutationSatisfied &&
+        v.TargetChangesHistoricalAuthorisedLabelledPermissionLossRedactsCachesReauthoriseExactSourceNoEditExecuteGrantSatisfied;
+
+    private static bool inspectorClean(HavenInspectorView v) =>
+        !v.InspectorEntryMissingDistinctActionsWrongAutomaticSurfaceUnsupportedUnclearOrShowsStaleData &&
+        !v.InspectorLayoutMissingHeaderKindTargetReturnTabsSnapshotRefreshTreeDetailsConsole &&
+        !v.ElementTreeMissingChevronsSelectionNotCompleteIdentityPropertiesHiddenExpansionConflatedFilterLosesAncestorsKeyboardActivatesPage &&
+        !v.SnapshotMissingTimePartialityRefreshChangesTargetLosesSelectionFabricatesUnavailableFields &&
+        !v.QueryConsoleNotReadOnlyMissingCommandsHintNoLabelledResultsErrorsEnterClearNotLogOnlyOrRunsArbitraryJsMutation &&
+        !v.TargetChangesRetainsUnauthorisedUnlabelledSnapshotLabelAloneHidesNothingStaleCachesNotReauthorisedOrGrantsEditExecute;
+
+    private static bool inspectorRejected(HavenInspectorView v) =>
+        v.InspectorEntryMissingDistinctActionsWrongAutomaticSurfaceUnsupportedUnclearOrShowsStaleData &&
+        v.InspectorLayoutMissingHeaderKindTargetReturnTabsSnapshotRefreshTreeDetailsConsole &&
+        v.ElementTreeMissingChevronsSelectionNotCompleteIdentityPropertiesHiddenExpansionConflatedFilterLosesAncestorsKeyboardActivatesPage &&
+        v.SnapshotMissingTimePartialityRefreshChangesTargetLosesSelectionFabricatesUnavailableFields &&
+        v.QueryConsoleNotReadOnlyMissingCommandsHintNoLabelledResultsErrorsEnterClearNotLogOnlyOrRunsArbitraryJsMutation &&
+        v.TargetChangesRetainsUnauthorisedUnlabelledSnapshotLabelAloneHidesNothingStaleCachesNotReauthorisedOrGrantsEditExecute;
 
     private async Task<string> McpConnectorsAsync()
     {
