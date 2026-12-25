@@ -368,6 +368,7 @@ public sealed class V10Runtime
         HavenHostMenus = new HavenHostMenusService();
         SpacesExperience = new SpacesExperienceService();
         SpacesCoreChat = new SpacesCoreChatService();
+        SpacesChatTemporary = new SpacesChatTemporaryService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -700,6 +701,7 @@ public sealed class V10Runtime
     public IHavenHostMenusService HavenHostMenus { get; }
     public ISpacesExperienceService SpacesExperience { get; }
     public ISpacesCoreChatService SpacesCoreChat { get; }
+    public ISpacesChatTemporaryService SpacesChatTemporary { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

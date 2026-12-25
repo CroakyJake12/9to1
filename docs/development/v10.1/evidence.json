@@ -2659,6 +2659,10 @@
       "V10-REQ-02357",
       "V10-REQ-02358",
       "V10-REQ-02359"
+    ],
+    "spaces.chat-temporary-control-leaving": [
+      "V10-REQ-02360",
+      "V10-REQ-02361"
     ]
   },
   "product_checks": [

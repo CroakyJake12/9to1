@@ -352,6 +352,7 @@ public sealed class VerificationRunner
         await Add(checks, "haven.host-menus-preferences-responsive", HavenHostMenusPreferencesResponsiveAsync).ConfigureAwait(false);
         await Add(checks, "spaces.purpose-workspace-choices-continuity-learning", SpacesPurposeWorkspaceChoicesContinuityLearningAsync).ConfigureAwait(false);
         await Add(checks, "spaces.key-apps-core-chat-composition", SpacesKeyAppsCoreChatCompositionAsync).ConfigureAwait(false);
+        await Add(checks, "spaces.chat-temporary-control-leaving", SpacesChatTemporaryControlLeavingAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -58067,6 +58068,107 @@ public sealed class VerificationRunner
             "Blank/partial Spaces core/Chat fields or missing/duplicate/unregistered core Spaces, composer moved/not docked, Temporary always shown, bubbles missing/wrong icons/accent/overlay narrows or moves/card breaks/narrow bubble hidden, sidebar icons or divider broken, message treatments conflated, recent restore losing draft/artifacts/history, private composer/runtime or Agent mode losing ThreadID/new-effect review were treated as valid");
 
         return "Spaces key apps, eight core Spaces and Chat composition: every copy of 9to1 includes the eight core Spaces Chat, Agent, Assistant, Study, Research, Shopping, Translate and Roleplay, each with an existing registered owner and no unregistered competing capability or authority; Roleplay preserves its ExperiencesSpaceId route and identity and Assistant uses SharedAgents persistent identities. Chat places the selected conversation in the main column right of the Space rail and contextual sidebar with the shared composer docked below the messages; conversation title sits at left of the top bar; header shows labelled Temporary Chat switch only for a new chat or existing Temporary-enabled conversation while ordinary existing chat reaches it through Conversation Options. Three rounded icon bubbles (Pinned Summary/list, Conversation Options/settings, Advanced Options/horizontal ellipsis) float over the message area below the header with tooltips, accent-tinted open state, all remain available, and cards overlay messages without narrowing or moving the column or composer; wider layouts use vertical stack with card to left and narrow layouts use floating horizontal row with bounded card beneath. Sidebar routes use New Chat square-and-pencil, Chat Groups overlapping speech bubbles and Specialists person-and-tick icons with a divider before Recent chats; user messages, Assistant identity/byline, response headings and inline artifact references retain distinct treatments. Selecting a recent conversation restores its messages, existing artifact references, unsent draft and selected history; Chat uses shared composer, model controls, Conversation Options and message actions and is the conversational presentation of a Pal thread under THR-01/02 not a separate runtime; moving to Agent preserves the same ThreadID subject to exact review of new effects. Validation certified";
+    }
+
+
+    private static bool spacesTempAll(SpacesChatTemporaryView v) =>
+        v.SpacesTemporarySectionDeclared &&
+        v.TemporaryHeaderControlVisibilitySwitchVisualFocusSectionOrderPersonalisationLockPolicySatisfied &&
+        v.LeavingTemporaryDraftKeepConfirmationCancelSaveFailureRecoveryDisclosureTransferExclusionSatisfied;
+
+    private static bool spacesTempClean(SpacesChatTemporaryView v) =>
+        !v.TemporaryHeaderAlwaysShownWrongSwitchVisualFocusSectionOrderPersonalisationConflatedOrPermitsWritesOrTraining &&
+        !v.LeavingTemporaryLosesDraftOpensWrongPlaceCancelDropsFlagSavesOnFailureClearsBeforeDurableOmitsDisclosureTransferConfirmationOrReincludesTempInMemoryOrTraining;
+
+    private static bool spacesTempRejected(SpacesChatTemporaryView v) =>
+        v.TemporaryHeaderAlwaysShownWrongSwitchVisualFocusSectionOrderPersonalisationConflatedOrPermitsWritesOrTraining &&
+        v.LeavingTemporaryLosesDraftOpensWrongPlaceCancelDropsFlagSavesOnFailureClearsBeforeDurableOmitsDisclosureTransferConfirmationOrReincludesTempInMemoryOrTraining;
+
+    private async Task<string> SpacesChatTemporaryControlLeavingAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SpacesChatTemporaryView> TempAsync(SpacesChatTemporaryRequest request) =>
+            await rt.SpacesChatTemporary.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await TempAsync(new SpacesChatTemporaryRequest("OpenChatTemporary")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Chat Temporary control, personalisation and leaving/saving" &&
+               all.Action == "OpenChatTemporary" && all.ConversationId == "conversation-new" &&
+               all.ConversationKind == "New" && all.HeaderTemporaryControlVisible &&
+               all.ControlLabel == "Temporary Chat" &&
+               all.ControlComposition == "Text label followed by small pill track and circular thumb" &&
+               all.EnabledTrackAccentColoured && all.EnabledThumbMovesRight &&
+               all.KeyboardFocusOutlinesLabelledSwitch && all.OrdinaryExistingHasNoHeaderTemporaryControl &&
+               all.EnableOrdinaryExistingViaConversationOptionsMemoryContext &&
+               all.TemporarySectionOrder.SequenceEqual(
+                   ["Temporary Chat heading and switch on one row",
+                    "Temporary personalisation dropdown above explanatory help", "Explanatory help"],
+                   StringComparer.Ordinal) &&
+               all.PersonalisationOptions.SequenceEqual(["Personalised", "Unpersonalised"], StringComparer.Ordinal) &&
+               all.PersonalisationOptionsDistinct &&
+               all.ExistingEnableKeepsConversationMessagesSavedHistoryDraftAttachments &&
+               all.ChangedPolicyAppliesToFutureMessagesOnly && all.HeaderSwitchVisibleAfterEnable &&
+               all.PersonalisationSelectableBeforeFirstTemporaryMessage &&
+               all.PersonalisationLocksAfterFirstTemporaryMessageSubmitted &&
+               all.LockedDropdownDisabledWithReasonVisible &&
+               all.PersonalisedUsesExistingMemoryInstructionsEligibleActionsWithinPermissions &&
+               all.UnpersonalisedUsesNone &&
+               all.NeitherChoicePermitsDurableMemoryWritesOrTrainingCollection &&
+               all.LeavingBeforeFirstTemporaryMessageKeepsUnsentDraftAttachments &&
+               all.AfterSubmissionTemporaryOffOpensConversationOptionsAtMemoryContext &&
+               all.RoundedLocalSaveConfirmationInsideTemporaryChatSection &&
+               all.ConfirmationTitleExplanationAboveRightAlignedCancelAndFilledSaveLocallyWithSaveIcon &&
+               all.CancelKeepsTemporaryEnabled && all.TemporaryRemainsEnabledUntilLocalSaveSucceeds &&
+               all.UnavailableOrFailedSaveLeavesConversationRecoverableAndReportsReasonInSectionStatus &&
+               all.OnlyConfirmedDurableSavingClearsFlag &&
+               all.ExistingAfterClearHeaderSwitchDisappearsWhileSavedHistoryFutureSettingsViaConversationOptions &&
+               all.PolicyStorageDisclosureListsAccountRestrictionsPermittedContextStorageStateSaveReceipt &&
+               all.MovingLocallySavedToMeshOrCloudRequiresOwnDestinationConfirmation &&
+               all.EarlierTemporaryOriginMessagesRemainExcludedFromMemoryWritesAndTrainingAfterSaveOrTransfer &&
+               spacesTempAll(all) && spacesTempClean(all),
+            "Chat Temporary control/leaving did not satisfy header Temporary Chat only for new or existing Temporary-enabled conversation, label + pill track/circular thumb, accent track/thumb right/focus outline, ordinary existing absent with Conversation Options Memory & context enable, section heading+switch row/personalisation dropdown/help order, distinct Personalised/Unpersonalised, existing enable keeping messages/history/draft/attachments and future-only policy, personalisation lock after first submitted temporary message with disabled reason, personalised existing memory/instructions/eligible actions within permissions vs unpersonalised none, neither permitting durable memory writes/training; leaving before first temp message keeping draft/attachments, after submission opening Conversation Options Memory & context with rounded local-save confirmation title/explanation above right-aligned Cancel/filled Save locally save icon, Cancel keeps Temporary, stays on until local save succeeds, failed/unavailable save recoverable with status reason, only confirmed durable save clears flag, existing header switch disappears while saved history/future settings remain via Conversation Options, Policy & storage disclosure account/context/storage/save receipt, Mesh/Cloud move destination confirmation, or Temporary-origin messages remaining excluded from memory/training after save/transfer");
+
+        var existing = await TempAsync(new SpacesChatTemporaryRequest("EnableTemporary",
+            ConversationId: "conversation-existing", ConversationKind: "OrdinaryExisting",
+            HeaderTemporaryControlVisible: false)).ConfigureAwait(false);
+        Expect(!existing.HeaderTemporaryControlVisible && existing.OrdinaryExistingHasNoHeaderTemporaryControl &&
+               spacesTempAll(existing) && spacesTempClean(existing),
+            "Ordinary existing conversation Temporary enable state did not retain truthful header visibility and contract safeguards");
+
+        var wrong = await TempAsync(new SpacesChatTemporaryRequest("",
+            ConversationId: "", ConversationKind: "Other",
+            HeaderTemporaryControlVisible: false, ControlLabel: "", ControlComposition: "",
+            EnabledTrackAccentColoured: false, EnabledThumbMovesRight: false,
+            KeyboardFocusOutlinesLabelledSwitch: false,
+            OrdinaryExistingHasNoHeaderTemporaryControl: false,
+            EnableOrdinaryExistingViaConversationOptionsMemoryContext: false,
+            TemporarySectionOrder: [], PersonalisationOptions: [],
+            PersonalisationOptionsDistinct: false,
+            ExistingEnableKeepsConversationMessagesSavedHistoryDraftAttachments: false,
+            ChangedPolicyAppliesToFutureMessagesOnly: false, HeaderSwitchVisibleAfterEnable: false,
+            PersonalisationSelectableBeforeFirstTemporaryMessage: false,
+            PersonalisationLocksAfterFirstTemporaryMessageSubmitted: false,
+            LockedDropdownDisabledWithReasonVisible: false,
+            PersonalisedUsesExistingMemoryInstructionsEligibleActionsWithinPermissions: false,
+            UnpersonalisedUsesNone: false,
+            NeitherChoicePermitsDurableMemoryWritesOrTrainingCollection: false,
+            LeavingBeforeFirstTemporaryMessageKeepsUnsentDraftAttachments: false,
+            AfterSubmissionTemporaryOffOpensConversationOptionsAtMemoryContext: false,
+            RoundedLocalSaveConfirmationInsideTemporaryChatSection: false,
+            ConfirmationTitleExplanationAboveRightAlignedCancelAndFilledSaveLocallyWithSaveIcon: false,
+            CancelKeepsTemporaryEnabled: false,
+            TemporaryRemainsEnabledUntilLocalSaveSucceeds: false,
+            UnavailableOrFailedSaveLeavesConversationRecoverableAndReportsReasonInSectionStatus: false,
+            OnlyConfirmedDurableSavingClearsFlag: false,
+            ExistingAfterClearHeaderSwitchDisappearsWhileSavedHistoryFutureSettingsViaConversationOptions: false,
+            PolicyStorageDisclosureListsAccountRestrictionsPermittedContextStorageStateSaveReceipt: false,
+            MovingLocallySavedToMeshOrCloudRequiresOwnDestinationConfirmation: false,
+            EarlierTemporaryOriginMessagesRemainExcludedFromMemoryWritesAndTrainingAfterSaveOrTransfer: false)).ConfigureAwait(false);
+        Expect(wrong.Action == "OpenChatTemporary" && wrong.ConversationId.Length == 0 &&
+               !spacesTempAll(wrong) && spacesTempRejected(wrong),
+            "Blank/partial Temporary Chat fields or header always shown/wrong switch visual/focus/section order/conflated personalisation or durable memory/training writes, losing draft on leave/wrong Conversation Options location/Cancel dropping flag/failed save clearing/clearing before confirmed durable save/missing disclosure/transfer confirmation/reincluding Temporary-origin messages in memory or training were treated as valid");
+
+        return "Chat Temporary control and leaving: Chat header shows labelled Temporary Chat (text label followed by small pill track and circular thumb; enabled accent track and thumb right; keyboard focus outlines switch) only for a new conversation or existing conversation with Temporary enabled; ordinary existing chat has no header control and enables it via Conversation Options → Memory & context Temporary Chat section (heading and switch on one row, then Temporary personalisation dropdown above explanatory help; Personalised and Unpersonalised distinct). Enabling in existing conversation keeps that conversation, earlier messages, saved history, current draft and attachments; changed policy applies to future messages only and header switch then appears. Personalisation selectable before first Temporary message and locks after submission with disabled dropdown and reason still visible; Personalised may use existing memory, custom instructions and eligible attached Actions within current permissions; Unpersonalised uses none; neither permits durable memory writes or training collection from Temporary-origin messages. Leaving before any Temporary message keeps unsent draft and attachments; after submission switching off opens Conversation Options at Memory & context with rounded local-save confirmation inside Temporary Chat section, title and explanation above right-aligned Cancel and filled Save locally with save icon. Cancel keeps Temporary on; Temporary remains on until local save succeeds; unavailable/failed save leaves conversation recoverable and reports reason in section status; only confirmed durable save clears flag. Existing conversation header switch then disappears while saved history/future settings remain via Conversation Options; Policy & storage disclosure lists account restrictions, permitted context, storage state and save receipt; moving locally saved conversation to Mesh/Cloud requires own destination confirmation; earlier Temporary-origin messages remain excluded from durable memory writes/training after save/transfer. Validation certified";
     }
 
     private async Task<string> McpConnectorsAsync()
