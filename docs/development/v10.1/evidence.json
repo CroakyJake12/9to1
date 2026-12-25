@@ -2569,6 +2569,11 @@
       "V10-REQ-02313",
       "V10-REQ-02314",
       "V10-REQ-02315"
+    ],
+    "product.haven-dashboard-ui.customisation-freshness-generative": [
+      "V10-REQ-02313",
+      "V10-REQ-02314",
+      "V10-REQ-02315"
     ]
   },
   "product_checks": [
@@ -2580,6 +2585,7 @@
     "product.haven-settings-ui.v10-permissions-grants-narrow-revoke-block",
     "product.haven-browser-ui.address-row-tools-inspector-sidebar",
     "product.haven-explore-ui.explore-newtab-modes-background-persistence",
-    "product.haven-dashboard-ui.layout-attention-continue-progress"
+    "product.haven-dashboard-ui.layout-attention-continue-progress",
+    "product.haven-dashboard-ui.customisation-freshness-generative"
   ]
 }

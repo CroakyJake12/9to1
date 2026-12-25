@@ -167,6 +167,24 @@
                 <Text id="home-settings-v10-dashboard-continue" Text="{Binding SettingsV10DashboardContinue}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Text id="home-settings-v10-dashboard-planner-line" Text="{Binding SettingsV10DashboardPlanner}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Text id="home-settings-v10-dashboard-progress" Text="{Binding SettingsV10DashboardProgress}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container id="home-settings-v10-dashboard-customisation" Type="Vertical Stack" CellGap="8" Background="{Resource CuiInputSurfaceBrush}" CornerRadius="12" Padding="12">
+                  <Text Text="Customisation, live tile recovery and generative independence" FontSize="14" FontWeight="650" TextWrapping="Wrap" />
+                  <Container id="home-settings-v10-dashboard-customisation-actions" Type="Wrap" CellGap="8">
+                    <Button id="home-settings-v10-dashboard-widgets" Action="SettingsV10DashCustomiseWidgets" Content="Customise widgets" />
+                    <Button id="home-settings-v10-dashboard-generated-content" Action="SettingsV10DashToggleGeneratedContent" Content="{Binding SettingsV10DashGenContentLabel}" />
+                    <Button id="home-settings-v10-dashboard-generated-layout" Action="SettingsV10DashToggleGeneratedLayout" Content="{Binding SettingsV10DashGenLayoutLabel}" />
+                    <Button id="home-settings-v10-dashboard-refresh-tiles" Action="SettingsV10DashRefreshTiles" Content="Refresh live tiles" />
+                    <Button id="home-settings-v10-dashboard-retry-stale" Action="SettingsV10DashRetryStale" Content="Retry stale tile" />
+                    <Button id="home-settings-v10-dashboard-preview-layout" Action="SettingsV10DashPreviewLayout" Content="Preview generated layout" />
+                    <Button id="home-settings-v10-dashboard-revert-layout" Action="SettingsV10DashRevertLayout" Content="Revert layout proposal" />
+                    <Button id="home-settings-v10-dashboard-move-locked" Action="SettingsV10DashAttemptMoveLocked" Content="Try move locked widget" />
+                  </Container>
+                  <Text id="home-settings-v10-dashboard-custom-controls" Text="{Binding SettingsV10DashCustomControls}" FontSize="12" TextWrapping="Wrap" />
+                  <Text id="home-settings-v10-dashboard-custom-tiles" Text="{Binding SettingsV10DashCustomTiles}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="home-settings-v10-dashboard-custom-generative" Text="{Binding SettingsV10DashCustomGenerative}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="home-settings-v10-dashboard-custom-preview" Text="{Binding SettingsV10DashCustomPreview}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="home-settings-v10-dashboard-custom-status" Text="{Binding SettingsV10DashCustomStatus}" FontSize="13" TextWrapping="Wrap" />
+                </Container>
               </Container>
               <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="16">
                 <Container Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">

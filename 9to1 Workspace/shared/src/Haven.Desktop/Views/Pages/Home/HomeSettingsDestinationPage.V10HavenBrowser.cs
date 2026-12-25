@@ -39,6 +39,11 @@ internal sealed partial class HomeSettingsDestinationPage
     private bool _v10DashboardStatisticsVisible = true;
     private string? _v10DashboardMessage;
     private HavenDashboardView? _v10Dashboard;
+    private bool _v10DashGeneratedContent = true;
+    private bool _v10DashGeneratedLayout;
+    private bool _v10DashPreviewActive;
+    private string? _v10DashCustomMessage;
+    private HavenDashboardCustomisationView? _v10DashCustom;
 
     private static bool IsV10HavenBrowserCommand(string command) => command is
         "SettingsV10HavenRefresh" or "SettingsV10HavenMode" or "SettingsV10HavenSubmit" or
@@ -51,7 +56,11 @@ internal sealed partial class HomeSettingsDestinationPage
         "SettingsV10DashboardReviewAttention" or "SettingsV10DashboardDismissAttention" or
         "SettingsV10DashboardRepairMissing" or "SettingsV10DashboardRequestAccess" or
         "SettingsV10DashboardOpenPlanner" or "SettingsV10DashboardOpenStudy" or
-        "SettingsV10DashboardOpenTask";
+        "SettingsV10DashboardOpenTask" or "SettingsV10DashCustomiseWidgets" or
+        "SettingsV10DashToggleGeneratedContent" or "SettingsV10DashToggleGeneratedLayout" or
+        "SettingsV10DashRefreshTiles" or "SettingsV10DashRetryStale" or
+        "SettingsV10DashPreviewLayout" or "SettingsV10DashRevertLayout" or
+        "SettingsV10DashAttemptMoveLocked";
 
     private void RegisterV10HavenBrowserControls()
     {
@@ -80,7 +89,11 @@ internal sealed partial class HomeSettingsDestinationPage
             "SettingsV10DashboardReviewAttention" or "SettingsV10DashboardDismissAttention" or
             "SettingsV10DashboardRepairMissing" or "SettingsV10DashboardRequestAccess" or
             "SettingsV10DashboardOpenPlanner" or "SettingsV10DashboardOpenStudy" or
-            "SettingsV10DashboardOpenTask";
+            "SettingsV10DashboardOpenTask" or "SettingsV10DashCustomiseWidgets" or
+            "SettingsV10DashToggleGeneratedContent" or "SettingsV10DashToggleGeneratedLayout" or
+            "SettingsV10DashRefreshTiles" or "SettingsV10DashRetryStale" or
+            "SettingsV10DashPreviewLayout" or "SettingsV10DashRevertLayout" or
+            "SettingsV10DashAttemptMoveLocked";
     }
 
     private HavenAddressRequest BuildV10AddressRequest(string action, bool? bookmarked = null)
@@ -150,6 +163,11 @@ internal sealed partial class HomeSettingsDestinationPage
     private HavenDashboardRequest BuildV10DashboardRequest() =>
         new(Action: "OpenDashboard", TabId: "tab-dashboard",
             SupplementaryStatisticsVisible: _v10DashboardStatisticsVisible);
+
+    private HavenDashboardCustomisationRequest BuildV10DashboardCustomRequest(string action = "OpenDashboardCustomisation") =>
+        new(Action: action, TabId: "tab-dashboard",
+            GeneratedContentEnabled: _v10DashGeneratedContent,
+            GeneratedLayoutEnabled: _v10DashGeneratedLayout);
 
     private Task RunV10HavenBrowserActionAsync(string command, object? parameter, CancellationToken caller)
     {
@@ -227,6 +245,11 @@ internal sealed partial class HomeSettingsDestinationPage
                         service.ReadDashboardStatisticsVisibleAsync(token));
                     var dashboard = await original.AwaitAsync(service.ApplyDashboardAsync(
                         BuildV10DashboardRequest(), token));
+                    var dashCustomPrefs = await original.AwaitAsync(service.ReadDashboardCustomisationAsync(token));
+                    _v10DashGeneratedContent = dashCustomPrefs.GeneratedContent;
+                    _v10DashGeneratedLayout = dashCustomPrefs.GeneratedLayout;
+                    var dashCustom = await original.AwaitAsync(service.ApplyDashboardCustomisationAsync(
+                        BuildV10DashboardCustomRequest(), token));
                     if (!original.IsAcceptedPublicationCurrent) return;
                     original.RunAcceptedPublicationCallback(() =>
                     {
@@ -237,10 +260,12 @@ internal sealed partial class HomeSettingsDestinationPage
                         _v10HavenSidebar = sidebar;
                         _v10Explore = explore;
                         _v10Dashboard = dashboard;
+                        _v10DashCustom = dashCustom;
                         _v10HavenBookmarked = row.BookmarkSaved;
                         _v10HavenMessage = "Haven browser controls loaded from the shared V10 runtime: address row, browser content, tools, inspector and New Tab sidebar.";
                         _v10ExploreMessage = $"Explore loaded with persisted background {_v10ExploreBackground} and search mode {_v10ExploreSearchMode}.";
                         _v10DashboardMessage = $"Dashboard loaded from the shared V10 runtime; supplementary statistics visible={dashboard.SupplementaryStatisticsVisible}.";
+                        _v10DashCustomMessage = $"Dashboard customisation loaded: generated content={dashCustom.GeneratedContentEnabled}, generated layout={dashCustom.GeneratedLayoutEnabled}.";
                         RefreshV10HavenBrowserPresentation();
                     });
                     return;
@@ -477,6 +502,59 @@ internal sealed partial class HomeSettingsDestinationPage
                     return;
                 }
 
+                if (command is "SettingsV10DashCustomiseWidgets" or "SettingsV10DashToggleGeneratedContent" or
+                    "SettingsV10DashToggleGeneratedLayout" or "SettingsV10DashRefreshTiles" or
+                    "SettingsV10DashRetryStale" or "SettingsV10DashPreviewLayout" or
+                    "SettingsV10DashRevertLayout" or "SettingsV10DashAttemptMoveLocked")
+                {
+                    if (command == "SettingsV10DashToggleGeneratedContent")
+                    {
+                        _v10DashGeneratedContent = !_v10DashGeneratedContent;
+                        await original.AwaitAsync(service.SaveDashboardCustomisationAsync(
+                            _v10DashGeneratedContent, _v10DashGeneratedLayout, token));
+                    }
+                    if (command == "SettingsV10DashToggleGeneratedLayout")
+                    {
+                        _v10DashGeneratedLayout = !_v10DashGeneratedLayout;
+                        await original.AwaitAsync(service.SaveDashboardCustomisationAsync(
+                            _v10DashGeneratedContent, _v10DashGeneratedLayout, token));
+                    }
+                    var dashCustom = await original.AwaitAsync(service.ApplyDashboardCustomisationAsync(
+                        BuildV10DashboardCustomRequest(command), token));
+                    if (!original.IsAcceptedPublicationCurrent) return;
+                    original.RunAcceptedPublicationCallback(() =>
+                    {
+                        _v10DashCustom = dashCustom;
+                        _v10DashCustomMessage = command switch
+                        {
+                            "SettingsV10DashCustomiseWidgets" =>
+                                $"Customise exposes widget picker ({dashCustom.AvailableWidgets.Count} widgets including Up next and Calendar former New Tab types), visibility, order, size, pin and lock. Locked {dashCustom.LockedWidget} remains selectable while resisting movement. Dashboard layout saves independently of Explore background and shortcut preferences.",
+                            "SettingsV10DashToggleGeneratedContent" =>
+                                $"Generated content {(_v10DashGeneratedContent ? "enabled" : "disabled")} independently; generated layout remains {(_v10DashGeneratedLayout ? "enabled" : "disabled")}. Enabling an AI briefing does not authorise dashboard rearrangement.",
+                            "SettingsV10DashToggleGeneratedLayout" =>
+                                $"Generated layout {(_v10DashGeneratedLayout ? "enabled" : "disabled")} independently; generated content remains {(_v10DashGeneratedContent ? "enabled" : "disabled")}. Layout suggestions grant no new source access; proposed arrangement remains previewable and reversible.",
+                            "SettingsV10DashRefreshTiles" =>
+                                $"{dashCustom.RefreshResult}. Last known values remain visibly stale with scoped Retry.",
+                            "SettingsV10DashRetryStale" =>
+                                "Scoped Retry requested read-only for Continue working/Briefing sources; last known values remain visibly stale; no consequential action repeated and absent source not marked updated.",
+                            "SettingsV10DashPreviewLayout" =>
+                                $"{dashCustom.LayoutProposalPreview}. {dashCustom.LayoutProposalRevert}.",
+                            "SettingsV10DashRevertLayout" =>
+                                $"{dashCustom.LayoutProposalRevert}; preview acknowledged and no proposal applied.",
+                            _ => $"Locked widget {dashCustom.LockedWidget} remains selectable but resists movement."
+                        };
+                        _v10DashPreviewActive = command switch
+                        {
+                            "SettingsV10DashPreviewLayout" => true,
+                            "SettingsV10DashRevertLayout" => false,
+                            _ => _v10DashPreviewActive
+                        };
+                        _v10HavenMessage = _v10DashCustomMessage;
+                        RefreshV10HavenBrowserPresentation();
+                    });
+                    return;
+                }
+
                 throw new InvalidOperationException("Unknown Haven browser action.");
             }
             catch (OperationCanceledException) { throw; }
@@ -558,6 +636,13 @@ internal sealed partial class HomeSettingsDestinationPage
             _bindings.Set("SettingsV10DashboardPlanner", string.Empty);
             _bindings.Set("SettingsV10DashboardProgress", string.Empty);
             _bindings.Set("SettingsV10DashboardCustomiseLabel", "Customise");
+            _bindings.Set("SettingsV10DashCustomStatus", string.Empty);
+            _bindings.Set("SettingsV10DashCustomControls", string.Empty);
+            _bindings.Set("SettingsV10DashCustomTiles", string.Empty);
+            _bindings.Set("SettingsV10DashCustomGenerative", string.Empty);
+            _bindings.Set("SettingsV10DashCustomPreview", string.Empty);
+            _bindings.Set("SettingsV10DashGenContentLabel", "Enable generated content");
+            _bindings.Set("SettingsV10DashGenLayoutLabel", "Enable generated layout");
             return;
         }
 
@@ -640,6 +725,23 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("SettingsV10DashboardProgress", dashboard is null
             ? string.Empty
             : $"Progress: {string.Join(" | ", dashboard.ProgressTiles)} · open destinations: {string.Join(" | ", dashboard.StatisticOpenDestinations)}");
+        var dashCustom = _v10DashCustom;
+        _bindings.Set("SettingsV10DashCustomStatus", _v10DashCustomMessage ??
+            "Dashboard customisation, live-tile freshness/retry and generative controls come from the shared V10 runtime.");
+        _bindings.Set("SettingsV10DashGenContentLabel", _v10DashGeneratedContent ? "Disable generated content" : "Enable generated content");
+        _bindings.Set("SettingsV10DashGenLayoutLabel", _v10DashGeneratedLayout ? "Disable generated layout" : "Enable generated layout");
+        _bindings.Set("SettingsV10DashCustomControls", dashCustom is null
+            ? "Dashboard customisation has not been loaded yet."
+            : $"Sole Home widget surface={dashCustom.DashboardSoleHomeWidgetSurface} · Customise controls [{string.Join(", ", dashCustom.CustomiseControls)}] · widgets [{string.Join(", ", dashCustom.AvailableWidgets)}] · former New Tab types={dashCustom.WidgetPickerIncludesSupportedFormerNewTabTypes} · locked {dashCustom.LockedWidget} selectable/resists movement={dashCustom.LockedWidgetRemainsSelectableWhileResistingMovement} · {dashCustom.DashboardLayoutSave}");
+        _bindings.Set("SettingsV10DashCustomTiles", dashCustom is null
+            ? string.Empty
+            : $"Live tiles: {string.Join(" | ", dashCustom.LiveTiles)} · scoped error/retry={dashCustom.EachLiveTileRetainsSourceFreshnessAndScopedErrorOrRetry} · last known visibly stale={dashCustom.LastKnownValueRemainsVisiblyStale} · refresh no repeat/false update={dashCustom.RefreshDoesNotRepeatConsequentialActions}/{dashCustom.RefreshDoesNotClaimAbsentSourceCompletedNewUpdate}");
+        _bindings.Set("SettingsV10DashCustomGenerative", dashCustom is null
+            ? string.Empty
+            : $"Generative: content={dashCustom.GeneratedContentEnabled} · layout={dashCustom.GeneratedLayoutEnabled} · independent={dashCustom.GeneratedContentAndGeneratedLayoutIndependent} · briefing no rearrange={dashCustom.EnablingBriefingDoesNotAuthoriseRearrange} · layout no source access={dashCustom.EnablingLayoutSuggestionsDoesNotGrantNewSourceAccess} · tile '{dashCustom.GeneratedTile}' · sources/time={dashCustom.GeneratedTileIdentifiesSourcesAndUpdateTime}");
+        _bindings.Set("SettingsV10DashCustomPreview", dashCustom is null
+            ? string.Empty
+            : $"Proposal: {dashCustom.LayoutProposalPreview} · {dashCustom.LayoutProposalRevert} · previewable/reversible={dashCustom.ProposedArrangementPreviewableAndReversible} · preview active={_v10DashPreviewActive}");
     }
 
     private void MaybeScheduleV10HavenBrowserLoad()

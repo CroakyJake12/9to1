@@ -15,6 +15,8 @@ internal sealed class V10HavenBrowserService
         public string Background { get; init; } = "Gradient: Ocean dawn";
         public string SearchMode { get; init; } = "Web Search";
         public bool DashboardSupplementaryStatisticsVisible { get; init; } = true;
+        public bool DashboardGeneratedContentEnabled { get; init; } = true;
+        public bool DashboardGeneratedLayoutEnabled { get; init; }
     }
 
     private readonly V10FoundationService _foundation;
@@ -77,6 +79,14 @@ internal sealed class V10HavenBrowserService
         return await runtime.HavenDashboard.ApplyAsync(request, runtime.OwnerContext, token).ConfigureAwait(false);
     }
 
+    public async Task<HavenDashboardCustomisationView> ApplyDashboardCustomisationAsync(
+        HavenDashboardCustomisationRequest request, CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.HavenDashboardCustomisation.ApplyAsync(request, runtime.OwnerContext, token)
+            .ConfigureAwait(false);
+    }
+
     public async Task<(string Background, string SearchMode)> ReadExplorePreferencesAsync(
         CancellationToken token = default)
     {
@@ -117,7 +127,9 @@ internal sealed class V10HavenBrowserService
             {
                 Background = normalisedBackground,
                 SearchMode = normalisedMode,
-                DashboardSupplementaryStatisticsVisible = existing.DashboardSupplementaryStatisticsVisible
+                DashboardSupplementaryStatisticsVisible = existing.DashboardSupplementaryStatisticsVisible,
+                DashboardGeneratedContentEnabled = existing.DashboardGeneratedContentEnabled,
+                DashboardGeneratedLayoutEnabled = existing.DashboardGeneratedLayoutEnabled
             };
             await WriteStoredUnlockedAsync(stored, token).ConfigureAwait(false);
         }
@@ -146,7 +158,42 @@ internal sealed class V10HavenBrowserService
             {
                 Background = existing.Background,
                 SearchMode = existing.SearchMode,
-                DashboardSupplementaryStatisticsVisible = visible
+                DashboardSupplementaryStatisticsVisible = visible,
+                DashboardGeneratedContentEnabled = existing.DashboardGeneratedContentEnabled,
+                DashboardGeneratedLayoutEnabled = existing.DashboardGeneratedLayoutEnabled
+            };
+            await WriteStoredUnlockedAsync(stored, token).ConfigureAwait(false);
+        }
+        finally { _preferencesGate.Release(); }
+    }
+
+    public async Task<(bool GeneratedContent, bool GeneratedLayout)> ReadDashboardCustomisationAsync(
+        CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        await _preferencesGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var stored = await ReadStoredUnlockedAsync(token).ConfigureAwait(false);
+            return (stored.DashboardGeneratedContentEnabled, stored.DashboardGeneratedLayoutEnabled);
+        }
+        finally { _preferencesGate.Release(); }
+    }
+
+    public async Task SaveDashboardCustomisationAsync(bool generatedContent, bool generatedLayout,
+        CancellationToken token = default)
+    {
+        await _preferencesGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var existing = await ReadStoredUnlockedAsync(token).ConfigureAwait(false);
+            var stored = new StoredHavenPreferences
+            {
+                Background = existing.Background,
+                SearchMode = existing.SearchMode,
+                DashboardSupplementaryStatisticsVisible = existing.DashboardSupplementaryStatisticsVisible,
+                DashboardGeneratedContentEnabled = generatedContent,
+                DashboardGeneratedLayoutEnabled = generatedLayout
             };
             await WriteStoredUnlockedAsync(stored, token).ConfigureAwait(false);
         }

@@ -1,0 +1,82 @@
+{
+  "schema": "9to1.v10.1.product-host-verification/1.0",
+  "workflowId": "product.haven-dashboard-ui.customisation-freshness-generative",
+  "verifiedAt": "2026-12-25T05:23:22.133725+00:00",
+  "product": "Haven desktop (9to1), source-built Release from branch v10.1-shared-foundations under private Xvfb :97 1440x920x24 with Openbox; shared desktop and other workers' displays untouched",
+  "profile": "disposable HOME=/tmp/opencode/haven-dashcustom-home and HAVEN_DATA_DIR=/tmp/opencode/haven-dashcustom-profile",
+  "build": {
+    "command": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release -m:4 --nologo",
+    "result": "OK",
+    "exit_code": 0,
+    "warning_count": 1,
+    "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
+    "log": "docs/development/v10.1/evidence/product-haven-dashboard-customisation/desktop-release-build.txt"
+  },
+  "integration": {
+    "productService": "V10HavenBrowserService.ApplyDashboardCustomisationAsync consumes canonical V10Runtime.HavenDashboardCustomisation; generated content/layout choices persist in HAVEN_DATA_DIR/V10HavenBrowserPreferences.json independently of dashboard statistics, Explore background and shortcut preferences",
+    "surface": "Settings -> 9to1 Haven -> General -> Tabs & address -> Dashboard -> Customisation, live tile recovery and generative independence",
+    "pagePartial": "Haven.Desktop/Views/Pages/Home/HomeSettingsDestinationPage.V10HavenBrowser.cs",
+    "cui": "Haven.Desktop/Views/Pages/Home/HomeSettings.cui (home-settings-v10-dashboard-customisation)"
+  },
+  "workflow": [
+    "Launched source-built Haven Release with fresh disposable profile under private Xvfb :97 + Openbox; clicked Continue locally; opened Settings; searched 'tabs address'; opened Tabs & address and scrolled to Dashboard customisation.",
+    "Observed sole Home widget surface=True; Customise controls [Widget picker, Visibility, Order, Size, Pin, Lock]; widgets [Planner today, Pinned note, Recent files, Continue working, Progress, Briefing summary, Up next (former New Tab widget), Calendar (former New Tab widget)]; former New Tab types=True; locked Pinned note selectable/resists movement=True; layout save independently of Explore background and shortcut preferences; generated content=True/layout=False. Screenshot dashcustom-default.png.",
+    "Observed live tiles: Planner today Fresh Updated 09:20 with Open Planner; Continue working Stale Last known 09:15 with Retry; Briefing unread Error messages unavailable with Retry/last known kept visibly stale; Progress Fresh Updated 09:20 with Open source; scoped error/retry=True; refresh no repeat/false update=True.",
+    "Observed generated tile 'AI briefing tile | Sources: Planner today; Continue working | Updated 09:20', sources/time=True; proposal preview/revert strings and previewable/reversible=True.",
+    "Clicked Disable generated content: UI showed Enable generated content and status 'Generated content disabled independently; generated layout remains disabled. Enabling an AI briefing does not authorise dashboard rearrangement.' Preferences recorded DashboardGeneratedContentEnabled=false. Screenshot dashcustom-content-disabled.png.",
+    "Clicked Enable generated layout: UI showed Disable generated layout and status 'Generated layout enabled independently; generated content remains disabled. Layout suggestions grant no new source access; proposed arrangement remains previewable and reversible.' Preferences recorded DashboardGeneratedContentEnabled=false, DashboardGeneratedLayoutEnabled=true. Screenshot dashcustom-layout-enabled.png.",
+    "Killed and relaunched against the same profile; reopened Settings -> Tabs & address -> Dashboard and observed persisted Enable generated content / Disable generated layout buttons and generative content=False, layout=True. Screenshot dashcustom-persisted.png.",
+    "Clicked Customise widgets: status 'Customise exposes widget picker (8 widgets including Up next and Calendar former New Tab types), visibility, order, size, pin and lock. Locked Pinned note remains selectable while resisting movement. Dashboard layout saves independently of Explore background and shortcut preferences.' Screenshot dashcustom-widgets.png.",
+    "Clicked Try move locked widget: status 'Locked widget Pinned note remains selectable but resists movement.' Screenshot dashcustom-locked-widget.png.",
+    "Clicked Refresh live tiles: status 'Read-only refresh requested; no consequential actions repeated; absent source not marked updated. Last known values remain visibly stale with scoped Retry.' Screenshot dashcustom-refresh.png.",
+    "Clicked Retry stale tile: status 'Scoped Retry requested read-only for Continue working/Briefing sources; last known values remain visibly stale; no consequential action repeated and absent source not marked updated.' Screenshot dashcustom-retry.png.",
+    "Clicked Preview generated layout: status 'Preview: proposed arrangement moved Up next before Planner today; no layout applied yet. Revert proposal restores previous arrangement.' Proposal line showed preview active=True. Screenshot dashcustom-preview.png.",
+    "Clicked Revert layout proposal: status 'Revert proposal restores previous arrangement; preview acknowledged and no proposal applied.' Proposal line showed preview active=False. Screenshot dashcustom-revert.png."
+  ],
+  "preferencesObserved": {
+    "afterToggles": {
+      "Background": "Gradient: Ocean dawn",
+      "SearchMode": "Web Search",
+      "DashboardSupplementaryStatisticsVisible": true,
+      "DashboardGeneratedContentEnabled": false,
+      "DashboardGeneratedLayoutEnabled": true
+    },
+    "afterRelaunch": {
+      "Background": "Gradient: Ocean dawn",
+      "SearchMode": "Web Search",
+      "DashboardSupplementaryStatisticsVisible": true,
+      "DashboardGeneratedContentEnabled": false,
+      "DashboardGeneratedLayoutEnabled": true
+    }
+  },
+  "observed": {
+    "realSurfaceRendered": true,
+    "widgetPickerIncludesFormerNewTabTypes": true,
+    "lockedWidgetSelectableResistsMovement": true,
+    "generatedContentAndLayoutIndependentTogglesPersist": true,
+    "relaunchRestoredGeneratedChoices": true,
+    "liveTileFreshnessStaleErrorRetryDisplayed": true,
+    "refreshNoConsequentialRepeatOrFalseAbsentUpdate": true,
+    "scopedRetryKeepsLastKnownStale": true,
+    "layoutProposalPreviewAndRevert": true,
+    "finalDesktopLogFreeOfExceptionOrFailure": true
+  },
+  "screenshots": [
+    "dashcustom-default.png",
+    "dashcustom-content-disabled.png",
+    "dashcustom-layout-enabled.png",
+    "dashcustom-persisted.png",
+    "dashcustom-widgets.png",
+    "dashcustom-locked-widget.png",
+    "dashcustom-refresh.png",
+    "dashcustom-retry.png",
+    "dashcustom-preview.png",
+    "dashcustom-revert.png"
+  ],
+  "limitations": [
+    "This is the real Haven desktop Settings/Tabs & address Dashboard customisation subsection backed by canonical V10HavenDashboardCustomisationService, not the production browse://home/dashboard surface.",
+    "Actual pointer drag/drop, tile resizing/placement, lock enforcement in a real widget canvas, actual AI generation, actual source refresh network calls and applying a proposed layout arrangement were not exercised; the surface displays canonical targets/records and exercises preview/revert outcomes.",
+    "Persistence verified for generated content and generated layout choices across relaunch; other layout fields remain canonical service state, not local persisted layout editing.",
+    "Complete requirement acceptance and independent QA verification remain pending."
+  ]
+}
