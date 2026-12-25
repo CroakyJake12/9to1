@@ -2608,6 +2608,14 @@
       "V10-REQ-02328",
       "V10-REQ-02329",
       "V10-REQ-02330"
+    ],
+    "haven.connected-projects-library-composition": [
+      "V10-REQ-02331",
+      "V10-REQ-02333",
+      "V10-REQ-02334",
+      "V10-REQ-02335",
+      "V10-REQ-02336",
+      "V10-REQ-02337"
     ]
   },
   "product_checks": [

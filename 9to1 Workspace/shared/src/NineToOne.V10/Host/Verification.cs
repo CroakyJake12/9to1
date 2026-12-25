@@ -348,6 +348,7 @@ public sealed class VerificationRunner
         await Add(checks, "haven.dashboard-customisation-freshness-generative", HavenDashboardCustomisationFreshnessGenerativeAsync).ConfigureAwait(false);
         await Add(checks, "haven.briefing-destination-source-unread-availability", HavenBriefingDestinationSourceUnreadAvailabilityAsync).ConfigureAwait(false);
         await Add(checks, "haven.apps-hubs-catalogue-pinned-launcher-packages", HavenAppsHubsCataloguePinnedLauncherPackagesAsync).ConfigureAwait(false);
+        await Add(checks, "haven.connected-projects-library-composition", HavenConnectedProjectsLibraryCompositionAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -57443,6 +57444,164 @@ public sealed class VerificationRunner
         v.StandardHubsMissingWrongNamesChapterMappingMissingCountMembersHubChangeLosesSearchArrangement &&
         v.CustomHubsMissingSwitchNamesAddRemoveMembershipSingleHubRemovalUninstallsOffLosesCustom &&
         v.PackageSurfaceWrongActionsConflatedFailureNoReasonRecoveryUninstallScopeMissingOrImpliesDocumentDeletion;
+
+    private async Task<string> HavenConnectedProjectsLibraryCompositionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenLibraryView> LibraryAsync(HavenLibraryRequest request) =>
+            await rt.HavenLibrary.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await LibraryAsync(new HavenLibraryRequest("OpenLibrary")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven connected projects and Library composition, opening, favourites, availability and search" &&
+               all.Action == "OpenLibrary" && all.TabId == "tab-library" &&
+               all.HubName == "Develop" && all.ConnectedProjectTitle == "Water Cycle Project" &&
+               all.ConnectedProjectLinks.SequenceEqual(
+                   ["Code -> src/water-cycle (owner Code)", "Write -> notes/water-cycle.md (owner Write)",
+                    "Frame -> assets/water.png (owner Frame)", "Present -> decks/water-cycle.deck (owner Present)"],
+                   StringComparer.Ordinal) &&
+               all.SelectingResourceOpensOwnerCanonicalItem &&
+               all.HubProjectPresentationNoDuplicateRepositoryOrAssets &&
+               all.LibraryTitle == "Library" &&
+               all.LibraryDescription == "Your saved work across 9to1 apps." &&
+               all.LibraryViews.SequenceEqual(["Recent", "Favourites", "Shared"], StringComparer.Ordinal) &&
+               all.CurrentView == "Recent" && all.SearchLabel == "Search" && all.AppFilterLabel == "All apps" &&
+               all.LibraryColumns.SequenceEqual(
+                   ["Name", "App", "Location", "Availability", "Last opened"], StringComparer.Ordinal) &&
+               all.ColumnAlignmentConsistent && all.NarrowLayoutStacksSecondaryUnderName &&
+               all.LibraryRows.SequenceEqual(
+                   ["Water cycle notes | Write | app://Write/water-cycle?rev=4 | Saved locally | Last opened 09:20 | artifact-1",
+                    "Project board | Boards | app://Boards/water-cycle | Sync pending | Last opened yesterday | artifact-2",
+                    "Cloud deck | Present | cloud://Present/deck-9 | Cloud only | Last opened 3 days ago | artifact-3",
+                    "Missing source | Frame | app://Frame/missing | Source missing | Last opened 4 days ago | artifact-4",
+                    "Restricted document | Write | app://Write/restricted | Access denied | Last opened 5 days ago | artifact-5"],
+                   StringComparer.Ordinal) &&
+               all.MainRowOpensThroughOwningApp && all.AppIconAndLocationVisibleBeforeOpening &&
+               all.LibraryOwnsNoEditableCopy &&
+               all.RenameMoveIdentityResolution == "Rename or move resolves artifact identity, not only a stale filename" &&
+               all.RenameMoveResolvesByIdentityNotFilenameOnly &&
+               all.FavouriteControl == "Add or remove favourite without moving the artifact" &&
+               all.FavouriteDoesNotMoveArtifact &&
+               all.SharedItems.SequenceEqual(
+                   ["Shared project board | Boards | owner user:local-owner | shared with user:second@example.com | accessible",
+                    "Revoked document | Write | previously shared | now access denied | previews and metadata removed"],
+                   StringComparer.Ordinal) &&
+               all.SharedOnlyDiscoverableAccessible &&
+               all.RevocationRemovesProtectedPreviewsMetadata &&
+               all.RevocationAvoidsFalseEmptyDocumentReplacement &&
+               all.RevocationOutcome == "Revoked item removed from Shared previews and metadata; no false empty-document replacement created" &&
+               all.AvailabilityStates.SequenceEqual(
+                   ["Saved locally", "Synced", "Sync pending", "Cloud only", "Source missing", "Access denied"],
+                   StringComparer.Ordinal) &&
+               all.AvailabilityRecoveryRoutes.SequenceEqual(
+                   ["Cloud only -> Download and open", "Source missing -> Locate source or remove reference",
+                    "Access denied -> Request access"], StringComparer.Ordinal) &&
+               all.DistinctAvailabilityStates && all.OfflineShowsCachedOrLocalTruthful &&
+               all.OpenDisabledWhenUnavailableWithoutDownloadOrRecovery &&
+               all.SearchQuery == "water" &&
+               all.SearchResults.SequenceEqual(
+                   ["Water cycle notes | Write | app://Write/water-cycle?rev=4 | Saved locally | Last opened 09:20 | artifact-1"],
+                   StringComparer.Ordinal) &&
+               !all.SearchHasNoResults && !all.IndexFailed &&
+               all.NoResultsMessage == "No results; query retained and Reset filters offered" &&
+               all.IndexFailureMessage == "Search index failure: search failed; this is not proof you have no files" &&
+               all.SearchAppFilterVisibleAuthorisedIndex && all.ContextualAgentUsesSamePermittedSources &&
+               all.NoResultsRetainsQueryOffersReset && all.IndexFailureDistinctNotProofNoFiles &&
+               all.HavenLibrarySectionDeclared && libraryAll(all) && libraryClean(all),
+            "Connected projects/Library did not satisfy hub connected-project title/real owner links/canonical open/no duplicate repository-or-assets; Library title/description/Recent-Favourites-Shared/Search+App filter/columns aligned/narrow secondary stacked; owning-app row open/icon/location visible/no editable copy/rename-move identity not filename; favourite add-remove without move/shared discoverable accessible/revocation removes protected previews+metadata no false empty-document replacement; distinct Saved locally/Synced/Sync pending/Cloud only/Source missing/Access denied with truthful offline/open gating+download or recovery; or authorised search/App filter/contextual Agent same permitted sources/no-results query retained+Reset filters/index failure says failed not proof no files");
+
+        var noResults = await LibraryAsync(new HavenLibraryRequest("SearchLibrary",
+            SearchQuery: "zzz", SearchResults: [], SearchHasNoResults: true)).ConfigureAwait(false);
+        Expect(noResults.SearchHasNoResults && noResults.SearchResults.Count == 0 &&
+               noResults.NoResultsMessage.Contains("query retained", StringComparison.OrdinalIgnoreCase) &&
+               noResults.NoResultsMessage.Contains("Reset filters", StringComparison.OrdinalIgnoreCase) &&
+               libraryAll(noResults) && libraryClean(noResults),
+            "Library no-results state did not retain the query and offer Reset filters");
+
+        var indexFailed = await LibraryAsync(new HavenLibraryRequest("SearchLibrary",
+            SearchQuery: "water", SearchResults: [], IndexFailed: true)).ConfigureAwait(false);
+        Expect(indexFailed.IndexFailed && indexFailed.SearchResults.Count == 0 &&
+               indexFailed.IndexFailureMessage.Contains("failed", StringComparison.OrdinalIgnoreCase) &&
+               indexFailed.IndexFailureMessage.Contains("not proof", StringComparison.OrdinalIgnoreCase) &&
+               libraryAll(indexFailed) && libraryClean(indexFailed),
+            "Library index failure was not distinct from proof of no files");
+
+        var wrong = await LibraryAsync(new HavenLibraryRequest("",
+            TabId: "",
+            HubName: "",
+            ConnectedProjectTitle: "",
+            ConnectedProjectLinks: [],
+            SelectingResourceOpensOwnerCanonicalItem: false,
+            HubProjectPresentationNoDuplicateRepositoryOrAssets: false,
+            LibraryTitle: "",
+            LibraryDescription: "",
+            LibraryViews: [],
+            CurrentView: "",
+            SearchLabel: "",
+            AppFilterLabel: "",
+            LibraryColumns: [],
+            ColumnAlignmentConsistent: false,
+            NarrowLayoutStacksSecondaryUnderName: false,
+            LibraryRows: [],
+            MainRowOpensThroughOwningApp: false,
+            AppIconAndLocationVisibleBeforeOpening: false,
+            LibraryOwnsNoEditableCopy: false,
+            RenameMoveIdentityResolution: "",
+            RenameMoveResolvesByIdentityNotFilenameOnly: false,
+            FavouriteControl: "",
+            FavouriteDoesNotMoveArtifact: false,
+            SharedItems: [],
+            SharedOnlyDiscoverableAccessible: false,
+            RevocationRemovesProtectedPreviewsMetadata: false,
+            RevocationAvoidsFalseEmptyDocumentReplacement: false,
+            RevocationOutcome: "",
+            AvailabilityStates: [],
+            AvailabilityRecoveryRoutes: [],
+            DistinctAvailabilityStates: false,
+            OfflineShowsCachedOrLocalTruthful: false,
+            OpenDisabledWhenUnavailableWithoutDownloadOrRecovery: false,
+            SearchQuery: "",
+            SearchResults: [],
+            SearchHasNoResults: false,
+            IndexFailed: false,
+            NoResultsMessage: "",
+            IndexFailureMessage: "",
+            SearchAppFilterVisibleAuthorisedIndex: false,
+            ContextualAgentUsesSamePermittedSources: false,
+            NoResultsRetainsQueryOffersReset: false,
+            IndexFailureDistinctNotProofNoFiles: false))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.LibraryTitle.Length == 0 &&
+               !libraryAll(wrong) && libraryRejected(wrong),
+            "Blank/partial connected-project/Library fields or prohibited missing title/links/owner canonical open/duplicate repo-assets, missing Library title/description/views/search/filter/columns/alignment/narrow stack, wrong owner/icon/location/editable copy/rename-move filename, favourite moving/unshared unauthorised/revocation leak or false replacement, conflated availability/offline untruthful/open without recovery, or unauthorised search/lost query/index failure as no files/agent unpermitted sources were treated as valid");
+
+        return "Connected hub projects and Library: a hub's connected-project area shows the project title and real app/resource links; selecting Code, Write, Frame or another resource opens that canonical item in its owner, and hub presentation creates no second source repository or duplicated assets. Library shows its title and identity-oriented description above Recent, Favourites and Shared views, with Search and an App filter above columns Name, App, Location, Availability and Last opened; column alignment stays consistent and narrow layouts stack secondary details under the item name. The main row opens the artifact through its actual owning app with icon/location visible before opening; Library indexes saved work without owning another editable copy, and rename/move resolves artifact identity rather than a stale filename. Favourite adds or removes without moving the artifact; Shared includes only discoverable authorised items; revocation removes protected previews and metadata without a false empty-document replacement. Saved locally, Synced, Sync pending, Cloud only, Source missing and Access denied remain distinct; offline shows truthful cached/local entries and Open is gated when bytes/owner are unavailable until download or recovery. Conventional search and App filter operate on the visible authorised index, contextual Agent uses the same permitted sources, no results retain the query and offer Reset filters, and index failure says search failed rather than proving the user has no files. Validation certified";
+    }
+
+    private static bool libraryAll(HavenLibraryView v) =>
+        v.HavenLibrarySectionDeclared &&
+        v.HubConnectedProjectTitleLinksOwnerCanonicalOpenNoDuplicateRepositoryOrAssetsSatisfied &&
+        v.LibraryTitleDescriptionRecentFavouritesSharedSearchAppFilterColumnsAlignmentNarrowStackSatisfied &&
+        v.MainRowOwningAppIconLocationVisibleNoEditableCopyRenameMoveIdentityNotFilenameSatisfied &&
+        v.FavouriteAddRemoveWithoutMoveSharedDiscoverableAccessibleRevocationRemovesPreviewsNoFalseEmptySatisfied &&
+        v.DistinctAvailabilitySavedSyncedPendingCloudMissingDeniedOfflineTruthfulOpenGateDownloadRecoverySatisfied &&
+        v.SearchAppFilterVisibleAuthorisedIndexContextualAgentPermittedNoResultsQueryResetIndexFailureNotProofNoFilesSatisfied;
+
+    private static bool libraryClean(HavenLibraryView v) =>
+        !v.HubConnectedProjectsMissingTitleLinksWrongOwnerDuplicatesRepositoryOrAssets &&
+        !v.LibraryCompositionMissingTitleDescriptionViewsSearchFilterColumnsAlignmentOrNarrowStack &&
+        !v.OpeningWrongOwnerMissingIconLocationOwnsCopyRenameMoveFilenameOnly &&
+        !v.FavouriteMovesArtifactSharedUnauthorisedRevocationKeepsPreviewOrFalseEmptyReplacement &&
+        !v.AvailabilityStatesConflatedOfflineUntruthfulOrOpenEnabledUnavailableWithoutRecovery &&
+        !v.SearchUnauthorisedNoResultsLosesQueryIndexFailureClaimsNoFilesOrAgentUsesUnpermittedSources;
+
+    private static bool libraryRejected(HavenLibraryView v) =>
+        v.HubConnectedProjectsMissingTitleLinksWrongOwnerDuplicatesRepositoryOrAssets &&
+        v.LibraryCompositionMissingTitleDescriptionViewsSearchFilterColumnsAlignmentOrNarrowStack &&
+        v.OpeningWrongOwnerMissingIconLocationOwnsCopyRenameMoveFilenameOnly &&
+        v.FavouriteMovesArtifactSharedUnauthorisedRevocationKeepsPreviewOrFalseEmptyReplacement &&
+        v.AvailabilityStatesConflatedOfflineUntruthfulOrOpenEnabledUnavailableWithoutRecovery &&
+        v.SearchUnauthorisedNoResultsLosesQueryIndexFailureClaimsNoFilesOrAgentUsesUnpermittedSources;
 
     private async Task<string> McpConnectorsAsync()
     {
