@@ -39,6 +39,7 @@ internal sealed record V10GuardianReviewView(
     string DecisionMaker,
     string Outcome,
     string Scope,
+    DateTimeOffset OccurredAt,
     string OccurredSummary,
     string ReceiptDetail,
     bool IsApproval);
@@ -316,6 +317,7 @@ internal sealed class V10GuardianService
             item.Actor.PrincipalId,
             item.Outcome,
             scope,
+            item.OccurredAt,
             FormatTime(item.OccurredAt),
             receipt,
             approval);

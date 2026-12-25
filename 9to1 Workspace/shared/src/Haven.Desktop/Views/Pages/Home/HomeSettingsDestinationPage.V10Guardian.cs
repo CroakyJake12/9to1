@@ -23,6 +23,8 @@ internal sealed partial class HomeSettingsDestinationPage
     private string? _v10GuardianMessage;
     private string _v10GuardianTab = "granted";
     private bool _v10GuardianHistoryOpen;
+    private string _v10GuardianHistoryRange = "all";
+    private string _v10GuardianHistoryScope = string.Empty;
     private string? _v10GuardianSelectedId;
     private string? _v10GuardianSelectedReviewId;
     private string? _v10GuardianNarrowId;
@@ -30,7 +32,9 @@ internal sealed partial class HomeSettingsDestinationPage
     private static bool IsV10GuardianCommand(string command) => command is
         "SettingsV10GuardianTab" or "SettingsV10GuardianHistory" or "SettingsV10GuardianRefresh" or
         "SettingsV10GuardianSelectGrant" or "SettingsV10GuardianRevoke" or "SettingsV10GuardianBlock" or
-        "SettingsV10GuardianSelectReview" or "SettingsV10GuardianNarrow" or "SettingsV10GuardianNarrowToggle" or
+        "SettingsV10GuardianSelectReview" or "SettingsV10GuardianReviewRange" or
+        "SettingsV10GuardianReviewScope" or "SettingsV10GuardianReviewClearFilters" or
+        "SettingsV10GuardianNarrow" or "SettingsV10GuardianNarrowToggle" or
         "SettingsV10GuardianNarrowSave" or "SettingsV10GuardianNarrowCancel";
 
     private void RegisterV10GuardianControls()
@@ -49,7 +53,9 @@ internal sealed partial class HomeSettingsDestinationPage
             return false;
         return command switch
         {
-            "SettingsV10GuardianTab" or "SettingsV10GuardianHistory" or "SettingsV10GuardianRefresh" => true,
+            "SettingsV10GuardianTab" or "SettingsV10GuardianHistory" or "SettingsV10GuardianRefresh" or
+                "SettingsV10GuardianReviewRange" or "SettingsV10GuardianReviewScope" or
+                "SettingsV10GuardianReviewClearFilters" => true,
             "SettingsV10GuardianSelectGrant" => !_v10GuardianBusy && _v10GuardianSnapshot is not null,
             "SettingsV10GuardianSelectReview" => !_v10GuardianBusy && _v10GuardianSnapshot is not null,
             "SettingsV10GuardianRevoke" or "SettingsV10GuardianBlock" or "SettingsV10GuardianNarrow" =>
@@ -90,8 +96,27 @@ internal sealed partial class HomeSettingsDestinationPage
                 _loader.RefreshBindings();
                 return Task.CompletedTask;
             case "SettingsV10GuardianSelectReview":
-                if (parameter is string review && _v10GuardianSnapshot?.ReviewHistory.Any(item => item.EventId == review) == true)
+                if (parameter is string review && FilteredV10ReviewHistory(_v10GuardianSnapshot).Any(item => item.EventId == review))
                     _v10GuardianSelectedReviewId = review;
+                RefreshV10GuardianBindings();
+                _loader.RefreshBindings();
+                return Task.CompletedTask;
+            case "SettingsV10GuardianReviewRange":
+                if (parameter is string range && range is ("all" or "1h" or "24h" or "7d" or "30d"))
+                    _v10GuardianHistoryRange = range;
+                RefreshV10GuardianBindings();
+                _loader.RefreshBindings();
+                return Task.CompletedTask;
+            case "SettingsV10GuardianReviewScope":
+                var reviewScope = parameter as string ?? string.Empty;
+                if (reviewScope.Length == 0 || _v10GuardianSnapshot?.ReviewHistory.Any(item => string.Equals(item.Scope, reviewScope, StringComparison.Ordinal)) == true)
+                    _v10GuardianHistoryScope = reviewScope;
+                RefreshV10GuardianBindings();
+                _loader.RefreshBindings();
+                return Task.CompletedTask;
+            case "SettingsV10GuardianReviewClearFilters":
+                _v10GuardianHistoryRange = "all";
+                _v10GuardianHistoryScope = string.Empty;
                 RefreshV10GuardianBindings();
                 _loader.RefreshBindings();
                 return Task.CompletedTask;
@@ -252,6 +277,11 @@ internal sealed partial class HomeSettingsDestinationPage
             _bindings.Set("SettingsV10DetailScopes", Array.Empty<object>());
             _bindings.Set("SettingsV10NarrowScopes", Array.Empty<object>());
             _bindings.Set("SettingsV10GuardianReviewRows", Array.Empty<object>());
+            _bindings.Set("SettingsV10ReviewRangeRows", Array.Empty<object>());
+            _bindings.Set("SettingsV10ReviewScopeRows", Array.Empty<object>());
+            _bindings.Set("SettingsV10GuardianReviewSummary", string.Empty);
+            _bindings.Set("SettingsV10GuardianReviewEmpty", string.Empty);
+            _bindings.Set("SettingsV10GuardianHistoryFilterClearVisible", false);
             _bindings.Set("SettingsV10GuardianStatus", string.Empty);
             _bindings.Set("SettingsV10GuardianEmpty", string.Empty);
             _bindings.Set("SettingsV10GuardianNoGrants", false);
@@ -363,7 +393,31 @@ internal sealed partial class HomeSettingsDestinationPage
             _bindings.Set("SettingsV10NarrowPreview", string.Empty);
         }
 
-        var history = snapshot?.ReviewHistory ?? [];
+        var allHistory = snapshot?.ReviewHistory ?? [];
+        var scopes = allHistory.Select(item => item.Scope).Where(scope => !string.IsNullOrWhiteSpace(scope))
+            .Distinct(StringComparer.Ordinal).OrderBy(scope => scope, StringComparer.Ordinal).ToArray();
+        if (_v10GuardianHistoryScope.Length > 0 && !scopes.Contains(_v10GuardianHistoryScope, StringComparer.Ordinal))
+            _v10GuardianHistoryScope = string.Empty;
+        _bindings.Set("SettingsV10ReviewRangeRows", new[]
+        {
+            ReviewRangeRow("all", "All time"),
+            ReviewRangeRow("1h", "Last hour"),
+            ReviewRangeRow("24h", "Last 24 hours"),
+            ReviewRangeRow("7d", "Last 7 days"),
+            ReviewRangeRow("30d", "Last 30 days")
+        });
+        _bindings.Set("SettingsV10ReviewScopeRows", new[] { ReviewScopeRow(string.Empty, "All scopes") }
+            .Concat(scopes.Select(scope => ReviewScopeRow(scope, scope))).ToArray());
+        var history = FilteredV10ReviewHistory(snapshot);
+        if (_v10GuardianSelectedReviewId is { } selectedReview && history.All(item => item.EventId != selectedReview))
+            _v10GuardianSelectedReviewId = null;
+        _bindings.Set("SettingsV10GuardianHistoryFilterClearVisible",
+            _v10GuardianHistoryRange != "all" || _v10GuardianHistoryScope.Length > 0);
+        _bindings.Set("SettingsV10GuardianReviewSummary", snapshot is null ? string.Empty
+            : $"Showing {history.Count} of {allHistory.Count} recorded review and grant decision(s).");
+        _bindings.Set("SettingsV10GuardianReviewEmpty", allHistory.Count == 0
+            ? "No recorded review or grant decisions yet."
+            : "No recorded reviews match the current time and scope filters.");
         _bindings.Set("SettingsV10GuardianReviewRows", history.Select(review => new Dictionary<string, object?>
         {
             ["Key"] = review.EventId,
@@ -376,6 +430,38 @@ internal sealed partial class HomeSettingsDestinationPage
         }).ToArray());
         _bindings.Set("SettingsV10GuardianNoReview", snapshot is not null && history.Count == 0);
     }
+
+    private IReadOnlyList<V10GuardianReviewView> FilteredV10ReviewHistory(V10GuardianSnapshot? snapshot)
+    {
+        var history = snapshot?.ReviewHistory ?? [];
+        if (history.Count == 0) return history;
+        DateTimeOffset? cutoff = _v10GuardianHistoryRange switch
+        {
+            "1h" => snapshot!.At.AddHours(-1),
+            "24h" => snapshot!.At.AddHours(-24),
+            "7d" => snapshot!.At.AddDays(-7),
+            "30d" => snapshot!.At.AddDays(-30),
+            _ => null
+        };
+        return history.Where(item =>
+            (cutoff is null || item.OccurredAt >= cutoff) &&
+            (_v10GuardianHistoryScope.Length == 0 ||
+             string.Equals(item.Scope, _v10GuardianHistoryScope, StringComparison.Ordinal))).ToArray();
+    }
+
+    private Dictionary<string, object?> ReviewRangeRow(string key, string label) => new()
+    {
+        ["Key"] = key,
+        ["Label"] = label,
+        ["Selected"] = string.Equals(_v10GuardianHistoryRange, key, StringComparison.Ordinal)
+    };
+
+    private Dictionary<string, object?> ReviewScopeRow(string key, string label) => new()
+    {
+        ["Key"] = key,
+        ["Label"] = label,
+        ["Selected"] = string.Equals(_v10GuardianHistoryScope, key, StringComparison.Ordinal)
+    };
 
     private static Dictionary<string, object?> ApprovalLevelRow(
         Haven.Application.ConversationApprovalLevel current,
@@ -432,7 +518,7 @@ internal sealed partial class HomeSettingsDestinationPage
         if (_v10GuardianSelectedId is null || all.All(grant => grant.GrantId != _v10GuardianSelectedId))
             _v10GuardianSelectedId = snapshot.Grants.FirstOrDefault()?.GrantId ?? snapshot.BlockedCallers.FirstOrDefault()?.GrantId;
         if (_v10GuardianNarrowId is { } narrow && all.All(grant => grant.GrantId != narrow)) _v10GuardianNarrowId = null;
-        if (_v10GuardianSelectedReviewId is { } review && snapshot.ReviewHistory.All(item => item.EventId != review))
+        if (_v10GuardianSelectedReviewId is { } review && FilteredV10ReviewHistory(snapshot).All(item => item.EventId != review))
             _v10GuardianSelectedReviewId = null;
     }
 

@@ -7,6 +7,8 @@
     <Action name="SettingsV10GuardianTabDefaults" command="SettingsV10GuardianTab" parameter="defaults" />
     <Action name="SettingsV10GuardianSelectGrant" command="SettingsV10GuardianSelectGrant" parameter="{Binding grant.Key}" />
     <Action name="SettingsV10GuardianSelectReview" command="SettingsV10GuardianSelectReview" parameter="{Binding review.Key}" />
+    <Action name="SettingsV10GuardianReviewRange" command="SettingsV10GuardianReviewRange" parameter="{Binding range.Key}" />
+    <Action name="SettingsV10GuardianReviewScope" command="SettingsV10GuardianReviewScope" parameter="{Binding reviewScope.Key}" />
     <Action name="SettingsV10GuardianNarrowToggle" command="SettingsV10GuardianNarrowToggle" parameter="{Binding scope.Key}" />
     <Action name="SettingsV10CompactionSelect" command="SettingsV10CompactionSelect" parameter="{Binding strategy.Key}" />
     <Action name="SettingsV10ActiveWorkSelect" command="SettingsV10ActiveWorkSelect" parameter="{Binding work.Key}" />
@@ -316,7 +318,29 @@
                   <Text Text="Review history" FontSize="18" FontRole="SectionTitle" />
                   <Text Text="Approval decisions, grant issuance and revocations recorded by Guardian. Opening an entry shows the concrete request and receipt as recorded at that time; an already consumed approval never becomes reusable by reopening it."
                         FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                  <Text id="home-settings-v10-history-empty" Text="No recorded review or grant decisions yet."
+                  <Container id="home-settings-v10-history-filters" Type="Vertical Stack" CellGap="6" Margin="0 4 0 0">
+                    <Text Text="Time range" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Container Type="Wrap" CellGap="6">
+                      <Repeat id="home-settings-v10-review-ranges" Source="{Binding SettingsV10ReviewRangeRows}" As="range" Key="{Binding range.Key}">
+                        <Button id="home-settings-v10-review-range" Action="SettingsV10GuardianReviewRange"
+                                Content="{Binding range.Label}" Selected="{Binding range.Selected, fallback=false}"
+                                CornerRadius="15" Padding="11 6" />
+                      </Repeat>
+                    </Container>
+                    <Text Text="Scope" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Container Type="Wrap" CellGap="6">
+                      <Repeat id="home-settings-v10-review-scopes" Source="{Binding SettingsV10ReviewScopeRows}" As="reviewScope" Key="{Binding reviewScope.Key}">
+                        <Button id="home-settings-v10-review-scope" Action="SettingsV10GuardianReviewScope"
+                                Content="{Binding reviewScope.Label}" Selected="{Binding reviewScope.Selected, fallback=false}"
+                                CornerRadius="15" Padding="11 6" />
+                      </Repeat>
+                      <Button id="home-settings-v10-review-clear" Action="SettingsV10GuardianReviewClearFilters"
+                              Content="Clear filters" IsVisible="{Binding SettingsV10GuardianHistoryFilterClearVisible, fallback=false}" />
+                    </Container>
+                    <Text id="home-settings-v10-history-summary" Text="{Binding SettingsV10GuardianReviewSummary}"
+                          FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  </Container>
+                  <Text id="home-settings-v10-history-empty" Text="{Binding SettingsV10GuardianReviewEmpty}"
                         IsVisible="{Binding SettingsV10GuardianNoReview, fallback=false}" Margin="0 8"
                         FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   <Repeat id="home-settings-v10-review-rows" Source="{Binding SettingsV10GuardianReviewRows}" As="review" Key="{Binding review.Key}">
