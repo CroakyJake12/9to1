@@ -345,6 +345,7 @@ public sealed class VerificationRunner
         await Add(checks, "haven.newtab-sidebar-navigation", HavenNewTabSidebarNavigationAsync).ConfigureAwait(false);
         await Add(checks, "haven.explore-newtab-composition", HavenExploreNewTabCompositionAsync).ConfigureAwait(false);
         await Add(checks, "haven.dashboard-layout-attention-continue-progress", HavenDashboardLayoutAttentionContinueProgressAsync).ConfigureAwait(false);
+        await Add(checks, "haven.dashboard-customisation-freshness-generative", HavenDashboardCustomisationFreshnessGenerativeAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -57055,6 +57056,101 @@ public sealed class VerificationRunner
         v.AttentionMissingNameExplanationPrimaryActionWrongOwnerOrDismissAnswersGrantsCompletes &&
         v.ContinueWorkingMissingTitleOwnerLocationLastOpenedSaveAvailabilityCanonicalOpenMissingDeniedOutcomeOrCreatesEmptyReplacement &&
         v.PlannerRecordsTimezoneDifferProgressMissingSourcePeriodConflatesMeasuredPlanGoalOrStatisticNotExplainable;
+
+    private async Task<string> HavenDashboardCustomisationFreshnessGenerativeAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenDashboardCustomisationView> CustomAsync(HavenDashboardCustomisationRequest request) =>
+            await rt.HavenDashboardCustomisation.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await CustomAsync(new HavenDashboardCustomisationRequest("OpenDashboardCustomisation")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven Dashboard customisation, freshness and generative layout" &&
+               all.Action == "OpenDashboardCustomisation" &&
+               all.TabId == "tab-dashboard" &&
+               all.DashboardSoleHomeWidgetSurface &&
+               all.CustomiseControls.SequenceEqual(
+                   ["Widget picker", "Visibility", "Order", "Size", "Pin", "Lock"], StringComparer.Ordinal) &&
+               all.AvailableWidgets.SequenceEqual(
+                   ["Planner today", "Pinned note", "Recent files", "Continue working", "Progress", "Briefing summary",
+                    "Up next (former New Tab widget)", "Calendar (former New Tab widget)"],
+                   StringComparer.Ordinal) &&
+               all.WidgetPickerIncludesSupportedFormerNewTabTypes &&
+               all.LockedWidget == "Pinned note" &&
+               all.LockedWidgetRemainsSelectableWhileResistingMovement &&
+               all.DashboardLayoutSave == "Saved dashboard layout revision 3 independently; Explore background and shortcut preferences unchanged" &&
+               all.DashboardLayoutIndependentOfExploreBackgroundAndShortcuts &&
+               all.LiveTiles.SequenceEqual(
+                   ["Planner today | Fresh | Updated 09:20 | Source Planner | Open Planner",
+                    "Continue working | Stale | Last known 09:15 | Source owner apps | Retry",
+                    "Briefing unread | Error | Source messages unavailable | Retry; last known value kept visibly stale",
+                    "Progress | Fresh | Updated 09:20 | Source Study Space and Spaces Tasks | Open source"],
+                   StringComparer.Ordinal) &&
+               all.EachLiveTileRetainsSourceFreshnessAndScopedErrorOrRetry &&
+               all.LastKnownValueRemainsVisiblyStale &&
+               all.RefreshDoesNotRepeatConsequentialActions &&
+               all.RefreshDoesNotClaimAbsentSourceCompletedNewUpdate &&
+               all.RefreshResult == "Read-only refresh requested; no consequential actions repeated; absent source not marked updated" &&
+               all.GeneratedContentEnabled && !all.GeneratedLayoutEnabled &&
+               all.GeneratedContentAndGeneratedLayoutIndependent &&
+               all.EnablingBriefingDoesNotAuthoriseRearrange &&
+               all.EnablingLayoutSuggestionsDoesNotGrantNewSourceAccess &&
+               all.GeneratedTile == "AI briefing tile | Sources: Planner today; Continue working | Updated 09:20" &&
+               all.GeneratedTileIdentifiesSourcesAndUpdateTime &&
+               all.LayoutProposalPreview == "Preview: proposed arrangement moved Up next before Planner today; no layout applied yet" &&
+               all.LayoutProposalRevert == "Revert proposal restores previous arrangement" &&
+               all.ProposedArrangementPreviewableAndReversible &&
+               all.HavenDashboardCustomisationSectionDeclared &&
+               dashboardCustomAll(all) && dashboardCustomClean(all),
+            "Haven Dashboard customisation did not satisfy Dashboard as sole Home widget surface with Customise widget picker/visibility/order/size/pin/lock and supported former New Tab widget types, locked widget selectable while resisting movement, dashboard layout saving independently of Explore background/shortcut preferences; live tile source freshness/scoped error or retry, visibly stale last-known value, refresh not repeating consequential actions or claiming absent source updated; or independent generated content/generated layout choices where briefing does not authorise rearrangement, layout suggestions grant no source access, generated tile names sources+update time and proposed arrangement previewable/reversible");
+
+        var wrong = await CustomAsync(new HavenDashboardCustomisationRequest("",
+            TabId: "",
+            DashboardSoleHomeWidgetSurface: false,
+            CustomiseControls: [],
+            AvailableWidgets: [],
+            WidgetPickerIncludesSupportedFormerNewTabTypes: false,
+            LockedWidget: "",
+            LockedWidgetRemainsSelectableWhileResistingMovement: false,
+            DashboardLayoutSave: "",
+            DashboardLayoutIndependentOfExploreBackgroundAndShortcuts: false,
+            LiveTiles: [],
+            EachLiveTileRetainsSourceFreshnessAndScopedErrorOrRetry: false,
+            LastKnownValueRemainsVisiblyStale: false,
+            RefreshDoesNotRepeatConsequentialActions: false,
+            RefreshDoesNotClaimAbsentSourceCompletedNewUpdate: false,
+            RefreshResult: "",
+            GeneratedContentAndGeneratedLayoutIndependent: false,
+            EnablingBriefingDoesNotAuthoriseRearrange: false,
+            EnablingLayoutSuggestionsDoesNotGrantNewSourceAccess: false,
+            GeneratedTile: "",
+            GeneratedTileIdentifiesSourcesAndUpdateTime: false,
+            LayoutProposalPreview: "",
+            LayoutProposalRevert: "",
+            ProposedArrangementPreviewableAndReversible: false))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.LockedWidget.Length == 0 &&
+               !dashboardCustomAll(wrong) && dashboardCustomRejected(wrong),
+            "Blank/partial Dashboard customisation fields or prohibited non-sole surface/missing controls-picker-former New Tab/locked widget not selectable or moves/layout tied to Explore, live tiles missing freshness-error-retry/stale last-known/refresh repeating actions or claiming absent updated, or generative choices not independent/briefing rearranging/layout granting source access/generated tile missing sources+time/proposal not previewable or reversible were treated as valid");
+
+        return "Haven Dashboard customisation, freshness and generative layout: Dashboard is the sole Home widget surface; Customise exposes widget picker, visibility, order, size, pin and lock controls including supported former New Tab widget types. Locked widgets remain selectable while resisting movement, and Dashboard layout saves independently of Explore background and shortcut preferences. Each live tile retains source freshness and a scoped error or retry when data cannot update; last known values may remain visibly stale, and Dashboard refresh repeats no consequential actions nor claims an absent source completed a new update. Customisation provides independent choices for generated content and generated layout: enabling an AI briefing does not authorise rearrangement of the dashboard, enabling layout suggestions grants no new source access, a generated tile identifies its sources and update time, and a proposed arrangement remains previewable and reversible. Validation certified";
+    }
+
+    private static bool dashboardCustomAll(HavenDashboardCustomisationView v) =>
+        v.HavenDashboardCustomisationSectionDeclared &&
+        v.DashboardSoleWidgetSurfaceCustomisePickerVisibilityOrderSizePinLockFormerNewTabLockedSelectableResistsIndependentSaveSatisfied &&
+        v.FreshnessScopedErrorRetryStaleLastKnownRefreshNoConsequentialRepeatNoFalseAbsentUpdateSatisfied &&
+        v.GenerativeContentLayoutIndependentBriefingNotRearrangeLayoutNotGrantAccessGeneratedSourcesTimePreviewReversibleSatisfied;
+
+    private static bool dashboardCustomClean(HavenDashboardCustomisationView v) =>
+        !v.DashboardNotSoleSurfaceMissingControlsPickerFormerNewTabLockedNotSelectableOrMovesOrLayoutDependsExplore &&
+        !v.LiveTilesMissingFreshnessErrorRetryStaleLastKnownRefreshRepeatsActionsOrClaimsAbsentUpdated &&
+        !v.GenerativeChoicesNotIndependentBriefingRearrangesLayoutGrantsAccessGeneratedMissingSourcesTimeProposalNotPreviewableReversible;
+
+    private static bool dashboardCustomRejected(HavenDashboardCustomisationView v) =>
+        v.DashboardNotSoleSurfaceMissingControlsPickerFormerNewTabLockedNotSelectableOrMovesOrLayoutDependsExplore &&
+        v.LiveTilesMissingFreshnessErrorRetryStaleLastKnownRefreshRepeatsActionsOrClaimsAbsentUpdated &&
+        v.GenerativeChoicesNotIndependentBriefingRearrangesLayoutGrantsAccessGeneratedMissingSourcesTimeProposalNotPreviewableReversible;
 
     private async Task<string> McpConnectorsAsync()
     {

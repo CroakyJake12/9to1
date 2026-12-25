@@ -1,0 +1,75 @@
+namespace NineToOne.V10.Contracts;
+
+/// <summary>Dashboard customisation, tile freshness/error retry and generative
+/// content/layout independence contracts.</summary>
+public sealed record HavenDashboardCustomisationRequest(
+    string Action = "OpenDashboardCustomisation",
+    string TabId = "tab-dashboard",
+    bool DashboardSoleHomeWidgetSurface = true,
+    IReadOnlyList<string>? CustomiseControls = null,
+    IReadOnlyList<string>? AvailableWidgets = null,
+    bool WidgetPickerIncludesSupportedFormerNewTabTypes = true,
+    string LockedWidget = "Pinned note",
+    bool LockedWidgetRemainsSelectableWhileResistingMovement = true,
+    string DashboardLayoutSave = "Saved dashboard layout revision 3 independently; Explore background and shortcut preferences unchanged",
+    bool DashboardLayoutIndependentOfExploreBackgroundAndShortcuts = true,
+    IReadOnlyList<string>? LiveTiles = null,
+    bool EachLiveTileRetainsSourceFreshnessAndScopedErrorOrRetry = true,
+    bool LastKnownValueRemainsVisiblyStale = true,
+    bool RefreshDoesNotRepeatConsequentialActions = true,
+    bool RefreshDoesNotClaimAbsentSourceCompletedNewUpdate = true,
+    string RefreshResult = "Read-only refresh requested; no consequential actions repeated; absent source not marked updated",
+    bool GeneratedContentEnabled = true,
+    bool GeneratedLayoutEnabled = false,
+    bool GeneratedContentAndGeneratedLayoutIndependent = true,
+    bool EnablingBriefingDoesNotAuthoriseRearrange = true,
+    bool EnablingLayoutSuggestionsDoesNotGrantNewSourceAccess = true,
+    string GeneratedTile = "AI briefing tile | Sources: Planner today; Continue working | Updated 09:20",
+    bool GeneratedTileIdentifiesSourcesAndUpdateTime = true,
+    string LayoutProposalPreview = "Preview: proposed arrangement moved Up next before Planner today; no layout applied yet",
+    string LayoutProposalRevert = "Revert proposal restores previous arrangement",
+    bool ProposedArrangementPreviewableAndReversible = true,
+    string Message = "Haven Dashboard customisation freshness and generative layout");
+
+public interface IHavenDashboardCustomisationService
+{
+    Task<HavenDashboardCustomisationView> ApplyAsync(HavenDashboardCustomisationRequest request, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record HavenDashboardCustomisationView(
+    string SectionHeading,
+    string Action,
+    string TabId,
+    bool DashboardSoleHomeWidgetSurface,
+    IReadOnlyList<string> CustomiseControls,
+    IReadOnlyList<string> AvailableWidgets,
+    bool WidgetPickerIncludesSupportedFormerNewTabTypes,
+    string LockedWidget,
+    bool LockedWidgetRemainsSelectableWhileResistingMovement,
+    string DashboardLayoutSave,
+    bool DashboardLayoutIndependentOfExploreBackgroundAndShortcuts,
+    IReadOnlyList<string> LiveTiles,
+    bool EachLiveTileRetainsSourceFreshnessAndScopedErrorOrRetry,
+    bool LastKnownValueRemainsVisiblyStale,
+    bool RefreshDoesNotRepeatConsequentialActions,
+    bool RefreshDoesNotClaimAbsentSourceCompletedNewUpdate,
+    string RefreshResult,
+    bool GeneratedContentEnabled,
+    bool GeneratedLayoutEnabled,
+    bool GeneratedContentAndGeneratedLayoutIndependent,
+    bool EnablingBriefingDoesNotAuthoriseRearrange,
+    bool EnablingLayoutSuggestionsDoesNotGrantNewSourceAccess,
+    string GeneratedTile,
+    bool GeneratedTileIdentifiesSourcesAndUpdateTime,
+    string LayoutProposalPreview,
+    string LayoutProposalRevert,
+    bool ProposedArrangementPreviewableAndReversible,
+    bool HavenDashboardCustomisationSectionDeclared,
+    bool DashboardSoleWidgetSurfaceCustomisePickerVisibilityOrderSizePinLockFormerNewTabLockedSelectableResistsIndependentSaveSatisfied,
+    bool FreshnessScopedErrorRetryStaleLastKnownRefreshNoConsequentialRepeatNoFalseAbsentUpdateSatisfied,
+    bool GenerativeContentLayoutIndependentBriefingNotRearrangeLayoutNotGrantAccessGeneratedSourcesTimePreviewReversibleSatisfied,
+    bool DashboardNotSoleSurfaceMissingControlsPickerFormerNewTabLockedNotSelectableOrMovesOrLayoutDependsExplore,
+    bool LiveTilesMissingFreshnessErrorRetryStaleLastKnownRefreshRepeatsActionsOrClaimsAbsentUpdated,
+    bool GenerativeChoicesNotIndependentBriefingRearrangesLayoutGrantsAccessGeneratedMissingSourcesTimeProposalNotPreviewableReversible,
+    string Message,
+    DateTimeOffset At);

@@ -2564,6 +2564,11 @@
       "V10-REQ-02310",
       "V10-REQ-02311",
       "V10-REQ-02312"
+    ],
+    "haven.dashboard-customisation-freshness-generative": [
+      "V10-REQ-02313",
+      "V10-REQ-02314",
+      "V10-REQ-02315"
     ]
   },
   "product_checks": [
