@@ -428,6 +428,24 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "Haven.ModelAccessibleName" => ModelAccessibleName(model),
             "Haven.ModelTooltip" => ModelTooltip(model),
             "ProfileMenuOpen" => _profileMenuOpen,
+            "ProfileMenuWidth" => Math.Clamp(_searchViewportWidth - 24, 0, 328),
+            "ProfileMenuMaxHeight" => Math.Clamp(_searchViewportHeight - 112, 0, 720),
+            "MonitorAvailable" => _hostContext is IHavenResourceMonitorContext,
+            "MonitorOpen" => _monitorOpen,
+            "MonitorChevron" => _monitorOpen ? "▾" : "›",
+            "MonitorModel" => MonitorModel(),
+            "MonitorHasLoaded" => _monitor is { LoadedModels.Count: > 0 },
+            "MonitorLoaded" => _monitor is { LoadedModels.Count: > 0 } loaded
+                ? "Loaded · " + string.Join(", ", loaded.LoadedModels) : string.Empty,
+            "MonitorRate" => MonitorRate(),
+            "MonitorActivity" => _monitor is { } activity
+                ? $"{activity.ActiveRequests} local requests" + (activity.ActiveAgents is { } count ? $" · {count} agent tasks" : "")
+                : string.Empty,
+            "MonitorRam" => _monitor is { RamTotalMiB: > 0 } ram ? "RAM · " + Memory(ram.RamAvailableMiB, ram.RamTotalMiB) : "RAM unavailable",
+            "MonitorVram" => MonitorGraphicsMemory(),
+            "MonitorStatus" => _monitorError ?? (_monitor is null ? "" : $"Updated {_monitor.UpdatedAt.ToLocalTime():T}"),
+            "MonitorHasData" => _monitor is not null,
+            "MonitorCanRetry" => _monitorError is not null,
             "ProfilePrincipalLabel" => profileData?.Profile is { } principal && !string.IsNullOrWhiteSpace(principal.DisplayName)
                 ? principal.DisplayName
                 : (_hostContext?.ProfileSupported == true ? "Local profile" : "Sign-in unavailable"),
@@ -644,6 +662,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.DismissExploreBrief" => CurrentNavigationBrief is not null,
             "9to1.Browse.BackToExplore" => CurrentNavigationBrief is { } brief && CanReturnToBrief(brief),
             "9to1.Browse.ToggleProfileMenu" => true,
+            "9to1.Browse.ToggleResourceMonitor" => _profileMenuOpen && _hostContext is IHavenResourceMonitorContext,
+            "9to1.Browse.RefreshResourceMonitor" => _monitorOpen && _monitorError is not null,
+            "9to1.Browse.OpenAppearance" or "9to1.Browse.OpenAllSettings" => CanSearchLocal,
             "9to1.Browse.CloseProfileMenu" => HasOpenTransientMenu,
             "9to1.Browse.OpenManageUsers" => true,
             "9to1.Browse.CloseManageUsers" => _manageUsersOpen,
@@ -674,6 +695,16 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if ((command is "9to1.Browse.BackToExplore" or "9to1.Browse.DismissExploreBrief") &&
             !ReferenceEquals(CurrentNavigationBrief, parameter))
         { _status = "The displayed brief changed. Use its current controls."; Changed(); return ValueTask.CompletedTask; }
+        if (command is "9to1.Browse.ToggleResourceMonitor" or "9to1.Browse.RefreshResourceMonitor")
+        {
+            if (_monitorOpen && command == "9to1.Browse.ToggleResourceMonitor")
+            {
+                CloseResourceMonitor();
+                Changed();
+            }
+            else OpenResourceMonitor();
+            return ValueTask.CompletedTask;
+        }
         if (command == "9to1.Browse.ToggleTabSearch") { ToggleTabSearch(); return ValueTask.CompletedTask; }
         if (command == "9to1.Browse.CloseTabSearch") { CloseTabSearch(restoreFocus: true); return ValueTask.CompletedTask; }
         if (command is "9to1.Browse.SearchHome" or "9to1.Browse.SearchFiles" or "9to1.Browse.SearchWeb")
@@ -850,6 +881,15 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.OpenDownloadsPage":
                     await Operation(() => _chrome.OpenNativePageAsync(BrowserNativePage.Downloads, token)); _addressDraft = false;
                     if (_snapshot.Downloads.IsSupported) await Operation(() => _chrome.RefreshDownloadsAsync(token)); break;
+                case "9to1.Browse.OpenAppearance":
+                case "9to1.Browse.OpenAllSettings":
+                    DismissTransientMenus();
+                    var settings = command == "9to1.Browse.OpenAppearance"
+                        ? "browse://home/settings/appearance" : "browse://home/settings/settings-general";
+                    await Operation(() => _chrome.OpenContentAsync(AppContentAddress.Parse(settings),
+                        openInNewTab: true, cancellationToken: token));
+                    _addressDraft = false;
+                    break;
                 case "9to1.Browse.OpenSettingsPage": await Operation(() => _chrome.OpenNativePageAsync(BrowserNativePage.Settings, token)); _addressDraft = false; break;
                 case "9to1.Browse.Navigate": await Operation(() => NavigateOmniboxAsync(token)); _addressDraft = false; break;
                 case "9to1.Browse.Back": await Operation(() => _chrome.BackAsync(token)); break;
@@ -984,7 +1024,11 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.ApprovePendingDownload":
                 case "9to1.Browse.RejectPendingDownload":
                     await DecideOriginalPendingDownloadAsync(parameter!, command == "9to1.Browse.ApprovePendingDownload", token); break;
-                case "9to1.Browse.OpenFind": _profileMenuOpen = true; _manageUsersOpen = false; _toolsOpen = true; break;
+                case "9to1.Browse.OpenFind":
+                    CloseResourceMonitor();
+                    _profileMenuOpen = _managePageOpen = _findPageOpen = true;
+                    _manageUsersOpen = _toolsOpen = _workspaceToolsOpen = _storagePanelOpen = false;
+                    break;
                 case "9to1.Browse.FindNext": await Operation(() => _chrome.FindAsync(_find, false, token)); break;
                 case "9to1.Browse.FindPrevious": await Operation(() => _chrome.FindAsync(_find, true, token)); break;
                 case "9to1.Browse.ZoomIn": await Operation(() => _chrome.SetZoomAsync(_snapshot.ZoomPercent + 10, token)); break;
@@ -1010,18 +1054,28 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     await originalTools; break;
                 case "9to1.Browse.DiscardAddress": _addressDraft = false; break;
                 case "9to1.Browse.ToggleTools":
+                    CloseResourceMonitor();
+                    _workspaceToolsOpen = false;
                     _toolsOpen = !_toolsOpen;
                     if (_toolsOpen) { _managePageOpen = false; _storagePanelOpen = false; }
                     break;
                 case "9to1.Browse.ToggleManagePage":
+                    CloseResourceMonitor();
+                    _workspaceToolsOpen = false;
                     _managePageOpen = !_managePageOpen;
                     if (_managePageOpen) { _toolsOpen = false; _storagePanelOpen = false; }
                     break;
                 case "9to1.Browse.ToggleStoragePanel":
+                    CloseResourceMonitor();
+                    _workspaceToolsOpen = false;
                     _storagePanelOpen = !_storagePanelOpen;
                     if (_storagePanelOpen) { _toolsOpen = false; _managePageOpen = false; }
                     break;
-                case "9to1.Browse.ToggleWorkspaceTools": _workspaceToolsOpen = !_workspaceToolsOpen; break;
+                case "9to1.Browse.ToggleWorkspaceTools":
+                    CloseResourceMonitor();
+                    _workspaceToolsOpen = !_workspaceToolsOpen;
+                    _toolsOpen = _managePageOpen = _storagePanelOpen = false;
+                    break;
                 case "9to1.Browse.ToggleEngineOptions": _engineOptionsOpen = !_engineOptionsOpen; break;
                 case "9to1.Browse.ToggleDiagnostics": _diagnosticsOpen = !_diagnosticsOpen; break;
                 case "9to1.Browse.ToggleFindPage": _findPageOpen = !_findPageOpen; break;
@@ -1030,14 +1084,17 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.ToggleTabActions": _tabActionsOpen = !_tabActionsOpen; break;
                 case "9to1.Browse.CloseTools": _toolsOpen = false; break;
                 case "9to1.Browse.ToggleProfileMenu":
-                    var wasOpen = _profileMenuOpen || _manageUsersOpen;
-                    CloseTabSearch(restoreFocus: false); _windowMenuOpen = false;
-                    _manageUsersOpen = false; _profileMenuOpen = !wasOpen;
-                    if (_profileMenuOpen && _hostContext is IHavenHostMenusContext menus)
-                        await RefreshV10HostMenusAsync(menus, "OpenProfileMenu", token);
+                    if (_profileMenuOpen || _manageUsersOpen) DismissTransientMenus();
+                    else
+                    {
+                        CloseTabSearch(restoreFocus: false);
+                        _windowMenuOpen = false;
+                        _profileMenuOpen = true;
+                    }
                     break;
                 case "9to1.Browse.CloseProfileMenu": DismissTransientMenus(); break;
                 case "9to1.Browse.OpenManageUsers": CloseTabSearch(restoreFocus: false); _windowMenuOpen = false;
+                    CloseResourceMonitor();
                     _manageUsersOpen = true; _profileMenuOpen = false; break;
                 case "9to1.Browse.CloseManageUsers": DismissTransientMenus(returnFromSubmenu: true); break;
                 case "9to1.Browse.SignOut":
@@ -1098,6 +1155,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         var original = Dispatcher.UIThread.InvokeAsync(() =>
         {
             _windowControls?.SetCaptionReady(false);
+            CloseResourceMonitor();
             _navigationBriefs.Clear();
             ObservePageCommand(); Changed();
         }).GetTask();
@@ -1134,7 +1192,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (_snapshot.SelectedTabId != snapshot.SelectedTabId ||
             _snapshot.SelectedTab.Address != snapshot.SelectedTab.Address ||
             _snapshot.SelectedTab.NativePage != snapshot.SelectedTab.NativePage)
-        { _profileMenuOpen = false; _manageUsersOpen = false; }
+        {
+            if (_profileMenuOpen || _manageUsersOpen) DismissTransientMenus();
+        }
         _snapshot = snapshot; RefreshNavigationBriefs(); ObservePageCommand(); IssueCurrentRows(); IssueGroupRows(); IssueSavedEntryRows(); IssuePendingDownloadRows();
         if (!_addressDraft) ApplyOmniboxLocation(snapshot.SelectedTab);
         _status = snapshot.Status; Changed();
@@ -1188,6 +1248,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (!HasOpenTransientMenu) return;
         var backToProfile = returnFromSubmenu && _manageUsersOpen;
         _manageUsersOpen = false; _profileMenuOpen = backToProfile; _windowMenuOpen = false; _tabNameEdit = null; _tabGroupMoveTabId = null;
+        CloseResourceMonitor();
         if (!backToProfile) { _toolsOpen = false; _managePageOpen = false; _storagePanelOpen = false; _workspaceToolsOpen = false; _engineOptionsOpen = false; _diagnosticsOpen = false; _findPageOpen = false; _tabLayoutOpen = false; _splitOptionsOpen = false; _tabActionsOpen = false; }
         RestoreFocusAfterTabSearch = returnFromSubmenu && _tabSearchOpen;
         _tabSearchOpen = false;

@@ -48,6 +48,7 @@ public sealed partial class DulcheLocalClient
         if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
             httpRequest.Headers.Add("Idempotency-Key", request.IdempotencyKey);
 
+        using var activity = new GenerationActivity(this);
         using var response = await _http.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         await DemandSuccess(response, token).ConfigureAwait(false);
 
@@ -83,7 +84,11 @@ public sealed partial class DulcheLocalClient
             if (!string.IsNullOrEmpty(chunk.FinishReason)) finishReason = chunk.FinishReason;
             if (chunk.PromptTokens is > 0) promptTokens = chunk.PromptTokens.Value;
             if (chunk.CompletionTokens is > 0) completionTokens = chunk.CompletionTokens.Value;
-            if (chunk.TokensPerSecond is > 0) tps = chunk.TokensPerSecond;
+            if (chunk.TokensPerSecond is > 0)
+            {
+                tps = chunk.TokensPerSecond;
+                activity.Report(tps.Value);
+            }
 
             if (!string.IsNullOrEmpty(chunk.ContentDelta)
                 || !string.IsNullOrEmpty(chunk.ReasoningDelta)

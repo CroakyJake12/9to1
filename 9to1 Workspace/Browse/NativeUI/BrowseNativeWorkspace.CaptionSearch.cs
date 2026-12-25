@@ -86,7 +86,7 @@ public sealed partial class BrowseNativeWorkspace
     private void ToggleTabSearch()
     {
         if (_tabSearchOpen) { CloseTabSearch(restoreFocus: true); return; }
-        _profileMenuOpen = _manageUsersOpen = _windowMenuOpen = false;
+        DismissTransientMenus();
         RestoreFocusAfterTabSearch = false;
         _tabSearchOpen = true;
         IssueTabSearchRows();
@@ -102,8 +102,7 @@ public sealed partial class BrowseNativeWorkspace
         var properties = args.GetCurrentPoint(null).Properties;
         if (properties.IsRightButtonPressed)
         {
-            _profileMenuOpen = _manageUsersOpen = false;
-            CloseTabSearch(restoreFocus: false);
+            DismissTransientMenus();
             _windowMenuOpen = true;
             Changed();
             return true;

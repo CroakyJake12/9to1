@@ -26,6 +26,7 @@ using Haven.Desktop.Views.Shell;
 using Haven.Core;
 using Haven.SharedHeader;
 using HavenOS.Apps.Browse;
+using HavenOS.Apps.Dev.Autonomous;
 using HavenOS.Home;
 using HavenOS.Home.Core;
 using HavenOS.Home.Discover;
@@ -46,7 +47,8 @@ public sealed partial class App
         /// actor, and the automation gateway opens the real Home-owned library surface.
         /// Storage/usage windows are omitted when no canonical account-level service exists —
         /// they are never invented or claimed as globally un-tracked.</summary>
-        private sealed class SharedHostContext(UnifiedWorkspaceHost host) : IHavenHostContext, IHavenProfileDataContext, IHavenHostMenusContext
+        private sealed class SharedHostContext(UnifiedWorkspaceHost host) : IHavenHostContext, IHavenProfileDataContext,
+            IHavenHostMenusContext, IHavenResourceMonitorContext
         {
             private readonly UnifiedWorkspaceHost _host = host;
             private HavenHostMenusProjection? _hostMenus;
@@ -143,6 +145,64 @@ public sealed partial class App
             public HavenStorageQuota? Storage => null; // no canonical account storage-quota service
             public IReadOnlyList<HavenUsageWindow> UsageWindows => []; // no canonical usage-window service
             public IHavenAutomationControlGateway? Automations => new AutomationGateway(_host);
+
+            public async Task<HavenResourceMonitorSnapshot?> ReadResourceMonitorAsync(
+                CancellationToken cancellationToken = default)
+            {
+                var model = ModelInfo;
+                var client = _host._services.GetService<DulcheLocalClient>();
+                if (client is null) return null;
+                DeveloperDulcheStatus? status = null;
+                string? unavailable = null;
+                try
+                {
+                    status = await client.GetStructuredStatusAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is IOException or HttpRequestException or InvalidOperationException
+                    or InvalidDataException or System.Text.Json.JsonException or PlatformNotSupportedException)
+                {
+                    unavailable = "Local runtime unavailable. Check the model service and refresh.";
+                }
+
+                var resources = status?.Resources;
+                var ramAvailable = resources?.HostAvailableMiB ?? 0;
+                var ramTotal = resources?.HostTotalMiB ?? 0;
+                var gpus = resources?.Gpus.Where(gpu => gpu.TotalMiB > 0 && gpu.FreeMiB >= 0 &&
+                        gpu.UsedMiB >= 0 && gpu.UsedMiB <= gpu.TotalMiB && gpu.FreeMiB <= gpu.TotalMiB &&
+                        (gpu.FreeMiB > 0 || gpu.UsedMiB == gpu.TotalMiB))
+                    .Select(gpu => new HavenResourceGpu(gpu.Name, gpu.UsedMiB, gpu.TotalMiB, gpu.FreeMiB)).ToArray() ?? [];
+                if (status is null)
+                {
+                    // The same read-only hardware observer as Home is available
+                    // even with the model service offline. Never start a model.
+                    var device = await new Haven.Infrastructure.LocalModelHardwareProbe().ReadAsync(cancellationToken)
+                        .ConfigureAwait(false);
+                    const int mib = 1024 * 1024;
+                    if (device.TotalRamBytes is { } total && device.AvailableRamBytes is { } free)
+                    {
+                        ramAvailable = free / mib;
+                        ramTotal = total / mib;
+                    }
+                    gpus = device.Gpus.Where(gpu => gpu.TotalBytes is > 0 && gpu.AvailableBytes is >= 0 &&
+                            gpu.AvailableBytes <= gpu.TotalBytes)
+                        .Select(gpu => new HavenResourceGpu(gpu.Name,
+                            (int)((gpu.TotalBytes!.Value - gpu.AvailableBytes!.Value) / mib),
+                            (int)(gpu.TotalBytes.Value / mib), (int)(gpu.AvailableBytes.Value / mib))).ToArray();
+                }
+                var activity = client.ReadActivitySnapshot();
+                return new HavenResourceMonitorSnapshot(
+                    model?.Name,
+                    status?.Phase ?? "unavailable",
+                    status?.Models.Where(item => item.IsLoaded).Select(item => item.Name).ToArray() ?? [],
+                    activity.TokensPerSecond,
+                    Math.Clamp(ramAvailable, 0L, Math.Max(0, ramTotal)),
+                    ramTotal,
+                    gpus,
+                    activity.ActiveRequests,
+                    status?.ActiveAgentsCount,
+                    DateTimeOffset.UtcNow,
+                    unavailable);
+            }
         }
 
         /// <summary>Typed gateway to the genuine Home-owned automation library surface. It

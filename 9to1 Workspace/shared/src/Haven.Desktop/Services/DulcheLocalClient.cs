@@ -16,6 +16,49 @@ public sealed partial class DulcheLocalClient
     private readonly UserPreferencesService _preferences;
     private volatile bool _registered;
 
+    // Keep each stream's own measurement. A request waiting for its first token
+    // must never inherit the throughput of a previous or concurrent request.
+    private readonly object _activityGate = new();
+    private readonly Dictionary<GenerationActivity, double?> _generations = [];
+    private double? _lastTokensPerSecond;
+
+    private sealed class GenerationActivity : IDisposable
+    {
+        private readonly DulcheLocalClient _client;
+
+        internal GenerationActivity(DulcheLocalClient client)
+        {
+            _client = client;
+            lock (client._activityGate) client._generations.Add(this, null);
+        }
+
+        internal void Report(double rate)
+        {
+            if (!double.IsFinite(rate) || rate <= 0) return;
+            lock (_client._activityGate) _client._generations[this] = rate;
+        }
+
+        public void Dispose()
+        {
+            lock (_client._activityGate)
+                if (_client._generations.Remove(this, out var rate))
+                    _client._lastTokensPerSecond = rate;
+        }
+    }
+
+    internal (int ActiveRequests, double? TokensPerSecond) ReadActivitySnapshot()
+    {
+        lock (_activityGate)
+        {
+            return (_generations.Count, _generations.Count switch
+            {
+                0 => _lastTokensPerSecond,
+                1 => _generations.Values.Single(),
+                _ => null // Several independent streams have no single current rate.
+            });
+        }
+    }
+
     public DulcheLocalClient(UserPreferencesService preferences) : this(preferences, (string?)null) { }
 
     internal DulcheLocalClient(UserPreferencesService preferences, string? socketPath)
@@ -175,6 +218,7 @@ public sealed partial class DulcheLocalClient
         // A cancellation already present cannot have dispatched this request. After the
         // attempt begins, transport failure alone cannot disprove daemon job admission.
         token.ThrowIfCancellationRequested();
+        using var activity = new GenerationActivity(this);
         HttpResponseMessage response;
         try { response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false); }
         catch (Exception failure) when (ownsIncompleteRun && (failure is HttpRequestException or IOException or OperationCanceledException))
@@ -224,6 +268,9 @@ public sealed partial class DulcheLocalClient
                     if (data.Length == 0) continue;
                     var chunk = JsonNode.Parse(data);
                     if (chunk?["error"] is { } error) throw new IOException(Explain(error));
+                    if (chunk?["timings"] is JsonObject timings &&
+                        timings["predicted_per_second"] is JsonValue speed && speed.TryGetValue<double>(out var rate))
+                        activity.Report(rate);
                     if (chunk is not null) observe?.Invoke(chunk);
                     var choice = chunk?["choices"]?.AsArray().FirstOrDefault();
                     finishReason = choice?["finish_reason"]?.GetValue<string>() ?? finishReason;
