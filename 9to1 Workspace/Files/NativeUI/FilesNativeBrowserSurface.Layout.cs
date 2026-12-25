@@ -1224,7 +1224,9 @@ public sealed partial class FilesNativeBrowserSurface
             "SelectedOpenReason" => _page?.IsTrash == true ? "Restore this item to its original folder before opening it."
                 : selected is not null && FilesNativeBrowserService.IsBoardDocumentCandidate(selected)
                     ? BoardOpenUnavailableReason
-                    : "This item does not have an available opening handler here. Its original file is unchanged.",
+                    : selected?.Kind == HostedItemKind.File
+                        ? "No in-app viewer is available for this file type yet. Select Preview for bounded UTF-8 plain text or open Properties for its details; the original file is unchanged."
+                        : "This item does not have an available opening handler here. Its original file is unchanged.",
             _ => null
         };
         return path is "NavigationColumns" or "SearchRow" or "SearchColumn" or "SearchColumnSpan" or "CompactLayout" or
@@ -1247,7 +1249,8 @@ public sealed partial class FilesNativeBrowserSurface
 
     private static string KindLabel(HostedItemMetadata item) => item.Kind == HostedItemKind.Folder ? "Folder" :
         FilesNativeBrowserService.IsBoardDocumentCandidate(item) ? "Boards document" :
-        Path.GetExtension(item.Name) is { Length: > 1 } extension ? extension[1..].ToUpperInvariant() + " file" : item.Kind.ToString();
+        Path.GetExtension(item.Name) is { Length: > 1 } extension ? extension[1..].ToUpperInvariant() + " file"
+        : item.Kind == HostedItemKind.File ? "File · no extension" : item.Kind.ToString();
 
     private static string AvailabilityLabel(SyncAvailability value) => value switch
     {

@@ -27,12 +27,34 @@ public sealed partial class FilesNativeBrowserService
         ReadOriginalRegisteredDownloadSelectionWithinSourceAsync(actor, store, parent, file, revision,
             lifetime, scope, retain, token);
 
+    // Common binary/package extensions whose contents are not expected to be UTF-8 text.
+    // Unknown and extensionless names still attempt the bounded UTF-8 read below, which
+    // truthfully refuses binary/control data instead of hiding the preview action.
+    private static readonly HashSet<string> KnownBinaryTextPreviewExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".exe", ".msi", ".apk", ".dll", ".so", ".dylib", ".wasm", ".bin", ".dat",
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".pdf",
+        ".zip", ".gz", ".tgz", ".7z", ".rar", ".tar", ".xz", ".bz2",
+        ".mp3", ".wav", ".ogg", ".flac", ".m4a", ".mp4", ".mov", ".mkv", ".webm", ".avi",
+        ".woff", ".woff2", ".ttf", ".otf", ".class", ".jar",
+        ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp",
+        ".sqlite", ".db"
+    };
+
     // Descriptive eligibility only, never an authority check or content-type guarantee.
-    public static bool IsTextPreviewCandidate(HostedItemMetadata item) => item.Kind == HostedItemKind.File &&
-        (item.ContentType?.StartsWith("text/", StringComparison.OrdinalIgnoreCase) == true ||
-         item.ContentType is "application/json" or "application/xml" or "application/javascript" ||
-         Path.GetExtension(item.Name).ToLowerInvariant() is ".txt" or ".md" or ".csv" or ".json" or ".xml" or ".yaml" or ".yml"
-             or ".cs" or ".py" or ".js" or ".ts" or ".css" or ".html" or ".cui" or ".sql" or ".sh" or ".log" or ".toml" or ".ini");
+    public static bool IsTextPreviewCandidate(HostedItemMetadata item)
+    {
+        if (item.Kind != HostedItemKind.File) return false;
+        if (item.ContentType?.StartsWith("text/", StringComparison.OrdinalIgnoreCase) == true ||
+            item.ContentType is "application/json" or "application/xml" or "application/javascript")
+            return true;
+        var extension = Path.GetExtension(item.Name);
+        if (extension.Length == 0) return true;
+        if (extension.ToLowerInvariant() is ".txt" or ".md" or ".csv" or ".json" or ".xml" or ".yaml" or ".yml"
+            or ".cs" or ".py" or ".js" or ".ts" or ".css" or ".html" or ".cui" or ".sql" or ".sh" or ".log" or ".toml" or ".ini")
+            return true;
+        return !KnownBinaryTextPreviewExtensions.Contains(extension);
+    }
 
     /// <summary>One bounded read from the SAME privately issued current page/row. The native
     /// borrower retains every source Task; no paths, permission grants or mutable file handles escape.</summary>
@@ -72,7 +94,8 @@ public sealed partial class FilesNativeBrowserService
                     throw new InvalidOperationException("The displayed Files page changed. Refresh before previewing.");
             }
             await Demand(token).ConfigureAwait(false);
-            if (!IsTextPreviewCandidate(row)) return Refused("UnsupportedPreview", "This file has no supported plain-text preview.");
+            if (!IsTextPreviewCandidate(row))
+                return Refused("UnsupportedPreview", "This file type has no read-only plain-text preview in Files. Its original file is unchanged.");
             var content = await source.Observe(() => workspace.Provider.GetCurrentArtifactContentForOriginalStoreAsync(
                 page.StoreID, row.Id, row.CurrentRevisionId, token)).ConfigureAwait(false);
             await Demand(token).ConfigureAwait(false);
