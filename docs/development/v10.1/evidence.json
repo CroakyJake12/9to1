@@ -2671,6 +2671,26 @@
       "V10-REQ-02365",
       "V10-REQ-02366",
       "V10-REQ-02367"
+    ],
+    "spaces.assistant-catalogue-config-proactivity-lifecycle": [
+      "V10-REQ-02368",
+      "V10-REQ-02369",
+      "V10-REQ-02370",
+      "V10-REQ-02371",
+      "V10-REQ-02372",
+      "V10-REQ-02373",
+      "V10-REQ-02374",
+      "V10-REQ-02375"
+    ],
+    "product.haven-assistants-ui.catalogue-config-proactivity-lifecycle": [
+      "V10-REQ-02368",
+      "V10-REQ-02369",
+      "V10-REQ-02370",
+      "V10-REQ-02371",
+      "V10-REQ-02372",
+      "V10-REQ-02373",
+      "V10-REQ-02374",
+      "V10-REQ-02375"
     ]
   },
   "product_checks": [
@@ -2687,6 +2707,7 @@
     "product.haven-briefing-ui.destination-ownership-unread-availability-scope",
     "product.haven-apps-hubs-ui.catalogue-pinned-launcher-hubs-packages",
     "product.haven-library-ui.composition-open-favourites-availability-search",
-    "product.haven-host-menus-ui.profile-menu-program-policy-notifications-settings"
+    "product.haven-host-menus-ui.profile-menu-program-policy-notifications-settings",
+    "product.haven-assistants-ui.catalogue-config-proactivity-lifecycle"
   ]
 }

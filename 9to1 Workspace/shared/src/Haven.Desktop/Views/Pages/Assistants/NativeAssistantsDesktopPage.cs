@@ -154,7 +154,9 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
                     developmentRoute: _developmentRoute, memoryManagement: _memoryManagement,
                     memoryUnavailableReason: _memoryUnavailableReason, miniComputerManagement: _miniComputerManagement,
                     miniComputerUnavailableReason: _miniComputerUnavailableReason,
-                    ucmlFilePicker: new AssistantUcmlFilePicker(() => _originalWindow.StorageProvider)); // SAME partial and borrowers precede native callbacks.
+                    ucmlFilePicker: new AssistantUcmlFilePicker(() => _originalWindow.StorageProvider),
+                    v10Contract: _provider.GetService(typeof(Haven.Desktop.Services.V10AssistantContractSource))
+                        as HavenOS.Apps.Assistants.NativeUI.IAssistantsV10ContractSource); // SAME partial and borrowers precede native callbacks.
                 return true;
             });
             var actualSurface = surface ?? throw new InvalidOperationException("No actual Assistant surface was acquired.");

@@ -14,6 +14,7 @@ namespace Haven.Desktop.Views.Pages.Home;
 internal sealed partial class HomeSettingsDestinationPage
 {
     internal V10HavenBrowserService? V10HavenBrowser { get; init; }
+    internal V10AssistantService? V10Assistant { get; init; }
     private readonly TextBox _v10HavenAddress = new() { Name = "home-settings-v10-haven-address" };
     private string _v10HavenMode = "Explore";
     private string _v10HavenText = "I want to build a game";
@@ -52,6 +53,8 @@ internal sealed partial class HomeSettingsDestinationPage
     private bool _v10AppsCustomHubs = true;
     private string? _v10AppsMessage;
     private HavenAppsHubsView? _v10AppsHubs;
+    private SpacesAssistantView? _v10Assistant;
+    private string? _v10AssistantMessage;
 
     private static bool IsV10HavenBrowserCommand(string command) => command is
         "SettingsV10HavenRefresh" or "SettingsV10HavenMode" or "SettingsV10HavenSubmit" or
@@ -76,7 +79,7 @@ internal sealed partial class HomeSettingsDestinationPage
         "SettingsV10AppsLauncherDismiss" or "SettingsV10AppsHubSwitch" or
         "SettingsV10AppsCustomHubsToggle" or "SettingsV10AppsCustomiseHubs" or
         "SettingsV10AppsManage" or "SettingsV10AppsInstall" or "SettingsV10AppsInstallRetry" or
-        "SettingsV10AppsUninstall";
+        "SettingsV10AppsUninstall" or "SettingsV10AssistantRefresh";
 
     private void RegisterV10HavenBrowserControls()
     {
@@ -121,7 +124,7 @@ internal sealed partial class HomeSettingsDestinationPage
             "SettingsV10AppsLauncherDismiss" or "SettingsV10AppsHubSwitch" or
             "SettingsV10AppsCustomHubsToggle" or "SettingsV10AppsCustomiseHubs" or
             "SettingsV10AppsManage" or "SettingsV10AppsInstall" or "SettingsV10AppsInstallRetry" or
-            "SettingsV10AppsUninstall";
+            "SettingsV10AppsUninstall" or "SettingsV10AssistantRefresh";
     }
 
     private HavenAddressRequest BuildV10AddressRequest(string action, bool? bookmarked = null)
@@ -275,6 +278,17 @@ internal sealed partial class HomeSettingsDestinationPage
 
                 if (command == "SettingsV10HavenRefresh")
                 {
+                    if (V10Assistant is not null)
+                    {
+                        var assistantView = await original.AwaitAsync(V10Assistant.ApplyAsync(
+                            new SpacesAssistantRequest(Action: "OpenAssistants"), token));
+                        if (!original.IsAcceptedPublicationCurrent) return;
+                        original.RunAcceptedPublicationCallback(() =>
+                        {
+                            _v10Assistant = assistantView;
+                            _v10AssistantMessage = "Assistant contract loaded from the shared V10 runtime.";
+                        });
+                    }
                     var row = await original.AwaitAsync(service.ApplyAddressRowAsync(
                         BuildV10AddressRequest("RefreshAddressRow"), token));
                     var content = await original.AwaitAsync(service.ApplyBrowserContentAsync(
@@ -706,6 +720,21 @@ internal sealed partial class HomeSettingsDestinationPage
                     return;
                 }
 
+                if (command == "SettingsV10AssistantRefresh")
+                {
+                    var assistantService = V10Assistant ?? throw new InvalidOperationException("The V10 Assistant owner is unavailable.");
+                    var assistantView = await original.AwaitAsync(assistantService.ApplyAsync(
+                        new SpacesAssistantRequest(Action: "RefreshAssistantContract"), token));
+                    if (!original.IsAcceptedPublicationCurrent) return;
+                    original.RunAcceptedPublicationCallback(() =>
+                    {
+                        _v10Assistant = assistantView;
+                        _v10AssistantMessage = $"Assistant contract refreshed for {assistantView.AssistantName} ({assistantView.DefinitionRevision}) from the canonical V10 runtime.";
+                        RefreshV10HavenBrowserPresentation();
+                    });
+                    return;
+                }
+
                 throw new InvalidOperationException("Unknown Haven browser action.");
             }
             catch (OperationCanceledException) { throw; }
@@ -745,6 +774,7 @@ internal sealed partial class HomeSettingsDestinationPage
     private void RefreshV10HavenBrowserPresentation()
     {
         RefreshV10HavenBrowserBindings();
+        RefreshV10AssistantBindings();
         _loader.RefreshBindings();
     }
 
@@ -814,6 +844,14 @@ internal sealed partial class HomeSettingsDestinationPage
             _bindings.Set("SettingsV10AppsFilterAllSelected", false);
             _bindings.Set("SettingsV10AppsFilterPinnedSelected", false);
             _bindings.Set("SettingsV10AppsCustomHubsLabel", "Disable custom hubs");
+            _bindings.Set("SettingsV10AssistantStatus", string.Empty);
+            _bindings.Set("SettingsV10AssistantCatalogue", string.Empty);
+            _bindings.Set("SettingsV10AssistantConversation", string.Empty);
+            _bindings.Set("SettingsV10AssistantConfiguration", string.Empty);
+            _bindings.Set("SettingsV10AssistantProactivity", string.Empty);
+            _bindings.Set("SettingsV10AssistantLifecycle", string.Empty);
+            _bindings.Set("SettingsV10AssistantSecondary", string.Empty);
+            _bindings.Set("SettingsV10AssistantOutcome", string.Empty);
             return;
         }
 
@@ -965,6 +1003,34 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("SettingsV10AppsPackages", apps is null
             ? string.Empty
             : $"Packages: states [{string.Join(", ", apps.PackageStates)}] · canonical installed-app surface={apps.ManageAppsOpensCanonicalInstalledAppManagementSurface} · distinct states={apps.PackageActionsReflectDistinctRealStates} · install failure '{apps.InstallFailureRecovery}' · uninstall '{apps.UninstallScope}'");
+    }
+
+    private void RefreshV10AssistantBindings()
+    {
+        var assistant = _v10Assistant;
+        _bindings.Set("SettingsV10AssistantStatus", _v10AssistantMessage ??
+            "Assistant catalogue, conversation, configuration boundaries, proactivity, lifecycle and secondary conversations come from the shared V10 runtime.");
+        _bindings.Set("SettingsV10AssistantCatalogue", assistant is null
+            ? "Assistant contract has not been loaded yet."
+            : $"Catalogue: cards three across wide={assistant.CatalogueRoundedCardsThreeAcrossWide} · portrait/name/role/state/context={assistant.CardPortraitOrMarkerBesideBoldNameSmallerRoleStateAndContext} · separate Main row Open up-right arrow={assistant.VisuallySeparatedMainRowMarkerAndMainLabelLeftOpenUpRightArrowRight} · Configure sliders/Conversations speech bubbles={assistant.ConfigureSlidersAndConversationsSpeechBubblesLowerActionRow} · Create Assistant plus header={assistant.CreateAssistantLabelledPlusUpperRightHeader} · Manage dropdown/Lifecycle & proactivity={assistant.ManageIdentitySelectedAssistantDropdownBesideLifecycleProactivity} · archived own group={assistant.ArchivedIdentitiesOwnManagementGroup} · distinct from task/delegated run={assistant.AssistantDistinctFromTaskOrDelegatedRun}");
+        _bindings.Set("SettingsV10AssistantConversation", assistant is null
+            ? string.Empty
+            : $"Conversation layout: compact identity row [{string.Join(" | ", assistant.ConversationIdentityRow)}] · visible Workspace then icon ellipsis menu={assistant.VisibleWorkspaceTextButtonRightPaneIconThenIconOnlyEllipsisConversationOptions} · right-aligned Configure/permissions menu={assistant.EllipsisMenuVerticalBelowRightAlignedConfigureAndConversationPermissionsRows} · soft hover/open={assistant.EllipsisSoftBackgroundOnHoverOrOpen} · Workspace pane [{string.Join(", ", assistant.WorkspacePaneContents)}] closed default/remembers per Assistant/highlights while open={assistant.WorkspacePaneHasXBesideHeadingStartsClosedRemembersPerAssistantHighlightsWhileOpen} · narrow dismissible overlay={assistant.NarrowWorkspacePaneDismissibleOverlay} · closing preserves draft/active work={assistant.ClosingPanePreservesDraftActiveConversationOngoingWork} · Escape focus restore={assistant.EscapeClosesRelevantMenuOrOverlayReturnsFocusToControl}");
+        _bindings.Set("SettingsV10AssistantConfiguration", assistant is null
+            ? string.Empty
+            : $"Configuration: header [{string.Join(" | ", assistant.ConfigurationHeader)}] · tabs [{string.Join(", ", assistant.ConfigurationTabs)}] accent-tinted={assistant.ActiveTabRoundedAccentTintedFill} · Identity [{string.Join(", ", assistant.IdentityPanelFields)}] · Resources [{string.Join(", ", assistant.ResourcesPanelFields)}] · Memory & model [{string.Join(", ", assistant.MemoryModelPanelFields)}] · labels above soft inputs/focus outline={assistant.LabelsAboveSoftFilledInputsDropdownsFocusAccentOutline} · save validation/new revision/same identity/previous attributable={assistant.SaveValidatesAndSavesNewDefinitionRevisionSameIdentityPreviousAttributable} · discard only patch={assistant.DiscardAbandonsOnlyUnsavedPatch} · shared owners [{string.Join("; ", assistant.SharedConfigurationOwners)}] reuse distinct owner/revision/activation/scope={assistant.SharedConfigReusesCommonComponentsRetainsDistinctOwnerRevisionActivationScope} · inherited vs overridden/effective restrictions={assistant.DisplaysInheritedVersusOverriddenValuesAndEffectiveRestrictions} · Basic/Advanced/Expert/specialist/model-role={assistant.PreservesSpaceBuilderBasicAdvancedExpertAssistantSpecialistCapabilitiesAndModelRoleSemantics}");
+        _bindings.Set("SettingsV10AssistantProactivity", assistant is null
+            ? string.Empty
+            : $"Proactivity: {assistant.ProactivityPanel} panel · fields [{string.Join(" | ", assistant.ProactivityFields)}] · first row rule + scheduler help left/checkbox right={assistant.ProactivityFirstRowEnableRuleSchedulerHelpLeftCheckboxRight} · Trigger/Scheduled time+Timezone/Scope+Destination/Quiet hours layout={assistant.ProactivityTriggerFullWidthThenScheduledTimeTimezoneThenScopeDestinationThenQuietHours} · narrow stack={assistant.ProactivityControlsStackOnNarrowScreens} · persistent missing-scheduler warning/inactive={assistant.PersistentWarningStatusPanelIdentifiesMissingSchedulerLeavesAutomaticExecutionInactive} · header Save saves rule={assistant.SaveDefinitionRemainsHeaderAndSavingSavesRuleConfiguration} · no unrelated access/no missed event replay={assistant.EnablingRuleDoesNotGrantUnrelatedAccessOrReplayEveryMissedEvent} · eligible pending deliberate continuation={assistant.EligiblePendingWorkRemainsAvailableForDeliberateContinuation}");
+        _bindings.Set("SettingsV10AssistantLifecycle", assistant is null
+            ? string.Empty
+            : $"Lifecycle: header identity/Current state panel={assistant.LifecycleNamesIdentityInPageHeaderCurrentStatePanelBelow} · rounded badge then Action [{string.Join(", ", assistant.LifecycleActionOptions)}] · explanation changes with selection={assistant.ExplanationBoxImmediatelyUnderDropdownChangesWithSelection} · filled Review/Make available={assistant.FilledReviewActionButtonFollowsExplanationAndPausedOrDisabledShowsMakeAvailableBeside} · centred confirmation identity/scope={assistant.ReviewOpensCentredConfirmationNamingIdentityAndAffectedConversationScope} · X upper right/Cancel before Confirm footer={assistant.ConfirmationHasXUpperRightAndCancelBeforeConfirmBottomRightFooter} · Pause retains work/Disable prevents auto/Archive discovery/Delete identity-private preserving shared={assistant.PauseRetainsWorkRecordsDisablePreventsNewAutomaticInitiationsArchiveChangesDiscoveryDeleteAppliesIdentityPrivateDataScopePreservingSharedArtifacts} · available again no replay={assistant.MakingAvailableAgainDoesNotReplayPastEffects}");
+        _bindings.Set("SettingsV10AssistantSecondary", assistant is null
+            ? string.Empty
+            : $"Secondary conversations: {assistant.ConversationManagerPanel} · rows [{string.Join(" | ", assistant.ConversationManagerRows)}] · row Open up-right arrow={assistant.MainAndActiveSecondaryRowsBoldTitleSmallerContextLeftOpenUpRightArrowRight} · Main permanent badge/no Archive={assistant.MainPermanentWithDistinctBadgeNoOrdinaryArchive} · secondary Rename/Archive after Open={assistant.SecondaryRowsKeepRenameAndArchiveVisibleAfterOpen} · New conversation title + Create conversation plus under same Assistant={assistant.NewConversationTitleFieldBesideFilledCreateConversationPlusButtonCreatesSecondaryUnderSameAssistant} · Archived panel Restore right edge={assistant.SeparateArchivedConversationsPanelBelowWithRestoreAtRightEdge} · opening restores own messages/draft={assistant.OpeningConversationRestoresThatThreadsMessagesAndOwnUnsentDraftNotTransferringAnotherDraft}");
+        _bindings.Set("SettingsV10AssistantOutcome", assistant is null
+            ? string.Empty
+            : $"Assistant identity {assistant.AssistantId} · logical state {assistant.LogicalState} (logical readiness does not imply physical model residency={assistant.LogicalReadinessDoesNotImplyPhysicalModelResidency}) · persistent identities/ongoing goals under THR-04={assistant.PersistentIdentitiesAndOngoingGoalsUnderThr04} · all contract sections satisfied={assistant.AssistantIdentityCatalogueCardsManageCreateDistinctFromTaskSatisfied && assistant.AssistantConversationCompactRowWorkspacePaneOptionsMenuResponsiveFocusSatisfied && assistant.AssistantConfigurationHeaderTabsPanelsValidationRevisionDiscardSharedBoundariesSatisfied && assistant.AssistantProactivityLayoutSchedulerInactiveNoAccessGrantNoReplayPendingContinuationSatisfied && assistant.AssistantLifecycleStatesReviewConfirmSemanticsPreserveSharedNoReplaySatisfied && assistant.AssistantSecondaryConversationsMainBadgeCreateArchiveRestorePerThreadDraftSatisfied}.");
     }
 
     private void MaybeScheduleV10HavenBrowserLoad()

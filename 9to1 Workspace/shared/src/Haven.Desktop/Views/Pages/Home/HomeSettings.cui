@@ -252,6 +252,18 @@
                   <Button id="home-settings-v10-apps-uninstall" Action="SettingsV10AppsUninstall" Content="Uninstall app" />
                 </Container>
               </Container>
+              <Container id="home-settings-v10-assistant" Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
+                <Text Text="Assistant contract integrity (V10)" FontSize="16" FontRole="SectionTitle" />
+                <Text id="home-settings-v10-assistant-status" Text="{Binding SettingsV10AssistantStatus}" FontSize="13" TextWrapping="Wrap" />
+                <Text id="home-settings-v10-assistant-catalogue" Text="{Binding SettingsV10AssistantCatalogue}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-assistant-conversation" Text="{Binding SettingsV10AssistantConversation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-assistant-configuration" Text="{Binding SettingsV10AssistantConfiguration}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-assistant-proactivity" Text="{Binding SettingsV10AssistantProactivity}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-assistant-lifecycle" Text="{Binding SettingsV10AssistantLifecycle}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-assistant-secondary" Text="{Binding SettingsV10AssistantSecondary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-assistant-outcome" Text="{Binding SettingsV10AssistantOutcome}" FontSize="12" TextWrapping="Wrap" />
+                <Button id="home-settings-v10-assistant-refresh" Action="SettingsV10AssistantRefresh" Content="Refresh assistant contract" HorizontalAlignment="Left" />
+              </Container>
               <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="16">
                 <Container Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
                   <Text Text="Browser content and page controls" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />

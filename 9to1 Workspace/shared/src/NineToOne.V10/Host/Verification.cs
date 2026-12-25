@@ -354,6 +354,7 @@ public sealed class VerificationRunner
         await Add(checks, "spaces.key-apps-core-chat-composition", SpacesKeyAppsCoreChatCompositionAsync).ConfigureAwait(false);
         await Add(checks, "spaces.chat-temporary-control-leaving", SpacesChatTemporaryControlLeavingAsync).ConfigureAwait(false);
         await Add(checks, "spaces.agent-workspace-work-table-questions", SpacesAgentWorkspaceWorkTableQuestionsAsync).ConfigureAwait(false);
+        await Add(checks, "spaces.assistant-catalogue-config-proactivity-lifecycle", SpacesAssistantCatalogueConfigProactivityLifecycleAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -58316,6 +58317,194 @@ public sealed class VerificationRunner
             "Blank/partial Agent workspace fields or broken work table/sidebar/columns/rows/state/priority/checkpoint/open workspace/ThreadID, filter labels/search width/wrap/Shown work/State/priority stability/no-match, New task panel/fields/multiline/validation/title/outcome/create vs execution/cancel, Answer question popout/choices/field/visibility/footer/exact target/empty-stale-draft-close, or received/application review/acknowledgement/target/Inspect consumption/exact question were treated as valid");
 
         return "Agent workspace and questions: Agent Space opens Your work with All tasks and New task in left sidebar and filled New task button with plus at upper right; work table has Task, State & waiting, Priority, Checkpoint columns and trailing action column; bold task titles with muted objective underneath; state badge above waiting condition with visible Answer question button and question-in-speech-bubble icon; priority dropdown and checkpoint count pill or explicit empty label; unfilled Open work with up-right arrow at far right; selecting title/Open opens existing Goal, Plan, Action Log, Assumptions and Checkpoints workspace; question indicator remains alongside primary state; projects Dulche tasks and attempts linked to stable ThreadID without parallel runtime or new authority. Filter row runs Search work (widest), Shown work, State, Sort with labels above rounded dropdowns/fields, wraps without hiding controls; This Space/All work includes eligible work initiated elsewhere without moving it; State filters same records; row priority dropdown visible; stable order within equal priority and Title explicit alphabetical sort; no matches shows centred list/check icon, explanatory heading and New task button with filters retained. New task page has one rounded Describe the outcome panel with vertical Task title (single-line), Outcome, Completion criteria and Constraints & boundaries (multiline); inset fields with accent focus outline; filled Create task right-arrow before unfilled Cancel; title optional derived from first outcome line; non-empty outcome required with inline error retaining form; valid creation saves one task identity/selects workspace; creation records intended work and starting execution is separate workspace action; Cancel returns to list without admitting work. Answer question opens centred rounded pop-out over dimmed work list with task name header/X close, question above wrapping supplied choice buttons, labelled multiline Your answer, acknowledgment badge/request help, visible choices/field/send without hover, footer Cancel before filled Send answer with up-arrow, exact task/pending-question target, empty/stale-resolved answer keeps draft/explanation inside pop-out, closing X/Cancel/Escape/backdrop retains unsent reply draft and same list. Received answer shows Received badge below answer field and waiting-for-planning-boundary help; Open answer details up-right replaces send action; detail shows recorded acknowledgement above question, pending detail keeps choices/answer field, received detail explains future work not yet changed and two-column Task/Question/Saved answer reference list; Review answer application up-right opens Questions and answers with separate adjacent Open task; Application review affected-work dropdown above multiline Resulting instruction or decision field and Apply answer button records instruction on chosen eligible future step/decision before state Applied; detail then shows recorded target/instruction and Inspect application; viewing question/application route/reopening task does not imply consumption and later answer cannot silently target a different question. Validation certified";
+    }
+
+
+    private static bool spacesAssistantAll(SpacesAssistantView v) =>
+        v.SpacesAssistantSectionDeclared &&
+        v.AssistantIdentityCatalogueCardsManageCreateDistinctFromTaskSatisfied &&
+        v.AssistantConversationCompactRowWorkspacePaneOptionsMenuResponsiveFocusSatisfied &&
+        v.AssistantConfigurationHeaderTabsPanelsValidationRevisionDiscardSharedBoundariesSatisfied &&
+        v.AssistantProactivityLayoutSchedulerInactiveNoAccessGrantNoReplayPendingContinuationSatisfied &&
+        v.AssistantLifecycleStatesReviewConfirmSemanticsPreserveSharedNoReplaySatisfied &&
+        v.AssistantSecondaryConversationsMainBadgeCreateArchiveRestorePerThreadDraftSatisfied;
+
+    private static bool spacesAssistantClean(SpacesAssistantView v) =>
+        !v.AssistantIdentityOrCatalogueCardsManageCreateBroken &&
+        !v.AssistantConversationRowWorkspacePaneOptionsMenuResponsiveFocusBroken &&
+        !v.AssistantConfigurationHeaderTabsPanelsValidationRevisionDiscardSharedBoundariesBroken &&
+        !v.AssistantProactivityLayoutSchedulerInactiveNoAccessGrantNoReplayPendingContinuationBroken &&
+        !v.AssistantLifecycleStatesReviewConfirmSemanticsPreserveSharedNoReplayBroken &&
+        !v.AssistantSecondaryConversationsMainBadgeCreateArchiveRestorePerThreadDraftBroken;
+
+    private static bool spacesAssistantRejected(SpacesAssistantView v) =>
+        v.AssistantIdentityOrCatalogueCardsManageCreateBroken &&
+        v.AssistantConversationRowWorkspacePaneOptionsMenuResponsiveFocusBroken &&
+        v.AssistantConfigurationHeaderTabsPanelsValidationRevisionDiscardSharedBoundariesBroken &&
+        v.AssistantProactivityLayoutSchedulerInactiveNoAccessGrantNoReplayPendingContinuationBroken &&
+        v.AssistantLifecycleStatesReviewConfirmSemanticsPreserveSharedNoReplayBroken &&
+        v.AssistantSecondaryConversationsMainBadgeCreateArchiveRestorePerThreadDraftBroken;
+
+    private async Task<string> SpacesAssistantCatalogueConfigProactivityLifecycleAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SpacesAssistantView> AssistantAsync(SpacesAssistantRequest request) =>
+            await rt.SpacesAssistant.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await AssistantAsync(new SpacesAssistantRequest("OpenAssistants")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Assistant catalogue, conversation, configuration boundaries, proactivity, lifecycle and secondary conversations" &&
+               all.Action == "OpenAssistants" && all.AssistantId == "assistant-aster" &&
+               all.AssistantName == "Aster" && all.AssistantRole == "Research assistant" &&
+               all.DefinitionRevision == "def-rev-3" && all.LogicalState == "Ready" &&
+               all.LogicalReadinessDoesNotImplyPhysicalModelResidency &&
+               all.PersistentIdentitiesAndOngoingGoalsUnderThr04 &&
+               all.CatalogueRoundedCardsThreeAcrossWide &&
+               all.CardPortraitOrMarkerBesideBoldNameSmallerRoleStateAndContext &&
+               all.VisuallySeparatedMainRowMarkerAndMainLabelLeftOpenUpRightArrowRight &&
+               all.ConfigureSlidersAndConversationsSpeechBubblesLowerActionRow &&
+               all.CreateAssistantLabelledPlusUpperRightHeader &&
+               all.ManageIdentitySelectedAssistantDropdownBesideLifecycleProactivity &&
+               all.ArchivedIdentitiesOwnManagementGroup &&
+               all.ConfigureOpensSelectedConfigurationAndConversationsOpensThreadManager &&
+               all.AssistantDistinctFromTaskOrDelegatedRun &&
+               all.ConversationIdentityRow.SequenceEqual(
+                   ["Portrait", "Bold name Aster", "Muted label Main / secondary thread"],
+                   StringComparer.Ordinal) &&
+               all.CompactPortraitBoldNameMutedMainThreadLabelLeft &&
+               all.VisibleWorkspaceTextButtonRightPaneIconThenIconOnlyEllipsisConversationOptions &&
+               all.EllipsisMenuVerticalBelowRightAlignedConfigureAndConversationPermissionsRows &&
+               all.EllipsisSoftBackgroundOnHoverOrOpen &&
+               all.WorkspacePaneContents.SequenceEqual(
+                   ["Identity context", "Authorized sources", "Memory scope", "Secondary conversations"],
+                   StringComparer.Ordinal) &&
+               all.WorkspacePaneHasXBesideHeadingStartsClosedRemembersPerAssistantHighlightsWhileOpen &&
+               all.NarrowWorkspacePaneDismissibleOverlay &&
+               all.ClosingPanePreservesDraftActiveConversationOngoingWork &&
+               all.EscapeClosesRelevantMenuOrOverlayReturnsFocusToControl &&
+               all.ConfigurationHeader.SequenceEqual(
+                   ["Identity name and definition revision upper left", "Unfilled Discard",
+                    "Filled Save definition with tick upper right"], StringComparer.Ordinal) &&
+               all.ConfigurationTabs.SequenceEqual(
+                   ["Identity", "Resources", "Memory & model", "Proactivity"], StringComparer.Ordinal) &&
+               all.IdentityPanelFields.SequenceEqual(
+                   ["Name", "Role", "Multiline Instructions"], StringComparer.Ordinal) &&
+               all.ResourcesPanelFields.SequenceEqual(
+                   ["Source scope", "Delegation", "Active-time limit", "Scope help below"], StringComparer.Ordinal) &&
+               all.MemoryModelPanelFields.SequenceEqual(
+                   ["Preferred model policy", "Memory scope"], StringComparer.Ordinal) &&
+               all.ConfigurationHeaderIdentityRevisionDiscardThenFilledSaveTick &&
+               all.ActiveTabRoundedAccentTintedFill &&
+               all.LabelsAboveSoftFilledInputsDropdownsFocusAccentOutline &&
+               all.SaveValidatesAndSavesNewDefinitionRevisionSameIdentityPreviousAttributable &&
+               all.DiscardAbandonsOnlyUnsavedPatch &&
+               all.SharedConfigurationOwners.SequenceEqual(
+                   ["Assistants -> persistent identity and behaviour",
+                    "Specialists -> focused expertise and source/task scope",
+                    "Model Profiles -> inference and role/model policies",
+                    "Spaces -> working environment and available capabilities"], StringComparer.Ordinal) &&
+               all.SharedConfigReusesCommonComponentsRetainsDistinctOwnerRevisionActivationScope &&
+               all.DisplaysInheritedVersusOverriddenValuesAndEffectiveRestrictions &&
+               all.PreservesSpaceBuilderBasicAdvancedExpertAssistantSpecialistCapabilitiesAndModelRoleSemantics &&
+               all.ProactivityPanel == "Automatic starts" &&
+               all.ProactivityFields.SequenceEqual(
+                   ["Enable this rule with scheduler help left and checkbox right",
+                    "Trigger full-width dropdown", "Scheduled time and Timezone shared row",
+                    "Scope and Destination shared row", "Quiet hours full width",
+                    "Persistent warning/status panel beneath fields"], StringComparer.Ordinal) &&
+               all.ProactivityFirstRowEnableRuleSchedulerHelpLeftCheckboxRight &&
+               all.ProactivityTriggerFullWidthThenScheduledTimeTimezoneThenScopeDestinationThenQuietHours &&
+               all.ProactivityControlsStackOnNarrowScreens &&
+               all.PersistentWarningStatusPanelIdentifiesMissingSchedulerLeavesAutomaticExecutionInactive &&
+               all.SaveDefinitionRemainsHeaderAndSavingSavesRuleConfiguration &&
+               all.EnablingRuleDoesNotGrantUnrelatedAccessOrReplayEveryMissedEvent &&
+               all.EligiblePendingWorkRemainsAvailableForDeliberateContinuation &&
+               all.LifecycleActionOptions.SequenceEqual(
+                   ["Pause", "Disable", "Archive", "Delete"], StringComparer.Ordinal) &&
+               all.LifecycleNamesIdentityInPageHeaderCurrentStatePanelBelow &&
+               all.RoundedStateBadgeFirstThenActionDropdown &&
+               all.ExplanationBoxImmediatelyUnderDropdownChangesWithSelection &&
+               all.FilledReviewActionButtonFollowsExplanationAndPausedOrDisabledShowsMakeAvailableBeside &&
+               all.ReviewOpensCentredConfirmationNamingIdentityAndAffectedConversationScope &&
+               all.ConfirmationHasXUpperRightAndCancelBeforeConfirmBottomRightFooter &&
+               all.PauseRetainsWorkRecordsDisablePreventsNewAutomaticInitiationsArchiveChangesDiscoveryDeleteAppliesIdentityPrivateDataScopePreservingSharedArtifacts &&
+               all.MakingAvailableAgainDoesNotReplayPastEffects &&
+               all.ConversationManagerPanel == "One identity, separate conversations" &&
+               all.ConversationManagerRows.SequenceEqual(
+                   ["Main | permanent Main badge | context: primary conversation | no ordinary Archive",
+                    "Draft notes | active secondary | context: separate thread | Rename and Archive visible after Open",
+                    "Archived review | archived conversation | Restore at right edge"], StringComparer.Ordinal) &&
+               all.MainAndActiveSecondaryRowsBoldTitleSmallerContextLeftOpenUpRightArrowRight &&
+               all.MainPermanentWithDistinctBadgeNoOrdinaryArchive &&
+               all.SecondaryRowsKeepRenameAndArchiveVisibleAfterOpen &&
+               all.NewConversationTitleFieldBesideFilledCreateConversationPlusButtonCreatesSecondaryUnderSameAssistant &&
+               all.SeparateArchivedConversationsPanelBelowWithRestoreAtRightEdge &&
+               all.OpeningConversationRestoresThatThreadsMessagesAndOwnUnsentDraftNotTransferringAnotherDraft &&
+               spacesAssistantAll(all) && spacesAssistantClean(all),
+            "Assistant did not satisfy THR-04 persistent identities/ongoing goals with logical readiness distinct from physical residency; rounded three-across catalogue cards with portrait/marker/name/role/state/context, separated Main row/marker/Open up-right arrow, Configure sliders/Conversations speech-bubbles lower actions, labelled Create Assistant plus header, Manage selected dropdown/Lifecycle & proactivity/archived group, Configure/Conversations routes and distinctness from task/run; compact conversation identity row with portrait/name/muted Main/thread left, visible Workspace right-pane button then icon ellipsis options, vertical right-aligned menu with Configure and permissions rows, hover/open soft background, Workspace right pane with identity/sources/memory/secondary conversations + X, closed default/per-assistant memory/highlight, narrow dismissible overlay, closing preserving draft/active work and Escape focus; configuration header identity/revision/unfilled Discard/filled Save tick, rounded accent tabs, Identity Name/Role/Instructions stack, Resources Source scope/Delegation/Active-time/scope help, Memory & model Preferred model policy/Memory scope, labels above soft inputs/dropdowns/accent focus, validation/new revision/same identity/previous attributable, Discard only patch, shared owners Assistants/Specialists/Model Profiles/Spaces with reuse/distinct owner/revision/activation/scope, inherited vs overridden/effective restrictions and Basic/Advanced/Expert/assistant/specialist/model-role semantics; Proactivity Automatic starts panel first-row left label+scheduler help/right checkbox, Trigger full-width, Scheduled time+Timezone row, Scope+Destination row, Quiet hours full-width, narrow stack, persistent missing-scheduler/inactive warning, header Save definition saving rule, enable no unrelated access/no replay, eligible pending work deliberate continuation; Lifecycle header identity + Current state panel, rounded badge then Pause/Disable/Archive/Delete dropdown, changing explanation box, filled Review action + Make available when paused/disabled, centred confirmation naming identity/scope with X and Cancel-before-Confirm footer, Pause retains work/Disable prevents automatic initiation/Archive discovery/Delete identity-private while preserving shared artifacts, availability no replay; Secondary conversations One identity separate conversations panel with Main permanent badge/no Archive, secondary Rename/Archive after Open, New conversation title + filled Create conversation plus under same Assistant, separate Archived conversations Restore right edge, opening restores thread messages/own unsent draft without transferring draft");
+
+        var wrong = await AssistantAsync(new SpacesAssistantRequest("",
+            AssistantId: "", AssistantName: "", AssistantRole: "", DefinitionRevision: "", LogicalState: "",
+            LogicalReadinessDoesNotImplyPhysicalModelResidency: false,
+            PersistentIdentitiesAndOngoingGoalsUnderThr04: false,
+            CatalogueRoundedCardsThreeAcrossWide: false,
+            CardPortraitOrMarkerBesideBoldNameSmallerRoleStateAndContext: false,
+            VisuallySeparatedMainRowMarkerAndMainLabelLeftOpenUpRightArrowRight: false,
+            ConfigureSlidersAndConversationsSpeechBubblesLowerActionRow: false,
+            CreateAssistantLabelledPlusUpperRightHeader: false,
+            ManageIdentitySelectedAssistantDropdownBesideLifecycleProactivity: false,
+            ArchivedIdentitiesOwnManagementGroup: false,
+            ConfigureOpensSelectedConfigurationAndConversationsOpensThreadManager: false,
+            AssistantDistinctFromTaskOrDelegatedRun: false,
+            ConversationIdentityRow: [], CompactPortraitBoldNameMutedMainThreadLabelLeft: false,
+            VisibleWorkspaceTextButtonRightPaneIconThenIconOnlyEllipsisConversationOptions: false,
+            EllipsisMenuVerticalBelowRightAlignedConfigureAndConversationPermissionsRows: false,
+            EllipsisSoftBackgroundOnHoverOrOpen: false,
+            WorkspacePaneContents: [],
+            WorkspacePaneHasXBesideHeadingStartsClosedRemembersPerAssistantHighlightsWhileOpen: false,
+            NarrowWorkspacePaneDismissibleOverlay: false,
+            ClosingPanePreservesDraftActiveConversationOngoingWork: false,
+            EscapeClosesRelevantMenuOrOverlayReturnsFocusToControl: false,
+            ConfigurationHeader: [], ConfigurationTabs: [], IdentityPanelFields: [],
+            ResourcesPanelFields: [], MemoryModelPanelFields: [],
+            ConfigurationHeaderIdentityRevisionDiscardThenFilledSaveTick: false,
+            ActiveTabRoundedAccentTintedFill: false,
+            LabelsAboveSoftFilledInputsDropdownsFocusAccentOutline: false,
+            SaveValidatesAndSavesNewDefinitionRevisionSameIdentityPreviousAttributable: false,
+            DiscardAbandonsOnlyUnsavedPatch: false,
+            SharedConfigurationOwners: [],
+            SharedConfigReusesCommonComponentsRetainsDistinctOwnerRevisionActivationScope: false,
+            DisplaysInheritedVersusOverriddenValuesAndEffectiveRestrictions: false,
+            PreservesSpaceBuilderBasicAdvancedExpertAssistantSpecialistCapabilitiesAndModelRoleSemantics: false,
+            ProactivityPanel: "", ProactivityFields: [],
+            ProactivityFirstRowEnableRuleSchedulerHelpLeftCheckboxRight: false,
+            ProactivityTriggerFullWidthThenScheduledTimeTimezoneThenScopeDestinationThenQuietHours: false,
+            ProactivityControlsStackOnNarrowScreens: false,
+            PersistentWarningStatusPanelIdentifiesMissingSchedulerLeavesAutomaticExecutionInactive: false,
+            SaveDefinitionRemainsHeaderAndSavingSavesRuleConfiguration: false,
+            EnablingRuleDoesNotGrantUnrelatedAccessOrReplayEveryMissedEvent: false,
+            EligiblePendingWorkRemainsAvailableForDeliberateContinuation: false,
+            LifecycleActionOptions: [],
+            LifecycleNamesIdentityInPageHeaderCurrentStatePanelBelow: false,
+            RoundedStateBadgeFirstThenActionDropdown: false,
+            ExplanationBoxImmediatelyUnderDropdownChangesWithSelection: false,
+            FilledReviewActionButtonFollowsExplanationAndPausedOrDisabledShowsMakeAvailableBeside: false,
+            ReviewOpensCentredConfirmationNamingIdentityAndAffectedConversationScope: false,
+            ConfirmationHasXUpperRightAndCancelBeforeConfirmBottomRightFooter: false,
+            PauseRetainsWorkRecordsDisablePreventsNewAutomaticInitiationsArchiveChangesDiscoveryDeleteAppliesIdentityPrivateDataScopePreservingSharedArtifacts: false,
+            MakingAvailableAgainDoesNotReplayPastEffects: false,
+            ConversationManagerPanel: "", ConversationManagerRows: [],
+            MainAndActiveSecondaryRowsBoldTitleSmallerContextLeftOpenUpRightArrowRight: false,
+            MainPermanentWithDistinctBadgeNoOrdinaryArchive: false,
+            SecondaryRowsKeepRenameAndArchiveVisibleAfterOpen: false,
+            NewConversationTitleFieldBesideFilledCreateConversationPlusButtonCreatesSecondaryUnderSameAssistant: false,
+            SeparateArchivedConversationsPanelBelowWithRestoreAtRightEdge: false,
+            OpeningConversationRestoresThatThreadsMessagesAndOwnUnsentDraftNotTransferringAnotherDraft: false)).ConfigureAwait(false);
+        Expect(wrong.Action == "OpenAssistants" && wrong.AssistantId.Length == 0 &&
+               !spacesAssistantAll(wrong) && spacesAssistantRejected(wrong),
+            "Blank/partial Assistant fields or missing THR-04/identity/catalogue cards/manage/create distinctions, broken conversation row/workspace pane/options menu/focus, configuration header/tabs/panels/revision/discard/shared boundaries, proactivity layout/missing-scheduler/inactive/no-grant/no-replay/pending, lifecycle states/confirm/shared preservation/no-replay, or secondary conversations Main badge/create/archive/restore/per-thread draft were treated as valid");
+
+        return "Assistant foundations: Assistant experience presents persistent identities and ongoing goals under THR-04 with logical readiness distinct from physical model residency. Catalogue shows persistent identities in rounded cards three across on wide screens, each starting with portrait/identity marker beside bold name/smaller role then state/context; visually separated Main row has marker/Main label left and Open up-right arrow right; Configure sliders/settings and Conversations overlapping speech bubbles remain in lower action row; labelled Create Assistant plus sits upper right of catalogue header; Manage an identity provides Selected Assistant dropdown beside Lifecycle & proactivity; archived identities appear in own management group; Configure opens selected configuration and Conversations opens thread manager; Assistant remains distinct from task or delegated run. Conversation has compact identity row above messages (small portrait, bold name, muted Main/thread label left); right shows visible Workspace text button with right-pane icon then icon-only horizontal ellipsis Conversation options button immediately after; ellipsis opens vertical menu directly below aligned right edge with separate Configure and conversation-permissions rows and soft background on hover/open; Workspace opens right-hand pane with identity context, authorized sources, memory scope and secondary conversations with X beside heading; starts closed, remembers visibility per Assistant, highlights button while open, narrow shows dismissible overlay; closing preserves draft/active conversation/ongoing work; Escape closes relevant menu/overlay and returns focus to control. Configuration places identity name/definition revision upper left with unfilled Discard then filled Save definition tick upper right; horizontal tabs Identity/Resources/Memory & model/Proactivity with accent-tinted active fill; Identity stacks Name/Role/multiline Instructions; Resources stacks Source scope/Delegation/Active-time limit with scope help below; Memory & model stacks Preferred model policy above Memory scope; labels above soft-filled inputs/dropdowns with accent focus; Save validates/saves new definition revision under existing identity and previous remains attributable; Discard abandons only unsaved patch. Shared AI boundaries keep Assistants persistent identity/behaviour, Specialists focused expertise/source-task scope, Model Profiles inference/role-model policies and Spaces working environment/capabilities, reuse common configuration components while retaining distinct owner/revision/activation/scope, display inherited vs overridden/effective restrictions without duplicate settings/conflated identities, preserve Space Builder Basic/Advanced/Expert, assistant/specialist capabilities and model-role semantics. Proactivity Automatic starts panel first row Enable this rule/scheduler help left and checkbox right, Trigger full-width beneath, Scheduled time/Timezone row, Scope/Destination row, Quiet hours full-width; controls stack narrow; persistent warning/status panel identifies missing scheduler and leaves automatic execution inactive; Save definition remains header and saves rule configuration; enabling grants no unrelated access/replays no missed events; eligible pending work remains available for deliberate continuation. Lifecycle names identity in header and Current state panel below with rounded state badge first then Action dropdown Pause/Disable/Archive/Delete; explanation box immediately under dropdown changes selection; filled Review action follows; paused/disabled also show Make available beside review; Review opens centred confirmation naming identity/affected conversation scope with X upper right and Cancel before Confirm bottom-right footer; Pause retains work/records, Disable prevents new automatic initiations, Archive changes discovery, Delete applies identity/private-data scope preserving separately owned shared artifacts; making available again does not replay past effects. Conversation manager places Main and active secondary conversations in One identity, separate conversations panel; rows bold title/smaller context left Open up-right arrow right; Main permanent distinct badge no ordinary Archive; secondary rows keep Rename and Archive visible after Open; New conversation title field beside filled Create conversation plus creates secondary under same Assistant; separate Archived conversations panel below provides Restore at right edge; opening restores thread messages and its own unsent draft rather than transferring another draft. Validation certified";
     }
 
     private async Task<string> McpConnectorsAsync()
