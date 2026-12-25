@@ -7,9 +7,11 @@ public sealed class ChecklistTemplateRuntime
 {
     private const string ToggleAction = "checklist.toggle";
     private const string AddAction = "checklist.add";
+    private readonly GenUiInstanceStore _instances;
 
     public ChecklistTemplateRuntime(GenUiLocalActionRegistry localActions, GenUiInstanceStore instances)
     {
+        _instances = instances ?? throw new ArgumentNullException(nameof(instances));
         localActions.RegisterOrReplace(ToggleAction, ToggleAsync);
         localActions.RegisterOrReplace(AddAction, AddAsync);
     }
@@ -52,21 +54,116 @@ public sealed class ChecklistTemplateRuntime
     private Task<GenUiActionResult> ToggleAsync(GenUiEvent semanticEvent, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        var document = _instances.TryGet(semanticEvent.Origin.InstanceId);
+        var component = document is null ? null : FindComponent(document.Root, semanticEvent.ComponentId);
+        if (document is null || component is null ||
+            !component.ComponentType.Equals("HavenToggle", StringComparison.Ordinal))
+        {
+            return Task.FromResult(GenerativeUiEventRouter.Result(
+                semanticEvent, GenUiActionStatus.Failed, "The checklist is no longer available.",
+                JsonSerializer.SerializeToElement(new { error = "missing-checklist" }), []));
+        }
+
+        var next = !(component.Properties.TryGetValue("value", out var current) &&
+            current.ValueKind == JsonValueKind.True);
+        var toggles = Enumerate(document.Root)
+            .Where(item => item.ComponentType.Equals("HavenToggle", StringComparison.Ordinal) &&
+                item.ComponentId.StartsWith("checklist.toggle.", StringComparison.Ordinal))
+            .ToArray();
+        var completed = toggles.Count(item => item.ComponentId.Equals(component.ComponentId, StringComparison.Ordinal)
+            ? next
+            : item.Properties.TryGetValue("value", out var value) && value.ValueKind == JsonValueKind.True);
+        var status = toggles.Length > 0 && completed == toggles.Length
+            ? $"All {toggles.Length} items complete"
+            : $"{completed} of {toggles.Length} complete";
+        var progress = toggles.Length == 0 ? 0 : (int)Math.Round(completed * 100d / toggles.Length);
         var now = DateTimeOffset.UtcNow;
         return Task.FromResult(GenerativeUiEventRouter.Result(
-            semanticEvent, GenUiActionStatus.Completed, "Item toggled.",
-            JsonSerializer.SerializeToElement(new { toggled = true }),
-            [Patch(semanticEvent, "checklist.status", "text", "Item updated", now)]));
+            semanticEvent, GenUiActionStatus.Completed, next ? "Item completed." : "Item reopened.",
+            JsonSerializer.SerializeToElement(new { toggled = next, completed, total = toggles.Length }),
+            [
+                new GenUiStatePatch(Guid.NewGuid(), semanticEvent.Origin.InstanceId,
+                    GenUiPatchOperation.Replace, component.ComponentId, "value",
+                    JsonSerializer.SerializeToElement(next), now),
+                Patch(semanticEvent, "checklist.status", "text", status, now),
+                new GenUiStatePatch(Guid.NewGuid(), semanticEvent.Origin.InstanceId,
+                    GenUiPatchOperation.Replace, "state", "completion",
+                    JsonSerializer.SerializeToElement(progress), now)
+            ]));
     }
 
     private Task<GenUiActionResult> AddAsync(GenUiEvent semanticEvent, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        var document = _instances.TryGet(semanticEvent.Origin.InstanceId);
+        if (document is null)
+        {
+            return Task.FromResult(GenerativeUiEventRouter.Result(
+                semanticEvent, GenUiActionStatus.Failed, "The checklist is no longer available.",
+                JsonSerializer.SerializeToElement(new { error = "missing-checklist" }), []));
+        }
+        var text = ReadInputValue(semanticEvent, "checklist.new-item")?.Trim();
         var now = DateTimeOffset.UtcNow;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return Task.FromResult(GenerativeUiEventRouter.Result(
+                semanticEvent, GenUiActionStatus.Completed, "Enter an item to add.",
+                JsonSerializer.SerializeToElement(new { added = false }),
+                [Patch(semanticEvent, "checklist.status", "text", "Enter an item to add", now)]));
+        }
+        var toggles = Enumerate(document.Root)
+            .Where(item => item.ComponentType.Equals("HavenToggle", StringComparison.Ordinal) &&
+                item.ComponentId.StartsWith("checklist.toggle.", StringComparison.Ordinal))
+            .ToArray();
+        var nextIndex = toggles
+            .Select(item => int.TryParse(item.ComponentId["checklist.toggle.".Length..], out var index) ? index : -1)
+            .DefaultIfEmpty(-1)
+            .Max() + 1;
+        var newItem = new GenUiComponent(
+            $"checklist.item.{nextIndex}", "HavenStack", Props(("spacing", 4)), [],
+            [
+                new GenUiComponent($"checklist.toggle.{nextIndex}", "HavenToggle",
+                    Props(("label", text), ("value", false), ("onLabel", "Done"), ("offLabel", "Pending")),
+                    [Action(ToggleAction)], [])
+            ]);
+        var count = toggles.Length + 1;
+        var workspace = FindComponent(document.Root, "checklist.workspace") ?? document.Root;
+        var children = workspace.Children.ToList();
+        var insertAt = children.FindIndex(child => child.ComponentId.Equals("checklist.add-row", StringComparison.Ordinal));
+        children.Insert(insertAt >= 0 ? insertAt : children.Count, newItem);
         return Task.FromResult(GenerativeUiEventRouter.Result(
             semanticEvent, GenUiActionStatus.Completed, "Item added.",
-            JsonSerializer.SerializeToElement(new { added = true }),
-            [Patch(semanticEvent, "checklist.status", "text", "Item added", now)]));
+            JsonSerializer.SerializeToElement(new { added = true, count }),
+            [
+                new GenUiStatePatch(Guid.NewGuid(), semanticEvent.Origin.InstanceId,
+                    GenUiPatchOperation.Replace, workspace.ComponentId, "children",
+                    JsonSerializer.SerializeToElement(children.ToArray()), now),
+                Patch(semanticEvent, "checklist.new-item", "value", string.Empty, now),
+                Patch(semanticEvent, "checklist.status", "text", $"{count} items", now)
+            ]));
+    }
+
+    private static string? ReadInputValue(GenUiEvent semanticEvent, string componentId)
+    {
+        if (semanticEvent.StructuredPayload.ValueKind != JsonValueKind.Object ||
+            !semanticEvent.StructuredPayload.TryGetProperty("values", out var values) ||
+            values.ValueKind != JsonValueKind.Object ||
+            !values.TryGetProperty(componentId, out var value))
+            return null;
+        return value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+    }
+
+    private static GenUiComponent? FindComponent(GenUiComponent component, string componentId) =>
+        component.ComponentId.Equals(componentId, StringComparison.Ordinal)
+            ? component
+            : component.Children.Select(child => FindComponent(child, componentId)).FirstOrDefault(found => found is not null);
+
+    private static IEnumerable<GenUiComponent> Enumerate(GenUiComponent component)
+    {
+        yield return component;
+        foreach (var child in component.Children)
+        foreach (var nested in Enumerate(child))
+            yield return nested;
     }
 
     private static GenUiActionBinding Action(string id) => new(id, GenUiRouteKind.Local, id, CapabilityRiskClass.Low, false);

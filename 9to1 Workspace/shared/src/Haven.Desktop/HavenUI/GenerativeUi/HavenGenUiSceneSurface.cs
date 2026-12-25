@@ -21,6 +21,7 @@ internal sealed class HavenGenUiSceneSurface : IDisposable, IAsyncDisposable
     private readonly GenUiInstanceStore _instances;
     private readonly Dictionary<string, HavenElement> _elements = new(StringComparer.Ordinal);
     private readonly Dictionary<string, GenUiComponent> _components = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HavenText> _toggleLabels = new(StringComparer.Ordinal);
     private readonly Dictionary<Input, GenUiComponent> _inputs = [];
     private readonly Dictionary<string, HavenGenUiWhiteboard> _whiteboards = new(StringComparer.Ordinal);
     private readonly HavenText _activity = new();
@@ -145,6 +146,7 @@ internal sealed class HavenGenUiSceneSurface : IDisposable, IAsyncDisposable
         _whiteboards.Clear();
         _elements.Clear();
         _components.Clear();
+        _toggleLabels.Clear();
         _inputs.Clear();
         foreach (var child in Root.Children.ToArray()) PublishOriginal(() => Root.Remove(child));
         var originalRoot = Build(document.Root);
@@ -180,6 +182,22 @@ internal sealed class HavenGenUiSceneSurface : IDisposable, IAsyncDisposable
         _elements.Add(component.ComponentId, element);
         _components[component.ComponentId] = component;
         UpdateControl(component, element);
+        if (component.ComponentType == "HavenToggle" && element is Toggle toggleElement &&
+            !string.IsNullOrWhiteSpace(GetString(component, "label")))
+        {
+            var labelElement = new HavenText();
+            PublishOriginal(() => labelElement.Content = GetString(component, "label") ?? string.Empty);
+            PublishOriginal(() => labelElement.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center));
+            _toggleLabels[component.ComponentId] = labelElement;
+            var row = new Container { Layout = HavenLayout.Grid, Columns = "1fr Auto" };
+            PublishOriginal(() => row.SetValue(HavenProperties.Gap, HavenLength.Px(12)));
+            PublishOriginal(() => row.SetValue(HavenProperties.Width, HavenLength.Percent(100)));
+            PublishOriginal(() => toggleElement.SetValue(HavenProperties.Column, 1));
+            PublishOriginal(() => toggleElement.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center));
+            PublishOriginal(() => row.Add(labelElement));
+            PublishOriginal(() => row.Add(toggleElement));
+            return row;
+        }
         return element;
     }
 
@@ -466,6 +484,8 @@ internal sealed class HavenGenUiSceneSurface : IDisposable, IAsyncDisposable
                 break;
             case Toggle toggle:
                 PublishOriginal(() => toggle.IsChecked = GetBool(component, "value"));
+                if (_toggleLabels.TryGetValue(component.ComponentId, out var toggleLabel))
+                    PublishOriginal(() => toggleLabel.Content = GetString(component, "label") ?? string.Empty);
                 break;
             case Slider slider:
                 PublishOriginal(() => slider.Minimum = GetDouble(component, "minimum", 0));

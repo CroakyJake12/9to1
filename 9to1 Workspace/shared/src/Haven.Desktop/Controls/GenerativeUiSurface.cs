@@ -135,6 +135,10 @@ public sealed class GenerativeUiSurface : UserControl, IDisposable, IAsyncDispos
         _controls.Clear();
         _inputValues.Clear();
         var root = Build(document.Root);
+        // The retained activity element is shared across surface trees; detach it from the
+        // previous StackPanel before attaching it to the replacement tree.
+        if (_activity.Parent is Panel previousContent)
+            previousContent.Children.Remove(_activity);
         var content = new StackPanel
         {
             Spacing = 8,
@@ -529,20 +533,56 @@ public sealed class GenerativeUiSurface : UserControl, IDisposable, IAsyncDispos
         return select;
     }
 
-    private ToggleSwitch BuildToggle(GenUiComponent component)
+    private Control BuildToggle(GenUiComponent component)
     {
         var toggle = new HavenSwitch();
+        var labelText = GetString(component, "label");
+        Control control = toggle;
+        if (!string.IsNullOrWhiteSpace(labelText))
+        {
+            var label = new TextBlock
+            {
+                Text = labelText,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center,
+                FontWeight = FontWeight.Medium
+            };
+            toggle.HorizontalAlignment = HorizontalAlignment.Right;
+            toggle.VerticalAlignment = VerticalAlignment.Center;
+            control = new GenUiToggleRow(toggle, label);
+        }
+        AutomationProperties.SetName(toggle,
+            GetString(component, "automationName") ?? labelText ?? component.ComponentId);
         toggle.IsCheckedChanged += async (_, _) =>
         {
-            await RunOriginalInputAsync(component, toggle, async original =>
+            await RunOriginalInputAsync(component, control, async original =>
             {
                 PublishOriginal(() => _inputValues[component.ComponentId] = toggle.IsChecked);
                 if (component.Actions.Count > 0)
                     await original.AwaitAsync(EmitAsync(component, GenUiEventType.ToggleChanged,
-                        JsonSerializer.SerializeToElement(toggle.IsChecked), toggle));
+                        JsonSerializer.SerializeToElement(toggle.IsChecked), control));
             });
         };
-        return toggle;
+        return control;
+    }
+
+    private sealed class GenUiToggleRow : Grid
+    {
+        public GenUiToggleRow(HavenSwitch toggle, TextBlock label)
+        {
+            Toggle = toggle;
+            Label = label;
+            ColumnDefinitions = new ColumnDefinitions("*,Auto");
+            ColumnSpacing = 12;
+            HorizontalAlignment = HorizontalAlignment.Stretch;
+            Grid.SetColumn(label, 0);
+            Grid.SetColumn(toggle, 1);
+            Children.Add(label);
+            Children.Add(toggle);
+        }
+
+        public HavenSwitch Toggle { get; }
+        public TextBlock Label { get; }
     }
 
     private Slider BuildSlider(GenUiComponent component)
@@ -635,10 +675,12 @@ public sealed class GenerativeUiSurface : UserControl, IDisposable, IAsyncDispos
             case HavenStatusChip status:
                 PublishOriginal(() => status.Content = GetString(component, "text") ?? GetString(component, "label") ?? string.Empty);
                 break;
+            case GenUiToggleRow toggleRow:
+                UpdateToggle(component, toggleRow.Toggle);
+                PublishOriginal(() => toggleRow.Label.Text = GetString(component, "label") ?? string.Empty);
+                break;
             case ToggleSwitch toggle:
-                PublishOriginal(() => toggle.OnContent = GetString(component, "onLabel") ?? "On");
-                PublishOriginal(() => toggle.OffContent = GetString(component, "offLabel") ?? "Off");
-                PublishOriginal(() => toggle.IsChecked = GetBool(component, "value"));
+                UpdateToggle(component, toggle);
                 break;
             case HavenSelect select:
                 var options = GetStringArray(component, "options");
@@ -748,6 +790,13 @@ public sealed class GenerativeUiSurface : UserControl, IDisposable, IAsyncDispos
         });
     }
 
+    private void UpdateToggle(GenUiComponent component, ToggleSwitch toggle)
+    {
+        PublishOriginal(() => toggle.OnContent = GetString(component, "onLabel") ?? "On");
+        PublishOriginal(() => toggle.OffContent = GetString(component, "offLabel") ?? "Off");
+        PublishOriginal(() => toggle.IsChecked = GetBool(component, "value"));
+    }
+
     private bool IsOriginalControlCurrent(GenUiComponent component, Control control) =>
         _controls.TryGetValue(component.ComponentId, out var current) && ReferenceEquals(current, control);
     private Task RunOriginalInputAsync(GenUiComponent component, Control control,
@@ -773,6 +822,9 @@ public sealed class GenerativeUiSurface : UserControl, IDisposable, IAsyncDispos
                     break;
                 case ComboBox select:
                     _inputValues[componentId] = select.SelectedItem;
+                    break;
+                case GenUiToggleRow toggleRow:
+                    _inputValues[componentId] = toggleRow.Toggle.IsChecked;
                     break;
                 case ToggleSwitch toggle:
                     _inputValues[componentId] = toggle.IsChecked;

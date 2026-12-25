@@ -148,6 +148,11 @@ public sealed class HavenSwitch : ToggleSwitch
 {
     public HavenSwitch()
     {
+        // Direct Haven.UI/Generative UI switches are not loaded through the authored CUI
+        // control loader, so they must resolve the shared CUI ToggleSwitch theme themselves.
+        // Without it Avalonia applies an empty template and ToggleSwitch.OnApplyTemplate throws
+        // when it cannot find its required PART_MovingKnobs geometry part.
+        Theme = HavenControlThemeResolver.For(typeof(ToggleSwitch));
         Classes.Add("havenSwitch");
     }
 }

@@ -181,9 +181,16 @@ public sealed partial class GenUiInstanceStore
             if (component.ComponentId.Equals(patch.TargetId, StringComparison.Ordinal))
             {
                 found = true;
-                var properties = new Dictionary<string, JsonElement>(component.Properties, StringComparer.Ordinal);
-                ApplyValue(properties, patch.Path, patch);
-                component = component with { Properties = properties };
+                if (patch.Path.Equals("children", StringComparison.Ordinal))
+                {
+                    component = PatchChildren(component, patch);
+                }
+                else
+                {
+                    var properties = new Dictionary<string, JsonElement>(component.Properties, StringComparer.Ordinal);
+                    ApplyValue(properties, patch.Path, patch);
+                    component = component with { Properties = properties };
+                }
             }
             return component with { Children = component.Children.Select(Visit).ToArray() };
         }
@@ -191,6 +198,24 @@ public sealed partial class GenUiInstanceStore
         var root = Visit(document.Root);
         if (!found) throw new InvalidOperationException($"Patch target component '{patch.TargetId}' does not exist.");
         return document with { Root = root };
+    }
+
+    private static GenUiComponent PatchChildren(GenUiComponent component, GenUiStatePatch patch)
+    {
+        var value = patch.Value ?? throw new InvalidOperationException("A children patch requires a component payload.");
+        switch (patch.Operation)
+        {
+            case GenUiPatchOperation.Append:
+                var appended = JsonSerializer.Deserialize<GenUiComponent>(value.GetRawText())
+                    ?? throw new InvalidOperationException("The appended component is invalid.");
+                return component with { Children = [.. component.Children, appended] };
+            case GenUiPatchOperation.Replace when value.ValueKind == JsonValueKind.Array:
+                var replacement = JsonSerializer.Deserialize<GenUiComponent[]>(value.GetRawText())
+                    ?? throw new InvalidOperationException("The replacement children are invalid.");
+                return component with { Children = replacement };
+            default:
+                throw new InvalidOperationException($"Unsupported children patch operation '{patch.Operation}'.");
+        }
     }
 
     private static void ApplyValue(Dictionary<string, JsonElement> values, string key, GenUiStatePatch patch)
