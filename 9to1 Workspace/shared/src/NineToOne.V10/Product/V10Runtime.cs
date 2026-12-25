@@ -369,6 +369,7 @@ public sealed class V10Runtime
         SpacesExperience = new SpacesExperienceService();
         SpacesCoreChat = new SpacesCoreChatService();
         SpacesChatTemporary = new SpacesChatTemporaryService();
+        SpacesAgentWorkspace = new SpacesAgentWorkspaceService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -702,6 +703,7 @@ public sealed class V10Runtime
     public ISpacesExperienceService SpacesExperience { get; }
     public ISpacesCoreChatService SpacesCoreChat { get; }
     public ISpacesChatTemporaryService SpacesChatTemporary { get; }
+    public ISpacesAgentWorkspaceService SpacesAgentWorkspace { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

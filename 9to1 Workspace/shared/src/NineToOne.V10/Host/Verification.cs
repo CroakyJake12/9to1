@@ -353,6 +353,7 @@ public sealed class VerificationRunner
         await Add(checks, "spaces.purpose-workspace-choices-continuity-learning", SpacesPurposeWorkspaceChoicesContinuityLearningAsync).ConfigureAwait(false);
         await Add(checks, "spaces.key-apps-core-chat-composition", SpacesKeyAppsCoreChatCompositionAsync).ConfigureAwait(false);
         await Add(checks, "spaces.chat-temporary-control-leaving", SpacesChatTemporaryControlLeavingAsync).ConfigureAwait(false);
+        await Add(checks, "spaces.agent-workspace-work-table-questions", SpacesAgentWorkspaceWorkTableQuestionsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -58169,6 +58170,152 @@ public sealed class VerificationRunner
             "Blank/partial Temporary Chat fields or header always shown/wrong switch visual/focus/section order/conflated personalisation or durable memory/training writes, losing draft on leave/wrong Conversation Options location/Cancel dropping flag/failed save clearing/clearing before confirmed durable save/missing disclosure/transfer confirmation/reincluding Temporary-origin messages in memory or training were treated as valid");
 
         return "Chat Temporary control and leaving: Chat header shows labelled Temporary Chat (text label followed by small pill track and circular thumb; enabled accent track and thumb right; keyboard focus outlines switch) only for a new conversation or existing conversation with Temporary enabled; ordinary existing chat has no header control and enables it via Conversation Options → Memory & context Temporary Chat section (heading and switch on one row, then Temporary personalisation dropdown above explanatory help; Personalised and Unpersonalised distinct). Enabling in existing conversation keeps that conversation, earlier messages, saved history, current draft and attachments; changed policy applies to future messages only and header switch then appears. Personalisation selectable before first Temporary message and locks after submission with disabled dropdown and reason still visible; Personalised may use existing memory, custom instructions and eligible attached Actions within current permissions; Unpersonalised uses none; neither permits durable memory writes or training collection from Temporary-origin messages. Leaving before any Temporary message keeps unsent draft and attachments; after submission switching off opens Conversation Options at Memory & context with rounded local-save confirmation inside Temporary Chat section, title and explanation above right-aligned Cancel and filled Save locally with save icon. Cancel keeps Temporary on; Temporary remains on until local save succeeds; unavailable/failed save leaves conversation recoverable and reports reason in section status; only confirmed durable save clears flag. Existing conversation header switch then disappears while saved history/future settings remain via Conversation Options; Policy & storage disclosure lists account restrictions, permitted context, storage state and save receipt; moving locally saved conversation to Mesh/Cloud requires own destination confirmation; earlier Temporary-origin messages remain excluded from durable memory writes/training after save/transfer. Validation certified";
+    }
+
+
+    private static bool spacesAgentAll(SpacesAgentWorkspaceView v) =>
+        v.SpacesAgentWorkspaceSectionDeclared &&
+        v.AgentWorkTableYourWorkSidebarNewTaskColumnsRowsStatePriorityCheckpointOpenOwningWorkspaceThreadSatisfied &&
+        v.FiltersWrapShownWorkSameRecordsPriorityStableTitleSortNoMatchesNewTaskRemainSatisfied &&
+        v.NewTaskPanelFieldsRequirementValidationInlineErrorCreateSelectsNoAutoExecutionCancelSatisfied &&
+        v.PendingQuestionPopoutChoicesAnswerFillExactTargetEmptyStaleDraftCloseRetainSatisfied &&
+        v.ReceivedAppliedAnswerBadgeDetailsApplicationReviewTargetStateInspectNoAccidentalConsumptionExactQuestionSatisfied;
+
+    private static bool spacesAgentClean(SpacesAgentWorkspaceView v) =>
+        !v.AgentWorkTableSidebarNewTaskColumnsRowsStatePriorityCheckpointOpenWorkspaceThreadBroken &&
+        !v.FiltersLabelsSearchWidthWrapShownWorkStatePriorityStableTitleNoMatchesBroken &&
+        !v.NewTaskPanelFieldsMultilineValidationTitleOutcomeCreateExecutionCancelBroken &&
+        !v.PendingQuestionPopoutChoicesFieldVisibilityFooterTargetEmptyStaleDraftCloseBroken &&
+        !v.ReceivedAppliedAnswerDetailsApplicationReviewTargetInspectConsumptionExactQuestionBroken;
+
+    private static bool spacesAgentRejected(SpacesAgentWorkspaceView v) =>
+        v.AgentWorkTableSidebarNewTaskColumnsRowsStatePriorityCheckpointOpenWorkspaceThreadBroken &&
+        v.FiltersLabelsSearchWidthWrapShownWorkStatePriorityStableTitleNoMatchesBroken &&
+        v.NewTaskPanelFieldsMultilineValidationTitleOutcomeCreateExecutionCancelBroken &&
+        v.PendingQuestionPopoutChoicesFieldVisibilityFooterTargetEmptyStaleDraftCloseBroken &&
+        v.ReceivedAppliedAnswerDetailsApplicationReviewTargetInspectConsumptionExactQuestionBroken;
+
+    private async Task<string> SpacesAgentWorkspaceWorkTableQuestionsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SpacesAgentWorkspaceView> AgentAsync(SpacesAgentWorkspaceRequest request) =>
+            await rt.SpacesAgentWorkspace.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await AgentAsync(new SpacesAgentWorkspaceRequest("OpenAgentWorkspace")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Agent workspace, filtering, task creation, pending questions and answer application" &&
+               all.Action == "OpenAgentWorkspace" && all.SpaceId == "space-agent" &&
+               all.WorkspaceTitle == "Your work" &&
+               all.SidebarEntries.SequenceEqual(["All tasks", "New task"], StringComparer.Ordinal) &&
+               all.NewTaskButton == "Filled New task button with plus icon at upper right" &&
+               all.WorkColumns.SequenceEqual(
+                   ["Task", "State & waiting", "Priority", "Checkpoint", "Open work"], StringComparer.Ordinal) &&
+               all.TaskRows.SequenceEqual(
+                   ["Draft sourced brief | objective: Deliver verified water-cycle brief | Waiting for your answer | Answer question | Normal | Checkpoints: 2 | Open work",
+                    "Review notes | objective: Check local notes for gaps | Ready | Normal | No checkpoints | Open work"],
+                   StringComparer.Ordinal) &&
+               all.TaskTitleBoldWithObjectiveMutedUnderneath &&
+               all.StateBadgeAboveWaitingWithAnswerQuestionButtonAndIcon &&
+               all.PriorityDropdownVisible && all.CheckpointPillOrExplicitEmptyLabel &&
+               all.OpenWorkLabelUnfilledWithUpRightArrowAtFarRight &&
+               all.SelectingTaskOrTitleOpensExistingGoalPlanActionLogAssumptionsCheckpointsWorkspace &&
+               all.QuestionIndicatorAlongsidePrimaryStateNotReplacing &&
+               all.ProjectsDulcheTasksAndAttemptsLinkedToStableThreadIdNoParallelRuntimeOrAuthority &&
+               all.FilterRow.SequenceEqual(["Search work", "Shown work", "State", "Sort"], StringComparer.Ordinal) &&
+               all.FilterLabelsAboveFieldsSearchWidestOthersRoundedDropdowns &&
+               all.FilterRowWrapsWithoutHidingControls &&
+               all.ShownWorkOptions.SequenceEqual(["This Space", "All work"], StringComparer.Ordinal) &&
+               all.StateFilterOptions.SequenceEqual(
+                   ["All states", "Open", "Waiting for input", "Completed", "Stopped"], StringComparer.Ordinal) &&
+               all.ShownWorkThisSpaceIncludesEligibleElsewhereWithoutMoving &&
+               all.StateFiltersSameTaskRecords && all.RowPriorityDropdownVisible &&
+               all.PriorityOrderStableWithinEqualPriorityAndTitleAlphabeticalSort &&
+               all.NoMatchesCentredListCheckIconHeadingNewTaskButtonFiltersRemain &&
+               all.NewTaskPanel == "Describe the outcome" &&
+               all.NewTaskFields.SequenceEqual(
+                   ["Task title", "Outcome", "Completion criteria", "Constraints & boundaries"],
+                   StringComparer.Ordinal) &&
+               all.TaskTitleSingleLineOtherFieldsMultiline &&
+               all.CreateTaskFilledWithRightArrowBeforeUnfilledCancel &&
+               all.FieldsSoftInsetFillAndKeyboardFocusAccentOutline &&
+               all.TaskTitleOptionalDerivedFromFirstOutcomeLine &&
+               all.CreateRequiresNonEmptyOutcomeInlineErrorRetainsForm &&
+               all.ValidCreationSavesOneTaskIdentitySelectsWorkspace &&
+               all.CreationRecordsIntendedWorkExecutionSeparateWorkspaceAction &&
+               all.CancelReturnsListWithoutAdmittingWork &&
+               all.AnswerQuestionPopout == "Centred rounded pop-out over dimmed work list with task name header and X close" &&
+               all.PendingQuestionParts.SequenceEqual(
+                   ["Task name header with X close", "Question", "Wrapping supplied choice buttons",
+                    "Labelled multiline Your answer field", "Acknowledgment badge and request-specific help",
+                    "Footer Cancel before filled Send answer with upward arrow"], StringComparer.Ordinal) &&
+               all.SuppliedChoiceButtonsWrapAndFillAnswerFieldForReview &&
+               all.ChoicesFieldAndSendVisibleWithoutHover &&
+               all.FooterCancelBeforeFilledSendAnswerWithUpArrow &&
+               all.SendingTargetsExactTaskAndPendingQuestion &&
+               all.EmptyOrStaleResolvedAnswerKeepsDraftVisibleWithExplanationInsidePopout &&
+               all.ClosingXOrCancelEscapeBackdropRetainsUnsentReplyDraftReturnsSameWorkList &&
+               all.ReceivedShowsReceivedBadgeBelowAnswerAndWaitingForPlanningBoundaryHelp &&
+               all.OpenAnswerDetailsWithUpRightArrowReplacesSendActionInFooter &&
+               all.DetailShowsRecordedAcknowledgementAboveQuestion &&
+               all.PendingDetailKeepsSuppliedChoicesAndYourAnswerField &&
+               all.ReceivedDetailExplainsFutureWorkNotYetChangedThenTwoColumnTaskQuestionSavedAnswerReference &&
+               all.ReviewAnswerApplicationWithUpRightArrowOpensQuestionsAndAnswersAndOpenTaskSeparateAdjacent &&
+               all.ApplicationReview == "Affected work dropdown above multiline Resulting instruction or decision field and Apply answer button" &&
+               all.ApplyingRecordsInstructionOnChosenEligibleFutureStepOrDecisionBeforeStateApplied &&
+               all.DetailAfterApplyShowsRecordedTargetAndInstructionAndInspectApplication &&
+               all.ViewingQuestionOrApplicationRouteOrReopeningTaskDoesNotImplyConsumption &&
+               all.LaterAnswerCannotSilentlyTargetDifferentQuestion &&
+               spacesAgentAll(all) && spacesAgentClean(all),
+            "Agent workspace did not satisfy Your work sidebar All tasks/New task, filled plus New task button, Task/State & waiting/Priority/Checkpoint/Open columns, bold title with muted objective, state badge above waiting with Answer question button/icon, priority dropdown, checkpoint pill/empty label, unfilled Open work with up-right arrow at far right, selecting title/open opens existing Goal/Plan/Action Log/Assumptions/Checkpoints workspace, question indicator alongside state, Dulche tasks/attempts linked to stable ThreadID with no parallel runtime; filters Search work/Shown work/State/Sort labelled above fields with widest search/rounded dropdowns/wrapping no hidden controls, This Space/All work including eligible elsewhere without moving, State same records, row priority visible, stable equal priority + Title alphabetical sort, no-match centred list/check icon/heading/New task with filters retained; New task Describe the outcome panel with vertical fields Task title single-line and Outcome/Completion criteria/Constraints multiline, filled Create task right-arrow before unfilled Cancel, soft inset fill/accent focus, optional title derived from outcome first line, non-empty outcome inline error retaining form, one task identity selected, creation separate from starting execution, Cancel no admission; Answer question centred rounded pop-out over dimmed list with task name header/X, question/wrapping choices/Your answer/ack/help/visible without hover, Cancel before filled Send answer up-arrow, exact task/pending question targeting, empty/stale keeps draft with explanation, close X/Cancel/Escape/backdrop retains unsent draft and same list; received badge below answer/waiting planning boundary help, Open answer details up-right replacing send, acknowledgement above question, pending detail choices/answer, received detail future-work-not-changed and two-column task/question/saved-answer reference, Review answer application up-right opens Questions and answers with Open task adjacent, Application review affected-work dropdown/instruction field/Apply answer records before Applied, detail target/instruction/Inspect application, viewing/reopening not consumption, later answer exact question");
+
+        var wrong = await AgentAsync(new SpacesAgentWorkspaceRequest("",
+            SpaceId: "", WorkspaceTitle: "", SidebarEntries: [], NewTaskButton: "",
+            WorkColumns: [], TaskRows: [],
+            TaskTitleBoldWithObjectiveMutedUnderneath: false,
+            StateBadgeAboveWaitingWithAnswerQuestionButtonAndIcon: false,
+            PriorityDropdownVisible: false, CheckpointPillOrExplicitEmptyLabel: false,
+            OpenWorkLabelUnfilledWithUpRightArrowAtFarRight: false,
+            SelectingTaskOrTitleOpensExistingGoalPlanActionLogAssumptionsCheckpointsWorkspace: false,
+            QuestionIndicatorAlongsidePrimaryStateNotReplacing: false,
+            ProjectsDulcheTasksAndAttemptsLinkedToStableThreadIdNoParallelRuntimeOrAuthority: false,
+            FilterRow: [], FilterLabelsAboveFieldsSearchWidestOthersRoundedDropdowns: false,
+            FilterRowWrapsWithoutHidingControls: false, ShownWorkOptions: [], StateFilterOptions: [],
+            ShownWorkThisSpaceIncludesEligibleElsewhereWithoutMoving: false,
+            StateFiltersSameTaskRecords: false, RowPriorityDropdownVisible: false,
+            PriorityOrderStableWithinEqualPriorityAndTitleAlphabeticalSort: false,
+            NoMatchesCentredListCheckIconHeadingNewTaskButtonFiltersRemain: false,
+            NewTaskPanel: "", NewTaskFields: [],
+            TaskTitleSingleLineOtherFieldsMultiline: false,
+            CreateTaskFilledWithRightArrowBeforeUnfilledCancel: false,
+            FieldsSoftInsetFillAndKeyboardFocusAccentOutline: false,
+            TaskTitleOptionalDerivedFromFirstOutcomeLine: false,
+            CreateRequiresNonEmptyOutcomeInlineErrorRetainsForm: false,
+            ValidCreationSavesOneTaskIdentitySelectsWorkspace: false,
+            CreationRecordsIntendedWorkExecutionSeparateWorkspaceAction: false,
+            CancelReturnsListWithoutAdmittingWork: false,
+            AnswerQuestionPopout: "", PendingQuestionParts: [],
+            SuppliedChoiceButtonsWrapAndFillAnswerFieldForReview: false,
+            ChoicesFieldAndSendVisibleWithoutHover: false,
+            FooterCancelBeforeFilledSendAnswerWithUpArrow: false,
+            SendingTargetsExactTaskAndPendingQuestion: false,
+            EmptyOrStaleResolvedAnswerKeepsDraftVisibleWithExplanationInsidePopout: false,
+            ClosingXOrCancelEscapeBackdropRetainsUnsentReplyDraftReturnsSameWorkList: false,
+            ReceivedShowsReceivedBadgeBelowAnswerAndWaitingForPlanningBoundaryHelp: false,
+            OpenAnswerDetailsWithUpRightArrowReplacesSendActionInFooter: false,
+            DetailShowsRecordedAcknowledgementAboveQuestion: false,
+            PendingDetailKeepsSuppliedChoicesAndYourAnswerField: false,
+            ReceivedDetailExplainsFutureWorkNotYetChangedThenTwoColumnTaskQuestionSavedAnswerReference: false,
+            ReviewAnswerApplicationWithUpRightArrowOpensQuestionsAndAnswersAndOpenTaskSeparateAdjacent: false,
+            ApplicationReview: "",
+            ApplyingRecordsInstructionOnChosenEligibleFutureStepOrDecisionBeforeStateApplied: false,
+            DetailAfterApplyShowsRecordedTargetAndInstructionAndInspectApplication: false,
+            ViewingQuestionOrApplicationRouteOrReopeningTaskDoesNotImplyConsumption: false,
+            LaterAnswerCannotSilentlyTargetDifferentQuestion: false)).ConfigureAwait(false);
+        Expect(wrong.Action == "OpenAgentWorkspace" && wrong.SpaceId.Length == 0 &&
+               !spacesAgentAll(wrong) && spacesAgentRejected(wrong),
+            "Blank/partial Agent workspace fields or broken work table/sidebar/columns/rows/state/priority/checkpoint/open workspace/ThreadID, filter labels/search width/wrap/Shown work/State/priority stability/no-match, New task panel/fields/multiline/validation/title/outcome/create vs execution/cancel, Answer question popout/choices/field/visibility/footer/exact target/empty-stale-draft-close, or received/application review/acknowledgement/target/Inspect consumption/exact question were treated as valid");
+
+        return "Agent workspace and questions: Agent Space opens Your work with All tasks and New task in left sidebar and filled New task button with plus at upper right; work table has Task, State & waiting, Priority, Checkpoint columns and trailing action column; bold task titles with muted objective underneath; state badge above waiting condition with visible Answer question button and question-in-speech-bubble icon; priority dropdown and checkpoint count pill or explicit empty label; unfilled Open work with up-right arrow at far right; selecting title/Open opens existing Goal, Plan, Action Log, Assumptions and Checkpoints workspace; question indicator remains alongside primary state; projects Dulche tasks and attempts linked to stable ThreadID without parallel runtime or new authority. Filter row runs Search work (widest), Shown work, State, Sort with labels above rounded dropdowns/fields, wraps without hiding controls; This Space/All work includes eligible work initiated elsewhere without moving it; State filters same records; row priority dropdown visible; stable order within equal priority and Title explicit alphabetical sort; no matches shows centred list/check icon, explanatory heading and New task button with filters retained. New task page has one rounded Describe the outcome panel with vertical Task title (single-line), Outcome, Completion criteria and Constraints & boundaries (multiline); inset fields with accent focus outline; filled Create task right-arrow before unfilled Cancel; title optional derived from first outcome line; non-empty outcome required with inline error retaining form; valid creation saves one task identity/selects workspace; creation records intended work and starting execution is separate workspace action; Cancel returns to list without admitting work. Answer question opens centred rounded pop-out over dimmed work list with task name header/X close, question above wrapping supplied choice buttons, labelled multiline Your answer, acknowledgment badge/request help, visible choices/field/send without hover, footer Cancel before filled Send answer with up-arrow, exact task/pending-question target, empty/stale-resolved answer keeps draft/explanation inside pop-out, closing X/Cancel/Escape/backdrop retains unsent reply draft and same list. Received answer shows Received badge below answer field and waiting-for-planning-boundary help; Open answer details up-right replaces send action; detail shows recorded acknowledgement above question, pending detail keeps choices/answer field, received detail explains future work not yet changed and two-column Task/Question/Saved answer reference list; Review answer application up-right opens Questions and answers with separate adjacent Open task; Application review affected-work dropdown above multiline Resulting instruction or decision field and Apply answer button records instruction on chosen eligible future step/decision before state Applied; detail then shows recorded target/instruction and Inspect application; viewing question/application route/reopening task does not imply consumption and later answer cannot silently target a different question. Validation certified";
     }
 
     private async Task<string> McpConnectorsAsync()

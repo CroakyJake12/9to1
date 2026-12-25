@@ -2663,6 +2663,14 @@
     "spaces.chat-temporary-control-leaving": [
       "V10-REQ-02360",
       "V10-REQ-02361"
+    ],
+    "spaces.agent-workspace-work-table-questions": [
+      "V10-REQ-02362",
+      "V10-REQ-02363",
+      "V10-REQ-02364",
+      "V10-REQ-02365",
+      "V10-REQ-02366",
+      "V10-REQ-02367"
     ]
   },
   "product_checks": [
