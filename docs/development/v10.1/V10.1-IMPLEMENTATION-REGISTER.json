@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-25T12:03:20.511228+00:00",
+  "generated_at": "2026-12-25T12:57:22.318316+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,9 +11,9 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 1067,
+      "NOT_STARTED": 1060,
       "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1838,
-      "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 73
+      "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 80
     },
     "work_package_statuses": {
       "NOT_STARTED": 143,
@@ -102,13 +102,20 @@
       "V10-REQ-02378",
       "V10-REQ-02379",
       "V10-REQ-02380",
-      "V10-REQ-02381"
+      "V10-REQ-02381",
+      "V10-REQ-02382",
+      "V10-REQ-02383",
+      "V10-REQ-02384",
+      "V10-REQ-02385",
+      "V10-REQ-02386",
+      "V10-REQ-02387",
+      "V10-REQ-02388"
     ],
-    "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; real Haven desktop product UI workflows verified for Files create/rename/lifecycle/search/sharing/permissions and for a Haven browser controls Settings/Tabs & address subset for an Explore/New Tab search-mode/background persistence subset and for Dashboard layout/attention/continue/progress customisation/freshness/generative subsets Briefing destination/ownership/unread/availability/scope and Apps/hubs catalogue/pinned/launcher/custom-hubs/package subsets the real production Home Library page (V10 Library integrity/availability/search subset) the real production host chrome profile menu (V10 host-menus anchor/model/picker/notifications/narrow subset) the production Assistant contract integrity surface (catalogue/configuration/proactivity/lifecycle/secondary contract subset) and the real production Study Space workspace plus Team visibility controls; the remaining product experiences, Atlas and acceptance contracts remain",
+    "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; real Haven desktop product UI workflows verified for Files create/rename/lifecycle/search/sharing/permissions and for a Haven browser controls Settings/Tabs & address subset for an Explore/New Tab search-mode/background persistence subset and for Dashboard layout/attention/continue/progress customisation/freshness/generative subsets Briefing destination/ownership/unread/availability/scope and Apps/hubs catalogue/pinned/launcher/custom-hubs/package subsets the real production Home Library page (V10 Library integrity/availability/search subset) the real production host chrome profile menu (V10 host-menus anchor/model/picker/notifications/narrow subset) the production Assistant contract integrity surface (catalogue/configuration/proactivity/lifecycle/secondary contract subset) the real production Study Space workspace plus Team visibility controls and the real production Study/Revision Bank assessment contract surface; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 335,
+      "passed": 336,
       "failed": 0,
-      "total": 335,
+      "total": 336,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -176,6 +183,10 @@
     "product_host_study_markdown": "docs/development/v10.1/evidence/product-haven-study/verification.md",
     "product_host_study_screenshot": "docs/development/v10.1/evidence/product-haven-study/study-v10-contract.png",
     "product_host_study_build_log": "docs/development/v10.1/evidence/product-haven-study/desktop-release-build.txt",
+    "product_host_study_assessment_verification": "docs/development/v10.1/evidence/product-haven-study-assessment/verification.json",
+    "product_host_study_assessment_markdown": "docs/development/v10.1/evidence/product-haven-study-assessment/verification.md",
+    "product_host_study_assessment_screenshot": "docs/development/v10.1/evidence/product-haven-study-assessment/study-assessment-contract.png",
+    "product_host_study_assessment_build_log": "docs/development/v10.1/evidence/product-haven-study-assessment/desktop-release-build.txt",
     "status_semantics": {
       "NOT_STARTED": "No implementation evidence in this repository revision.",
       "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": "The named foundation runtime requirement is exercised by a passing real runtime workflow; it is not yet integrated into the shipped product experience or accepted end-to-end.",
@@ -2002,13 +2013,18 @@
         "V10-REQ-02364",
         "V10-REQ-02365",
         "V10-REQ-02366",
-        "V10-REQ-02380"
+        "V10-REQ-02380",
+        "V10-REQ-02382",
+        "V10-REQ-02383",
+        "V10-REQ-02386"
       ],
-      "remaining_requirement_count": 36,
+      "remaining_requirement_count": 33,
       "evidence_checks": [
+        "product.haven-study-ui.assessment-practice-progress-revision",
         "product.haven-study-ui.study-contract-catalogue-topics-team-visibility",
         "spaces.agent-workspace-work-table-questions",
         "spaces.chat-temporary-control-leaving",
+        "spaces.study-assessment-practice-progress-revision",
         "spaces.study-overview-catalogue-topics"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -2053,17 +2069,23 @@
         "V10-REQ-02376",
         "V10-REQ-02378",
         "V10-REQ-02379",
-        "V10-REQ-02381"
+        "V10-REQ-02381",
+        "V10-REQ-02384",
+        "V10-REQ-02385",
+        "V10-REQ-02387",
+        "V10-REQ-02388"
       ],
-      "remaining_requirement_count": 24,
+      "remaining_requirement_count": 20,
       "evidence_checks": [
         "haven.host-menus-preferences-responsive",
         "product.haven-assistants-ui.catalogue-config-proactivity-lifecycle",
+        "product.haven-study-ui.assessment-practice-progress-revision",
         "product.haven-study-ui.study-contract-catalogue-topics-team-visibility",
         "spaces.agent-workspace-work-table-questions",
         "spaces.assistant-catalogue-config-proactivity-lifecycle",
         "spaces.key-apps-core-chat-composition",
         "spaces.purpose-workspace-choices-continuity-learning",
+        "spaces.study-assessment-practice-progress-revision",
         "spaces.study-overview-catalogue-topics",
         "spaces.team-visibility-presentation"
       ],
@@ -38673,9 +38695,12 @@
       "owning_capability": "CAP-SPACES",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
+      "evidence_checks": [
+        "spaces.study-assessment-practice-progress-revision",
+        "product.haven-study-ui.assessment-practice-progress-revision"
+      ],
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02383",
@@ -38684,9 +38709,12 @@
       "owning_capability": "CAP-SPACES",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
+      "evidence_checks": [
+        "spaces.study-assessment-practice-progress-revision",
+        "product.haven-study-ui.assessment-practice-progress-revision"
+      ],
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02384",
@@ -38695,9 +38723,12 @@
       "owning_capability": "CAP-SPACES",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
+      "evidence_checks": [
+        "spaces.study-assessment-practice-progress-revision",
+        "product.haven-study-ui.assessment-practice-progress-revision"
+      ],
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02385",
@@ -38706,9 +38737,12 @@
       "owning_capability": "CAP-SPACES",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
+      "evidence_checks": [
+        "spaces.study-assessment-practice-progress-revision",
+        "product.haven-study-ui.assessment-practice-progress-revision"
+      ],
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02386",
@@ -38717,9 +38751,12 @@
       "owning_capability": "CAP-SPACES",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
+      "evidence_checks": [
+        "spaces.study-assessment-practice-progress-revision",
+        "product.haven-study-ui.assessment-practice-progress-revision"
+      ],
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02387",
@@ -38728,9 +38765,12 @@
       "owning_capability": "CAP-SPACES",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
+      "evidence_checks": [
+        "spaces.study-assessment-practice-progress-revision",
+        "product.haven-study-ui.assessment-practice-progress-revision"
+      ],
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02388",
@@ -38739,9 +38779,12 @@
       "owning_capability": "CAP-SPACES",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
+      "evidence_checks": [
+        "spaces.study-assessment-practice-progress-revision",
+        "product.haven-study-ui.assessment-practice-progress-revision"
+      ],
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02389",
@@ -47333,6 +47376,60 @@
     "limitations": [
       "Study production evidence exercised subject creation, topic addition, import empty-error recovery/preview/commit and rename persistence; Overview panels/Progress/Revision Bank/Planner study session flows, full subject identity edit details/source-version, move/unlink/arrows, and import mixed Existing-topic mapping were not all separately clicked in this run and remain canonical contract verified.",
       "Team visibility evidence is the real production Settings Assistant contract card; the full Assistants Home catalogue surface remains blocked by the installed Spaces package dependency recorded in product-haven-assistants/verification.md.",
+      "Complete requirement acceptance and independent QA verification remain pending."
+    ]
+  },
+  "product_host_study_assessment_verification": {
+    "schema": "9to1.v10.1.product-host-verification/1.0",
+    "workflowId": "product.haven-study-ui.assessment-practice-progress-revision",
+    "verifiedAt": "2026-12-25T12:54:06.164315+00:00",
+    "product": "Haven desktop (9to1), source-built Release from branch v10.1-shared-foundations under private Xvfb :97 1440x920x24 with Openbox; shared desktop and other workers' displays untouched",
+    "profile": "disposable HOME=/tmp/opencode/haven-study-assess-home and HAVEN_DATA_DIR=/tmp/opencode/haven-study-assess-profile",
+    "build": {
+      "command": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release -m:4 --nologo",
+      "result": "OK",
+      "exit_code": 0,
+      "warning_count": 1,
+      "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
+      "log": "docs/development/v10.1/evidence/product-haven-study-assessment/desktop-release-build.txt"
+    },
+    "integration": {
+      "productService": "V10StudyService.ApplyAssessmentAsync consumes canonical V10Runtime.SpacesStudyAssessment",
+      "productionSurface": "Real production Study Space workspace (9to1://spaces/selected/{StudySpaceId}, StudyWorkspace.cui/StudyWorkspaceView), including Revision Bank production route",
+      "wiring": "StudyWorkspaceView.RefreshV10StudyAsync refreshes both canonical SpacesStudy and SpacesStudyAssessment views; study.v10.assessment and study.v10.assessmentOutcome bindings rendered inside Study contract integrity (V10) panel in StudyWorkspace.cui"
+    },
+    "workflow": [
+      "Launched source-built Haven Release with fresh disposable profile under private Xvfb :97 + Openbox; clicked Continue locally and entered 9to1://spaces/selected/b1000000-0000-0000-0000-000000000001 in production address bar; real Study Space workspace rendered with V10 contract panel including assessment section placeholder.",
+      "Clicked Refresh Study contract: real production Study workspace rendered canonical V10 Study assessment contract state: Assessment 'Algebra check' scope 'Linear equations and expressions' aid 'Calculator permitted; notes closed'; Test prep timed row/time-limit below/pause row/Forms owner rubric submission-evaluation summary/filled start before Open Forms/Test-alone no start/unavailable explained while reviewable; Attempt timing strip/rounded numbered question panels Answer/working/side-by-side wide-stack narrow/actions Pause-Resume/Review submission/Return to Study, pause only when allowed/fields disabled/Resume same attempt, review confirmation unanswered Cancel before Submit, submit once retaining answers same attempt; Result Submission retained panel badge above labelled question/answer sections, marking-unavailable warning no score/grade/proficiency, Retry evaluation/Open in Forms/Back to Study actions, retry no new attempt/invented marks, confidence separate, undefined policy raw/unassigned; Learn explanation/source-backed examples/scaffolding, Practise panel number/unanswered/question/expression/answer-working, Show a hint lightbulb left + hint-use text + Check answer right visible/focus outlined, Question sources link/file refs below, Topic evidence recorded result/Inspect attempts/confidence/mobile drawer X, draft separate from submission, submission retains question/rubric revision/working/sources/hints, feedback mistake/basis, hints not unaided success, failed evaluator retains/recovery; Tracker subject chips/Paper Builder/three summary cards, Find a topic/search left/category-status filters sliders right, columns Topic/Current evidence/Latest practice/Review/Open always visible, proficiency Not assessed/Needs work/Developing/Confident colour+label, topic details attempts/events, confidence Not sure/Fairly sure/Very sure accent/focus not proficiency, progress distinguishes coverage/results/review from time/engagement, Revise These max3 eligible across subjects with context/no weak filling, unavailable policy raw; source policy Response Presentation dropdown > Study mode group > Answer sources segments My sources only/Wider knowledge allowed rounded soft-filled accent/strong, controls floating while question sources visible, My sources only restrict/insufficient support, Wider distinguishes supplied/permitted outside/general no new access, inspection artifact/revision/readiness, unreadable/unready/revoked keeps draft/provenance explains/holds; Revision Bank categories Recommended/All/Flashcards/Notes/Papers/Quizzes accent selected + Create New plus right, cards owner icon upper-left always ellipsis upper-right, title/type/topic/reason above Open up-right, Create New Describe a Resource/Flashcard/Quiz/Document/Presentation/Canvas/Board/Other via owner services, success canonical ref/no phantom on cancel-failure, owner viewer/interactor + explicit Edit/Open in App, Remove from Bank detaches link not source, Decks reveal/flip/recall rating/next item flip not recall, Planner same Study schedule scheduling not learning completion; outcome all sections satisfied=True. Screenshot study-assessment-contract.png.",
+      "Clicked Revision Bank in production Study sidebar: real Revision Bank workspace rendered title Revision Bank, subtitle Resources attached to your Study subjects, empty resources state and the canonical V10 Study/assessment contract panel. Screenshot study-assessment-revision-bank.png.",
+      "Killed and relaunched against the same profile, reopened Study route, selected Revision Bank and clicked Refresh Study contract: real Revision Bank workspace and canonical Study/assessment contract panel reloaded cleanly; final run log had no exception/failure lines. Screenshot study-assessment-relaunch.png."
+    ],
+    "observed": {
+      "realProductionStudyWorkspaceRenderedAssessmentContract": true,
+      "testPreparationAttemptResultPracticeTrackerSourcePolicyRevisionBankCanonicalStateObserved": true,
+      "allAssessmentContractSectionsSatisfiedTrue": true,
+      "realRevisionBankRouteRenderedWithCanonicalPanel": true,
+      "refreshOutcomeUpdatedFromCanonicalRuntime": true,
+      "relaunchReloadedRevisionBankAndPanelCleanly": true,
+      "finalDesktopLogFreeOfExceptionOrFailure": true
+    },
+    "screenshots": [
+      "study-assessment-contract.png",
+      "study-assessment-revision-bank.png",
+      "study-assessment-relaunch.png"
+    ],
+    "mappedRequirements": [
+      "V10-REQ-02382",
+      "V10-REQ-02383",
+      "V10-REQ-02384",
+      "V10-REQ-02385",
+      "V10-REQ-02386",
+      "V10-REQ-02387",
+      "V10-REQ-02388"
+    ],
+    "limitations": [
+      "Rendered production-surface evidence for this slice is the canonical V10 Study/assessment contract panel within the real production Study Space and Revision Bank workspace routes; the actual Test preparation/Assessment rules flow, attempt question/answer submission UI, result/evaluation-recovery UI, Learn/Practise feedback panel, tracker/progress filters/Revise These and source-policy floating panel interactions were not separately exercised through product controls in this run.",
+      "Revision Bank production route was entered with no saved resources in the fresh disposable profile; Create New options and resource card/Decks review/Planner scheduling interactions remain canonical runtime-contract verified only.",
       "Complete requirement acceptance and independent QA verification remain pending."
     ]
   }

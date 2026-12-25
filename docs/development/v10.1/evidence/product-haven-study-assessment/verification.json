@@ -1,0 +1,54 @@
+{
+  "schema": "9to1.v10.1.product-host-verification/1.0",
+  "workflowId": "product.haven-study-ui.assessment-practice-progress-revision",
+  "verifiedAt": "2026-12-25T12:54:06.164315+00:00",
+  "product": "Haven desktop (9to1), source-built Release from branch v10.1-shared-foundations under private Xvfb :97 1440x920x24 with Openbox; shared desktop and other workers' displays untouched",
+  "profile": "disposable HOME=/tmp/opencode/haven-study-assess-home and HAVEN_DATA_DIR=/tmp/opencode/haven-study-assess-profile",
+  "build": {
+    "command": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release -m:4 --nologo",
+    "result": "OK",
+    "exit_code": 0,
+    "warning_count": 1,
+    "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
+    "log": "docs/development/v10.1/evidence/product-haven-study-assessment/desktop-release-build.txt"
+  },
+  "integration": {
+    "productService": "V10StudyService.ApplyAssessmentAsync consumes canonical V10Runtime.SpacesStudyAssessment",
+    "productionSurface": "Real production Study Space workspace (9to1://spaces/selected/{StudySpaceId}, StudyWorkspace.cui/StudyWorkspaceView), including Revision Bank production route",
+    "wiring": "StudyWorkspaceView.RefreshV10StudyAsync refreshes both canonical SpacesStudy and SpacesStudyAssessment views; study.v10.assessment and study.v10.assessmentOutcome bindings rendered inside Study contract integrity (V10) panel in StudyWorkspace.cui"
+  },
+  "workflow": [
+    "Launched source-built Haven Release with fresh disposable profile under private Xvfb :97 + Openbox; clicked Continue locally and entered 9to1://spaces/selected/b1000000-0000-0000-0000-000000000001 in production address bar; real Study Space workspace rendered with V10 contract panel including assessment section placeholder.",
+    "Clicked Refresh Study contract: real production Study workspace rendered canonical V10 Study assessment contract state: Assessment 'Algebra check' scope 'Linear equations and expressions' aid 'Calculator permitted; notes closed'; Test prep timed row/time-limit below/pause row/Forms owner rubric submission-evaluation summary/filled start before Open Forms/Test-alone no start/unavailable explained while reviewable; Attempt timing strip/rounded numbered question panels Answer/working/side-by-side wide-stack narrow/actions Pause-Resume/Review submission/Return to Study, pause only when allowed/fields disabled/Resume same attempt, review confirmation unanswered Cancel before Submit, submit once retaining answers same attempt; Result Submission retained panel badge above labelled question/answer sections, marking-unavailable warning no score/grade/proficiency, Retry evaluation/Open in Forms/Back to Study actions, retry no new attempt/invented marks, confidence separate, undefined policy raw/unassigned; Learn explanation/source-backed examples/scaffolding, Practise panel number/unanswered/question/expression/answer-working, Show a hint lightbulb left + hint-use text + Check answer right visible/focus outlined, Question sources link/file refs below, Topic evidence recorded result/Inspect attempts/confidence/mobile drawer X, draft separate from submission, submission retains question/rubric revision/working/sources/hints, feedback mistake/basis, hints not unaided success, failed evaluator retains/recovery; Tracker subject chips/Paper Builder/three summary cards, Find a topic/search left/category-status filters sliders right, columns Topic/Current evidence/Latest practice/Review/Open always visible, proficiency Not assessed/Needs work/Developing/Confident colour+label, topic details attempts/events, confidence Not sure/Fairly sure/Very sure accent/focus not proficiency, progress distinguishes coverage/results/review from time/engagement, Revise These max3 eligible across subjects with context/no weak filling, unavailable policy raw; source policy Response Presentation dropdown > Study mode group > Answer sources segments My sources only/Wider knowledge allowed rounded soft-filled accent/strong, controls floating while question sources visible, My sources only restrict/insufficient support, Wider distinguishes supplied/permitted outside/general no new access, inspection artifact/revision/readiness, unreadable/unready/revoked keeps draft/provenance explains/holds; Revision Bank categories Recommended/All/Flashcards/Notes/Papers/Quizzes accent selected + Create New plus right, cards owner icon upper-left always ellipsis upper-right, title/type/topic/reason above Open up-right, Create New Describe a Resource/Flashcard/Quiz/Document/Presentation/Canvas/Board/Other via owner services, success canonical ref/no phantom on cancel-failure, owner viewer/interactor + explicit Edit/Open in App, Remove from Bank detaches link not source, Decks reveal/flip/recall rating/next item flip not recall, Planner same Study schedule scheduling not learning completion; outcome all sections satisfied=True. Screenshot study-assessment-contract.png.",
+    "Clicked Revision Bank in production Study sidebar: real Revision Bank workspace rendered title Revision Bank, subtitle Resources attached to your Study subjects, empty resources state and the canonical V10 Study/assessment contract panel. Screenshot study-assessment-revision-bank.png.",
+    "Killed and relaunched against the same profile, reopened Study route, selected Revision Bank and clicked Refresh Study contract: real Revision Bank workspace and canonical Study/assessment contract panel reloaded cleanly; final run log had no exception/failure lines. Screenshot study-assessment-relaunch.png."
+  ],
+  "observed": {
+    "realProductionStudyWorkspaceRenderedAssessmentContract": true,
+    "testPreparationAttemptResultPracticeTrackerSourcePolicyRevisionBankCanonicalStateObserved": true,
+    "allAssessmentContractSectionsSatisfiedTrue": true,
+    "realRevisionBankRouteRenderedWithCanonicalPanel": true,
+    "refreshOutcomeUpdatedFromCanonicalRuntime": true,
+    "relaunchReloadedRevisionBankAndPanelCleanly": true,
+    "finalDesktopLogFreeOfExceptionOrFailure": true
+  },
+  "screenshots": [
+    "study-assessment-contract.png",
+    "study-assessment-revision-bank.png",
+    "study-assessment-relaunch.png"
+  ],
+  "mappedRequirements": [
+    "V10-REQ-02382",
+    "V10-REQ-02383",
+    "V10-REQ-02384",
+    "V10-REQ-02385",
+    "V10-REQ-02386",
+    "V10-REQ-02387",
+    "V10-REQ-02388"
+  ],
+  "limitations": [
+    "Rendered production-surface evidence for this slice is the canonical V10 Study/assessment contract panel within the real production Study Space and Revision Bank workspace routes; the actual Test preparation/Assessment rules flow, attempt question/answer submission UI, result/evaluation-recovery UI, Learn/Practise feedback panel, tracker/progress filters/Revise These and source-policy floating panel interactions were not separately exercised through product controls in this run.",
+    "Revision Bank production route was entered with no saved resources in the fresh disposable profile; Create New options and resource card/Decks review/Planner scheduling interactions remain canonical runtime-contract verified only.",
+    "Complete requirement acceptance and independent QA verification remain pending."
+  ]
+}

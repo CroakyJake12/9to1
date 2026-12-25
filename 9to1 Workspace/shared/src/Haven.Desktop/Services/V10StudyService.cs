@@ -13,4 +13,10 @@ internal sealed class V10StudyService
         var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
         return await runtime.SpacesStudy.ApplyAsync(request, runtime.OwnerContext, token).ConfigureAwait(false);
     }
+
+    public async Task<SpacesStudyAssessmentView> ApplyAssessmentAsync(SpacesStudyAssessmentRequest request, CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.SpacesStudyAssessment.ApplyAsync(request, runtime.OwnerContext, token).ConfigureAwait(false);
+    }
 }

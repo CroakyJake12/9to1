@@ -2709,6 +2709,24 @@
       "V10-REQ-02379",
       "V10-REQ-02380",
       "V10-REQ-02381"
+    ],
+    "spaces.study-assessment-practice-progress-revision": [
+      "V10-REQ-02382",
+      "V10-REQ-02383",
+      "V10-REQ-02384",
+      "V10-REQ-02385",
+      "V10-REQ-02386",
+      "V10-REQ-02387",
+      "V10-REQ-02388"
+    ],
+    "product.haven-study-ui.assessment-practice-progress-revision": [
+      "V10-REQ-02382",
+      "V10-REQ-02383",
+      "V10-REQ-02384",
+      "V10-REQ-02385",
+      "V10-REQ-02386",
+      "V10-REQ-02387",
+      "V10-REQ-02388"
     ]
   },
   "product_checks": [
@@ -2727,6 +2745,7 @@
     "product.haven-library-ui.composition-open-favourites-availability-search",
     "product.haven-host-menus-ui.profile-menu-program-policy-notifications-settings",
     "product.haven-assistants-ui.catalogue-config-proactivity-lifecycle",
-    "product.haven-study-ui.study-contract-catalogue-topics-team-visibility"
+    "product.haven-study-ui.study-contract-catalogue-topics-team-visibility",
+    "product.haven-study-ui.assessment-practice-progress-revision"
   ]
 }

@@ -35,6 +35,8 @@
             <Text id="study-v10-import" Text="{Binding study.v10.import}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Text id="study-v10-topics" Text="{Binding study.v10.topics}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Text id="study-v10-outcome" Text="{Binding study.v10.outcome}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
+            <Text id="study-v10-assessment" Text="{Binding study.v10.assessment}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="study-v10-assessment-outcome" Text="{Binding study.v10.assessmentOutcome}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
             <Button id="study-v10-refresh" action="study.v10.refresh" Interactive="{Binding study.v10.canRefresh}" MinHeight="34" CornerRadius="14" Padding="12,6" HorizontalAlignment="Left">Refresh Study contract</Button>
           </Container>
           <If Condition="{Binding study.canCreateSubject}">

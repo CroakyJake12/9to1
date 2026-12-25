@@ -373,6 +373,7 @@ public sealed class V10Runtime
         SpacesAssistant = new SpacesAssistantService();
         SpacesTeamVisibility = new SpacesTeamVisibilityService();
         SpacesStudy = new SpacesStudyService();
+        SpacesStudyAssessment = new SpacesStudyAssessmentService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -710,6 +711,7 @@ public sealed class V10Runtime
     public ISpacesAssistantService SpacesAssistant { get; }
     public ISpacesTeamVisibilityService SpacesTeamVisibility { get; }
     public ISpacesStudyService SpacesStudy { get; }
+    public ISpacesStudyAssessmentService SpacesStudyAssessment { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

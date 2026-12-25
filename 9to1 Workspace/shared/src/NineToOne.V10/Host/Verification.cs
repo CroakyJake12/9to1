@@ -357,6 +357,7 @@ public sealed class VerificationRunner
         await Add(checks, "spaces.assistant-catalogue-config-proactivity-lifecycle", SpacesAssistantCatalogueConfigProactivityLifecycleAsync).ConfigureAwait(false);
         await Add(checks, "spaces.team-visibility-presentation", SpacesTeamVisibilityPresentationAsync).ConfigureAwait(false);
         await Add(checks, "spaces.study-overview-catalogue-topics", SpacesStudyOverviewCatalogueTopicsAsync).ConfigureAwait(false);
+        await Add(checks, "spaces.study-assessment-practice-progress-revision", SpacesStudyAssessmentPracticeProgressRevisionAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -58685,6 +58686,192 @@ public sealed class VerificationRunner
             "Blank/partial Study fields or broken overview/views/sidebar/action row/response modes/preserve draft, catalogue/create identity/search/cards/open-edit/label coverage, import review/preview/mapping/commit/invalid issue, or topic columns/actions/rename-move-dialogs/arrows/unlink/add-topic/Not-assessed were treated as valid");
 
         return "Study overview, subject catalogue, topic import and topic management: Study retains Overview, subject workspace, topic/Revision Bank and Study Session views with shared composer below main content; contextual sidebar includes Subjects, My Progress, Planner, Revision Bank, recent conversations and up to three evidence-based Revise These entries; compact action row places Manage subjects (library icon), Import topic structure (file-upload icon), Prepare a test (clipboard/list icon). Overview uses paired Weekly study time and Recorded progress panels with Review next and Upcoming assignments underneath. Conversation Options Response starts with Presentation dropdown then Learn/Practise/Test/Review rounded segmented group carrying book/pencil/clipboard-tick/circular-arrow icons on wider layouts, omitted on narrow while labels remain; selected mode accent-tinted; answer-source group below modes; changing mode preserves conversation, topic, sources and answer draft. Subjects opens Your subjects with filled plus Create subject upper-right and full-width Find a subject search below header; rounded subject cards two columns→one narrow with bold name above course/reference, topic-count pill and smaller source-version, Open subject up-right arrow and unfilled Edit details underneath; Create subject opens Course identity panel with Name, optional course/specification reference and optional source version stacked vertically then label/coverage explanation; tick Save subject before Cancel below fields; user-entered label shown as label not official syllabus coverage. Import structure opens Review before adding topics with large labelled hierarchy text field top and eye Preview below; preview keeps text visible and adds Section/Topic/Mapping table with explicit Existing topic retained or New user-defined topic pills; explanatory note then filled tick Add reviewed topics committing only reviewed hierarchy and preserving existing identities/attempts/resources; invalid/empty text shows inline issue beneath Preview keeping hierarchy for correction with no commit offered. Topic management places subject name and Topics heading above table with Import structure file-upload at right; columns Section/Topic/Evidence plus always-visible Rename/Move/up/down/Unlink row actions; Rename and Move open focused dialogs; arrows change displayed ordering; Unlink removes displayed syllabus appearance retaining identity/evidence/resource refs; Add a topic panel places Topic name and optional Section beside filled plus wrapping narrow; name required; new/imported topics remain Not assessed until attributed evidence. Validation certified";
+    }
+
+
+    private async Task<string> SpacesStudyAssessmentPracticeProgressRevisionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SpacesStudyAssessmentView> AssessAsync(SpacesStudyAssessmentRequest request) =>
+            await rt.SpacesStudyAssessment.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await AssessAsync(new SpacesStudyAssessmentRequest("OpenStudyAssessment")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Study assessment, attempt, evaluation recovery, practice, progress, source policy and Revision Bank" &&
+               all.Action == "OpenStudyAssessment" && all.SubjectId == "subject-mathematics" &&
+               all.SubjectName == "Mathematics" && all.AssessmentTitle == "Algebra check" &&
+               all.QuestionScope == "Linear equations and expressions" &&
+               all.PermittedAidSummary == "Calculator permitted; notes closed" &&
+               all.TimedAttemptLabelledRowCheckboxRight &&
+               all.EnablingTimedRevealsTimeLimitDirectlyBelow &&
+               all.AllowPauseSeparateCheckboxRow &&
+               all.SummaryIdentifiesFormsOwnerRubricSubmissionEvaluation &&
+               all.FilledStartWithPlayTriangleBeforeOpenFormsUpRightArrow &&
+               all.SelectingTestModeAloneStartsNoAttemptOrTimer &&
+               all.UnavailableCapabilitiesExplainedWhileQuestionsScopeRulesRubricReviewable &&
+               all.TimingStatusStripAboveQuestions &&
+               all.RoundedQuestionPanelsNumberAndTextBeforeAnswerWorkingTextarea &&
+               all.QuestionPanelsSideBySideWideStackNarrow &&
+               all.AttemptActions.SequenceEqual(
+                   ["Pause or Resume attempt (pause only when allowed; paused fields disabled; Resume with play triangle continues same attempt)",
+                    "Review submission | filled tick", "Return to Study"], StringComparer.Ordinal) &&
+               all.PauseOnlyWhenAllowedAndPausedFieldsDisabled &&
+               all.PausedActionBecomesResumeAttemptWithPlayTriangleAndContinuesSameAttempt &&
+               all.ReviewOpensCentredConfirmationUnansweredQuestionsCancelBeforeFilledSubmitAnswers &&
+               all.SubmissionRecordsAttemptOnceRetainsActualAnswersAndSameAttemptResolvesThroughStudyOrForms &&
+               all.ResultPanel == "Submission retained" &&
+               all.RoundedAwaitingEvaluationOrCompletedBadgeAboveQuestionAnswerSections &&
+               all.MarkingUnavailableWarningStatesNoScoreGradeProficiencyUpdate &&
+               all.EvaluationActions.SequenceEqual(
+                   ["Retry evaluation | circular-arrow icon", "Open in Forms | up-right arrow", "Back to Study"],
+                   StringComparer.Ordinal) &&
+               all.RetryRetainsExistingSubmissionNoNewAttemptNoInventedMarks &&
+               all.SelfConfidenceSeparateFromDemonstratedProficiency &&
+               all.UndefinedScoringPolicyRetainsRawEvidenceLeavesDerivedProficiencyAndDueDatesUnassigned &&
+               all.LearnExplanationSourceBackedExamplesProgressiveScaffoldingInConversation &&
+               all.PractiseRoundedQuestionPanelNumberUnansweredQuestionExpressionAnswerWorkingTextarea &&
+               all.PractiseActionRowUnfilledShowHintLightbulbLeftHintUseTextFilledCheckAnswerRight &&
+               all.PractiseActionsVisibleBeneathAnswerFieldAndKeyboardFocusOutline &&
+               all.QuestionSourcesRowLinkIconCompactFileReferencesImmediatelyBelowPanel &&
+               all.TopicEvidencePanelRecordedResultInspectAttemptsSlotAndSelfConfidenceLower &&
+               all.MobileTopicEvidenceLabelledDrawerXCloseWhileActivityBehind &&
+               all.SavingDraftSeparateFromSubmittingAttempt &&
+               all.SubmissionRetainsQuestionRubricRevisionWorkingSourcesHintsUsed &&
+               all.FeedbackIdentifiesObservedMistakeAndEvaluationBasis &&
+               all.LessonSolutionOrHintNotRecordedAsUnaidedAssessedSuccess &&
+               all.FailedEvaluatorRetainsSubmittedAttemptRecoveryOrMarkingReview &&
+               all.TrackerSubjectChipsBeneathHeaderWithPaperBuilderRightThenThreeSummaryCards &&
+               all.TrackerFindTopicSearchLeftCategoryStatusFiltersSlidersRight &&
+               all.TrackerColumns.SequenceEqual(
+                   ["Topic", "Current evidence", "Latest practice", "Review", "Open up-right icon always visible"],
+                   StringComparer.Ordinal) &&
+               all.TrackerRowsShowTopicCurrentEvidenceLatestPracticeReviewOpenUpRightAlwaysVisibleWithSubjectDate &&
+               all.ProficiencyLabels.SequenceEqual(
+                   ["Not assessed", "Needs work", "Developing", "Confident"], StringComparer.Ordinal) &&
+               all.ProficiencyPairsColourWithWrittenLabel &&
+               all.TopicDetailsExposeContributingAttemptsOrReviewEvents &&
+               all.SelfConfidenceChoices.SequenceEqual(
+                   ["Not sure", "Fairly sure", "Very sure"], StringComparer.Ordinal) &&
+               all.SelfConfidenceSelectedAccentTintedAndKeyboardFocusOutline &&
+               all.SelfConfidenceDoesNotDirectlySetProficiency &&
+               all.ProgressDistinguishesAssessedCoverageRecordedResultsReviewActivityFromTimeEngagement &&
+               all.ReviseThese.SequenceEqual(
+                   ["At most 3 eligible topics across all subjects with reason and subject context",
+                    "No untouched topics classified weak to fill places"], StringComparer.Ordinal) &&
+               all.ReviseTheseAtMostThreeEligibleAcrossAllSubjectsWithReasonContextNoUntouchedAsWeak &&
+               all.UnavailableDerivedPolicyRetainsRawEvidenceNoInventedLabelReviewDate &&
+               all.ResponseSectionOrder.SequenceEqual(
+                   ["Presentation dropdown", "Study mode group (Learn/Practise/Test/Review)",
+                    "Answer sources · permissions apply group"], StringComparer.Ordinal) &&
+               all.SourcePolicySegments.SequenceEqual(
+                   ["My sources only", "Wider knowledge allowed"], StringComparer.Ordinal) &&
+               all.SourcePolicyInsideFloatingPanelWhileQuestionSourceReferencesVisible &&
+               all.SourceSegmentsRoundedSoftFilledSelectedAccentTintedStrongerText &&
+               all.MySourcesOnlyRestrictsNextAnswerToAuthorisedCorpusAndIdentifiesInsufficientSupport &&
+               all.WiderKnowledgeDistinguishesSuppliedMaterialPermittedOutsideResearchGeneralExplanationNoNewAccess &&
+               all.SourceInspectionIdentifiesArtifactFileRevisionAndReadiness &&
+               all.UnreadableUnreadyOrRevokedSourceLeavesAnswerDraftAndEarlierProvenanceIntactExplainsMissingHoldsRetrievalOrEvaluation &&
+               all.RevisionCategories.SequenceEqual(
+                   ["Recommended", "All", "Flashcards", "Notes", "Papers", "Quizzes"], StringComparer.Ordinal) &&
+               all.CreateNewOptions.SequenceEqual(
+                   ["Describe a Resource", "Flashcard", "Quiz", "Document", "Presentation", "Canvas", "Board", "Other"],
+                   StringComparer.Ordinal) &&
+               all.RevisionBankCategoryRowSelectedAccentTintedCreateNewPlusRight &&
+               all.ResourceCardsOwnerAppIconUpperLeftEllipsisOptionsUpperRight &&
+               all.ResourceCardTitleTypeTopicMetadataReasonAboveOpeningActionUpRight &&
+               all.SuccessfulCreationAddsCanonicalArtifactReferenceCancellationFailureRetainsDraftNoPhantom &&
+               all.OpeningDefaultsOwnerViewerInteractorEditAndOpenInAppExplicit &&
+               all.RemoveFromBankDetachesCatalogueLinkWithoutDeletingSource &&
+               all.CardReviewExposesRevealFlipRecallRatingNextItemThroughDecksFlipAloneNotSuccessfulRecall &&
+               all.PlannerUsesSameStudyScheduleSchedulingReschedulingNotLearningCompletion &&
+               all.SpacesStudyAssessmentSectionDeclared &&
+               all.TestPreparationAssessmentRulesPanelTimedPauseSummaryStartOpenFormsNoAutoStartUnavailableSatisfied &&
+               all.AttemptTimingQuestionPanelsAnswerWorkingPauseResumeReviewSubmitOnceSameAttemptSatisfied &&
+               all.ResultRetainedBadgeQuestionAnswersMarkingWarningRetryFormsStudyNoInventMarksConfidenceRawPolicySatisfied &&
+               all.LearnPractiseActionsHintSourcesEvidenceDrawerDraftSeparateSubmissionFeedbackHintsNotUnaidedSuccessFailedEvaluatorSatisfied &&
+               all.TrackerChipsPaperBuilderCardsSearchFiltersRowsProficiencyEvidenceConfidenceProgressReviseTheseRawPolicySatisfied &&
+               all.SourcePolicyPanelSegmentsMySourcesWiderKnowledgeInspectionUnreadyDraftProvenanceHoldSatisfied &&
+               all.RevisionBankCategoriesCreateCardsOpenEditRemoveDecksReviewPlannerNoLearningCompletionSatisfied &&
+               !all.TestPreparationAssessmentRulesPanelBroken &&
+               !all.AttemptQuestionPanelsPauseResumeReviewSubmitSameAttemptBroken &&
+               !all.ResultRetainedBadgeWarningRetryConfidenceRawPolicyBroken &&
+               !all.LearnPractiseHintSourcesEvidenceDraftSubmissionFeedbackHintsUnaidedFailedEvaluatorBroken &&
+               !all.TrackerChipsSummarySearchFiltersRowsProficiencyEvidenceConfidenceProgressReviseThesePolicyBroken &&
+               !all.SourcePolicyOrderSegmentsInspectionUnreadyDraftProvenanceHoldBroken &&
+               !all.RevisionBankCategoriesCreateCardsOpenEditRemoveDecksReviewPlannerBroken,
+            "Study assessment did not satisfy Test preparation assessment rules panel title/scope/aid, timed attempt row with time-limit below, separate pause row, Forms owner/rubric/submission/evaluation summary, filled play start before Open Forms, Test mode no auto-start/timer, unavailable capabilities explained while scope/rules/rubric reviewable; attempt timing strip, rounded numbered question panels with Answer and working textarea side-by-side wide/stack narrow, Pause/Resume/Review/Return actions, Pause only when allowed and disabled fields with Resume continuing same attempt, centred review confirmation unanswered/Cancel-before-filled-Submit, submit once retaining answers same attempt; result Submission retained panel badge above question/answer sections, marking unavailable warning no score/grade/proficiency, Retry/Open Forms/Back to Study actions, retry no new attempt/invented marks, confidence separate, undefined policy raw/unassigned; Learn explanation/examples/scaffolding, Practise panel number/unanswered/question/expression/answer-working, unfilled Show a hint lightbulb + hint-use text + filled Check answer right, visible beneath field/focus outline, Question sources link/file refs below, Topic evidence result/Inspect attempts/confidence/mobile drawer X, draft separate from submission, submission retains question/rubric revision/working/sources/hints, feedback observed mistake/basis, hints not unaided success, failed evaluator retains/recovery; tracker subject chips/Paper Builder/three summary cards, Find a topic/search left and category/status sliders right, rows Topic/Current evidence/Latest practice/Review/always Open up-right plus context, proficiency Not assessed/Needs work/Developing/Confident paired colour+label, topic details attempts/events, confidence Not sure/Fairly sure/Very sure accent/focus not setting proficiency, progress distinguishes coverage/results/review from time/engagement, Revise These max 3 eligible across subjects with reason/context no untouched weak, unavailable policy raw; source policy Response Presentation > modes > Answer sources segments My sources only/Wider knowledge allowed rounded soft-filled selected accent/strong, controls in floating panel while question sources visible, My sources only restricts/identifies insufficient support, Wider distinguishes supplied/permitted outside/general without new access, inspection revision/readiness, unreadable/unready/revoked keeps draft/provenance explains/holds; Revision Bank categories Recommended/All/Flashcards/Notes/Papers/Quizzes accent selected + Create New plus right, cards owner icon upper-left ellipsis upper-right, title/type/topic/reason above opening up-right, Create New options Describe a Resource/Flashcard/Quiz/Document/Presentation/Canvas/Board/Other via owner services, success canonical ref/cancel-failure draft no phantom, opening owner viewer/interactor + explicit Edit/Open in App, Remove from Bank detaches link not source, Decks reveal/flip/recall rating/next item flip not recall, Planner same schedule scheduling not completion");
+
+        var wrong = await AssessAsync(new SpacesStudyAssessmentRequest("",
+            SubjectId: "", SubjectName: "", AssessmentTitle: "", QuestionScope: "", PermittedAidSummary: "",
+            TimedAttemptLabelledRowCheckboxRight: false,
+            EnablingTimedRevealsTimeLimitDirectlyBelow: false,
+            AllowPauseSeparateCheckboxRow: false,
+            SummaryIdentifiesFormsOwnerRubricSubmissionEvaluation: false,
+            FilledStartWithPlayTriangleBeforeOpenFormsUpRightArrow: false,
+            SelectingTestModeAloneStartsNoAttemptOrTimer: false,
+            UnavailableCapabilitiesExplainedWhileQuestionsScopeRulesRubricReviewable: false,
+            TimingStatusStripAboveQuestions: false,
+            RoundedQuestionPanelsNumberAndTextBeforeAnswerWorkingTextarea: false,
+            QuestionPanelsSideBySideWideStackNarrow: false,
+            AttemptActions: [], PauseOnlyWhenAllowedAndPausedFieldsDisabled: false,
+            PausedActionBecomesResumeAttemptWithPlayTriangleAndContinuesSameAttempt: false,
+            ReviewOpensCentredConfirmationUnansweredQuestionsCancelBeforeFilledSubmitAnswers: false,
+            SubmissionRecordsAttemptOnceRetainsActualAnswersAndSameAttemptResolvesThroughStudyOrForms: false,
+            ResultPanel: "", RoundedAwaitingEvaluationOrCompletedBadgeAboveQuestionAnswerSections: false,
+            MarkingUnavailableWarningStatesNoScoreGradeProficiencyUpdate: false,
+            EvaluationActions: [], RetryRetainsExistingSubmissionNoNewAttemptNoInventedMarks: false,
+            SelfConfidenceSeparateFromDemonstratedProficiency: false,
+            UndefinedScoringPolicyRetainsRawEvidenceLeavesDerivedProficiencyAndDueDatesUnassigned: false,
+            LearnExplanationSourceBackedExamplesProgressiveScaffoldingInConversation: false,
+            PractiseRoundedQuestionPanelNumberUnansweredQuestionExpressionAnswerWorkingTextarea: false,
+            PractiseActionRowUnfilledShowHintLightbulbLeftHintUseTextFilledCheckAnswerRight: false,
+            PractiseActionsVisibleBeneathAnswerFieldAndKeyboardFocusOutline: false,
+            QuestionSourcesRowLinkIconCompactFileReferencesImmediatelyBelowPanel: false,
+            TopicEvidencePanelRecordedResultInspectAttemptsSlotAndSelfConfidenceLower: false,
+            MobileTopicEvidenceLabelledDrawerXCloseWhileActivityBehind: false,
+            SavingDraftSeparateFromSubmittingAttempt: false,
+            SubmissionRetainsQuestionRubricRevisionWorkingSourcesHintsUsed: false,
+            FeedbackIdentifiesObservedMistakeAndEvaluationBasis: false,
+            LessonSolutionOrHintNotRecordedAsUnaidedAssessedSuccess: false,
+            FailedEvaluatorRetainsSubmittedAttemptRecoveryOrMarkingReview: false,
+            TrackerSubjectChipsBeneathHeaderWithPaperBuilderRightThenThreeSummaryCards: false,
+            TrackerFindTopicSearchLeftCategoryStatusFiltersSlidersRight: false,
+            TrackerColumns: [],
+            TrackerRowsShowTopicCurrentEvidenceLatestPracticeReviewOpenUpRightAlwaysVisibleWithSubjectDate: false,
+            ProficiencyLabels: [], ProficiencyPairsColourWithWrittenLabel: false,
+            TopicDetailsExposeContributingAttemptsOrReviewEvents: false,
+            SelfConfidenceChoices: [], SelfConfidenceSelectedAccentTintedAndKeyboardFocusOutline: false,
+            SelfConfidenceDoesNotDirectlySetProficiency: false,
+            ProgressDistinguishesAssessedCoverageRecordedResultsReviewActivityFromTimeEngagement: false,
+            ReviseThese: [], ReviseTheseAtMostThreeEligibleAcrossAllSubjectsWithReasonContextNoUntouchedAsWeak: false,
+            UnavailableDerivedPolicyRetainsRawEvidenceNoInventedLabelReviewDate: false,
+            ResponseSectionOrder: [], SourcePolicySegments: [],
+            SourcePolicyInsideFloatingPanelWhileQuestionSourceReferencesVisible: false,
+            SourceSegmentsRoundedSoftFilledSelectedAccentTintedStrongerText: false,
+            MySourcesOnlyRestrictsNextAnswerToAuthorisedCorpusAndIdentifiesInsufficientSupport: false,
+            WiderKnowledgeDistinguishesSuppliedMaterialPermittedOutsideResearchGeneralExplanationNoNewAccess: false,
+            SourceInspectionIdentifiesArtifactFileRevisionAndReadiness: false,
+            UnreadableUnreadyOrRevokedSourceLeavesAnswerDraftAndEarlierProvenanceIntactExplainsMissingHoldsRetrievalOrEvaluation: false,
+            RevisionCategories: [], CreateNewOptions: [],
+            RevisionBankCategoryRowSelectedAccentTintedCreateNewPlusRight: false,
+            ResourceCardsOwnerAppIconUpperLeftEllipsisOptionsUpperRight: false,
+            ResourceCardTitleTypeTopicMetadataReasonAboveOpeningActionUpRight: false,
+            SuccessfulCreationAddsCanonicalArtifactReferenceCancellationFailureRetainsDraftNoPhantom: false,
+            OpeningDefaultsOwnerViewerInteractorEditAndOpenInAppExplicit: false,
+            RemoveFromBankDetachesCatalogueLinkWithoutDeletingSource: false,
+            CardReviewExposesRevealFlipRecallRatingNextItemThroughDecksFlipAloneNotSuccessfulRecall: false,
+            PlannerUsesSameStudyScheduleSchedulingReschedulingNotLearningCompletion: false)).ConfigureAwait(false);
+        Expect(!wrong.SpacesStudyAssessmentSectionDeclared &&
+               wrong.TestPreparationAssessmentRulesPanelBroken &&
+               wrong.AttemptQuestionPanelsPauseResumeReviewSubmitSameAttemptBroken &&
+               wrong.ResultRetainedBadgeWarningRetryConfidenceRawPolicyBroken &&
+               wrong.LearnPractiseHintSourcesEvidenceDraftSubmissionFeedbackHintsUnaidedFailedEvaluatorBroken &&
+               wrong.TrackerChipsSummarySearchFiltersRowsProficiencyEvidenceConfidenceProgressReviseThesePolicyBroken &&
+               wrong.SourcePolicyOrderSegmentsInspectionUnreadyDraftProvenanceHoldBroken &&
+               wrong.RevisionBankCategoriesCreateCardsOpenEditRemoveDecksReviewPlannerBroken,
+            "Blank/partial Study assessment fields or broken test preparation, attempt/submission, result/evaluation recovery, lessons/practice/feedback, tracker/progress, source policy or Revision Bank safeguards were treated as valid");
+
+        return "Study assessment/practice/progress/Revision Bank: Prepare a test opens Assessment rules panel before attempt with assessment title, question scope and permitted-aid summary first; Timed attempt labelled row with checkbox right reveals Time limit below; Allow a pause separate checkbox row; summary identifies Forms owner, rubric and submission/evaluation; footer filled play start before Open Forms up-right arrow; selecting Test alone starts no attempt/timer; user explicitly starts; unavailable required capabilities explained while questions/scope/rules/rubric remain reviewable. Attempt has timing/status strip above rounded numbered question panels with question text then labelled Answer and working textarea, side-by-side wide/stack narrow; action row Pause/Resume attempt first, filled tick Review submission next, Return to Study last; Pause only when allowed, paused fields disabled and action becomes Resume attempt play triangle continuing same attempt; Review opens centred confirmation identifying unanswered questions with Cancel before filled Submit answers bottom-right; submission records attempt once retaining actual answers and same attempt resolves through Study or Forms. Result places submitted work in Submission retained panel with rounded Awaiting evaluation or completed badge above labelled question/answer sections; marking unavailable warning below answers says no score/grade/proficiency update recorded; action row Retry evaluation circular-arrow, Open in Forms up-right, Back to Study; Retry retains existing submission without new attempt/invented marks; self-reported confidence separate from demonstrated proficiency; undefined scoring policy retains raw evidence leaving derived proficiency/due dates unassigned. Learn presents explanation/source-backed examples/progressive scaffolding in conversation; Practise places rounded question panel wider left with number/unanswered state, question/expression, labelled answer-and-working textarea; action row unfilled Show a hint lightbulb left with hint-use text and filled Check answer right arrow right, visible beneath answer field with focus outline; Question sources row link icon/compact file references immediately below; adjacent Topic evidence panel recorded result/Inspect attempts with lower self-confidence; mobile opens labelled Topic evidence drawer from panel controls with X close while activity behind; saving draft separate from submitting attempt; submission retains question/rubric revision, working, sources, hints used; feedback identifies observed mistake/evaluation basis; reading lesson/viewing solution/using hint not recorded as unaided assessed success; failed evaluator retains submitted attempt and exposes recovery/marking review. Tracker places subject chips with Paper Builder right and Confident/Developing/Needs work summary cards; Find a topic/search icon left and category/status filters sliders right; rows Topic/Current evidence/Latest practice/Review with always-visible Open up-right icon and subject/date context; proficiency Not assessed/Needs work/Developing/Confident pairs colour with written label; topic details expose contributing attempts/review events; Study Session evidence pane Not sure/Fairly sure/Very sure separate self-confidence row accent-tinted/focus outline not directly setting proficiency; Progress distinguishes assessed coverage/recorded results/review activity from time/engagement; Revise These at most three eligible topics across all subjects with reason/subject context and no untouched weak filling; unavailable derived policy retains raw evidence without invented label/review date. Source policy Response section presents Presentation dropdown then Learn/Practise/Test/Review group then separate Answer sources · permissions apply group with My sources only/Wider knowledge allowed segments in rounded soft-filled container, selected accent-tinted/stronger text; controls in floating panel while question-source references remain in conversation; My sources only restricts next applicable answer to selected authorised corpus and identifies insufficient support; Wider knowledge allowed distinguishes supplied material, permitted outside research and general explanation without granting web/account access; inspection identifies artifact/file revision/readiness; unreadable/unready/revoked source keeps answer draft and earlier provenance, explains missing material, holds affected retrieval/evaluation until eligible basis. Revision Bank shows Recommended/All/Flashcards/Notes/Papers/Quizzes horizontal row with selected accent-tinted and Create New plus right; resource cards owner-app icon upper-left, always-visible ellipsis options upper-right, title/type/topic/recommendation reason above labelled opening action up-right arrow; Create New offers Describe a Resource, Flashcard, Quiz, Document, Presentation, Canvas, Board, Other via supported owner services; success adds canonical artifact reference, cancellation/failure retains draft with no phantom resource; opening defaults owner viewer/interactor with explicit Edit/Open in App; Remove from Bank detaches catalogue link without deleting source; card review exposes reveal/flip, recall rating, next-item through Decks with flip alone not successful recall; Planner uses same Study schedule and scheduling/rescheduling not learning completion. Validation certified";
     }
 
     private async Task<string> McpConnectorsAsync()
