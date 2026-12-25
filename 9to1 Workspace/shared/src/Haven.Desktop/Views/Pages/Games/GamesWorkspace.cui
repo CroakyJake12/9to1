@@ -120,6 +120,10 @@
                   <Input id="games-canonical-entity-parent" Type="Select" AccessibleName="Parent for the selected entity in this scene" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
                   <Button id="games-canonical-reparent-entity" Column="1" Content="Set parent" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Set the selected entity's parent within this scene" />
                 </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-canonical-prefab-row">
+                  <Input id="games-canonical-prefab-name" Type="Text" AccessibleName="Name for the prefab saved from the selected entity" PlaceholderText="Prefab name" HorizontalAlignment="Stretch" MinHeight="32" FontSize="12" />
+                  <Button id="games-canonical-save-prefab" Column="1" Content="Save entity as prefab" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Save the selected entity and its descendants as a reusable canonical prefab asset" />
+                </Container>
                 <Text id="games-canonical-hierarchy-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Text Text="Components on selected entity" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-components-title" />
                 <Input id="games-canonical-components" Type="List" AccessibleName="Components on the selected entity; choose one to inspect or remove" MinHeight="44" MaxHeight="110" FontSize="12" />

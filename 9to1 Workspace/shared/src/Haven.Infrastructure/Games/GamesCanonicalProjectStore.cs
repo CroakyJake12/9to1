@@ -1837,6 +1837,142 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
         return new GamesPrefabCreationResult(asset, newlyEnabled.ToArray());
     }
 
+    public async Task<GamesPrefabCreationResult> CreatePrefabFromEntityAsync(string projectRoot, string scenePath,
+        string entityId, string name, CancellationToken token)
+    {
+        ValidateName(name);
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var relativeScene = ValidateScenePath(scenePath);
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        if (project.Scenes.All(scene => scene.Path != relativeScene))
+            throw new GamesCanonicalException("The scene " + relativeScene + " is not part of this project.");
+        if (project.Assets.Any(asset => string.Equals(asset.Kind, "prefab", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(asset.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new GamesCanonicalException("A prefab named " + name + " already exists in this project. Choose another name.");
+        var scene = await OpenSceneAsync(root, relativeScene, token).ConfigureAwait(false);
+        var rootEntity = scene.Entities.FirstOrDefault(entity => entity.Id == entityId)
+            ?? throw new GamesCanonicalException("The entity " + entityId + " does not exist in " + relativeScene + ".");
+        var children = scene.Entities.Where(entity => entity.Parent is not null)
+            .GroupBy(entity => entity.Parent!, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
+        var ordered = new List<GamesCanonicalEntity>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Visit(GamesCanonicalEntity entity)
+        {
+            if (!seen.Add(entity.Id)) return;
+            ordered.Add(entity);
+            if (children.TryGetValue(entity.Id, out var next))
+                foreach (var child in next) Visit(child);
+        }
+        Visit(rootEntity);
+        if (ordered.Count > 256)
+            throw new GamesCanonicalException("The entity tree has more than 256 entities and is too large for one prefab.");
+        var entityIdMap = ordered.ToDictionary(entity => entity.Id, _ => Guid.NewGuid().ToString("N"), StringComparer.Ordinal);
+        var componentIdMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        var instances = new Dictionary<string, SceneGraphComponentInstance>(StringComparer.Ordinal);
+        foreach (var entity in ordered)
+        {
+            foreach (var component in entity.Components)
+            {
+                if (component.Type != "component" || string.IsNullOrWhiteSpace(component.Definition)) continue;
+                var instance = new SceneGraphComponentInstance
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    DefinitionId = component.Definition!,
+                    DefinitionVersion = string.IsNullOrWhiteSpace(component.DefinitionVersion) ? "1.0.0" : component.DefinitionVersion!,
+                    Name = component.Name,
+                    Enabled = true,
+                    Properties = component.Properties is null ? null
+                        : component.Properties.ToDictionary(pair => pair.Key, pair => pair.Value.CloneElement(), StringComparer.Ordinal)
+                };
+                componentIdMap[component.Id] = instance.Id;
+                instances[component.Id] = instance;
+            }
+        }
+        foreach (var entity in ordered)
+        {
+            foreach (var component in entity.Components)
+            {
+                if (component.Type != "component" || component.EventBindings is null || !instances.TryGetValue(component.Id, out var instance)) continue;
+                foreach (var binding in component.EventBindings)
+                {
+                    if (!componentIdMap.TryGetValue(binding.TargetComponentId, out var targetComponentId)) continue;
+                    instance.Bindings ??= [];
+                    instance.Bindings.Add(new SceneGraphEventBinding(
+                        Guid.NewGuid().ToString("N"),
+                        instance.Id,
+                        binding.SourceEvent,
+                        targetComponentId,
+                        binding.TargetMethod,
+                        binding.Arguments.Select(argument => new SceneGraphBindingArgument(argument.ParameterName, argument.Source,
+                            argument.Literal is { } literal ? literal.CloneElement() : null)).ToArray()));
+                }
+            }
+        }
+        var prefabEntities = new List<SceneGraphEntity>();
+        foreach (var entity in ordered)
+        {
+            var components = entity.Components
+                .Where(component => component.Type == "component" && instances.ContainsKey(component.Id))
+                .Select(component => instances[component.Id])
+                .ToList();
+            prefabEntities.Add(new SceneGraphEntity
+            {
+                Id = entityIdMap[entity.Id],
+                Name = entity.Id == rootEntity.Id ? name.Trim() : entity.Name,
+                ParentId = entity.Id == rootEntity.Id || entity.Parent is null ? null
+                    : entityIdMap.TryGetValue(entity.Parent, out var mappedParent) ? mappedParent : null,
+                Transform = new SceneGraphTransform(
+                    new SceneGraphVector3(entity.Transform.Position.ElementAtOrDefault(0), entity.Transform.Position.ElementAtOrDefault(1), entity.Transform.Position.ElementAtOrDefault(2)),
+                    new SceneGraphVector3(entity.Transform.Rotation.ElementAtOrDefault(0), entity.Transform.Rotation.ElementAtOrDefault(1), entity.Transform.Rotation.ElementAtOrDefault(2)),
+                    new SceneGraphVector3(
+                        entity.Transform.Scale.ElementAtOrDefault(0) == 0 ? 1 : entity.Transform.Scale.ElementAtOrDefault(0),
+                        entity.Transform.Scale.ElementAtOrDefault(1) == 0 ? 1 : entity.Transform.Scale.ElementAtOrDefault(1),
+                        entity.Transform.Scale.ElementAtOrDefault(2) == 0 ? 1 : entity.Transform.Scale.ElementAtOrDefault(2))),
+                Components = components
+            });
+        }
+        var prefab = new SceneGraphPrefab
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Name = name.Trim(),
+            Description = "Customised entity saved as a reusable prefab from " + rootEntity.Name + " in " + relativeScene + ".",
+            Category = "Custom",
+            TemplateId = "custom.entity",
+            TemplateVersion = 1,
+            Entities = prefabEntities
+        };
+        var issues = SceneGraphDocumentValidator.ValidateDocument(new SceneGraphDocument
+        {
+            Id = prefab.Id,
+            Name = prefab.Name,
+            Entities = prefab.Entities,
+            Dimension = scene.Dimension,
+            LightingStyle = scene.LightingStyle
+        }, SharedRegistry);
+        if (issues.Count > 0) throw new GamesCanonicalException(issues[0].Message);
+        var serialized = SceneGraphSerialization.WritePrefab(prefab, indented: true) + "\n";
+        var bytes = Utf8.GetBytes(serialized);
+        Directory.CreateDirectory(Path.Combine(root, PrefabsFolder));
+        var relative = UniquePath(root, PrefabsFolder, Slug(name), ".prefab");
+        var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        var asset = new GamesCanonicalAssetRef(Guid.NewGuid().ToString("N"), name, relative, "prefab", hash);
+        var updatedProject = project with { Assets = [.. project.Assets, asset] };
+        ValidateProject(updatedProject);
+        var absolute = Path.Combine(root, relative);
+        await WriteNewAsync(absolute, serialized, token).ConfigureAwait(false);
+        try
+        {
+            await WriteAtomicAsync(Path.Combine(root, GamesCanonicalFormat.ProjectFileName), Serialize(updatedProject), token).ConfigureAwait(false);
+        }
+        catch
+        {
+            TryDeleteFile(absolute);
+            throw;
+        }
+        return new GamesPrefabCreationResult(asset, []);
+    }
+
     public async Task<GamesCanonicalEventBinding> AddEventBindingAsync(string projectRoot, string scenePath,
         string entityId, string sourceComponentId, string sourceEvent, string targetComponentId, string targetMethod,
         IReadOnlyDictionary<string, JsonElement>? arguments, CancellationToken token)

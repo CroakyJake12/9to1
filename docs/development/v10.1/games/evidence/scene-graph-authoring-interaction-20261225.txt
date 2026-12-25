@@ -110,3 +110,17 @@ file state was verified by reading the canonical files on disk afterwards. Scree
   /OrbitForgeGame/9to1/Meshes/CrateMesh." (`sg-mesh-modelled-create-form-20261225.png`,
   `sg-mesh-modelled-native-created-20261225.png`). The hidden session was then resumed and closed
   cleanly with Close session.
+
+9. Save a customised entity as a reusable prefab
+------------------------------------------------
+- Canonical panel Entity hierarchy now includes a `Prefab name` input (prefilled with
+  `<EntityName>Prefab`) and **Save entity as prefab** (enabled when an entity is selected).
+- With `Rifle` selected (13 shared components including the newly attached `Health`, 17 typed
+  bindings), clicking **Save entity as prefab** created `assets/prefabs/rifleprefab.prefab`
+  (`templateId: custom.entity`, 1 entity, 13 components, 17 bindings with fresh
+  entity/component/binding ids and remapped targets), listed in `project.9to1game` assets as
+  `RiflePrefab` (`kind: prefab`). `sg-save-entity-as-prefab-20261225.png`.
+- Store method `CreatePrefabFromEntityAsync` (validated through the shared
+  `SceneGraphDocumentValidator.ValidateDocument`) and CLI `create-prefab-from-entity` added;
+  `scene_graph_acceptance.py` verifies a customised entity tree with its typed binding is saved
+  as a prefab with remapped ids. `SCENE_GRAPH_ACCEPTANCE=PASS scenes=1 entities=20 assets=20`.

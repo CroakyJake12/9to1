@@ -1432,3 +1432,14 @@ document.
   `ACCEPTANCE=PASS`. Worktree clean apart from the pre-existing Avalonia vendor symlink type
   changes (`framework/CUI/vendor/Avalonia/external/Avalonia.DBus`, `XamlX`), which are preserved
   and untouched.
+
+### 29.4 Customised entity → reusable prefab
+
+- Canonical panel Entity hierarchy gained a `Prefab name` field (prefilled `<Entity>Prefab`) and
+  **Save entity as prefab**. Store `CreatePrefabFromEntityAsync` copies the selected entity and
+  its descendants into a validated `SceneGraphPrefab` with fresh entity/component/binding ids and
+  remapped typed bindings; CLI `create-prefab-from-entity` and a `scene_graph_acceptance.py`
+  check were added. Verified in the product: `Rifle` (13 components incl. attached `Health`,
+  17 bindings) → `assets/prefabs/rifleprefab.prefab` listed as `RiflePrefab`
+  (`sg-save-entity-as-prefab-20261225.png`). Acceptance: `SCENE_GRAPH_ACCEPTANCE=PASS scenes=1
+  entities=20 assets=20`; `ACCEPTANCE=PASS`.

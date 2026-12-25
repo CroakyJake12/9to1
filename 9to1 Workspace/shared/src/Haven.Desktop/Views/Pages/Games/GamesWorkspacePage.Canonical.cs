@@ -209,6 +209,7 @@ internal sealed partial class GamesWorkspacePage
         Mount("canonical-transform-note", new TextBlock());
         Mount("canonical-entity-name", new TextBox());
         Mount("canonical-entity-parent", new ComboBox());
+        Mount("canonical-prefab-name", new TextBox());
         Mount("canonical-hierarchy-note", new TextBlock());
         Mount("canonical-components", new ListBox());
         Mount("canonical-components-note", new TextBlock());
@@ -298,6 +299,7 @@ internal sealed partial class GamesWorkspacePage
             ("canonical-set-scale", "set-scale"),
             ("canonical-rename-entity", "rename-entity"),
             ("canonical-reparent-entity", "reparent-entity"),
+            ("canonical-save-prefab", "save-prefab"),
             ("canonical-remove-component", "remove-component"),
             ("canonical-add-component", "add-component"),
             ("canonical-add-binding", "add-binding"),
@@ -747,6 +749,17 @@ internal sealed partial class GamesWorkspacePage
                 message = "Attached C# component " + component.Name + " to " + entity.Name + " (" + script +
                     "). The source is saved as canonical data; no C# host compiled or executed it.";
             }
+            else if (action == "save-prefab")
+            {
+                var selectedEntity = _canonicalSelectedEntity
+                    ?? throw new GamesCanonicalException("Choose an entity to save as a reusable prefab.");
+                var prefabName = Input("canonical-prefab-name").Text?.Trim() ?? "";
+                if (prefabName.Length == 0) prefabName = selectedEntity.Name + "Prefab";
+                var createdPrefab = await _canonicalStore.CreatePrefabFromEntityAsync(root, selectedEntity.ScenePath,
+                    selectedEntity.EntityId, prefabName, token);
+                message = "Saved " + selectedEntity.Name + " (and its descendants) as reusable prefab " + createdPrefab.Asset.Name +
+                    " at " + createdPrefab.Asset.Path + " with fresh ids and remapped typed event bindings.";
+            }
             else if (action == "set-property")
             {
                 var selected = _canonicalSelectedProperty
@@ -976,6 +989,7 @@ internal sealed partial class GamesWorkspacePage
             Input("canonical-scale-y").Text = FormatPreviewNumber(selected.ScaleY);
             Input("canonical-scale-z").Text = FormatPreviewNumber(selected.ScaleZ);
             Input("canonical-entity-name").Text = selected.Name;
+            Input("canonical-prefab-name").Text = selected.Name + "Prefab";
             var parentSelect = Select("canonical-entity-parent");
             if (!ReferenceEquals(parentSelect.ItemsSource, _canonicalParentChoices))
                 parentSelect.ItemsSource = _canonicalParentChoices;
@@ -983,7 +997,11 @@ internal sealed partial class GamesWorkspacePage
                 ?? _canonicalParentChoices.FirstOrDefault();
             _canonicalEntityShown = selected;
         }
-        else _canonicalEntityShown = null;
+        else
+        {
+            Input("canonical-prefab-name").Text = "";
+            _canonicalEntityShown = null;
+        }
         var canEdit = _initialized && !_busy && !_retiring && !_disposed
             && _canonicalProjectRoot is not null && _canonicalSelectedEntity is not null;
         Enabled("canonical-set-position", canEdit);
@@ -1561,6 +1579,8 @@ internal sealed partial class GamesWorkspacePage
                 Enabled("canonical-set-rotation", false);
                 Enabled("canonical-set-scale", false);
                 Enabled("canonical-rename-entity", false);
+                Enabled("canonical-save-prefab", false);
+                Input("canonical-prefab-name").Text = "";
                 Enabled("canonical-reparent-entity", false);
                 Enabled("canonical-entity-parent", false);
                 Input("canonical-entity-name").Text = "";
@@ -1662,6 +1682,7 @@ internal sealed partial class GamesWorkspacePage
                     Input("canonical-scale-y").Text = FormatPreviewNumber(chosenEntity.ScaleY);
                     Input("canonical-scale-z").Text = FormatPreviewNumber(chosenEntity.ScaleZ);
                     Input("canonical-entity-name").Text = chosenEntity.Name;
+                    Input("canonical-prefab-name").Text = chosenEntity.Name + "Prefab";
                     hierarchySelect.SelectedItem = _canonicalParentChoices.FirstOrDefault(choice => choice.ParentId == chosenEntity.ParentId)
                         ?? _canonicalParentChoices.FirstOrDefault();
                 }
@@ -1671,6 +1692,7 @@ internal sealed partial class GamesWorkspacePage
                         foreach (var component in new[] { "x", "y", "z" })
                             Input("canonical-" + axis + "-" + component).Text = "";
                     Input("canonical-entity-name").Text = "";
+                    Input("canonical-prefab-name").Text = "";
                     hierarchySelect.SelectedItem = null;
                 }
                 _canonicalEntityShown = _canonicalSelectedEntity;
@@ -1898,6 +1920,8 @@ internal sealed partial class GamesWorkspacePage
             Enabled("canonical-set-scale", ready && _canonicalSelectedEntity is not null);
             Enabled("canonical-rename-entity", ready && _canonicalSelectedEntity is not null);
             Enabled("canonical-reparent-entity", ready && _canonicalSelectedEntity is not null);
+            Enabled("canonical-save-prefab", ready && _canonicalSelectedEntity is not null);
+            Input("canonical-prefab-name").IsReadOnly = !(ready && _canonicalSelectedEntity is not null);
             Enabled("canonical-entity-parent", ready && _canonicalSelectedEntity is not null);
             Enabled("canonical-choose-asset", ready);
             Enabled("canonical-import-asset", ready);

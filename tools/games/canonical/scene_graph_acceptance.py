@@ -106,6 +106,16 @@ run('enable-capability', ROOT, '9to1.feature.metasound')
 run('disable-capability', ROOT, '9to1.feature.metasound')
 run('disable-capability', ROOT, '9to1.feature.core', expect=1)
 
+custom_prefab_out = run('create-prefab-from-entity', ROOT, scene_path, root_id, 'Custom Root Prefab')
+custom_prefab_path = ROOT / next(line.split('path=')[1].split()[0] for line in custom_prefab_out.splitlines() if line.startswith('prefab '))
+custom_prefab = json.loads(custom_prefab_path.read_text())
+check(custom_prefab.get('templateId') == 'custom.entity' and len(custom_prefab.get('entities', [])) >= 1 and
+      any(component.get('definitionId') == '9to1.combat.health' and component.get('properties', {}).get('MaxHealth') == 175
+          for component in custom_prefab['entities'][0].get('components', [])),
+      'customised entity tree saved as a reusable prefab')
+check(any(binding.get('sourceEvent') == 'OnPressed' and binding.get('targetMethod') == 'Restore'
+          for component in custom_prefab['entities'][0].get('components', []) for binding in (component.get('bindings') or [])),
+      'custom entity prefab preserves typed event bindings with remapped ids')
 scene = json.loads((ROOT / scene_path).read_text())
 check(len(scene['entities']) == 1 + len(visible_templates), 'every visible template and direct entity persisted')
 rifle = next(entity for entity in scene['entities'] if entity['name'] == 'inventory_ranged_hitscan')

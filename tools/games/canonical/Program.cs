@@ -147,6 +147,12 @@ internal static class Program
                     var removedBinding = await store.RemoveEventBindingAsync(args[1], args[2], args[3], args[4], args[5], token);
                     Console.WriteLine("removed binding " + removedBinding.Id + " " + removedBinding.SourceEvent + " -> " + removedBinding.TargetMethod);
                     return 0;
+                case "create-prefab-from-entity":
+                    Require(args, 5, "create-prefab-from-entity <projectRoot> <scenePath> <entityId> <name>");
+                    var entityPrefab = await store.CreatePrefabFromEntityAsync(args[1], args[2], args[3], args[4], token);
+                    Console.WriteLine("prefab " + entityPrefab.Asset.Id + " name=\"" + entityPrefab.Asset.Name + "\" path=" +
+                        entityPrefab.Asset.Path + " sha256=" + entityPrefab.Asset.Sha256 + " kind=" + entityPrefab.Asset.Kind);
+                    return 0;
                 case "create-visual-graph":
                     Require(args, 5, "create-visual-graph <projectRoot> <scenePath> <entityId> <name> [folder]");
                     var visualGraph = await store.CreateVisualGraphAsync(args[1], args[2], args[3], args[4],
