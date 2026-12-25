@@ -339,6 +339,7 @@ public sealed class VerificationRunner
         await Add(checks, "haven.host-navigation-chrome-failure", HavenHostNavigationChromeFailureAsync).ConfigureAwait(false);
         await Add(checks, "haven.tab-row-composition-behaviour", HavenTabRowCompositionBehaviourAsync).ConfigureAwait(false);
         await Add(checks, "haven.address-row-composition-behaviour", HavenAddressRowCompositionBehaviourAsync).ConfigureAwait(false);
+        await Add(checks, "haven.browser-content-page-controls", HavenBrowserContentPageControlsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -56142,6 +56143,178 @@ public sealed class VerificationRunner
         v.DocumentTitleWrongSaveStatesMissingNotOwnerCloudDelayReplacesLocal &&
         v.DocumentPrimaryUnreachableToolsMissingLosesContextDuplicatesBoardsControlsOrSidebarLost &&
         v.BookmarkStateWrongDifferentStoreNativeRouteLostTitleChangeRetargets;
+
+    private async Task<string> HavenBrowserContentPageControlsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenBrowserView> BrowserAsync(HavenBrowserRequest request) =>
+            await rt.HavenBrowserContent.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await BrowserAsync(new HavenBrowserRequest("OpenBrowserContent")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven browser content, page controls and split view" &&
+               all.Action == "OpenBrowserContent" &&
+               all.TabId == "tab-3" &&
+               all.WebContentArea == "Page area below Haven chrome" &&
+               all.DisplayedUrl == "https://example.org/article" &&
+               all.ActiveProfile == "Work profile" &&
+               all.RenderingBackend == "WebKitGTK" &&
+               all.HavenChromeTheming == "9to1 themes style Haven chrome and panels only" &&
+               all.WebsitePresentation == "Website-authored layout, text and colours remain intact unless an accessibility or page feature is explicitly selected" &&
+               all.SelectedTabOwnsUrlProfileBackend &&
+               all.ThemesOnlyHavenChromeAndWebsiteIntactExceptExplicitAccessibilityFeature &&
+               all.ProfileDiscoverability == "Active browser profile discoverable from page controls and Browser tools before account-dependent actions" &&
+               all.ProfileSwitchUsesOwnSignInAndPermissions &&
+               all.ProfileLabelOrPictureNeverIdentityMatchForCredentialCopy &&
+               all.ManagePageEntry == "Account menu Manage page opens a compact anchored panel naming active origin or native page" &&
+               all.ManagePageTarget == "Active origin: https://example.org (Work profile)" &&
+               all.PagePermissionRows.SequenceEqual(
+                   ["Camera: Ask", "Microphone: Allow", "Location: Block", "Notifications: Ask", "Clipboard: Ask"],
+                   StringComparer.Ordinal) &&
+               all.ManagePageDisclosureOrder == "Connection details first disclosure, then individual page permissions with labelled current values" &&
+               all.PermissionChangeAffectsShownOriginProfileScope &&
+               all.PermissionReloadNotice == "Reload needed for https://example.org in Work profile" &&
+               all.PanelStatesWhenReloadNeeded &&
+               all.ConnectionProtocol == "HTTPS" &&
+               all.ConnectionPageType == "Network origin, distinct from native 9to1 page" &&
+               all.CertificateTransport == "Verified TLS certificate and transport" &&
+               all.MissingCertificateEvidence == "Unknown or not applicable" &&
+               all.ConnectionShowsProtocolPageTypeVerifiedCertificateWhenAvailable &&
+               all.NativePageDistinguishedFromNetworkOrigin &&
+               all.SecureTransportDoesNotAssertContentTrustworthy &&
+               all.PermissionCapabilities.SequenceEqual(
+                   ["Camera", "Microphone", "Location", "Notifications", "Clipboard"], StringComparer.Ordinal) &&
+               all.PermissionValues.SequenceEqual(["Ask", "Allow", "Block"], StringComparer.Ordinal) &&
+               all.ResetPermissionsReview == "Reset permissions for origin https://example.org in Work profile: Camera, Microphone, Location, Notifications, Clipboard" &&
+               all.SeparateRowsWithAskAllowBlock &&
+               all.ResetIdentifiesOriginAndAffectedGrants &&
+               all.WebPermissionDoesNotGrantUnrelatedOsControlOrDocumentAccess &&
+               all.AvailableBackends.SequenceEqual(["WebKitGTK", "Chromium"], StringComparer.Ordinal) &&
+               all.EngineSelectionKinds.SequenceEqual(
+                   ["Automatic", "Explicit tab choice", "Remembered site preference"], StringComparer.Ordinal) &&
+               all.EffectiveEngineSelection == "Automatic selects WebKitGTK" &&
+               all.EngineChangeConsequence == "Applying change reports page reload and unsaved web-state consequence" &&
+               all.FailedActivation == "Requested URL https://example.org/article retained; Retry or return to available backend" &&
+               all.EngineSubmenuShowsRealBackendsEffectiveSelection &&
+               all.AutomaticExplicitAndRememberedSitePreferenceDistinguished &&
+               all.EngineChangeReportsReloadOrUnsavedConsequence &&
+               all.FailedActivationRetainsUrlOffersRetryOrAvailableBackend &&
+               all.SplitViewPair.SequenceEqual(
+                   ["tab-3 https://example.org/article", "tab-2 water-cycle.md"], StringComparer.Ordinal) &&
+               all.SplitDivider == "Divider between content panes" &&
+               all.PaneStates.SequenceEqual(["Left pane active", "Right pane inactive"], StringComparer.Ordinal) &&
+               all.PaneScrollPositions.SequenceEqual(
+                   ["Left pane scroll 0px", "Right pane scroll 280px"], StringComparer.Ordinal) &&
+               all.SplitKeyboardTarget == "Correct keyboard target follows identifiable active pane" &&
+               all.SplitResize == "Respects minimum usable widths and provides keyboard adjustment" &&
+               all.SplitEachPaneActiveIndependentScrollKeyboardTarget &&
+               all.SplitResizeMinWidthsAndKeyboardAdjustment &&
+               all.LeavingSplitPreservesTabsNoDuplicateDocumentsOrEffects &&
+               all.UnavailableAddress == "https://example.org/article" &&
+               all.UnavailableReason == "Selected engine absent or cannot start: WebKitGTK unavailable" &&
+               all.UnavailableRoutes.SequenceEqual(
+                   ["Retry", "Choose engine", "Repair browser engine"], StringComparer.Ordinal) &&
+               all.NativeAppTabBesideUnaffected &&
+               all.RendererCrashNotReportedSuccessfulLoad &&
+               all.RepeatedReloadsBounded &&
+               all.HavenBrowserSectionDeclared && browserAll(all) && browserClean(all),
+            "Haven browser content did not satisfy web content below Haven chrome with URL/profile/backend owned by selected tab and themes only on Haven chrome/panels leaving website layout/text/colours intact except explicit accessibility/page feature, active profile discoverable before account-dependent actions/switch uses own sign-in and permissions/label-picture not credential copy identity, Manage page compact anchored panel naming origin or native page with Connection details first and individual permission rows/current values/origin-profile scope/reload notice, connection protocol/page type/verified certificate when available with native-vs-network distinction/missing unknown-not-applicable/secure transport not asserting content trust, separate Camera/Microphone/Location/Notifications/other capability rows with Ask/Allow/Block and reset naming origin+grants without unrelated OS/document access, Engine submenu real backends/effective selection/automatic-explicit-remembered kinds/reload-unsaved consequence/failed activation retaining requested URL with retry-or-available-backend, split view pairing tabs with divider/identifiable active state/independent scroll/keyboard target/minimum widths/keyboard adjust/leaving preserves tabs no duplicate docs-effects, or unavailable browser address/reason/Retry-Choose-engine-repair/native tab beside usable/crash not successful load/bounded reloads");
+
+        var wrong = await BrowserAsync(new HavenBrowserRequest("",
+            TabId: "",
+            WebContentArea: "Overlays chrome",
+            DisplayedUrl: "",
+            ActiveProfile: "",
+            RenderingBackend: "",
+            HavenChromeTheming: "Restyle website colours",
+            WebsitePresentation: "Website mutated",
+            SelectedTabOwnsUrlProfileBackend: false,
+            ThemesOnlyHavenChromeAndWebsiteIntactExceptExplicitAccessibilityFeature: false,
+            ProfileDiscoverability: "",
+            ProfileSwitchUsesOwnSignInAndPermissions: false,
+            ProfileLabelOrPictureNeverIdentityMatchForCredentialCopy: false,
+            ManagePageEntry: "",
+            ManagePageTarget: "",
+            PagePermissionRows: [],
+            ManagePageDisclosureOrder: "",
+            PermissionChangeAffectsShownOriginProfileScope: false,
+            PermissionReloadNotice: "",
+            PanelStatesWhenReloadNeeded: false,
+            ConnectionProtocol: "",
+            ConnectionPageType: "",
+            CertificateTransport: "",
+            MissingCertificateEvidence: "",
+            ConnectionShowsProtocolPageTypeVerifiedCertificateWhenAvailable: false,
+            NativePageDistinguishedFromNetworkOrigin: false,
+            SecureTransportDoesNotAssertContentTrustworthy: false,
+            PermissionCapabilities: [],
+            PermissionValues: [],
+            ResetPermissionsReview: "",
+            SeparateRowsWithAskAllowBlock: false,
+            ResetIdentifiesOriginAndAffectedGrants: false,
+            WebPermissionDoesNotGrantUnrelatedOsControlOrDocumentAccess: false,
+            AvailableBackends: [],
+            EngineSelectionKinds: [],
+            EffectiveEngineSelection: "",
+            EngineChangeConsequence: "",
+            FailedActivation: "",
+            EngineSubmenuShowsRealBackendsEffectiveSelection: false,
+            AutomaticExplicitAndRememberedSitePreferenceDistinguished: false,
+            EngineChangeReportsReloadOrUnsavedConsequence: false,
+            FailedActivationRetainsUrlOffersRetryOrAvailableBackend: false,
+            SplitViewPair: [],
+            SplitDivider: "",
+            PaneStates: [],
+            PaneScrollPositions: [],
+            SplitKeyboardTarget: "",
+            SplitResize: "",
+            SplitEachPaneActiveIndependentScrollKeyboardTarget: false,
+            SplitResizeMinWidthsAndKeyboardAdjustment: false,
+            LeavingSplitPreservesTabsNoDuplicateDocumentsOrEffects: false,
+            UnavailableAddress: "",
+            UnavailableReason: "",
+            UnavailableRoutes: [],
+            NativeAppTabBesideUnaffected: false,
+            RendererCrashNotReportedSuccessfulLoad: false,
+            RepeatedReloadsBounded: false))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.DisplayedUrl.Length == 0 &&
+               !browserAll(wrong) && browserRejected(wrong),
+            "Blank/partial browser content fields or prohibited missing tab ownership/chrome themes mutating website, hidden profile or copied credentials by label, missing Manage page panel/order/origin-profile scope/reload notice, missing connection details or conflated native/network/asserted trust, missing separate Ask-Allow-Block rows/reset scope or unrelated OS/document access, missing real backends/kinds/consequence/failure URL+recovery, missing split pair/divider/active state/scroll/keyboard/resize or duplicated leave, or unavailable browser missing address/reason/routes/native usability/crash-as-load/unbounded reload were treated as valid");
+
+        return "Haven browser content and page controls: web content fills the page area below Haven chrome; displayed URL, browser profile and rendering backend belong to the selected tab, while 9to1 themes style Haven chrome and panels only and leave website-authored layout, text and colours intact except an explicitly selected accessibility or page feature. Active browser profile remains discoverable from page controls and Browser tools before account-dependent actions; switching a page to another profile uses that profile's own sign-in state and site permissions, and labels/pictures are never identity matches for copying cookies or credentials. Account menu Manage page opens a compact anchored panel naming active origin or native page with Connection details first, then individual page permissions with labelled current values; changes affect the shown origin and profile scope and the panel states when reload is needed. Connection details show current protocol, page type and verified certificate/transport information when available, distinguish native 9to1 page from network origin, show missing certificate evidence as unknown/not applicable and never let secure transport imply trustworthy website content. Camera, microphone, location, notifications and other available site capabilities have separate Ask/Allow/Block rows; Reset permissions names origin and affected grants, and web permission never grants unrelated OS control or 9to1 document access. Browser tools Engine submenu shows available real backends and effective selection, distinguishes Automatic, explicit tab choice and remembered site preference, reports page reload/unsaved web-state consequences and on failed activation retains requested URL with Retry or return to available backend. Split view pairs selected tab with another chosen tab behind a divider, gives each pane identifiable active state/independent scroll/correct keyboard target, respects minimum usable widths with keyboard adjustment and leaving preserves tabs without duplicating documents or effects. If an engine is absent or cannot start, Haven shows affected address, concise reason and Retry/choose-engine/repair routes while a native app tab beside remains usable; renderer crashes are not reported as successful loads and repeated reloads are bounded. Validation certified";
+    }
+
+    private static bool browserAll(HavenBrowserView v) =>
+        v.HavenBrowserSectionDeclared &&
+        v.WebContentBoundarySelectedTabOwnsChromeThemesWebsiteIntactSatisfied &&
+        v.BrowserProfileContextDiscoverableOwnSignInPermissionsNoCredentialCopySatisfied &&
+        v.ManagePageAnchoredPanelOrderPermissionsOriginProfileReloadNoticeSatisfied &&
+        v.ConnectionDetailsProtocolPageTypeCertificateDistinguishNativeMissingUnknownTrustNotAssertedSatisfied &&
+        v.PermissionRowsCapabilitiesAskAllowBlockResetScopeNoUnrelatedAccessSatisfied &&
+        v.EngineSelectionRealBackendsEffectiveAutomaticExplicitRememberedConsequenceFailureRecoverySatisfied &&
+        v.SplitViewPairDividerActiveIndependentScrollKeyboardResizeLeavePreservesSatisfied &&
+        v.UnavailableBrowserAddressReasonRetryChooseRepairNativeUsableCrashNotLoadBoundedReloadSatisfied;
+
+    private static bool browserClean(HavenBrowserView v) =>
+        !v.WebContentBoundaryMissingTabOwnershipChromeThemesOrWebsiteMutated &&
+        !v.BrowserProfileContextHiddenWrongProfileCredentialsCopiedOrLabelIdentityMatch &&
+        !v.ManagePageMissingAnchoredPanelOrderWrongPermissionsScopeOrReloadNoticeMissing &&
+        !v.ConnectionDetailsMissingProtocolPageTypeCertificateConflatesNativeOrAssertsTrust &&
+        !v.PermissionRowsMissingSeparateAskAllowBlockResetScopeMissingOrGrantsUnrelatedAccess &&
+        !v.EngineSelectionMissingRealBackendsKindsConsequenceWrongOrFailureLosesUrlRecovery &&
+        !v.SplitViewMissingPairDividerActiveScrollKeyboardResizeOrLeaveDuplicates &&
+        !v.UnavailableBrowserMissingAddressReasonRoutesNativeBrokenCrashAsLoadOrUnboundedReload;
+
+    private static bool browserRejected(HavenBrowserView v) =>
+        v.WebContentBoundaryMissingTabOwnershipChromeThemesOrWebsiteMutated &&
+        v.BrowserProfileContextHiddenWrongProfileCredentialsCopiedOrLabelIdentityMatch &&
+        v.ManagePageMissingAnchoredPanelOrderWrongPermissionsScopeOrReloadNoticeMissing &&
+        v.ConnectionDetailsMissingProtocolPageTypeCertificateConflatesNativeOrAssertsTrust &&
+        v.PermissionRowsMissingSeparateAskAllowBlockResetScopeMissingOrGrantsUnrelatedAccess &&
+        v.EngineSelectionMissingRealBackendsKindsConsequenceWrongOrFailureLosesUrlRecovery &&
+        v.SplitViewMissingPairDividerActiveScrollKeyboardResizeOrLeaveDuplicates &&
+        v.UnavailableBrowserMissingAddressReasonRoutesNativeBrokenCrashAsLoadOrUnboundedReload;
 
     private async Task<string> McpConnectorsAsync()
     {

@@ -2488,6 +2488,16 @@
       "V10-REQ-02266",
       "V10-REQ-02267",
       "V10-REQ-02268"
+    ],
+    "haven.browser-content-page-controls": [
+      "V10-REQ-02270",
+      "V10-REQ-02271",
+      "V10-REQ-02272",
+      "V10-REQ-02273",
+      "V10-REQ-02274",
+      "V10-REQ-02275",
+      "V10-REQ-02276",
+      "V10-REQ-02277"
     ]
   },
   "product_checks": [
