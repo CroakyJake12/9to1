@@ -351,6 +351,7 @@ public sealed class VerificationRunner
         await Add(checks, "haven.connected-projects-library-composition", HavenConnectedProjectsLibraryCompositionAsync).ConfigureAwait(false);
         await Add(checks, "haven.host-menus-preferences-responsive", HavenHostMenusPreferencesResponsiveAsync).ConfigureAwait(false);
         await Add(checks, "spaces.purpose-workspace-choices-continuity-learning", SpacesPurposeWorkspaceChoicesContinuityLearningAsync).ConfigureAwait(false);
+        await Add(checks, "spaces.key-apps-core-chat-composition", SpacesKeyAppsCoreChatCompositionAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -57967,6 +57968,105 @@ public sealed class VerificationRunner
             "Blank/partial Spaces fields or broken embedded/dedicated/Open-in-Spaces outcome, missing outcome types/premature completion/lost request context, conflated choices or silent rewrite of other choices, lost objective/corrections/decisions/permissions/effects/auto-restarting stopped task/repeated effects/abandoned local work, conflated memory records/rewriting conversation/feedback treated as training, close-reopen duplicates/permission display access/failure draft loss/negative case failures were treated as valid");
 
         return "Spaces purpose and workspace foundations: Spaces is the shared conversation and task workspace with embedded agents in apps plus dedicated Spaces, Voice & Vision and Train apps; Open in Spaces opens the existing embedded conversation and task preserving draft, selection, questions and outputs rather than cloning. Agent work keeps requested outcome types (answer, completed task, saved artifact, confirmed change in another service), request, current instructions, outstanding decisions and results together; completion refers to requested outcome and task stays open when required work/verification is outstanding. Space selector chooses environment, Assistant a persistent named identity, Specialist a focused configuration, Model Picker the inference model separately, External App Connectors connect services, Actions expose registered operations, Skills supply instructions and Controls direct outcome; changing one retains others unless incompatibility is explained and user resolves it. Current objective, user corrections, accepted decisions, granted permissions and confirmed effects remain attached across view close, model unload and context compaction; task header shows activity/wait and Pause/Resume/Stop; stopped task retains history/outputs and does not auto-restart; durable local execution supervisor independent of chat/UI/inference owns queues/schedules/checkpoints/supervision/bounded retries/cancellation/logs; restart restores objective/last confirmed state without repeating confirmed effects or reviving stopped tasks; ordinary failures diagnose/alternative/preserve useful work while permission/safety boundaries stay enforced; unavailable external AI does not abandon local work. Saved memory, Self-Reflection lesson and trained model checkpoint appear as distinct records with source, scope and saving state; memory correction affects future use without rewriting the supplying conversation; Train identifies candidate from actual run and evaluation used; saved preference/reviewer comment remains feedback until used by workflow. Mode changes Pal→Agent persist ThreadID/history/draft, new effects require permission review, task state exposes waiting/input, shared second member sees only permitted resources, display grants no access, close/reopen reconnects without duplicate effects, failures preserve draft/previous valid state with owner remedy/reconciliation and stated negative cases. Validation certified";
+    }
+
+
+    private static bool spacesCoreAll(SpacesCoreChatView v) =>
+        v.SpacesCoreChatSectionDeclared &&
+        v.KeyAppsCoreSpacesEightRegisteredOwnersNoCompetingAuthoritySatisfied &&
+        v.ChatLayoutTemporaryVisibilityBubblesOverlayResponsiveSidebarMessagesRestoreSharedNoSeparateRuntimeSatisfied;
+
+    private static bool spacesCoreClean(SpacesCoreChatView v) =>
+        !v.CoreSpacesMissingDuplicateUnregisteredOrCompetingAuthority &&
+        !v.ChatLayoutComposerMovedTemporaryAlwaysShownBubblesMissingOverlayNarrowsCardBreaksSidebarIconRouteDividerMessageTreatmentConflatedRestoreLosesDraftOrSeparateRuntime;
+
+    private static bool spacesCoreRejected(SpacesCoreChatView v) =>
+        v.CoreSpacesMissingDuplicateUnregisteredOrCompetingAuthority &&
+        v.ChatLayoutComposerMovedTemporaryAlwaysShownBubblesMissingOverlayNarrowsCardBreaksSidebarIconRouteDividerMessageTreatmentConflatedRestoreLosesDraftOrSeparateRuntime;
+
+    private async Task<string> SpacesKeyAppsCoreChatCompositionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SpacesCoreChatView> CoreAsync(SpacesCoreChatRequest request) =>
+            await rt.SpacesCoreChat.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await CoreAsync(new SpacesCoreChatRequest("OpenSpacesChat")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Spaces key apps, eight core Spaces and Chat conversation composition" &&
+               all.Action == "OpenSpacesChat" && all.SpaceId == "space-chat" &&
+               all.CoreSpaces.SequenceEqual(
+                   ["Chat", "Agent", "Assistant", "Study", "Research", "Shopping", "Translate", "Roleplay"],
+                   StringComparer.Ordinal) &&
+               all.CoreSpaceOwners.SequenceEqual(
+                   ["Chat -> owner Spaces ChatSpaceId (THR-01/02 thread presentation)",
+                    "Agent -> owner Spaces AgentSpaceId (Agent workspace over Dulche tasks/attempts)",
+                    "Assistant -> owner SharedAgents persistent identity catalogue",
+                    "Study -> owner Spaces StudySpaceId",
+                    "Research -> owner Spaces ResearchSpaceId",
+                    "Shopping -> owner Spaces ShoppingSpaceId",
+                    "Translate -> owner Spaces TranslateSpaceId",
+                    "Roleplay -> owner Spaces ExperiencesSpaceId preserving Roleplay route and identity"],
+                   StringComparer.Ordinal) &&
+               all.EveryCoreSpacePresentByDefaultWithRegisteredOwnerAndNoCompetingAuthority &&
+               all.SelectedConversationTitle == "Water cycle plan" &&
+               all.Layout == "Main conversation right of Space rail and contextual sidebar with shared composer docked below messages" &&
+               all.SelectedConversationInMainColumnWithDockedSharedComposer &&
+               all.TopBarTitlePlacement == "Conversation title at left of top bar" &&
+               all.HeaderRightGroup == "Labelled Temporary Chat switch only for new chat or existing Temporary-enabled conversation; ordinary existing conversation via Conversation Options" &&
+               all.TemporarySwitchOnlyNewOrEnabledExisting &&
+               all.FloatingBubbles.SequenceEqual(
+                   ["Pinned Summary | list icon", "Conversation Options | settings icon", "Advanced Options | horizontal ellipsis"],
+                   StringComparer.Ordinal) &&
+               all.FloatingBubblesUseListSettingsEllipsisIconsAndTooltips &&
+               all.OpenBubbleAccentTinted &&
+               all.OpeningCardOverlaysMessageContentWithoutNarrowingOrMovingColumnOrComposer &&
+               all.WideCardLayout == "Vertical stack with card to left of messages" &&
+               all.NarrowCardLayout == "Floating horizontal bubble row with bounded card beneath" &&
+               all.AllThreeBubblesRemainAvailable &&
+               all.SidebarRoutes.SequenceEqual(
+                   ["New Chat | square-and-pencil icon", "Chat Groups | overlapping speech bubbles",
+                    "Specialists | person-and-tick icon"], StringComparer.Ordinal) &&
+               all.SidebarIconsNewChatPencilChatGroupsSpeechSpecialistsPersonTick &&
+               all.DividerSeparatesRoutesFromRecentChatsList &&
+               all.MessageTreatments.SequenceEqual(
+                   ["User messages", "Assistant identity and byline", "Response headings", "Inline artifact references"],
+                   StringComparer.Ordinal) &&
+               all.MessageTreatmentsDistinct &&
+               all.SelectingRecentRestoresMessagesArtifactsDraftAndHistory &&
+               all.UsesSharedComposerModelControlsConversationOptionsAndMessageActions &&
+               all.ChatIsPalThreadPresentationNotSeparateRuntime &&
+               all.ThreadId == "thread-chat-7" &&
+               all.MovingToAgentPreservesSameThreadIdSubjectToNewEffectReview &&
+               spacesCoreAll(all) && spacesCoreClean(all),
+            "Spaces core apps/Chat did not satisfy eight core Spaces with existing registered owners and no unregistered competing capability/authority (Chat, Agent, Assistant, Study, Research, Shopping, Translate, Roleplay); Chat main column right of Space rail/contextual sidebar with shared composer docked below messages; conversation title left of top bar and header Temporary Chat switch only for new chat or existing Temporary-enabled conversation with ordinary existing via Conversation Options; Pinned Summary/Conversation Options/Advanced Options bubbles with list/settings/ellipsis icons, tooltips, accent-tinted open state, overlay card without narrowing/moving column/composer, wide vertical stack card-left and narrow floating horizontal row with bounded card beneath, all bubbles always available; sidebar New Chat pencil, Chat Groups speech bubbles, Specialists person-tick icons with divider before Recent chats; distinct user/assistant-byline/response-heading/inline-artifact treatments; selecting recent restoring messages/artifacts/draft/history; shared composer/model controls/Conversation Options/message actions; Chat as Pal thread presentation under THR-01/02 not separate runtime with Agent mode preserving ThreadID subject to exact new-effect review");
+
+        var wrong = await CoreAsync(new SpacesCoreChatRequest("",
+            SpaceId: "", CoreSpaces: [], CoreSpaceOwners: [],
+            EveryCoreSpacePresentByDefaultWithRegisteredOwnerAndNoCompetingAuthority: false,
+            SelectedConversationTitle: "", Layout: "",
+            SelectedConversationInMainColumnWithDockedSharedComposer: false,
+            TopBarTitlePlacement: "", HeaderRightGroup: "",
+            TemporarySwitchOnlyNewOrEnabledExisting: false,
+            FloatingBubbles: [],
+            FloatingBubblesUseListSettingsEllipsisIconsAndTooltips: false,
+            OpenBubbleAccentTinted: false,
+            OpeningCardOverlaysMessageContentWithoutNarrowingOrMovingColumnOrComposer: false,
+            WideCardLayout: "", NarrowCardLayout: "",
+            AllThreeBubblesRemainAvailable: false,
+            SidebarRoutes: [],
+            SidebarIconsNewChatPencilChatGroupsSpeechSpecialistsPersonTick: false,
+            DividerSeparatesRoutesFromRecentChatsList: false,
+            MessageTreatments: [], MessageTreatmentsDistinct: false,
+            SelectingRecentRestoresMessagesArtifactsDraftAndHistory: false,
+            UsesSharedComposerModelControlsConversationOptionsAndMessageActions: false,
+            ChatIsPalThreadPresentationNotSeparateRuntime: false,
+            ThreadId: "",
+            MovingToAgentPreservesSameThreadIdSubjectToNewEffectReview: false)).ConfigureAwait(false);
+        Expect(wrong.Action == "OpenSpacesChat" && wrong.SpaceId.Length == 0 &&
+               !spacesCoreAll(wrong) && spacesCoreRejected(wrong),
+            "Blank/partial Spaces core/Chat fields or missing/duplicate/unregistered core Spaces, composer moved/not docked, Temporary always shown, bubbles missing/wrong icons/accent/overlay narrows or moves/card breaks/narrow bubble hidden, sidebar icons or divider broken, message treatments conflated, recent restore losing draft/artifacts/history, private composer/runtime or Agent mode losing ThreadID/new-effect review were treated as valid");
+
+        return "Spaces key apps, eight core Spaces and Chat composition: every copy of 9to1 includes the eight core Spaces Chat, Agent, Assistant, Study, Research, Shopping, Translate and Roleplay, each with an existing registered owner and no unregistered competing capability or authority; Roleplay preserves its ExperiencesSpaceId route and identity and Assistant uses SharedAgents persistent identities. Chat places the selected conversation in the main column right of the Space rail and contextual sidebar with the shared composer docked below the messages; conversation title sits at left of the top bar; header shows labelled Temporary Chat switch only for a new chat or existing Temporary-enabled conversation while ordinary existing chat reaches it through Conversation Options. Three rounded icon bubbles (Pinned Summary/list, Conversation Options/settings, Advanced Options/horizontal ellipsis) float over the message area below the header with tooltips, accent-tinted open state, all remain available, and cards overlay messages without narrowing or moving the column or composer; wider layouts use vertical stack with card to left and narrow layouts use floating horizontal row with bounded card beneath. Sidebar routes use New Chat square-and-pencil, Chat Groups overlapping speech bubbles and Specialists person-and-tick icons with a divider before Recent chats; user messages, Assistant identity/byline, response headings and inline artifact references retain distinct treatments. Selecting a recent conversation restores its messages, existing artifact references, unsent draft and selected history; Chat uses shared composer, model controls, Conversation Options and message actions and is the conversational presentation of a Pal thread under THR-01/02 not a separate runtime; moving to Agent preserves the same ThreadID subject to exact review of new effects. Validation certified";
     }
 
     private async Task<string> McpConnectorsAsync()

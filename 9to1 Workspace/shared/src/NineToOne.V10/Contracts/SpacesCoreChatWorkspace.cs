@@ -1,0 +1,77 @@
+namespace NineToOne.V10.Contracts;
+
+/// <summary>Spaces key apps, eight core Spaces and Chat conversation composition
+/// contracts (s4.B.a–s4.B.a.ii.1).</summary>
+public sealed record SpacesCoreChatRequest(
+    string Action = "OpenSpacesChat",
+    string SpaceId = "space-chat",
+    IReadOnlyList<string>? CoreSpaces = null,
+    IReadOnlyList<string>? CoreSpaceOwners = null,
+    bool EveryCoreSpacePresentByDefaultWithRegisteredOwnerAndNoCompetingAuthority = true,
+    string SelectedConversationTitle = "Water cycle plan",
+    string Layout = "Main conversation right of Space rail and contextual sidebar with shared composer docked below messages",
+    bool SelectedConversationInMainColumnWithDockedSharedComposer = true,
+    string TopBarTitlePlacement = "Conversation title at left of top bar",
+    string HeaderRightGroup = "Labelled Temporary Chat switch only for new chat or existing Temporary-enabled conversation; ordinary existing conversation via Conversation Options",
+    bool TemporarySwitchOnlyNewOrEnabledExisting = true,
+    IReadOnlyList<string>? FloatingBubbles = null,
+    bool FloatingBubblesUseListSettingsEllipsisIconsAndTooltips = true,
+    bool OpenBubbleAccentTinted = true,
+    bool OpeningCardOverlaysMessageContentWithoutNarrowingOrMovingColumnOrComposer = true,
+    string WideCardLayout = "Vertical stack with card to left of messages",
+    string NarrowCardLayout = "Floating horizontal bubble row with bounded card beneath",
+    bool AllThreeBubblesRemainAvailable = true,
+    IReadOnlyList<string>? SidebarRoutes = null,
+    bool SidebarIconsNewChatPencilChatGroupsSpeechSpecialistsPersonTick = true,
+    bool DividerSeparatesRoutesFromRecentChatsList = true,
+    IReadOnlyList<string>? MessageTreatments = null,
+    bool MessageTreatmentsDistinct = true,
+    bool SelectingRecentRestoresMessagesArtifactsDraftAndHistory = true,
+    bool UsesSharedComposerModelControlsConversationOptionsAndMessageActions = true,
+    bool ChatIsPalThreadPresentationNotSeparateRuntime = true,
+    string ThreadId = "thread-chat-7",
+    bool MovingToAgentPreservesSameThreadIdSubjectToNewEffectReview = true,
+    string Message = "Spaces key apps, core Spaces and Chat composition");
+
+public interface ISpacesCoreChatService
+{
+    Task<SpacesCoreChatView> ApplyAsync(SpacesCoreChatRequest request, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record SpacesCoreChatView(
+    string SectionHeading,
+    string Action,
+    string SpaceId,
+    IReadOnlyList<string> CoreSpaces,
+    IReadOnlyList<string> CoreSpaceOwners,
+    bool EveryCoreSpacePresentByDefaultWithRegisteredOwnerAndNoCompetingAuthority,
+    string SelectedConversationTitle,
+    string Layout,
+    bool SelectedConversationInMainColumnWithDockedSharedComposer,
+    string TopBarTitlePlacement,
+    string HeaderRightGroup,
+    bool TemporarySwitchOnlyNewOrEnabledExisting,
+    IReadOnlyList<string> FloatingBubbles,
+    bool FloatingBubblesUseListSettingsEllipsisIconsAndTooltips,
+    bool OpenBubbleAccentTinted,
+    bool OpeningCardOverlaysMessageContentWithoutNarrowingOrMovingColumnOrComposer,
+    string WideCardLayout,
+    string NarrowCardLayout,
+    bool AllThreeBubblesRemainAvailable,
+    IReadOnlyList<string> SidebarRoutes,
+    bool SidebarIconsNewChatPencilChatGroupsSpeechSpecialistsPersonTick,
+    bool DividerSeparatesRoutesFromRecentChatsList,
+    IReadOnlyList<string> MessageTreatments,
+    bool MessageTreatmentsDistinct,
+    bool SelectingRecentRestoresMessagesArtifactsDraftAndHistory,
+    bool UsesSharedComposerModelControlsConversationOptionsAndMessageActions,
+    bool ChatIsPalThreadPresentationNotSeparateRuntime,
+    string ThreadId,
+    bool MovingToAgentPreservesSameThreadIdSubjectToNewEffectReview,
+    bool SpacesCoreChatSectionDeclared,
+    bool KeyAppsCoreSpacesEightRegisteredOwnersNoCompetingAuthoritySatisfied,
+    bool ChatLayoutTemporaryVisibilityBubblesOverlayResponsiveSidebarMessagesRestoreSharedNoSeparateRuntimeSatisfied,
+    bool CoreSpacesMissingDuplicateUnregisteredOrCompetingAuthority,
+    bool ChatLayoutComposerMovedTemporaryAlwaysShownBubblesMissingOverlayNarrowsCardBreaksSidebarIconRouteDividerMessageTreatmentConflatedRestoreLosesDraftOrSeparateRuntime,
+    string Message,
+    DateTimeOffset At);

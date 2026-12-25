@@ -2651,6 +2651,14 @@
       "V10-REQ-02351",
       "V10-REQ-02352",
       "V10-REQ-02353"
+    ],
+    "spaces.key-apps-core-chat-composition": [
+      "V10-REQ-02354",
+      "V10-REQ-02355",
+      "V10-REQ-02356",
+      "V10-REQ-02357",
+      "V10-REQ-02358",
+      "V10-REQ-02359"
     ]
   },
   "product_checks": [
