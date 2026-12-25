@@ -87,6 +87,14 @@ internal sealed class V10HavenBrowserService
             .ConfigureAwait(false);
     }
 
+    public async Task<HavenBriefingView> ApplyBriefingAsync(
+        HavenBriefingRequest request, CancellationToken token = default)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.HavenBriefing.ApplyAsync(request, runtime.OwnerContext, token)
+            .ConfigureAwait(false);
+    }
+
     public async Task<(string Background, string SearchMode)> ReadExplorePreferencesAsync(
         CancellationToken token = default)
     {

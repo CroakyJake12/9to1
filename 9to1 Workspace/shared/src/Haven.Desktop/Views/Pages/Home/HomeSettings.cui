@@ -186,6 +186,24 @@
                   <Text id="home-settings-v10-dashboard-custom-status" Text="{Binding SettingsV10DashCustomStatus}" FontSize="13" TextWrapping="Wrap" />
                 </Container>
               </Container>
+              <Container id="home-settings-v10-briefing" Type="Vertical Stack" CellGap="10" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
+                <Text Text="Briefing" FontSize="16" FontRole="SectionTitle" />
+                <Text Text="Dedicated New Tab destination for unread emails, AI messages, Connect updates and calendar events; separate from Dashboard configurable widgets and Explore search suggestions." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-briefing-destination" Text="{Binding SettingsV10BriefingDestination}" FontSize="13" TextWrapping="Wrap" />
+                <Text id="home-settings-v10-briefing-sections" Text="{Binding SettingsV10BriefingSections}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container id="home-settings-v10-briefing-actions" Type="Wrap" CellGap="8">
+                  <Button id="home-settings-v10-briefing-visit" Action="SettingsV10BriefingVisit" Content="Visit Briefing" />
+                  <Button id="home-settings-v10-briefing-open-email" Action="SettingsV10BriefingOpenEmail" Content="Open unread email" />
+                  <Button id="home-settings-v10-briefing-open-ai" Action="SettingsV10BriefingOpenAi" Content="Open AI message" />
+                  <Button id="home-settings-v10-briefing-reconnect" Action="SettingsV10BriefingReconnectConnect" Content="Reconnect Connect" />
+                  <Button id="home-settings-v10-briefing-planner" Action="SettingsV10BriefingConnectPlanner" Content="Connect Planner" />
+                </Container>
+                <Text id="home-settings-v10-briefing-status" Text="{Binding SettingsV10BriefingStatus}" FontSize="13" TextWrapping="Wrap" />
+                <Text id="home-settings-v10-briefing-sources" Text="{Binding SettingsV10BriefingSources}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-briefing-unread" Text="{Binding SettingsV10BriefingUnread}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-briefing-availability" Text="{Binding SettingsV10BriefingAvailability}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-briefing-scope" Text="{Binding SettingsV10BriefingScope}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
               <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="16">
                 <Container Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
                   <Text Text="Browser content and page controls" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />

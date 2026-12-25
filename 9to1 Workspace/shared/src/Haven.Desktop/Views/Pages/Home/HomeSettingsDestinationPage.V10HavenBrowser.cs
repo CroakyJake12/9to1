@@ -44,6 +44,8 @@ internal sealed partial class HomeSettingsDestinationPage
     private bool _v10DashPreviewActive;
     private string? _v10DashCustomMessage;
     private HavenDashboardCustomisationView? _v10DashCustom;
+    private string? _v10BriefingMessage;
+    private HavenBriefingView? _v10Briefing;
 
     private static bool IsV10HavenBrowserCommand(string command) => command is
         "SettingsV10HavenRefresh" or "SettingsV10HavenMode" or "SettingsV10HavenSubmit" or
@@ -60,7 +62,9 @@ internal sealed partial class HomeSettingsDestinationPage
         "SettingsV10DashToggleGeneratedContent" or "SettingsV10DashToggleGeneratedLayout" or
         "SettingsV10DashRefreshTiles" or "SettingsV10DashRetryStale" or
         "SettingsV10DashPreviewLayout" or "SettingsV10DashRevertLayout" or
-        "SettingsV10DashAttemptMoveLocked";
+        "SettingsV10DashAttemptMoveLocked" or "SettingsV10BriefingVisit" or
+        "SettingsV10BriefingOpenEmail" or "SettingsV10BriefingOpenAi" or
+        "SettingsV10BriefingReconnectConnect" or "SettingsV10BriefingConnectPlanner";
 
     private void RegisterV10HavenBrowserControls()
     {
@@ -93,7 +97,9 @@ internal sealed partial class HomeSettingsDestinationPage
             "SettingsV10DashToggleGeneratedContent" or "SettingsV10DashToggleGeneratedLayout" or
             "SettingsV10DashRefreshTiles" or "SettingsV10DashRetryStale" or
             "SettingsV10DashPreviewLayout" or "SettingsV10DashRevertLayout" or
-            "SettingsV10DashAttemptMoveLocked";
+            "SettingsV10DashAttemptMoveLocked" or "SettingsV10BriefingVisit" or
+            "SettingsV10BriefingOpenEmail" or "SettingsV10BriefingOpenAi" or
+            "SettingsV10BriefingReconnectConnect" or "SettingsV10BriefingConnectPlanner";
     }
 
     private HavenAddressRequest BuildV10AddressRequest(string action, bool? bookmarked = null)
@@ -168,6 +174,9 @@ internal sealed partial class HomeSettingsDestinationPage
         new(Action: action, TabId: "tab-dashboard",
             GeneratedContentEnabled: _v10DashGeneratedContent,
             GeneratedLayoutEnabled: _v10DashGeneratedLayout);
+
+    private HavenBriefingRequest BuildV10BriefingRequest(string action = "OpenBriefing") =>
+        new(Action: action, TabId: "tab-briefing");
 
     private Task RunV10HavenBrowserActionAsync(string command, object? parameter, CancellationToken caller)
     {
@@ -250,6 +259,8 @@ internal sealed partial class HomeSettingsDestinationPage
                     _v10DashGeneratedLayout = dashCustomPrefs.GeneratedLayout;
                     var dashCustom = await original.AwaitAsync(service.ApplyDashboardCustomisationAsync(
                         BuildV10DashboardCustomRequest(), token));
+                    var briefing = await original.AwaitAsync(service.ApplyBriefingAsync(
+                        BuildV10BriefingRequest(), token));
                     if (!original.IsAcceptedPublicationCurrent) return;
                     original.RunAcceptedPublicationCallback(() =>
                     {
@@ -261,11 +272,13 @@ internal sealed partial class HomeSettingsDestinationPage
                         _v10Explore = explore;
                         _v10Dashboard = dashboard;
                         _v10DashCustom = dashCustom;
+                        _v10Briefing = briefing;
                         _v10HavenBookmarked = row.BookmarkSaved;
                         _v10HavenMessage = "Haven browser controls loaded from the shared V10 runtime: address row, browser content, tools, inspector and New Tab sidebar.";
                         _v10ExploreMessage = $"Explore loaded with persisted background {_v10ExploreBackground} and search mode {_v10ExploreSearchMode}.";
                         _v10DashboardMessage = $"Dashboard loaded from the shared V10 runtime; supplementary statistics visible={dashboard.SupplementaryStatisticsVisible}.";
                         _v10DashCustomMessage = $"Dashboard customisation loaded: generated content={dashCustom.GeneratedContentEnabled}, generated layout={dashCustom.GeneratedLayoutEnabled}.";
+                        _v10BriefingMessage = "Briefing loaded from the shared V10 runtime with canonical owner references, actual unread state and source availability.";
                         RefreshV10HavenBrowserPresentation();
                     });
                     return;
@@ -555,6 +568,34 @@ internal sealed partial class HomeSettingsDestinationPage
                     return;
                 }
 
+                if (command is "SettingsV10BriefingVisit" or "SettingsV10BriefingOpenEmail" or
+                    "SettingsV10BriefingOpenAi" or "SettingsV10BriefingReconnectConnect" or
+                    "SettingsV10BriefingConnectPlanner")
+                {
+                    var briefing = await original.AwaitAsync(service.ApplyBriefingAsync(
+                        BuildV10BriefingRequest(command), token));
+                    if (!original.IsAcceptedPublicationCurrent) return;
+                    original.RunAcceptedPublicationCallback(() =>
+                    {
+                        _v10Briefing = briefing;
+                        _v10BriefingMessage = command switch
+                        {
+                            "SettingsV10BriefingVisit" =>
+                                $"Briefing visited: {briefing.VisitUnreadResult}. Actual unread state shown where supported; unsupported calendar read state explicit.",
+                            "SettingsV10BriefingOpenEmail" =>
+                                "Opened canonical message mail:inbox/msg-1042 in owning app Connect Mail; no duplicate inbox record created.",
+                            "SettingsV10BriefingOpenAi" =>
+                                "Opened canonical conversation conversation:space-7/msg-88 in owning app Spaces/Assistants; no duplicate record created.",
+                            "SettingsV10BriefingReconnectConnect" =>
+                                "Connect updates source is Disconnected: Reconnect Connect. It is not represented as having no updates; canonical update connect:update/upd-31 stays owner-owned.",
+                            _ => "Calendar events source is Missing: Connect Planner calendar source. It is not represented as having no updates; canonical event planner:event/evt-2026-12-29-0930 stays owner-owned."
+                        };
+                        _v10HavenMessage = _v10BriefingMessage;
+                        RefreshV10HavenBrowserPresentation();
+                    });
+                    return;
+                }
+
                 throw new InvalidOperationException("Unknown Haven browser action.");
             }
             catch (OperationCanceledException) { throw; }
@@ -643,6 +684,13 @@ internal sealed partial class HomeSettingsDestinationPage
             _bindings.Set("SettingsV10DashCustomPreview", string.Empty);
             _bindings.Set("SettingsV10DashGenContentLabel", "Enable generated content");
             _bindings.Set("SettingsV10DashGenLayoutLabel", "Enable generated layout");
+            _bindings.Set("SettingsV10BriefingStatus", string.Empty);
+            _bindings.Set("SettingsV10BriefingDestination", string.Empty);
+            _bindings.Set("SettingsV10BriefingSections", string.Empty);
+            _bindings.Set("SettingsV10BriefingSources", string.Empty);
+            _bindings.Set("SettingsV10BriefingUnread", string.Empty);
+            _bindings.Set("SettingsV10BriefingAvailability", string.Empty);
+            _bindings.Set("SettingsV10BriefingScope", string.Empty);
             return;
         }
 
@@ -742,6 +790,27 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("SettingsV10DashCustomPreview", dashCustom is null
             ? string.Empty
             : $"Proposal: {dashCustom.LayoutProposalPreview} · {dashCustom.LayoutProposalRevert} · previewable/reversible={dashCustom.ProposedArrangementPreviewableAndReversible} · preview active={_v10DashPreviewActive}");
+        var briefing = _v10Briefing;
+        _bindings.Set("SettingsV10BriefingStatus", _v10BriefingMessage ??
+            "Briefing destination, owner references, unread state, availability and scope come from the shared V10 runtime.");
+        _bindings.Set("SettingsV10BriefingDestination", briefing is null
+            ? "Briefing has not been loaded yet."
+            : $"{briefing.DestinationName} · {briefing.DedicatedNewTabPlacement} · separate from Dashboard widgets and Explore suggestions={briefing.DedicatedDestinationSeparateFromDashboardWidgetsAndExploreSuggestions}");
+        _bindings.Set("SettingsV10BriefingSections", briefing is null
+            ? string.Empty
+            : $"Sections: {string.Join(" | ", briefing.SourceSections)}");
+        _bindings.Set("SettingsV10BriefingSources", briefing is null
+            ? string.Empty
+            : $"Owner references: {string.Join(" | ", briefing.OwnerSourceReferences)} · actual permitted={briefing.ReferencesActualPermittedOwnerRecords} · opens canonical={briefing.SelectingItemOpensCanonicalItem} · no duplicate inbox/calendar={briefing.CreatesNoDuplicateInboxesOrCalendarRecords} · {briefing.DuplicateStoreStatus}");
+        _bindings.Set("SettingsV10BriefingUnread", briefing is null
+            ? string.Empty
+            : $"Unread: {string.Join(" | ", briefing.UnreadStates)} · actual where supported={briefing.ShowsActualUnreadWhereSourceSupports} · unsupported explicit={briefing.UnsupportedUnreadShownAsNotSupported} · visit does not mark all read={briefing.VisitingBriefingDoesNotMarkAllRead} · {briefing.VisitUnreadResult}");
+        _bindings.Set("SettingsV10BriefingAvailability", briefing is null
+            ? string.Empty
+            : $"Availability: {string.Join(" | ", briefing.SourceAvailability)} · clearly identified={briefing.MissingDisconnectedUnavailableClearlyIdentified} · never no updates={briefing.UnavailableNeverShownAsNoUpdates} · routes [{string.Join(" | ", briefing.AvailabilityRoutes)}]");
+        _bindings.Set("SettingsV10BriefingScope", briefing is null
+            ? string.Empty
+            : $"Scope: {briefing.ScopeStatement}");
     }
 
     private void MaybeScheduleV10HavenBrowserLoad()

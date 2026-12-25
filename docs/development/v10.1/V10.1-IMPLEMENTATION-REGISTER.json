@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-25T05:36:50.827766+00:00",
+  "generated_at": "2026-12-25T06:01:53.491283+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -12,8 +12,8 @@
   "summary": {
     "requirement_statuses": {
       "NOT_STARTED": 1125,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1818,
-      "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 35
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1813,
+      "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 40
     },
     "work_package_statuses": {
       "NOT_STARTED": 145,
@@ -26,7 +26,7 @@
       "F-INTEL": 122,
       "F-PLAT": 112,
       "F-DEV": 655,
-      "F-IFACE": 94,
+      "F-IFACE": 89,
       "GOVERNANCE": 33
     },
     "product_host_ui_workflow_verified_requirements": [
@@ -64,9 +64,14 @@
       "V10-REQ-02312",
       "V10-REQ-02313",
       "V10-REQ-02314",
-      "V10-REQ-02315"
+      "V10-REQ-02315",
+      "V10-REQ-02317",
+      "V10-REQ-02318",
+      "V10-REQ-02319",
+      "V10-REQ-02320",
+      "V10-REQ-02321"
     ],
-    "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; real Haven desktop product UI workflows verified for Files create/rename/lifecycle/search/sharing/permissions and for a Haven browser controls Settings/Tabs & address subset for an Explore/New Tab search-mode/background persistence subset and for Dashboard layout/attention/continue/progress and customisation/freshness/generative subsets; the remaining product experiences, Atlas and acceptance contracts remain",
+    "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; real Haven desktop product UI workflows verified for Files create/rename/lifecycle/search/sharing/permissions and for a Haven browser controls Settings/Tabs & address subset for an Explore/New Tab search-mode/background persistence subset and for Dashboard layout/attention/continue/progress customisation/freshness/generative subsets and a Briefing destination/ownership/unread/availability/scope subset; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
       "passed": 325,
       "failed": 0,
@@ -114,6 +119,10 @@
     "product_host_dashcustom_markdown": "docs/development/v10.1/evidence/product-haven-dashboard-customisation/verification.md",
     "product_host_dashcustom_screenshot": "docs/development/v10.1/evidence/product-haven-dashboard-customisation/dashcustom-default.png",
     "product_host_dashcustom_build_log": "docs/development/v10.1/evidence/product-haven-dashboard-customisation/desktop-release-build.txt",
+    "product_host_briefing_verification": "docs/development/v10.1/evidence/product-haven-briefing/verification.json",
+    "product_host_briefing_markdown": "docs/development/v10.1/evidence/product-haven-briefing/verification.md",
+    "product_host_briefing_screenshot": "docs/development/v10.1/evidence/product-haven-briefing/briefing-default.png",
+    "product_host_briefing_build_log": "docs/development/v10.1/evidence/product-haven-briefing/desktop-release-build.txt",
     "status_semantics": {
       "NOT_STARTED": "No implementation evidence in this repository revision.",
       "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": "The named foundation runtime requirement is exercised by a passing real runtime workflow; it is not yet integrated into the shipped product experience or accepted end-to-end.",
@@ -1520,6 +1529,7 @@
       "evidence_checks": [
         "haven.briefing-destination-source-unread-availability",
         "haven.dashboard-layout-attention-continue-progress",
+        "product.haven-briefing-ui.destination-ownership-unread-availability-scope",
         "product.haven-dashboard-ui.layout-attention-continue-progress"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -1656,6 +1666,7 @@
         "haven.inspector-html-cui",
         "haven.newtab-sidebar-navigation",
         "haven.tab-row-composition-behaviour",
+        "product.haven-briefing-ui.destination-ownership-unread-availability-scope",
         "product.haven-browser-ui.address-row-tools-inspector-sidebar",
         "product.haven-dashboard-ui.customisation-freshness-generative",
         "product.haven-dashboard-ui.layout-attention-continue-progress"
@@ -1708,6 +1719,7 @@
         "haven.host-navigation-chrome-failure",
         "haven.newtab-sidebar-navigation",
         "haven.tab-row-composition-behaviour",
+        "product.haven-briefing-ui.destination-ownership-unread-availability-scope",
         "product.haven-browser-ui.address-row-tools-inspector-sidebar",
         "product.haven-dashboard-ui.customisation-freshness-generative",
         "product.haven-explore-ui.explore-newtab-modes-background-persistence"
@@ -37633,11 +37645,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.briefing-destination-source-unread-availability"
+        "haven.briefing-destination-source-unread-availability",
+        "product.haven-briefing-ui.destination-ownership-unread-availability-scope"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02318",
@@ -37646,11 +37659,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.briefing-destination-source-unread-availability"
+        "haven.briefing-destination-source-unread-availability",
+        "product.haven-briefing-ui.destination-ownership-unread-availability-scope"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02319",
@@ -37659,11 +37673,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.briefing-destination-source-unread-availability"
+        "haven.briefing-destination-source-unread-availability",
+        "product.haven-briefing-ui.destination-ownership-unread-availability-scope"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02320",
@@ -37672,11 +37687,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.briefing-destination-source-unread-availability"
+        "haven.briefing-destination-source-unread-availability",
+        "product.haven-briefing-ui.destination-ownership-unread-availability-scope"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02321",
@@ -37685,11 +37701,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.briefing-destination-source-unread-availability"
+        "haven.briefing-destination-source-unread-availability",
+        "product.haven-briefing-ui.destination-ownership-unread-availability-scope"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02322",
@@ -46608,6 +46625,67 @@
       "This is the real Haven desktop Settings/Tabs & address Dashboard customisation subsection backed by canonical V10HavenDashboardCustomisationService, not the production browse://home/dashboard surface.",
       "Actual pointer drag/drop, tile resizing/placement, lock enforcement in a real widget canvas, actual AI generation, actual source refresh network calls and applying a proposed layout arrangement were not exercised; the surface displays canonical targets/records and exercises preview/revert outcomes.",
       "Persistence verified for generated content and generated layout choices across relaunch; other layout fields remain canonical service state, not local persisted layout editing.",
+      "Complete requirement acceptance and independent QA verification remain pending."
+    ]
+  },
+  "product_host_briefing_verification": {
+    "schema": "9to1.v10.1.product-host-verification/1.0",
+    "workflowId": "product.haven-briefing-ui.destination-ownership-unread-availability-scope",
+    "verifiedAt": "2026-12-25T06:00:15.885442+00:00",
+    "product": "Haven desktop (9to1), source-built Release from branch v10.1-shared-foundations under private Xvfb :97 1440x920x24 with Openbox; shared desktop and other workers' displays untouched",
+    "profile": "disposable HOME=/tmp/opencode/haven-briefing-home and HAVEN_DATA_DIR=/tmp/opencode/haven-briefing-profile",
+    "build": {
+      "command": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release -m:4 --nologo",
+      "result": "OK",
+      "exit_code": 0,
+      "warning_count": 1,
+      "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
+      "log": "docs/development/v10.1/evidence/product-haven-briefing/desktop-release-build.txt"
+    },
+    "integration": {
+      "productService": "V10HavenBrowserService.ApplyBriefingAsync consumes canonical V10Runtime.HavenBriefing",
+      "surface": "Settings -> 9to1 Haven -> General -> Tabs & address -> Briefing card",
+      "pagePartial": "Haven.Desktop/Views/Pages/Home/HomeSettingsDestinationPage.V10HavenBrowser.cs",
+      "cui": "Haven.Desktop/Views/Pages/Home/HomeSettings.cui (home-settings-v10-briefing)"
+    },
+    "workflow": [
+      "Launched source-built Haven Release with fresh disposable profile under private Xvfb :97 + Openbox; clicked Continue locally; opened Settings; searched 'tabs address'; opened Tabs & address and scrolled to the Briefing card.",
+      "Rendered Briefing as a dedicated New Tab destination separate from Dashboard configurable widgets and Explore search suggestions, with sections Unread emails | AI messages | Connect updates | Calendar events. Screenshot briefing-default.png.",
+      "Rendered owner references: email mail:inbox/msg-1042 in Connect Mail (Unread yes, Open canonical message), AI conversation conversation:space-7/msg-88 in Spaces/Assistants (Unread yes, Open canonical conversation), Connect update connect:update/upd-31 in Connect (Unread yes, Open canonical update), Planner event planner:event/evt-2026-12-29-0930 (Unread not supported, Open canonical event); actual permitted=True, opens canonical=True, no duplicate inbox/calendar=True.",
+      "Rendered unread state: Unread emails 2 unread; AI messages 1 unread; Connect updates 1 unread; Calendar events unread status not supported; actual where supported=True, unsupported explicit=True, visit does not mark all read=True.",
+      "Rendered availability: Unread emails Available Connect Mail connected; AI messages Available Spaces/Assistants connected; Connect updates Disconnected Reconnect Connect to load updates not represented as no updates; Calendar events Missing Connect Planner calendar source not represented as no updates; clear states=True, never no updates=True, routes Connect updates -> Reconnect Connect and Calendar events -> Connect Planner.",
+      "Rendered scope: 'Detailed Briefing layout, ordering and read/dismiss interactions remain to be specified.'",
+      "Clicked Visit Briefing: status 'Briefing visited: Visiting Briefing left unread state unchanged; calendar records have no read state. Actual unread state shown where supported; unsupported calendar read state explicit.' Unread counts remained 2/1/1 and calendar unsupported. Screenshot briefing-visited.png.",
+      "Clicked Open unread email: status 'Opened canonical message mail:inbox/msg-1042 in owning app Connect Mail; no duplicate inbox record created.' Screenshot briefing-open-email.png.",
+      "Clicked Open AI message: status 'Opened canonical conversation conversation:space-7/msg-88 in owning app Spaces/Assistants; no duplicate record created.' Screenshot briefing-open-ai.png.",
+      "Clicked Reconnect Connect: status 'Connect updates source is Disconnected: Reconnect Connect. It is not represented as having no updates; canonical update connect:update/upd-31 stays owner-owned.' Screenshot briefing-reconnect-connect.png.",
+      "Clicked Connect Planner: status 'Calendar events source is Missing: Connect Planner calendar source. It is not represented as having no updates; canonical event planner:event/evt-2026-12-29-0930 stays owner-owned.' Screenshot briefing-connect-planner.png.",
+      "Killed and relaunched against the same profile; reopened Settings -> Tabs & address -> Briefing and observed canonical unread/availability state reloaded unchanged. Screenshot briefing-relaunch.png."
+    ],
+    "observed": {
+      "realSurfaceRendered": true,
+      "dedicatedDestinationSeparateFromDashboardAndExplore": true,
+      "ownerReferencesCanonicalNoDuplicates": true,
+      "unreadActualExplicitVisitUnchanged": true,
+      "availabilityDisconnectedMissingClearRepairRoutes": true,
+      "scopeUnspecifiedExplicit": true,
+      "canonicalOpenOutcomes": true,
+      "relaunchReloadedStateUnchanged": true,
+      "finalDesktopLogFreeOfExceptionOrFailure": true
+    },
+    "screenshots": [
+      "briefing-default.png",
+      "briefing-visited.png",
+      "briefing-open-email.png",
+      "briefing-open-ai.png",
+      "briefing-reconnect-connect.png",
+      "briefing-connect-planner.png",
+      "briefing-relaunch.png"
+    ],
+    "limitations": [
+      "This is the real Haven desktop Settings/Tabs & address Briefing card backed by canonical V10HavenBriefingService, not the production New Tab Briefing surface or real owner apps.",
+      "Actual mailbox/AI/Connect/Planner navigation and actual reconnect/connect external flows were not performed; the surface records canonical owner references and repair/open outcomes.",
+      "No Briefing-specific mutable preference exists because detailed layout, ordering and read/dismiss interactions remain unspecified; relaunch evidence verifies canonical state reloaded unchanged.",
       "Complete requirement acceptance and independent QA verification remain pending."
     ]
   }

@@ -2581,6 +2581,13 @@
       "V10-REQ-02319",
       "V10-REQ-02320",
       "V10-REQ-02321"
+    ],
+    "product.haven-briefing-ui.destination-ownership-unread-availability-scope": [
+      "V10-REQ-02317",
+      "V10-REQ-02318",
+      "V10-REQ-02319",
+      "V10-REQ-02320",
+      "V10-REQ-02321"
     ]
   },
   "product_checks": [
@@ -2593,6 +2600,7 @@
     "product.haven-browser-ui.address-row-tools-inspector-sidebar",
     "product.haven-explore-ui.explore-newtab-modes-background-persistence",
     "product.haven-dashboard-ui.layout-attention-continue-progress",
-    "product.haven-dashboard-ui.customisation-freshness-generative"
+    "product.haven-dashboard-ui.customisation-freshness-generative",
+    "product.haven-briefing-ui.destination-ownership-unread-availability-scope"
   ]
 }

@@ -1,0 +1,61 @@
+{
+  "schema": "9to1.v10.1.product-host-verification/1.0",
+  "workflowId": "product.haven-briefing-ui.destination-ownership-unread-availability-scope",
+  "verifiedAt": "2026-12-25T06:00:15.885442+00:00",
+  "product": "Haven desktop (9to1), source-built Release from branch v10.1-shared-foundations under private Xvfb :97 1440x920x24 with Openbox; shared desktop and other workers' displays untouched",
+  "profile": "disposable HOME=/tmp/opencode/haven-briefing-home and HAVEN_DATA_DIR=/tmp/opencode/haven-briefing-profile",
+  "build": {
+    "command": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release -m:4 --nologo",
+    "result": "OK",
+    "exit_code": 0,
+    "warning_count": 1,
+    "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
+    "log": "docs/development/v10.1/evidence/product-haven-briefing/desktop-release-build.txt"
+  },
+  "integration": {
+    "productService": "V10HavenBrowserService.ApplyBriefingAsync consumes canonical V10Runtime.HavenBriefing",
+    "surface": "Settings -> 9to1 Haven -> General -> Tabs & address -> Briefing card",
+    "pagePartial": "Haven.Desktop/Views/Pages/Home/HomeSettingsDestinationPage.V10HavenBrowser.cs",
+    "cui": "Haven.Desktop/Views/Pages/Home/HomeSettings.cui (home-settings-v10-briefing)"
+  },
+  "workflow": [
+    "Launched source-built Haven Release with fresh disposable profile under private Xvfb :97 + Openbox; clicked Continue locally; opened Settings; searched 'tabs address'; opened Tabs & address and scrolled to the Briefing card.",
+    "Rendered Briefing as a dedicated New Tab destination separate from Dashboard configurable widgets and Explore search suggestions, with sections Unread emails | AI messages | Connect updates | Calendar events. Screenshot briefing-default.png.",
+    "Rendered owner references: email mail:inbox/msg-1042 in Connect Mail (Unread yes, Open canonical message), AI conversation conversation:space-7/msg-88 in Spaces/Assistants (Unread yes, Open canonical conversation), Connect update connect:update/upd-31 in Connect (Unread yes, Open canonical update), Planner event planner:event/evt-2026-12-29-0930 (Unread not supported, Open canonical event); actual permitted=True, opens canonical=True, no duplicate inbox/calendar=True.",
+    "Rendered unread state: Unread emails 2 unread; AI messages 1 unread; Connect updates 1 unread; Calendar events unread status not supported; actual where supported=True, unsupported explicit=True, visit does not mark all read=True.",
+    "Rendered availability: Unread emails Available Connect Mail connected; AI messages Available Spaces/Assistants connected; Connect updates Disconnected Reconnect Connect to load updates not represented as no updates; Calendar events Missing Connect Planner calendar source not represented as no updates; clear states=True, never no updates=True, routes Connect updates -> Reconnect Connect and Calendar events -> Connect Planner.",
+    "Rendered scope: 'Detailed Briefing layout, ordering and read/dismiss interactions remain to be specified.'",
+    "Clicked Visit Briefing: status 'Briefing visited: Visiting Briefing left unread state unchanged; calendar records have no read state. Actual unread state shown where supported; unsupported calendar read state explicit.' Unread counts remained 2/1/1 and calendar unsupported. Screenshot briefing-visited.png.",
+    "Clicked Open unread email: status 'Opened canonical message mail:inbox/msg-1042 in owning app Connect Mail; no duplicate inbox record created.' Screenshot briefing-open-email.png.",
+    "Clicked Open AI message: status 'Opened canonical conversation conversation:space-7/msg-88 in owning app Spaces/Assistants; no duplicate record created.' Screenshot briefing-open-ai.png.",
+    "Clicked Reconnect Connect: status 'Connect updates source is Disconnected: Reconnect Connect. It is not represented as having no updates; canonical update connect:update/upd-31 stays owner-owned.' Screenshot briefing-reconnect-connect.png.",
+    "Clicked Connect Planner: status 'Calendar events source is Missing: Connect Planner calendar source. It is not represented as having no updates; canonical event planner:event/evt-2026-12-29-0930 stays owner-owned.' Screenshot briefing-connect-planner.png.",
+    "Killed and relaunched against the same profile; reopened Settings -> Tabs & address -> Briefing and observed canonical unread/availability state reloaded unchanged. Screenshot briefing-relaunch.png."
+  ],
+  "observed": {
+    "realSurfaceRendered": true,
+    "dedicatedDestinationSeparateFromDashboardAndExplore": true,
+    "ownerReferencesCanonicalNoDuplicates": true,
+    "unreadActualExplicitVisitUnchanged": true,
+    "availabilityDisconnectedMissingClearRepairRoutes": true,
+    "scopeUnspecifiedExplicit": true,
+    "canonicalOpenOutcomes": true,
+    "relaunchReloadedStateUnchanged": true,
+    "finalDesktopLogFreeOfExceptionOrFailure": true
+  },
+  "screenshots": [
+    "briefing-default.png",
+    "briefing-visited.png",
+    "briefing-open-email.png",
+    "briefing-open-ai.png",
+    "briefing-reconnect-connect.png",
+    "briefing-connect-planner.png",
+    "briefing-relaunch.png"
+  ],
+  "limitations": [
+    "This is the real Haven desktop Settings/Tabs & address Briefing card backed by canonical V10HavenBriefingService, not the production New Tab Briefing surface or real owner apps.",
+    "Actual mailbox/AI/Connect/Planner navigation and actual reconnect/connect external flows were not performed; the surface records canonical owner references and repair/open outcomes.",
+    "No Briefing-specific mutable preference exists because detailed layout, ordering and read/dismiss interactions remain unspecified; relaunch evidence verifies canonical state reloaded unchanged.",
+    "Complete requirement acceptance and independent QA verification remain pending."
+  ]
+}
