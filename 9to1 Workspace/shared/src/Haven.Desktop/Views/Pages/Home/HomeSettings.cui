@@ -111,13 +111,13 @@
                 <Text Text="Universal address modes" FontSize="16" FontRole="SectionTitle" />
                 <Text Text="Mode changes preserve typed text and do not navigate or submit. Explore is the first-time default." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Container id="home-settings-v10-haven-modes" Type="Wrap" CellGap="8">
-                  <Button id="home-settings-v10-haven-mode-explore" Action="SettingsV10HavenModeExplore" Content="🧭 Explore"
+                  <Button id="home-settings-v10-haven-mode-explore" Action="SettingsV10HavenModeExplore" Content="Explore"
                           Selected="{Binding SettingsV10HavenModeExploreSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
-                  <Button id="home-settings-v10-haven-mode-web" Action="SettingsV10HavenModeWeb" Content="🌐 Web"
+                  <Button id="home-settings-v10-haven-mode-web" Action="SettingsV10HavenModeWeb" Content="Web"
                           Selected="{Binding SettingsV10HavenModeWebSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
-                  <Button id="home-settings-v10-haven-mode-files" Action="SettingsV10HavenModeFiles" Content="📁 Files"
+                  <Button id="home-settings-v10-haven-mode-files" Action="SettingsV10HavenModeFiles" Content="Files"
                           Selected="{Binding SettingsV10HavenModeFilesSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
-                  <Button id="home-settings-v10-haven-mode-ask" Action="SettingsV10HavenModeAsk" Content="✨ Ask"
+                  <Button id="home-settings-v10-haven-mode-ask" Action="SettingsV10HavenModeAsk" Content="Ask"
                           Selected="{Binding SettingsV10HavenModeAskSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
                 </Container>
                 <Input id="home-settings-v10-haven-address" Type="Text" AccessibleName="Haven address draft" PlaceholderText="Search or enter address" MinHeight="38" />
