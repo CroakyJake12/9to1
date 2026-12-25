@@ -17,7 +17,7 @@ public sealed partial class NewChatPage
         if (_isSending || Volatile.Read(ref _temporarySaveInProgress) != 0) return;
         var failedTurnRetry = message.Role == MessageRole.User;
         if (!MayOrganizeSavedChat(failedTurnRetry ? "retry a failed response" : "regenerate a saved response")) return;
-        if (originalConversation.Mode == HavenMode.Tasks)
+        if (originalConversation.Mode == HavenMode.Tasks && !failedTurnRetry)
         {
             SetProjectionStatus("Use the original task's recovery controls to continue its work.");
             return;

@@ -59,6 +59,9 @@ public sealed class ProviderConfigurationStore : IProviderConfigurationStore, ID
     /// Stores path locally so this component can preserve the dependency, cache, or state between member calls.
     /// </summary>
         ["secret", "token", "password", "authorization", "apikey", "credential", "bearer", "accesskey"];
+    // Built-in defaults are synthesized on every read. Their configuration identity must stay
+    // stable across reads so canonical Task route capture and revalidation compare equal.
+    private static readonly DateTimeOffset BuiltInDefaultUpdatedAt = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private readonly string _path;
     /// <summary>
     /// Stores backup path locally so this component can preserve the dependency, cache, or state between member calls.
@@ -391,7 +394,7 @@ public sealed class ProviderConfigurationStore : IProviderConfigurationStore, ID
     {
         var ollamaEndpoint = Environment.GetEnvironmentVariable("OLLAMA_HOST")?.Trim();
         if (string.IsNullOrWhiteSpace(ollamaEndpoint)) ollamaEndpoint = "http://127.0.0.1:11434/";
-        var now = DateTimeOffset.UtcNow;
+        var now = BuiltInDefaultUpdatedAt;
         ProviderConfiguration ollama;
         try
         {
@@ -413,6 +416,10 @@ public sealed class ProviderConfigurationStore : IProviderConfigurationStore, ID
             // the authorised Go endpoint only, never the pay-per-use Zen base.
             Normalize(new(OpenCodeGoModelProvider.ProviderId, ModelProviderKind.OpenAICompatible, "OpenCode Go", OpenCodeGoModelProvider.DefaultEndpointForConfiguration, false, false, false, new Dictionary<string, string>(), now)),
             Normalize(new(StrataLoopbackModelProvider.ProviderId, ModelProviderKind.OpenAICompatible, "Strata on this device", StrataLoopbackModelProvider.DefaultUrl, false, true, false, new Dictionary<string, string>(), now)),
+            // Desktop Dulche socket provider ("dulche-local"): device-local, supervised by
+            // 9to1 and addressed over a Unix socket rather than this placeholder loopback URL.
+            // The canonical Task route authority requires an enabled local provider admission.
+            Normalize(new("dulche-local", ModelProviderKind.OpenAICompatible, "Dulche on this device", "http://127.0.0.1/", true, true, false, new Dictionary<string, string>(), now)),
             Normalize(new("openai-compatible", ModelProviderKind.OpenAICompatible, "OpenAI-compatible", string.Empty, false, false, false, new Dictionary<string, string>(), now))
         ];
     }

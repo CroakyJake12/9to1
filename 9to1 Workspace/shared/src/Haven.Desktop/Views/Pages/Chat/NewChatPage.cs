@@ -1629,7 +1629,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // The GENUINELY COMMITTED canonical user message. The real owning session acknowledges
         // this only after its actual conversation write and user-message write both succeeded;
         // the earlier UserMessage stream event is presentation-only and is never acceptance.
-        Guid? committedUserMessageId = null;
+        Guid? committedUserMessageId = regeneration?.UserInput.Id;
         var sendRevision = Volatile.Read(ref _originalComposerRevision);
         var draftOwner = OriginalDraftInputOwner;
         // The exact canonical draft identity this send consumes, captured BEFORE its own clear.
@@ -1777,7 +1777,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                         prompts: actualPrompts, registeredContext: actualRegisteredContext,
                         generationOptions: actualGenerationOptions, filePermission: actualFilePermission,
                         commandPermission: actualCommandPermission, browserPermission: actualBrowserPermission,
-                        availableCapabilities: actualCapabilities), PublishOriginalStreamEventAsync);
+                        availableCapabilities: actualCapabilities, existingUserInput: regeneration?.UserInput), PublishOriginalStreamEventAsync);
                 initialTaskObservation.BeginOriginalAcquisition(); // Exact holder/callback capture precede callbacks.
                 var actualObservation = await RequireChatOriginal().AwaitAsync(initialTaskObservation.ActualObservation).ConfigureAwait(false);
                 if (initialTaskObservation.IsPresentationRetiring || _originalWork.IsRetiring) return;
@@ -1855,8 +1855,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             if (!_originalWork.IsRetiring && CanonicalPermissionWaiting is null)
             {
                 if (preflightFailure is not null)
+                {
+                    if (originalConversation.Mode == HavenMode.Tasks && committedUserMessageId is null)
+                        committedUserMessageId = await ResolvePersistedFailedUserMessageIdAsync(originalConversation.Id);
                     await ShowResponseFailureAsync(committedUserMessageId, admittedModel, null,
                         DescribePreflightFailure(preflightFailure));
+                }
                 else
                     await AwaitChatOriginalAsync(SetStatusAsync(string.Empty));
             }
@@ -1865,24 +1869,29 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         {
             RetainHandledOriginalChatCause(originalCaughtCause);
             if (committedUserMessageId is null) await RestoreUnsentOriginalInstructionIfUnchangedUiAsync();
-            if (!_originalWork.IsRetiring)
+            var taskStopOwnsOutcome = IsOriginalTaskStopRequested(initialTaskObservation);
+            if (!_originalWork.IsRetiring && !taskStopOwnsOutcome)
                 await AwaitChatOriginalAsync(SetStatusAsync("Response stopped."));
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidOperationException)
         {
             RetainHandledOriginalChatCause(exception);
+            if (originalConversation.Mode == HavenMode.Tasks && committedUserMessageId is null)
+                committedUserMessageId = await ResolvePersistedFailedUserMessageIdAsync(originalConversation.Id);
             if (committedUserMessageId is null) await RestoreUnsentOriginalInstructionIfUnchangedUiAsync();
-            if (!_originalWork.IsRetiring)
+            if (!_originalWork.IsRetiring && !(IsOriginalTaskStopRequested(initialTaskObservation) && IsCancellationFailure(exception)))
                 await ShowResponseFailureAsync(committedUserMessageId, admittedModel, exception);
         }
-        catch (AggregateException exception) when (originalConversation.Mode != HavenMode.Tasks)
+        catch (AggregateException exception)
         {
             // Original source and cleanup ledgers join their exact failures. A refusal
             // before input commitment still owns the accepted draft, even when joined.
             // Retain it before restoration/failure presentation so a publication failure cannot erase it.
             RetainHandledOriginalChatCause(exception);
+            if (originalConversation.Mode == HavenMode.Tasks && committedUserMessageId is null)
+                committedUserMessageId = await ResolvePersistedFailedUserMessageIdAsync(originalConversation.Id);
             if (committedUserMessageId is null) await RestoreUnsentOriginalInstructionIfUnchangedUiAsync();
-            if (!_originalWork.IsRetiring)
+            if (!_originalWork.IsRetiring && !(IsOriginalTaskStopRequested(initialTaskObservation) && IsCancellationFailure(exception)))
                 await ShowResponseFailureAsync(committedUserMessageId, admittedModel, exception);
             // The actual provider/cleanup causes remain retained for close and observation;
             // the user-facing outcome is the canonical failed-response CUI with Retry/Change
@@ -1890,10 +1899,22 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
         finally
         {
+            var original = RequireChatOriginal();
             if (initialTaskObservation is not null)
-                await RequireChatOriginal().AwaitAsync(FinishOriginalInitialTaskObservationAsync(initialTaskObservation));
-            await RequireChatOriginal().AwaitAsync(FinishOriginalSendAsync(originalSendCancellation));
+            {
+                try { await original.AwaitAsync(FinishOriginalInitialTaskObservationAsync(initialTaskObservation)); }
+                catch (Exception cause) { original.Retain(cause); }
+            }
+            await original.AwaitAsync(FinishOriginalSendAsync(originalSendCancellation));
         }
+    }
+
+    private static bool IsCancellationFailure(Exception exception)
+    {
+        if (exception is OperationCanceledException) return true;
+        if (exception is AggregateException aggregate)
+            return aggregate.InnerExceptions.Count > 0 && aggregate.InnerExceptions.All(IsCancellationFailure);
+        return exception.InnerException is { } inner && !ReferenceEquals(inner, exception) && IsCancellationFailure(inner);
     }
 
     private async Task PublishOriginalInitialTaskUiAsync(Action publication)

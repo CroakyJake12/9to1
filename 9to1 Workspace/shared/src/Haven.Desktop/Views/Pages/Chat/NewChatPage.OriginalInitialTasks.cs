@@ -6,7 +6,10 @@ namespace Haven.Desktop.Views.Pages.Chat;
 public sealed partial class NewChatPage
 {
     private sealed record OriginalInitialTaskPresentation(NewChatOriginalInitialTaskObservation Owner,
-        Guid ConversationId, long Generation);
+        Guid ConversationId, long Generation)
+    {
+        public bool StopRequested { get; set; }
+    }
     private readonly List<OriginalInitialTaskPresentation> _originalInitialTaskPresentations = [];
     private readonly List<Exception> _originalInitialTaskStopCauses = [];
     private readonly Dictionary<NewChatOriginalInitialTaskObservation, Task> _originalInitialTaskCloses =
@@ -67,6 +70,7 @@ public sealed partial class NewChatPage
             _originalTaskStopAdmissionReserved = true; // No source callback runs beneath this metadata gate.
         }
         var target = CaptureOriginalConversationTarget();
+        lock (_originalSendGate) current.StopRequested = true;
         try
         {
         _ = _originalWork.RunAsync(async original =>
@@ -88,10 +92,21 @@ public sealed partial class NewChatPage
             catch (Exception cause)
             {
                 original.Retain(cause); // Failure/unknown remains retained, never a successful stop label.
+                System.Diagnostics.Trace.TraceWarning(
+                    "Canonical task stop did not settle cleanly: {0}", cause.Message);
+                lock (_originalSendGate) _nativeTaskControls.Remove(target); // Never retain a stale stop grant.
                 if (!_originalWork.IsRetiring && !_disposed && _conversation.Id == target.ConversationId &&
                     _originalPresentationGeneration == target.Generation)
-                    await original.AwaitAsync(InvokeOriginalChatUiAsync(() => current.Owner.InvokeOriginalPresentationCallback(
-                        () => SetProjectionStatus("9to1 could not stop that task: " + cause.Message))));
+                {
+                    try { await RefreshNativeTaskControlsAsync(original, current).ConfigureAwait(false); }
+                    catch (Exception refreshCause) { original.Retain(refreshCause); }
+                    await original.AwaitAsync(InvokeOriginalChatUiAsync(() => current.Owner.InvokeOriginalPresentationCallback(() =>
+                    {
+                        SetProjectionStatus("Task stop was not cleanly acknowledged; inspect its original work before continuing.");
+                        RefreshVisualState();
+                        _scene.ComposerView.RefreshSurface();
+                    })));
+                }
             }
         }, actual =>
         {
@@ -101,6 +116,14 @@ public sealed partial class NewChatPage
         }
         finally { lock (_originalSendGate) _originalTaskStopAdmissionReserved = false; }
         return true; // Actual command admission; the retained driver owns the real result.
+    }
+
+    private bool IsOriginalTaskStopRequested(NewChatOriginalInitialTaskObservation? observation)
+    {
+        if (observation is null) return false;
+        lock (_originalSendGate)
+            return _originalInitialTaskPresentations.Any(item =>
+                ReferenceEquals(item.Owner, observation) && item.StopRequested);
     }
 
     private OriginalInitialTaskPresentation[] CaptureOriginalInitialTaskPresentations()

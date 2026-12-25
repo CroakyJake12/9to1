@@ -129,7 +129,6 @@ public sealed partial class NewChatPage
     /// when a conversation is reopened. A later assistant response supersedes the marker.</summary>
     private void RestorePersistedResponseFailureOriginalUi()
     {
-        if (_conversation.Mode == HavenMode.Tasks) return;
         var userIndex = _messages.FindLastIndex(message => message.Role == MessageRole.User);
         if (userIndex < 0) return;
         if (_messages.Skip(userIndex + 1).Any(message => message.Role == MessageRole.Assistant)) return;
@@ -150,6 +149,37 @@ public sealed partial class NewChatPage
         // Keep any real model-unavailable status owned by the shared route gate so the
         // recovery row and the restored failure card do not duplicate the same sentence.
         _scene.SetResponseFailure(true, title, detail);
+    }
+
+    /// <summary>For a failed initial Tasks turn the page's own accepted-input callback was not
+    /// involved, but the canonical owner may already have persisted the user message. Reload
+    /// that exact single unanswered user turn so the failure card can describe and retry it
+    /// without duplicating the message or inventing acceptance.</summary>
+    private async Task<Guid?> ResolvePersistedFailedUserMessageIdAsync(Guid conversationId)
+    {
+        try
+        {
+            var persisted = await AwaitChatOriginalAsync(
+                _conversations.GetMessagesAsync(conversationId, RequireChatOriginal().Token));
+            var users = persisted.Where(message => message.Role == MessageRole.User).ToArray();
+            if (users.Length != 1 || persisted.Any(message => message.Role == MessageRole.Assistant)) return null;
+            var user = users[0];
+            await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
+            {
+                DemandOriginalChatPublication();
+                if (_disposed || _originalWork.IsRetiring || _conversation.Id != conversationId) return;
+                _messages.Clear();
+                _messages.AddRange(persisted);
+                RefreshMessages();
+                DemandOriginalChatPublication();
+            }));
+            return user.Id;
+        }
+        catch (Exception cause) when (cause is IOException or InvalidOperationException or System.Data.Common.DbException)
+        {
+            RetainHandledOriginalChatCause(cause);
+            return null;
+        }
     }
 
     private void RemoveFailedStreamingPlaceholdersOriginalUi()

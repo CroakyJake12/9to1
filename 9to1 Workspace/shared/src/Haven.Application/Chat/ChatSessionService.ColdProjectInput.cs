@@ -22,7 +22,7 @@ public sealed partial class ChatSessionService
         return StartObservedOriginalTaskSendCore(conversation, prompt, model, effort, capabilities,
             agentName, agentInstructions, duoMode, null, null, null, null, observationCancellationToken,
             prompts, null, generationOptions, filePermission, commandPermission, browserPermission,
-            explicitCapabilities, availableCapabilities, null, sameProjectInput);
+            explicitCapabilities, availableCapabilities, null, projectInput: sameProjectInput);
     }
 
     private ITaskRunColdProjectResourceSource RequireOriginalColdProjectSource() =>

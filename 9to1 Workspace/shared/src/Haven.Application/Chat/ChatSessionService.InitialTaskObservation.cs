@@ -17,12 +17,13 @@ public sealed partial class ChatSessionService
         GenerationOptions? generationOptions = null, PermissionMode filePermission = PermissionMode.FullAccess,
         PermissionMode commandPermission = PermissionMode.FullAccess, PermissionMode browserPermission = PermissionMode.FullAccess,
         IReadOnlyCollection<ToolCapability>? explicitCapabilities = null,
-        IReadOnlyCollection<ActiveCapability>? availableCapabilities = null, ComputerUseRequest? computerUseRequest = null)
+        IReadOnlyCollection<ActiveCapability>? availableCapabilities = null, ComputerUseRequest? computerUseRequest = null,
+        ChatMessage? existingUserInput = null)
         => StartObservedOriginalTaskSendCore(conversation, prompt, model, effort, capabilities,
             agentName, agentInstructions, duoMode, workspaceRoot, projectContext, projectInstructions,
             images, observationCancellationToken, prompts, registeredContext, generationOptions,
             filePermission, commandPermission, browserPermission, explicitCapabilities,
-            availableCapabilities, computerUseRequest, null);
+            availableCapabilities, computerUseRequest, existingUserInput: existingUserInput);
 
     private Task<TaskRunOriginalInitialChatObservationLease> StartObservedOriginalTaskSendCore(
         Conversation conversation, string prompt, ModelDescriptor model, EffortLevel effort,
@@ -34,6 +35,7 @@ public sealed partial class ChatSessionService
         PermissionMode commandPermission = PermissionMode.FullAccess, PermissionMode browserPermission = PermissionMode.FullAccess,
         IReadOnlyCollection<ToolCapability>? explicitCapabilities = null,
         IReadOnlyCollection<ActiveCapability>? availableCapabilities = null, ComputerUseRequest? computerUseRequest = null,
+        ChatMessage? existingUserInput = null,
         ITaskRunColdOriginalProjectInput? projectInput = null)
     {
         ArgumentNullException.ThrowIfNull(conversation);
@@ -70,7 +72,8 @@ public sealed partial class ChatSessionService
                 explicitCapabilities is null ? null : Array.AsReadOnly(explicitCapabilities.ToArray()),
                 availableCapabilities is null ? null : Array.AsReadOnly(availableCapabilities.ToArray()),
                 computerUseRequest is null ? null : computerUseRequest with
-                { Invocations = Array.AsReadOnly(computerUseRequest.Invocations.ToArray()) }), projectInput));
+                { Invocations = Array.AsReadOnly(computerUseRequest.Invocations.ToArray()) },
+                ExistingUserInput: existingUserInput), projectInput));
         }
         catch (Exception cause) { original.InputFailure = cause; }
         finally { acquisitionWait.StartOriginal(); original.InputReady.TrySetResult(); }
@@ -107,13 +110,25 @@ public sealed partial class ChatSessionService
         var stage = original.Stage ?? throw new InvalidOperationException("No actual initial source stage was published.");
         if (input.Conversation.IsTemporary || input.Conversation.Kind != ConversationKind.Task)
             throw new InvalidOperationException("Initial hosted Tasks input requires its genuine durable Task draft.");
+        if (input.ExistingUserInput is { } existingInput &&
+            (existingInput.ConversationId != input.Conversation.Id || existingInput.Role != MessageRole.User))
+            throw new InvalidOperationException("Existing initial Tasks input must be a committed user turn in this conversation.");
+        static bool MatchesHistory(IReadOnlyList<ChatMessage> messages, ChatMessage? existingInput) =>
+            existingInput is null
+                ? messages.Count == 0
+                : messages.Count == 1
+                    && messages[0].Id == existingInput.Id
+                    && messages[0].ConversationId == existingInput.ConversationId
+                    && messages[0].Role == MessageRole.User
+                    && string.Equals(messages[0].Content, existingInput.Content, StringComparison.Ordinal);
         await stage.Await(() => original.Coordinator.ValidateOriginalInitialTaskContextAsync(original, token)).ConfigureAwait(false);
         var stored = await stage.Await(() => conversations.GetAsync(input.Conversation.Id, token)).ConfigureAwait(false);
         if (stored is not null && (stored.Mode != HavenMode.Tasks || stored.IsTemporary
             || (stored with { Title = input.Conversation.Title, UpdatedAt = input.Conversation.UpdatedAt }) != input.Conversation))
             throw new InvalidOperationException("The actual initial Tasks draft identity or scope changed.");
         var history = await stage.Await(() => conversations.GetMessagesAsync(input.Conversation.Id, token)).ConfigureAwait(false);
-        if (history.Count != 0) throw new InvalidOperationException("Existing Tasks input cannot be replaced by another initial Send.");
+        if (!MatchesHistory(history, input.ExistingUserInput))
+            throw new InvalidOperationException("Existing Tasks input cannot be replaced by another initial Send.");
         await stage.Await(() => original.Coordinator.ValidateOriginalInitialTaskContextAsync(original, token)).ConfigureAwait(false);
         var currentDraft = await stage.Await(() => conversations.GetAsync(input.Conversation.Id, token)).ConfigureAwait(false);
         if (currentDraft != stored)
@@ -136,7 +151,8 @@ public sealed partial class ChatSessionService
         if (stored is null || stored != input.Conversation)
             throw new InvalidOperationException("The actual initial conversation changed before its source factory.");
         history = await stage.Await(() => conversations.GetMessagesAsync(stored.Id, token)).ConfigureAwait(false);
-        if (history.Count != 0) throw new InvalidOperationException("Original Tasks input already exists; use its actual task commands.");
+        if (!MatchesHistory(history, input.ExistingUserInput))
+            throw new InvalidOperationException("Original Tasks input already exists; use its actual task commands.");
         await stage.Await(() => original.Coordinator.ValidateOriginalInitialTaskContextAsync(original, token)).ConfigureAwait(false);
         await ValidateOriginalInitialProjectInputAsync(original, input, token).ConfigureAwait(false);
         // Project validation awaited current resource/container reads. Canonical context
@@ -153,7 +169,8 @@ public sealed partial class ChatSessionService
                 input.Images, CancellationToken.None, input.Prompts, input.RegisteredContext,
                 input.GenerationOptions, input.FilePermission, input.CommandPermission, input.BrowserPermission,
                 input.ExplicitCapabilities, input.AvailableCapabilities, input.ComputerUseRequest,
-                executionContext: null, taskExecutionIntent: TaskRunExecutionIntent.CanonicalAgenticTask, originalCustody: original.Invocation))
+                executionContext: null, taskExecutionIntent: TaskRunExecutionIntent.CanonicalAgenticTask, originalCustody: original.Invocation,
+                existingUserInput: input.ExistingUserInput))
                 as CanonicalChatProcessProducer ?? throw new InvalidOperationException("The original initial Send was not registered by its canonical owner.");
             return original.Coordinator.PublishOriginalInitialTaskObservation(original, RunInitialTaskProducerAsync).Lease!;
         }
@@ -223,5 +240,6 @@ public sealed partial class ChatSessionService
         PermissionMode CommandPermission, PermissionMode BrowserPermission,
         IReadOnlyCollection<ToolCapability>? ExplicitCapabilities,
         IReadOnlyCollection<ActiveCapability>? AvailableCapabilities, ComputerUseRequest? ComputerUseRequest,
-        ITaskRunColdOriginalProjectInput? ProjectInput = null, ITaskRunColdProjectResourceSource? ProjectSource = null);
+        ITaskRunColdOriginalProjectInput? ProjectInput = null, ITaskRunColdProjectResourceSource? ProjectSource = null,
+        ChatMessage? ExistingUserInput = null);
 }
