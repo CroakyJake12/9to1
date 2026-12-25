@@ -886,11 +886,14 @@ class EditorAdapter:
             tree = sg.describe_world(None, -1, 5000, False, False, False, False)
             counts = {}
             for desc in (_get(tree, "entities", default=[]) or []):
-                info = _get(_get(desc, "entity"), "entity")
-                path = _object_path(info)
+                info = _get(desc, "entity")
+                if info is None:
+                    continue
+                entity_obj = _get(info, "entity")
+                path = _object_path(entity_obj)
                 name = str(_get(info, "name", default=""))
                 if path and name:
-                    existing.setdefault(name, []).append((path, _get(info, "entity")))
+                    existing.setdefault(name, []).append((path, entity_obj))
                     counts[name] = counts.get(name, 0) + 1
             existing = {name: items[0] for name, items in existing.items() if len(items) == 1}
         except Exception:

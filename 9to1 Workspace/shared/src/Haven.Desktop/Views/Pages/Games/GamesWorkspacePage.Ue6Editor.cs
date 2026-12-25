@@ -1062,8 +1062,14 @@ internal sealed partial class GamesWorkspacePage
                     {
                         foreach (var pair in component.Properties)
                         {
-                            try { properties[pair.Key] = JsonSerializer.Deserialize<object?>(pair.Value.GetRawText()); }
-                            catch (JsonException) { properties[pair.Key] = pair.Value.GetRawText(); }
+                            object? value;
+                            try { value = JsonSerializer.Deserialize<object?>(pair.Value.GetRawText()); }
+                            catch (JsonException) { value = pair.Value.GetRawText(); }
+                            // Unset asset references carry no native value; skip them so the native
+                            // component keeps its default instead of receiving an empty reference.
+                            if (value is null || (value is string text && text.Length == 0)) continue;
+                            var key = definition.Id == "9to1.rendering.mesh" && pair.Key == "MeshAsset" ? "mesh" : pair.Key;
+                            properties[key] = value;
                         }
                     }
                     // Property values travel as a JSON string so arbitrarily nested authored

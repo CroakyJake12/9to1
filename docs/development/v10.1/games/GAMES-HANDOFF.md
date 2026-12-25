@@ -1293,3 +1293,84 @@ product architecture, not extras.
 - **Known interaction rough edges**: hover tooltips can overlap the detail panel while the pointer rests
   on a tile; modal overlays sit inside the content area leaving the app header visible; production
   promoted fixed overlay/accessible naming can follow from QA feedback.
+
+## 29. 25 December (twenty-third pass) — embedded UE6 editor interaction, native asset bridge, persistent session and scene materialisation
+
+**Scope delivered and verified interactively on the private Xvfb `:91` product session** with the
+real UE6 `6.0.0-0+UE6` editor launched and owned by the product for `Orbit Forge` (evidence in
+`evidence/ue6-embedded-editor-acceptance-20261225.txt`,
+`evidence/ue6-assets-and-materialisation-20261225.txt` and the `ue6-*.png` / `sg-*-20261225.png`
+screenshots):
+
+- **Embedded UE6 editor session (Games CUI)**: header **UE6 Editor** launches the real editor for
+  the canonical project's `.uproject` (handshake file `Saved/9to1/editor-bridge.json`, protocol 1
+  per-launch token), connects the C# bridge client and adopts the main editor X11 window by
+  `_NET_WM_PID` (largest top-level window of that process) into `UnrealEmbeddedEditorHost` inside
+  the three-pane workspace: Scene Tree · embedded UE6 editor · Inspector. **Back to project**
+  suspends the embedded window while keeping the editor process, bridge and session alive;
+  **Close session** sends `quit` and stops only the editor this product launched.
+- **Real editor operations through the CUI** (not mocks): New level (`/OrbitForgeGame/Maps/Main`
+  content-plugin map, created/saved), Add entity (`Crate`, auto-selected in Scene Tree and
+  selected in UE6; creating the first entity initialises the engine `ALevelEntity` root), native
+  component add (`capsule_mesh_component`), logged property edit (`radius` 34→60 resolved to the
+  reflected Verse `__verse_0x017FA8F0__Radius`), transform apply (250/50/150 via real
+  `SetEntityTransform` transaction), Undo/Redo (`TRANSACTION UNDO/REDO`), Delete entity + Undo
+  restore, Remove component + Undo restore, Save (`save_all_dirty_levels`, real `.umap` write),
+  PIE Play/Pause/Resume/Stop with authored state preserved after Stop, Close session, and
+  persistence across editor close/reopen. Selecting an entity in the tree selects it in UE6 (the
+  viewport shows the capsule selection outline) and the tree reports the real entity/component
+  state.
+- **Session/native-window defects fixed**: 600 s cold-DDC handshake wait with progress + explicit
+  failure/retry (180 s previously failed while shaders compiled); window adoption retried on the
+  1.5 s status poll with layout-size fallback and `-nohighdpi`; viewport assigned to grid column 1
+  (Scene Tree no longer covered); reopening the session no longer throws "already has a visual
+  parent Grid"; reopening after a connection loss shows **Start editor again** with a truthful
+  closed state; hidden editor window survives Avalonia native-host destruction by moving to the
+  X root unmapped and is reparented back on resume with the same PID; auxiliary UE6 top-level
+  windows (separate Content Browser, notifications) are kept unmapped so they do not cover the
+  9to1 CUI; stale Inspector fields are cleared when no entity is selected; created entities are
+  auto-selected by new id (UE sanitises spaces in names).
+- **Bridge native asset creation** (`asset.factories`, `asset.create`) using real UE6
+  `AssetTools`/factories: verified creation of Material (`MaterialFactoryNew`), Material Instance
+  (`MaterialInstanceConstantFactoryNew` with auto-created base parent), SoundWave imports
+  (`SoundFactory`, generated/canonical WAV), MetaSoundSource (`MetaSoundSourceFactory`), Niagara
+  System (`NiagaraSystemFactoryNew`), LevelSequence (`LevelSequenceFactoryNew`), Texture2D import
+  (`TextureFactory`, real PNG), StaticMesh import (Interchange, OBJ with UVs), FontFace import
+  (`FontFileImportFactory`, real TTF), FileMediaSource (`FileMediaSourceFactoryNew` + source
+  path), PhysicalMaterial (`PhysicalMaterialFactoryNew`). `animation.skeletal` returns a truthful
+  `source_required` refusal without a skeleton source and `animation.object`, `animation.graph`,
+  `data.table`, `other.data-asset` return truthful `canonical_only` reasons (UE6 `UDataAsset` is
+  abstract; DataTable needs a row struct; no generic object-animation asset). The import helper
+  falls back to verifying the destination asset when UE6 leaves `imported_asset_paths` empty.
+- **Gallery integration**: when a UE6 session is live (visible or hidden with Back to project),
+  creating an asset tile first writes the canonical project resource and then creates the
+  matching native UE6 asset under `/<ContentPlugin>/9to1/<Folder>/`; the notice reports both.
+  Verified by creating canonical `scenes/arena.scene` and Material `SteelPlate` →
+  canonical `assets/materials/steelplate.9material.json` + native
+  `/OrbitForgeGame/9to1/Materials/SteelPlate.uasset` while the editor session was hidden, then
+  resuming the same editor session.
+- **Scene materialisation** (`scene.materialize` bridge + **Materialize scene** toolbar button):
+  reads the selected canonical `.scene` through the canonical store, resolves each shared
+  component definition through the shared registry and sends entities with authored transforms,
+  hierarchy, declared native mapping (`NativeMapping` class path) and authored property values
+  (`propertiesJson` string to stay within the bridge protocol's JSON nesting limit). Verified on
+  Main: `Root` and `Rifle` created in the real level, `mesh_component` added with collidable /
+  visible / castShadow values applied, second run reuses (0 created / 2 reused / 1 existing
+  component), only unmapped authored properties (`Material`, `Tint` on `mesh_component`) reported;
+  PIE Play/Stop preserves the materialised entities; Save persists them and reopening the editor
+  reloads them. Ten built-in component instances on `Rifle` have no native UE6 class yet and are
+  reported truthfully; they remain executed by the shared canonical runtime, not yet inside UE6
+  PIE.
+- **Requirements coverage register**: `docs/development/v10.1/games/REQUIREMENTS-COVERAGE.md`
+  records every assignment requirement with status, evidence and remaining work.
+- **Checks**: Release `Haven.Desktop` build 0 errors; `scene_graph_acceptance.py`
+  `SCENE_GRAPH_ACCEPTANCE=PASS scenes=1 entities=20 assets=19`; `acceptance.py`
+  `ACCEPTANCE=PASS`.
+
+**Remaining after this pass**: interactive verification of the canonical Inspector typed binding
+add/remove, built-in property editing, source resource editor and double-click template advance;
+Entity Prefab creation flow; component tile attach flow in the product UI; Component Directory
+attach/third-party entries; Glow/custom theme visual verification; built-in 9to1 component
+runtime inside UE6 PIE (extension module/Verse component work); Foundations review/wiring of the
+shared `Haven.SceneGraph` foundation (R-0035 / C-0025); upstream UE6 asset factory registry audit
+document.
