@@ -2623,6 +2623,26 @@
       "V10-REQ-02335",
       "V10-REQ-02336",
       "V10-REQ-02337"
+    ],
+    "haven.host-menus-preferences-responsive": [
+      "V10-REQ-02338",
+      "V10-REQ-02339",
+      "V10-REQ-02340",
+      "V10-REQ-02341",
+      "V10-REQ-02342",
+      "V10-REQ-02343",
+      "V10-REQ-02344",
+      "V10-REQ-02345",
+      "V10-REQ-02346",
+      "V10-REQ-02347"
+    ],
+    "product.haven-host-menus-ui.profile-menu-program-policy-notifications-settings": [
+      "V10-REQ-02339",
+      "V10-REQ-02340",
+      "V10-REQ-02341",
+      "V10-REQ-02342",
+      "V10-REQ-02343",
+      "V10-REQ-02346"
     ]
   },
   "product_checks": [
@@ -2638,6 +2658,7 @@
     "product.haven-dashboard-ui.customisation-freshness-generative",
     "product.haven-briefing-ui.destination-ownership-unread-availability-scope",
     "product.haven-apps-hubs-ui.catalogue-pinned-launcher-hubs-packages",
-    "product.haven-library-ui.composition-open-favourites-availability-search"
+    "product.haven-library-ui.composition-open-favourites-availability-search",
+    "product.haven-host-menus-ui.profile-menu-program-policy-notifications-settings"
   ]
 }

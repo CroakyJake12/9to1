@@ -46,9 +46,50 @@ public sealed partial class App
         /// actor, and the automation gateway opens the real Home-owned library surface.
         /// Storage/usage windows are omitted when no canonical account-level service exists —
         /// they are never invented or claimed as globally un-tracked.</summary>
-        private sealed class SharedHostContext(UnifiedWorkspaceHost host) : IHavenHostContext, IHavenProfileDataContext
+        private sealed class SharedHostContext(UnifiedWorkspaceHost host) : IHavenHostContext, IHavenProfileDataContext, IHavenHostMenusContext
         {
             private readonly UnifiedWorkspaceHost _host = host;
+            private HavenHostMenusProjection? _hostMenus;
+
+            public HavenHostMenusProjection? HostMenus => _hostMenus;
+
+            public async Task<HavenHostMenusProjection?> RefreshHostMenusAsync(
+                string action, CancellationToken cancellationToken = default)
+            {
+                var service = _host._services.GetService<V10HostMenusService>();
+                if (service is null) return null;
+                var model = ModelInfo;
+                var unread = NotificationsUnreadCount;
+                var principal = Profile;
+                var view = await service.ApplyAsync(new NineToOne.V10.Contracts.HavenHostMenusRequest(
+                    Action: string.IsNullOrWhiteSpace(action) ? "OpenProfileMenu" : action),
+                    cancellationToken);
+                if (!view.HavenHostMenusSectionDeclared) return null;
+                var modelName = string.IsNullOrWhiteSpace(model?.Name) ? "Unknown" : model.Name;
+                var modelLine = $"Model control: {modelName} · current selected route/status from Agent/runtime owner · opens shared picker (not a separate Haven configuration) · no illustrative loaded-model or context claim.";
+                var monitorLine = $"Profile and resources: account menu items [{string.Join(", ", view.AccountMenuItems)}]; 9to1 Apps opens shared launcher for direct new Haven tab; model state {modelName} · observed generation speed Unknown · memory/resource availability Unknown · freshness Unknown (unavailable telemetry marked unknown).";
+                var notificationLine = $"Notifications: shared list opens · actual unread {(unread is null ? "Unknown" : unread.Value.ToString(System.Globalization.CultureInfo.InvariantCulture))} · select opens named source/action · mark read/dismiss change attention only · missing/revoked source explained without recreating item.";
+                var settingsLine = $"Haven settings groups [{string.Join(", ", view.SettingsGroups)}] · General rows identify scope and open real controls/managers · Local services/model residency/storage cache lead to Local owner · Layout links canonical Appearance → Layout editor without duplicate config.";
+                var keyboardLine = $"Keyboard/focus: [{string.Join(", ", view.KeyboardInputs)}] follow focused control · host shortcut no double dispatch · menu close restores trigger focus · tab close focuses selected content/address · shortcuts customise registered command IDs in canonical settings · conflicts detected/explained · contexts [{string.Join(", ", view.ShortcutContexts)}] · reserved bindings preserved · rebind/reset action available · {view.DefaultBindingCatalogueRefinementNote}.";
+                var responsiveLine = $"Responsive: {view.TrailingActionBehaviour} · mobile floating bottom navigation separates App and Haven layers reachable by explicit switch/supported swipe · app navigation and host tab/address controls remain distinct preserving destination.";
+                var customLine = $"Customisation/recovery: rearrangement preserves reachable account, Settings, navigation and recovery route · layout preferences have scoped undo/reset and never rewrite authored content · shared safe/unrestricted controls and canonical Appearance → Layout editor used · standard compositions remain defaults.";
+                var workflowLine = $"Shared Home workflow: [{string.Join(", ", view.SharedHomeWorkflow)}] · permission scope checked by owner/Guardian (display grants no access) · failure preserves draft/previous valid state with owner remedy/reconciliation · negatives [{string.Join("; ", view.NegativeCases)}].";
+                var anchoredLine = $"Anchored panels: menus float above content anchored to '{view.HostMenuAnchor}', choose available viewport position, avoid floating controls, never create a permanent sidebar or narrow the document, and scroll internally when long.";
+                _hostMenus = new HavenHostMenusProjection(
+                    Available: true,
+                    Status: "Canonical V10 host menus, preferences and responsive behaviour loaded from the shared runtime.",
+                    AnchoredPanels: anchoredLine,
+                    ProfileResources: monitorLine,
+                    ModelControl: modelLine,
+                    Notifications: notificationLine,
+                    Settings: settingsLine,
+                    KeyboardFocus: keyboardLine,
+                    Responsive: responsiveLine,
+                    Customisation: customLine,
+                    SharedWorkflow: workflowLine,
+                    LastOutcome: $"Host menus refreshed for {view.Action} for {(principal?.DisplayName ?? "Account/User")}.");
+                return _hostMenus;
+            }
 
             public bool IsEmbedded => true;
             public bool ModelSupported => _host._services.GetService<IModelProviderRegistry>() is not null

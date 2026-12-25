@@ -365,6 +365,23 @@
         </Button>
         <Container Type="Grid" Height="1" Margin="8 2 8 2" Background="{Resource CuiLineBrush}" />
 
+        <Container id="BrowseV10HostMenusPanel" Type="Vertical Stack" IsVisible="{Binding V10HostMenusAvailable}" CellGap="4" Padding="8 2 8 8">
+          <Text Text="Host menus and preferences (V10)" FontWeight="Bold" FontSize="13" />
+          <Text id="BrowseV10HostMenusStatus" Text="{Binding V10HostMenusStatus}" FontSize="11" TextWrapping="Wrap" Color="{Resource CuiTextSoftBrush}" />
+          <Text id="BrowseV10HostMenusAnchored" Text="{Binding V10HostMenusAnchoredPanels}" FontSize="11" TextWrapping="Wrap" Color="{Resource CuiTextSoftBrush}" />
+          <Text id="BrowseV10HostMenusProfile" Text="{Binding V10HostMenusProfileResources}" FontSize="11" TextWrapping="Wrap" Color="{Resource CuiTextSoftBrush}" />
+          <Text id="BrowseV10HostMenusModel" Text="{Binding V10HostMenusModelControl}" FontSize="11" TextWrapping="Wrap" Color="{Resource CuiTextSoftBrush}" />
+          <Text id="BrowseV10HostMenusNotifications" Text="{Binding V10HostMenusNotifications}" FontSize="11" TextWrapping="Wrap" Color="{Resource CuiTextSoftBrush}" />
+          <Text id="BrowseV10HostMenusSettings" Text="{Binding V10HostMenusSettings}" FontSize="11" TextWrapping="Wrap" Color="{Resource CuiTextSoftBrush}" />
+          <Text id="BrowseV10HostMenusKeyboard" Text="{Binding V10HostMenusKeyboardFocus}" FontSize="11" TextWrapping="Wrap" Color="{Resource CuiTextSoftBrush}" />
+          <Text id="BrowseV10HostMenusResponsive" Text="{Binding V10HostMenusResponsive}" FontSize="11" TextWrapping="Wrap" Color="{Resource CuiTextSoftBrush}" />
+          <Text id="BrowseV10HostMenusCustomisation" Text="{Binding V10HostMenusCustomisation}" FontSize="11" TextWrapping="Wrap" Color="{Resource CuiTextSoftBrush}" />
+          <Text id="BrowseV10HostMenusSharedWorkflow" Text="{Binding V10HostMenusSharedWorkflow}" FontSize="11" TextWrapping="Wrap" Color="{Resource CuiTextSoftBrush}" />
+          <Text id="BrowseV10HostMenusOutcome" Text="{Binding V10HostMenusOutcome}" FontSize="11" TextWrapping="Wrap" />
+          <Button id="BrowseV10HostMenusRefresh" action="9to1.Haven.RefreshHostMenus" Interactive="{Binding V10HostMenusRefreshAvailable}" HorizontalContentAlignment="Left" Padding="10 8" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Refresh host menus</Button>
+        </Container>
+        <Container Type="Grid" Height="1" Margin="8 2 8 2" Background="{Resource CuiLineBrush}" />
+
         <Button id="BrowseSwitchUsersButton" action="9to1.Browse.OpenManageUsers" Interactive="{Binding Can.OpenManageUsers}" HorizontalContentAlignment="Left" Padding="10 8" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Switch &amp; Manage Users</Button>
         <Button id="BrowseOverflowNotificationsButton" action="9to1.Haven.OpenNotifications" IsVisible="{Binding Haven.Embedded}" Interactive="{Binding Haven.NotificationsAvailable}" HorizontalContentAlignment="Left" Padding="10 8" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Notifications</Button>
         <Container Type="Wrap" CellGap="6">

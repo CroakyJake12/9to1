@@ -349,6 +349,7 @@ public sealed class VerificationRunner
         await Add(checks, "haven.briefing-destination-source-unread-availability", HavenBriefingDestinationSourceUnreadAvailabilityAsync).ConfigureAwait(false);
         await Add(checks, "haven.apps-hubs-catalogue-pinned-launcher-packages", HavenAppsHubsCataloguePinnedLauncherPackagesAsync).ConfigureAwait(false);
         await Add(checks, "haven.connected-projects-library-composition", HavenConnectedProjectsLibraryCompositionAsync).ConfigureAwait(false);
+        await Add(checks, "haven.host-menus-preferences-responsive", HavenHostMenusPreferencesResponsiveAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -57602,6 +57603,229 @@ public sealed class VerificationRunner
         v.FavouriteMovesArtifactSharedUnauthorisedRevocationKeepsPreviewOrFalseEmptyReplacement &&
         v.AvailabilityStatesConflatedOfflineUntruthfulOrOpenEnabledUnavailableWithoutRecovery &&
         v.SearchUnauthorisedNoResultsLosesQueryIndexFailureClaimsNoFilesOrAgentUsesUnpermittedSources;
+
+
+    private static bool hostMenusAll(HavenHostMenusView v) =>
+        v.HavenHostMenusSectionDeclared &&
+        v.AnchoredPanelsFloatAnchoredViewportAvoidFloatingNoSidebarScrollSatisfied &&
+        v.ProfileResourcesAccountMenuAppsSharedLauncherInlineMonitorUnknownNoDashboardSatisfied &&
+        v.SharedModelControlActualRouteStatusSharedPickerNoFixtureClaimSatisfied &&
+        v.NotificationsUnreadSourceAttentionOnlyMissingRevokedExplainedSatisfied &&
+        v.HavenSettingsGroupsGeneralRowsScopeOwnersAppearanceLayoutLinkSatisfied &&
+        v.KeyboardFocusInputsShortcutNoDoubleDispatchRestoreFocusRebindConflictsReservedSatisfied &&
+        v.NarrowMobileOverflowFloatingLayersDistinctNavigationSameDestinationSatisfied &&
+        v.CustomisationRecoveryReachableScopedUndoAuthoredSharedEditorDefaultsSatisfied &&
+        v.SharedHomeWidgetPinBriefingLibraryPermissionFailurePersistenceSatisfied;
+
+    private static bool hostMenusClean(HavenHostMenusView v) =>
+        !v.AnchoredPanelsDetachedWrongPositionOutOfViewportClobberFloatingSidebarNarrowOrLongUnscrollable &&
+        !v.ProfileMenuMissingAppsMonitorFixtureTelemetryUnmarkedOrFullDashboard &&
+        !v.ModelControlSeparateHavenConfigFixtureLoadedClaimOrMissingSharedPicker &&
+        !v.NotificationsMissingUnreadAttentionMutatesSourceOrRevokedRecreated &&
+        !v.SettingsGroupsMissingDuplicatedLocalOwnerOrAppearanceLayoutDuplicated &&
+        !v.KeyboardDoubleDispatchFocusNotRestoredConflictsUndetectedReservedLostOrNoRebind &&
+        !v.NarrowAddressUnusableUnlabelledOverflowMobileLayersMergedOrDestinationLost &&
+        !v.CustomisationUnreachableUnscopedNoUndoRewritesContentPrivateEditsOrForbidsAlternatives &&
+        !v.SharedHomeWorkflowPersistencePinBriefingLibraryPermissionFailureOrNegativeCasesBroken;
+
+    private static bool hostMenusRejected(HavenHostMenusView v) =>
+        v.AnchoredPanelsDetachedWrongPositionOutOfViewportClobberFloatingSidebarNarrowOrLongUnscrollable &&
+        v.ProfileMenuMissingAppsMonitorFixtureTelemetryUnmarkedOrFullDashboard &&
+        v.ModelControlSeparateHavenConfigFixtureLoadedClaimOrMissingSharedPicker &&
+        v.NotificationsMissingUnreadAttentionMutatesSourceOrRevokedRecreated &&
+        v.SettingsGroupsMissingDuplicatedLocalOwnerOrAppearanceLayoutDuplicated &&
+        v.KeyboardDoubleDispatchFocusNotRestoredConflictsUndetectedReservedLostOrNoRebind &&
+        v.NarrowAddressUnusableUnlabelledOverflowMobileLayersMergedOrDestinationLost &&
+        v.CustomisationUnreachableUnscopedNoUndoRewritesContentPrivateEditsOrForbidsAlternatives &&
+        v.SharedHomeWorkflowPersistencePinBriefingLibraryPermissionFailureOrNegativeCasesBroken;
+
+    private async Task<string> HavenHostMenusPreferencesResponsiveAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenHostMenusView> MenusAsync(HavenHostMenusRequest request) =>
+            await rt.HavenHostMenus.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await MenusAsync(new HavenHostMenusRequest("OpenHostMenus")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven host menus, preferences and responsive behaviour" &&
+               all.Action == "OpenHostMenus" && all.SurfaceId == "tab-1" &&
+               all.HostMenuAnchor == "profile-trigger" &&
+               all.MenusFloatAboveContentAnchoredToTrigger && all.ChooseAvailablePositionWithinViewport &&
+               all.AvoidExistingFloatingControls && all.OpeningPanelNoPermanentSidebarOrNarrowing &&
+               all.LongPanelsScrollInternally &&
+               all.ProfileAvatarOpensSharedAccountMenu &&
+               all.AccountMenuItems.SequenceEqual(
+                   ["Account and user settings", "9to1 Apps", "Resource monitor", "Browser tools access"],
+                   StringComparer.Ordinal) &&
+               all.SharedAppsLauncherEntry == "9to1 Apps button in shared account menu" &&
+               all.AppsLauncherOpensSharedLauncherAllowsDirectNewHavenTab &&
+               all.ResourceMonitorFields.SequenceEqual(
+                   ["Model state", "Observed generation speed", "Memory/resource availability", "Freshness"],
+                   StringComparer.Ordinal) &&
+               all.ResourceMonitorValues.SequenceEqual(
+                   ["Model state: Ready (Agent runtime)", "Observed generation speed: 42 tok/s observed",
+                    "Memory/resource availability: 6.2 GB available", "Freshness: updated 12s ago"],
+                   StringComparer.Ordinal) &&
+               all.CompactResourceMonitorShowsModelStateGenerationSpeedMemoryFreshness &&
+               all.UnavailableTelemetryMarkedUnknown &&
+               all.RetainsOrdinaryAccountSettingsBrowserToolsNoFullDashboard &&
+               all.CompactModelControlShowsSelectedRouteAndStatus &&
+               all.CurrentModelRoute == "Agent runtime selected route: local/llama-3.2-3b · Ready" &&
+               all.OpensSharedModelPickerNotDuplicateHavenConfig &&
+               all.UsesActualAgentRuntimeStatusNotFixture &&
+               all.DoesNotClaimLoadedModelOrContextFromFixture &&
+               all.BellOpensSharedNotificationList &&
+               all.Notifications.SequenceEqual(
+                   ["Approval needed | source Planner task task-12 | unread",
+                    "Access revoked | source Write document artifact-5 | access revoked | destination explains outcome"],
+                   StringComparer.Ordinal) &&
+               all.ActualUnreadStateShown && all.SelectingNotificationOpensNamedSourceOrAction &&
+               all.MarkReadAndDismissAffectAttentionOnly &&
+               all.MissingOrRevokedSourceExplainedNotRecreated &&
+               all.MissingSourceOutcome == "Destination explains the source no longer exists or access is revoked; attention state changes without recreating the item" &&
+               all.SettingsGroups.SequenceEqual(
+                   ["General", "Bookmarks", "History", "Keyboard Shortcuts", "Performance"], StringComparer.Ordinal) &&
+               all.GeneralSettingsRows.SequenceEqual(
+                   ["New Tab | scope: Haven host | opens real New Tab control",
+                    "Tabs & address | scope: Haven host | opens real Tabs & address manager",
+                    "Bookmarks | scope: shared Bookmarks owner | opens canonical manager",
+                    "History | scope: shared History owner | opens canonical manager",
+                    "Keyboard Shortcuts | scope: canonical shared commands | opens Keyboard Shortcuts settings",
+                    "Performance | scope: Local owner | opens actual Local owner",
+                    "Local services | scope: Local owner | opens actual Local owner",
+                    "Model residency | scope: Local owner | opens actual Local owner",
+                    "Storage/cache | scope: Local owner | opens actual Local owner",
+                    "Layout | scope: Appearance → Layout | opens canonical shared visual layout editor"],
+                   StringComparer.Ordinal) &&
+               all.RowsIdentifyScopeOpenRealControlOrManager &&
+               all.LocalServicesModelResidencyStorageCacheLeadToLocalOwner &&
+               all.AppearanceLayoutLinkCanonicalEditorNoDuplicateConfig &&
+               all.KeyboardInputs.SequenceEqual(
+                   ["Tab", "Shift+Tab", "Arrow keys", "Enter", "Space", "Escape"], StringComparer.Ordinal) &&
+               all.FollowsFocusedControlEstablishedBehaviour &&
+               all.HostShortcutNotAlsoDispatchEquivalentIntoEmbeddedApp &&
+               all.ClosingMenuRestoresFocusToTrigger &&
+               all.ClosingTabFocusesSelectedUsableContentOrAddressInput &&
+               all.GlobalShortcutsCustomisableCanonicalSettingsRegisteredCommandIds &&
+               all.ShowsActiveBindingsAndScope && all.DetectConflictsBeforeSaving &&
+               all.ShortcutContexts.SequenceEqual(
+                   ["global", "app", "editor", "modal"], StringComparer.Ordinal) &&
+               all.RoutesToApplicableContextNoDoubleDispatch &&
+               all.PreservesPlatformAndAccessibilityReservedBindings &&
+               all.ExplainsConflicts && all.ExplicitRebindOrResetAction &&
+               all.DefaultBindingCatalogueRefinementNote == "Exact default binding catalogue remains to be refined" &&
+               all.TrailingActionBehaviour == "Trailing host actions enter labelled overflow before the address becomes unusable" &&
+               all.TrailingActionsEnterLabelledOverflowBeforeAddressUnusable &&
+               all.MobileFloatingBottomNavigationWithSeparateAppAndHavenLayers &&
+               all.SeparateLayersReachableByExplicitSwitchAndSupportedSwipe &&
+               all.AppNavigationAndHostTabAddressDistinctPreserveDestination &&
+               all.NormalRearrangementPreservesReachableAccountSettingsNavigationRecovery &&
+               all.LayoutPreferencesHaveScopedUndoReset &&
+               all.LayoutPreferencesDoNotRewriteAuthoredContent &&
+               all.UsesSharedSafeUnrestrictedCustomisationRecoveryControls &&
+               all.AppearanceLayoutProvidesCanonicalVisualLayoutEditor &&
+               all.StandardCompositionsDescribeDefaultNotForbidAlternatives &&
+               all.SharedHomeWorkflow.SequenceEqual(
+                   ["Add/resize/remove Dashboard widget", "Pin/unpin shortcut", "Open Briefing source and disconnect",
+                    "Library opens owning app"], StringComparer.Ordinal) &&
+               all.DashboardLayoutPersistsAndReopens &&
+               all.PinnedShortcutResolvesCurrentCanonicalResource &&
+               all.BriefingShowsSourceOrExplicitUnavailableState && all.LibraryOpensOwningApp &&
+               all.PermissionScopeCheckedOwnerGuardianDisplayGrantsNoAccess &&
+               all.FailurePreservesDraftPreviousValidStateExposesOwnerRemedyReconciliation &&
+               all.NegativeCases.SequenceEqual(
+                   ["Open pinned resource after deletion -> explicit unavailable outcome",
+                    "Reorder widgets while offline -> previous valid layout preserved with owner remedy and reconciliation",
+                    "Widget attempts display with ungranted permission -> denied, no display-only access"],
+                   StringComparer.Ordinal) &&
+               hostMenusAll(all) && hostMenusClean(all),
+            "Haven host menus did not satisfy anchored overlay panels/available viewport positioning/avoid floating/no permanent sidebar/internal scroll; profile account menu with 9to1 Apps shared launcher direct new Haven tab and compact actual inline resource monitor with unknown telemetry and ordinary account/settings/browser tools; shared model control actual Agent runtime route/status shared picker no illustrative fixture claim; notifications actual unread state opening named source/action attention-only read/dismiss and revoked/missing source explanation without recreation; grouped Haven settings General New Tab/Tabs & address rows scope real controls Local owner delegation and canonical Appearance Layout link; keyboard/focus conventional keys no double dispatch menu focus restore closing tab focus canonical customisable shortcuts registered command IDs active bindings scope conflicts before save contexts reserved bindings explanations rebind/reset; narrow labelled overflow mobile floating separate App/Haven layers switch/swipe distinct navigation same destination; or customisation/recovery reachable controls scoped undo authored preservation shared controls canonical layout editor default not prohibition");
+
+        var unknownTelemetry = await MenusAsync(new HavenHostMenusRequest(
+            ResourceMonitorValues:
+            [
+                "Model state: Unknown",
+                "Observed generation speed: Unknown",
+                "Memory/resource availability: Unknown",
+                "Freshness: Unknown"
+            ])).ConfigureAwait(false);
+        Expect(unknownTelemetry.UnavailableTelemetryMarkedUnknown &&
+               unknownTelemetry.ResourceMonitorValues.All(value => value.Contains("Unknown", StringComparison.Ordinal)) &&
+               hostMenusAll(unknownTelemetry) && hostMenusClean(unknownTelemetry),
+            "Host resource monitor did not mark unavailable telemetry as unknown without inventing values");
+
+        var wrong = await MenusAsync(new HavenHostMenusRequest("",
+            SurfaceId: "", HostMenuAnchor: "",
+            MenusFloatAboveContentAnchoredToTrigger: false,
+            ChooseAvailablePositionWithinViewport: false,
+            AvoidExistingFloatingControls: false,
+            OpeningPanelNoPermanentSidebarOrNarrowing: false,
+            LongPanelsScrollInternally: false,
+            ProfileAvatarOpensSharedAccountMenu: false,
+            AccountMenuItems: [],
+            SharedAppsLauncherEntry: "",
+            AppsLauncherOpensSharedLauncherAllowsDirectNewHavenTab: false,
+            ResourceMonitorFields: [],
+            ResourceMonitorValues: [],
+            CompactResourceMonitorShowsModelStateGenerationSpeedMemoryFreshness: false,
+            UnavailableTelemetryMarkedUnknown: false,
+            RetainsOrdinaryAccountSettingsBrowserToolsNoFullDashboard: false,
+            CompactModelControlShowsSelectedRouteAndStatus: false,
+            CurrentModelRoute: "fixture loaded model 128k context",
+            OpensSharedModelPickerNotDuplicateHavenConfig: false,
+            UsesActualAgentRuntimeStatusNotFixture: false,
+            DoesNotClaimLoadedModelOrContextFromFixture: false,
+            BellOpensSharedNotificationList: false,
+            Notifications: [],
+            ActualUnreadStateShown: false,
+            SelectingNotificationOpensNamedSourceOrAction: false,
+            MarkReadAndDismissAffectAttentionOnly: false,
+            MissingOrRevokedSourceExplainedNotRecreated: false,
+            MissingSourceOutcome: "",
+            SettingsGroups: [],
+            GeneralSettingsRows: [],
+            RowsIdentifyScopeOpenRealControlOrManager: false,
+            LocalServicesModelResidencyStorageCacheLeadToLocalOwner: false,
+            AppearanceLayoutLinkCanonicalEditorNoDuplicateConfig: false,
+            KeyboardInputs: [],
+            FollowsFocusedControlEstablishedBehaviour: false,
+            HostShortcutNotAlsoDispatchEquivalentIntoEmbeddedApp: false,
+            ClosingMenuRestoresFocusToTrigger: false,
+            ClosingTabFocusesSelectedUsableContentOrAddressInput: false,
+            GlobalShortcutsCustomisableCanonicalSettingsRegisteredCommandIds: false,
+            ShowsActiveBindingsAndScope: false,
+            DetectConflictsBeforeSaving: false,
+            ShortcutContexts: [],
+            RoutesToApplicableContextNoDoubleDispatch: false,
+            PreservesPlatformAndAccessibilityReservedBindings: false,
+            ExplainsConflicts: false,
+            ExplicitRebindOrResetAction: false,
+            DefaultBindingCatalogueRefinementNote: "",
+            TrailingActionBehaviour: "",
+            TrailingActionsEnterLabelledOverflowBeforeAddressUnusable: false,
+            MobileFloatingBottomNavigationWithSeparateAppAndHavenLayers: false,
+            SeparateLayersReachableByExplicitSwitchAndSupportedSwipe: false,
+            AppNavigationAndHostTabAddressDistinctPreserveDestination: false,
+            NormalRearrangementPreservesReachableAccountSettingsNavigationRecovery: false,
+            LayoutPreferencesHaveScopedUndoReset: false,
+            LayoutPreferencesDoNotRewriteAuthoredContent: false,
+            UsesSharedSafeUnrestrictedCustomisationRecoveryControls: false,
+            AppearanceLayoutProvidesCanonicalVisualLayoutEditor: false,
+            StandardCompositionsDescribeDefaultNotForbidAlternatives: false,
+            SharedHomeWorkflow: [],
+            DashboardLayoutPersistsAndReopens: false,
+            PinnedShortcutResolvesCurrentCanonicalResource: false,
+            BriefingShowsSourceOrExplicitUnavailableState: false,
+            LibraryOpensOwningApp: false,
+            PermissionScopeCheckedOwnerGuardianDisplayGrantsNoAccess: false,
+            FailurePreservesDraftPreviousValidStateExposesOwnerRemedyReconciliation: false,
+            NegativeCases: [])).ConfigureAwait(false);
+        Expect(wrong.Action == "OpenHostMenus" && wrong.SurfaceId.Length == 0 &&
+               !hostMenusAll(wrong) && hostMenusRejected(wrong),
+            "Blank/partial host menu fields or wrong anchored placement, missing profile menu items/monitor/unknown telemetry, fixture loaded-model claim/separate Haven config, notifications missing unread/attention or recreating revoked source, missing/duplicated settings or Local owner/Appearance Layout, keyboard double dispatch/focus loss/unchecked conflicts/reserved lost/no rebind, address unusable/unlabelled overflow/merged mobile layers/destination lost, unreachable customisation/unscoped undo/rewrites authored/private edits/forbids alternatives, or shared Home persistence/pin/Briefing/Library/permission/failure/negative case failures were treated as valid");
+
+        return "Haven host menus, preferences and responsive behaviour: host menus/popovers float above content anchored to trigger, choose available position inside viewport bounds, avoid floating controls, neither create permanent sidebar nor narrow content, and scroll internally when long. Profile avatar opens shared account menu with 9to1 Apps (shared launcher, direct new Haven tab), compact inline resource monitor showing actual model state/observed generation speed/memory availability/freshness with unavailable telemetry marked unknown, ordinary account/settings/browser-tool access without full dashboard. Compact model control shows current selected route/status from Agent/runtime owner and opens shared picker without duplicate Haven configuration or illustrative loaded-model/context claims. Bell opens shared list with actual unread state; notification selection opens named source/action; read/dismiss affect attention only; missing/revoked source destination explains outcome without recreating item. Settings → 9to1 Haven groups General/Bookmarks/History/Keyboard Shortcuts/Performance with General New Tab/Tabs & address rows identifying scope and opening real controls/managers, local services/model residency/storage cache delegating to Local owner and Layout canonical Appearance → Layout link. Keyboard/focus follows focused control, no double dispatch into embedded apps, menu restores trigger focus, closing tab focuses selected content/address, canonical Keyboard Shortcuts settings customise registered command IDs showing active bindings/scope, conflict detection before save, global/app/editor/modal routing without double dispatch, reserved bindings preserved, conflicts explained, explicit rebind/reset; default binding catalogue refinement remains explicit. Narrow host moves trailing actions into labelled overflow before address unusable; mobile uses floating bottom navigation with separate App and Haven layers reachable by explicit switch/supported swipe preserving destination while app navigation and host tab/address controls stay distinct. Host rearrangement preserves reachable account/Settings/navigation/recovery; layout preferences have scoped undo/reset without rewriting authored content through shared controls and canonical Layout editor; standard compositions remain defaults not prohibitions. Shared Home workflow covers Dashboard widget add/resize/remove persistence, pin/unpin resolution, Briefing source/disconnect, Library owning-app open, owner/Guardian permission checks with display granting no access, failure preserving draft/previous valid state with owner remedy/reconciliation and stated negative cases. Validation certified";
+    }
 
     private async Task<string> McpConnectorsAsync()
     {

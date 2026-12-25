@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-25T07:57:53.503100+00:00",
+  "generated_at": "2026-12-25T09:04:57.659810+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,22 +11,22 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 1111,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1814,
-      "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 53
+      "NOT_STARTED": 1101,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1818,
+      "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 59
     },
     "work_package_statuses": {
       "NOT_STARTED": 145,
-      "IN_PROGRESS": 131,
-      "BLOCKED_OWNER_DECISION": 4
+      "IN_PROGRESS": 132,
+      "BLOCKED_OWNER_DECISION": 3
     },
     "foundation_runtime_status_requirements_by_foundation": {
       "F-INFO": 695,
       "F-TRUST": 107,
-      "F-INTEL": 122,
+      "F-INTEL": 123,
       "F-PLAT": 112,
       "F-DEV": 655,
-      "F-IFACE": 90,
+      "F-IFACE": 93,
       "GOVERNANCE": 33
     },
     "product_host_ui_workflow_verified_requirements": [
@@ -82,17 +82,23 @@
       "V10-REQ-02334",
       "V10-REQ-02335",
       "V10-REQ-02336",
-      "V10-REQ-02337"
+      "V10-REQ-02337",
+      "V10-REQ-02339",
+      "V10-REQ-02340",
+      "V10-REQ-02341",
+      "V10-REQ-02342",
+      "V10-REQ-02343",
+      "V10-REQ-02346"
     ],
-    "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; real Haven desktop product UI workflows verified for Files create/rename/lifecycle/search/sharing/permissions and for a Haven browser controls Settings/Tabs & address subset for an Explore/New Tab search-mode/background persistence subset and for Dashboard layout/attention/continue/progress customisation/freshness/generative subsets Briefing destination/ownership/unread/availability/scope and Apps/hubs catalogue/pinned/launcher/custom-hubs/package subsets and the real production Home Library page (V10 Library integrity/availability/search subset); the remaining product experiences, Atlas and acceptance contracts remain",
+    "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; real Haven desktop product UI workflows verified for Files create/rename/lifecycle/search/sharing/permissions and for a Haven browser controls Settings/Tabs & address subset for an Explore/New Tab search-mode/background persistence subset and for Dashboard layout/attention/continue/progress customisation/freshness/generative subsets Briefing destination/ownership/unread/availability/scope and Apps/hubs catalogue/pinned/launcher/custom-hubs/package subsets the real production Home Library page (V10 Library integrity/availability/search subset) and the real production host chrome profile menu (V10 host-menus anchor/model/picker/notifications/narrow subset); the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 327,
+      "passed": 328,
       "failed": 0,
-      "total": 327,
+      "total": 328,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
-    "owner_decision_blocked_work_packages": 4
+    "owner_decision_blocked_work_packages": 3
   },
   "evidence": {
     "runtime_verification": "docs/development/v10.1/evidence/runtime-verification.json",
@@ -144,6 +150,10 @@
     "product_host_library_markdown": "docs/development/v10.1/evidence/product-haven-library/verification.md",
     "product_host_library_screenshot": "docs/development/v10.1/evidence/product-haven-library/library-v10-rendered.png",
     "product_host_library_build_log": "docs/development/v10.1/evidence/product-haven-library/desktop-release-build.txt",
+    "product_host_hostmenus_verification": "docs/development/v10.1/evidence/product-haven-host-menus/verification.json",
+    "product_host_hostmenus_markdown": "docs/development/v10.1/evidence/product-haven-host-menus/verification.md",
+    "product_host_hostmenus_screenshot": "docs/development/v10.1/evidence/product-haven-host-menus/host-menus-profile.png",
+    "product_host_hostmenus_build_log": "docs/development/v10.1/evidence/product-haven-host-menus/desktop-release-build.txt",
     "status_semantics": {
       "NOT_STARTED": "No implementation evidence in this repository revision.",
       "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": "The named foundation runtime requirement is exercised by a passing real runtime workflow; it is not yet integrated into the shipped product experience or accepted end-to-end.",
@@ -1683,9 +1693,11 @@
         "V10-REQ-02329",
         "V10-REQ-02330",
         "V10-REQ-02334",
-        "V10-REQ-02336"
+        "V10-REQ-02336",
+        "V10-REQ-02340",
+        "V10-REQ-02346"
       ],
-      "remaining_requirement_count": 2,
+      "remaining_requirement_count": 0,
       "evidence_checks": [
         "haven.address-row-composition-behaviour",
         "haven.apps-hubs-catalogue-pinned-launcher-packages",
@@ -1696,6 +1708,7 @@
         "haven.dashboard-customisation-freshness-generative",
         "haven.dashboard-layout-attention-continue-progress",
         "haven.explore-newtab-composition",
+        "haven.host-menus-preferences-responsive",
         "haven.host-navigation-chrome-failure",
         "haven.inspector-html-cui",
         "haven.newtab-sidebar-navigation",
@@ -1705,6 +1718,7 @@
         "product.haven-browser-ui.address-row-tools-inspector-sidebar",
         "product.haven-dashboard-ui.customisation-freshness-generative",
         "product.haven-dashboard-ui.layout-attention-continue-progress",
+        "product.haven-host-menus-ui.profile-menu-program-policy-notifications-settings",
         "product.haven-library-ui.composition-open-favourites-availability-search"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -1748,9 +1762,16 @@
         "V10-REQ-02328",
         "V10-REQ-02333",
         "V10-REQ-02335",
-        "V10-REQ-02337"
+        "V10-REQ-02337",
+        "V10-REQ-02338",
+        "V10-REQ-02339",
+        "V10-REQ-02341",
+        "V10-REQ-02342",
+        "V10-REQ-02343",
+        "V10-REQ-02344",
+        "V10-REQ-02345"
       ],
-      "remaining_requirement_count": 7,
+      "remaining_requirement_count": 0,
       "evidence_checks": [
         "catalogue.hub-navigation-projects",
         "haven.address-row-composition-behaviour",
@@ -1760,6 +1781,7 @@
         "haven.connected-projects-library-composition",
         "haven.dashboard-customisation-freshness-generative",
         "haven.explore-newtab-composition",
+        "haven.host-menus-preferences-responsive",
         "haven.host-navigation-chrome-failure",
         "haven.newtab-sidebar-navigation",
         "haven.tab-row-composition-behaviour",
@@ -1768,6 +1790,7 @@
         "product.haven-browser-ui.address-row-tools-inspector-sidebar",
         "product.haven-dashboard-ui.customisation-freshness-generative",
         "product.haven-explore-ui.explore-newtab-modes-background-persistence",
+        "product.haven-host-menus-ui.profile-menu-program-policy-notifications-settings",
         "product.haven-library-ui.composition-open-favourites-availability-search"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -1959,12 +1982,16 @@
       "blocked_by_decisions": [
         "OWN-REQ-02349"
       ],
-      "status": "BLOCKED_OWNER_DECISION",
+      "status": "IN_PROGRESS",
       "covered_requirement_count": 47,
-      "foundation_runtime_verified_requirements": [],
-      "remaining_requirement_count": 47,
-      "evidence_checks": [],
-      "note": "Blocked on the recorded owner decision(s); no assumption made."
+      "foundation_runtime_verified_requirements": [
+        "V10-REQ-02347"
+      ],
+      "remaining_requirement_count": 46,
+      "evidence_checks": [
+        "haven.host-menus-preferences-responsive"
+      ],
+      "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
     {
       "task_id": "WP-APP-CONVERSATIONS-IA-NAV",
@@ -37978,9 +38005,11 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "haven.host-menus-preferences-responsive"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02339",
@@ -37989,9 +38018,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
+      "evidence_checks": [
+        "haven.host-menus-preferences-responsive",
+        "product.haven-host-menus-ui.profile-menu-program-policy-notifications-settings"
+      ],
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02340",
@@ -38000,9 +38032,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
+      "evidence_checks": [
+        "haven.host-menus-preferences-responsive",
+        "product.haven-host-menus-ui.profile-menu-program-policy-notifications-settings"
+      ],
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02341",
@@ -38011,9 +38046,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
+      "evidence_checks": [
+        "haven.host-menus-preferences-responsive",
+        "product.haven-host-menus-ui.profile-menu-program-policy-notifications-settings"
+      ],
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02342",
@@ -38022,9 +38060,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
+      "evidence_checks": [
+        "haven.host-menus-preferences-responsive",
+        "product.haven-host-menus-ui.profile-menu-program-policy-notifications-settings"
+      ],
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02343",
@@ -38033,9 +38074,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
+      "evidence_checks": [
+        "haven.host-menus-preferences-responsive",
+        "product.haven-host-menus-ui.profile-menu-program-policy-notifications-settings"
+      ],
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02344",
@@ -38044,9 +38088,11 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "haven.host-menus-preferences-responsive"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02345",
@@ -38055,9 +38101,11 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "haven.host-menus-preferences-responsive"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02346",
@@ -38066,9 +38114,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
+      "evidence_checks": [
+        "haven.host-menus-preferences-responsive",
+        "product.haven-host-menus-ui.profile-menu-program-policy-notifications-settings"
+      ],
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02347",
@@ -38077,9 +38128,11 @@
       "owning_capability": "CAP-SPACES",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "haven.host-menus-preferences-responsive"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02348",
@@ -46919,6 +46972,74 @@
       "No-results state was exercised at the library fragment contract level in the runtime check; actual no-results UI with accessible items was not reached because the underlying source index failed.",
       "Connected-project hub presentation (V10-REQ-02331) remains foundation-runtime verified only; it was not integrated into a hub production surface in this slice.",
       "Actual artifact opening through owning apps, real favourite mutation, shared item revocation and real narrow layout of the V10 panel were not exercised in this UI run.",
+      "Complete requirement acceptance and independent QA verification remain pending."
+    ]
+  },
+  "product_host_hostmenus_verification": {
+    "schema": "9to1.v10.1.product-host-verification/1.0",
+    "workflowId": "product.haven-host-menus-ui.profile-menu-program-policy-notifications-settings",
+    "verifiedAt": "2026-12-25T09:02:31.775408+00:00",
+    "product": "Haven desktop (9to1), source-built Release from branch v10.1-shared-foundations under private Xvfb :97 1440x920x24 (and resized 900x700) with Openbox; shared desktop and other workers' displays untouched",
+    "profile": "disposable HOME=/tmp/opencode/haven-hostmenus-home and HAVEN_DATA_DIR=/tmp/opencode/haven-hostmenus-profile",
+    "build": {
+      "command": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release -m:4 --nologo",
+      "result": "OK",
+      "exit_code": 0,
+      "warning_count": 1,
+      "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
+      "log": "docs/development/v10.1/evidence/product-haven-host-menus/desktop-release-build.txt"
+    },
+    "integration": {
+      "productService": "V10HostMenusService.ApplyAsync consumes canonical V10Runtime.HavenHostMenus",
+      "productionSurface": "Actual production Haven host chrome profile menu in BrowseWorkspace.cui / BrowseNativeWorkspace, not a Settings card",
+      "cui": "9to1 Workspace/Browse/NativeUI/UI/BrowseWorkspace.cui (BrowseV10HostMenusPanel inside BrowseProfileMenu)",
+      "context": "SharedHostContext implements optional IHavenHostMenusContext (Haven.Application) and builds projection from canonical V10 host-menus view plus actual ModelInfo, NotificationsUnreadCount and profile identity; never invents available telemetry",
+      "wiring": "Registered V10HostMenusService in App.axaml.cs; RefreshHostMenusAsync refreshes canonical state; profile-menu open triggers refresh; Refresh host menus command handled as retained shared-control operation",
+      "defectFixed": "Initial integration read Avalonia host state after ConfigureAwait(false) and surfaced a real cross-thread InvalidOperationException in the panel; fixed by capturing model/unread/profile on the UI thread before awaiting canonical runtime and resuming on UI context. Final run log free of exception/failure lines."
+    },
+    "workflow": [
+      "Launched source-built Haven Release with fresh disposable profile under private Xvfb :97 + Openbox; clicked Continue locally; the real host chrome Apps page opened.",
+      "Clicked the real account/profile avatar in production host chrome: actual production BrowseProfileMenu opened as an anchored overlay showing real account/switch-users/notifications/back/forward/reload/automations/web tools/settings/close controls and the new V10 Host menus and preferences panel.",
+      "V10 panel rendered canonical anchored-panel policy (float anchored to profile-trigger, available viewport position, avoid floating controls, no permanent sidebar/narrowing, internal scroll), profile/resources contract (account menu items incl. 9to1 Apps, resource monitor actual model state Unknown, generation speed/memory/freshness Unknown explicitly marked unknown), model control actual route Unknown with shared picker/no fixture loaded-model claim, notifications actual unread 0 and attention-only/revoked-source contract, settings groups General/Bookmarks/History/Keyboard Shortcuts/Performance with Local owner/Appearance Layout delegation, keyboard/focus no-double-dispatch/rebind/reserved-bindings summary, responsive labelled-overflow/floating-layer summary, customisation/recovery scoped undo/authored-preservation summary and Shared Home workflow/permission/failure/negative cases. Screenshot host-menus-profile.png and scrolled host-menus-profile-scrolled.png.",
+      "Scrolled the real profile menu internally to the bottom: long panel scrolled and exposed the V10 outcome line 'Host menus refreshed for OpenProfileMenu for Account/User.' and the Refresh host menus button. Screenshot host-menus-profile-scrolled.png.",
+      "Activated Refresh host menus: retained shared-control operation refreshed canonical V10 state (menu dismissed by shared-control open behaviour, matching other shared host surfaces). Reopening the real profile menu reloaded canonical state with refreshed outcome. Screenshot host-menus-profile-scrolled.png.",
+      "Activated Notifications inside the real profile menu: shared notification list opened with actual unread state 'You're all caught up' and Close control. Screenshot host-menus-notifications.png.",
+      "Closed notifications and clicked the real compact Choose model control: shared Model Picker opened with Inference/Vision/Voice and 'Choose a model', Reasoning 'Unavailable' (no illustrative loaded model or context claimed). Screenshot host-menus-model.png.",
+      "Resized the real window to 900x700: address bar remained usable, trailing host controls stayed reachable, and opening the profile menu kept the anchored V10 panel within viewport bounds with internal vertical scrolling. Screenshot host-menus-narrow-profile.png.",
+      "Closed the menu, killed and relaunched against the same profile, reopened the real profile menu: production chrome and canonical V10 host-menus panel reloaded with no exception/failure lines in the run log. Screenshot host-menus-relaunch-profile.png."
+    ],
+    "observed": {
+      "realProductionProfileMenuRendered": true,
+      "v10HostMenusPanelRenderedInProductionProfileMenu": true,
+      "anchoredPanelInternalScrollObserved": true,
+      "actualModelStateAndUnknownTelemetryRenderedTruthfully": true,
+      "canonicalModelControlOpenedSharedPicker": true,
+      "canonicalNotificationsOpenedSharedListActualUnread": true,
+      "refreshHostMenusRetainedOperationOutcome": true,
+      "narrow900x700ProfileMenuInsideViewportInternalScroll": true,
+      "relaunchReloadedProductionHostChromeAndV10Panel": true,
+      "finalDesktopLogFreeOfExceptionOrFailure": true
+    },
+    "screenshots": [
+      "host-menus-profile.png",
+      "host-menus-profile-scrolled.png",
+      "host-menus-notifications.png",
+      "host-menus-model.png",
+      "host-menus-narrow-profile.png",
+      "host-menus-relaunch-profile.png"
+    ],
+    "mappedRequirements": [
+      "V10-REQ-02339",
+      "V10-REQ-02340",
+      "V10-REQ-02341",
+      "V10-REQ-02342",
+      "V10-REQ-02343",
+      "V10-REQ-02346"
+    ],
+    "limitations": [
+      "Only the named UI subset was exercised: production profile menu, anchored V10 panel/internal scroll, truthful actual model/unknown telemetry, shared model picker opening, shared notifications list actual unread/empty state, narrow 900x700 menu placement and relaunch.",
+      "9to1 Apps shared launcher direct-new-tab, real notification item selection/read/dismiss and missing/revoked destination outcome were not exercised in this run because the fresh profile had no notifications and the launcher was not activated; they remain canonical runtime-contract verified only.",
+      "Settings \u2192 9to1 Haven actual grouped page navigation, Keyboard Shortcuts rebind/conflict/reserved-binding flows, mobile floating bottom navigation/switch/swipe, Dashboard widget add/resize/remove/pin/Briefing disconnect/Library owning-app open, and customisation scoped undo/runtime editor flows were not exercised in this UI run; their requirements remain foundation-runtime verified only.",
       "Complete requirement acceptance and independent QA verification remain pending."
     ]
   }

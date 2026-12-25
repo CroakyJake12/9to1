@@ -60,6 +60,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     private string _groupName = "Research";
     private string _address, _find = string.Empty, _historyQuery = string.Empty, _status;
     private bool _addressDraft, _busy, _ready, _disposed, _toolsOpen, _profileMenuOpen, _manageUsersOpen;
+    private HavenHostMenusProjection? _hostMenus;
+    private string _hostMenusOutcome = "Open the profile menu to load the canonical V10 host-menus state.";
     private bool _wideHostChrome, _headerExtrasVisible;
     private (Color Text, Color SecondaryText, Color SelectedSurface, Color SelectedText, Color InactiveSurface)? _hostTabColours;
     private volatile bool _retiring;
@@ -295,6 +297,19 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     window.UsedUnits, window.LimitUnits)).ToArray() ?? [],
             "AutomationNote" => "Web automations are unavailable in this session.",
             "ShowAutomationNote" => profileData?.Automations is null,
+            "V10HostMenusAvailable" => _hostContext is IHavenHostMenusContext,
+            "V10HostMenusStatus" => _hostMenus?.Status ?? "Canonical V10 host-menus state has not loaded yet.",
+            "V10HostMenusAnchoredPanels" => _hostMenus?.AnchoredPanels ?? string.Empty,
+            "V10HostMenusProfileResources" => _hostMenus?.ProfileResources ?? string.Empty,
+            "V10HostMenusModelControl" => _hostMenus?.ModelControl ?? string.Empty,
+            "V10HostMenusNotifications" => _hostMenus?.Notifications ?? string.Empty,
+            "V10HostMenusSettings" => _hostMenus?.Settings ?? string.Empty,
+            "V10HostMenusKeyboardFocus" => _hostMenus?.KeyboardFocus ?? string.Empty,
+            "V10HostMenusResponsive" => _hostMenus?.Responsive ?? string.Empty,
+            "V10HostMenusCustomisation" => _hostMenus?.Customisation ?? string.Empty,
+            "V10HostMenusSharedWorkflow" => _hostMenus?.SharedWorkflow ?? string.Empty,
+            "V10HostMenusOutcome" => _hostMenusOutcome,
+            "V10HostMenusRefreshAvailable" => _hostContext is IHavenHostMenusContext && IsReady && !_busy,
             "AllowPopups" => SelectedWebPopupsAllowed(_snapshot),
             "WebToolsChevron" => _toolsOpen ? "▾" : "▸",
             "DownloadOpenStatus" => _downloadFilesStatus,
@@ -453,6 +468,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.OpenManageUsers" => true,
             "9to1.Browse.CloseManageUsers" => _manageUsersOpen,
             "9to1.Browse.OpenWebAutomations" => (_hostContext as IHavenProfileDataContext)?.Automations is not null,
+            "9to1.Haven.RefreshHostMenus" => _hostContext is IHavenHostMenusContext,
             "9to1.Browse.SignOut" => false,
             _ => false
         };
@@ -761,7 +777,10 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.ToggleProfileMenu":
                     var wasOpen = _profileMenuOpen || _manageUsersOpen;
                     CloseTabSearch(restoreFocus: false); _windowMenuOpen = false;
-                    _manageUsersOpen = false; _profileMenuOpen = !wasOpen; break;
+                    _manageUsersOpen = false; _profileMenuOpen = !wasOpen;
+                    if (_profileMenuOpen && _hostContext is IHavenHostMenusContext menus)
+                        await RefreshV10HostMenusAsync(menus, "OpenProfileMenu", token);
+                    break;
                 case "9to1.Browse.CloseProfileMenu": DismissTransientMenus(); break;
                 case "9to1.Browse.OpenManageUsers": CloseTabSearch(restoreFocus: false); _windowMenuOpen = false;
                     _manageUsersOpen = true; _profileMenuOpen = false; break;
@@ -1387,6 +1406,31 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
 
     /// <summary>Builds the genuine usage-window label only from renderable (real) windows;
     /// unknown/absent windows are never invented.</summary>
+    private async Task RefreshV10HostMenusAsync(IHavenHostMenusContext menus, string action, CancellationToken token)
+    {
+        try
+        {
+            var projection = await menus.RefreshHostMenusAsync(action, token);
+            if (projection is { Available: true })
+            {
+                _hostMenus = projection;
+                _hostMenusOutcome = projection.LastOutcome;
+            }
+            else
+            {
+                _hostMenusOutcome = "V10 host menus owner is unavailable in this session.";
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            _hostMenusOutcome = "Host-menus refresh was cancelled; previous host controls remain available.";
+        }
+        catch (Exception failure)
+        {
+            _hostMenusOutcome = "Host-menus refresh failed: " + failure.Message;
+        }
+    }
+
     private static string ProfileUsageLabel(IHavenProfileDataContext? profileData)
     {
         if (profileData is null) return string.Empty;

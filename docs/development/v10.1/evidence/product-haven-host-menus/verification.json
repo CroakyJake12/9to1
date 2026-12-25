@@ -1,0 +1,68 @@
+{
+  "schema": "9to1.v10.1.product-host-verification/1.0",
+  "workflowId": "product.haven-host-menus-ui.profile-menu-program-policy-notifications-settings",
+  "verifiedAt": "2026-12-25T09:02:31.775408+00:00",
+  "product": "Haven desktop (9to1), source-built Release from branch v10.1-shared-foundations under private Xvfb :97 1440x920x24 (and resized 900x700) with Openbox; shared desktop and other workers' displays untouched",
+  "profile": "disposable HOME=/tmp/opencode/haven-hostmenus-home and HAVEN_DATA_DIR=/tmp/opencode/haven-hostmenus-profile",
+  "build": {
+    "command": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release -m:4 --nologo",
+    "result": "OK",
+    "exit_code": 0,
+    "warning_count": 1,
+    "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
+    "log": "docs/development/v10.1/evidence/product-haven-host-menus/desktop-release-build.txt"
+  },
+  "integration": {
+    "productService": "V10HostMenusService.ApplyAsync consumes canonical V10Runtime.HavenHostMenus",
+    "productionSurface": "Actual production Haven host chrome profile menu in BrowseWorkspace.cui / BrowseNativeWorkspace, not a Settings card",
+    "cui": "9to1 Workspace/Browse/NativeUI/UI/BrowseWorkspace.cui (BrowseV10HostMenusPanel inside BrowseProfileMenu)",
+    "context": "SharedHostContext implements optional IHavenHostMenusContext (Haven.Application) and builds projection from canonical V10 host-menus view plus actual ModelInfo, NotificationsUnreadCount and profile identity; never invents available telemetry",
+    "wiring": "Registered V10HostMenusService in App.axaml.cs; RefreshHostMenusAsync refreshes canonical state; profile-menu open triggers refresh; Refresh host menus command handled as retained shared-control operation",
+    "defectFixed": "Initial integration read Avalonia host state after ConfigureAwait(false) and surfaced a real cross-thread InvalidOperationException in the panel; fixed by capturing model/unread/profile on the UI thread before awaiting canonical runtime and resuming on UI context. Final run log free of exception/failure lines."
+  },
+  "workflow": [
+    "Launched source-built Haven Release with fresh disposable profile under private Xvfb :97 + Openbox; clicked Continue locally; the real host chrome Apps page opened.",
+    "Clicked the real account/profile avatar in production host chrome: actual production BrowseProfileMenu opened as an anchored overlay showing real account/switch-users/notifications/back/forward/reload/automations/web tools/settings/close controls and the new V10 Host menus and preferences panel.",
+    "V10 panel rendered canonical anchored-panel policy (float anchored to profile-trigger, available viewport position, avoid floating controls, no permanent sidebar/narrowing, internal scroll), profile/resources contract (account menu items incl. 9to1 Apps, resource monitor actual model state Unknown, generation speed/memory/freshness Unknown explicitly marked unknown), model control actual route Unknown with shared picker/no fixture loaded-model claim, notifications actual unread 0 and attention-only/revoked-source contract, settings groups General/Bookmarks/History/Keyboard Shortcuts/Performance with Local owner/Appearance Layout delegation, keyboard/focus no-double-dispatch/rebind/reserved-bindings summary, responsive labelled-overflow/floating-layer summary, customisation/recovery scoped undo/authored-preservation summary and Shared Home workflow/permission/failure/negative cases. Screenshot host-menus-profile.png and scrolled host-menus-profile-scrolled.png.",
+    "Scrolled the real profile menu internally to the bottom: long panel scrolled and exposed the V10 outcome line 'Host menus refreshed for OpenProfileMenu for Account/User.' and the Refresh host menus button. Screenshot host-menus-profile-scrolled.png.",
+    "Activated Refresh host menus: retained shared-control operation refreshed canonical V10 state (menu dismissed by shared-control open behaviour, matching other shared host surfaces). Reopening the real profile menu reloaded canonical state with refreshed outcome. Screenshot host-menus-profile-scrolled.png.",
+    "Activated Notifications inside the real profile menu: shared notification list opened with actual unread state 'You're all caught up' and Close control. Screenshot host-menus-notifications.png.",
+    "Closed notifications and clicked the real compact Choose model control: shared Model Picker opened with Inference/Vision/Voice and 'Choose a model', Reasoning 'Unavailable' (no illustrative loaded model or context claimed). Screenshot host-menus-model.png.",
+    "Resized the real window to 900x700: address bar remained usable, trailing host controls stayed reachable, and opening the profile menu kept the anchored V10 panel within viewport bounds with internal vertical scrolling. Screenshot host-menus-narrow-profile.png.",
+    "Closed the menu, killed and relaunched against the same profile, reopened the real profile menu: production chrome and canonical V10 host-menus panel reloaded with no exception/failure lines in the run log. Screenshot host-menus-relaunch-profile.png."
+  ],
+  "observed": {
+    "realProductionProfileMenuRendered": true,
+    "v10HostMenusPanelRenderedInProductionProfileMenu": true,
+    "anchoredPanelInternalScrollObserved": true,
+    "actualModelStateAndUnknownTelemetryRenderedTruthfully": true,
+    "canonicalModelControlOpenedSharedPicker": true,
+    "canonicalNotificationsOpenedSharedListActualUnread": true,
+    "refreshHostMenusRetainedOperationOutcome": true,
+    "narrow900x700ProfileMenuInsideViewportInternalScroll": true,
+    "relaunchReloadedProductionHostChromeAndV10Panel": true,
+    "finalDesktopLogFreeOfExceptionOrFailure": true
+  },
+  "screenshots": [
+    "host-menus-profile.png",
+    "host-menus-profile-scrolled.png",
+    "host-menus-notifications.png",
+    "host-menus-model.png",
+    "host-menus-narrow-profile.png",
+    "host-menus-relaunch-profile.png"
+  ],
+  "mappedRequirements": [
+    "V10-REQ-02339",
+    "V10-REQ-02340",
+    "V10-REQ-02341",
+    "V10-REQ-02342",
+    "V10-REQ-02343",
+    "V10-REQ-02346"
+  ],
+  "limitations": [
+    "Only the named UI subset was exercised: production profile menu, anchored V10 panel/internal scroll, truthful actual model/unknown telemetry, shared model picker opening, shared notifications list actual unread/empty state, narrow 900x700 menu placement and relaunch.",
+    "9to1 Apps shared launcher direct-new-tab, real notification item selection/read/dismiss and missing/revoked destination outcome were not exercised in this run because the fresh profile had no notifications and the launcher was not activated; they remain canonical runtime-contract verified only.",
+    "Settings \u2192 9to1 Haven actual grouped page navigation, Keyboard Shortcuts rebind/conflict/reserved-binding flows, mobile floating bottom navigation/switch/swipe, Dashboard widget add/resize/remove/pin/Briefing disconnect/Library owning-app open, and customisation scoped undo/runtime editor flows were not exercised in this UI run; their requirements remain foundation-runtime verified only.",
+    "Complete requirement acceptance and independent QA verification remain pending."
+  ]
+}
