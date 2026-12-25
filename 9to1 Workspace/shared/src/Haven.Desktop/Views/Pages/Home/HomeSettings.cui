@@ -15,6 +15,9 @@
     <Action name="SettingsV10HavenModeWeb" command="SettingsV10HavenMode" parameter="Web" />
     <Action name="SettingsV10HavenModeFiles" command="SettingsV10HavenMode" parameter="Files" />
     <Action name="SettingsV10HavenModeAsk" command="SettingsV10HavenMode" parameter="Ask" />
+    <Action name="SettingsV10ExploreSearchModeWeb" command="SettingsV10ExploreSearchMode" parameter="Web Search" />
+    <Action name="SettingsV10ExploreSearchModeAsk" command="SettingsV10ExploreSearchMode" parameter="Ask AI" />
+    <Action name="SettingsV10ExploreSearchModeContent" command="SettingsV10ExploreSearchMode" parameter="Search Your Content" />
   </Actions>
   <Theme Name="user_preference">
     <Page AccessibleName="Home Settings">
@@ -113,6 +116,37 @@
                 <Text id="home-settings-v10-haven-draft-status" Text="{Binding SettingsV10HavenDraftStatus}" FontSize="13" TextWrapping="Wrap" />
                 <Text id="home-settings-v10-haven-location" Text="{Binding SettingsV10HavenLocation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Text id="home-settings-v10-haven-document" Text="{Binding SettingsV10HavenDocument}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+              <Container id="home-settings-v10-explore" Type="Vertical Stack" CellGap="10" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
+                <Text Text="Explore and New Tab" FontSize="16" FontRole="SectionTitle" />
+                <Text Text="Unified Explore replaces the old New Tab and Explore pages; the clock and greeting are fixed page identity, not Dashboard widgets." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container Type="Vertical Stack" CellGap="2">
+                  <Text id="home-settings-v10-explore-greeting" Text="{Binding SettingsV10ExploreGreeting}" FontSize="17" FontWeight="650" TextWrapping="Wrap" />
+                  <Text id="home-settings-v10-explore-clock" Text="{Binding SettingsV10ExploreClock}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+                <Text Text="Page-level search modes above the central search field (distinct from the four-mode address bar):" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container id="home-settings-v10-explore-modes" Type="Wrap" CellGap="8">
+                  <Button id="home-settings-v10-explore-mode-web" Action="SettingsV10ExploreSearchModeWeb" Content="Web Search"
+                          Selected="{Binding SettingsV10ExploreWebSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
+                  <Button id="home-settings-v10-explore-mode-ask" Action="SettingsV10ExploreSearchModeAsk" Content="Ask AI"
+                          Selected="{Binding SettingsV10ExploreAskSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
+                  <Button id="home-settings-v10-explore-mode-content" Action="SettingsV10ExploreSearchModeContent" Content="Search Your Content"
+                          Selected="{Binding SettingsV10ExploreContentSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
+                </Container>
+                <Input id="home-settings-v10-explore-search" Type="Text" AccessibleName="Explore search draft" PlaceholderText="Search or describe what you need" MinHeight="38" />
+                <Button id="home-settings-v10-explore-submit" Action="SettingsV10ExploreSubmit" Content="Submit search" HorizontalAlignment="Left" />
+                <Text id="home-settings-v10-explore-status" Text="{Binding SettingsV10ExploreStatus}" FontSize="13" TextWrapping="Wrap" />
+                <Text id="home-settings-v10-explore-suggestions" Text="{Binding SettingsV10ExploreSuggestions}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-explore-shortcuts" Text="{Binding SettingsV10ExploreShortcuts}" FontSize="12" TextWrapping="Wrap" />
+                <Text id="home-settings-v10-explore-background" Text="{Binding SettingsV10ExploreBackgroundSummary}" FontSize="12" TextWrapping="Wrap" />
+                <Container id="home-settings-v10-explore-actions" Type="Wrap" CellGap="8">
+                  <Button id="home-settings-v10-explore-background-change" Action="SettingsV10ExploreBackground" Content="Change background" />
+                  <Button id="home-settings-v10-explore-background-unavailable" Action="SettingsV10ExploreUnavailableImage" Content="Try unavailable image" />
+                  <Button id="home-settings-v10-explore-use-prompt" Action="SettingsV10ExploreUseSuggestedPrompt" Content="Use suggested prompt" />
+                  <Button id="home-settings-v10-explore-shortcuts-edit" Action="SettingsV10ExploreEditShortcuts" Content="{Binding SettingsV10ExploreEditShortcutLabel}" />
+                </Container>
+                <Text id="home-settings-v10-explore-customisation" Text="{Binding SettingsV10ExploreCustomisation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-explore-migration" Text="{Binding SettingsV10ExploreMigration}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
               <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="16">
                 <Container Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">

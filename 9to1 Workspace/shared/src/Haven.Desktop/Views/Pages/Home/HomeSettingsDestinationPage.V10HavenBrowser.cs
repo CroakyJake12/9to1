@@ -29,12 +29,22 @@ internal sealed partial class HomeSettingsDestinationPage
     private HavenNewTabSidebarView? _v10HavenSidebar;
     private readonly List<string> _v10HavenSidebarRemoved = [];
     private string _v10HavenDisplayedUrl = "https://example.org/article";
+    private readonly TextBox _v10ExploreDraft = new() { Name = "home-settings-v10-explore-search" };
+    private string _v10ExploreSearchMode = "Web Search";
+    private string _v10ExploreDraftText = "water cycle";
+    private string _v10ExploreBackground = "Gradient: Ocean dawn";
+    private bool _v10ExploreEditShortcuts;
+    private string? _v10ExploreMessage;
+    private HavenExploreNewTabView? _v10Explore;
 
     private static bool IsV10HavenBrowserCommand(string command) => command is
         "SettingsV10HavenRefresh" or "SettingsV10HavenMode" or "SettingsV10HavenSubmit" or
         "SettingsV10HavenBack" or "SettingsV10HavenForward" or "SettingsV10HavenReload" or
         "SettingsV10HavenBookmark" or "SettingsV10HavenTools" or "SettingsV10HavenInspect" or
-        "SettingsV10HavenSidebar" or "SettingsV10HavenSidebarRemove" or "SettingsV10HavenSidebarRestore";
+        "SettingsV10HavenSidebar" or "SettingsV10HavenSidebarRemove" or "SettingsV10HavenSidebarRestore" or
+        "SettingsV10ExploreSearchMode" or "SettingsV10ExploreSubmit" or "SettingsV10ExploreBackground" or
+        "SettingsV10ExploreUnavailableImage" or "SettingsV10ExploreEditShortcuts" or
+        "SettingsV10ExploreUseSuggestedPrompt";
 
     private void RegisterV10HavenBrowserControls()
     {
@@ -42,6 +52,10 @@ internal sealed partial class HomeSettingsDestinationPage
         _v10HavenAddress.Text = _v10HavenText;
         _v10HavenAddress.TextChanged += (_, _) => _v10HavenText = _v10HavenAddress.Text ?? string.Empty;
         _loader.BindAuthoredControl("home-settings-v10-haven-address", _ => _v10HavenAddress);
+        AutomationProperties.SetName(_v10ExploreDraft, "Explore search draft");
+        _v10ExploreDraft.Text = _v10ExploreDraftText;
+        _v10ExploreDraft.TextChanged += (_, _) => _v10ExploreDraftText = _v10ExploreDraft.Text ?? string.Empty;
+        _loader.BindAuthoredControl("home-settings-v10-explore-search", _ => _v10ExploreDraft);
     }
 
     private bool V10HavenBrowserActionAvailable(string command)
@@ -52,13 +66,15 @@ internal sealed partial class HomeSettingsDestinationPage
             "SettingsV10HavenRefresh" or "SettingsV10HavenMode" or "SettingsV10HavenSubmit" or
             "SettingsV10HavenBack" or "SettingsV10HavenForward" or "SettingsV10HavenReload" or
             "SettingsV10HavenBookmark" or "SettingsV10HavenTools" or "SettingsV10HavenInspect" or
-            "SettingsV10HavenSidebar" or "SettingsV10HavenSidebarRemove" or "SettingsV10HavenSidebarRestore";
+            "SettingsV10HavenSidebar" or "SettingsV10HavenSidebarRemove" or "SettingsV10HavenSidebarRestore" or
+            "SettingsV10ExploreSearchMode" or "SettingsV10ExploreSubmit" or "SettingsV10ExploreBackground" or
+            "SettingsV10ExploreUnavailableImage" or "SettingsV10ExploreEditShortcuts" or
+        "SettingsV10ExploreUseSuggestedPrompt";
     }
 
     private HavenAddressRequest BuildV10AddressRequest(string action, bool? bookmarked = null)
     {
-        var text = _v10HavenAddress.Text ?? _v10HavenText;
-        _v10HavenText = text;
+        var text = _v10HavenText;
         var missing = text.Contains("missing", StringComparison.OrdinalIgnoreCase);
         var exploreDestination = text.Contains("youtube", StringComparison.OrdinalIgnoreCase)
             ? "https://youtube.com" : "app://Games";
@@ -98,8 +114,43 @@ internal sealed partial class HomeSettingsDestinationPage
         IReadOnlyList<string>? removed = null, string action = "OpenNewTabSidebar") =>
         new(action, TabId: "tab-new", RemovedEntries: removed ?? _v10HavenSidebarRemoved);
 
-    private Task RunV10HavenBrowserActionAsync(string command, object? parameter, CancellationToken caller) =>
-        _work.RunAsync(async original =>
+    private HavenExploreNewTabRequest BuildV10ExploreRequest(string searchMode, string action = "ExploreNewTab")
+    {
+        var now = DateTime.Now;
+        var period = now.Hour < 12 ? "Morning" : now.Hour < 18 ? "Afternoon" : "Evening";
+        var greeting = "Good " + period.ToLowerInvariant();
+        var draft = _v10ExploreDraftText;
+        return new HavenExploreNewTabRequest(
+            Action: action,
+            TabId: "tab-new",
+            LocalTime: now.ToString("HH:mm"),
+            LocalDate: now.ToString("dddd d MMMM yyyy"),
+            LocalTimePeriod: period,
+            Greeting: greeting,
+            SelectedWelcome: "What should we work on?",
+            PreviousWelcome: "Ready when you are",
+            CurrentSearchMode: searchMode,
+            SearchDraft: draft.Length == 0 ? " " : draft,
+            SelectedBackground: _v10ExploreBackground,
+            BackgroundPreview: $"Preview: {_v10ExploreBackground}",
+            UnavailableImageFallback: "Recoverable fallback: keep previous background with Change background and Retry");
+    }
+
+    private Task RunV10HavenBrowserActionAsync(string command, object? parameter, CancellationToken caller)
+    {
+        // Snapshot UI-owned draft values on the dispatcher thread before any await;
+        // continuations may run on a worker thread and must never touch Avalonia controls.
+        _v10HavenText = _v10HavenAddress.Text ?? _v10HavenText;
+        _v10ExploreDraftText = _v10ExploreDraft.Text ?? _v10ExploreDraftText;
+        var suggestedPromptDraft = command == "SettingsV10ExploreUseSuggestedPrompt"
+            ? (_v10Explore?.AskModeSuggestions.FirstOrDefault() ?? "Summarise this project")
+            : _v10ExploreDraftText;
+        if (command == "SettingsV10ExploreUseSuggestedPrompt")
+        {
+            _v10ExploreDraftText = suggestedPromptDraft;
+            _v10ExploreDraft.Text = suggestedPromptDraft;
+        }
+        return _work.RunAsync(async original =>
         {
             var service = V10HavenBrowser ?? throw new InvalidOperationException("The V10 Haven browser owner is unavailable.");
             var generation = _generation;
@@ -152,6 +203,11 @@ internal sealed partial class HomeSettingsDestinationPage
                         BuildV10InspectorRequest(), token));
                     var sidebar = await original.AwaitAsync(service.ApplyNewTabSidebarAsync(
                         BuildV10SidebarRequest(), token));
+                    var explorePreferences = await original.AwaitAsync(service.ReadExplorePreferencesAsync(token));
+                    _v10ExploreBackground = explorePreferences.Background;
+                    _v10ExploreSearchMode = explorePreferences.SearchMode;
+                    var explore = await original.AwaitAsync(service.ApplyExploreNewTabAsync(
+                        BuildV10ExploreRequest(_v10ExploreSearchMode), token));
                     if (!original.IsAcceptedPublicationCurrent) return;
                     original.RunAcceptedPublicationCallback(() =>
                     {
@@ -160,8 +216,10 @@ internal sealed partial class HomeSettingsDestinationPage
                         _v10HavenTools = tools;
                         _v10HavenInspector = inspector;
                         _v10HavenSidebar = sidebar;
+                        _v10Explore = explore;
                         _v10HavenBookmarked = row.BookmarkSaved;
                         _v10HavenMessage = "Haven browser controls loaded from the shared V10 runtime: address row, browser content, tools, inspector and New Tab sidebar.";
+                        _v10ExploreMessage = $"Explore loaded with persisted background {_v10ExploreBackground} and search mode {_v10ExploreSearchMode}.";
                         RefreshV10HavenBrowserPresentation();
                     });
                     return;
@@ -287,6 +345,76 @@ internal sealed partial class HomeSettingsDestinationPage
                     return;
                 }
 
+                if (command is "SettingsV10ExploreSearchMode" or "SettingsV10ExploreSubmit" or
+                    "SettingsV10ExploreBackground" or "SettingsV10ExploreUnavailableImage" or
+                    "SettingsV10ExploreEditShortcuts" or "SettingsV10ExploreUseSuggestedPrompt")
+                {
+                    if (command == "SettingsV10ExploreUseSuggestedPrompt")
+                    {
+                        _v10ExploreSearchMode = "Ask AI";
+                        _v10ExploreDraftText = suggestedPromptDraft;
+                    }
+                    if (command == "SettingsV10ExploreSearchMode")
+                    {
+                        _v10ExploreSearchMode = parameter as string is "Web Search" or "Ask AI" or "Search Your Content"
+                            ? (string)parameter! : "Web Search";
+                    }
+                    if (command == "SettingsV10ExploreBackground")
+                    {
+                        _v10ExploreBackground = _v10ExploreBackground switch
+                        {
+                            "Gradient: Ocean dawn" => "Solid: Midnight",
+                            "Solid: Midnight" => "Abstract: Aurora",
+                            _ => "Gradient: Ocean dawn"
+                        };
+                    }
+                    if (command == "SettingsV10ExploreEditShortcuts") _v10ExploreEditShortcuts = !_v10ExploreEditShortcuts;
+                    if (command is "SettingsV10ExploreSearchMode" or "SettingsV10ExploreSubmit" or
+                        "SettingsV10ExploreBackground" or "SettingsV10ExploreUseSuggestedPrompt")
+                    {
+                        await original.AwaitAsync(service.SaveExplorePreferencesAsync(
+                            _v10ExploreBackground, _v10ExploreSearchMode, token));
+                    }
+                    var explore = await original.AwaitAsync(service.ApplyExploreNewTabAsync(
+                        BuildV10ExploreRequest(_v10ExploreSearchMode, command), token));
+                    if (!original.IsAcceptedPublicationCurrent) return;
+                    original.RunAcceptedPublicationCallback(() =>
+                    {
+                        _v10Explore = explore;
+                        var draft = explore.SearchDraft;
+                        var suggestions = explore.CurrentSearchMode switch
+                        {
+                            "Web Search" => explore.WebModeSuggestions,
+                            "Ask AI" => explore.AskModeSuggestions,
+                            _ => explore.ContentModeSuggestions
+                        };
+                        _v10ExploreMessage = command switch
+                        {
+                            "SettingsV10ExploreSearchMode" =>
+                                $"{explore.CurrentSearchMode} selected; typed text \"{draft}\" preserved without auto-submit. Suggestions: {string.Join(", ", suggestions)}.",
+                            "SettingsV10ExploreSubmit" => explore.CurrentSearchMode switch
+                            {
+                                "Web Search" when draft.StartsWith("http", StringComparison.OrdinalIgnoreCase) =>
+                                    $"Web Search opened valid URL {draft}.",
+                                "Web Search" => $"Web Search used the selected search engine for \"{draft}\".",
+                                "Ask AI" => $"Ask AI submitted \"{draft}\" to the appropriate AI entry point.",
+                                _ => $"Search Your Content searched permitted files, projects, conversations and resources for \"{draft}\"."
+                            },
+                            "SettingsV10ExploreBackground" =>
+                                $"Background changed to {explore.SelectedBackground} and persisted across New Tabs and restarts. Preview: {explore.BackgroundPreview}.",
+                            "SettingsV10ExploreUnavailableImage" =>
+                                $"Image unavailable; kept {explore.SelectedBackground}. Recoverable fallback: Change background or Retry. Preview: {explore.BackgroundPreview}.",
+                            "SettingsV10ExploreUseSuggestedPrompt" => SetExploreSuggestedPrompt(explore.SearchDraft),
+                            _ when _v10ExploreEditShortcuts =>
+                                "Shortcut edit mode enabled: trailing menu and movement controls shown without covering labels; Remove shortcut removes placement only.",
+                            _ => "Shortcut edit mode closed; shortcut cards return to opening their targets."
+                        };
+                        _v10HavenMessage = _v10ExploreMessage;
+                        RefreshV10HavenBrowserPresentation();
+                    });
+                    return;
+                }
+
                 throw new InvalidOperationException("Unknown Haven browser action.");
             }
             catch (OperationCanceledException) { throw; }
@@ -315,6 +443,13 @@ internal sealed partial class HomeSettingsDestinationPage
                 }
             }
         });
+    }
+
+    private string SetExploreSuggestedPrompt(string draft)
+    {
+        _v10ExploreDraftText = draft;
+        return $"Suggested prompt \"{draft}\" placed in the editable Ask AI draft; not executed.";
+    }
 
     private void RefreshV10HavenBrowserPresentation()
     {
@@ -341,6 +476,18 @@ internal sealed partial class HomeSettingsDestinationPage
             _bindings.Set("SettingsV10HavenModeWebSelected", false);
             _bindings.Set("SettingsV10HavenModeFilesSelected", false);
             _bindings.Set("SettingsV10HavenModeAskSelected", false);
+            _bindings.Set("SettingsV10ExploreStatus", string.Empty);
+            _bindings.Set("SettingsV10ExploreClock", string.Empty);
+            _bindings.Set("SettingsV10ExploreGreeting", string.Empty);
+            _bindings.Set("SettingsV10ExploreSuggestions", string.Empty);
+            _bindings.Set("SettingsV10ExploreShortcuts", string.Empty);
+            _bindings.Set("SettingsV10ExploreBackgroundSummary", string.Empty);
+            _bindings.Set("SettingsV10ExploreCustomisation", string.Empty);
+            _bindings.Set("SettingsV10ExploreMigration", string.Empty);
+            _bindings.Set("SettingsV10ExploreWebSelected", false);
+            _bindings.Set("SettingsV10ExploreAskSelected", false);
+            _bindings.Set("SettingsV10ExploreContentSelected", false);
+            _bindings.Set("SettingsV10ExploreEditShortcutLabel", "Edit shortcuts");
             return;
         }
 
@@ -373,6 +520,34 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("SettingsV10HavenSidebarSummary", _v10HavenSidebar is null
             ? "New Tab sidebar state has not been loaded yet."
             : $"Sidebar groups [{string.Join(" | ", _v10HavenSidebar.GroupSeparators)}] · effective [{string.Join(", ", _v10HavenSidebar.EffectiveEntries)}] · removed [{string.Join(", ", _v10HavenSidebar.RemovedEntries)}] · removal preserves data={_v10HavenSidebar.RemovalDoesNotDeleteDestinationOrData}");
+        var explore = _v10Explore;
+        _bindings.Set("SettingsV10ExploreStatus", _v10ExploreMessage ??
+            "Unified Explore greeting, search modes, shortcuts, background and migration state come from the shared V10 runtime.");
+        _bindings.Set("SettingsV10ExploreWebSelected", _v10ExploreSearchMode == "Web Search");
+        _bindings.Set("SettingsV10ExploreAskSelected", _v10ExploreSearchMode == "Ask AI");
+        _bindings.Set("SettingsV10ExploreContentSelected", _v10ExploreSearchMode == "Search Your Content");
+        _bindings.Set("SettingsV10ExploreEditShortcutLabel", _v10ExploreEditShortcuts ? "Done editing shortcuts" : "Edit shortcuts");
+        _bindings.Set("SettingsV10ExploreClock", explore is null
+            ? "Explore clock has not been loaded yet."
+            : $"{explore.LocalTime} · {explore.LocalDate}");
+        _bindings.Set("SettingsV10ExploreGreeting", explore is null
+            ? string.Empty
+            : $"{explore.Greeting} — {explore.SelectedWelcome}");
+        _bindings.Set("SettingsV10ExploreSuggestions", explore is null
+            ? "Suggestions have not been loaded yet."
+            : $"Suggestions for {explore.CurrentSearchMode}: {string.Join(" · ", explore.CurrentSearchMode switch { "Web Search" => explore.WebModeSuggestions, "Ask AI" => explore.AskModeSuggestions, _ => explore.ContentModeSuggestions })}");
+        _bindings.Set("SettingsV10ExploreShortcuts", explore is null
+            ? "Shortcut cards have not been loaded yet."
+            : $"Shortcuts: {string.Join(" | ", explore.ShortcutCards)} · {(_v10ExploreEditShortcuts ? "Edit mode: trailing menu and movement controls appear without covering labels." : "Activate a shortcut main area to open its target.")}");
+        _bindings.Set("SettingsV10ExploreBackgroundSummary", explore is null
+            ? "Background has not been loaded yet."
+            : $"Background: {explore.SelectedBackground} · {explore.BackgroundPreview} · persists across New Tabs and restarts={explore.BackgroundPersistsAcrossNewTabAndRestarts} · independent Dashboard layout={explore.IndependentDashboardWidgetLayoutRetained}");
+        _bindings.Set("SettingsV10ExploreCustomisation", explore is null
+            ? string.Empty
+            : "Customisation: no New Tab widget pickers, layout presets or widget configuration; shortcut and appearance controls retained; Dashboard exclusively owns configurable widgets; clock and greeting are fixed Explore identity; shortcut add/remove/edit/reorder keeps drag and keyboard alternatives and Dashboard-only widget resizing/placement.");
+        _bindings.Set("SettingsV10ExploreMigration", explore is null
+            ? string.Empty
+            : $"Migration: {string.Join(" | ", explore.LegacyRouteResolutions)} · existing shortcut/background preferences retained; underlying records preserved when retiring New Tab widgets; Dashboard settings and supported widgets remain; suggestions never fabricate unavailable sources.");
     }
 
     private void MaybeScheduleV10HavenBrowserLoad()
