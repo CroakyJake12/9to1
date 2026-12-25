@@ -540,6 +540,9 @@ public sealed partial class App
                     V10ActiveWork = _services.GetRequiredService<V10HavenActiveWorkService>(),
                     V10ScheduledWork = _services.GetRequiredService<V10ScheduledWorkService>(),
                     V10ContextualAgents = _services.GetRequiredService<V10ContextualAgentService>(),
+                    V10HavenBrowser = _services.GetRequiredService<V10HavenBrowserService>(),
+                    V10Assistant = _services.GetRequiredService<V10AssistantService>(),
+                    V10TeamVisibility = _services.GetRequiredService<V10TeamVisibilityService>(),
                     OpenPermissionReviewAsync = async token =>
                     {
                         await AdmitHomeSettingsAsync(request, token);
@@ -1530,7 +1533,8 @@ public sealed partial class App
                     ? (_boardWriteSource?.DiscardPreparedAsync(queuedBoard.Token) ?? Task.CompletedTask)
                     : boardRead.DiscardPreparedAsync(queuedBoard.Token));
                 return accepted;
-            }, source, theme, PrepareFilesNavigation);
+            }, source, theme, PrepareFilesNavigation,
+                v10Library: _services.GetRequiredService<V10LibraryService>());
             if (request.Address.ResourceSegments.SequenceEqual(new[] { "library", "boards" }, StringComparer.Ordinal))
             {
                 page.SetInitialQuery("files", "9to1 board document");

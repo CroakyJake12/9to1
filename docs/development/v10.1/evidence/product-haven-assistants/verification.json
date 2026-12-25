@@ -1,0 +1,62 @@
+{
+  "schema": "9to1.v10.1.product-host-verification/1.0",
+  "workflowId": "product.haven-assistants-ui.catalogue-config-proactivity-lifecycle",
+  "verifiedAt": "2026-12-25T10:58:30.702232+00:00",
+  "product": "Haven desktop (9to1), source-built Release from branch v10.1-shared-foundations under private Xvfb :97 1440x920x24 with Openbox; shared desktop and other workers' displays untouched",
+  "profile": "disposable HOME=/tmp/opencode/haven-assistant-settings-home and HAVEN_DATA_DIR=/tmp/opencode/haven-assistant-settings-profile",
+  "build": {
+    "command": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release -m:4 --nologo",
+    "result": "OK",
+    "exit_code": 0,
+    "warning_count": 1,
+    "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
+    "log": "docs/development/v10.1/evidence/product-haven-assistants/desktop-release-build.txt"
+  },
+  "integration": {
+    "productService": "V10AssistantService.ApplyAsync consumes canonical V10Runtime.SpacesAssistant",
+    "productionSurface": "Real production Assistants NativeUI CUI integration (AssistantsHome.cui panel via IAssistantsV10ContractSource supplied from NativeAssistantsDesktopPage) plus reachable production Haven Home Settings \u2192 Tabs & address Assistant contract integrity card",
+    "assistantsIntegration": "IAssistantsV10ContractSource in HavenOS.Assistants.NativeUI; V10AssistantContractSource supplied to AssistantsNativeCuiSurface and AssistantsCuiBindings; panel added to AssistantsHome.cui with refresh action",
+    "settingsIntegration": "HomeSettingsDestinationPage.V10HavenBrowser.cs consumes V10AssistantService; HomeSettings.cui renders home-settings-v10-assistant card with canonical contract fields and Refresh assistant contract action",
+    "realRouteObservation": "Navigating the real production Assistants route in the fresh disposable profile showed the genuine dependency refusal: 'Assistants is not ready in this Home profile. Complete setup and retry.' (installed Spaces package/root required). The compiled AssistantsHome panel could therefore not be reached in this profile; no fixture/state injection was used."
+  },
+  "workflow": [
+    "Launched source-built Haven Release with fresh disposable profile under private Xvfb :97 + Openbox; clicked Continue locally.",
+    "Clicked the real Assistants entry from production navigation: the real production Spaces/Assistants route opened and displayed the truthful dependency message 'Assistants is not ready in this Home profile. Complete setup and retry.' Screenshot assistants-route-setup-required.png.",
+    "Entered browse://home/settings/settings-haven-tabs-address in the production top address bar and pressed Enter; the real Settings \u2192 Tabs & address page loaded from the shared V10 runtime.",
+    "Scrolled the production Settings page to the Assistant contract integrity (V10) card: it rendered canonical Assistant contract state: catalogue cards three across wide/portrait-marker-name-role-state-context/separated Main row/Configure sliders + Conversations speech bubbles/Create Assistant plus/Manage dropdown/archived group/distinct from task; conversation compact identity row/Workspace right-pane button then icon ellipsis options menu/Workspace pane starts closed/remembers per Assistant/narrow dismissible overlay/Escape focus; configuration header identity+revision, unfilled Discard then filled Save definition tick, rounded accent tabs Identity/Resources/Memory & model/Proactivity, panel field orders, labels above soft inputs/focus outline, save validation/new revision/same identity/previous attributable, Discard only patch, shared owners Assistants/Specialists/Model Profiles/Spaces with reuse/distinct owner/revision/activation/scope, inherited-vs-overridden/effective restrictions and Basic/Advanced/Expert/specialist/model-role preservation; Proactivity Automatic starts panel first-row rule/scheduler help left + checkbox right, Trigger full-width, Scheduled time+Timezone row, Scope+Destination row, Quiet hours full-width, narrow stacking, missing-scheduler warning/inactive automatic execution, header Save, no unrelated access/no missed-event replay, eligible pending continuation; Lifecycle header identity/Current state panel, rounded badge then Pause/Disable/Archive/Delete dropdown, explanation box changes, filled Review + Make available when paused/disabled, centred confirmation identity/scope with X and Cancel-before-Confirm footer, Pause retains work/Disable prevents new automatic initiations/Archive discovery/Delete identity-private preserving shared; Secondary conversations One identity separate conversations panel, Main permanent badge/no ordinary Archive, secondary Rename/Archive visible after Open, New conversation title + filled Create conversation plus under same Assistant, separate Archived conversations Restore at right edge, opening restores own messages/unsent draft; outcome Aster logical State Ready, THR-04 persistent identities/ongoing goals, logical readiness not physical residency, all contract sections satisfied=True. Screenshots assistant-settings-card.png and assistant-settings-bottom.png.",
+    "Activated Refresh assistant contract: the card updated status to 'Assistant contract refreshed for Aster (def-rev-3) from the canonical V10 runtime.' while retaining all contract state. Screenshot assistant-settings-refreshed.png.",
+    "Killed and relaunched against the same profile, reopened the Tabs & address route and scrolled to the Assistant contract card: the production Settings surface and canonical Assistant contract state reloaded; final desktop log contained no exception/failure lines. Screenshot assistant-settings-relaunch.png."
+  ],
+  "observed": {
+    "realProductionAssistantsRouteDisplaysTruthfulSetupRequired": true,
+    "assistantsHomeV10CuiPanelIntegratedAndCompiled": true,
+    "assistantContractCardRenderedInProductionSettings": true,
+    "canonicalAllAssistantContractSectionsVisible": true,
+    "refreshAssistantContractActionUpdatedCanonicalOutcome": true,
+    "relaunchReloadedProductionSettingsAndAssistantContract": true,
+    "finalDesktopLogFreeOfExceptionOrFailure": true
+  },
+  "screenshots": [
+    "assistants-route-setup-required.png",
+    "assistant-settings-card.png",
+    "assistant-settings-bottom.png",
+    "assistant-settings-refreshed.png",
+    "assistant-settings-relaunch.png"
+  ],
+  "mappedRequirements": [
+    "V10-REQ-02368",
+    "V10-REQ-02369",
+    "V10-REQ-02370",
+    "V10-REQ-02371",
+    "V10-REQ-02372",
+    "V10-REQ-02373",
+    "V10-REQ-02374",
+    "V10-REQ-02375"
+  ],
+  "limitations": [
+    "The full Assistants Home page was not reachable in the fresh disposable profile because the real native dependency requires the installed Spaces package/root and reported 'Assistants is not ready in this Home profile. Complete setup and retry.'; no fixture/state injection was used.",
+    "The AssistantsHome.cui V10 panel integration (via IAssistantsV10ContractSource and V10AssistantContractSource) is compiled and wired but was not rendered in this profile; the rendered/exercised evidence is the real production Settings \u2192 Tabs & address Assistant contract card.",
+    "Actual Assistant creation, catalogue card/Configure/Conversations clicks, real configuration save/discard, proactivity scheduler save, lifecycle pause/disable/archive/delete confirmations and secondary conversation create/archive/restore flows were not exercised in this UI run; they remain canonical runtime-contract verified only.",
+    "Complete requirement acceptance and independent QA verification remain pending."
+  ]
+}

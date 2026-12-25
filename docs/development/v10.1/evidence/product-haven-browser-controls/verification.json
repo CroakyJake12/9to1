@@ -1,0 +1,76 @@
+{
+  "schema": "9to1.v10.1.product-host-verification/1.0",
+  "workflowId": "product.haven-browser-ui.address-row-tools-inspector-sidebar",
+  "verifiedAt": "2026-12-25T01:56:20.320046+00:00",
+  "product": "Haven desktop (9to1), source-built Release from branch v10.1-shared-foundations, run under private Xvfb :97 1440x920x24 with Openbox; shared desktop and other workers' displays untouched",
+  "profile": "disposable HOME=/tmp/opencode/haven-ui-home and HAVEN_DATA_DIR=/tmp/opencode/haven-ui-profile",
+  "build": {
+    "command": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release -m:4 --nologo",
+    "result": "OK",
+    "exit_code": 0,
+    "warning_count": 1,
+    "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
+    "log": "docs/development/v10.1/evidence/product-haven-browser-controls/desktop-release-build.txt"
+  },
+  "integration": {
+    "productService": "Haven.Desktop/Services/V10HavenBrowserService.cs consumes canonical V10Runtime services HavenAddressRow, HavenBrowserContent, HavenBrowserTools, HavenInspector and HavenNewTabSidebar through V10FoundationService.GetRuntimeAsync and runtime.OwnerContext",
+    "di": "Registered as singleton in App.axaml.cs and passed to HomeSettingsDestinationPage from App.UnifiedWorkspaceHost.cs",
+    "surface": "Settings -> 9to1 Haven -> General -> Tabs & address card",
+    "pagePartial": "Haven.Desktop/Views/Pages/Home/HomeSettingsDestinationPage.V10HavenBrowser.cs",
+    "cui": "Haven.Desktop/Views/Pages/Home/HomeSettings.cui (home-settings-v10-haven-browser)",
+    "title": "Tabs & address",
+    "description": "Controls for the active tab and address bar."
+  },
+  "workflow": [
+    "Launched source-built Haven Release with disposable profile under private Xvfb :97 + Openbox, clicked Continue locally, navigated to Settings and searched 'tabs address'.",
+    "Opened 9to1 Haven -> General -> Tabs & address. The card rendered 'Haven browser controls' and status 'Haven browser controls loaded from the shared V10 runtime: address row, browser content, tools, inspector and New Tab sidebar.'",
+    "Observed Explore selected, address draft 'I want to build a game', Submit draft/Back/Forward/Reload/Saved bookmark buttons, Location line 'Explore \u00b7 draft \"I want to build a game\" \u00b7 committed app://Write/water-cycle?rev=4', Document line 'water-cycle.md \u00b7 Saved \u00b7 primary action Save \u00b7 Labelled Tools disclosure', browser content summary, tools summary, HTML inspector summary and New Tab sidebar summary.",
+    "Clicked Web mode: selected treatment moved to Web, input still contained 'I want to build a game', status read 'Web mode selected; typed text \"I want to build a game\" preserved without navigating or submitting.'",
+    "Edited the draft to https://example.org/article and clicked Submit draft: status read 'Web submitted \"https://example.org/article\".' and the location line retained the Web draft.",
+    "Clicked the Saved bookmark button: label changed to '\u2606 Bookmark', status read 'Bookmark removed for https://example.org/article; target content remains unchanged.', and draft/location stayed intact.",
+    "Edited the draft to app://Write/missing and clicked Submit draft: status read 'Address not submitted. Missing destination: app://Write/missing; attempted text remains editable' while the input retained app://Write/missing.",
+    "Clicked Explore mode, edited the draft to YouTube and clicked Submit draft: status read 'Explore resolved \"YouTube\" to https://youtube.com and submitted.'",
+    "Clicked Reload: status read 'Reload: Circular arrow; becomes loading spinner/stop affordance during active page load. Cancel: Stops load where supported; retains last usable content or attempted destination'.",
+    "Scrolled to the lower cards and clicked Remove Dashboard: status read 'Dashboard removed from sidebar placement only; underlying data preserved. Effective entries: Explore, Briefing, Apps, Models, Assistants, Your Devices, Settings, Account.' and sidebar summary showed removed [Dashboard]. Clicked Restore defaults: status read 'Default New Tab sidebar restored: Explore, Briefing, Dashboard, Apps, Models, Assistants, Your Devices, Settings, Account.' and removed became [].",
+    "Clicked Inspect current page: status read 'Inspector loaded: https://example.org/article with 4 tree nodes and 2 read-only query results.'",
+    "Clicked Load Browser tools: status read 'Browser tools loaded: Engine, Developer tools, New tab, History, Bookmarks, Reload page, Browser settings.'",
+    "Relaunched the app against the same disposable profile and reopened Settings -> Tabs & address: the card loaded again from the shared runtime with default Explore draft and runtime summaries."
+  ],
+  "observed": {
+    "surfaceRendered": true,
+    "addressModesOrderedAndMarked": true,
+    "modeSwitchPreservedTypedText": true,
+    "modeSwitchDidNotNavigateOrSubmit": true,
+    "webSubmitAccepted": true,
+    "bookmarkToggleReflectedAndRetainedTarget": true,
+    "missingDestinationRetainedEditableText": true,
+    "exploreResolvedExampleToYoutube": true,
+    "reloadMessageExposedCircularStopAndCancelRetention": true,
+    "sidebarRemovalPreservedUnderlyingDefinition": true,
+    "sidebarRestoreReturnedDefaults": true,
+    "inspectorLoadedFromRuntime": true,
+    "browserToolsLoadedFromRuntime": true,
+    "relaunchReloadedRuntimeState": true
+  },
+  "screenshots": [
+    "haven-browser-controls-loaded.png",
+    "haven-browser-mode-web.png",
+    "haven-browser-web-submitted.png",
+    "haven-browser-bookmark-removed.png",
+    "haven-browser-missing-destination.png",
+    "haven-browser-explore-youtube.png",
+    "haven-browser-reload.png",
+    "haven-browser-inspector-loaded.png",
+    "haven-browser-tools-loaded.png",
+    "haven-browser-sidebar-removed.png",
+    "haven-browser-sidebar-restored.png",
+    "haven-browser-relaunch-loaded.png"
+  ],
+  "limitations": [
+    "This is a real Haven desktop Settings/Tabs & address surface backed by canonical V10 runtime services, not the full production browser chrome or full History/Bookmarks/Inspector/New Tab pages.",
+    "No network page or web renderer was launched; browser content, tools, inspector and sidebar state were projected from the canonical services.",
+    "Not exercised in this workflow: Files/Ask mode buttons (rendered but not clicked), Back/Forward buttons, full browser tools submenu navigation, history clear, bookmark manager, full inspector tree/query interaction, target-change reauthorisation, engine selection, split-view resizing, sidebar custom/pre-built tab add, narrow overflow, and persistence of sidebar removal across relaunch.",
+    "Sidebar removal and bookmark/draft changes are in-memory UI/runtime request state; no persistence across restart is claimed. Relaunch restored runtime defaults.",
+    "This is a named product-UI subset only; complete acceptance of each requirement and independent QA verification remain pending."
+  ]
+}

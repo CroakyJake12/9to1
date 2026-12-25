@@ -18,7 +18,7 @@ public sealed partial class BrowseNativeWorkspace
 {
     private bool IsHavenSharedCommand(string command) => command is
         "9to1.Haven.OpenModel" or "9to1.Haven.OpenNotifications" or "9to1.Haven.OpenProfile"
-        or "9to1.Browse.OpenWebAutomations";
+        or "9to1.Haven.RefreshHostMenus" or "9to1.Browse.OpenWebAutomations";
 
     /// <summary>Runs one shared rail open as a retained original operation inside the same
     /// logical-driver invocation guard as ordinary commands, so a reentrant provider calling
@@ -35,6 +35,17 @@ public sealed partial class BrowseNativeWorkspace
             if (command == "9to1.Browse.RunPageCommand")
             {
                 await RunPageCommandAsync(parameter, token);
+                return;
+            }
+            if (command == "9to1.Haven.RefreshHostMenus")
+            {
+                if (_hostContext is IHavenHostMenusContext menus)
+                    await RefreshV10HostMenusAsync(menus, "RefreshHostMenus", token);
+                else
+                {
+                    _hostMenusOutcome = "V10 host menus owner is unavailable in this session.";
+                    Changed();
+                }
                 return;
             }
             var context = _hostContext;
@@ -100,6 +111,7 @@ public sealed partial class BrowseNativeWorkspace
         "9to1.Haven.OpenModel" => _hostContext?.ModelSupported == true,
         "9to1.Haven.OpenNotifications" => _hostContext?.NotificationsSupported == true,
         "9to1.Haven.OpenProfile" => _hostContext?.ProfileSupported == true,
+        "9to1.Haven.RefreshHostMenus" => _hostContext is IHavenHostMenusContext,
         _ => null
     };
 }

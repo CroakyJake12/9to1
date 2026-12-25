@@ -1,0 +1,75 @@
+{
+  "schema": "9to1.v10.1.product-host-verification/1.0",
+  "workflowId": "product.haven-dashboard-ui.layout-attention-continue-progress",
+  "verifiedAt": "2026-12-25T04:29:06.361317+00:00",
+  "product": "Haven desktop (9to1), source-built Release from branch v10.1-shared-foundations under private Xvfb :97 1440x920x24 with Openbox; shared desktop and other workers' displays untouched",
+  "profile": "disposable HOME=/tmp/opencode/haven-dashboard-home and HAVEN_DATA_DIR=/tmp/opencode/haven-dashboard-profile",
+  "build": {
+    "command": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release -m:4 --nologo",
+    "result": "OK",
+    "exit_code": 0,
+    "warning_count": 1,
+    "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
+    "log": "docs/development/v10.1/evidence/product-haven-dashboard/desktop-release-build.txt"
+  },
+  "integration": {
+    "productService": "V10HavenBrowserService.ApplyDashboardAsync consumes canonical V10Runtime.HavenDashboard; dashboard customisation (supplementary statistics visibility) persists in HAVEN_DATA_DIR/V10HavenBrowserPreferences.json alongside Explore preferences",
+    "surface": "Settings -> 9to1 Haven -> General -> Tabs & address -> Dashboard card",
+    "pagePartial": "Haven.Desktop/Views/Pages/Home/HomeSettingsDestinationPage.V10HavenBrowser.cs",
+    "cui": "Haven.Desktop/Views/Pages/Home/HomeSettings.cui (home-settings-v10-dashboard)"
+  },
+  "workflow": [
+    "Launched source-built Haven Release with fresh disposable profile under private Xvfb :97 + Openbox; clicked Continue locally; opened Settings; searched 'tabs address'; opened Tabs & address and scrolled to Dashboard.",
+    "Rendered Dashboard heading 'Dashboard \u2014 Your pending work and recent projects, in one place. \u00b7 Customise action: Customise', default layout [Attention items -> Continue working -> Sourced information tiles], pending-before-statistics=True, supplementary statistics visible=True and compact title/source/action tile=True. Screenshot dashboard-default.png.",
+    "Rendered attention item 'Approve guardian request for Files write \u2014 Review the pending approval before the request can continue. \u00b7 primary action Review task resolves to approval:guardian/approval-42 \u00b7 Dismiss notification does not answer, grant permission or complete work.'",
+    "Rendered Continue working entries with title, owning app/location, last-opened time and save/availability state including Missing source Present \u00b7 app://Present/missing (Repair or Remove) and Denied source Write \u00b7 app://Write/restricted (Request access), with no empty replacement artifact=True.",
+    "Rendered Planner Europe/London same records '09:30 \u2014 Review project brief (Planner) | 14:00 \u2014 Team check-in (Planner)', progress tiles identifying Study Space/Spaces Tasks source and period and distinguishing measured completion from plan/goal, plus statistic open destinations.",
+    "Clicked Customise (Hide statistics): UI changed button to Show statistics, supplementary statistics visible=False, and status read 'Dashboard customised: supplementary statistics hidden; preference persisted across restarts. Default pending-before-statistics layout remains True.' Preferences file contained DashboardSupplementaryStatisticsVisible=false. Screenshot dashboard-customised.png.",
+    "Killed and relaunched against the same profile; reopened Settings -> Tabs & address -> Dashboard and observed Show statistics button, supplementary statistics visible=False and status 'Dashboard loaded from the shared V10 runtime; supplementary statistics visible=False.' Screenshot dashboard-persisted-hidden.png.",
+    "Clicked Dismiss notification: status 'Notification dismissed. The task question remains unanswered, no permission was granted and the work was not marked complete.' Screenshot dashboard-dismissed.png.",
+    "Clicked Repair missing source: status 'Missing source Present \u00b7 app://Present/missing: Repair or Remove. No empty replacement artifact was created.' Screenshot dashboard-repair-missing.png.",
+    "Clicked Request access: status 'Denied source Write \u00b7 app://Write/restricted: Request access through its owning app. No empty replacement artifact was created.' Screenshot dashboard-request-access.png.",
+    "Clicked Review task: status 'Review task resolved to the actual owning approval approval:guardian/approval-42.' Screenshot dashboard-review-attention.png.",
+    "Clicked Open Planner: status 'Planner owner view opened using the same records and Europe/London timezone: 09:30 \u2014 Review project brief (Planner) | 14:00 \u2014 Team check-in (Planner).' Screenshot dashboard-planner-source.png."
+  ],
+  "preferencesObserved": {
+    "afterCustomise": {
+      "Background": "Gradient: Ocean dawn",
+      "SearchMode": "Web Search",
+      "DashboardSupplementaryStatisticsVisible": false
+    },
+    "afterRelaunch": {
+      "Background": "Gradient: Ocean dawn",
+      "SearchMode": "Web Search",
+      "DashboardSupplementaryStatisticsVisible": false
+    }
+  },
+  "observed": {
+    "realSurfaceRendered": true,
+    "defaultLayoutAndStatsVisible": true,
+    "customiseTogglesStatisticsAndPersists": true,
+    "relaunchRestoresHiddenStatisticsPreference": true,
+    "attentionReviewResolvesToOwningApproval": true,
+    "dismissDoesNotAnswerGrantOrComplete": true,
+    "missingSourceRepairOutcomeNoEmptyReplacement": true,
+    "deniedSourceRequestAccessOutcomeNoEmptyReplacement": true,
+    "plannerOwnerViewSameRecordsTimezone": true,
+    "finalDesktopLogFreeOfExceptionOrFailure": true
+  },
+  "screenshots": [
+    "dashboard-default.png",
+    "dashboard-customised.png",
+    "dashboard-persisted-hidden.png",
+    "dashboard-dismissed.png",
+    "dashboard-repair-missing.png",
+    "dashboard-request-access.png",
+    "dashboard-review-attention.png",
+    "dashboard-planner-source.png"
+  ],
+  "limitations": [
+    "This is the real Haven desktop Settings/Tabs & address Dashboard card backed by canonical V10HavenDashboardService, not the production browse://home/dashboard page.",
+    "Opening a Continue working artifact's actual owning editor, actual task/approval UI, actual Planner/Study/Task source views, tile resizing/placement and complete Dashboard widget configuration were not exercised; the surface displays canonical targets and records the owning outcomes.",
+    "Persistence was verified only for supplementary-statistics visibility in V10HavenBrowserPreferences.json across relaunch; no other Dashboard layout persistence is claimed.",
+    "Complete requirement acceptance and independent QA verification remain pending."
+  ]
+}

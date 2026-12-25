@@ -21,6 +21,18 @@
           </Container>
           <Text id="assistants-status" Text="{Binding Status}" FontSize="12" TextWrapping="Wrap" AccessibleName="Assistants status" Foreground="{Resource CuiTextSoftBrush}" />
           <Text id="assistants-error" Text="{Binding Error}" FontSize="13" TextWrapping="Wrap" AccessibleName="Assistants error" Active="{Binding HasError}" />
+          <Container id="assistants-v10-contract" Type="Vertical Stack" CellGap="6" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="14" Active="{Binding V10AssistantAvailable}">
+            <Text Text="Assistant contract integrity (V10)" FontSize="13" FontWeight="Bold" />
+            <Text id="assistants-v10-status" Text="{Binding V10AssistantStatus}" FontSize="12" FontWeight="600" TextWrapping="Wrap" />
+            <Text id="assistants-v10-catalogue" Text="{Binding V10AssistantCatalogue}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="assistants-v10-conversation" Text="{Binding V10AssistantConversation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="assistants-v10-configuration" Text="{Binding V10AssistantConfiguration}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="assistants-v10-proactivity" Text="{Binding V10AssistantProactivity}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="assistants-v10-lifecycle" Text="{Binding V10AssistantLifecycle}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="assistants-v10-secondary" Text="{Binding V10AssistantSecondaryConversations}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="assistants-v10-outcome" Text="{Binding V10AssistantOutcome}" FontSize="11" TextWrapping="Wrap" />
+            <Button id="assistants-v10-refresh" action="assistants.v10.refresh" Interactive="{Binding CanRefreshV10Assistant}" HorizontalAlignment="Left" MinHeight="34" CornerRadius="14" Padding="10,6">Refresh assistant contract</Button>
+          </Container>
         </Container>
         <If Condition="{Binding HasAssistants}">
           <Container Type="Vertical Stack" CellGap="14">

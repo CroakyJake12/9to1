@@ -1,0 +1,83 @@
+{
+  "schema": "9to1.v10.1.product-host-verification/1.0",
+  "workflowId": "product.haven-explore-ui.explore-newtab-modes-background-persistence",
+  "verifiedAt": "2026-12-25T03:35:38.055064+00:00",
+  "product": "Haven desktop (9to1), source-built Release from branch v10.1-shared-foundations under private Xvfb :97 1440x920x24 with Openbox; shared desktop and other workers' displays untouched",
+  "profile": "disposable HOME=/tmp/opencode/haven-explore-home and HAVEN_DATA_DIR=/tmp/opencode/haven-explore-profile",
+  "build": {
+    "command": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release -m:4 --nologo",
+    "result": "OK",
+    "exit_code": 0,
+    "warning_count": 1,
+    "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
+    "log": "docs/development/v10.1/evidence/product-haven-explore-newtab/desktop-release-build.txt"
+  },
+  "integration": {
+    "productService": "V10HavenBrowserService.ApplyExploreNewTabAsync consumes canonical V10Runtime.HavenExploreNewTab; ReadExplorePreferencesAsync/SaveExplorePreferencesAsync persist guarded background and search-mode preferences under HAVEN_DATA_DIR/V10HavenBrowserPreferences.json",
+    "surface": "Settings -> 9to1 Haven -> General -> Tabs & address -> Explore and New Tab card",
+    "pagePartial": "Haven.Desktop/Views/Pages/Home/HomeSettingsDestinationPage.V10HavenBrowser.cs",
+    "cui": "Haven.Desktop/Views/Pages/Home/HomeSettings.cui (home-settings-v10-explore)"
+  },
+  "workflow": [
+    "Launched Haven Release with disposable profile under private Xvfb :97 + Openbox; clicked Continue locally; opened Settings and searched 'tabs address'; opened Tabs & address.",
+    "Explore and New Tab card rendered local clock/date and time-matching greeting 'Good morning \u2014 What should we work on?', Web Search/Ask AI/Search Your Content mode chips, central search draft 'water cycle', suggestions, shortcut cards, background summary, customisation/migration summaries.",
+    "Changed background and selected Ask AI; preferences file contained {\"Background\":\"Solid: Midnight\",\"SearchMode\":\"Ask AI\"}. Killed and relaunched against the same profile; reopened Settings -> Tabs & address and observed Ask AI selected, background Solid: Midnight, and status 'Explore loaded with persisted background Solid: Midnight and search mode Ask AI.' Screenshot explore-newtab-loaded-persisted.png.",
+    "Clicked Web Search: status 'Web Search selected; typed text \"water cycle\" preserved without auto-submit. Suggestions: Pinned site: Example Site, Suggested site: Documentation.' Draft remained unchanged. Screenshot explore-newtab-mode-web.png.",
+    "Clicked Submit search while Ask AI was selected: status 'Ask AI submitted \"water cycle\" to the appropriate AI entry point.' Screenshot explore-newtab-ask-submitted.png.",
+    "Clicked Use suggested prompt: draft became 'Summarise this project' and status read 'Suggested prompt \"Summarise this project\" placed in the editable Ask AI draft; not executed.' Screenshot explore-newtab-suggested-prompt.png.",
+    "Clicked Try unavailable image: status read 'Image unavailable; kept Gradient: Ocean dawn. Recoverable fallback: Change background or Retry. Preview: Preview: Gradient: Ocean dawn.' Screenshot explore-newtab-unavailable-image.png.",
+    "Clicked Change background after the unavailable-image fallback: status read 'Background changed to Solid: Midnight and persisted across New Tabs and restarts. Preview: Preview: Solid: Midnight.' Screenshot explore-newtab-background-changed.png.",
+    "Clicked Edit shortcuts: status 'Shortcut edit mode enabled: trailing menu and movement controls shown without covering labels; Remove shortcut removes placement only.' Button label changed to Done editing shortcuts. Screenshot explore-newtab-edit-shortcuts.png.",
+    "Resized the real window to 860x720 and 620x720: card text wrapped, content remained horizontally unclipped, settings navigation/search remained reachable, and vertical card/page scrolling remained available. Screenshots explore-newtab-narrow-860.png and explore-newtab-narrow-620.png."
+  ],
+  "defectFoundAndFixed": [
+    "An earlier real run of the Explore actions exposed Avalonia thread-affinity errors ('The calling thread cannot access this object because a different thread owns it.'): ConfigureAwait(false) after async preference save moved the continuation off the dispatcher before CUI bindings refreshed. Fixed by using original.AwaitAsync for preference save, capturing Avalonia draft values on the UI thread before awaits, and updating the draft control on the UI thread before starting background work. Rebuilt and reran cleanly with no exception/failure lines in the desktop log."
+  ],
+  "preferencesObserved": {
+    "afterBackgroundAndModeChange": {
+      "Background": "Solid: Midnight",
+      "SearchMode": "Ask AI"
+    },
+    "afterRelaunch": {
+      "Background": "Solid: Midnight",
+      "SearchMode": "Ask AI"
+    },
+    "afterModeSwitch": {
+      "Background": "Solid: Midnight",
+      "SearchMode": "Web Search"
+    }
+  },
+  "observed": {
+    "realSurfaceRendered": true,
+    "clockDateGreetingAndWelcomeRendered": true,
+    "searchModeControlsRenderedAndSwitched": true,
+    "typedTextPreservedOnModeSwitch": true,
+    "modeSpecificSuggestionsRendered": true,
+    "askAiSubmitMessage": true,
+    "suggestedPromptPreparedInEditableDraftNotExecuted": true,
+    "backgroundChangedPreviewedAndPersisted": true,
+    "backgroundAndModePersistedAcrossRelaunch": true,
+    "unavailableImageRecoverableFallbackShown": true,
+    "shortcutEditModeToggled": true,
+    "narrowWindow860And620ReflowedWithoutHorizontalClipping": true,
+    "noExceptionInFinalDesktopLog": true
+  },
+  "screenshots": [
+    "explore-newtab-loaded-persisted.png",
+    "explore-newtab-mode-web.png",
+    "explore-newtab-ask-submitted.png",
+    "explore-newtab-suggested-prompt.png",
+    "explore-newtab-unavailable-image.png",
+    "explore-newtab-background-changed.png",
+    "explore-newtab-edit-shortcuts.png",
+    "explore-newtab-narrow-860.png",
+    "explore-newtab-narrow-620.png"
+  ],
+  "limitations": [
+    "This is the real Haven desktop Settings/Tabs & address Explore/New Tab card backed by canonical V10HavenExploreNewTabService, not the production browse://newtab or Dashboard pages.",
+    "Not exercised: actual shortcut card main-area navigation/remove/reorder/drag/keyboard movement, full background upload picker, complete New Tab route migration navigation, Dashboard widget settings, personalisation/dismiss controls, and complete requirement acceptance.",
+    "Persistence was verified only for background and search mode in HAVEN_DATA_DIR/V10HavenBrowserPreferences.json across relaunch; shortcut removal/custom placement persistence is not claimed.",
+    "Narrow evidence verifies card wrapping/scrolling at 860x720 and 620x720; full narrow sidebar temporary-panel behaviour and all overflow states remain pending.",
+    "Independent QA remains 0/2,978 VERIFIED."
+  ]
+}

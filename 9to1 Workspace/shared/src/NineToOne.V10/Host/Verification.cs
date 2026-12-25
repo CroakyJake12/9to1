@@ -327,6 +327,37 @@ public sealed class VerificationRunner
         await Add(checks, "story.steps-linked-activities", StoryStepsLinkedActivitiesAsync).ConfigureAwait(false);
         await Add(checks, "story.route-conditions-validation", StoryRouteConditionsValidationAsync).ConfigureAwait(false);
         await Add(checks, "story.preview-publication-reading", StoryPreviewPublicationReadingAsync).ConfigureAwait(false);
+        await Add(checks, "train.scope-workspace-configuration", TrainScopeWorkspaceConfigurationAsync).ConfigureAwait(false);
+        await Add(checks, "train.run-recovery-background", TrainRunRecoveryBackgroundAsync).ConfigureAwait(false);
+        await Add(checks, "train.evaluation-checkpoints-feedback", TrainEvaluationCheckpointsFeedbackAsync).ConfigureAwait(false);
+        await Add(checks, "voice.entry-live-capture", VoiceEntryLiveCaptureAsync).ConfigureAwait(false);
+        await Add(checks, "voice.conversation-modes", VoiceConversationModesAsync).ConfigureAwait(false);
+        await Add(checks, "voice.sources-retention-saved-notes", VoiceSourcesRetentionSavedNotesAsync).ConfigureAwait(false);
+        await Add(checks, "voice.continuity-overlay", VoiceContinuityOverlayAsync).ConfigureAwait(false);
+        await Add(checks, "catalogue.standard-hubs-applications", StandardCatalogueHubsApplicationsAsync).ConfigureAwait(false);
+        await Add(checks, "catalogue.hub-navigation-projects", StandardCatalogueHubNavigationProjectsAsync).ConfigureAwait(false);
+        await Add(checks, "haven.host-navigation-chrome-failure", HavenHostNavigationChromeFailureAsync).ConfigureAwait(false);
+        await Add(checks, "haven.tab-row-composition-behaviour", HavenTabRowCompositionBehaviourAsync).ConfigureAwait(false);
+        await Add(checks, "haven.address-row-composition-behaviour", HavenAddressRowCompositionBehaviourAsync).ConfigureAwait(false);
+        await Add(checks, "haven.browser-content-page-controls", HavenBrowserContentPageControlsAsync).ConfigureAwait(false);
+        await Add(checks, "haven.browser-tools-history-bookmarks", HavenBrowserToolsHistoryBookmarksAsync).ConfigureAwait(false);
+        await Add(checks, "haven.inspector-html-cui", HavenInspectorHtmlCuiAsync).ConfigureAwait(false);
+        await Add(checks, "haven.newtab-sidebar-navigation", HavenNewTabSidebarNavigationAsync).ConfigureAwait(false);
+        await Add(checks, "haven.explore-newtab-composition", HavenExploreNewTabCompositionAsync).ConfigureAwait(false);
+        await Add(checks, "haven.dashboard-layout-attention-continue-progress", HavenDashboardLayoutAttentionContinueProgressAsync).ConfigureAwait(false);
+        await Add(checks, "haven.dashboard-customisation-freshness-generative", HavenDashboardCustomisationFreshnessGenerativeAsync).ConfigureAwait(false);
+        await Add(checks, "haven.briefing-destination-source-unread-availability", HavenBriefingDestinationSourceUnreadAvailabilityAsync).ConfigureAwait(false);
+        await Add(checks, "haven.apps-hubs-catalogue-pinned-launcher-packages", HavenAppsHubsCataloguePinnedLauncherPackagesAsync).ConfigureAwait(false);
+        await Add(checks, "haven.connected-projects-library-composition", HavenConnectedProjectsLibraryCompositionAsync).ConfigureAwait(false);
+        await Add(checks, "haven.host-menus-preferences-responsive", HavenHostMenusPreferencesResponsiveAsync).ConfigureAwait(false);
+        await Add(checks, "spaces.purpose-workspace-choices-continuity-learning", SpacesPurposeWorkspaceChoicesContinuityLearningAsync).ConfigureAwait(false);
+        await Add(checks, "spaces.key-apps-core-chat-composition", SpacesKeyAppsCoreChatCompositionAsync).ConfigureAwait(false);
+        await Add(checks, "spaces.chat-temporary-control-leaving", SpacesChatTemporaryControlLeavingAsync).ConfigureAwait(false);
+        await Add(checks, "spaces.agent-workspace-work-table-questions", SpacesAgentWorkspaceWorkTableQuestionsAsync).ConfigureAwait(false);
+        await Add(checks, "spaces.assistant-catalogue-config-proactivity-lifecycle", SpacesAssistantCatalogueConfigProactivityLifecycleAsync).ConfigureAwait(false);
+        await Add(checks, "spaces.team-visibility-presentation", SpacesTeamVisibilityPresentationAsync).ConfigureAwait(false);
+        await Add(checks, "spaces.study-overview-catalogue-topics", SpacesStudyOverviewCatalogueTopicsAsync).ConfigureAwait(false);
+        await Add(checks, "spaces.study-assessment-practice-progress-revision", SpacesStudyAssessmentPracticeProgressRevisionAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -54261,6 +54292,4587 @@ public sealed class VerificationRunner
         !v.ResumeOmitsStepResponsesRepeatsActivityOnRetryOrLosesProgressOnBlockedSource &&
         !v.NewRevisionAutoMigratesAttemptsMigrationReviewIncompleteOrNewAttemptLosesPrevious &&
         !v.CompletionOmitsOutcomeHistoryActionsConflatesRestartWithClearOrClearDeletesSequenceActivities;
+
+    private async Task<string> TrainScopeWorkspaceConfigurationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<TrainView> TrainAsync(TrainRequest request) =>
+            await rt.Train.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await TrainAsync(new TrainRequest("OpenTrain")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Train workspace and configuration" &&
+               all.Action == "OpenTrain" && all.SelectedRun == "run-4" &&
+               all.SelectedCandidate == "candidate-2" && all.SelectedDataset == "dataset-7" &&
+               all.SelectedCheckpoint == "checkpoint-3" &&
+               all.PrimaryViews.SequenceEqual(
+                   ["Overview", "Setup", "Run", "Episodes", "Candidate", "Checkpoints", "Preferences"],
+                   StringComparer.Ordinal) &&
+               all.SetupViews.SequenceEqual(
+                   ["Data & eligibility", "Rewards", "Update lineage", "Evaluation plan",
+                    "Run & recovery", "Retention", "Method & adapter"], StringComparer.Ordinal) &&
+               all.SelectedView == "Overview" && all.TrainDistinctAppAndApprovedScope &&
+               all.HomeNavigationRetainedWithModelsSelected &&
+               all.HeadingHasTrainLabelTitleSubtitle &&
+               all.PrimaryAndSetupRowsHorizontallyScrollableWithTouchTargets &&
+               all.ViewsShareIdentitiesAndSwitchDoesNotStartOrPromoteOrChangeRoute &&
+               all.DreamingPolicyReachedViaMoonSettingsSurface &&
+               all.OverviewSummaryCards.SequenceEqual(
+                   ["Current run", "Serving checkpoint", "Dreaming"], StringComparer.Ordinal) &&
+               all.OverviewExplanatoryCards.SequenceEqual(
+                   ["Start with an exact target", "Evaluate before promotion"], StringComparer.Ordinal) &&
+               all.CurrentRunLabel == "No run started" &&
+               all.ServingCheckpointValue == "checkpoint-3 serving" &&
+               all.DreamingState == "Waiting for idle" &&
+               all.OverviewActions.SequenceEqual(
+                   ["Set up fine-tuning", "Dreaming policy", "Inspect candidate", "Manage checkpoints"],
+                   StringComparer.Ordinal) &&
+               all.RecentWorkRows.SequenceEqual(
+                   ["run-4: No run started | Open run", "candidate-2: awaiting evaluation | Review",
+                    "Response preference pair-3 | Review pair"], StringComparer.Ordinal) &&
+               all.OverviewCardsEqualAndReflectOwningRecords &&
+               all.UnstartedRunReadsNoRunStarted &&
+               !all.PendingCandidateShownAsVerifiedImprovement &&
+               all.NarrowLayoutStacksCardsWithoutLosingActions &&
+               all.SchedulerConditionCallout == "Waiting for idle; configuration rev-3 saved" &&
+               all.DreamingShowsSchedulerCalloutBelowHeading &&
+               all.DreamingEnableRowWithMoonButton && all.FirstUseEnableHeading == "Set up Dreaming" &&
+               all.FirstUseEnableOpensSetupWithAllFieldsAndSaveEnable &&
+               all.MissingTargetReviewerDatasetOrLimitShowsAttentionCallout &&
+               !all.DreamingInvalidConfiguration &&
+               all.SaveAndEnableCommitsConfigurationAndWaitsForIdle &&
+               !all.DreamingSaveStartsEpisodeImmediately &&
+               all.AlreadyConfiguredDeviceCanEnableSavedPolicy &&
+               all.DisablePreventsAdmissionPreservesCheckpointsNoDeletionOrPromotion &&
+               all.SetupCards.SequenceEqual(
+                   ["Target & independent review", "Eligible data"], StringComparer.Ordinal) &&
+               all.WorkflowOptions.SequenceEqual(
+                   ["Fine-tuning", "Dreaming", "Evaluation", "Checkpoint management"], StringComparer.Ordinal) &&
+               all.Workflow == "Fine-tuning" &&
+               all.TrainingTargets.SequenceEqual(
+                   ["Qwen3.8 base", "Compatible base alternative"], StringComparer.Ordinal) &&
+               all.TrainingTarget == "Qwen3.8 base" && all.SelectedMethod == "LoRA" &&
+               all.AdapterIdentity == "adapter:alpha" && all.AdapterRevision == "rev-2" &&
+               all.CompatibleBase == "Qwen3.8 base" &&
+               all.NoAdapterExplanation == "Original compatible training target remains available" &&
+               all.SetupPlacesTargetReviewExceptEligibleData &&
+               all.SelectedMethodAdapterBlockShowsMethodAdapterRevisionBase &&
+               all.AdapterTargetMismatchPromptsCorrectTargetAndBlocksAdmission &&
+               !all.ChoosingAdapterSilentlyChangesTarget &&
+               all.TargetPropertyRows.SequenceEqual(
+                   ["Adapter: adapter:alpha rev-2", "Backend: CUDA", "Inspect target capabilities"],
+                   StringComparer.Ordinal) &&
+               all.CapabilityDrawerSections.SequenceEqual(
+                   ["Target", "Weights available", "Training method", "Inference selection", "Review"],
+                   StringComparer.Ordinal) &&
+               all.TrainingCapabilityDrawerInspectableAndHostedInferenceUnsupported &&
+               all.PromotionOptions.SequenceEqual(
+                   ["Manual review", "Automatic after declared gates"], StringComparer.Ordinal) &&
+               all.SelectedPromotionPolicy == "Manual review" &&
+               all.ReviewerOwnRoleAndRouteAndPromotionChoices &&
+               all.AdmissionCapturesBaseMethodAdapterRevisionBackendReviewerPromotion &&
+               !all.LaterSetupEditsRedirectExistingRun &&
+               all.EligibleDataCheckboxes.SequenceEqual(
+                   ["Practice scenarios", "Eligible response preferences"], StringComparer.Ordinal) &&
+               all.EligibleDataSeparatePracticeAndPreferenceConsent &&
+               all.DataEligibilityOpensDetailedScope &&
+               all.CollectionRows.SequenceEqual(
+                   ["Include: checked | Course notes | kind: notes rev-4 source-family: course | eligibility: eligible | Partition: Train | Access: Revoke source",
+                    "Include: disabled | Temporary uploads | kind: upload source-family: temp | eligibility: temporary origin disabled | Partition: Validation | Access: unavailable",
+                    "Include: disabled | Unauthorised drive | kind: drive source-family: drive | eligibility: unauthorised | Partition: Held-out | Access: unavailable"],
+                   StringComparer.Ordinal) &&
+               all.CollectionDesktopColumns == 4 &&
+               all.TemporaryOriginOrUnauthorisedSourcesDisabledWithReasons &&
+               all.NarrowCollectionRowsStackedWithVisibleControls &&
+               all.DataPolicyActions.SequenceEqual(
+                   ["Save data policy", "Discard changes", "Create snapshot"], StringComparer.Ordinal) &&
+               all.SaveValidatesTrainAndHeldOutFamiliesNoFamilyCrossing &&
+               all.SnapshotRetainedProperties.SequenceEqual(
+                   ["Source revisions", "Authorised transformations", "Family-level partitioning",
+                    "Exclusions", "Consent revision"], StringComparer.Ordinal) &&
+               all.CreateSnapshotRetainsRevisionsTransformationsPartitioningExclusionsConsent &&
+               all.SnapshotListItems.SequenceEqual(
+                   ["dataset-7 rev-1: 2 Train, 1 Validation"], StringComparer.Ordinal) &&
+               all.SnapshotListSelectableWithPropertiesBeside &&
+               all.RevokeSourceReview == "Review: revoke source Course notes; affects snapshots dataset-7 and serving config" &&
+               all.RevokeSourceActions.SequenceEqual(["Cancel", "Revoke source"], StringComparer.Ordinal) &&
+               all.RevokeSourcePreventsAdmissionInvalidatesSnapshotsQuarantinesCandidates &&
+               !all.RevokeDeletesOriginalSourceOrClaimsEraseWeightInfluence &&
+               all.PreferenceConsentSeparateFromSourceSelectionOrVoting &&
+               all.DeviceAllocationFields.SequenceEqual(
+                   ["Named device", "Memory ceiling (GiB)", "Power ceiling (W)",
+                    "Temperature ceiling (°C)", "User inactivity (minutes)"], StringComparer.Ordinal) &&
+               all.SavedAllocationRows.SequenceEqual(
+                   ["Saved revision rev-3", "Requested memory 16 GiB", "Effective allocation 16 GiB",
+                    "Foreground-work handling: pause background learning"], StringComparer.Ordinal) &&
+               all.DeviceAllocationCardBelowSetupCardsWithLabelledFields &&
+               all.SavedAllocationStateUsesRowsOrExplanatoryText &&
+               all.AllocationActions.SequenceEqual(
+                   ["Save configuration", "Cancel changes"], StringComparer.Ordinal) &&
+               all.SaveValidatesTargetDataAndResourceCombinationCreatesRevision &&
+               all.UnavailableAllocationExplainedBeforeSave &&
+               all.ValidationMessagesAboveFormWithEnteredValuesPreserved &&
+               all.CancelRestoresLastSavedAndStartsNoRun &&
+               all.NarrowFieldsLabelledOneColumn &&
+               all.MultiGpuUsedOnlyWhenActualBackendSupportsDistribution &&
+               all.MissingBridgeBoundedDevelopmentObjectiveVerifiedBeforeUse &&
+               all.ReducedFallbackLabelledAndPreservesProgress &&
+               !all.CombinedMemoryClaimedUnifiedAddressSpaceWithoutProof &&
+               !all.ResourceAdmissionBypassesThermalPowerMemorySecurity &&
+               all.DreamingLifecycleStates.SequenceEqual(
+                   ["Disabled", "Waiting for idle", "Running", "Paused", "Blocked"], StringComparer.Ordinal) &&
+               all.DreamingLearningControlRows.SequenceEqual(
+                   ["Dreaming enable/disable row", "Learn from response preferences", "Training data",
+                    "Promotion", "Edit configuration", "Preference evidence"], StringComparer.Ordinal) &&
+               all.DreamingResourcePolicyRows.SequenceEqual(
+                   ["Configuration", "Target", "Review route", "Memory ceiling", "Foreground work",
+                    "Hosted-weight support"], StringComparer.Ordinal) &&
+               all.DreamingActions.SequenceEqual(
+                   ["Open Train", "Pause Dreaming", "Current run", "Resume Dreaming"], StringComparer.Ordinal) &&
+               all.DreamingStatusState == "Waiting for idle" &&
+               all.DreamingSettingsSurfaceHasNavigationTitleSubtitleAndOpenTrain &&
+               all.DreamingStatusCalloutShowsStateAndRevisionOrFirstUse &&
+               all.DreamingTwoCardsLearningControlsAndResourcePolicy &&
+               all.PausePreventsNewEpisodesRetainsCheckpoint &&
+               all.ResumeReturnsSchedulerToIdleEligibility &&
+               all.PauseUnavailableWhileDisabled &&
+               all.AiAndComputerMustBothSatisfyPolicyUnknownUnavailableNotIdle &&
+               trainAll(all) && trainNone(all),
+            "Train scope/workspace/configuration did not satisfy navigation primary/setup view rows/shared identities/no work on switch/Dreaming Settings route, overview equal summary cards/explanatory cards/actions/recent owning records/No run started/unverified candidate/narrow stacking, Dreaming first-use setup/Save & enable attention/no immediate episode/disable preserves checkpoints, Target & review/selected method-adapter block/mismatch blocks admission/adapter doesn't change target/capability drawer/hosted inference unsupported/promotion choices/admission captures configuration, Eligible data checkboxes/detailed scope/four-column collections/disabled unauthorised reasons/narrow stacked/save family validation/snapshot properties/selectable list/revoke review non-destructive/consent separate, Device allocation fields/saved rows/validation/cancel/narrow/multi-GPU proven/fallback/no bypass, or Dreaming lifecycle states/controls/resource policy rows/actions/pause checkpoint/resume idle/disabled pause unavailable/policy observations");
+
+        var wrong = await TrainAsync(new TrainRequest("",
+            SelectedRun: "", SelectedCandidate: "", SelectedDataset: "", SelectedCheckpoint: "",
+            PrimaryViews: [], SetupViews: [], SelectedView: "Other",
+            TrainDistinctAppAndApprovedScope: false, HomeNavigationRetainedWithModelsSelected: false,
+            HeadingHasTrainLabelTitleSubtitle: false,
+            PrimaryAndSetupRowsHorizontallyScrollableWithTouchTargets: false,
+            ViewsShareIdentitiesAndSwitchDoesNotStartOrPromoteOrChangeRoute: false,
+            DreamingPolicyReachedViaMoonSettingsSurface: false, OverviewSummaryCards: [],
+            OverviewExplanatoryCards: [], CurrentRunLabel: "", ServingCheckpointValue: "",
+            DreamingState: "", OverviewActions: [], RecentWorkRows: [],
+            OverviewCardsEqualAndReflectOwningRecords: false,
+            UnstartedRunReadsNoRunStarted: false,
+            PendingCandidateShownAsVerifiedImprovement: true,
+            NarrowLayoutStacksCardsWithoutLosingActions: false, SchedulerConditionCallout: "",
+            DreamingShowsSchedulerCalloutBelowHeading: false,
+            DreamingEnableRowWithMoonButton: false, FirstUseEnableHeading: "",
+            FirstUseEnableOpensSetupWithAllFieldsAndSaveEnable: false,
+            MissingTargetReviewerDatasetOrLimitShowsAttentionCallout: false,
+            DreamingInvalidConfiguration: true, SaveAndEnableCommitsConfigurationAndWaitsForIdle: true,
+            DreamingSaveStartsEpisodeImmediately: true,
+            AlreadyConfiguredDeviceCanEnableSavedPolicy: false,
+            DisablePreventsAdmissionPreservesCheckpointsNoDeletionOrPromotion: false,
+            SetupCards: [], WorkflowOptions: [], Workflow: "", TrainingTargets: [],
+            TrainingTarget: "", SelectedMethod: "", AdapterIdentity: "", AdapterRevision: "",
+            CompatibleBase: "", NoAdapterExplanation: "",
+            SetupPlacesTargetReviewExceptEligibleData: false,
+            SelectedMethodAdapterBlockShowsMethodAdapterRevisionBase: false,
+            AdapterTargetMismatchPromptsCorrectTargetAndBlocksAdmission: false,
+            ChoosingAdapterSilentlyChangesTarget: true, TargetPropertyRows: [],
+            CapabilityDrawerSections: [],
+            TrainingCapabilityDrawerInspectableAndHostedInferenceUnsupported: false,
+            PromotionOptions: [], SelectedPromotionPolicy: "",
+            ReviewerOwnRoleAndRouteAndPromotionChoices: false,
+            AdmissionCapturesBaseMethodAdapterRevisionBackendReviewerPromotion: false,
+            LaterSetupEditsRedirectExistingRun: true, EligibleDataCheckboxes: [],
+            EligibleDataSeparatePracticeAndPreferenceConsent: false,
+            DataEligibilityOpensDetailedScope: false, CollectionRows: [],
+            CollectionDesktopColumns: 2,
+            TemporaryOriginOrUnauthorisedSourcesDisabledWithReasons: false,
+            NarrowCollectionRowsStackedWithVisibleControls: false, DataPolicyActions: [],
+            SaveValidatesTrainAndHeldOutFamiliesNoFamilyCrossing: false,
+            SnapshotRetainedProperties: [],
+            CreateSnapshotRetainsRevisionsTransformationsPartitioningExclusionsConsent: false,
+            SnapshotListItems: [], SnapshotListSelectableWithPropertiesBeside: false,
+            RevokeSourceReview: "", RevokeSourceActions: [],
+            RevokeSourcePreventsAdmissionInvalidatesSnapshotsQuarantinesCandidates: false,
+            RevokeDeletesOriginalSourceOrClaimsEraseWeightInfluence: true,
+            PreferenceConsentSeparateFromSourceSelectionOrVoting: false,
+            DeviceAllocationFields: [], SavedAllocationRows: [],
+            DeviceAllocationCardBelowSetupCardsWithLabelledFields: false,
+            SavedAllocationStateUsesRowsOrExplanatoryText: false, AllocationActions: [],
+            SaveValidatesTargetDataAndResourceCombinationCreatesRevision: false,
+            UnavailableAllocationExplainedBeforeSave: false,
+            ValidationMessagesAboveFormWithEnteredValuesPreserved: false,
+            CancelRestoresLastSavedAndStartsNoRun: false, NarrowFieldsLabelledOneColumn: false,
+            MultiGpuUsedOnlyWhenActualBackendSupportsDistribution: false,
+            MissingBridgeBoundedDevelopmentObjectiveVerifiedBeforeUse: false,
+            ReducedFallbackLabelledAndPreservesProgress: false,
+            CombinedMemoryClaimedUnifiedAddressSpaceWithoutProof: true,
+            ResourceAdmissionBypassesThermalPowerMemorySecurity: true,
+            DreamingLifecycleStates: [], DreamingLearningControlRows: [],
+            DreamingResourcePolicyRows: [], DreamingActions: [], DreamingStatusState: "Unknown",
+            DreamingSettingsSurfaceHasNavigationTitleSubtitleAndOpenTrain: false,
+            DreamingStatusCalloutShowsStateAndRevisionOrFirstUse: false,
+            DreamingTwoCardsLearningControlsAndResourcePolicy: false,
+            PausePreventsNewEpisodesRetainsCheckpoint: false,
+            ResumeReturnsSchedulerToIdleEligibility: false, PauseUnavailableWhileDisabled: false,
+            AiAndComputerMustBothSatisfyPolicyUnknownUnavailableNotIdle: false))
+            .ConfigureAwait(false);
+        Expect(wrong.SelectedRun.Length == 0 && !trainAll(wrong) && trainNone(wrong),
+            "Blank/partial Train navigation/overview/Dreaming/target/data/allocation/policy fields or prohibited unverified candidate/crossing families/destructive revoke/unavailable allocation unsaved/unified-memory claim/bypassed protections/unknown idle were treated as valid");
+
+        return "Train scope and workspace: Train is a distinct application for fine-tuning, Dreaming, evaluation and checkpoint management (general pretraining and arbitrary manual weight editing excluded), retains Home navigation with Models selected, Train label/title/subtitle, horizontal rounded primary view strip (Overview, Setup, Run, Episodes, Candidate, Checkpoints, Preferences) and quieter setup row (Data & eligibility, Rewards, Update lineage, Evaluation plan, Run & recovery, Retention, Method & adapter plus Dreaming Settings surface), with touch-sized named buttons and shared selected run/candidate/dataset/checkpoint identities that are not mutated by switching views. Overview has three equal Current run/Serving checkpoint/Dreaming cards reflecting owning records, Start with an exact target and Evaluate before promotion cards with Set up/Review configuration, Dreaming policy, Inspect candidate and Manage checkpoints actions, full-width Recent work rows with actions, No run started for unstarted work, no unverified candidate improvement, and narrow stacked cards keeping actions. Dreaming first-use Enable opens Set up Dreaming with all fields and Save & enable Dreaming, validation attention callout for missing/invalid target, reviewer, dataset or limits, successful save commits configuration and moves scheduler to Waiting for idle without starting an episode, already configured devices enable saved policy, and Disable prevents admission while preserving inspectable checkpoints without deletion or promotion. Setup places Target & independent review beside Eligible data, shows selected method/adapter identity/revision/compatible base in an inset block, prompts correct target on mismatch and blocks admission, never silently changes target, exposes adapter/backend rows and target capabilities drawer with inference-only hosted weights unsupported, reviewer role/route, Manual/automatic promotion choices, and captures base/method/adapter revision/backend/reviewer/promotion in admission without later edits redirecting existing runs. Eligible data separates Practice scenarios and response preferences provenance/comparison, detailed Data & eligibility has four desktop columns Include/Collection & scope/Partition/Access, disabled reasons for temporary/unauthorised sources, narrow stacked rows keeping controls, Save/Discard/Create snapshot actions, family-safe train/held-out validation, snapshots retaining revisions/transformations/partitions/exclusions/consent with selectable list beside properties, Revoke source inline review/actions preventing admission, invalidating snapshots and quarantining candidates without deleting sources or claiming erased weight influence, and separate preference consent. Device allocation & limits card has labelled named-device/memory/power/temperature/inactivity fields, saved rows or explanation, Save/Cancel actions validating complete target/data/resource with unavailable allocations explained, entered values preserved above form, Cancel restores last saved without starting a run, narrow single column, multi-GPU only with proven backend distribution, bounded verified bridge before use, labelled progress-preserving fallback, no unproven unified memory claim and no bypass of thermal/power/memory/security protection. Dreaming policy surfaces navigation/title/subtitle/Open Train, status callout with actual state and revision/first-use, Learning controls and Resource policy & reviewer cards with listed rows/actions, Pause retaining a safe checkpoint and preventing episodes, Resume returning to idle eligibility, pause unavailable while disabled, and both AI and computer policy satisfied with unknown/unavailable not idle. Validation certified";
+    }
+
+    private static bool trainAll(TrainView v) =>
+        v.TrainWorkspaceSectionDeclared &&
+        v.TrainScopeNavigationViewsIdentityAndDreamingSurfaceSatisfied &&
+        v.OverviewSummaryExplanatoryRecentRecordsUnstartedCandidateNarrowSatisfied &&
+        v.DreamingFirstUseEnableSaveAndEnableAttentionNoImmediateEpisodeDisablePreservesSatisfied &&
+        v.TargetReviewerAdapterMethodBlockMismatchPromotionAdmissionSnapshotSatisfied &&
+        v.EligibleDataCollectionsPartitionsSnapshotsRevokeConsentNarrowSatisfied &&
+        v.DeviceAllocationFieldsSavedStateValidationCancelNarrowMultiGpuFallbackSatisfied &&
+        v.DreamingPolicyLifecycleControlsResourceRowsPauseResumeIdlePolicySatisfied;
+
+    private static bool trainNone(TrainView v) =>
+        !v.TrainScopeNavigationMissingViewsIdentityChangedSwitchStartsOrChangesRoute &&
+        !v.OverviewCardsUnequalWrongStandingCountersUnstartedOrCandidateMisrepresentedOrNarrowLosesActions &&
+        !v.DreamingFirstUseSkipsSetupInvalidShowsEnabledStartsEpisodeDeletesCheckpointsOrPromotes &&
+        !v.TargetAdapterBlockMissingMismatchAllowsAdmissionAdapterChangesTargetOrLaterEditsRedirectRun &&
+        !v.EligibleDataScopeConflatedSourcesEnabledCrossFamilySaveSnapshotIncompleteRevokeDestructiveOrConsentCoupled &&
+        !v.DeviceAllocationFieldsUnlabelledUnavailableUnsavedValidationHiddenCancelStartsRunGpuUnprovenUnifiedMemoryOrBypassesLimits &&
+        !v.DreamingLifecycleMissingStatesCardsActionsPauseRetainsNothingResumeNotIdleDisabledPauseAllowedOrUnknownIdle;
+
+    private async Task<string> TrainRunRecoveryBackgroundAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<TrainRunView> RunAsync(TrainRunRequest request) =>
+            await rt.TrainRun.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await RunAsync(new TrainRunRequest("OpenRun")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Train run, recovery and background learning" &&
+               all.Action == "OpenRun" && all.RunId == "run-5" && all.Workflow == "Fine-tuning" &&
+               all.OrderedStages.SequenceEqual(
+                   ["Preparing", "Generating", "Reviewing", "Training", "Checkpointing",
+                    "Evaluating", "Candidate ready", "Promoting", "Active"], StringComparer.Ordinal) &&
+               all.CurrentState == "Training" && all.AdmittedSetupRevision == "setup-rev-4" &&
+               all.RecordedStages.SequenceEqual(
+                   ["Preparing", "Generating", "Reviewing", "Training"], StringComparer.Ordinal) &&
+               all.PendingStages.SequenceEqual(
+                   ["Checkpointing", "Evaluating", "Candidate ready", "Promoting", "Active"],
+                   StringComparer.Ordinal) &&
+               all.CapturedConfigurationFields.SequenceEqual(
+                   ["Setup revision setup-rev-4", "Target/base Qwen3.8 base", "Adapter adapter:alpha rev-2",
+                    "Reviewer Jacob", "Dataset snapshot dataset-7 rev-1", "Reward definition default reward",
+                    "Evaluation plan held-out plan", "Promotion policy Manual review",
+                    "Prior serving baseline checkpoint-3"], StringComparer.Ordinal) &&
+               all.RunActions.SequenceEqual(
+                   ["Run & recovery", "Update lineage", "Pause", "Cancel run", "Inspect episodes"],
+                   StringComparer.Ordinal) &&
+               all.RunHistoryEvents.SequenceEqual(
+                   ["10:00 admitted setup-rev-4", "10:05 stage Training started",
+                    "10:20 pause at safe boundary requested"], StringComparer.Ordinal) &&
+               all.StartRequiresValidSavedTargetDataMethodRewardEvaluation &&
+               all.AdmissionCreatesOneRunFrozenSetupRevisionTargetBaseAdapterReviewerDatasetRewardEvaluationPromotionBaseline &&
+               all.CapturedConfigurationUnchangedByFutureSetupEdits &&
+               all.TrainingCompletionOnlyProducesCandidateCheckpointNotIndependentEvaluationOrServing &&
+               all.TerminalRunOffersStartNewRunBesideReviewFutureSetupAndRetainsPreviousRun &&
+               all.MentorWorkflowCapabilities.SequenceEqual(
+                   ["Accept objective and instructions", "Existing dataset/mentor/target/adapter/checkpoint/GPUs/constraints",
+                    "Design strategy", "Prepare/extend permitted data", "Validate quality",
+                    "Prepare held-out evaluation", "Configure and submit training", "Assess results",
+                    "Propose/initiate permitted iterations"], StringComparer.Ordinal) &&
+               all.SingleCoherentTrainWorkflowNoManualTerminalAdministration &&
+               all.AloraDefinitionVerbatimRetained &&
+               all.AloraDefinition == "ALORA profiles actual routed-expert use, allocates LoRA parameters to the selected experts, and trains those adapters while keeping the base, router and shared experts frozen. The package retains source-bound profiles, measured optimizer changes and recoverable checkpoints. ALORA here is the project's selected-expert mechanism; PEFT's invocation-token activated LoRA (aLoRA) is a separate feature." &&
+               all.AloraReusesVerifiedEnvironmentInterpreterDependenciesKernelsCompatibilityConfigAdapters &&
+               all.BackendCapabilitiesModularContract &&
+               all.RecoveryLeftStages.SequenceEqual(
+                   ["Preparing", "Generating", "Reviewing", "Training", "Checkpointing",
+                    "Evaluating", "Candidate ready", "Promoting", "Active"], StringComparer.Ordinal) &&
+               all.RecoveryBoundaryExplanation == "Pause at supported safe boundary; incomplete update discarded" &&
+               all.RecoveryLeftActions.SequenceEqual(
+                   ["Pause at boundary", "Resume retained run", "Cancel run"], StringComparer.Ordinal) &&
+               all.RecoveryRightFields.SequenceEqual(
+                   ["Frozen run/model/data/reward/evaluation", "Retained checkpoint checkpoint-12",
+                    "Continuation capability exact continuation",
+                    "Current future-setup revision setup-rev-5", "Controller state Paused"], StringComparer.Ordinal) &&
+               all.RecoveryRightActions.SequenceEqual(
+                   ["Inspect policy update", "Checkpoint browser"], StringComparer.Ordinal) &&
+               all.RunStates.SequenceEqual(
+                   ["Paused", "Blocked", "Failed", "Cancelled", "Running"], StringComparer.Ordinal) &&
+               all.CurrentRunState == "Paused" &&
+               all.ForegroundWorkStopsNewAdmissionReachesSafeBoundaryReleasesResourcesKeepingInference &&
+               all.RecoveryDistinguishesExactContinuationVerifiedCheckpointRestart &&
+               all.InterruptedIncompleteUpdateDiscardedNotDescribedAsSuccessfulCheckpoint &&
+               all.ResumeRevalidatesCapturedDataAndBackendCompatibility &&
+               all.RevokedOrChangedScopeBlockedWithRecoverableCheckpointNotReplacedByCurrentSettings &&
+               all.DreamingResumesThroughIdleEligibilityAndDisableRetainsStopWithoutDelete &&
+               all.RunHistoryPreservesSequenceAndReason &&
+               all.SupervisorCheckpointsUnloadsInferenceMonitorsLogsDetectsAndRestoresRespectingSuspension &&
+               all.CandidateEvaluationPromotionSubjectToIndependentGates &&
+               all.Episodes.SequenceEqual(
+                   ["Course notes scenario A | episode-12 | Completed",
+                    "Validation scenario | episode-13 | Pending",
+                    "Held-out scenario | episode-14 | Held-out"], StringComparer.Ordinal) &&
+               all.SelectedEpisodeId == "episode-12" && all.EpisodeTitle == "Course notes scenario A" &&
+               all.EpisodeState == "Completed" &&
+               all.EpisodeDetailRows.SequenceEqual(
+                   ["Episode: episode-12", "Scenario source: Course notes rev-4 | Partition: Train",
+                    "Permitted input: course scope", "Result: completed",
+                    "Reward / verification: verified", "Checkpoint: checkpoint-episode-12"],
+                   StringComparer.Ordinal) &&
+               all.EpisodeListLeftDetailRightStackedNarrowWithAccentSelectedRow &&
+               all.EpisodeDetailShowsTitleAndLabelValueRows && all.TrainingAndHeldOutDistinguishable &&
+               !all.AdvancingTrainingMarksHeldOutAsTrainingOrIndependentSuccess &&
+               all.EpisodeActions.SequenceEqual(
+                   ["Compare candidate", "Open checkpoint", "Inspect provenance"], StringComparer.Ordinal) &&
+               all.OpenCheckpointTarget == "checkpoint-episode-12" &&
+               all.OpenCheckpointSelectsExactReferenceOrShowsUnavailableNoSubstitute &&
+               all.ProvenanceDrawer == "Episode input provenance drawer with X close" &&
+               all.ProvenanceFields.SequenceEqual(
+                   ["Episode episode-12", "Source/revision Course notes rev-4", "Permitted input course scope",
+                    "Captured partition Train", "Dataset snapshot dataset-7 rev-1",
+                    "Checkpoint checkpoint-episode-12"], StringComparer.Ordinal) &&
+               all.SelectingAnotherEpisodeDoesNotRewriteRunOrSourceScope &&
+               all.BackgroundLearningEnabledAndAdmitted &&
+               all.BackgroundUsesSharedComputeIdleCapacityQualifiedBackendPolicyPermissions &&
+               all.ForegroundDemandReservationsNotGpuUtilisationAloneDetermineEligibility &&
+               all.SharedControllerCoordinatesTrainAndDulche &&
+               all.SharedComputeOwnsAtomicFencingOfCapacityAdmission &&
+               !all.ControllerReservesOrReleasesGpuIndependently &&
+               all.GenerationYieldsAtSafeSampleBoundary &&
+               all.TrainingCheckpointSealsOptimizerRngSamplerWhereSupportedAndReleasesBeforeForeground &&
+               all.SuspendingProcessNotClaimedAsVramFree &&
+               all.ForegroundLoadsLatestQualifiedSealedCheckpointPinnedNeverMutableWeightsOrSilentPromotion &&
+               all.AfterForegroundDrainsResumesRetainedRunRevalidatingAdmissionSafetyLimitsStopsHolds &&
+               all.UserWindowsAndDeadlinesEnforcedLocallyWithTimeToSeal &&
+               all.GeneratedDataRequiresIndependentValidationProvenanceDedupHeldOutChecks &&
+               all.RunHistoryRecordsActualCountsUpdatesCheckpointsInterruptsLatencyRecoveryEvaluation &&
+               all.FailedHandoverRemainsBlockedRecoverableWithConcreteReason &&
+               !all.ResourceGuardsBypassed &&
+               all.BackgroundEvidenceFields.SequenceEqual(
+                   ["Model Qwen3.8 base", "Adapter adapter:alpha rev-2", "Workload dataset generation",
+                    "Settings rev-3", "Hardware profile local GPU"], StringComparer.Ordinal) &&
+               all.ThroughputPresentation == "Validated examples per hour reported separately from raw generation" &&
+               all.ThroughputRetainsModelAdapterWorkloadSettingsHardware &&
+               all.TrainingQualityAssessedOnMatchedHeldOutTasksBaselineNotLossAlone &&
+               all.UserCanStopBackgroundLearningWithoutLosingAcceptedCheckpoints &&
+               !all.BackgroundWorkPreventsInteractiveForegroundUseOrQualification &&
+               runAll(all) && runNone(all),
+            "Train run/recovery/background did not satisfy retained ALORA definition/verified environment reuse/modular backend, run stages/captured frozen configuration/actions/history/candidate-only/terminal new run, recovery stages/boundary/actions/right fields/states/safe preemption/continuation distinctions/supervisor/independent gates, episode list-detail stacking/label rows/held-out distinction/actions/exact checkpoint/provenance, background shared-compute fencing/yield/seal/pinned sealed serving/resume/validation/history/blocked handover, or throughput separate from raw/context-retained matched held-out quality/stop without checkpoint loss/foreground unaffected");
+
+        var wrong = await RunAsync(new TrainRunRequest("",
+            RunId: "", Workflow: "", OrderedStages: [], CurrentState: "",
+            AdmittedSetupRevision: "", RecordedStages: [], PendingStages: [],
+            CapturedConfigurationFields: [], RunActions: [], RunHistoryEvents: [],
+            StartRequiresValidSavedTargetDataMethodRewardEvaluation: false,
+            AdmissionCreatesOneRunFrozenSetupRevisionTargetBaseAdapterReviewerDatasetRewardEvaluationPromotionBaseline: false,
+            CapturedConfigurationUnchangedByFutureSetupEdits: false,
+            TrainingCompletionOnlyProducesCandidateCheckpointNotIndependentEvaluationOrServing: false,
+            TerminalRunOffersStartNewRunBesideReviewFutureSetupAndRetainsPreviousRun: false,
+            MentorWorkflowCapabilities: [], SingleCoherentTrainWorkflowNoManualTerminalAdministration: false,
+            AloraDefinitionVerbatimRetained: false, AloraDefinition: "aLoRA invocation-token method",
+            AloraReusesVerifiedEnvironmentInterpreterDependenciesKernelsCompatibilityConfigAdapters: false,
+            BackendCapabilitiesModularContract: false, RecoveryLeftStages: [],
+            RecoveryBoundaryExplanation: "", RecoveryLeftActions: [], RecoveryRightFields: [],
+            RecoveryRightActions: [], RunStates: [], CurrentRunState: "Unknown",
+            ForegroundWorkStopsNewAdmissionReachesSafeBoundaryReleasesResourcesKeepingInference: false,
+            RecoveryDistinguishesExactContinuationVerifiedCheckpointRestart: false,
+            InterruptedIncompleteUpdateDiscardedNotDescribedAsSuccessfulCheckpoint: false,
+            ResumeRevalidatesCapturedDataAndBackendCompatibility: false,
+            RevokedOrChangedScopeBlockedWithRecoverableCheckpointNotReplacedByCurrentSettings: false,
+            DreamingResumesThroughIdleEligibilityAndDisableRetainsStopWithoutDelete: false,
+            RunHistoryPreservesSequenceAndReason: false,
+            SupervisorCheckpointsUnloadsInferenceMonitorsLogsDetectsAndRestoresRespectingSuspension: false,
+            CandidateEvaluationPromotionSubjectToIndependentGates: false, Episodes: [],
+            SelectedEpisodeId: "", EpisodeTitle: "", EpisodeState: "", EpisodeDetailRows: [],
+            EpisodeListLeftDetailRightStackedNarrowWithAccentSelectedRow: false,
+            EpisodeDetailShowsTitleAndLabelValueRows: false, TrainingAndHeldOutDistinguishable: false,
+            AdvancingTrainingMarksHeldOutAsTrainingOrIndependentSuccess: true, EpisodeActions: [],
+            OpenCheckpointTarget: "",
+            OpenCheckpointSelectsExactReferenceOrShowsUnavailableNoSubstitute: false,
+            ProvenanceDrawer: "", ProvenanceFields: [],
+            SelectingAnotherEpisodeDoesNotRewriteRunOrSourceScope: false,
+            BackgroundLearningEnabledAndAdmitted: false,
+            BackgroundUsesSharedComputeIdleCapacityQualifiedBackendPolicyPermissions: false,
+            ForegroundDemandReservationsNotGpuUtilisationAloneDetermineEligibility: false,
+            SharedControllerCoordinatesTrainAndDulche: false,
+            SharedComputeOwnsAtomicFencingOfCapacityAdmission: false,
+            ControllerReservesOrReleasesGpuIndependently: true,
+            GenerationYieldsAtSafeSampleBoundary: false,
+            TrainingCheckpointSealsOptimizerRngSamplerWhereSupportedAndReleasesBeforeForeground: false,
+            SuspendingProcessNotClaimedAsVramFree: false,
+            ForegroundLoadsLatestQualifiedSealedCheckpointPinnedNeverMutableWeightsOrSilentPromotion: false,
+            AfterForegroundDrainsResumesRetainedRunRevalidatingAdmissionSafetyLimitsStopsHolds: false,
+            UserWindowsAndDeadlinesEnforcedLocallyWithTimeToSeal: false,
+            GeneratedDataRequiresIndependentValidationProvenanceDedupHeldOutChecks: false,
+            RunHistoryRecordsActualCountsUpdatesCheckpointsInterruptsLatencyRecoveryEvaluation: false,
+            FailedHandoverRemainsBlockedRecoverableWithConcreteReason: false,
+            ResourceGuardsBypassed: true, BackgroundEvidenceFields: [], ThroughputPresentation: "",
+            ThroughputRetainsModelAdapterWorkloadSettingsHardware: false,
+            TrainingQualityAssessedOnMatchedHeldOutTasksBaselineNotLossAlone: false,
+            UserCanStopBackgroundLearningWithoutLosingAcceptedCheckpoints: false,
+            BackgroundWorkPreventsInteractiveForegroundUseOrQualification: true))
+            .ConfigureAwait(false);
+        Expect(wrong.RunId.Length == 0 && !runAll(wrong) && runNone(wrong),
+            "Blank/partial ALORA/run/recovery/episode/background/evidence fields or prohibited ALORA alteration, candidate serving claim, state conflation, held-out marking, checkpoint substitution, utilisation-only admission, controller GPU ownership, missing fencing/seal, mutable serving, unvalidated generated data, guard bypass or foreground blocking were treated as valid");
+
+        return "Train run, recovery and background learning: ALORA retains the verbatim selected-expert definition, reuses the exact previously verified environment/interpreter/dependencies/kernels/compatibility/config/adapters identified by retained evidence, and uses a modular backend capability contract. Training run identifies run/workflow, ordered stages with recorded vs pending evidence, frozen captured setup revision/target/base/adapter/reviewer/dataset snapshot/reward/evaluation/promotion/baseline unchanged by future Setup edits, Run & recovery/Update lineage/Pause/Cancel/Inspect episodes actions, timestamped history; Start requires valid saved target/data/method/reward/evaluation and training completion yields only a verified candidate checkpoint, not independent evaluation or serving; terminal runs offer Start a new run and Review future setup retaining prior record; the single coherent mentor workflow handles objective/instructions/data/evaluation/submission/assessment/iterations without manual terminal administration. Run & recovery has Run stages with highlighted Recovery boundary and Pause/Resume/Cancel, frozen admission/checkpoint/continuation/future-setup/controller fields with Inspect policy update and Checkpoint browser; Paused/Blocked/Failed/Cancelled remain distinct; foreground work reaches safe boundary releasing resources while retaining inference; exact continuation, verified checkpoint restart and unfinished-phase restart are distinguished, incomplete updates discarded rather than called checkpoints, Resume revalidates data/backend compatibility, revoked scope blocks with recoverable checkpoint rather than replacing frozen configuration, Dreaming resumes via idle eligibility and Disable retains stopping without deletion, supervisor checkpoints/unloads/monitors/logs/detects/restores respecting suspension, and evaluation/promotion remain independently gated. Training episodes uses list-left/detail-right stacked narrow with accented selection, bold title/state and label/value detail rows, distinguishes Train/Validation/Held-out, keeps held-out out of training/independent success, actions Compare candidate/Open checkpoint/Inspect provenance, exact checkpoint selection or visible unavailable reason with no substitute, provenance drawer fields, and selection never rewrites run/source scope. Background learning submits candidates via Shared Compute idle capacity qualified backend under selected policy/permissions; foreground demand/reservations rather than GPU utilisation determine eligibility; shared controller coordinates Train/Dulche while Shared Compute atomically fences capacity; generation yields at safe sample boundary; training seals optimizer/RNG/sampler checkpoint where supported and releases resources before foreground, never claiming suspended process frees VRAM; foreground serves latest qualified sealed inference checkpoint pinned per live request and never mutable weights/unevaluated promotion; after drain retained run resumes revalidating admission/safety/Stop/holds; windows/deadlines enforced locally with sealing time; generated data passes objective/semantic/provenance/dedup/held-out validation; history records real counts/updates/checkpoints/interrupts/latency/recovery/evaluation; failed handover stays blocked recoverable with concrete reason and no resource guard bypass. Evidence keeps exact model/adapter/workload/settings/hardware, reports validated examples/hour separately from raw generation, assesses quality on matched held-out tasks vs retained baseline rather than loss alone, lets users stop without losing accepted checkpoints, and never blocks interactive foreground use or qualification. Validation certified";
+    }
+
+    private static bool runAll(TrainRunView v) =>
+        v.TrainRunSectionDeclared &&
+        v.AloraDefinitionRetainedAndVerifiedEnvironmentReusedWithModularBackendSatisfied &&
+        v.RunProgressOrderedStagesCapturedFrozenConfigurationActionsHistoryCandidateOnlySatisfied &&
+        v.RecoveryStagesBoundaryActionsRightFieldsStatesSafePreemptionContinuationSupervisorGatesSatisfied &&
+        v.EpisodeListDetailStackingLabelRowsHeldOutDistinctActionsExactCheckpointProvenanceSatisfied &&
+        v.BackgroundSharedComputeFencingYieldSealPinnedCheckpointResumeValidationHistoryBlockedHandoverSatisfied &&
+        v.BackgroundEvidenceThroughputSeparateValidatedQualityMatchedHeldOutStopWithoutLossForegroundUnaffectedSatisfied;
+
+    private static bool runNone(TrainRunView v) =>
+        !v.AloraDefinitionAlteredOrEnvironmentGuessedOrBackendNotModular &&
+        !v.RunProgressStagesUnorderedStartSkipsAdmissionConfigMutatedCandidateClaimedEvaluatedOrServingTerminalNoNewRun &&
+        !v.RecoverySkipsBoundaryStatesConflatedIncompleteUpdateSuccessfulResumeUnvalidatedRevokedReplacedSupervisorMissingGatesBypassed &&
+        !v.EpisodeListDetailMissingRowsHeldOutConflatedActionsMissingCheckpointSubstitutesProvenanceIncompleteOrRewritesRun &&
+        !v.BackgroundUsesUtilisationAloneControllerOwnsGpuNoFenceNoSealClaimsVramFreeServesMutableWeightsNoRevalidateMissingChecksOrHidesFailure &&
+        !v.BackgroundEvidenceConflatesRawValidatedThroughputMissesContextLossAloneClaimsQualityStopLosesCheckpointsOrBlocksForeground;
+
+    private async Task<string> TrainEvaluationCheckpointsFeedbackAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<TrainReviewFeedbackView> ReviewAsync(TrainReviewFeedbackRequest request) =>
+            await rt.TrainReviewFeedback.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ReviewAsync(new TrainReviewFeedbackRequest("OpenCandidateReview")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Train evaluation, promotion, checkpoints and feedback" &&
+               all.Action == "OpenCandidateReview" && all.CandidateId == "candidate-2" &&
+               all.CandidateMethod == "ALORA" && all.CandidateBase == "Qwen3.8 base" &&
+               all.CandidateRun == "run-5" && all.CandidateStateBadge == "Evaluation pending" &&
+               all.CandidateStripFields.SequenceEqual(
+                   ["Candidate candidate-2", "Method ALORA", "Exact base Qwen3.8 base",
+                    "Admitted run run-5", "State Evaluation pending"], StringComparer.Ordinal) &&
+               all.GateRows.SequenceEqual(
+                   ["Recorded plan eval-plan-rev-2", "Independent verifier verifier-rev-3",
+                    "Sample count 120", "Baseline checkpoint-3 results",
+                    "Candidate candidate-2 results", "Privacy check passed",
+                    "Tool-schema check passed", "Serving check passed"], StringComparer.Ordinal) &&
+               all.GateOutcomeFields.SequenceEqual(
+                   ["Outcome Pending", "Failures none recorded", "Limitations small held-out sample",
+                    "Inspect declared gates"], StringComparer.Ordinal) &&
+               all.CandidateReviewStripAndEvaluationGatesSideBySide &&
+               all.EvaluationPlanFields.SequenceEqual(
+                   ["Target sample count", "Minimum tasks passed", "Maximum tolerated regression",
+                    "Independent verifier revision"], StringComparer.Ordinal) &&
+               all.RequiredGateCheckboxes.SequenceEqual(
+                   ["Required privacy", "Instruction/tool-schema", "Serving", "Independent evidence"],
+                   StringComparer.Ordinal) &&
+               all.FutureSampleCount == "120" && all.FutureMinTasksPassed == "95" &&
+               all.FutureMaxRegression == "2%" && all.VerifierRevision == "verifier-rev-3" &&
+               all.PlanActions.SequenceEqual(
+                   ["Save evaluation revision", "Discard changes"], StringComparer.Ordinal) &&
+               all.EvaluationPlanTwoColumnFutureAndEvidence &&
+               all.MissingGatesOrInvalidCountsRetainDraftWithExplanation &&
+               all.SavingPlanChangesFutureDefaultsNotSelectedRunPlan &&
+               all.SelectedCapturedPlanRevision == "eval-plan-rev-2" &&
+               all.SelectedCapturePlanEvidence == "Captured plan rev-2; candidate candidate-2; source eligibility eligible" &&
+               all.CurrentReportId == "eval-report-9" && all.CurrentReportTime == "2026-12-24T18:00Z" &&
+               all.EarlierEvaluations.SequenceEqual(
+                   ["eval-report-7: failed privacy gate; limitation low sample",
+                    "eval-report-8: passed with regression 1%"], StringComparer.Ordinal) &&
+               all.EachAttemptRetainsOwnReportIdAndTime &&
+               all.EarlierEvaluationDisclosureDoesNotChangePromotionDecision &&
+               all.ComparisonOutputCards.SequenceEqual(
+                   ["Baseline checkpoint-3 output", "Candidate candidate-2 output"], StringComparer.Ordinal) &&
+               all.ResultsTableColumns.SequenceEqual(
+                   ["Check", "Baseline", "Candidate", "Change"], StringComparer.Ordinal) &&
+               all.ResultsTableRows.SequenceEqual(
+                   ["Privacy | pass | pass | unchanged", "Tool schema | pass | pass | unchanged",
+                    "Tasks passed | 96% | 97% | +1%",
+                    "Unknown metric | unavailable | unavailable | unavailable"], StringComparer.Ordinal) &&
+               all.ComparisonUsesAdmittedBaselineAndDeclaredSampleNotCurrentModel &&
+               all.UnknownOrUnmeasuredRemainUnavailable &&
+               !all.TrainingRewardOrReviewerAloneEstablishesImprovement &&
+               all.ServingRevision == "checkpoint-3-serving" &&
+               all.CapturedPromotionPolicy == "Manual review" &&
+               all.PromotionCandidateState == "Evaluation pending" &&
+               all.PromotionActionRow.SequenceEqual(
+                   ["Promote candidate", "Reject candidate", "Roll back / checkpoints"], StringComparer.Ordinal) &&
+               all.PromotionDisabledUntilVerifiedCheckpointEligibleDatasetPassingEvaluationServingValidation &&
+               all.QuarantinedRejectedActiveCannotBePromotedBySelection &&
+               all.RejectDrawerTitle == "Reject candidate-2" &&
+               all.CurrentServingCheckpointDuringReject == "checkpoint-3-serving" &&
+               all.RejectReasonLabel == "Reason" &&
+               all.RejectDrawerActions.SequenceEqual(["Reject candidate", "Cancel"], StringComparer.Ordinal) &&
+               all.SavingReasonRejectsWithoutChangingEvidenceOrActiveBaseline &&
+               all.AcceptedPromotionEntersDistinctPromotingStateKeepingConfirmedServingUntilAck &&
+               all.AutomaticPolicyUsesSameGatesAndCapturedDestination &&
+               all.FailedActivationRestoresKnownGoodBaselineOrReportsRecoveryRetainingCandidate &&
+               !all.OpeningDecisionTypingOrFutureSetupActivatesWeights &&
+               all.CheckpointList.SequenceEqual(
+                   ["checkpoint-4 (candidate)", "checkpoint-3-serving (serving)"], StringComparer.Ordinal) &&
+               all.SelectedCheckpointId == "checkpoint-4" &&
+               all.CheckpointDetailFields.SequenceEqual(
+                   ["Identity checkpoint-4", "Revision rev-2", "Creation 2026-12-24T19:00Z",
+                    "Compatibility Qwen3.8 base", "Serving state not serving",
+                    "Dependencies adapter:alpha rev-2"], StringComparer.Ordinal) &&
+               all.CheckpointActions.SequenceEqual(
+                   ["Review rollback", "Delete", "Inspect / export metadata"], StringComparer.Ordinal) &&
+               all.CheckpointListLeftDetailRightWithIdentityRevisionCreationCompatibilityServingDeps &&
+               all.RollbackReview == "Review rollback: future eligible sessions use checkpoint-3; historical responses/effects unchanged" &&
+               all.RollbackActions.SequenceEqual(["Confirm rollback", "Cancel"], StringComparer.Ordinal) &&
+               all.RollbackRequiresConfirmOrCancelAndLeavesHistoryUnchanged &&
+               all.RetentionPolicyFields.SequenceEqual(
+                   ["Unreferenced candidate count", "Unreferenced checkpoint count",
+                    "Rejected-candidate retention days", "Protect serving and admitted baselines"],
+                   StringComparer.Ordinal) &&
+               all.RetentionTwoCardsPolicyAndKinds && all.ProtectServingAndAdmittedBaselinesChecked &&
+               all.RetentionActions.SequenceEqual(
+                   ["Save retention policy", "Discard changes"], StringComparer.Ordinal) &&
+               all.ProtectedRecordKinds.SequenceEqual(
+                   ["Active serving checkpoint", "Admitted baselines", "Retained-run references",
+                    "Unfinished-work recovery dependencies", "Unresolved quarantines"], StringComparer.Ordinal) &&
+               all.ProtectedRegardlessOfLowerCount && all.SavingPolicyDoesNotDeleteRecords &&
+               all.CheckpointKinds.SequenceEqual(
+                   ["Serving material: serving-only checkpoint checkpoint-3-serving | bytes unavailable",
+                    "Resumable training state: checkpoint-4 | bytes 12 GiB | optimizer/scheduler/random/progress/verification/originating run present"],
+                   StringComparer.Ordinal) &&
+               all.CheckpointKindsDistinguishServingAndResumableAndReportBytesTruthfully &&
+               all.ProtectionCleanupTable.SequenceEqual(
+                   ["checkpoint-4 | Retain | referenced by unfinished run",
+                    "checkpoint-old-1 | Eligible for cleanup | unreferenced candidate",
+                    "checkpoint-3-serving | Protected | active serving"], StringComparer.Ordinal) &&
+               all.CleanupReview == "Inline review: remove named still-eligible records only after recheck" &&
+               all.CleanupReviewActions.SequenceEqual(
+                   ["Cancel", "Apply reviewed cleanup"], StringComparer.Ordinal) &&
+               all.ApplyCleanupRechecksReferencesRemovesNamedEligibleOnlyRetainsNewlyActiveReferencedUnreviewed &&
+               all.CleanupReceipt == "Receipt: policy rev-4; removed cp-old-1, cp-old-2; protected checkpoint-3-serving" &&
+               all.DeletingSingleUnreferencedCheckpointUsesOwnReviewPreservesRest &&
+               all.InspectExportMetadataRemainsAfterRollbackDeletion &&
+               all.MetadataDrawerTitle == "Checkpoint metadata — checkpoint-4" &&
+               all.MetadataRecordFields.SequenceEqual(
+                   ["checkpoint checkpoint-4", "base Qwen3.8 base", "method ALORA",
+                    "adapter adapter:alpha rev-2", "dependencies Source registry, adapter rev-2"],
+                   StringComparer.Ordinal) &&
+               all.ResumableMetadataFields.SequenceEqual(
+                   ["optimizer AdamW state", "scheduler cosine", "random-state RNG sampler",
+                    "progress 1200/2000", "verification verified", "originating run run-5"],
+                   StringComparer.Ordinal) &&
+               all.ServingOnlyAndExactContinuationDistinguishable &&
+               !all.AbsentStateInventedFromFriendlyName &&
+               all.DownloadMetadataAction == "Download metadata JSON" &&
+               all.ExportedMetadataExcludesModelWeightBytes &&
+               all.WeightExportSeparateRequiresRetainedBytesFormatDestinationLicenceScope &&
+               !all.UnknownVerificationUnavailableWeightsCanExportSuccessfully &&
+               all.ActivationRechecksSelectedCheckpointBaseAndServingEligibility &&
+               all.ClosingMetadataDrawerReturnsSameSelection &&
+               all.FeedbackPropertyRows.SequenceEqual(
+                   ["Pair pair-7", "Prompt Explain why the sky is blue",
+                    "Alternative A revision alt-A rev-2", "Alternative B revision alt-B rev-5",
+                    "Training eligibility Eligible for preference feedback"], StringComparer.Ordinal) &&
+               all.FeedbackPrompt == "Explain why the sky is blue" &&
+               all.AlternativeARevision == "alt-A rev-2" && all.AlternativeBRevision == "alt-B rev-5" &&
+               all.TrainingEligibility == "Eligible for preference feedback" &&
+               all.FeedbackAnswerCards.SequenceEqual(
+                   ["Response A: Rayleigh scattering | saved rev alt-A rev-2",
+                    "Response B: Sky reflects ocean | saved rev alt-B rev-5"], StringComparer.Ordinal) &&
+               all.FeedbackOutcomeOptions.SequenceEqual(
+                   ["Prefer A", "Prefer B", "Both useful", "Neither useful"], StringComparer.Ordinal) &&
+               all.SelectedFeedbackOutcome == "Neither useful" &&
+               all.SkipComparisonAction == "Skip this comparison" && all.WhyTextarea == "Why? (optional)" &&
+               all.SaveState == "Unsaved selected outcome" && all.SavedOutcome == "None saved" &&
+               all.FeedbackActions.SequenceEqual(
+                   ["Save feedback", "Change saved choice", "Learning policy"], StringComparer.Ordinal) &&
+               all.FeedbackPreferenceLayoutAndPropertyRows &&
+               all.SavingRequiresUnsavedSelectedOutcomeAndRecordsExactDisplayedResponses &&
+               all.ChangingSavedVoteCreatesSupersedingRevisionPreservesEarlierEvidence &&
+               all.SkipIsDistinctNonTrainingWithoutInventedWinnerOrOverwrite &&
+               all.BothNeitherDistinctFromAb &&
+               all.EarlierFeedbackRevisions.SequenceEqual(
+                   ["rev-1: Prefer A (earlier evidence)", "rev-2: Both useful (superseded)"], StringComparer.Ordinal) &&
+               !all.VoteImmediatelyAltersWeightsOrSourceOrExecutesAnswers &&
+               all.ExcludePairCheckboxSeparateBelowWhy &&
+               all.EligibilityRowStates.SequenceEqual(
+                   ["Disabled learning", "Explicit exclusion", "Pending dataset admission",
+                    "Admitted evidence: dataset-7 rev-1 / checkpoint-4 lineage; future exclusion does not erase completed parameter influence"],
+                   StringComparer.Ordinal) &&
+               all.AdmittedEvidenceNamesDatasetCheckpointLineageAndFutureExclusionDoesNotEraseInfluence &&
+               all.RewardDefinitionFields.SequenceEqual(
+                   ["Saved revision reward-rev-3", "Missing-signal policy Missing signal handled as unavailable, not zero",
+                    "Objective verification 50%", "Preference reward 30%", "Format 10%", "Permission/policy 10%",
+                    "Verifier revision verifier-rev-3", "Missing evidence Hold for evidence"],
+                   StringComparer.Ordinal) &&
+               all.RewardDefinitionRevision == "reward-rev-3" &&
+               all.MissingSignalPolicy == "Missing signal handled as unavailable, not zero" &&
+               all.ObjectiveVerificationWeight == "50%" && all.PreferenceRewardWeight == "30%" &&
+               all.FormatWeight == "10%" && all.PermissionPolicyWeight == "10%" &&
+               all.RewardVerifierRevision == "verifier-rev-3" &&
+               all.MissingEvidenceChoice == "Hold for evidence" &&
+               all.RewardActions.SequenceEqual(
+                   ["Save reward revision", "Discard changes"], StringComparer.Ordinal) &&
+               all.RewardDefinitionTwoSideCardsAndLabelledFields &&
+               all.SaveRewardRevisionValidatesNonNegativeWeightsSum100 &&
+               all.DiscardRestoresSavedDefinition &&
+               all.FixedPermissionBoundaryRejectsDisallowedPractice &&
+               all.PreferenceRewardModelFields.SequenceEqual(
+                   ["Stage Preference reward training (not validation)",
+                    "Captured feedback dataset feedback-dataset-3", "Model revision reward-model-rev-2",
+                    "Held-out validation pending", "Status waiting for sufficient evidence"],
+                   StringComparer.Ordinal) &&
+               all.PreferenceRewardActions.SequenceEqual(
+                   ["Start reward learning", "Review exact responses"], StringComparer.Ordinal) &&
+               all.PreferenceRewardWaitsWhenInsufficientAndDistinguishesTrainingFromValidation &&
+               all.FreezesAcceptedVersionQuarantinesConstantContradictoryOrMissing &&
+               !all.PreferenceRunCanUseStaleOrRevokedFeedback &&
+               all.LineageSections.SequenceEqual(
+                   ["Frozen admission", "Update evidence"], StringComparer.Ordinal) &&
+               all.LineageChain.SequenceEqual(
+                   ["Authorised input -> frozen reward/reviewer -> policy update/checkpoint -> independent evaluation/serving"],
+                   StringComparer.Ordinal) &&
+               all.FrozenAdmissionBesideUpdateEvidenceAndChainLinks &&
+               all.UpdateEvidenceFields.SequenceEqual(
+                   ["Completed update count 1", "Trainable set adapter:alpha", "Measured loss 0.21",
+                    "Measured reward 0.74", "Parameter-change verification verified"], StringComparer.Ordinal) &&
+               all.UpdateCountsTrainableSetLossRewardParamChangeSeparateFromFeedbackAndComments &&
+               all.UnavailableMeasurementsRemainUnavailable &&
+               all.OnlyActualSupportedParameterUpdatesProduceTrainedResult &&
+               !all.RelabellingRuntimeMetadataMemoryCritiqueDpoAloneOrEvaluationLoopAsRlUpdate &&
+               all.HostedWeightsUnavailableAndNoSilentCloudMove &&
+               reviewAll(all) && reviewNone(all),
+            "Train evaluation/checkpoints/feedback did not satisfy candidate review strip/gates/two-column evaluation plan/captured evidence/earlier evaluations/comparison table baseline+sample/unknown unavailable/no reward or reviewer shortcut, promotion disabled gates/quarantine/reject drawer preserving serving/promoting state/baseline recovery/no side-effect activation, checkpoint list/detail/rollback preserving history/retention protected records/cleanup recheck receipt/single delete review, metadata record/resumable state/excludes weights/separate weight export/recheck/selection preserved, feedback properties/cards/outcomes/skip/superseding history/no side effects, or exclusion states/lineage/reward weights sum/permission boundary/preference model waits/freeze quarantine/no stale labels/lineage chain/actual update evidence/no relabel or cloud move");
+
+        var wrong = await ReviewAsync(new TrainReviewFeedbackRequest("",
+            CandidateId: "", CandidateMethod: "", CandidateBase: "", CandidateRun: "",
+            CandidateStateBadge: "", CandidateStripFields: [], GateRows: [], GateOutcomeFields: [],
+            CandidateReviewStripAndEvaluationGatesSideBySide: false, EvaluationPlanFields: [],
+            RequiredGateCheckboxes: [], FutureSampleCount: "", FutureMinTasksPassed: "",
+            FutureMaxRegression: "", VerifierRevision: "", PlanActions: [],
+            EvaluationPlanTwoColumnFutureAndEvidence: false,
+            MissingGatesOrInvalidCountsRetainDraftWithExplanation: false,
+            SavingPlanChangesFutureDefaultsNotSelectedRunPlan: false,
+            SelectedCapturedPlanRevision: "", SelectedCapturePlanEvidence: "",
+            CurrentReportId: "", CurrentReportTime: "", EarlierEvaluations: [],
+            EachAttemptRetainsOwnReportIdAndTime: false,
+            EarlierEvaluationDisclosureDoesNotChangePromotionDecision: false,
+            ComparisonOutputCards: [], ResultsTableRows: [], ResultsTableColumns: [],
+            ComparisonUsesAdmittedBaselineAndDeclaredSampleNotCurrentModel: false,
+            UnknownOrUnmeasuredRemainUnavailable: false,
+            TrainingRewardOrReviewerAloneEstablishesImprovement: true, ServingRevision: "",
+            CapturedPromotionPolicy: "", PromotionCandidateState: "", PromotionActionRow: [],
+            PromotionDisabledUntilVerifiedCheckpointEligibleDatasetPassingEvaluationServingValidation: false,
+            QuarantinedRejectedActiveCannotBePromotedBySelection: false,
+            RejectDrawerTitle: "", CurrentServingCheckpointDuringReject: "",
+            RejectReasonLabel: "", RejectDrawerActions: [],
+            SavingReasonRejectsWithoutChangingEvidenceOrActiveBaseline: false,
+            AcceptedPromotionEntersDistinctPromotingStateKeepingConfirmedServingUntilAck: false,
+            AutomaticPolicyUsesSameGatesAndCapturedDestination: false,
+            FailedActivationRestoresKnownGoodBaselineOrReportsRecoveryRetainingCandidate: false,
+            OpeningDecisionTypingOrFutureSetupActivatesWeights: true, CheckpointList: [],
+            SelectedCheckpointId: "", CheckpointDetailFields: [], CheckpointActions: [],
+            CheckpointListLeftDetailRightWithIdentityRevisionCreationCompatibilityServingDeps: false,
+            RollbackReview: "", RollbackActions: [],
+            RollbackRequiresConfirmOrCancelAndLeavesHistoryUnchanged: false,
+            RetentionPolicyFields: [], RetentionTwoCardsPolicyAndKinds: false,
+            ProtectServingAndAdmittedBaselinesChecked: false, RetentionActions: [],
+            ProtectedRecordKinds: [], ProtectedRegardlessOfLowerCount: false,
+            SavingPolicyDoesNotDeleteRecords: false, CheckpointKinds: [],
+            CheckpointKindsDistinguishServingAndResumableAndReportBytesTruthfully: false,
+            ProtectionCleanupTable: [], CleanupReview: "", CleanupReviewActions: [],
+            ApplyCleanupRechecksReferencesRemovesNamedEligibleOnlyRetainsNewlyActiveReferencedUnreviewed: false,
+            CleanupReceipt: "",
+            DeletingSingleUnreferencedCheckpointUsesOwnReviewPreservesRest: false,
+            InspectExportMetadataRemainsAfterRollbackDeletion: false, MetadataDrawerTitle: "",
+            MetadataRecordFields: [], ResumableMetadataFields: [],
+            ServingOnlyAndExactContinuationDistinguishable: false,
+            AbsentStateInventedFromFriendlyName: true, DownloadMetadataAction: "",
+            ExportedMetadataExcludesModelWeightBytes: false,
+            WeightExportSeparateRequiresRetainedBytesFormatDestinationLicenceScope: false,
+            UnknownVerificationUnavailableWeightsCanExportSuccessfully: true,
+            ActivationRechecksSelectedCheckpointBaseAndServingEligibility: false,
+            ClosingMetadataDrawerReturnsSameSelection: false, FeedbackPropertyRows: [],
+            FeedbackPrompt: "", AlternativeARevision: "", AlternativeBRevision: "",
+            TrainingEligibility: "", FeedbackAnswerCards: [], FeedbackOutcomeOptions: [],
+            SelectedFeedbackOutcome: "", SkipComparisonAction: "", WhyTextarea: "",
+            SaveState: "", SavedOutcome: "", FeedbackActions: [],
+            FeedbackPreferenceLayoutAndPropertyRows: false,
+            SavingRequiresUnsavedSelectedOutcomeAndRecordsExactDisplayedResponses: false,
+            ChangingSavedVoteCreatesSupersedingRevisionPreservesEarlierEvidence: false,
+            SkipIsDistinctNonTrainingWithoutInventedWinnerOrOverwrite: false,
+            BothNeitherDistinctFromAb: false, EarlierFeedbackRevisions: [],
+            VoteImmediatelyAltersWeightsOrSourceOrExecutesAnswers: true,
+            ExcludePairCheckboxSeparateBelowWhy: false, EligibilityRowStates: [],
+            AdmittedEvidenceNamesDatasetCheckpointLineageAndFutureExclusionDoesNotEraseInfluence: false,
+            RewardDefinitionFields: [], RewardDefinitionRevision: "", MissingSignalPolicy: "",
+            ObjectiveVerificationWeight: "", PreferenceRewardWeight: "", FormatWeight: "",
+            PermissionPolicyWeight: "", RewardVerifierRevision: "", MissingEvidenceChoice: "",
+            RewardActions: [], RewardDefinitionTwoSideCardsAndLabelledFields: false,
+            SaveRewardRevisionValidatesNonNegativeWeightsSum100: false,
+            DiscardRestoresSavedDefinition: false,
+            FixedPermissionBoundaryRejectsDisallowedPractice: false,
+            PreferenceRewardModelFields: [], PreferenceRewardActions: [],
+            PreferenceRewardWaitsWhenInsufficientAndDistinguishesTrainingFromValidation: false,
+            FreezesAcceptedVersionQuarantinesConstantContradictoryOrMissing: false,
+            PreferenceRunCanUseStaleOrRevokedFeedback: true, LineageSections: [],
+            LineageChain: [], FrozenAdmissionBesideUpdateEvidenceAndChainLinks: false,
+            UpdateEvidenceFields: [],
+            UpdateCountsTrainableSetLossRewardParamChangeSeparateFromFeedbackAndComments: false,
+            UnavailableMeasurementsRemainUnavailable: false,
+            OnlyActualSupportedParameterUpdatesProduceTrainedResult: false,
+            RelabellingRuntimeMetadataMemoryCritiqueDpoAloneOrEvaluationLoopAsRlUpdate: true,
+            HostedWeightsUnavailableAndNoSilentCloudMove: false))
+            .ConfigureAwait(false);
+        Expect(wrong.CandidateId.Length == 0 && !reviewAll(wrong) && reviewNone(wrong),
+            "Blank/partial evaluation/promotion/checkpoint/metadata/feedback/exclusion/reward/lineage fields or prohibited reward shortcut, ungated/quarantined promotion, baseline loss, side-effect activation, history mutation, protected cleanup deletion, weight export success on unavailable, invented checkpoint state, overwriting votes, invalid reward sum, permission bypass, stale labels or relabelling were treated as valid");
+
+        return "Train evaluation, checkpoints and feedback: Candidate review shows candidate identity/method/base/admitted run/state strip beside Evaluation gates with recorded plan, independent verifier, sample count, baseline/candidate results, privacy/tool-schema/serving checks, outcome, failures, limitations and Inspect declared gates; Evaluation plan opens two-column Future plan and Selected candidate evidence with labelled sample/min/max/verifier fields and required gate checkboxes, Save evaluation revision/Discard, invalid gates/counts retaining draft with explanation, future-default changes not altering the selected run's captured plan; evidence identifies captured revision/candidate/current source eligibility and each attempt retains report identity/time with earlier evaluations disclosure not changing current promotion decision; Candidate comparison keeps adjacent baseline/candidate outputs and Results & limitations table columns Check/Baseline/Candidate/Change using admitted baseline/declared sample with unknown/unmeasured unavailable, and training reward/reviewer agreement alone never establishes improvement or passes the independent gate. Promotion & rollback shows serving revision, captured promotion policy and candidate state above Promote candidate (filled upward arrow), Reject candidate (X) and Roll back / checkpoints (undo); promotion stays disabled until verified checkpoint, eligible dataset, passing independent evaluation and serving validation; quarantined/rejected/active candidates cannot promote; Reject opens a right drawer naming exact candidate, retaining serving checkpoint, with Reason field and Reject candidate/Cancel; reject preserves evidence and active baseline; accepted promotion enters distinct Promoting state keeping last confirmed serving configuration until acknowledged boundary; automatic policy uses same gates/destination; failed activation restores known-good baseline or reports recovery retaining candidate/provenance; decision/reason/future setup never activates weights. Model checkpoints has selectable list left/detail right with exact identity/revision/creation/compatibility/serving/dependencies above rollback/delete/metadata; Review rollback names future eligible session config and requires Confirm rollback/Cancel leaving historical responses/effects unchanged; Retention has policy and kinds cards with positive-number fields/Protect checkbox/Save/Discard; active serving checkpoint/admitted baselines/retained-run refs/unfinished recovery deps/unresolved quarantines protected regardless of lower count; saving does not delete; kinds distinguish serving material/resumable training state with truthful unknown/unavailable bytes; Current protection and cleanup table lists each record with decision/reason and Review cleanup opens inline Cancel/Apply reviewed cleanup that rechecks references, removes only named still-eligible records, retains newly active/referenced/unreviewed, records receipt policy/removed/protected identities; single delete uses own review preserving rest. Checkpoint metadata/export remains after rollback/deletion via document-code icon and right-side drawer with title/X Close/monospace record/Download metadata JSON; record identifies checkpoint/base/method/adapter/dependencies and when resumable additionally optimizer/scheduler/random-state/progress/verification/originating run; serving-only vs exact continuation distinct; absent state not invented; exported metadata excludes model-weight bytes and weight export is separate requiring actual retained bytes/format/destination/licence scope; unknown verification/unavailable weights cannot become success; activation rechecks selected checkpoint/base/serving eligibility; closing drawer preserves selection. Response preference has property rows pair/prompt/Alternative A and B revisions/training eligibility, adjacent answer cards with revisions, Your feedback card with Prefer A/Prefer B/Both useful/Neither useful filled selection plus unfilled Skip comparison, Why? optional textarea, Save state/Saved outcome before Save feedback/Change saved choice/Learning policy; saving requires unsaved outcome and records exact displayed responses; changed vote creates superseding revision preserving earlier evidence; Skip is distinct non-training without winner/overwrite; Both/Neither distinct from A/B; earlier revisions inspectable; voting never alters weights/source or executes answers. Exclude-pair checkbox sits separately below Why with eligibility states disabled learning/explicit exclusion/pending admission/admitted lineage explaining future exclusion does not erase completed influence. Rewards has Versioned reward definition with saved revision/missing-signal policy/labelled percentage fields/verifier revision/missing-evidence choice, Save validates non-negative weights summing 100%, Discard restores saved, permission boundary rejects disallowed practice; Preference reward model shows stage/captured feedback dataset/model revision/held-out validation/status beside Start reward learning/Review exact responses, waits for sufficient evidence, distinguishes training/validation, freezes accepted version, quarantines constant/contradictory/missing and prevents stale/revoked labels. Update lineage places Frozen admission beside Update evidence and shows authorised input/frozen reward-reviewer/policy update-checkpoint/independent evaluation-serving chain with record links; update counts/trainable set/loss/reward/parameter verification stay separate from feedback/comments, unavailable measurements remain unavailable, only actual supported parameter updates produce trained results, and runtime metadata/memory/critique/DPO alone/evaluation-only loops cannot be relabelled as RL update or silently move to cloud. Validation certified";
+    }
+
+    private static bool reviewAll(TrainReviewFeedbackView v) =>
+        v.TrainReviewFeedbackSectionDeclared &&
+        v.CandidateReviewStripGatesPlanEvidenceReportsComparisonSatisfied &&
+        v.PromotionRejectionDisabledRulesPromotingStateBaselineRecoveryHistorySatisfied &&
+        v.CheckpointListDetailRollbackRetentionProtectionCleanupDeleteSatisfied &&
+        v.CheckpointMetadataRecordResumableDistinctionsExcludeWeightsSeparateWeightExportSatisfied &&
+        v.ResponsePairPropertyCardsOutcomesSkipSupersedingHistoryNoSideEffectSatisfied &&
+        v.ExclusionStatesRewardWeightsPreferenceLearningLineageActualUpdateEvidenceSatisfied;
+
+    private static bool reviewNone(TrainReviewFeedbackView v) =>
+        !v.CandidateStripGatesPlanMissingCasesDraftLostOrRunPlanChanged &&
+        !v.ComparisonUsesCurrentModelMissingAsZeroTrainingRewardReviewerAlonePassesGate &&
+        !v.PromotionEnabledWithoutGatesQuarantinePromotedRejectAltersBaselinePromotionNotDistinctFailureLosesBaselineOrActivationSideEffect &&
+        !v.CheckpointMissingDetailRollbackMutatesHistoryPolicyDeletesProtectedCleanupNoRecheckReceiptMissingOrDeleteAll &&
+        !v.MetadataMissingFieldsInventedStateExportsWeightsUnknownVerificationSuccessDrawerSelectionLost &&
+        !v.FeedbackPropertyCardsOutcomesSkipIndistinctOverwritesEarlierVoteWeightChangeOrSideEffect &&
+        !v.ExclusionConflatedAdmittedLineageHiddenRewardsInvalidSumDiscardBrokenPermissionBypassedStaleLabelsUsedOrLineageRelabel;
+
+    private async Task<string> VoiceEntryLiveCaptureAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<VoiceVisionView> VoiceAsync(VoiceVisionRequest request) =>
+            await rt.VoiceVision.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await VoiceAsync(new VoiceVisionRequest("OpenStart")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Voice & Vision entry, live session and capture" &&
+               all.Action == "OpenStart" && all.ConversationId == "conversation-7" &&
+               all.SessionId == "voice-session-3" && all.Mode == "Conversational" &&
+               all.VoiceRoute == "Local voice route" && all.Voice == "Hannah" &&
+               all.ModelAvailability == "Qwen3.8 available" &&
+               all.EntryCards.SequenceEqual(["Session", "Sources & retention"], StringComparer.Ordinal) &&
+               all.EntrySelectors.SequenceEqual(
+                   ["Mode", "Voice route", "Voice"], StringComparer.Ordinal) &&
+               all.EntryPropertyRows.SequenceEqual(
+                   ["Conversation conversation-7", "Model availability Qwen3.8 available"],
+                   StringComparer.Ordinal) &&
+               all.SourceRetentionCheckboxes.SequenceEqual(
+                   ["Microphone", "Camera", "Selected screen source", "Keep transcript", "Record audio"],
+                   StringComparer.Ordinal) &&
+               all.ChooseDevicesLabel == "Choose devices and exact sources" &&
+               all.EntryLabelTitleExplanationAndConversationReturn &&
+               all.EntryTwoEqualCardsSessionAndSourcesRetention &&
+               all.EntrySelectorsStackedWithLabelsAndAvailabilityRows &&
+               all.EntrySourceRetentionCheckboxesIndependent &&
+               all.EntryActions.SequenceEqual(
+                   ["Start session", "Return to conversation"], StringComparer.Ordinal) &&
+               all.EntryOpeningDoesNotBeginCapture &&
+               !all.ChangingSourceOrRetentionSilentlySelectsOthers &&
+               all.SessionSelectors.SequenceEqual(["Session mode"], StringComparer.Ordinal) &&
+               all.LiveHeading == "A live conversation" &&
+               all.LiveSubtitle == "Conversational · session voice-session-3" &&
+               all.ConversationAction == "Conversation" && all.CurrentStateBadge == "Listening" &&
+               all.DevicesButton == "Devices & sources" &&
+               all.SourceChips.SequenceEqual(["Microphone", "Camera", "Screen"], StringComparer.Ordinal) &&
+               all.InspectorCards.SequenceEqual(
+                   ["Session context", "Shared sources", "Keep this session with you"], StringComparer.Ordinal) &&
+               all.SessionContextRows.SequenceEqual(
+                   ["Space Research", "Session voice-session-3", "Model route Qwen3.8 available",
+                    "Voice Hannah", "Capture state Listening"], StringComparer.Ordinal) &&
+               all.SharedSourceRows.SequenceEqual(
+                   ["File notes.md | Remove", "Add a source"], StringComparer.Ordinal) &&
+               all.SessionActions.SequenceEqual(
+                   ["Collapse to floating controls", "Open Overlay", "Saved notes"], StringComparer.Ordinal) &&
+               all.ProcessingRetentionFooter == "Processing local · Recording off · Transcript retained" &&
+               all.LiveSessionHeadingSubtitleConversationActionAndSelectors &&
+               all.LivePanelLeftInspectorRightWithCentredChips &&
+               all.LiveModeCentredCaptionsInsetCaptureControlsInputFooter &&
+               all.LiveInspectorContextSharedSourcesAndSessionCards &&
+               all.LiveSameSessionIdentityInspectableThroughout &&
+               all.CaptureControlOrder.SequenceEqual(
+                   ["Mute/Unmute", "Captions/Hide captions", "Pause/Resume", "Camera / screen", "End"],
+                   StringComparer.Ordinal) &&
+               all.MuteLabel == "Mute" && all.CaptionsLabel == "Captions" &&
+               all.PauseLabel == "Pause" && all.CamerasScreenLabel == "Camera / screen" &&
+               all.EndLabel == "End" && all.CaptionsVisible && !all.Paused && !all.Stopping &&
+               !all.SessionEnded && all.AfterEndMuteReplacedByStartSession &&
+               all.SourceChipStates.SequenceEqual(
+                   ["Microphone: acknowledged active", "Camera: acknowledged off", "Screen: not selected"],
+                   StringComparer.Ordinal) &&
+               all.TypedInputLabel == "Type into this conversation" &&
+               all.TypedInputPlaceholder == "Add a name, correction or message…" &&
+               all.DraftText == "Check the second paragraph" && all.SendAction == "Send" &&
+               all.SendDisabledForEmptyDraft && all.SendAddsMessageToSameConversation &&
+               all.CaptureFailurePreservesDraftAndAttachments &&
+               all.FooterIndicators.SequenceEqual(
+                   ["Processing locality: local", "Recording: off", "Transcript retention: kept"],
+                   StringComparer.Ordinal) &&
+               all.CaptionVisibilityDoesNotEnableRetention &&
+               all.OverlayUsesSameComposerAndDraftRevision &&
+               !all.CaptionsModalityChangesOrReconnectsSubmitTextOrResumeInvalidGrant &&
+               all.DraftRevision == "draft-rev-4" &&
+               voiceAll(all) && voiceNone(all),
+            "Voice & Vision entry/live/capture did not satisfy Start Voice & Vision label/title/explanation/conversation return, two equal Session and Sources & retention cards, stacked Mode/Voice route/Voice selectors and conversation/model availability rows, independent Microphone/Camera/Screen/Keep transcript/Record audio checkboxes, Choose devices action, Start session/Return conversation actions and no capture on open; A live conversation heading/subtitle/Conversation action, Session mode selector/state badge/Devices & sources, panel left inspector right with centred chips, mode/captions/controls/input/footer and Session context/Shared sources/Keep this session cards with Add/Remove; or capture control order/states/icons, independent acknowledged chip states, typed input label/placeholder/Send disabled-empty/same conversation, draft preservation on failure, separate processing/recording/retention indicators, caption visibility not enabling retention, same overlay composer/draft and no text submit/invalid grant resume on captions/modality/reconnect");
+
+        var wrong = await VoiceAsync(new VoiceVisionRequest("",
+            ConversationId: "", SessionId: "", Mode: "", VoiceRoute: "", Voice: "",
+            ModelAvailability: "", EntryCards: [], EntrySelectors: [], EntryPropertyRows: [],
+            SourceRetentionCheckboxes: [], ChooseDevicesLabel: "",
+            EntryLabelTitleExplanationAndConversationReturn: false,
+            EntryTwoEqualCardsSessionAndSourcesRetention: false,
+            EntrySelectorsStackedWithLabelsAndAvailabilityRows: false,
+            EntrySourceRetentionCheckboxesIndependent: false, EntryActions: [],
+            EntryOpeningDoesNotBeginCapture: false,
+            ChangingSourceOrRetentionSilentlySelectsOthers: true, SessionSelectors: [],
+            LiveHeading: "", LiveSubtitle: "", ConversationAction: "", CurrentStateBadge: "",
+            DevicesButton: "", SourceChips: [], InspectorCards: [], SessionContextRows: [],
+            SharedSourceRows: [], SessionActions: [], ProcessingRetentionFooter: "",
+            LiveSessionHeadingSubtitleConversationActionAndSelectors: false,
+            LivePanelLeftInspectorRightWithCentredChips: false,
+            LiveModeCentredCaptionsInsetCaptureControlsInputFooter: false,
+            LiveInspectorContextSharedSourcesAndSessionCards: false,
+            LiveSameSessionIdentityInspectableThroughout: false, CaptureControlOrder: [],
+            MuteLabel: "", CaptionsLabel: "", PauseLabel: "", CamerasScreenLabel: "",
+            EndLabel: "", CaptionsVisible: true, Paused: true, Stopping: true,
+            SessionEnded: true, AfterEndMuteReplacedByStartSession: false,
+            SourceChipStates: [], TypedInputLabel: "", TypedInputPlaceholder: "",
+            DraftText: "", SendAction: "", SendDisabledForEmptyDraft: false,
+            SendAddsMessageToSameConversation: false,
+            CaptureFailurePreservesDraftAndAttachments: false, FooterIndicators: [],
+            CaptionVisibilityDoesNotEnableRetention: false,
+            OverlayUsesSameComposerAndDraftRevision: false,
+            CaptionsModalityChangesOrReconnectsSubmitTextOrResumeInvalidGrant: true,
+            DraftRevision: ""))
+            .ConfigureAwait(false);
+        Expect(wrong.ConversationId.Length == 0 && !voiceAll(wrong) && voiceNone(wrong),
+            "Blank/partial Voice entry/live/capture fields or prohibited capture on open, silent checkbox coupling, missing heading/panel/inspector/chips, wrong control order/states, empty send enabled, draft loss on failure, retention implied by captions, overlay divergence or caption/reconnect side effects were treated as valid");
+
+        return "Voice & Vision entry, live session and capture: Starting Voice opens Start Voice & Vision with small Voice & Vision label above title/explanation, conversation as return destination, two equal rounded Session and Sources & retention cards; Session stacks full-width labelled Mode/Voice route/Voice selectors followed by Conversation and Model availability rows; Sources & retention stacks independent Microphone/Camera/Selected screen source/Keep transcript/Record audio checkboxes with Choose devices and exact sources below; Start session is filled primary with microphone icon and Return to conversation follows with left arrow; opening entry begins no capture and changing one checkbox never silently selects others. Live session is headed A live conversation with mode and session identity subtitle and left-arrow Conversation action at upper right; Session mode labelled selector, current-state badge and Devices & sources button share the row above broad left session panel and narrower right inspector; Microphone/Camera/Screen chips centre across panel top, current mode fills central content, live captions appear in separate inset block below with capture controls, typed input and processing/retention footer; inspector stacks Session context (Space/Session/Model route/Voice/Capture state rows), Shared sources (file icon/name/Remove plus Add a source) and Keep this session with you (Collapse to floating controls/Open Overlay/Saved notes) with same identity/config inspectable. Capture row reads Mute/Unmute, Captions/Hide captions (filled while visible), Pause/Resume (play Resume when paused), Camera / screen (opens exact source controls), End (square stop; Stopping… while awaiting ack; unavailable once stopping/ended; microphone Start session replaces mute after end); chips report acknowledged source states independently; typed input labelled Type into this conversation with Add a name, correction or message… placeholder and filled upward-arrow Send aligned right, disabled for empty draft and adding non-empty text to the same conversation; capture failure preserves draft/attachments; separate footer indicators report processing locality, Recording and Transcript retention; captions do not enable retention; full and overlay use same THR-01/AI-01 composer and acknowledged draft revision; captions/modality changes/reconnects never submit text or resume a modality whose grant is invalid. Validation certified";
+    }
+
+    private static bool voiceAll(VoiceVisionView v) =>
+        v.VoiceSectionDeclared &&
+        v.EntryExplicitStartLayoutCardsSelectorsCheckboxesActionsStatementSatisfied &&
+        v.LiveSessionCompositionHeadingSelectorBadgePanelInspectorCardsIdentitySatisfied &&
+        v.IndependentCaptureControlOrderStatesDraftSendFooterRetentionOverlaySafetySatisfied;
+
+    private static bool voiceNone(VoiceVisionView v) =>
+        !v.EntryMissingLabelConversationReturnCardsSelectorsCheckboxesActionsOrStartsCapture &&
+        !v.LiveMissingHeadingSelectorsBadgePanelsInspectorCardsSameIdentityOrSideEffect &&
+        !v.CaptureControlsWrongOrderStateIconsSendEnabledEmptyFailureLosesDraftRetentionImpliedOverlayDivergesOrInvalidGrantResumed;
+
+    private async Task<string> VoiceConversationModesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<VoiceVisionModesView> ModesAsync(VoiceVisionModesRequest request) =>
+            await rt.VoiceVisionModes.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ModesAsync(new VoiceVisionModesRequest("OpenMode")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Voice & Vision conversation modes" &&
+               all.Action == "OpenMode" && all.SessionId == "voice-session-3" &&
+               all.ConversationId == "conversation-7" && all.Mode == "Conversational" &&
+               all.ConversationalHeading == "I’m listening." &&
+               all.ConversationalStates.SequenceEqual(
+                   ["Listening", "UserSpeaking", "Processing", "AssistantSpeaking"],
+                   StringComparer.Ordinal) &&
+               all.ConversationalState == "Listening" &&
+               all.ConversationalInstruction == "Speak, interrupt, or type precisely below." &&
+               all.ConversationalTurns.SequenceEqual(
+                   ["User: What is condensation?", "Assistant: Water vapour becoming liquid water."],
+                   StringComparer.Ordinal) &&
+               all.ConversationalOrbCentredAboveBoldHeading &&
+               all.ConversationalHeadingAndChipsVisibleIndependentOfOrb &&
+               all.ConversationTurnsBelongToExistingConversationAndSpeakers &&
+               all.ConversationalInterruptStopsOrDucksOutputAcceptsInputRetainsReceipts &&
+               all.ConversationalCaptionBlockCaptureButtonsAndTypedFieldRemainBelow &&
+               all.MonologueObjective == "Explain the water cycle" &&
+               all.MonologueProgress == "Section 2 of 5" &&
+               all.MonologuePlaybackPosition == "00:32" &&
+               all.MonologueOutline.SequenceEqual(
+                   ["Evaporation", "Condensation", "Precipitation", "Collection", "Review"],
+                   StringComparer.Ordinal) &&
+               all.MonologueCurrentTitle == "Condensation" &&
+               all.MonologueNarration == "Water vapour cools and condenses into clouds." &&
+               all.MonologueActions.SequenceEqual(
+                   ["Previous section", "Next section", "Pause", "Resume"], StringComparer.Ordinal) &&
+               all.MonologueNote == "Pausing retains both the selected section and playback position." &&
+               all.MonologueNarrationWorkspaceWithObjectiveAndProgress &&
+               all.MonologueSectionNavigationBoundaryDisabledStates &&
+               all.MonologuePauseRetainsSectionAndPositionResumeContinues &&
+               all.MonologueSectionChangeResetsOnlyThatPositionKeepsObjectiveAndOutline &&
+               all.MonologueCommonCaptureAndTypedInputRemainBelow &&
+               all.LiveNotesHeading == "Live notes" && all.DraftBadge == "Draft extraction" &&
+               all.LiveNotesExplanation == "Provisional notes are separate from retained audio." &&
+               all.ExtractedNotes.SequenceEqual(
+                   ["Note: Evaporation happens earlier | Needs confirmation",
+                    "Todo: Ask about precipitation | Needs confirmation"], StringComparer.Ordinal) &&
+               all.EditNoteDrawer == "Review extracted note" &&
+               all.EditNoteFields.SequenceEqual(
+                   ["Note text", "Still uncertain checkbox", "Save note edit", "Cancel"],
+                   StringComparer.Ordinal) &&
+               all.LiveListenerDraftExtractionAndProvisionalExplanation &&
+               all.ExtractedEntryBadgesAndEditNoteAction &&
+               all.EditNoteDrawerCloseXAndFieldsWithSaveCancel &&
+               all.SavingNoteEditPreservesUncertainty &&
+               all.SaveNotesDestination == "Space Research / Saved notes" &&
+               all.LiveNotesActions.SequenceEqual(
+                   ["Save notes to Space Research / Saved notes", "Save reviewed notes", "Saved notes"],
+                   StringComparer.Ordinal) &&
+               all.SavingCreatesAttributableNoteWithDestinationSessionRevision &&
+               !all.SavingNotesTurnsOnRecordingOrRetention &&
+               all.TranslateSelectors.SequenceEqual(
+                   ["Source language", "Direction"], StringComparer.Ordinal) &&
+               all.SourceLanguage == "English (United Kingdom)" &&
+               all.DirectionOptions.SequenceEqual(
+                   ["One way", "Bidirectional", "Multilingual"], StringComparer.Ordinal) &&
+               all.Direction == "Bidirectional" &&
+               all.TargetLanguages.SequenceEqual(
+                   ["French (France) fr-FR", "Welsh (United Kingdom) cy-GB"], StringComparer.Ordinal) &&
+               all.Glossary == "Course glossary rev-3" && all.GlossaryState == "Selected" &&
+               all.SpeakTranslatedOutput && all.TranslateSelectorsLabelsAboveSideBySide &&
+               all.DirectionOptionsIncludeOneWayBidirectionalMultilingual &&
+               all.TargetLanguagesSeparatelySelectableWithLocale &&
+               all.GlossaryLeftSpeakOutputRightIndependent &&
+               all.GlossaryMayBeNoneAndInspectEnabledWhenSelected &&
+               all.GlossaryDrawer == "Course glossary rev-3 — source/scope and entries" &&
+               all.GlossaryPropertyRows.SequenceEqual(
+                   ["Source: course glossary", "Scope: course", "Entry condensation = cyddwyo"],
+                   StringComparer.Ordinal) &&
+               all.CommittedTurnAttachesLanguagesGlossaryRevisionAndSourceSession &&
+               all.UncertainLanguageDetectionVisible && !all.TranslationChangesWidenPermissions &&
+               all.PartialRecognitionLabel == "Partial recognition · replaceable" &&
+               all.PartialHypothesis == "Water cycle begins with evaporation" &&
+               all.CorrectedTextLabel == "Correct recognised text before committing" &&
+               all.CorrectedTextDraft == "The water cycle begins with evaporation." &&
+               all.CommitActions.SequenceEqual(
+                   ["Commit corrected turn", "Inspect glossary"], StringComparer.Ordinal) &&
+               all.CommitRequiresTargetLanguageAndNonEmptySource &&
+               all.CommittedSourceLabel == "Committed source" &&
+               all.CommittedSourceText == "The water cycle begins with evaporation." &&
+               all.CommittedOutputs.SequenceEqual(
+                   ["French (France): Le cycle de l’eau commence par l’évaporation.",
+                    "Welsh (United Kingdom): Mae’r cylch dŵr yn dechrau gyda anweddiad."],
+                   StringComparer.Ordinal) &&
+               all.PostCommitActions.SequenceEqual(
+                   ["Save translated note", "Inspect glossary"], StringComparer.Ordinal) &&
+               all.PartialRecognitionBlockReplaceableAndCorrectedTextarea &&
+               all.CommitReplacesHypothesisWithReviewedSourceAndDistinctOutputs &&
+               all.SaveTranslatedNoteRetainsReviewedSourceAndTranslations &&
+               all.PreResultHelperExplainsCaptionsDoNotEnableRetention &&
+               all.UnsupportedTranslationUnavailableNotInvented &&
+               modesAll(all) && modesNone(all),
+            "Voice & Vision conversation modes did not satisfy Conversational orb/bold heading/state distinctions/instruction/recent attributed turns/orb not sole indicator/interrupt behavior/shared controls below, Monologue objective/progress/playback/outline/title/narration/Previous-Next boundaries/note/pause-resume/section reset/shared controls, Live Listener heading/draft badge/explanations/entries badges/Edit note drawer fields/uncertainty preservation/attributable save/notes link/no retention toggle, Live Translate selectors/directions/locales/glossary independent checkbox/None/Inspect drawer properties/attached turn revision/session/uncertain detection/no permission widening, or corrected translation partial replaceable block/textarea/commit requirements/committed source/distinct language outputs/save translated note/helper retention/unavailable capability");
+
+        var wrong = await ModesAsync(new VoiceVisionModesRequest("",
+            SessionId: "", ConversationId: "", Mode: "", ConversationalHeading: "",
+            ConversationalStates: [], ConversationalState: "Unknown", ConversationalInstruction: "",
+            ConversationalTurns: [], ConversationalOrbCentredAboveBoldHeading: false,
+            ConversationalHeadingAndChipsVisibleIndependentOfOrb: false,
+            ConversationTurnsBelongToExistingConversationAndSpeakers: false,
+            ConversationalInterruptStopsOrDucksOutputAcceptsInputRetainsReceipts: false,
+            ConversationalCaptionBlockCaptureButtonsAndTypedFieldRemainBelow: false,
+            MonologueObjective: "", MonologueProgress: "", MonologuePlaybackPosition: "",
+            MonologueOutline: [], MonologueCurrentTitle: "", MonologueNarration: "",
+            MonologueActions: [], MonologueNote: "",
+            MonologueNarrationWorkspaceWithObjectiveAndProgress: false,
+            MonologueSectionNavigationBoundaryDisabledStates: false,
+            MonologuePauseRetainsSectionAndPositionResumeContinues: false,
+            MonologueSectionChangeResetsOnlyThatPositionKeepsObjectiveAndOutline: false,
+            MonologueCommonCaptureAndTypedInputRemainBelow: false, LiveNotesHeading: "",
+            DraftBadge: "", LiveNotesExplanation: "", ExtractedNotes: [], EditNoteDrawer: "",
+            EditNoteFields: [], LiveListenerDraftExtractionAndProvisionalExplanation: false,
+            ExtractedEntryBadgesAndEditNoteAction: false,
+            EditNoteDrawerCloseXAndFieldsWithSaveCancel: false,
+            SavingNoteEditPreservesUncertainty: false, SaveNotesDestination: "",
+            LiveNotesActions: [], SavingCreatesAttributableNoteWithDestinationSessionRevision: false,
+            SavingNotesTurnsOnRecordingOrRetention: true, TranslateSelectors: [],
+            SourceLanguage: "", DirectionOptions: [], Direction: "", TargetLanguages: [],
+            Glossary: "", GlossaryState: "", SpeakTranslatedOutput: false,
+            TranslateSelectorsLabelsAboveSideBySide: false,
+            DirectionOptionsIncludeOneWayBidirectionalMultilingual: false,
+            TargetLanguagesSeparatelySelectableWithLocale: false,
+            GlossaryLeftSpeakOutputRightIndependent: false,
+            GlossaryMayBeNoneAndInspectEnabledWhenSelected: false, GlossaryDrawer: "",
+            GlossaryPropertyRows: [],
+            CommittedTurnAttachesLanguagesGlossaryRevisionAndSourceSession: false,
+            UncertainLanguageDetectionVisible: false, TranslationChangesWidenPermissions: true,
+            PartialRecognitionLabel: "", PartialHypothesis: "", CorrectedTextLabel: "",
+            CorrectedTextDraft: "", CommitActions: [],
+            CommitRequiresTargetLanguageAndNonEmptySource: false, CommittedSourceLabel: "",
+            CommittedSourceText: "", CommittedOutputs: [], PostCommitActions: [],
+            PartialRecognitionBlockReplaceableAndCorrectedTextarea: false,
+            CommitReplacesHypothesisWithReviewedSourceAndDistinctOutputs: false,
+            SaveTranslatedNoteRetainsReviewedSourceAndTranslations: false,
+            PreResultHelperExplainsCaptionsDoNotEnableRetention: false,
+            UnsupportedTranslationUnavailableNotInvented: false))
+            .ConfigureAwait(false);
+        Expect(wrong.SessionId.Length == 0 && !modesAll(wrong) && modesNone(wrong),
+            "Blank/partial Voice conversation-mode fields or prohibited orb-only indicator, missing states/turns, interrupt receipt loss, replaced shared controls, monologue missing workspace/boundaries/lost position/hidden controls, listener missing draft/explanation/uncertainty converted/retention toggled, translate unlabelled/missing locales/widened permissions, or corrected translation partial not replaceable/commit skipping requirements/invented unsupported were treated as valid");
+
+        return "Voice & Vision conversation modes: Conversational mode centres a large voice orb above a bold state heading with distinct Listening/UserSpeaking/Processing/AssistantSpeaking states, listening heading or microphone muted, concise instruction inviting speech/interruption/precise typing, recent recognised or typed turns as inset blocks with speaker labels belonging to the existing conversation, heading and source chips visible independent of the decorative orb, interruption stopping/ducking spoken output while accepting new input and retaining completed receipts, and shared captions/capture buttons/typed field remaining below. Monologue replaces the orb with left-aligned narration workspace: labelled Objective textarea, progress group with Section n of total/playback position/full-width bar, current bold title and narration, Previous/Next chevrons disabled at boundaries, note explaining pause retains position, Pause/Resume preserving section/position, deliberate section change resetting only that position while keeping objective and outline, and common capture/typed input below. Live Listener shows Live notes heading and Draft extraction badge, distinguishes provisional notes from retained audio, extracted entries with kind and Needs confirmation badges plus Edit note, opens right-aligned Review extracted note drawer with Close X, Note text, Still uncertain checkbox, Save note edit and Cancel, preserves uncertainty, offers Save notes to named destination beside Save reviewed notes/Saved notes, creates attributable note with destination/session/revision and never turns on recording or retention. Live Translate has side-by-side labelled Source language/Direction selectors with One way/Bidirectional/Multilingual, separately selectable locale-labelled target-language checkboxes, Glossary selector left and independent Speak translated output right, None glossary allowed and Inspect glossary enabled when selected opening identity/revision/source-scope/entries drawer, committed turn attaching languages/glossary revision/source session, uncertain language detection visibly uncertain, and presentation/target/speech changes not widening permissions. Corrected translation turns show tinted Partial recognition · replaceable block with hypothesis, labelled Correct recognised text before committing textarea, filled Commit corrected turn with Inspect glossary beside it disabled without glossary, commit requiring target language and non-empty source, committed result with Committed source label/reviewed text, distinct bold language headings/translations per target, Save translated note retaining reviewed source/translations, pre-result helper explaining captions do not enable transcript retention, unstable hypothesis replaced on commit and unsupported translation unavailable rather than invented. Validation certified";
+    }
+
+    private static bool modesAll(VoiceVisionModesView v) =>
+        v.VoiceModesSectionDeclared &&
+        v.ConversationalOrbHeadingStatesTurnsInterruptionAndSharedControlsSatisfied &&
+        v.MonologueObjectiveProgressOutlineNavigationPauseResumeResetAndSharedControlsSatisfied &&
+        v.LiveListenerDraftExplanationsEntriesDrawerUncertaintyAttributableSaveNoRetentionToggleSatisfied &&
+        v.TranslateConfigurationSelectorsDirectionsLocalesGlossaryDrawerAttachmentNoWideningSatisfied &&
+        v.CorrectedTranslationPartialBlockTextareaCommitOutputsSaveNoteHelperUnavailableSatisfied;
+
+    private static bool modesNone(VoiceVisionModesView v) =>
+        !v.ConversationalOrbSoleIndicatorStatesMissingTurnsUnattributedInterruptLosesReceiptsOrControlsReplaced &&
+        !v.MonologueMissingObjectiveProgressWorkspaceBoundariesPauseLosesPositionSectionResetsAllOrControlsHidden &&
+        !v.LiveListenerNoDraftExplanationEntriesDrawerMissingUncertaintyConvertedSaveNotAttributableTurnsOnRetention &&
+        !v.TranslateSelectorsUnlabelledDirectionMissingLocaleGlossaryInspectWrongAttachedMissingUncertainHiddenOrWidensPermissions &&
+        !v.CorrectedTranslationPartialNotReplaceableCommitSkipsRequirementsHypothesisRemainsOutputsMergedNoteDropsSourceHelperWrongOrInventsUnsupported;
+
+    private async Task<string> VoiceSourcesRetentionSavedNotesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<VoiceVisionSourcesView> SourcesAsync(VoiceVisionSourcesRequest request) =>
+            await rt.VoiceVisionSources.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await SourcesAsync(new VoiceVisionSourcesRequest("OpenSessionSources")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Voice & Vision sources, retention and saved notes" &&
+               all.Action == "OpenSessionSources" && all.SessionId == "voice-session-3" &&
+               all.ConversationId == "conversation-7" && all.Heading == "Session sources" &&
+               all.BackAction == "Back to session" &&
+               all.AdjacentCards.SequenceEqual(
+                   ["Devices & live sources", "Material & retention"], StringComparer.Ordinal) &&
+               all.DeviceRows.SequenceEqual(
+                   ["Voice route", "Voice", "Microphone", "Camera source", "Share camera",
+                    "Screen source", "Share selected screen source"], StringComparer.Ordinal) &&
+               all.MicrophoneDeviceHelp == "Built-in microphone available" &&
+               all.CameraSource == "Integrated camera" && all.ScreenSource == "Selected window: browser" &&
+               all.ShareCamera && !all.ShareSelectedScreenSource &&
+               all.SeparateCameraAndScreenSelectorsWithDisplayWindowRegion &&
+               all.SourceValueRows.SequenceEqual(
+                   ["Latest frame: unknown (explicitly unknown)", "Camera source ID: camera:0",
+                    "Screen source ID: screen:win-42"], StringComparer.Ordinal) &&
+               all.LatestFrameAge == "unknown" && all.CameraSourceId == "camera:0" &&
+               all.ScreenSourceId == "screen:win-42" &&
+               all.UnknownFrameAgeExplicitAndOldFrameNotCurrent &&
+               all.VisualActions.SequenceEqual(
+                   ["Stop visual sources", "Reconnect microphone"], StringComparer.Ordinal) &&
+               all.MaterialRows.SequenceEqual(
+                   ["Attached material: notes.md (file)", "Keep transcript", "Record audio"],
+                   StringComparer.Ordinal) &&
+               all.MaterialRetentionSeparatedByRule &&
+               all.KeepTranscriptExplanation == "Keep transcript for this session only" &&
+               all.RecordAudioExplanation == "Record audio only when selected" &&
+               all.MaterialActions.SequenceEqual(
+                   ["Inspect saved notes", "Done"], StringComparer.Ordinal) &&
+               all.DoneReturnsToSameSession &&
+               !all.StoppingCaptureDeletesRetainedRecordingsOrNotes &&
+               all.SavedNotesHeading == "Saved session notes" &&
+               all.RetentionExplanation == "Saved notes retain reviewed content; audio retention stays separate." &&
+               all.SavedNotes.SequenceEqual(
+                   ["Note: Water cycle summary | content: Evaporation begins the cycle | Note ID note-12 | Destination Research / Saved notes | Saved 2026-12-24T20:00Z | Session voice-session-3 | Note revision rev-2",
+                    "Note: Condensation review | content: Vapour cools into clouds | Note ID note-13 | Destination Research / Saved notes | Saved 2026-12-24T20:05Z | Session voice-session-3 | Note revision rev-1"],
+                   StringComparer.Ordinal) &&
+               all.NoteRequiredRows.SequenceEqual(
+                   ["Note ID", "Destination", "Saved", "Session", "Note revision"], StringComparer.Ordinal) &&
+               all.EmptyStateHeading == "No saved notes" &&
+               all.EmptyStateExplanation == "Review and save a note in Live Listener or Live Translate." &&
+               all.SavedNotesTwoColumnsWhereSpacePermits &&
+               all.EmptyStateCentredDirectsToReviewAndSave &&
+               all.NarrowNoteAndSourceGridsOneColumn &&
+               all.NarrowSourceChipsAndCaptureActionsWrap && all.NarrowTypedInputReachable &&
+               all.PropertiesPanelControl == "Properties" &&
+               all.PropertiesPanelHeader == "Session properties" &&
+               all.MobileInspectorViaPropertiesPanelHeaderXMainBehind &&
+               all.DeviceModeLayoutChangesPreserveSameSessionAndConversation &&
+               sourcesAll(all) && sourcesNone(all),
+            "Voice & Vision sources/retention/saved notes did not satisfy Session sources heading/Back action/two adjacent cards/ordered device rows/device help/separate camera+screen selectors/share checkboxes/Latest frame/Camera ID/Screen ID rows/unknown frame age not presented current/Stop visual sources+Reconnect microphone/Material & retention rule/keep transcript+record audio explanations/Inspect saved notes/Done same session/non-destructive stop; or Saved session notes heading+retention/cards/required label rows/two columns/empty state/narrow one-column grids+Draft chips and capture wrap+typed input reachable/mobile Properties panel header X main behind/device-mode-layout preserving identity");
+
+        var wrong = await SourcesAsync(new VoiceVisionSourcesRequest("",
+            SessionId: "", ConversationId: "", Heading: "Other", BackAction: "",
+            AdjacentCards: [], DeviceRows: [], MicrophoneDeviceHelp: "", CameraSource: "",
+            ScreenSource: "", SeparateCameraAndScreenSelectorsWithDisplayWindowRegion: false,
+            SourceValueRows: [], LatestFrameAge: "current", CameraSourceId: "",
+            ScreenSourceId: "", UnknownFrameAgeExplicitAndOldFrameNotCurrent: false,
+            VisualActions: [], MaterialRows: [], MaterialRetentionSeparatedByRule: false,
+            KeepTranscriptExplanation: "", RecordAudioExplanation: "", MaterialActions: [],
+            DoneReturnsToSameSession: false,
+            StoppingCaptureDeletesRetainedRecordingsOrNotes: true, SavedNotesHeading: "",
+            RetentionExplanation: "", SavedNotes: [], NoteRequiredRows: [],
+            EmptyStateHeading: "", EmptyStateExplanation: "",
+            SavedNotesTwoColumnsWhereSpacePermits: false,
+            EmptyStateCentredDirectsToReviewAndSave: false,
+            NarrowNoteAndSourceGridsOneColumn: false,
+            NarrowSourceChipsAndCaptureActionsWrap: false, NarrowTypedInputReachable: false,
+            PropertiesPanelControl: "", PropertiesPanelHeader: "",
+            MobileInspectorViaPropertiesPanelHeaderXMainBehind: false,
+            DeviceModeLayoutChangesPreserveSameSessionAndConversation: false))
+            .ConfigureAwait(false);
+        Expect(wrong.SessionId.Length == 0 && !sourcesAll(wrong) && sourcesNone(wrong),
+            "Blank/partial sources/retention/saved-notes fields or prohibited unknown frame presented current, capture stop deleting retained data, missing card order/selectors/value rows/actions, missing saved-note rows/columns/empty state/narrow layout/mobile Properties header or changed session identity were treated as valid");
+
+        return "Voice & Vision devices, sources, retention and saved notes: Devices & sources opens Session sources with left-arrow Back to session at upper right and two adjacent cards separating Devices & live sources from Material & retention. Left card vertically orders Voice route, Voice, Microphone with device-state help, Camera source, Share camera, Screen source and Share selected screen source; camera and screen source are separate selectors with display/window/region choices in the latter; Latest frame, Camera source ID and Screen source ID appear as label/value rows, unknown frame age remains explicitly unknown and old frames are not presented as current; card ends with Stop visual sources and Reconnect microphone. Right card lists attached material with file icons/add action, separates Keep transcript and Record audio by a rule with own checkbox/explanation, follows with Inspect saved notes, and filled Done beneath returns to the same session; stopping capture never deletes deliberately retained recordings or notes. Saved session notes places title and retention explanation above the saved-note collection with Back to session and left arrow; rounded note cards appear in two columns where space permits with title/readable content and label/value rows Note ID/Destination/Saved/Session/Note revision; empty state shows centred No saved notes heading/explanation directing to Live Listener or Live Translate; narrow layouts reduce note/source grids to one column, wrap source chips/capture actions and keep typed input reachable; mobile workspace inspector opens via sliders-marked Properties control with labelled header and X close while main session remains behind; device/mode/layout changes preserve the same underlying session/conversation. Validation certified";
+    }
+
+    private static bool sourcesAll(VoiceVisionSourcesView v) =>
+        v.VoiceSourcesSectionDeclared &&
+        v.SessionSourcesCardsOrderSelectorsFrameRowsVisualActionsDoneNonDestructiveSatisfied &&
+        v.SavedNotesCardsColumnsEmptyStateNarrowGridsPropertiesPanelPreserveIdentitySatisfied;
+
+    private static bool sourcesNone(VoiceVisionSourcesView v) =>
+        !v.SourcesMissingBackCardsFieldsOrderUnknownFrameOrOldFrameShownCurrentActionsMissingNonDestructiveLost &&
+        !v.SavedNotesMissingExplanationCardsRowsColumnsEmptyStateNarrowWrapInputPropertiesHeaderIdentityChanged;
+
+    private async Task<string> VoiceContinuityOverlayAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<VoiceVisionContinuityView> ContinuityAsync(VoiceVisionContinuityRequest request) =>
+            await rt.VoiceVisionContinuity.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ContinuityAsync(new VoiceVisionContinuityRequest("OpenLive")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Voice & Vision continuity, floating controls and Overlay" &&
+               all.Action == "OpenLive" && all.SessionId == "voice-session-3" &&
+               all.ConversationId == "conversation-7" && all.Mode == "Conversational" &&
+               all.Voice == "Hannah" && all.StateBadge == "Source needs attention" &&
+               all.SourceFailureKind == "Denied microphone access" &&
+               all.SourceFailureExplanation == "Microphone access was denied; other permitted modalities continue." &&
+               all.DistinctFailureStates.SequenceEqual(
+                   ["Denied microphone access", "Lost input", "Unavailable voice route", "Reconnecting"],
+                   StringComparer.Ordinal) &&
+               all.SourceAttentionActions.SequenceEqual(
+                   ["Reconnect", "Choose device"], StringComparer.Ordinal) &&
+               all.BadgeBesideSessionModeDuringFailurePauseStopping &&
+               all.SourceProblemShowsFullWidthAttentionCalloutLeftExplanationRightActions &&
+               all.FailureStatesRemainDistinct &&
+               all.SourceChipsIdentifyRemainingActiveSelectedModalities &&
+               all.LosingOneSourceDoesNotStopAnotherPermittedModality &&
+               all.ReconnectRetainsSessionMaterialAndUnsentDraft &&
+               all.UnavailableVoiceRouteBlocksReconnectUntilReplacedOrAvailable &&
+               all.EndButtonLabel == "Stopping…" && all.EndDisablesRepeatStopWhilePending &&
+               all.EndedAppearsOnlyAfterCaptureAndOutputStop && all.EndedExposesStartSession &&
+               all.NonFaultExplanations.SequenceEqual(
+                   ["Paused explanation in callout", "Stopping explanation in callout",
+                    "Ended explanation in callout"], StringComparer.Ordinal) &&
+               all.PausedStoppingEndedExplanationsUseSameCalloutWithoutSourceFault &&
+               all.RetainedNotesAndSelectedRetentionNotDeleted &&
+               all.CollapseTarget == "Originating Space" &&
+               all.CollapseReturnsToOriginKeepingSessionActive &&
+               all.FloatingPanelPlacement == "Lower-right rounded shadowed panel" &&
+               all.GripLabel == "Move voice controls" &&
+               all.FloatingControls.SequenceEqual(
+                   ["Mode button", "Mute/Unmute", "Captions/Hide captions", "Pause/Resume",
+                    "End", "Sources", "Expand"], StringComparer.Ordinal) &&
+               all.PhaseLine == "Listening · microphone active · camera off · screen not selected" &&
+               all.ModeDrawer == "Voice and session mode drawer" &&
+               all.ModeDrawerFields.SequenceEqual(["Mode", "Voice", "Done"], StringComparer.Ordinal) &&
+               all.ModeDrawerDone == "Done" &&
+               all.GripMovesPanelWithinSafeAreaArrowKeysNoCapture &&
+               all.NarrowControlsWrapLowerRowAboveNavigation &&
+               all.ExpandRestoresFullSession &&
+               all.FloatingPanelAbsentAfterEndOrWhenOtherControlsVisible &&
+               all.OverlayHeading == "Voice Overlay" && all.CloseOverlay == "Close Overlay" &&
+               all.OverlayCards.SequenceEqual(
+                   ["Foreground context", "Continue the conversation"], StringComparer.Ordinal) &&
+               all.ExplicitSelectionBlock.SequenceEqual(
+                   ["Selected item title: Research notes", "Excerpt: Key paragraph from selected item"],
+                   StringComparer.Ordinal) &&
+               all.AttachAction == "Attach selection to session" &&
+               all.OverlayPropertyRows.SequenceEqual(
+                   ["Session: voice-session-3", "Mode: Conversational", "Microphone: active"],
+                   StringComparer.Ordinal) &&
+               all.OverlayCaptureControls.SequenceEqual(
+                   ["Mute/Unmute", "Captions/Hide captions", "Pause/Resume", "End"], StringComparer.Ordinal) &&
+               all.OverlayTypedTextarea == "Typed message" && all.OverlaySend == "Send" &&
+               all.OverlayFullAction == "Full Voice & Vision" &&
+               all.OverlayAdjacentCardsExplicitSelectionAttachAndProperties &&
+               all.AttachAddsOnlyExactAuthorisedSelectionOpeningOverlayDoesNotWidenContext &&
+               all.SendDisabledForEmptyDraftAndContinueConversationLayout &&
+               all.FullVoiceVisionExpandsSameSession &&
+               all.CloseOverlayLeavesActiveSessionInFloatingControlsWhileEndTerminates &&
+               all.NarrowOverlaySingleReadingColumn &&
+               all.ReopeningPresentationDoesNotRestartEndedCapture &&
+               all.FreshStartRevalidatesAcquiresNewLiveAdmission &&
+               all.ActiveBackgroundCaptureIndicatorAndReachableStop &&
+               continuityAll(all) && continuityNone(all),
+            "Voice & Vision continuity/overlay did not satisfy source failure badge beside Session mode/full-width attention callout left explanation right Reconnect+Choose device/distinct denied/lost/route/reconnecting/chips remain/other modality continues/reconnect retains session material draft/unavailable route blocks reconnect/Stopping… disable repeat stop/Ended only after stop/start exposed/non-fault explanations same callout/notes retention preserved, floating collapse keeps session active/rounded shadowed lower-right/grip label and safe-area arrow movement without capture/mode chevron button and phase line/capture and camera Sources/Expand controls/mode drawer Mode+Voice+Done/narrow wrap/expand restores full/absent after end or other controls, or Overlay heading Close/highlighted explicit selection attach and property rows/continue conversation capture controls typed textarea Send disabled empty Full Voice & Vision/exact authorised selection only/narrow single column/reopen doesn't restart/fresh start revalidates/background indicator reachable Stop");
+
+        var wrong = await ContinuityAsync(new VoiceVisionContinuityRequest("",
+            SessionId: "", ConversationId: "", Mode: "", Voice: "", StateBadge: "",
+            SourceFailureKind: "", SourceFailureExplanation: "", DistinctFailureStates: [],
+            SourceAttentionActions: [], BadgeBesideSessionModeDuringFailurePauseStopping: false,
+            SourceProblemShowsFullWidthAttentionCalloutLeftExplanationRightActions: false,
+            FailureStatesRemainDistinct: false,
+            SourceChipsIdentifyRemainingActiveSelectedModalities: false,
+            LosingOneSourceDoesNotStopAnotherPermittedModality: false,
+            ReconnectRetainsSessionMaterialAndUnsentDraft: false,
+            UnavailableVoiceRouteBlocksReconnectUntilReplacedOrAvailable: false,
+            EndButtonLabel: "End", EndDisablesRepeatStopWhilePending: false,
+            EndedAppearsOnlyAfterCaptureAndOutputStop: false, EndedExposesStartSession: false,
+            NonFaultExplanations: [],
+            PausedStoppingEndedExplanationsUseSameCalloutWithoutSourceFault: false,
+            RetainedNotesAndSelectedRetentionNotDeleted: false, CollapseTarget: "",
+            CollapseReturnsToOriginKeepingSessionActive: false, FloatingPanelPlacement: "",
+            GripLabel: "", FloatingControls: [], PhaseLine: "", ModeDrawer: "",
+            ModeDrawerFields: [], ModeDrawerDone: "",
+            GripMovesPanelWithinSafeAreaArrowKeysNoCapture: false,
+            NarrowControlsWrapLowerRowAboveNavigation: false, ExpandRestoresFullSession: false,
+            FloatingPanelAbsentAfterEndOrWhenOtherControlsVisible: false, OverlayHeading: "",
+            CloseOverlay: "", OverlayCards: [], ExplicitSelectionBlock: [], AttachAction: "",
+            OverlayPropertyRows: [], OverlayCaptureControls: [], OverlayTypedTextarea: "",
+            OverlaySend: "", OverlayFullAction: "",
+            OverlayAdjacentCardsExplicitSelectionAttachAndProperties: false,
+            AttachAddsOnlyExactAuthorisedSelectionOpeningOverlayDoesNotWidenContext: false,
+            SendDisabledForEmptyDraftAndContinueConversationLayout: false,
+            FullVoiceVisionExpandsSameSession: false,
+            CloseOverlayLeavesActiveSessionInFloatingControlsWhileEndTerminates: false,
+            NarrowOverlaySingleReadingColumn: false,
+            ReopeningPresentationDoesNotRestartEndedCapture: false,
+            FreshStartRevalidatesAcquiresNewLiveAdmission: false,
+            ActiveBackgroundCaptureIndicatorAndReachableStop: false))
+            .ConfigureAwait(false);
+        Expect(wrong.SessionId.Length == 0 && !continuityAll(wrong) && continuityNone(wrong),
+            "Blank/partial continuity/source-failure/floating/overlay fields or prohibited fault conflation, lost chips, other modality stopped, reconnect context loss, unavailable route succeeding, double stop, early Ended, deleted notes, floating stops session/placement wrong/grip captures/drawer missing/wrap broken/expand lost/absent wrong, Overlay auto-widening, empty Send enabled, Full diverging, reopen restarting, fresh start unvalidated or background without indicator/Stop were treated as valid");
+
+        return "Voice & Vision continuity, floating controls and Overlay: live-session state badge stays beside Session mode during failure, pause and stopping; a source problem adds a full-width Source needs attention callout between that row and session panel with explanation left and Reconnect/Choose device actions right; denied microphone access, lost input, unavailable voice route and Reconnecting remain distinct; source chips keep identifying remaining modalities and losing one source never stops another permitted modality; Reconnect retains session/material/unsent draft and unavailable selected voice route must be replaced or restored first; End changes to Stopping… and disables repeat stop until pending completes, Ended appears only after capture/output stop and exposes Start session; Paused/Stopping/Ended explanations use the same callout position without source-fault framing and retained notes/selected retention are never silently deleted. Collapse to floating controls returns to originating app/Space keeping the same session active in a rounded shadowed lower-right panel with labelled Move voice controls grip, mode button with downward chevron, phase/microphone/camera/screen line, adjacent Mute/Unmute, Captions, Pause/Resume, square End, camera Sources and expand-corners Expand; mode button opens Voice and session mode drawer with Mode/Voice selectors and Done; grip moves within visible safe area with arrow-key movement from same handle without starting capture; narrow controls wrap into lower row above navigation; Expand restores full session; floating panel is absent after session end or when full session/entry/source page already provides controls. Voice Overlay page has heading/Close Overlay upper right and two adjacent cards: Foreground context with explicit selection title/excerpt and Attach selection, plus Session/Mode/Microphone rows; Continue the conversation has shared capture controls, Typed message textarea, Send disabled empty and Full Voice & Vision; attaching adds only exact authorised foreground selection and opening Overlay never widens context; Full expands same session; note explains Close Overlay leaves active session in floating controls while End terminates capture/output; narrow cards collapse to one reading column; reopening presentation never restarts ended capture; fresh Start revalidates and acquires new live admission; active background capture has actual indicator and reachable Stop. Validation certified";
+    }
+
+    private static bool continuityAll(VoiceVisionContinuityView v) =>
+        v.VoiceContinuitySectionDeclared &&
+        v.SourceFailureBadgeCalloutDistinctStatesChipsReconnectPendingEndRetentionSatisfied &&
+        v.FloatingCollapsePanelGripModeDrawerControlsWrapAbsentSatisfied &&
+        v.OverlayHeadingCardsSelectionAttachControlsSendFullCloseColumnReopenFreshStartIndicatorSatisfied;
+
+    private static bool continuityNone(VoiceVisionContinuityView v) =>
+        !v.FailureBadgeMissingFaultsConflatedChipsLostOtherStopsReconnectLosesContextRouteUnavailableSucceedsEndDoubleStopEndedEarlyNotesDeleted &&
+        !v.FloatingCollapseStopsSessionWrongPlacementGripStartsCaptureDrawerMissingWrapBrokenExpandLostAbsentWrong &&
+        !v.OverlayMissingHeadingCardsSelectionAutoWidensEmptySendEnabledFullDivergesCloseWrongNarrowBrokenReopenRestartsFreshNotRevalidatedNoIndicator;
+
+    private async Task<string> StandardCatalogueHubsApplicationsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<StandardCatalogueView> CatalogueAsync(StandardCatalogueRequest request) =>
+            await rt.StandardCatalogue.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await CatalogueAsync(new StandardCatalogueRequest("OpenCatalogue")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Standard catalogue hubs and applications" &&
+               all.Action == "OpenCatalogue" && all.SelectedHub == "Agent" &&
+               all.Hubs.SequenceEqual(["Agent", "Build", "Organise"], StringComparer.Ordinal) &&
+               all.AgentApplications.SequenceEqual(
+                   ["Spaces", "Voice & Vision", "Train"], StringComparer.Ordinal) &&
+               all.CoreSpaces.SequenceEqual(
+                   ["Chat", "Agent", "Assistant", "Study", "Research", "Shopping", "Translate", "Roleplay"],
+                   StringComparer.Ordinal) &&
+               all.SpacesScopes.SequenceEqual(
+                   ["Configuration and working environment inside Spaces", "Not an additional app installation"],
+                   StringComparer.Ordinal) &&
+               all.AgentContainsSpacesVoiceTrain &&
+               all.EightCoreSpacesIncludeChatAgentAssistantStudyResearchShoppingTranslateRoleplay &&
+               all.AgentReplacesFormerTasksAndRoleplayReplacesExperiences &&
+               all.SpaceIsConfigurationNotAdditionalAppInstallation &&
+               all.BuildApplications.SequenceEqual(
+                   ["Code", "Sites", "Data", "Stacks", "Games", "Virtual Device", "Terminal"],
+                   StringComparer.Ordinal) &&
+               all.PrototypePlacement == "Embedded Build capability" &&
+               all.ConnectedProjectViews.SequenceEqual(
+                   ["Code, Sites and Stacks connected project views"], StringComparer.Ordinal) &&
+               all.IndependentDocumentExecutionApps.SequenceEqual(
+                   ["Data", "Games", "Virtual Device", "Terminal", "Code", "Sites", "Stacks"],
+                   StringComparer.Ordinal) &&
+               all.BuildContainsCodeSitesDataStacksGamesVirtualDeviceTerminal &&
+               all.PrototypeEmbeddedNotSeparateApp && all.ConnectedViewsForCodeSitesStacks &&
+               all.RemainingAppsRetainOwnDocumentExecutionModels &&
+               all.OrganiseApplications.SequenceEqual(
+                   ["Connect", "Planner", "Files", "Automations", "Maps", "Projector", "Launcher", "Collection"],
+                   StringComparer.Ordinal) &&
+               all.ConnectOwnedRoutes.SequenceEqual(["Mail", "Messages"], StringComparer.Ordinal) &&
+               all.LegacyRouteResolutions.SequenceEqual(
+                   ["Mail route -> Connect", "Older Shelf route -> Collection", "One owner per resource"],
+                   StringComparer.Ordinal) &&
+               all.OrganiseContainsConnectPlannerFilesAutomationsMapsProjectorLauncherCollection &&
+               all.ConnectOwnsMailAndMessages &&
+               all.MailOrShelfRoutesResolveToConnectOrCollectionWithoutSecondOwner &&
+               all.ProjectorAndLauncherRetainPlatformAvailabilityRequirements &&
+               catAll(all) && catNone(all),
+            "Standard catalogue hubs/applications did not satisfy Agent hub Spaces/Voice & Vision/Train/eight core Spaces/Agent replacing Tasks/Roleplay replacing Experiences/Space as configuration not app install, Build hub Code/Sites/Data/Stacks/Games/Virtual Device/Terminal/Prototype embedded/connected Code-Sites-Stacks views/remaining apps own document-execution models, or Organise hub Connect/Planner/Files/Automations/Maps/Projector/Launcher/Collection/Connect owning Mail+Messages/Mail-or-Shelf resolving to Connect or Collection without second owner/Projector+Launcher platform availability requirements");
+
+        var wrong = await CatalogueAsync(new StandardCatalogueRequest("",
+            SelectedHub: "", Hubs: [], AgentApplications: [], CoreSpaces: [], SpacesScopes: [],
+            AgentContainsSpacesVoiceTrain: false,
+            EightCoreSpacesIncludeChatAgentAssistantStudyResearchShoppingTranslateRoleplay: false,
+            AgentReplacesFormerTasksAndRoleplayReplacesExperiences: false,
+            SpaceIsConfigurationNotAdditionalAppInstallation: false, BuildApplications: [],
+            PrototypePlacement: "Separate app", ConnectedProjectViews: [],
+            IndependentDocumentExecutionApps: [],
+            BuildContainsCodeSitesDataStacksGamesVirtualDeviceTerminal: false,
+            PrototypeEmbeddedNotSeparateApp: false, ConnectedViewsForCodeSitesStacks: false,
+            RemainingAppsRetainOwnDocumentExecutionModels: false, OrganiseApplications: [],
+            ConnectOwnedRoutes: [], LegacyRouteResolutions: [],
+            OrganiseContainsConnectPlannerFilesAutomationsMapsProjectorLauncherCollection: false,
+            ConnectOwnsMailAndMessages: false,
+            MailOrShelfRoutesResolveToConnectOrCollectionWithoutSecondOwner: false,
+            ProjectorAndLauncherRetainPlatformAvailabilityRequirements: false))
+            .ConfigureAwait(false);
+        Expect(wrong.SelectedHub.Length == 0 && !catAll(wrong) && catNone(wrong),
+            "Blank/partial standard catalogue fields or prohibited missing apps/core Spaces/former names/Space-as-extra-app/Prototype separate app/connected views lost/own models dropped/Connect route ownership missing/legacy second owner/platform availability ignored were treated as valid");
+
+        return "Standard catalogue hubs and applications: Agent (Coordinate, covered by Agent chapter) contains Spaces, Voice & Vision and Train; Spaces includes Chat, Agent, Assistant, Study, Research, Shopping, Translate and Roleplay as its eight core Spaces, with Agent replacing former Tasks and Roleplay replacing Experiences; a Space is a configuration/working environment inside Spaces, not an additional app installation. Build (Develop) contains Code, Sites, Data, Stacks, Games, Virtual Device and Terminal; Prototype is an embedded Build capability rather than a separate app; Code, Sites and Stacks provide connected project views while remaining apps retain their own document and execution models. Organise contains Connect, Planner, Files, Automations, Maps, Projector, Launcher and Collection; Connect owns Mail and Messages; Mail/Older Shelf routes resolve to corresponding Connect or Collection resources without creating a second app owner; Projector and Launcher retain their platform availability requirements. Validation certified";
+    }
+
+    private static bool catAll(StandardCatalogueView v) =>
+        v.StandardCatalogueSectionDeclared &&
+        v.AgentHubAppsCoreSpacesScopeAndNoExtraInstallationSatisfied &&
+        v.BuildHubAppsPrototypeEmbeddedConnectedViewsAndOwnModelsSatisfied &&
+        v.OrganiseHubAppsConnectRoutesLegacyResolutionPlatformAvailabilitySatisfied;
+
+    private static bool catNone(StandardCatalogueView v) =>
+        !v.AgentMissingAppsOrCoreSpacesFormerNamesOrSpaceIsExtraApp &&
+        !v.BuildMissingAppsPrototypeSeparateConnectedViewsOrOwnModelsDropped &&
+        !v.OrganiseMissingAppsConnectRoutesLegacySecondOwnerOrPlatformAvailabilityIgnored;
+
+    private async Task<string> StandardCatalogueHubNavigationProjectsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<StandardCatalogueNavigationView> NavAsync(StandardCatalogueNavigationRequest request) =>
+            await rt.StandardCatalogueNavigation.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await NavAsync(new StandardCatalogueNavigationRequest("OpenHub")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Standard catalogue hub navigation and projects" &&
+               all.Action == "OpenHub" && all.SelectedHub == "Work" &&
+               all.CreateApps.SequenceEqual(["Frame", "Wave", "Motion", "Sculpt"], StringComparer.Ordinal) &&
+               all.WorkApps.SequenceEqual(
+                   ["Boards", "Write", "Present", "Canvas", "Flow", "Decks", "Forms"], StringComparer.Ordinal) &&
+               all.ExperimentApps.SequenceEqual(
+                   ["Play", "AI Studio", "Story Sequences"], StringComparer.Ordinal) &&
+               all.ManageApps.SequenceEqual(
+                   ["Admin organisation administration", "Personal/Local/Shared management surfaces"],
+                   StringComparer.Ordinal) &&
+               all.StandardHubLabels.SequenceEqual(
+                   ["Coordinate", "Create", "Develop", "Organise", "Work", "Experiment", "Admin"],
+                   StringComparer.Ordinal) &&
+               all.ChapterMappings.SequenceEqual(
+                   ["Coordinate -> Agent", "Create -> Create", "Develop -> Build", "Organise -> Organise",
+                    "Work -> Work", "Experiment -> Experiment", "Admin -> Manage"], StringComparer.Ordinal) &&
+               all.Aliases.SequenceEqual(
+                   ["Cards alias -> Decks", "Paths alias -> Story Sequences",
+                    "Tasks/Experiences legacy names -> Agent/Roleplay"], StringComparer.Ordinal) &&
+               all.CreateOwnsFrameWaveMotionSculptWithGamesReferences &&
+               all.WorkSharesRenderingEditingModelAndRetainsAppPurposeAndCardsAlias &&
+               all.ExperimentContainsPlayAiStudioStorySequencesWithTrainOwnershipAndPathsMigration &&
+               all.ManageAdminOrgPersonalLocalSharedOsIntegrationsReplaySharedAssistantsSpecialists &&
+               all.NamesMapChaptersWithoutRenamingInstalledHubsAndPreserveAliases &&
+               all.HubHeadingLabel == "Develop" && all.HubIcon == "build-icon" &&
+               all.HubNavigation.SequenceEqual(
+                   ["Overview", "Projects", "Applications", "Activity"], StringComparer.Ordinal) &&
+               all.HubHeadingActions.SequenceEqual(
+                   ["New project", "Open resource"], StringComparer.Ordinal) &&
+               all.RecentPinnedActivity.SequenceEqual(
+                   ["Work project water-cycle (app: Write)", "Pinned resource Notes (app: Write)",
+                    "Activity: Write opened revision r4 (app: Write)"], StringComparer.Ordinal) &&
+               all.HubLandingWorkspaceNameIconLeftNavActionRecentOwnersOpenResourceNoLaunchAll &&
+               all.ProjectRows.SequenceEqual(
+                   ["Write document water-cycle.md | status saved | app icon Write",
+                    "Flow canvas flow-2 | status unavailable: owner offline | app icon Flow"], StringComparer.Ordinal) &&
+               all.ProjectOpenPolicy == "Opens owning editor with expected revision policy; project retained in navigation" &&
+               all.CrossAppProjectReferencesRowsStatusUnavailableIdentityOwningEditorNavigationRetained &&
+               all.MembershipOperations.SequenceEqual(
+                   ["Add to project", "Remove from project", "Copy", "Move", "Delete", "Uninstall"],
+                   StringComparer.Ordinal) &&
+               all.MembershipAddRemoveChangesMembershipSeparateNamedOperationsCanonicalNoDuplicateNoPermissionChange &&
+               all.StandardCatalogueDefault && all.CustomiseHubsEnablesEditingControls &&
+               all.CustomEditingOperations.SequenceEqual(
+                   ["Create hub", "Name hub", "Order hubs", "Cross-list hubs and apps"], StringComparer.Ordinal) &&
+               all.DragHandlesHaveKeyboardAndMenuEquivalents &&
+               !all.NormalTabProjectDocumentActionsChangeHubMembership &&
+               all.TurningCustomisationOffShowsStandardRetainingCustom &&
+               all.TurningBackOnRestoresCustomWithUnavailableIdentified &&
+               all.ResetToDefaultsSeparateReviewedAffectsPresentationMembershipOnlyPreservesInstallsProjectsFiles &&
+               all.SearchScope == "Current hub Work: all authorised resources" &&
+               all.SearchQuery == "water cycle" && all.SearchRetainsQueryAcrossViewChange &&
+               all.SearchResults.SequenceEqual(
+                   ["Write document water-cycle.md | owner Jacob | matching excerpt",
+                    "Lexical exact match available"], StringComparer.Ordinal) &&
+               all.SearchFilters.SequenceEqual(
+                   ["Documents", "Media", "Code", "Tasks", "Forms"], StringComparer.Ordinal) &&
+               all.AiSearchAssistsWithoutInventingAccessOrReplacingExactSearchOrNavigation &&
+               navAll(all) && navNone(all),
+            "Standard catalogue hub navigation/projects did not satisfy Create/Work/Experiment/Manage app ownership and legacy aliases, standard labels/chapter mapping without renaming installed hubs, hub landing workspace/name/icon/left nav/actions/recent owned resources/no launch-all, cross-app project rows with unavailable identity and owning editor/revision/navigation retention, membership operations separate named canonical no duplicate/no permission change, standard default/customise editing/keyboard-menu drag/cross-list/no normal-action membership mutation, restore standard retaining custom/unavailable/reset reviewed preserving installs-projects-files, or hub search scope/query retained/results owner/filters/AI assists without inventing access or replacing exact search");
+
+        var wrong = await NavAsync(new StandardCatalogueNavigationRequest("",
+            SelectedHub: "", CreateApps: [], WorkApps: [], ExperimentApps: [], ManageApps: [],
+            StandardHubLabels: [], ChapterMappings: [], Aliases: [],
+            CreateOwnsFrameWaveMotionSculptWithGamesReferences: false,
+            WorkSharesRenderingEditingModelAndRetainsAppPurposeAndCardsAlias: false,
+            ExperimentContainsPlayAiStudioStorySequencesWithTrainOwnershipAndPathsMigration: false,
+            ManageAdminOrgPersonalLocalSharedOsIntegrationsReplaySharedAssistantsSpecialists: false,
+            NamesMapChaptersWithoutRenamingInstalledHubsAndPreserveAliases: false,
+            HubHeadingLabel: "", HubIcon: "", HubNavigation: [], HubHeadingActions: [],
+            RecentPinnedActivity: [],
+            HubLandingWorkspaceNameIconLeftNavActionRecentOwnersOpenResourceNoLaunchAll: false,
+            ProjectRows: [], ProjectOpenPolicy: "",
+            CrossAppProjectReferencesRowsStatusUnavailableIdentityOwningEditorNavigationRetained: false,
+            MembershipOperations: [],
+            MembershipAddRemoveChangesMembershipSeparateNamedOperationsCanonicalNoDuplicateNoPermissionChange: false,
+            StandardCatalogueDefault: false, CustomiseHubsEnablesEditingControls: false,
+            CustomEditingOperations: [], DragHandlesHaveKeyboardAndMenuEquivalents: false,
+            NormalTabProjectDocumentActionsChangeHubMembership: true,
+            TurningCustomisationOffShowsStandardRetainingCustom: false,
+            TurningBackOnRestoresCustomWithUnavailableIdentified: false,
+            ResetToDefaultsSeparateReviewedAffectsPresentationMembershipOnlyPreservesInstallsProjectsFiles: false,
+            SearchScope: "", SearchQuery: "", SearchRetainsQueryAcrossViewChange: false,
+            SearchResults: [], SearchFilters: [],
+            AiSearchAssistsWithoutInventingAccessOrReplacingExactSearchOrNavigation: false))
+            .ConfigureAwait(false);
+        Expect(wrong.SelectedHub.Length == 0 && !navAll(wrong) && navNone(wrong),
+            "Blank/partial catalogue navigation fields or prohibited missing ownership/aliases, renamed installed hubs, landing missing workspace/actions/owners or launching all, project losing unavailable identity/editor/navigation, conflated membership operations, custom mode not default/protected, restore losing custom/unavailable/reset scope, or search scope/query/owner/filters/AI mistreatment were treated as valid");
+
+        return "Standard catalogue hub definitions, names and navigation: Create contains Frame/Wave/Motion/Sculpt with Frame owning image/layered composition, Wave audio, Motion video, Sculpt full Blender-derived 3D scope, and Games referencing/importing outputs without owning source projects. Work contains Boards/Write/Present/Canvas/Flow/Decks/Forms sharing rendering/editing model while retaining purpose/structure/saving/domain controls, with Cards alias preserved while Decks is visible name. Experiment contains Play/AI Studio/Story Sequences while Train retains training/Dreaming/evaluation/checkpoints and Story Sequences replaces Paths preserving routes/progress through compatible migration. Manage/Admin provides organisation administration alongside personal/local/shared management surfaces, OS integrations remain platform integrations not hub apps, Replay remains shared history/checkpoint feature and Assistants/Specialists shared resources. Standard labels Coordinate/Create/Develop/Organise/Work/Experiment/Admin map to Agent/Create/Build/Organise/Work/Experiment/Manage chapters without chapter headings renaming installed hubs; approved name changes preserve routes/formats/identities and aliases retain targets with explained destinations. Hub landing opens useful workspace with name/icon above content, left navigation where space permits, creation/opening action beside heading, recent projects/pinned resources/activity identifying owning apps; clicking opens resource and selecting hub never launches all apps. Cross-app project collects references with app/type icon/title/status; unavailable items retain identity with scoped explanation; opening uses owning editor/expected revision policy with project retained in navigation. Adding/removing resource changes membership; Copy/Move/Delete/Uninstall are separately named operations with own consequences; resources may belong to multiple projects/hubs without duplicating canonical content or changing permissions. Standard catalogue shows by default; Customise hubs deliberately enables editing create/name/order/cross-list with keyboard/menu equivalents for drag handles, and normal tab/project/document actions never mutate membership. Turning customisation off shows standard catalogue retaining custom arrangement; turning it back on restores it with unavailable apps identified; Reset to defaults is a separate reviewed action affecting hub presentation/membership only and preserving installations/projects/files. Hub search states scope, retains query across view changes, shows matching resource/owner/context with applicable type filters; AI search assists discovery without inventing access to unavailable sources or replacing exact search/direct navigation. Validation certified";
+    }
+
+    private static bool navAll(StandardCatalogueNavigationView v) =>
+        v.StandardCatalogueNavigationSectionDeclared &&
+        v.StandardHubDefinitionsCreateWorkExperimentManageSatisfied &&
+        v.NamesAliasesChapterMappingPreserveRoutesSatisfied &&
+        v.HubLandingWorkspaceNavigationActionsRecentOpenNoLaunchAllSatisfied &&
+        v.CrossAppProjectReferencesRowsStatusUnavailableOwningEditorNavigationSatisfied &&
+        v.MembershipOperationsCanonicalMultiMembershipNoDuplicateNoPermissionChangeSatisfied &&
+        v.CustomHubModeDefaultEditingKeyboardMenuEquivalenceNonSideEffectsSatisfied &&
+        v.RestoreStandardRetainsCustomUnavailableResetReviewedPreservesInstallationsSatisfied &&
+        v.HubSearchScopeQueryRetainedResultsOwnerFiltersAiAssistsNoInventedAccessSatisfied;
+
+    private static bool navNone(StandardCatalogueNavigationView v) =>
+        !v.HubDefinitionsMissingAppsOwnershipOrAliasesBroken &&
+        !v.NamesUnaliasedRenamedInstalledHubOrAliasDropsTargetOrExplanation &&
+        !v.HubLandingMissingHeadingNavActionRecentOwnersLaunchesAll &&
+        !v.ProjectRowsMissingIdentityStatusUnavailableOrOpensWrongEditorOrDropsNavigation &&
+        !v.MembershipConflatedDuplicateContentChangesPermissionsOrOpsUnnamed &&
+        !v.CustomModeDefaultEditingMissingKeyboardMenuMissingOrNormalActionsMutateMembership &&
+        !v.RestoreLosesCustomUnavailableHiddenResetUnreviewedMutatesInstallsOrSearchScopeQueryLost;
+
+    private async Task<string> HavenHostNavigationChromeFailureAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenHostView> HostAsync(HavenHostRequest request) =>
+            await rt.HavenHost.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await HostAsync(new HavenHostRequest("OpenHost")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven common host, navigation and independent failure" &&
+               all.Action == "OpenHost" &&
+               all.Tabs.SequenceEqual(
+                   ["tab-1 Explore", "tab-2 Write water-cycle.md", "tab-3 Browser example.org"],
+                   StringComparer.Ordinal) &&
+               all.SelectedTab == "tab-2" && all.TabApplication == "Write" &&
+               all.TabDocument == "water-cycle.md" &&
+               all.AppOpenedWithoutDocumentShowsStartViewNoBlankSaved &&
+               all.HostedContentStore == "Canonical owner store records" &&
+               all.StandaloneObjectAndViewState.SequenceEqual(
+                   ["Requested object water-cycle.md", "Supported view state revision rev-4"],
+                   StringComparer.Ordinal) &&
+               all.HostedAndStandaloneAddressSameSavedContentPreferencesPermissions &&
+               all.MovingPreservesRequestedObjectAndSupportedViewState &&
+               !all.PrivateDuplicateDocumentStoreOrSecondEditableCopy &&
+               all.NewTabDestination == "Explore" && all.ExploreDestination == "Explore" &&
+               all.LegacyRouteResolutions.SequenceEqual(
+                   ["old://newtab -> Explore", "old://explore -> Explore"], StringComparer.Ordinal) &&
+               all.NewTabAndExploreShareOneDestinationLegacyResolvesToExplore &&
+               all.HomeCanonicalRoutes.SequenceEqual(
+                   ["app://Write/water-cycle?rev=4", "app://Decks/deck-2"], StringComparer.Ordinal) &&
+               all.NavigationOperations.SequenceEqual(
+                   ["Back", "Forward", "Switch tab", "Open destination", "Search within app"],
+                   StringComparer.Ordinal) &&
+               all.FailedDestination == "app://Write/document/water-cycle?rev=4" &&
+               all.FailedDestinationRecovery == "Retry open destination" &&
+               all.NavigationOperationsRemainDistinctAndFailedDestinationRecoverable &&
+               all.DefaultHostRows.SequenceEqual(["Tab row", "Address row"], StringComparer.Ordinal) &&
+               !all.ShortcutStripBeneathAddressRow &&
+               all.ContentInset == "Content inset preserved below address row for heading and controls" &&
+               all.NoDuplicateTitleBarAvatarOrAddressInHostedViews &&
+               all.TabRowAndAddressRowWithoutShortcutWithPreservedInset &&
+               all.FailureKind == "Web renderer failure" &&
+               all.FailureKinds.SequenceEqual(
+                   ["Web renderer failure", "Unavailable network", "Denied document", "Failed widget"],
+                   StringComparer.Ordinal) &&
+               all.FailedViewIsolation.SequenceEqual(
+                   ["Affected tab/view only", "Other native tabs remain usable", "Locally saved work remains usable"],
+                   StringComparer.Ordinal) &&
+               all.FailureMessage == "Failed destination app://Write/document/water-cycle?rev=4; unsent text preserved; editor state recoverable" &&
+               all.OtherNativeTabsAndLocalWorkRemainUsable && all.FailureConfinedToAffectedView &&
+               all.RecoveryIdentifiesFailedDestinationAndPreservesTextOrEditorState &&
+               hostAll(all) && hostNone(all),
+            "Haven host did not satisfy common tab workspace identifying app/website/document, app without document showing start view/no saved blank, one owning application same content/preferences/permissions preserve object/no duplicate store, clear navigation New Tab=Explore/legacy resolve/canonical Home/distinct ops/recoverable failed destination, quiet chrome tab+address rows/no shortcut/preserved inset/no duplicate hosted chrome, or independent failure confined with other tabs usable and recovery naming destination/preserving unsent/editor state");
+
+        var wrong = await HostAsync(new HavenHostRequest("",
+            Tabs: [], SelectedTab: "", TabApplication: "", TabDocument: "",
+            AppOpenedWithoutDocumentShowsStartViewNoBlankSaved: false, HostedContentStore: "",
+            StandaloneObjectAndViewState: [],
+            HostedAndStandaloneAddressSameSavedContentPreferencesPermissions: false,
+            MovingPreservesRequestedObjectAndSupportedViewState: false,
+            PrivateDuplicateDocumentStoreOrSecondEditableCopy: true, NewTabDestination: "New Tab",
+            ExploreDestination: "Explore", LegacyRouteResolutions: [],
+            NewTabAndExploreShareOneDestinationLegacyResolvesToExplore: false,
+            HomeCanonicalRoutes: [], NavigationOperations: [],
+            FailedDestination: "", FailedDestinationRecovery: "",
+            NavigationOperationsRemainDistinctAndFailedDestinationRecoverable: false,
+            DefaultHostRows: [], ShortcutStripBeneathAddressRow: true, ContentInset: "",
+            NoDuplicateTitleBarAvatarOrAddressInHostedViews: false,
+            TabRowAndAddressRowWithoutShortcutWithPreservedInset: false,
+            FailureKind: "", FailureKinds: [], FailedViewIsolation: [], FailureMessage: "",
+            OtherNativeTabsAndLocalWorkRemainUsable: false,
+            FailureConfinedToAffectedView: false,
+            RecoveryIdentifiesFailedDestinationAndPreservesTextOrEditorState: false))
+            .ConfigureAwait(false);
+        Expect(wrong.SelectedTab.Length == 0 && !hostAll(wrong) && hostNone(wrong),
+            "Blank/partial host fields or prohibited blank saved doc, duplicate store/content divergence, New Tab differing Explore, legacy unresolved, ops conflated/failed destination unrecoverable, shortcut strip/inset collapsed/duplicate hosted chrome, or failure escaping view/breaking tabs/recovery losing identity or unsaved state were treated as valid");
+
+        return "Haven common host, navigation and failure isolation: Haven opens native 9to1 applications and web pages in one tab workspace; each tab identifies the application or website and actual document where applicable; opening an app without a selected document shows its start view and creates no saved blank document. A hosted application and standalone presentation address the same saved content, preferences and permissions; moving preserves requested object and supported view state and Haven maintains no private duplicate document store or second editable copy. New Tab and Explore share one destination with legacy routes resolving to Explore, Home destinations retain canonical routes, and Back/Forward/tab switching/opening a destination/searching within app remain distinct; a failed destination stays identifiable with recovery action. Default desktop host has a tab row and address row with no shortcut strip beneath and content inset preserved for page heading/controls while hosted views add no duplicate title bar, account avatar or global address bar. Web renderer/network/document/widget failures stay confined to the affected view, leaving other native tabs and locally saved work usable while recovery names the failed destination and preserves unsent text or recoverable editor state. Validation certified";
+    }
+
+    private static bool hostAll(HavenHostView v) =>
+        v.HavenHostSectionDeclared &&
+        v.CommonHostTabsIdentifyAppWebsiteDocumentStartViewNoBlankSaveSatisfied &&
+        v.OneOwningApplicationSameContentPreferencesPermissionsPreserveObjectNoDuplicateSatisfied &&
+        v.ClearNavigationNewTabExploreLegacyCanonicalHomeDistinctOperationsRecoverySatisfied &&
+        v.QuietChromeTabAddressNoShortcutInsetNoDuplicateChromeSatisfied &&
+        v.IndependentFailureConfinedOtherTabsUsableRecoveryPreservesUnsavedSatisfied;
+
+    private static bool hostNone(HavenHostView v) =>
+        !v.CommonHostMissingTabIdentityAppNoDocCreatesBlankSaved &&
+        !v.OwningAppDuplicateStoreDifferentContentOrMoveLosesObject &&
+        !v.NavigationNewTabDiffersExploreLegacyWrongHomeRoutesOpsConflatedOrFailedUnrecoverable &&
+        !v.QuietChromeShortcutPresentInsetCollapsedOrHostedDuplicateChrome &&
+        !v.IndependentFailureEscapesViewBreaksOtherTabsRecoveryLosesIdentityOrUnsavedState;
+
+    private async Task<string> HavenTabRowCompositionBehaviourAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenTabsView> TabsAsync(HavenTabsRequest request) =>
+            await rt.HavenTabs.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await TabsAsync(new HavenTabsRequest("OpenTabs")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven tab row, ordering, search, close and restoration" &&
+               all.Action == "OpenTabs" &&
+               all.TopRowComposition.SequenceEqual(
+                   ["9to1 identity", "Tabs aligned left", "Plus New Tab"], StringComparer.Ordinal) &&
+               all.LeadingIdentity == "9to1" && all.NewTabShape == "Plus-shaped New Tab button" &&
+               all.TrailingControls.SequenceEqual(
+                   ["Tab search/overflow", "Platform window controls"], StringComparer.Ordinal) &&
+               all.TabsLeftAlignedNotEqualWidthCentred &&
+               all.TabAppearance.SequenceEqual(
+                   ["App/site icon", "Single-line title", "Trailing X close button", "Selected light surface",
+                    "Inactive quieter surface", "Independent hover/keyboard focus/selected/close-hover states"],
+                   StringComparer.Ordinal) &&
+               all.SelectedTabSurface == "Atlas light surface with readable dark text adapted to material/contrast" &&
+               all.InactiveTabSurface == "Quieter surface" &&
+               all.HoverFocusSelectedAndCloseHoverIndependentlyRecognisable &&
+               all.LongTitlePresentation == "Truncates without covering close; hover/keyboard focus reveals full accessible tooltip" &&
+               all.LongTitlesTruncateWithoutCoveringClose &&
+               all.HoverOrKeyboardRevealsFullAccessibleTooltip &&
+               all.CrowdedStripRetainsActiveTabAndExposesOverflowOrSearchRoute &&
+               all.CloseTargetSeparatelyReachableWithoutPreciseDrag &&
+               all.PlusActivation == "Creates distinct New Tab, opens Explore and focuses search/address" &&
+               all.CtrlPlusActivation == "Opens shared 9to1 Apps launcher beneath button without creating tab" &&
+               all.AppSelectionResult == "Opens selected app directly in new tab" &&
+               all.TabActivationResult == "Restores existing view and last appropriate focus without repeating last command" &&
+               all.CloseActivationResult == "Closes tab without first sending click into content; X/middle/keyboard same close" &&
+               all.PlusAndCtrlPlusBehaviourSatisfied && all.TabActivationAndCloseBehaviourSatisfied &&
+               all.DragOrdering == "Clear insertion position shown keeping selected state visible" &&
+               all.OrderingMenu.SequenceEqual(["Move left", "Move right"], StringComparer.Ordinal) &&
+               all.ReorderingPreservesDocumentProfileAndViewIdentity &&
+               all.PositionSurvivesSessionRestoration &&
+               all.TabSearchSurface == "Compact floating list with search field, title, app/site identity and active indicator" &&
+               all.EnterResult == "Selects focused result" &&
+               all.EscapeResult == "Closes list and returns focus to tab-search button" &&
+               all.NoMatchState == "Retains query and offers clear; no web search" &&
+               all.TabSearchEnterEscapeAndNoMatchSatisfied &&
+               all.CloseSelectionResult == "Nearest remaining tab to the right, otherwise nearest to left" &&
+               all.LastOrdinaryTabCloseResult == "Opens New Tab" &&
+               all.CloseReview == "Names unsaved document with Save, Discard and Cancel" &&
+               all.FailedSaveResult == "Leaves editor or recovery draft available" &&
+               all.CloseOutcomesAndUnsavedReviewSatisfied &&
+               all.SessionPreference == "Restore saved tab order, selected destination and supported view state" &&
+               all.RestorationTargets.SequenceEqual(
+                   ["Saved tab order", "Selected destination", "Supported view state",
+                    "Missing target remains recoverable tab", "Inaccessible target remains recoverable tab",
+                    "Unavailable target remains recoverable tab"], StringComparer.Ordinal) &&
+               all.MissingInaccessibleUnavailableTargetsRemainSeparateRecoverableTabs &&
+               !all.RestorationResubmitsFormSendMessageRestartsExternalActionOrInventsMissingContent &&
+               all.ReopenClosedTabAction.SequenceEqual(
+                   ["Reopen closed tab menu action", "Configurable keyboard shortcut", "Bounded closed-tab history"],
+                   StringComparer.Ordinal) &&
+               all.ReopenClosedTabHasConfigurableShortcutAndBoundedHistory &&
+               all.ReopenPreservesOrderDocumentIdentityViewStateAndNoCommittedEffectReplay &&
+               all.RespectsTemporaryPrivateRetentionAndMissingRecovery &&
+               tabsAll(all) && tabsNone(all),
+            "Haven tab row did not satisfy top-row identity/tabs-left/plus/trailing search-window controls, tab icon/title/close/selected-light/inactive/independent states, truncation+tooltip/crowded active retention/overflow-route/separate close target, plus New Tab Explore focus/Ctrl+Click Apps launcher no tab/app opens new tab/restore view no command repeat/X close no content click/same close, drag insertion+selected/Move left-right menu/preserve document-profile-view/survive restoration, tab-search floating list/field/identity/active indicator/Enter/Escape/no-match clear no web search, close nearest-right-left/last->New Tab/unsaved review Save-Discard-Cancel/failed save recovery, or restoration order/destination/view/missing-inaccessible-unavailable separate recoverable/no effects repeated/reopen closed tab bounded history order-identity-view no replay/private retention");
+
+        var wrong = await TabsAsync(new HavenTabsRequest("",
+            TopRowComposition: [], LeadingIdentity: "", NewTabShape: "", TrailingControls: [],
+            TabsLeftAlignedNotEqualWidthCentred: false, TabAppearance: [],
+            SelectedTabSurface: "Dark selected", InactiveTabSurface: "Same surface",
+            HoverFocusSelectedAndCloseHoverIndependentlyRecognisable: false,
+            LongTitlePresentation: "", LongTitlesTruncateWithoutCoveringClose: false,
+            HoverOrKeyboardRevealsFullAccessibleTooltip: false,
+            CrowdedStripRetainsActiveTabAndExposesOverflowOrSearchRoute: false,
+            CloseTargetSeparatelyReachableWithoutPreciseDrag: false, PlusActivation: "",
+            CtrlPlusActivation: "", AppSelectionResult: "", TabActivationResult: "",
+            CloseActivationResult: "", PlusAndCtrlPlusBehaviourSatisfied: false,
+            TabActivationAndCloseBehaviourSatisfied: false, DragOrdering: "", OrderingMenu: [],
+            ReorderingPreservesDocumentProfileAndViewIdentity: false,
+            PositionSurvivesSessionRestoration: false, TabSearchSurface: "", EnterResult: "",
+            EscapeResult: "", NoMatchState: "Open web search",
+            TabSearchEnterEscapeAndNoMatchSatisfied: false, CloseSelectionResult: "Wrong",
+            LastOrdinaryTabCloseResult: "Closes app", CloseReview: "", FailedSaveResult: "",
+            CloseOutcomesAndUnsavedReviewSatisfied: false, SessionPreference: "",
+            RestorationTargets: [],
+            MissingInaccessibleUnavailableTargetsRemainSeparateRecoverableTabs: false,
+            RestorationResubmitsFormSendMessageRestartsExternalActionOrInventsMissingContent: true,
+            ReopenClosedTabAction: [],
+            ReopenClosedTabHasConfigurableShortcutAndBoundedHistory: false,
+            ReopenPreservesOrderDocumentIdentityViewStateAndNoCommittedEffectReplay: false,
+            RespectsTemporaryPrivateRetentionAndMissingRecovery: false))
+            .ConfigureAwait(false);
+        Expect(wrong.LeadingIdentity.Length == 0 && !tabsAll(wrong) && tabsNone(wrong),
+            "Blank/partial tab-row fields or prohibited missing identity/plus/trailing controls/centred equal cells, tab states missing, close covered/no tooltip/crowded hides active/close needs drag, wrong plus/Ctrl behavior/command repeat/content click, ordering no insertion/menu/loss, tab search missing/opens web search, wrong close/review/failed save, restoration losing order/view/recoverable targets/replaying effects/reopen history/policy ignored were treated as valid");
+
+        return "Haven tab row composition and behaviour: top row places 9to1 identity at leading edge, left-aligned tabs, plus-shaped New Tab button, trailing tab-search/overflow and platform window controls; text/icons left aligned without equal-width centred cells. Normal tabs show app/site icon, single-line title and trailing X; selected tab uses Atlas light surface with readable dark text adapted to material/contrast and inactive tabs quieter, with hover/focus/selected/close-hover independently recognisable. Long titles truncate without covering close, hover/keyboard focus reveals complete accessible tooltip, crowded strip retains active tab and exposes overflow/search route to every open tab, and close target remains separately reachable without precise drag. Ordinary plus creates distinct New Tab, opens Explore and focuses search/address; Ctrl+Click opens shared 9to1 Apps launcher beneath button without creating a tab and selecting an app opens it directly in new tab; activating tab restores existing view/last appropriate focus without repeating last command; X closes without sending click into content and middle/keyboard use same close. Dragging shows clear insertion position while keeping selected visible; menu Move left/Move right supports keyboard/non-drag; reordering preserves document/profile/view identity and position survives restoration. Tab search opens compact floating list with search field, matching title/app-site identity and active indicator; Enter selects focused result, Escape closes and returns focus to button, no-match retains query and offers clearing rather than web search. Close selects nearest remaining right then left, closing last ordinary opens New Tab; unsafe unsaved close review names document with Save/Discard/Cancel and failed save leaves editor/recovery draft. Reopening restores saved tab order/selected destination/view state per preference; missing/inaccessible/unavailable targets remain separate recoverable tabs; restoration never resubmits form, sends message, restarts completed external action or invents content; Reopen closed tab menu/shortcut retains bounded recoverable history/order/document identity/view state without replaying committed effects and respects temporary/private retention and missing-resource recovery. Validation certified";
+    }
+
+    private static bool tabsAll(HavenTabsView v) =>
+        v.HavenTabsSectionDeclared &&
+        v.TopRowCompositionIdentityTabsLeftPlusTrailingWindowControlsSatisfied &&
+        v.TabAppearanceIconsTitlesCloseStatesAndHoverFocusSatisfied &&
+        v.LongCrowdedTitlesTruncateTooltipRetainActiveOverflowCloseReachableSatisfied &&
+        v.NewTabCtrlPlusAppsLauncherTabActivationAndCloseSatisfied &&
+        v.TabOrderingDragInsertionMenuMovePreserveIdentityPersistSatisfied &&
+        v.TabSearchFloatingListEnterEscapeNoMatchClearNoWebSearchSatisfied &&
+        v.CloseOutcomesNearestLastNewTabUnsavedReviewSaveDiscardCancelFailedSaveRecoverySatisfied &&
+        v.SessionRestorationOrderDestinationViewTargetsRecoverableNoReplayReopenHistoryPolicySatisfied;
+
+    private static bool tabsNone(HavenTabsView v) =>
+        !v.TopRowMissingIdentityPlusTrailingControlsOrCentredEqualCells &&
+        !v.TabAppearanceMissingIconTitleCloseSelectedInactiveStatesIndistinctOrHoverFocusLost &&
+        !v.LongTitlesCoverCloseMissingTooltipCrowdedHidesActiveNoOverflowOrCloseNeedsDrag &&
+        !v.NewTabOrCtrlPlusWrongTabActivationRepeatsCommandOrCloseClicksContent &&
+        !v.OrderingNoInsertionMenuMoveMissingLosesProfileViewOrPosition &&
+        !v.TabSearchNoSearchFieldIdentityActiveEnterEscapeBrokenNoMatchOpensWebSearch &&
+        !v.ClosedSelectsWrongLastNotNewTabUnsavedNoReviewFailedSaveLosesEditorRecovery &&
+        !v.RestorationLosesOrderDestinationViewTargetsSilentMissingRepeatsEffectsReopenLosesHistoryReplayOrIgnoresPrivatePolicy;
+
+    private async Task<string> HavenAddressRowCompositionBehaviourAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenAddressRowView> AddressAsync(HavenAddressRequest request) =>
+            await rt.HavenAddressRow.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await AddressAsync(new HavenAddressRequest("OpenAddressRow")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven address row and browser controls" &&
+               all.Action == "OpenAddressRow" &&
+               all.TabId == "tab-2" &&
+               all.LeadingControls.SequenceEqual(["Back", "Forward", "Reload"], StringComparer.Ordinal) &&
+               all.AddressFieldShape == "Rounded flexible-centre field" &&
+               all.TrailingGroup.SequenceEqual(
+                   ["Document tools", "Compact shared model control", "Notifications", "Account/profile avatar"],
+                   StringComparer.Ordinal) &&
+               all.CompositionLeadingAddressCentreTrailingNoObscuring &&
+               all.AddressModes.SequenceEqual(
+                   ["🧭 Explore", "🌐 Web", "📁 Files", "✨ Ask"], StringComparer.Ordinal) &&
+               all.CurrentMode == "Explore" &&
+               all.TypedText == "I want to build a game" &&
+               all.ExploreSuggestions.SequenceEqual(
+                   ["I want to build a game -> Games", "YouTube -> https://youtube.com", "Explore Games hub (disambiguation)"],
+                   StringComparer.Ordinal) &&
+               all.ExploreResolvedDestination == "app://Games" &&
+               all.WebAddress == "https://youtube.com" &&
+               all.WebSuggestions.SequenceEqual(
+                   ["History: youtube.com", "Bookmark: YouTube", "Search suggestions: youtube"],
+                   StringComparer.Ordinal) &&
+               all.AskDestination == "Agent entry point" &&
+               all.DefaultMode == "Explore" &&
+               all.ModePreference == "Last used mode remembered" &&
+               all.Shortcuts.SequenceEqual(
+                   ["Ctrl+L focuses address bar", "Alt+1 Explore", "Alt+2 Web", "Alt+3 Files", "Alt+4 Ask", "Escape dismisses suggestions"],
+                   StringComparer.Ordinal) &&
+               all.ModesOrderedLabelledCurrentMarked &&
+               all.ModeChangePreservesTypedTextNoImmediateNavigationOrSubmit &&
+               all.ExploreFirstTimeDefaultConfigureableOrLastUsed &&
+               all.ExploreSearchesEcosystemResolvesNaturalLanguageDeterministicPreferenceAmbiguousAiDisambiguation &&
+               all.WebDirectOrSelectedEngineSearchWithHistoryBookmarkSearchSuggestions &&
+               all.FilesSearchesPermittedLocalCloudProjectNativeWithInfoPreviewContextualActions &&
+               all.AskSubmitsThroughAgentEntryPointNotOnModeSwitchHavenNotAi &&
+               all.LocationFocusEditableClearOutline &&
+               all.LocationCommitted == "app://Write/water-cycle?rev=4" &&
+               all.LocationDraft == "app://Write/water-cycle?rev=5" &&
+               all.BackgroundViewUpdate == "Background revision update 6" &&
+               !all.BackgroundViewUpdateOverwritesDraft &&
+               all.EnterBehavior == "Resolve and submit draft" &&
+               all.EscapeBehavior == "Restore committed location" &&
+               all.FailedResolution == "Missing destination: app://Write/missing; attempted text remains editable" &&
+               all.FailedResolutionKeepsEditableTextWithSpecificReason &&
+               all.BackAvailability == "Disabled at first entry" &&
+               all.ForwardAvailability == "Enabled" &&
+               all.TabSwitchResult == "Replaces availability and committed address with selected tab state" &&
+               all.HistoryMovementResult == "Restores destination and supported view context without repeating business action" &&
+               all.PerTabHistoryAvailabilityAndAddressReplacedOnSwitch &&
+               all.HistoryMovementRestoresContextWithoutRepeatingAction &&
+               all.ReloadState == "Circular arrow; becomes loading spinner/stop affordance during active page load" &&
+               all.CancelLoadResult == "Stops load where supported; retains last usable content or attempted destination" &&
+               all.EngineFailureMessage == "Engine failure: browser renderer crashed; Retry or Restore session" &&
+               all.HttpError == "HTTP/site error 503: site unavailable; Reload or Open cached" &&
+               all.ReloadCircularArrowBecomesStopDuringLoad &&
+               all.CancellingStopsLoadAndRetainsContentOrDestination &&
+               all.EngineFailureAndHttpErrorDistinctMessagesAndRecovery &&
+               all.DocumentTabTitle == "water-cycle.md" &&
+               all.SaveState == "Saved" &&
+               all.SaveStates.SequenceEqual(
+                   ["Saving", "Saved", "Local changes", "Sync pending", "Save failed"], StringComparer.Ordinal) &&
+               all.SaveStateFromOwner && !all.CloudSyncDelayReplacesLocalSaveTruth &&
+               all.PrimaryDocumentAction == "Save" &&
+               all.SecondaryToolsDisclosure == "Labelled Tools disclosure" &&
+               all.SecondaryActions.SequenceEqual(["Share", "Export", "Properties"], StringComparer.Ordinal) &&
+               all.OpeningToolsPreservesDocumentAndSelectionContext &&
+               all.BoardsSidebarFileIdentityAndActionsRetainedWithoutDuplicateHostControls &&
+               all.BookmarkDestination == "app://Write/water-cycle?rev=4" &&
+               all.BookmarkSaved &&
+               all.BookmarkRecord == "Shared Browser tools/Bookmarks record" &&
+               all.BookmarkTitle == "Water cycle notes" &&
+               all.BookmarkReflectsExactDestinationAndUsesSharedRecord &&
+               all.BookmarkTitleChangeDoesNotRetargetByMatchingName &&
+               all.HavenAddressSectionDeclared &&
+               addressAll(all) && addressClean(all),
+            "Haven address row did not satisfy Back/Forward/Reload leading edge + rounded flexible-centre address field carrying mode/location + trailing document tools/shared model control/notifications/profile avatar without obscuring address/page, ordered labelled Explore/Web/Files/Ask modes with marked current and preserved text without navigate/submit, Explore default/last-used configurable and ecosystem search/deterministic+AI disambiguation/examples, Web direct or selected-engine search with history/bookmark/search suggestions, Files local/cloud/project/native search with info/preview/contextual actions, Ask Agent submission not on mode switch and Haven not AI, shortcuts Ctrl+L/Alt+1-4/Escape, editable focused location/draft background non-overwrite/Enter submit/Escape restore/failed resolution keeping text with specific reason, per-tab Back/Forward availability/tab switch replacement/history restore without repeating business action, circular reload becoming loading stop/cancel retains content/engine failure vs HTTP error distinct messages/recovery, document title/owner save states/compact accessible indication/cloud delay not replacing local truth, directly reachable primary document action/labelled Tools disclosure preserving document+selection/Boards sidebar retained without duplicate host controls, or bookmark star reflecting exact destination/shared Browser tools+Bookmarks record/native canonical target/title change not retargeting");
+
+        var webMode = await AddressAsync(new HavenAddressRequest("SwitchMode",
+            CurrentMode: "Web", TypedText: "https://example.org")).ConfigureAwait(false);
+        Expect(webMode.CurrentMode == "Web" && webMode.TypedText == "https://example.org" &&
+               addressAll(webMode) && addressClean(webMode),
+            "Switching address mode did not preserve typed text without navigating or submitting or retain mode semantics");
+
+        var unsaved = await AddressAsync(new HavenAddressRequest("ToggleBookmark",
+            BookmarkSaved: false)).ConfigureAwait(false);
+        Expect(!unsaved.BookmarkSaved && unsaved.BookmarkDestination == "app://Write/water-cycle?rev=4" &&
+               unsaved.BookmarkRecord == "Shared Browser tools/Bookmarks record" &&
+               addressAll(unsaved) && addressClean(unsaved),
+            "Unsaved bookmark state did not reflect exact destination in shared Browser tools/Bookmarks record");
+
+        var wrong = await AddressAsync(new HavenAddressRequest("",
+            TabId: "",
+            LeadingControls: ["Back"],
+            AddressFieldShape: "Obscured field",
+            TrailingGroup: ["Unknown"],
+            CompositionLeadingAddressCentreTrailingNoObscuring: false,
+            AddressModes: [],
+            CurrentMode: "Search",
+            TypedText: "",
+            ExploreSuggestions: [],
+            ExploreResolvedDestination: "",
+            WebAddress: "",
+            WebSuggestions: [],
+            AskDestination: "",
+            DefaultMode: "",
+            ModePreference: "",
+            Shortcuts: [],
+            ModesOrderedLabelledCurrentMarked: false,
+            ModeChangePreservesTypedTextNoImmediateNavigationOrSubmit: false,
+            ExploreFirstTimeDefaultConfigureableOrLastUsed: false,
+            ExploreSearchesEcosystemResolvesNaturalLanguageDeterministicPreferenceAmbiguousAiDisambiguation: false,
+            WebDirectOrSelectedEngineSearchWithHistoryBookmarkSearchSuggestions: false,
+            FilesSearchesPermittedLocalCloudProjectNativeWithInfoPreviewContextualActions: false,
+            AskSubmitsThroughAgentEntryPointNotOnModeSwitchHavenNotAi: false,
+            LocationFocusEditableClearOutline: false,
+            LocationCommitted: "",
+            LocationDraft: "",
+            BackgroundViewUpdate: "",
+            BackgroundViewUpdateOverwritesDraft: true,
+            EnterBehavior: "Navigate immediately",
+            EscapeBehavior: "Keep draft",
+            FailedResolution: "Unknown failure",
+            FailedResolutionKeepsEditableTextWithSpecificReason: false,
+            BackAvailability: "",
+            ForwardAvailability: "",
+            TabSwitchResult: "",
+            HistoryMovementResult: "",
+            PerTabHistoryAvailabilityAndAddressReplacedOnSwitch: false,
+            HistoryMovementRestoresContextWithoutRepeatingAction: false,
+            ReloadState: "",
+            CancelLoadResult: "",
+            EngineFailureMessage: "",
+            HttpError: "",
+            ReloadCircularArrowBecomesStopDuringLoad: false,
+            CancellingStopsLoadAndRetainsContentOrDestination: false,
+            EngineFailureAndHttpErrorDistinctMessagesAndRecovery: false,
+            DocumentTabTitle: "",
+            SaveState: "Unknown",
+            SaveStates: [],
+            SaveStateFromOwner: false,
+            CloudSyncDelayReplacesLocalSaveTruth: true,
+            PrimaryDocumentAction: "",
+            SecondaryToolsDisclosure: "",
+            SecondaryActions: [],
+            OpeningToolsPreservesDocumentAndSelectionContext: false,
+            BoardsSidebarFileIdentityAndActionsRetainedWithoutDuplicateHostControls: false,
+            BookmarkDestination: "",
+            BookmarkSaved: false,
+            BookmarkRecord: "Separate store",
+            BookmarkTitle: "",
+            BookmarkReflectsExactDestinationAndUsesSharedRecord: false,
+            BookmarkTitleChangeDoesNotRetargetByMatchingName: false))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.CurrentMode == "Search" &&
+               wrong.LeadingControls.SequenceEqual(["Back"], StringComparer.Ordinal) &&
+               !addressAll(wrong) && addressRejected(wrong),
+            "Blank/partial address-row fields or prohibited obscured/missing controls, unordered/unmarked modes navigating/submitting, wrong Explore/Web/Files/Ask semantics or shortcuts or Haven-as-AI, location missing focus/edit/overwriting draft/broken Enter-Escape or failed resolution losing text/reason, per-tab history arrows/switch/context replay, reload not stopping/cancel losing content/engine+HTTP errors conflated, document title/save states/owner/cloud replacing local truth, primary unreachable/Tools missing/context lost/Boards duplicated, or bookmark wrong store/state/canonical target/title retarget were treated as valid");
+
+        return "Haven address row and browser controls: second row leads with Back, Forward and Reload controls and one rounded flexible-centre address field carrying the current mode and location; trailing document tools, compact shared model control, notifications and account/profile avatar stay clear of address and page. Mode chip offers ordered labelled 🧭 Explore, 🌐 Web, 📁 Files and ✨ Ask choices with the current selection marked; changing mode preserves typed text without immediately navigating or submitting. Explore is first-time default and users may configure default or remember last-used mode; Explore searches applications, settings, resources and recognised web destinations, resolves natural-language intent deterministically where known, uses AI to disambiguate ambiguous/complex intent and presents suggestions/disambiguation rather than guessing unavailable destinations. Web navigates direct valid addresses or selected-engine search with history/bookmark/search suggestions without mandatory AI; Files searches permitted local/connected cloud/project/native documents with location, modification, previews and contextual actions; Ask submits through the appropriate Agent entry point including agentic workflows and switching alone never sends a request while Haven remains host not AI. Ctrl+L focuses address, Alt+1–4 select modes and Escape dismisses suggestions/retains draft-cancellation. Focusing location exposes editable value and clear focus outline; typing creates a draft not overwritten by background views; Enter resolves/submits draft, Escape restores committed location and failed resolution keeps attempted text editable with specific missing, invalid, denied or unavailable reason. Back/Forward availability and committed address follow active tab, tab switches replace both and history movement restores destination/supported view context without repeating the business action. Reload uses circular arrow becoming loading/stop affordance during load; cancel stops where supported retaining last usable content or attempted destination, and engine failures versus HTTP/site errors have distinct messages and recovery. Hosted document shows actual title in active tab; owner-provided compact text/icon with accessible description covers Saving, Saved, Local changes, Sync pending and Save failed while cloud-sync delay never replaces truthful local-save indication. Primary document action remains directly reachable, secondary operations sit in labelled Tools disclosure preserving document/selection context, and apps such as Boards retain their own sidebar file identity/actions without duplicate host controls. Star/bookmark control reflects whether exact destination is saved and adds/removes through shared Browser tools/Bookmarks record; native routes keep canonical target and changing title never retargets by name. Validation certified";
+    }
+
+    private static bool addressAll(HavenAddressRowView v) =>
+        v.HavenAddressSectionDeclared &&
+        v.AddressCompositionLeadingBackForwardReloadCentreFieldTrailingGroupSatisfied &&
+        v.AddressModesOrderedMarkedSwitchPreservesTextExploreWebFilesAskSemanticsShortcutsSatisfied &&
+        v.LocationFocusDraftBackgroundNonOverwriteEnterEscapeFailedResolutionSpecificReasonSatisfied &&
+        v.PerTabHistoryBackForwardAvailabilityTabSwitchContextRestoreNoBusinessActionRepeatSatisfied &&
+        v.ReloadLoadingStopCancelRetainsEngineVsHttpDistinctSatisfied &&
+        v.DocumentTitleOwnerSaveStatesTruthCloudDelayNotReplacingSatisfied &&
+        v.DocumentActionsPrimaryReachableToolsDisclosurePreservesContextBoardsRetainedNoDuplicatesSatisfied &&
+        v.BookmarkReflectsExactDestinationSharedRecordNativeRouteTitleChangeNoRetargetSatisfied;
+
+    private static bool addressClean(HavenAddressRowView v) =>
+        !v.CompositionMissingLeadingCentreTrailingOrObscuresAddressPage &&
+        !v.ModesOrderWrongUnmarkedModeSwitchNavigatesOrSubmitsExploreFirstDefaultBrokenSemanticsMissingShortcutsMissingHavenMisnamedAi &&
+        !v.LocationFocusNoEditDraftOverwrittenEnterEscapeBrokenFailedResolutionLosesTextOrReason &&
+        !v.PerTabHistoryArrowsWrongTabSwitchKeepsOldHistoryOrRepeatsBusinessAction &&
+        !v.ReloadNotStopDuringLoadCancelLosesContentEngineAndHttpErrorsConflated &&
+        !v.DocumentTitleWrongSaveStatesMissingNotOwnerCloudDelayReplacesLocal &&
+        !v.DocumentPrimaryUnreachableToolsMissingLosesContextDuplicatesBoardsControlsOrSidebarLost &&
+        !v.BookmarkStateWrongDifferentStoreNativeRouteLostTitleChangeRetargets;
+
+    private static bool addressRejected(HavenAddressRowView v) =>
+        v.CompositionMissingLeadingCentreTrailingOrObscuresAddressPage &&
+        v.ModesOrderWrongUnmarkedModeSwitchNavigatesOrSubmitsExploreFirstDefaultBrokenSemanticsMissingShortcutsMissingHavenMisnamedAi &&
+        v.LocationFocusNoEditDraftOverwrittenEnterEscapeBrokenFailedResolutionLosesTextOrReason &&
+        v.PerTabHistoryArrowsWrongTabSwitchKeepsOldHistoryOrRepeatsBusinessAction &&
+        v.ReloadNotStopDuringLoadCancelLosesContentEngineAndHttpErrorsConflated &&
+        v.DocumentTitleWrongSaveStatesMissingNotOwnerCloudDelayReplacesLocal &&
+        v.DocumentPrimaryUnreachableToolsMissingLosesContextDuplicatesBoardsControlsOrSidebarLost &&
+        v.BookmarkStateWrongDifferentStoreNativeRouteLostTitleChangeRetargets;
+
+    private async Task<string> HavenBrowserContentPageControlsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenBrowserView> BrowserAsync(HavenBrowserRequest request) =>
+            await rt.HavenBrowserContent.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await BrowserAsync(new HavenBrowserRequest("OpenBrowserContent")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven browser content, page controls and split view" &&
+               all.Action == "OpenBrowserContent" &&
+               all.TabId == "tab-3" &&
+               all.WebContentArea == "Page area below Haven chrome" &&
+               all.DisplayedUrl == "https://example.org/article" &&
+               all.ActiveProfile == "Work profile" &&
+               all.RenderingBackend == "WebKitGTK" &&
+               all.HavenChromeTheming == "9to1 themes style Haven chrome and panels only" &&
+               all.WebsitePresentation == "Website-authored layout, text and colours remain intact unless an accessibility or page feature is explicitly selected" &&
+               all.SelectedTabOwnsUrlProfileBackend &&
+               all.ThemesOnlyHavenChromeAndWebsiteIntactExceptExplicitAccessibilityFeature &&
+               all.ProfileDiscoverability == "Active browser profile discoverable from page controls and Browser tools before account-dependent actions" &&
+               all.ProfileSwitchUsesOwnSignInAndPermissions &&
+               all.ProfileLabelOrPictureNeverIdentityMatchForCredentialCopy &&
+               all.ManagePageEntry == "Account menu Manage page opens a compact anchored panel naming active origin or native page" &&
+               all.ManagePageTarget == "Active origin: https://example.org (Work profile)" &&
+               all.PagePermissionRows.SequenceEqual(
+                   ["Camera: Ask", "Microphone: Allow", "Location: Block", "Notifications: Ask", "Clipboard: Ask"],
+                   StringComparer.Ordinal) &&
+               all.ManagePageDisclosureOrder == "Connection details first disclosure, then individual page permissions with labelled current values" &&
+               all.PermissionChangeAffectsShownOriginProfileScope &&
+               all.PermissionReloadNotice == "Reload needed for https://example.org in Work profile" &&
+               all.PanelStatesWhenReloadNeeded &&
+               all.ConnectionProtocol == "HTTPS" &&
+               all.ConnectionPageType == "Network origin, distinct from native 9to1 page" &&
+               all.CertificateTransport == "Verified TLS certificate and transport" &&
+               all.MissingCertificateEvidence == "Unknown or not applicable" &&
+               all.ConnectionShowsProtocolPageTypeVerifiedCertificateWhenAvailable &&
+               all.NativePageDistinguishedFromNetworkOrigin &&
+               all.SecureTransportDoesNotAssertContentTrustworthy &&
+               all.PermissionCapabilities.SequenceEqual(
+                   ["Camera", "Microphone", "Location", "Notifications", "Clipboard"], StringComparer.Ordinal) &&
+               all.PermissionValues.SequenceEqual(["Ask", "Allow", "Block"], StringComparer.Ordinal) &&
+               all.ResetPermissionsReview == "Reset permissions for origin https://example.org in Work profile: Camera, Microphone, Location, Notifications, Clipboard" &&
+               all.SeparateRowsWithAskAllowBlock &&
+               all.ResetIdentifiesOriginAndAffectedGrants &&
+               all.WebPermissionDoesNotGrantUnrelatedOsControlOrDocumentAccess &&
+               all.AvailableBackends.SequenceEqual(["WebKitGTK", "Chromium"], StringComparer.Ordinal) &&
+               all.EngineSelectionKinds.SequenceEqual(
+                   ["Automatic", "Explicit tab choice", "Remembered site preference"], StringComparer.Ordinal) &&
+               all.EffectiveEngineSelection == "Automatic selects WebKitGTK" &&
+               all.EngineChangeConsequence == "Applying change reports page reload and unsaved web-state consequence" &&
+               all.FailedActivation == "Requested URL https://example.org/article retained; Retry or return to available backend" &&
+               all.EngineSubmenuShowsRealBackendsEffectiveSelection &&
+               all.AutomaticExplicitAndRememberedSitePreferenceDistinguished &&
+               all.EngineChangeReportsReloadOrUnsavedConsequence &&
+               all.FailedActivationRetainsUrlOffersRetryOrAvailableBackend &&
+               all.SplitViewPair.SequenceEqual(
+                   ["tab-3 https://example.org/article", "tab-2 water-cycle.md"], StringComparer.Ordinal) &&
+               all.SplitDivider == "Divider between content panes" &&
+               all.PaneStates.SequenceEqual(["Left pane active", "Right pane inactive"], StringComparer.Ordinal) &&
+               all.PaneScrollPositions.SequenceEqual(
+                   ["Left pane scroll 0px", "Right pane scroll 280px"], StringComparer.Ordinal) &&
+               all.SplitKeyboardTarget == "Correct keyboard target follows identifiable active pane" &&
+               all.SplitResize == "Respects minimum usable widths and provides keyboard adjustment" &&
+               all.SplitEachPaneActiveIndependentScrollKeyboardTarget &&
+               all.SplitResizeMinWidthsAndKeyboardAdjustment &&
+               all.LeavingSplitPreservesTabsNoDuplicateDocumentsOrEffects &&
+               all.UnavailableAddress == "https://example.org/article" &&
+               all.UnavailableReason == "Selected engine absent or cannot start: WebKitGTK unavailable" &&
+               all.UnavailableRoutes.SequenceEqual(
+                   ["Retry", "Choose engine", "Repair browser engine"], StringComparer.Ordinal) &&
+               all.NativeAppTabBesideUnaffected &&
+               all.RendererCrashNotReportedSuccessfulLoad &&
+               all.RepeatedReloadsBounded &&
+               all.HavenBrowserSectionDeclared && browserAll(all) && browserClean(all),
+            "Haven browser content did not satisfy web content below Haven chrome with URL/profile/backend owned by selected tab and themes only on Haven chrome/panels leaving website layout/text/colours intact except explicit accessibility/page feature, active profile discoverable before account-dependent actions/switch uses own sign-in and permissions/label-picture not credential copy identity, Manage page compact anchored panel naming origin or native page with Connection details first and individual permission rows/current values/origin-profile scope/reload notice, connection protocol/page type/verified certificate when available with native-vs-network distinction/missing unknown-not-applicable/secure transport not asserting content trust, separate Camera/Microphone/Location/Notifications/other capability rows with Ask/Allow/Block and reset naming origin+grants without unrelated OS/document access, Engine submenu real backends/effective selection/automatic-explicit-remembered kinds/reload-unsaved consequence/failed activation retaining requested URL with retry-or-available-backend, split view pairing tabs with divider/identifiable active state/independent scroll/keyboard target/minimum widths/keyboard adjust/leaving preserves tabs no duplicate docs-effects, or unavailable browser address/reason/Retry-Choose-engine-repair/native tab beside usable/crash not successful load/bounded reloads");
+
+        var wrong = await BrowserAsync(new HavenBrowserRequest("",
+            TabId: "",
+            WebContentArea: "Overlays chrome",
+            DisplayedUrl: "",
+            ActiveProfile: "",
+            RenderingBackend: "",
+            HavenChromeTheming: "Restyle website colours",
+            WebsitePresentation: "Website mutated",
+            SelectedTabOwnsUrlProfileBackend: false,
+            ThemesOnlyHavenChromeAndWebsiteIntactExceptExplicitAccessibilityFeature: false,
+            ProfileDiscoverability: "",
+            ProfileSwitchUsesOwnSignInAndPermissions: false,
+            ProfileLabelOrPictureNeverIdentityMatchForCredentialCopy: false,
+            ManagePageEntry: "",
+            ManagePageTarget: "",
+            PagePermissionRows: [],
+            ManagePageDisclosureOrder: "",
+            PermissionChangeAffectsShownOriginProfileScope: false,
+            PermissionReloadNotice: "",
+            PanelStatesWhenReloadNeeded: false,
+            ConnectionProtocol: "",
+            ConnectionPageType: "",
+            CertificateTransport: "",
+            MissingCertificateEvidence: "",
+            ConnectionShowsProtocolPageTypeVerifiedCertificateWhenAvailable: false,
+            NativePageDistinguishedFromNetworkOrigin: false,
+            SecureTransportDoesNotAssertContentTrustworthy: false,
+            PermissionCapabilities: [],
+            PermissionValues: [],
+            ResetPermissionsReview: "",
+            SeparateRowsWithAskAllowBlock: false,
+            ResetIdentifiesOriginAndAffectedGrants: false,
+            WebPermissionDoesNotGrantUnrelatedOsControlOrDocumentAccess: false,
+            AvailableBackends: [],
+            EngineSelectionKinds: [],
+            EffectiveEngineSelection: "",
+            EngineChangeConsequence: "",
+            FailedActivation: "",
+            EngineSubmenuShowsRealBackendsEffectiveSelection: false,
+            AutomaticExplicitAndRememberedSitePreferenceDistinguished: false,
+            EngineChangeReportsReloadOrUnsavedConsequence: false,
+            FailedActivationRetainsUrlOffersRetryOrAvailableBackend: false,
+            SplitViewPair: [],
+            SplitDivider: "",
+            PaneStates: [],
+            PaneScrollPositions: [],
+            SplitKeyboardTarget: "",
+            SplitResize: "",
+            SplitEachPaneActiveIndependentScrollKeyboardTarget: false,
+            SplitResizeMinWidthsAndKeyboardAdjustment: false,
+            LeavingSplitPreservesTabsNoDuplicateDocumentsOrEffects: false,
+            UnavailableAddress: "",
+            UnavailableReason: "",
+            UnavailableRoutes: [],
+            NativeAppTabBesideUnaffected: false,
+            RendererCrashNotReportedSuccessfulLoad: false,
+            RepeatedReloadsBounded: false))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.DisplayedUrl.Length == 0 &&
+               !browserAll(wrong) && browserRejected(wrong),
+            "Blank/partial browser content fields or prohibited missing tab ownership/chrome themes mutating website, hidden profile or copied credentials by label, missing Manage page panel/order/origin-profile scope/reload notice, missing connection details or conflated native/network/asserted trust, missing separate Ask-Allow-Block rows/reset scope or unrelated OS/document access, missing real backends/kinds/consequence/failure URL+recovery, missing split pair/divider/active state/scroll/keyboard/resize or duplicated leave, or unavailable browser missing address/reason/routes/native usability/crash-as-load/unbounded reload were treated as valid");
+
+        return "Haven browser content and page controls: web content fills the page area below Haven chrome; displayed URL, browser profile and rendering backend belong to the selected tab, while 9to1 themes style Haven chrome and panels only and leave website-authored layout, text and colours intact except an explicitly selected accessibility or page feature. Active browser profile remains discoverable from page controls and Browser tools before account-dependent actions; switching a page to another profile uses that profile's own sign-in state and site permissions, and labels/pictures are never identity matches for copying cookies or credentials. Account menu Manage page opens a compact anchored panel naming active origin or native page with Connection details first, then individual page permissions with labelled current values; changes affect the shown origin and profile scope and the panel states when reload is needed. Connection details show current protocol, page type and verified certificate/transport information when available, distinguish native 9to1 page from network origin, show missing certificate evidence as unknown/not applicable and never let secure transport imply trustworthy website content. Camera, microphone, location, notifications and other available site capabilities have separate Ask/Allow/Block rows; Reset permissions names origin and affected grants, and web permission never grants unrelated OS control or 9to1 document access. Browser tools Engine submenu shows available real backends and effective selection, distinguishes Automatic, explicit tab choice and remembered site preference, reports page reload/unsaved web-state consequences and on failed activation retains requested URL with Retry or return to available backend. Split view pairs selected tab with another chosen tab behind a divider, gives each pane identifiable active state/independent scroll/correct keyboard target, respects minimum usable widths with keyboard adjustment and leaving preserves tabs without duplicating documents or effects. If an engine is absent or cannot start, Haven shows affected address, concise reason and Retry/choose-engine/repair routes while a native app tab beside remains usable; renderer crashes are not reported as successful loads and repeated reloads are bounded. Validation certified";
+    }
+
+    private static bool browserAll(HavenBrowserView v) =>
+        v.HavenBrowserSectionDeclared &&
+        v.WebContentBoundarySelectedTabOwnsChromeThemesWebsiteIntactSatisfied &&
+        v.BrowserProfileContextDiscoverableOwnSignInPermissionsNoCredentialCopySatisfied &&
+        v.ManagePageAnchoredPanelOrderPermissionsOriginProfileReloadNoticeSatisfied &&
+        v.ConnectionDetailsProtocolPageTypeCertificateDistinguishNativeMissingUnknownTrustNotAssertedSatisfied &&
+        v.PermissionRowsCapabilitiesAskAllowBlockResetScopeNoUnrelatedAccessSatisfied &&
+        v.EngineSelectionRealBackendsEffectiveAutomaticExplicitRememberedConsequenceFailureRecoverySatisfied &&
+        v.SplitViewPairDividerActiveIndependentScrollKeyboardResizeLeavePreservesSatisfied &&
+        v.UnavailableBrowserAddressReasonRetryChooseRepairNativeUsableCrashNotLoadBoundedReloadSatisfied;
+
+    private static bool browserClean(HavenBrowserView v) =>
+        !v.WebContentBoundaryMissingTabOwnershipChromeThemesOrWebsiteMutated &&
+        !v.BrowserProfileContextHiddenWrongProfileCredentialsCopiedOrLabelIdentityMatch &&
+        !v.ManagePageMissingAnchoredPanelOrderWrongPermissionsScopeOrReloadNoticeMissing &&
+        !v.ConnectionDetailsMissingProtocolPageTypeCertificateConflatesNativeOrAssertsTrust &&
+        !v.PermissionRowsMissingSeparateAskAllowBlockResetScopeMissingOrGrantsUnrelatedAccess &&
+        !v.EngineSelectionMissingRealBackendsKindsConsequenceWrongOrFailureLosesUrlRecovery &&
+        !v.SplitViewMissingPairDividerActiveScrollKeyboardResizeOrLeaveDuplicates &&
+        !v.UnavailableBrowserMissingAddressReasonRoutesNativeBrokenCrashAsLoadOrUnboundedReload;
+
+    private static bool browserRejected(HavenBrowserView v) =>
+        v.WebContentBoundaryMissingTabOwnershipChromeThemesOrWebsiteMutated &&
+        v.BrowserProfileContextHiddenWrongProfileCredentialsCopiedOrLabelIdentityMatch &&
+        v.ManagePageMissingAnchoredPanelOrderWrongPermissionsScopeOrReloadNoticeMissing &&
+        v.ConnectionDetailsMissingProtocolPageTypeCertificateConflatesNativeOrAssertsTrust &&
+        v.PermissionRowsMissingSeparateAskAllowBlockResetScopeMissingOrGrantsUnrelatedAccess &&
+        v.EngineSelectionMissingRealBackendsKindsConsequenceWrongOrFailureLosesUrlRecovery &&
+        v.SplitViewMissingPairDividerActiveScrollKeyboardResizeOrLeaveDuplicates &&
+        v.UnavailableBrowserMissingAddressReasonRoutesNativeBrokenCrashAsLoadOrUnboundedReload;
+
+    private async Task<string> HavenBrowserToolsHistoryBookmarksAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenBrowserToolsView> ToolsAsync(HavenBrowserToolsRequest request) =>
+            await rt.HavenBrowserTools.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ToolsAsync(new HavenBrowserToolsRequest("OpenBrowserTools")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven browser tools, history and bookmarks" &&
+               all.Action == "OpenBrowserTools" &&
+               all.TabId == "tab-3" &&
+               all.ActiveContext == "tab-3 https://example.org/article (Work profile)" &&
+               all.MenuPresentation == "Compact floating menu anchored to profile/menu area" &&
+               all.MenuItems.SequenceEqual(
+                   ["Engine", "Developer tools", "New tab", "History", "Bookmarks", "Reload page", "Browser settings"],
+                   StringComparer.Ordinal) &&
+               all.MenuGroups.SequenceEqual(
+                   ["Page controls: Engine, Reload page", "Tabs and tools: New tab, Developer tools",
+                    "History and bookmarks: History, Bookmarks", "Settings: Browser settings"],
+                   StringComparer.Ordinal) &&
+               all.SubmenuRows.SequenceEqual(
+                   ["Engine", "Developer tools", "History", "Bookmarks"], StringComparer.Ordinal) &&
+               all.RowsHaveLeadingLineIconsAndReadableLabels &&
+               all.TrailingChevronsOnlyWhenSubmenu &&
+               all.SubmenuOriginalTabContext == "Retains original active tab context tab-3 https://example.org/article" &&
+               all.SubmenuBackArrowHeading && all.ArrowKeysMoveEnabledRows &&
+               all.EnterOrSpaceActivates &&
+               all.EscapeClosesCurrentLevelThenReturnsFocusToTrigger &&
+               all.MenuFitsViewportAndScrollsInternally &&
+               all.HistoryPreviewEntries.SequenceEqual(["Example Article", "YouTube"], StringComparer.Ordinal) &&
+               all.ViewHistoryAction == "View history" &&
+               all.HistoryEntries.SequenceEqual(
+                   ["https://example.org/article | Example Article | Today 10:42 | tab-3",
+                    "https://youtube.com | YouTube | Today 10:30 | tab-1"],
+                   StringComparer.Ordinal) &&
+               all.HistoryRowsIdentifyDestinationAndVisitTime &&
+               all.HistorySearchRetainedHistory &&
+               all.OpenHistoryEntryUsesDeclaredTabContext &&
+               all.EmptyHistoryMessage == "No browsing history for this profile" &&
+               all.EmptyHistoryShowsClearMessageNoDemoEntries &&
+               all.ClearHistoryTimeRange == "Last hour" &&
+               all.ClearHistoryReview == "Clear browsing history for Last hour in Work profile: 2 history records" &&
+               all.CancelClearRetainsRecords &&
+               all.ClearPreservesBookmarksDownloadsDocumentsAndOtherProfiles &&
+               all.FailedClearRemainingRecords == "1 history record remains: https://example.org/article" &&
+               all.FailedClearStatesWhichRecordsRemain &&
+               all.BookmarkPreviewLayout == "Current-page action above saved entries; Manage bookmarks below" &&
+               all.CurrentPageBookmarkAction == "Remove this bookmark" &&
+               all.BookmarkedEntries.SequenceEqual(
+                   ["Example Article — https://example.org/article",
+                    "Missing target — app://Write/missing (Repair or Remove)"],
+                   StringComparer.Ordinal) &&
+               all.ManageBookmarksAction == "Manage bookmarks" &&
+               all.CurrentPageActionSyncedWithAddressStar &&
+               all.MissingTargetBookmarkRemainsIdentifiableWithRepairOrRemove &&
+               all.BookmarkRows.SequenceEqual(
+                   ["Example Article | https://example.org/article | Remove",
+                    "Missing target | app://Write/missing | Remove"],
+                   StringComparer.Ordinal) &&
+               all.RenameBookmarkLabel == "Rename label keeps target https://example.org/article" &&
+               all.BookmarkRowsShowTitleDestinationIndependentRemoveControl &&
+               all.RenamingPreservesSavedTarget &&
+               all.ReorderingHasVisibleDragAndMoveActions &&
+               all.RemovingBookmarkDoesNotDeleteTargetDocumentOrWebsiteData &&
+               all.ManagerAuthenticationIsolation == "History and Bookmarks never transplant source-tab authentication into another browser profile" &&
+               all.InaccessibleNativeArtifact == "app://Write/missing uses owner's normal denied state" &&
+               all.NoAuthenticationTransplantAcrossProfiles &&
+               all.InaccessibleNativeArtifactUsesOwnerDeniedState &&
+               all.ClosingManagerRestoresPreviousTabFocusOrLeavesOwnHostTab &&
+               all.ClosingManagerResult == "Panel restores previous tab focus; host-tab manager remains its own tab" &&
+               all.HavenBrowserToolsSectionDeclared && toolsAll(all) && toolsClean(all),
+            "Haven browser tools did not satisfy compact floating profile/menu-anchored menu with Engine/Developer tools/New tab/History/Bookmarks/Reload page/Browser settings separated into Atlas groups/leading line icons/readable labels/trailing chevrons only for submenus, submenu navigation retaining original tab context/back-arrow heading/arrow keys among enabled rows/Enter-Space/Escape closes level then returns trigger focus/viewport fit internal scroll, History preview recent titles+View history/history screen destination+visit time/search retained history/declared tab context/clear empty message no demo entries as real visits, Clear history scope review time range+profile/history records/cancel retains/preserves bookmarks downloads documents other profiles/failed clear states remaining records, Bookmarks preview current-page Bookmark/Remove action above saved entries+Manage bookmarks below/current-page action synchronized with address star/missing-target bookmark identifiable with repair-remove, bookmark management title+destination+independently focusable remove/rename preserves target/visible drag and move actions/remove target document/website data non-destructive, or manager context retention no auth transplant across profiles/owner normal denied state for inaccessible native artifact/closing restores previous tab focus or leaves own host tab");
+
+        var wrong = await ToolsAsync(new HavenBrowserToolsRequest("",
+            TabId: "",
+            ActiveContext: "",
+            MenuPresentation: "",
+            MenuItems: [],
+            MenuGroups: [],
+            SubmenuRows: [],
+            RowsHaveLeadingLineIconsAndReadableLabels: false,
+            TrailingChevronsOnlyWhenSubmenu: false,
+            SubmenuOriginalTabContext: "",
+            SubmenuBackArrowHeading: false,
+            ArrowKeysMoveEnabledRows: false,
+            EnterOrSpaceActivates: false,
+            EscapeClosesCurrentLevelThenReturnsFocusToTrigger: false,
+            MenuFitsViewportAndScrollsInternally: false,
+            HistoryPreviewEntries: [],
+            ViewHistoryAction: "",
+            HistoryEntries: [],
+            HistoryRowsIdentifyDestinationAndVisitTime: false,
+            HistorySearchRetainedHistory: false,
+            OpenHistoryEntryUsesDeclaredTabContext: false,
+            EmptyHistoryMessage: "",
+            EmptyHistoryShowsClearMessageNoDemoEntries: false,
+            ClearHistoryTimeRange: "",
+            ClearHistoryReview: "",
+            CancelClearRetainsRecords: false,
+            ClearPreservesBookmarksDownloadsDocumentsAndOtherProfiles: false,
+            FailedClearRemainingRecords: "",
+            FailedClearStatesWhichRecordsRemain: false,
+            BookmarkPreviewLayout: "",
+            CurrentPageBookmarkAction: "",
+            BookmarkedEntries: [],
+            ManageBookmarksAction: "",
+            CurrentPageActionSyncedWithAddressStar: false,
+            MissingTargetBookmarkRemainsIdentifiableWithRepairOrRemove: false,
+            BookmarkRows: [],
+            RenameBookmarkLabel: "",
+            BookmarkRowsShowTitleDestinationIndependentRemoveControl: false,
+            RenamingPreservesSavedTarget: false,
+            ReorderingHasVisibleDragAndMoveActions: false,
+            RemovingBookmarkDoesNotDeleteTargetDocumentOrWebsiteData: false,
+            ManagerAuthenticationIsolation: "",
+            InaccessibleNativeArtifact: "",
+            NoAuthenticationTransplantAcrossProfiles: false,
+            InaccessibleNativeArtifactUsesOwnerDeniedState: false,
+            ClosingManagerRestoresPreviousTabFocusOrLeavesOwnHostTab: false,
+            ClosingManagerResult: ""))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.ActiveContext.Length == 0 &&
+               !toolsAll(wrong) && toolsRejected(wrong),
+            "Blank/partial browser tools fields or prohibited missing anchored menu/items/groups/icons/wrong chevrons, lost submenu tab context/back arrow/keyboard/Escape focus/viewport scroll, missing history preview/view history/rows/time/search/context/empty or demo entries as real visits, missing clear scope review/cancel preservation/failed remaining records, wrong bookmark preview order/missing action or star sync/saved entries/manage/unidentified missing target, missing bookmark title-destination-remove focus/rename retarget/reorder drag-move/remove deleting target, or transplanted authentication/wrong denied state/close losing focus or host tab were treated as valid");
+
+        return "Haven browser tools, history and bookmarks: Browser tools opens as a compact floating menu anchored to the profile/menu area containing Engine, Developer tools, New tab, History, Bookmarks, Reload page and Browser settings separated into Atlas groups, with leading line icons, readable labels and trailing chevrons only on rows opening submenus. Submenus retain the original active-tab context and use a back-arrow heading; arrow keys move among enabled rows, Enter or Space activates, Escape closes the current level before returning focus to the original trigger, and the menu fits the viewport with internal scrolling. History submenu lists recent entries with page titles and View history; the complete History screen identifies destination and visit time, searches retained history, opens a selected entry in its declared tab context, and shows a clear empty message without presenting demonstration entries as real visits. Clear history opens a scope review naming the selected time range and affected profile/history records; cancelling retains records, clearing navigation history preserves bookmarks, downloads, user documents and other profiles, and a failed clear states which records remain. Bookmarks submenu places Bookmark this page or Remove this bookmark above saved entries and Manage bookmarks below, keeps current-page action synchronized with the address star, and retains missing-target bookmarks as identifiable entries with repair or remove options. Bookmark management shows title, destination and independently focusable remove control per entry; renaming preserves saved target, reordering uses visible drag and move actions where supported, and removing an entry deletes neither target document nor website data. Opening History or Bookmarks never transplants source-tab authentication into another profile, inaccessible native artifacts use their owner's normal denied state, and closing the manager restores previous tab focus or leaves its own host tab according to how it was opened. Validation certified";
+    }
+
+    private static bool toolsAll(HavenBrowserToolsView v) =>
+        v.HavenBrowserToolsSectionDeclared &&
+        v.BrowserToolsMenuAnchoredFloatingItemsGroupsIconsChevronsOnlySubmenuSatisfied &&
+        v.SubmenuNavigationContextBackArrowKeyboardFocusEscapeViewportScrollSatisfied &&
+        v.HistoryPreviewRecentTitlesViewHistoryRowsSearchDeclaredContextEmptyNoDemoSatisfied &&
+        v.ClearHistoryScopeReviewCancelPreservesOtherRecordsFailedStatesRemainSatisfied &&
+        v.BookmarkPreviewCurrentActionStarSyncSavedEntriesManageMissingTargetRepairRemoveSatisfied &&
+        v.BookmarkManagementTitleDestinationRemoveFocusRenamePreservesTargetReorderDragMoveRemoveNonDestructiveSatisfied &&
+        v.ManagerContextRetentionNoAuthTransplantOwnerDeniedCloseRestoresOrOwnTabSatisfied;
+
+    private static bool toolsClean(HavenBrowserToolsView v) =>
+        !v.BrowserToolsMenuMissingAnchoredFloatingItemsGroupsIconsOrWrongChevrons &&
+        !v.SubmenuNavigationLosesTabContextBackArrowKeyboardEscapeFocusViewportOrScroll &&
+        !v.HistoryPreviewMissingTitlesViewActionRowsTimeSearchContextEmptyOrShowsDemoAsReal &&
+        !v.ClearHistoryMissingScopeReviewCancelLosesOtherRecordsOrFailedRemainingUnclear &&
+        !v.BookmarkPreviewWrongOrderMissingActionStarSyncSavedEntriesManageOrMissingTargetUnidentified &&
+        !v.BookmarkManagementMissingTitleDestinationRemoveFocusRenameRetargetsReorderMissingOrRemoveDeletesTarget &&
+        !v.ManagerTransplantsAuthUsesWrongDeniedStateOrCloseLosesFocusHostTab;
+
+    private static bool toolsRejected(HavenBrowserToolsView v) =>
+        v.BrowserToolsMenuMissingAnchoredFloatingItemsGroupsIconsOrWrongChevrons &&
+        v.SubmenuNavigationLosesTabContextBackArrowKeyboardEscapeFocusViewportOrScroll &&
+        v.HistoryPreviewMissingTitlesViewActionRowsTimeSearchContextEmptyOrShowsDemoAsReal &&
+        v.ClearHistoryMissingScopeReviewCancelLosesOtherRecordsOrFailedRemainingUnclear &&
+        v.BookmarkPreviewWrongOrderMissingActionStarSyncSavedEntriesManageOrMissingTargetUnidentified &&
+        v.BookmarkManagementMissingTitleDestinationRemoveFocusRenameRetargetsReorderMissingOrRemoveDeletesTarget &&
+        v.ManagerTransplantsAuthUsesWrongDeniedStateOrCloseLosesFocusHostTab;
+
+    private async Task<string> HavenInspectorHtmlCuiAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenInspectorView> InspectorAsync(HavenInspectorRequest request) =>
+            await rt.HavenInspector.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await InspectorAsync(new HavenInspectorRequest("OpenInspector")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven inspector HTML and 9UI inspection" &&
+               all.Action == "OpenInspector" &&
+               all.TabId == "tab-3" &&
+               all.ActiveTarget == "https://example.org/article" &&
+               all.ActiveSurface == "Web page" &&
+               all.DeveloperToolsEntries.SequenceEqual(
+                   ["Inspect this page", "HTML inspector", "9UI inspector"], StringComparer.Ordinal) &&
+               all.AutomaticInspectorSelection == "Inspect this page selects HTML inspector for the active Web page surface" &&
+               all.UnsupportedTargetMessage == "Unsupported target: explain inspectable HTML and 9UI surfaces; never show unrelated previous-page data" &&
+               all.EntryDistinctIconsLabels &&
+               all.AutomaticSelectsAppropriateInspectorForSurface &&
+               all.UnsupportedTargetExplainsInspectableNoStaleData &&
+               all.SelectedInspectorKind == "HTML inspector" &&
+               all.HeaderTargetAddress == "https://example.org/article" &&
+               all.ReturnToPageAction == "Return to page" &&
+               all.InspectorTabs.SequenceEqual(["HTML inspector", "9UI inspector"], StringComparer.Ordinal) &&
+               all.PageSnapshotLabel == "Page snapshot" &&
+               all.RefreshSnapshotAction == "Refresh snapshot" &&
+               all.BodyLayout == "Searchable element tree left; selected-element details right; query console below" &&
+               all.HeaderShowsKindTargetAndReturn &&
+               all.TabsPageSnapshotLabelRefreshAndBodyLayout &&
+               all.TreeNodes.SequenceEqual(
+                   ["html [children]", "body [children]", "main", "article selected"], StringComparer.Ordinal) &&
+               all.ExpandCollapseChevronsBesideParents &&
+               all.SelectionHighlightsCompleteRowExposesIdentityPropertiesSeparateFromExpansion &&
+               all.FilteringPreservesAncestorContext &&
+               all.KeyboardArrowsNavigateHierarchyWithoutActivatingPage &&
+               all.SnapshotCapturedAt == "2026-12-25T00:40:00Z" &&
+               !all.SnapshotIsPartial &&
+               all.PartialSnapshotLabel == "Complete snapshot unless marked Partial snapshot" &&
+               all.SnapshotRefresh == "Refresh captures the same current target and preserves a valid selection where possible" &&
+               all.SnapshotIdentifiesCaptureTimeAndPartiality &&
+               all.RefreshSameTargetPreservesValidSelection &&
+               all.AvailableDetailFields.SequenceEqual(["tag", "id", "class", "role", "bounds"], StringComparer.Ordinal) &&
+               all.UnavailableFieldsBehaviour == "Only fields available to this inspector; unavailable layout, source or runtime information is not fabricated" &&
+               all.DetailsShowOnlyAvailableFieldsNoFabrication &&
+               all.SupportedQueries.SequenceEqual(
+                   ["count <selector>", "find <selector>", "attrs <selector>", "bounds <selector>"], StringComparer.Ordinal) &&
+               all.ConsoleHint == "Read-only queries: count, find, attrs, bounds. Enter runs a query; Clear console clears the log only" &&
+               all.QueryLog.SequenceEqual(
+                   ["find article -> 1 match [article]", "attrs article -> id=water-cycle"], StringComparer.Ordinal) &&
+               all.ReadOnlyQueriesAgainstCapturedSnapshot &&
+               all.EnterRunsQueryClearConsoleLogOnly &&
+               all.NoArbitraryJavaScriptOrMutation &&
+               all.HistoricalSnapshotPolicy == "After navigation or closure retain only an expressly authorised historical snapshot labelled Historical snapshot" &&
+               all.HistoricalSnapshotAuthorised && all.HistoricalSnapshotLabelled &&
+               all.PermissionLossHidesInvalidatesOrRedactsCachedData &&
+               all.HistoricalLabelAloneNotSufficient &&
+               all.RefreshQueryReturnReauthoriseExactSource &&
+               all.InspectionGrantsNoEditingOrExecutionPermission &&
+               all.HavenInspectorSectionDeclared && inspectorAll(all) && inspectorClean(all),
+            "Haven inspector did not satisfy Developer tools Inspect this page/HTML inspector/9UI inspector distinct icons+labels, automatic inspector appropriate to active surface and unsupported target explaining inspectable surfaces without stale previous-page data; header kind/target address/Return to page, HTML+9UI tabs, Page snapshot label/Refresh snapshot action, searchable tree left/details right/console below; expand-collapse chevrons for parents, complete-row selection exposing identity/properties separate from expansion, filtering preserving ancestor context and keyboard hierarchy navigation without activating page controls; snapshot capture time/partiality, refresh same current target preserving valid selection and only available fields without fabricating unavailable layout/source/runtime; read-only declared-command console with hint/help/labelled results-errors log, Enter runs query, Clear console log-only and no arbitrary JavaScript or mutation; or target-change retention only expressly authorised labelled historical snapshot, permission loss hiding/invalidating/redacting cached trees/results/previews, label alone insufficient, Refresh/query/Return reauthorising exact source and inspection not granting editing/execution permissions");
+
+        var wrong = await InspectorAsync(new HavenInspectorRequest("",
+            TabId: "",
+            ActiveTarget: "",
+            ActiveSurface: "",
+            DeveloperToolsEntries: [],
+            AutomaticInspectorSelection: "",
+            UnsupportedTargetMessage: "",
+            EntryDistinctIconsLabels: false,
+            AutomaticSelectsAppropriateInspectorForSurface: false,
+            UnsupportedTargetExplainsInspectableNoStaleData: false,
+            SelectedInspectorKind: "",
+            HeaderTargetAddress: "",
+            ReturnToPageAction: "",
+            InspectorTabs: [],
+            PageSnapshotLabel: "",
+            RefreshSnapshotAction: "",
+            BodyLayout: "",
+            HeaderShowsKindTargetAndReturn: false,
+            TabsPageSnapshotLabelRefreshAndBodyLayout: false,
+            TreeNodes: [],
+            ExpandCollapseChevronsBesideParents: false,
+            SelectionHighlightsCompleteRowExposesIdentityPropertiesSeparateFromExpansion: false,
+            FilteringPreservesAncestorContext: false,
+            KeyboardArrowsNavigateHierarchyWithoutActivatingPage: false,
+            SnapshotCapturedAt: "",
+            SnapshotIsPartial: true,
+            PartialSnapshotLabel: "",
+            SnapshotRefresh: "",
+            SnapshotIdentifiesCaptureTimeAndPartiality: false,
+            RefreshSameTargetPreservesValidSelection: false,
+            AvailableDetailFields: [],
+            UnavailableFieldsBehaviour: "",
+            DetailsShowOnlyAvailableFieldsNoFabrication: false,
+            SupportedQueries: [],
+            ConsoleHint: "",
+            QueryLog: [],
+            ReadOnlyQueriesAgainstCapturedSnapshot: false,
+            EnterRunsQueryClearConsoleLogOnly: false,
+            NoArbitraryJavaScriptOrMutation: false,
+            HistoricalSnapshotPolicy: "",
+            HistoricalSnapshotAuthorised: false,
+            HistoricalSnapshotLabelled: false,
+            PermissionLossHidesInvalidatesOrRedactsCachedData: false,
+            HistoricalLabelAloneNotSufficient: false,
+            RefreshQueryReturnReauthoriseExactSource: false,
+            InspectionGrantsNoEditingOrExecutionPermission: false))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.ActiveTarget.Length == 0 &&
+               !inspectorAll(wrong) && inspectorRejected(wrong),
+            "Blank/partial inspector fields or prohibited missing distinct entries/wrong automatic surface/unclear unsupported stale data, missing header kind/target/Return/tabs/snapshot label-refresh/tree-details-console layout, missing tree chevrons/complete-row selection/identity properties/separate expansion/ancestor filter/keyboard page activation, missing snapshot time/partiality or refresh changing target/losing selection/fabricating unavailable fields, console not read-only/missing commands+hint/labelled results errors/Enter-clear log only or arbitrary JS mutation, or unauthorised/unlabelled historical snapshot/label alone/hiding nothing stale caches/not reauthorising exact source/granting edit-execute were treated as valid");
+
+        return "Haven HTML and 9UI inspection: Developer tools offers Inspect this page, HTML inspector and 9UI inspector with distinct icons and labels; automatic inspection selects the inspector appropriate to the active surface, and an unsupported target explains what can be inspected rather than showing unrelated previous-page data. The inspector header shows its kind, target address and Return to page; below it HTML and 9UI tabs identify the selected view with Page snapshot label and Refresh snapshot action, and the body places a searchable element tree on the left, selected-element details on the right and the query console below. Element tree expand/collapse chevrons appear beside nodes with children; selection highlights the complete row, exposes available node identity/properties and remains separate from expansion; filtering preserves enough ancestor context to identify matches and keyboard arrows navigate the hierarchy without activating inspected-page controls. A snapshot identifies capture time and whether it is partial; Refresh captures the same current target and preserves a valid selection where possible, and details show only fields available to that inspector without fabricating unavailable layout, source or runtime information. The baseline console performs declared read-only queries against the captured snapshot, displays labelled results or errors in a log, identifies supported commands in input hint/help, runs a query on Enter and Clear console clears only the log, never evaluating arbitrary JavaScript or mutating the inspected application. After navigation or closure only an expressly authorised historical snapshot is retained and explicitly labelled; permission loss hides affected data and invalidates or redacts cached trees, results and previews rather than relying on a historical label; Refresh, query and Return to page reauthorise the exact source and resolve its actual destination, and inspection grants no editing or execution permission. Validation certified";
+    }
+
+    private static bool inspectorAll(HavenInspectorView v) =>
+        v.HavenInspectorSectionDeclared &&
+        v.InspectorEntryDistinctActionsAutomaticSurfaceUnsupportedInspectableNoStaleDataSatisfied &&
+        v.InspectorLayoutHeaderKindTargetReturnTabsSnapshotRefreshTreeDetailsConsoleSatisfied &&
+        v.ElementTreeChevronsCompleteRowSelectionIdentityPropertiesSeparateExpansionFilterAncestorsKeyboardNoPageActivationSatisfied &&
+        v.SnapshotTimePartialityRefreshSameTargetPreserveSelectionAvailableFieldsNoFabricationSatisfied &&
+        v.QueryConsoleReadOnlyDeclaredCommandsHintResultsErrorsEnterClearLogOnlyNoArbitraryJsMutationSatisfied &&
+        v.TargetChangesHistoricalAuthorisedLabelledPermissionLossRedactsCachesReauthoriseExactSourceNoEditExecuteGrantSatisfied;
+
+    private static bool inspectorClean(HavenInspectorView v) =>
+        !v.InspectorEntryMissingDistinctActionsWrongAutomaticSurfaceUnsupportedUnclearOrShowsStaleData &&
+        !v.InspectorLayoutMissingHeaderKindTargetReturnTabsSnapshotRefreshTreeDetailsConsole &&
+        !v.ElementTreeMissingChevronsSelectionNotCompleteIdentityPropertiesHiddenExpansionConflatedFilterLosesAncestorsKeyboardActivatesPage &&
+        !v.SnapshotMissingTimePartialityRefreshChangesTargetLosesSelectionFabricatesUnavailableFields &&
+        !v.QueryConsoleNotReadOnlyMissingCommandsHintNoLabelledResultsErrorsEnterClearNotLogOnlyOrRunsArbitraryJsMutation &&
+        !v.TargetChangesRetainsUnauthorisedUnlabelledSnapshotLabelAloneHidesNothingStaleCachesNotReauthorisedOrGrantsEditExecute;
+
+    private static bool inspectorRejected(HavenInspectorView v) =>
+        v.InspectorEntryMissingDistinctActionsWrongAutomaticSurfaceUnsupportedUnclearOrShowsStaleData &&
+        v.InspectorLayoutMissingHeaderKindTargetReturnTabsSnapshotRefreshTreeDetailsConsole &&
+        v.ElementTreeMissingChevronsSelectionNotCompleteIdentityPropertiesHiddenExpansionConflatedFilterLosesAncestorsKeyboardActivatesPage &&
+        v.SnapshotMissingTimePartialityRefreshChangesTargetLosesSelectionFabricatesUnavailableFields &&
+        v.QueryConsoleNotReadOnlyMissingCommandsHintNoLabelledResultsErrorsEnterClearNotLogOnlyOrRunsArbitraryJsMutation &&
+        v.TargetChangesRetainsUnauthorisedUnlabelledSnapshotLabelAloneHidesNothingStaleCachesNotReauthorisedOrGrantsEditExecute;
+
+    private async Task<string> HavenNewTabSidebarNavigationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenNewTabSidebarView> SidebarAsync(HavenNewTabSidebarRequest request) =>
+            await rt.HavenNewTabSidebar.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await SidebarAsync(new HavenNewTabSidebarRequest("OpenNewTabSidebar")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven shared New Tab sidebar, navigation and controls" &&
+               all.Action == "OpenNewTabSidebar" &&
+               all.TabId == "tab-new" &&
+               all.SidebarEntries.SequenceEqual(
+                   ["Explore", "Briefing", "Dashboard", "Apps", "Models", "Assistants", "Your Devices", "Settings", "Account"],
+                   StringComparer.Ordinal) &&
+               all.GroupSeparators.SequenceEqual(
+                   ["After Dashboard", "After Your Devices"], StringComparer.Ordinal) &&
+               all.RequiredEntries.SequenceEqual(
+                   ["Explore", "Apps", "Settings", "Account"], StringComparer.Ordinal) &&
+               all.OptionalEntries.SequenceEqual(
+                   ["Briefing", "Dashboard", "Models", "Assistants", "Your Devices"], StringComparer.Ordinal) &&
+               all.RemovedEntries.Count == 0 &&
+               all.EffectiveEntries.SequenceEqual(all.SidebarEntries, StringComparer.Ordinal) &&
+               all.AddedCustomAndPrebuiltTabs.Count == 0 &&
+               all.NewTabDefaultDestination == "Explore" &&
+               !all.SeparateNewTabSidebarEntry &&
+               all.FullRowSelection && all.SeamlessBackground &&
+               all.ConsistentIcons && all.UprightTypography &&
+               all.CurrentHostContext == "Current host context" &&
+               all.NavigationRows.SequenceEqual(
+                   ["Explore -> Explore (default new tab destination)",
+                    "Briefing -> Briefing",
+                    "Dashboard -> Dashboard",
+                    "Apps -> Apps",
+                    "Models -> Models canonical destination",
+                    "Assistants -> Assistants canonical destination",
+                    "Your Devices -> 9to1 Mesh device management",
+                    "Settings -> existing Settings owner",
+                    "Account -> existing Account owner"],
+                   StringComparer.Ordinal) &&
+               all.AdditionalRoutes.SequenceEqual(
+                   ["Files -> canonical route remains reachable",
+                    "Library -> canonical route remains reachable",
+                    "Specialists -> canonical route remains reachable"],
+                   StringComparer.Ordinal) &&
+               all.DestinationNavigationInCurrentHostContext &&
+               all.AbsenceFromSidebarDoesNotRemoveCapabilities &&
+               all.OverflowBehaviour == "Sidebar scrolls independently when available height is insufficient" &&
+               all.SectionLabelsAndActiveItemsRemainReadable &&
+               all.AccountAccessRemainsReachable &&
+               all.NarrowWidthBehaviour == "Labelled navigation button opens the same hierarchy in a temporary panel" &&
+               all.NarrowDoesNotCompressLabelsIllegible &&
+               all.ControlSupport == "Control your New Tab adds custom and pre-built sidebar tabs, removes optional tabs and restores default navigation; custom-tab types and detailed editing interactions remain to be specified" &&
+               all.SelectionPersistence == "Saved selection of destinations persists across new browser tabs and restarts" &&
+               all.AddCustomAndPrebuiltTabs && all.RemoveOptionalTabs && all.RestoreDefaultNavigation &&
+               all.RemovalDoesNotDeleteDestinationOrData &&
+               all.DashboardLayoutIndependent && all.ExploreShortcutSettingsIndependent &&
+               all.HavenNewTabSidebarSectionDeclared && sidebarAll(all) && sidebarClean(all),
+            "Haven shared New Tab sidebar did not satisfy default ordered entries Explore/Briefing/Dashboard/Apps/Models/Assistants/Your Devices/Settings/Account with group separators, required Explore/Apps/Settings/Account non-removable and optional Briefing/Dashboard/Models/Assistants/Your Devices removable without deleting data, Explore default new tab destination and no separate New Tab entry/full-row selection/seamless background/consistent icons/upright typography; navigation canonical in current host context with Your Devices->9to1 Mesh management, Settings/Account existing owners, Models/Assistants canonical destinations and Files/Library/Specialists reachable despite sidebar absence; independent overflow scroll with readable labels/active items/account reachable and narrow labelled navigation button opening same hierarchy in temporary panel without label compression; or Control your New Tab adding custom/pre-built tabs/removing optional tabs/restoring defaults, persisted saved selection across new tabs/restarts, removal not deleting destination/data, Dashboard layout and Explore shortcut settings independent");
+
+        var removed = await SidebarAsync(new HavenNewTabSidebarRequest("RemoveSidebarEntry",
+            RemovedEntries: ["Dashboard"])).ConfigureAwait(false);
+        Expect(removed.RemovedEntries.SequenceEqual(["Dashboard"], StringComparer.Ordinal) &&
+               removed.EffectiveEntries.SequenceEqual(
+                   ["Explore", "Briefing", "Apps", "Models", "Assistants", "Your Devices", "Settings", "Account"],
+                   StringComparer.Ordinal) &&
+               removed.SidebarEntries.Contains("Dashboard", StringComparer.Ordinal) &&
+               sidebarAll(removed) && sidebarClean(removed),
+            "Removing optional Dashboard sidebar entry did not retain the default definition, remove only its placement and preserve optional/required controls");
+
+        var requiredRemoval = await SidebarAsync(new HavenNewTabSidebarRequest("RemoveSidebarEntry",
+            RemovedEntries: ["Explore"])).ConfigureAwait(false);
+        Expect(!sidebarAll(requiredRemoval) &&
+               requiredRemoval.SharedSidebarEntriesWrongOrderGroupsMissingRequiredRemovableDefaultExploreNoNewTabEntrySelectionIconsOrTypographyBroken,
+            "Removing required Explore sidebar entry was accepted");
+
+        var wrong = await SidebarAsync(new HavenNewTabSidebarRequest("",
+            TabId: "",
+            SidebarEntries: [],
+            GroupSeparators: [],
+            RequiredEntries: [],
+            OptionalEntries: [],
+            RemovedEntries: ["Explore"],
+            AddedCustomAndPrebuiltTabs: [],
+            NewTabDefaultDestination: "",
+            SeparateNewTabSidebarEntry: true,
+            FullRowSelection: false,
+            SeamlessBackground: false,
+            ConsistentIcons: false,
+            UprightTypography: false,
+            CurrentHostContext: "",
+            NavigationRows: [],
+            AdditionalRoutes: [],
+            DestinationNavigationInCurrentHostContext: false,
+            AbsenceFromSidebarDoesNotRemoveCapabilities: false,
+            OverflowBehaviour: "",
+            SectionLabelsAndActiveItemsRemainReadable: false,
+            AccountAccessRemainsReachable: false,
+            NarrowWidthBehaviour: "",
+            NarrowDoesNotCompressLabelsIllegible: false,
+            ControlSupport: "",
+            SelectionPersistence: "",
+            AddCustomAndPrebuiltTabs: false,
+            RemoveOptionalTabs: false,
+            RestoreDefaultNavigation: false,
+            RemovalDoesNotDeleteDestinationOrData: false,
+            DashboardLayoutIndependent: false,
+            ExploreShortcutSettingsIndependent: false))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.NewTabDefaultDestination.Length == 0 &&
+               !sidebarAll(wrong) && sidebarRejected(wrong),
+            "Blank/partial New Tab sidebar fields or prohibited wrong entry order/groups/required removal/duplicate New Tab entry/broken selection-background-icons-typography, missing canonical destinations or Mesh/Settings/Account owners or additional routes lost, overflow not independent or labels/active/account inaccessible/narrow compresses labels or loses temporary panel, missing add custom/prebuilt/remove optional/restore defaults/persistence/removal preserves data/Dashboard-Explore independence were treated as valid");
+
+        return "Haven shared New Tab sidebar, navigation and controls: default sidebar shows ordered rows Explore, Briefing, Dashboard | Apps, Models, Assistants, Your Devices | Settings, Account with group separators. Explore, Apps, Settings and Account are required; Briefing, Dashboard, Models, Assistants and Your Devices can be removed from the sidebar without deleting underlying data. Explore is the default destination when a new tab opens, there is no separate New Tab sidebar entry, and full-row selection, seamless background, consistent icons and upright typography are retained. Each entry opens its canonical destination in the current host context: Your Devices opens 9to1 Mesh device management, Settings and Account open their existing owners, Models and Assistants open existing canonical destinations, and Files, Library and Specialists remain reachable via canonical routes without requiring default sidebar placement. The sidebar scrolls independently when height is insufficient while section labels and active items remain readable and account access stays reachable; at narrow widths a labelled navigation button opens the same hierarchy in a temporary panel without compressing every label. Control your New Tab provides adding custom and pre-built sidebar tabs, removing optional tabs and restoring default navigation; saved destination selection persists across new browser tabs and restarts, custom-tab types/detailed editing remain to be specified, removing a placement deletes no destination/data, and Dashboard layout and Explore shortcut settings remain independent. Validation certified";
+    }
+
+    private static bool sidebarAll(HavenNewTabSidebarView v) =>
+        v.HavenNewTabSidebarSectionDeclared &&
+        v.SharedSidebarDefaultEntriesOrderGroupsRequiredOptionalRemovalNoNewTabEntrySelectionIconsTypographySatisfied &&
+        v.NavigationCanonicalDestinationsCurrentContextYourDevicesMeshSettingsAccountOwnersModelsAssistantsAdditionalRoutesReachableSatisfied &&
+        v.OverflowIndependentScrollReadableActiveAccountNarrowLabelledButtonTemporaryPanelNoCompressionSatisfied &&
+        v.ControlAddCustomPrebuiltRemoveOptionalRestoreDefaultsPersistSelectionRemovalNonDestructiveDashboardExploreIndependentSatisfied;
+
+    private static bool sidebarClean(HavenNewTabSidebarView v) =>
+        !v.SharedSidebarEntriesWrongOrderGroupsMissingRequiredRemovableDefaultExploreNoNewTabEntrySelectionIconsOrTypographyBroken &&
+        !v.NavigationMissingCanonicalDestinationWrongYourDevicesMeshSettingsAccountOwnersModelsAssistantsOrAdditionalRoutesLost &&
+        !v.OverflowDoesNotScrollIndependentlyLabelsActiveUnreadableAccountUnreachableNarrowCompressesLabelsOrLosesPanel &&
+        !v.ControlMissingAddPrebuiltRemoveRestorePersistenceRemovalDeletesDataOrBreaksDashboardExploreIndependence;
+
+    private static bool sidebarRejected(HavenNewTabSidebarView v) =>
+        v.SharedSidebarEntriesWrongOrderGroupsMissingRequiredRemovableDefaultExploreNoNewTabEntrySelectionIconsOrTypographyBroken &&
+        v.NavigationMissingCanonicalDestinationWrongYourDevicesMeshSettingsAccountOwnersModelsAssistantsOrAdditionalRoutesLost &&
+        v.OverflowDoesNotScrollIndependentlyLabelsActiveUnreadableAccountUnreachableNarrowCompressesLabelsOrLosesPanel &&
+        v.ControlMissingAddPrebuiltRemoveRestorePersistenceRemovalDeletesDataOrBreaksDashboardExploreIndependence;
+
+    private async Task<string> HavenExploreNewTabCompositionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenExploreNewTabView> ExploreAsync(HavenExploreNewTabRequest request) =>
+            await rt.HavenExploreNewTab.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ExploreAsync(new HavenExploreNewTabRequest("OpenExploreNewTab")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven unified Explore New Tab" &&
+               all.Action == "OpenExploreNewTab" &&
+               all.TabId == "tab-new" &&
+               all.LocalTime == "09:15" &&
+               all.LocalDate == "Friday 25 December 2026" &&
+               all.LocalTimePeriod == "Morning" &&
+               all.Greeting == "Good morning" &&
+               all.WelcomePool.SequenceEqual(
+                   ["Good morning", "Good afternoon", "Good evening", "What should we work on?", "Ready when you are"],
+                   StringComparer.Ordinal) &&
+               all.SelectedWelcome == "What should we work on?" &&
+               all.PreviousWelcome == "Ready when you are" &&
+               all.ClockProminent && all.DateShown && all.ExploreReplacesOldPages &&
+               all.GreetingMatchesLocalTime && all.AvoidsImmediateRepetition &&
+               all.PredefinedPoolNoInference && all.NoWordmark &&
+               all.SearchModes.SequenceEqual(
+                   ["Web Search", "Ask AI", "Search Your Content"], StringComparer.Ordinal) &&
+               all.CurrentSearchMode == "Web Search" &&
+               all.SearchDraft == "water cycle" &&
+               all.WebModeSuggestions.SequenceEqual(
+                   ["Pinned site: Example Site", "Suggested site: Documentation"], StringComparer.Ordinal) &&
+               all.AskModeSuggestions.SequenceEqual(
+                   ["Summarise this project", "Plan my week"], StringComparer.Ordinal) &&
+               all.ContentModeSuggestions.SequenceEqual(
+                   ["Recent file: water-cycle.md", "Suggested content: Project notes"], StringComparer.Ordinal) &&
+               all.ModeChangePreservesTextNoAutoSubmit &&
+               all.PageSelectorDistinctFromGlobalAddressBar &&
+               all.WebSearchValidUrlOrSelectedEngine &&
+               all.AskAiSubmitsToEntryPoint &&
+               all.ContentSearchPermittedResources &&
+               all.ShortcutCards.SequenceEqual(
+                   ["🌐 Example Site -> https://example.org",
+                    "📄 Water cycle -> app://Write/water-cycle?rev=4",
+                    "⚠ Missing target -> app://Write/missing (Repairable)"],
+                   StringComparer.Ordinal) &&
+               all.ShortcutCardsIconArtworkLabelDestination &&
+               all.ShortcutMainAreaOpensTarget &&
+               all.EditModeTrailingMenuMovementNoLabelCover &&
+               all.RemoveShortcutPlacementOnly &&
+               all.MissingShortcutRepairableNotSubstituted &&
+               all.RemoveAllNewTabWidgetPickersLayoutPresetsConfig &&
+               all.RetainShortcutCustomisationAppearanceControls &&
+               all.DashboardExclusivelyOwnsConfigurableWidgets &&
+               all.FixedClockGreetingIdentityNotWidgets &&
+               all.SupportedBackgrounds.SequenceEqual(
+                   ["Solid colour", "Gradient", "Abstract", "Upload image"], StringComparer.Ordinal) &&
+               all.SelectedBackground == "Gradient: Ocean dawn" &&
+               all.BackgroundPreview == "Preview: Ocean dawn gradient" &&
+               all.UploadBackgroundSupported && all.BackgroundPreviewChanges &&
+               all.BackgroundPersistsAcrossNewTabAndRestarts &&
+               all.UnavailableImageRecoverableFallback &&
+               all.UnavailableImageFallback == "Recoverable fallback: keep previous background with Change background and Retry" &&
+               all.IndependentDashboardWidgetLayoutRetained &&
+               all.WebContextualContent.SequenceEqual(["Pinned sites", "Suggested sites"], StringComparer.Ordinal) &&
+               all.AskContextualContent.SequenceEqual(["Suggested questions", "Suggested prompts"], StringComparer.Ordinal) &&
+               all.ContentContextualContent.SequenceEqual(
+                   ["Recent files and content", "Suggested files and content"], StringComparer.Ordinal) &&
+               all.SuggestionsContextualPermissionAwareDismissibleWithPersonalisation &&
+               all.SelectSuggestedPromptPreparesEditingNotExecuting &&
+               all.ShortcutEditingControls.SequenceEqual(
+                   ["Add shortcut", "Remove shortcut", "Edit shortcut", "Reorder shortcuts",
+                    "Drag alternative", "Move earlier or later with keyboard"],
+                   StringComparer.Ordinal) &&
+               all.ShortcutEditingAddRemoveEditReorder &&
+               all.ShortcutEditingDragKeyboardAlternatives &&
+               all.RemovingShortcutPreservesTarget &&
+               all.WidgetResizePlacementDashboardOnly &&
+               all.LegacyRouteResolutions.SequenceEqual(
+                   ["browse://newtab -> Explore", "browse://explore -> Explore",
+                    "old://newtab -> Explore", "old://explore -> Explore"],
+                   StringComparer.Ordinal) &&
+               all.RetainsExistingShortcutBackgroundPreferences &&
+               all.PreservesUnderlyingRecordsRetiringNewTabWidgets &&
+               all.PreservesDashboardSettingsSupportedWidgetsAvailableThere &&
+               all.SuggestionsDoNotFabricateUnavailableSources &&
+               all.UnavailableSuggestionPolicy == "Unavailable sources are not fabricated; omit or show an explicit unavailable state" &&
+               all.HavenExploreSectionDeclared && exploreAll(all) && exploreClean(all),
+            "Haven Explore did not satisfy unified New Tab/Explore with prominent local-time clock/optional date, predefined welcome pool selected without immediate repetition/unnecessary inference and no 9to1 wordmark, time-matching greeting; Web Search/Ask AI/Search Your Content above central field with mode-specific suggestions, mode change preserving text without auto-submit, valid URL/selected engine and permitted-resource search, distinct from global address bar; shortcut cards icon/artwork/label/destination/main opens target/edit trailing menu+movement not covering label/removal placement only/missing target repairable not substituted; customisation removing New Tab widget pickers/layout presets/widget configuration while retaining shortcut/appearance controls, Dashboard exclusive widget ownership and fixed clock/greeting identity; supported/uploaded background with preview, persistence across New Tabs/restarts, recoverable unavailable-image fallback and independent Dashboard layout; contextual pinned/suggested sites, Ask questions/prompts, content recent/suggested, permission-aware/dismissible/personalisation and prompt selected for editing not auto-executed; shortcut add/remove/edit/reorder with drag+keyboard alternatives, removal preserving target and widget resize/placement Dashboard only; or recovery/migration legacy New Tab/Explore routes to unified Explore preserving preferences/underlying records/Dashboard settings supported widgets and not fabricating unavailable sources");
+
+        var wrong = await ExploreAsync(new HavenExploreNewTabRequest("",
+            TabId: "",
+            LocalTime: "",
+            LocalDate: "",
+            LocalTimePeriod: "",
+            Greeting: "",
+            WelcomePool: [],
+            SelectedWelcome: "",
+            PreviousWelcome: "",
+            ClockProminent: false,
+            DateShown: false,
+            ExploreReplacesOldPages: false,
+            GreetingMatchesLocalTime: false,
+            AvoidsImmediateRepetition: false,
+            PredefinedPoolNoInference: false,
+            NoWordmark: false,
+            SearchModes: [],
+            CurrentSearchMode: "",
+            SearchDraft: "",
+            WebModeSuggestions: [],
+            AskModeSuggestions: [],
+            ContentModeSuggestions: [],
+            ModeChangePreservesTextNoAutoSubmit: false,
+            PageSelectorDistinctFromGlobalAddressBar: false,
+            WebSearchValidUrlOrSelectedEngine: false,
+            AskAiSubmitsToEntryPoint: false,
+            ContentSearchPermittedResources: false,
+            ShortcutCards: [],
+            ShortcutCardsIconArtworkLabelDestination: false,
+            ShortcutMainAreaOpensTarget: false,
+            EditModeTrailingMenuMovementNoLabelCover: false,
+            RemoveShortcutPlacementOnly: false,
+            MissingShortcutRepairableNotSubstituted: false,
+            RemoveAllNewTabWidgetPickersLayoutPresetsConfig: false,
+            RetainShortcutCustomisationAppearanceControls: false,
+            DashboardExclusivelyOwnsConfigurableWidgets: false,
+            FixedClockGreetingIdentityNotWidgets: false,
+            SupportedBackgrounds: [],
+            SelectedBackground: "",
+            BackgroundPreview: "",
+            UploadBackgroundSupported: false,
+            BackgroundPreviewChanges: false,
+            BackgroundPersistsAcrossNewTabAndRestarts: false,
+            UnavailableImageRecoverableFallback: false,
+            UnavailableImageFallback: "",
+            IndependentDashboardWidgetLayoutRetained: false,
+            WebContextualContent: [],
+            AskContextualContent: [],
+            ContentContextualContent: [],
+            SuggestionsContextualPermissionAwareDismissibleWithPersonalisation: false,
+            SelectSuggestedPromptPreparesEditingNotExecuting: false,
+            ShortcutEditingControls: [],
+            ShortcutEditingAddRemoveEditReorder: false,
+            ShortcutEditingDragKeyboardAlternatives: false,
+            RemovingShortcutPreservesTarget: false,
+            WidgetResizePlacementDashboardOnly: false,
+            LegacyRouteResolutions: [],
+            RetainsExistingShortcutBackgroundPreferences: false,
+            PreservesUnderlyingRecordsRetiringNewTabWidgets: false,
+            PreservesDashboardSettingsSupportedWidgetsAvailableThere: false,
+            SuggestionsDoNotFabricateUnavailableSources: false,
+            UnavailableSuggestionPolicy: ""))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.Greeting.Length == 0 &&
+               !exploreAll(wrong) && exploreRejected(wrong),
+            "Blank/partial Explore fields or prohibited missing clock/date/greeting/wrong local time/repeated welcome/inference/wordmark, wrong search mode order/text lost/auto-submit/missing suggestions/conflated with address bar, shortcut cards missing icon-label-destination/open/edit covering label/removal deleting target/missing substituted, New Tab widget pickers/layout presets/config retained or shortcut appearance lost/Dashboard not widget owner/clock greeting widget, background unsupported/upload/preview/persistence/fallback/Dashboard layout shared, contextual content missing pinned-suggested/questions-prompts/recent/permission-aware/dismissible/personalisation or prompt auto-executed, shortcut editing missing add-remove-edit-reorder/drag-keyboard/removal deletes target/widget resize outside Dashboard, or legacy routes not Explore/preferences lost/records deleted/Dashboard settings lost/fabricated unavailable sources were treated as valid");
+
+        return "Haven unified Explore and New Tab: Explore replaces the old separate New Tab and Explore pages with a prominent local-time clock, optional date and a welcome message selected from a predefined pool below instead of a 9to1 wordmark; time-specific greetings match local time and selection avoids immediate repetition without unnecessary inference. Above the central search field Web Search, Ask AI and Search Your Content are exposed with mode-specific suggestions and typed text preserved across mode changes without auto-submit; Web Search opens valid URLs or the selected engine, Ask AI submits to the appropriate AI entry point, Search Your Content searches permitted files, projects, conversations and resources, and this page selector remains distinct from the global four-mode address bar. Shortcut cards have an icon or chosen artwork, readable label and correct destination; their main area opens the target, edit mode reveals trailing menu and movement controls without covering the label, Remove shortcut removes only placement, and a missing target stays repairable rather than substituted with an unrelated app. New Tab widget pickers, layout presets and widget configuration are removed while shortcut customisation and appearance controls remain; Dashboard exclusively owns configurable widgets and the fixed Explore clock and greeting are page identity elements. Users can choose a supported background or upload an image, preview changes, persist the background across New Tabs and restarts, recover from unavailable images with a fallback, and retain independent Dashboard widget layout preferences. Contextual content shows pinned/suggested sites for Web Search, suggested questions/prompts for Ask AI and recent/suggested files/content for Search Your Content, permission-aware, dismissible and with personalisation controls; selecting a suggested prompt prepares it for editing rather than executing it. Shortcut editing retains add, remove, edit and reorder controls with drag and keyboard alternatives; removing a shortcut removes only its placement, and widget resizing/placement belongs only to Dashboard. Legacy New Tab and Explore routes resolve to unified Explore, existing shortcut/background preferences remain, retiring New Tab widget customisation deletes no underlying records, Dashboard settings remain with supported widget types available there, and suggestions never fabricate unavailable sources. Validation certified";
+    }
+
+    private static bool exploreAll(HavenExploreNewTabView v) =>
+        v.HavenExploreSectionDeclared &&
+        v.DefaultCompositionClockDateGreetingLocalTimePoolNoRepeatNoWordmarkSatisfied &&
+        v.SearchModesOrderedCurrentTextPreservedModeSuggestionsDistinctFromGlobalAddressSatisfied &&
+        v.ShortcutCardsIconLabelDestinationOpenEditMenuNoCoverRemovalPlacementOnlyMissingRepairableSatisfied &&
+        v.CustomisationNoNewTabWidgetPickersLayoutPresetsConfigShortcutAppearanceRetainedDashboardOwnsWidgetsFixedIdentitySatisfied &&
+        v.BackgroundSupportedUploadPreviewPersistsUnavailableFallbackIndependentDashboardLayoutSatisfied &&
+        v.ContextualWebPinnedSuggestedAskQuestionsPromptsContentRecentPermissionAwareDismissiblePersonalisationPromptEditNotExecuteSatisfied &&
+        v.ShortcutEditingAddRemoveEditReorderDragKeyboardRemovalPreservesTargetWidgetResizeDashboardOnlySatisfied &&
+        v.RecoveryLegacyRoutesUnifiedExplorePreferencesRetainedUnderlyingRecordsDashboardSettingsWidgetsAvailableNoFabricatedSourcesSatisfied;
+
+    private static bool exploreClean(HavenExploreNewTabView v) =>
+        !v.DefaultCompositionMissingClockDateGreetingWrongLocalTimeRepeatsPoolInferenceOrWordmark &&
+        !v.SearchModesWrongOrderCurrentTextLostAutoSubmitsMissingSuggestionsOrConflatedWithAddressBar &&
+        !v.ShortcutCardsMissingIconLabelDestinationOpenEditCoversLabelRemovalDeletesTargetOrMissingSubstituted &&
+        !v.CustomisationStillHasWidgetPickersLayoutPresetsConfigShortcutAppearanceLostDashboardNotWidgetOwnerOrClockGreetingWidget &&
+        !v.BackgroundUnsupportedUploadOrPreviewPersistsMissingUnavailableNoFallbackDashboardLayoutShared &&
+        !v.ContextualContentMissingPinnedSuggestedQuestionsPromptsRecentNotPermissionAwareNotDismissibleNoPersonalisationOrPromptAutoExecutes &&
+        !v.ShortcutEditingMissingAddRemoveEditReorderDragKeyboardRemovalDeletesTargetOrWidgetResizeOutsideDashboard &&
+        !v.RecoveryLegacyRoutesNotExplorePreferencesLostUnderlyingRecordsDeletedDashboardLostOrFabricatesUnavailableSources;
+
+    private static bool exploreRejected(HavenExploreNewTabView v) =>
+        v.DefaultCompositionMissingClockDateGreetingWrongLocalTimeRepeatsPoolInferenceOrWordmark &&
+        v.SearchModesWrongOrderCurrentTextLostAutoSubmitsMissingSuggestionsOrConflatedWithAddressBar &&
+        v.ShortcutCardsMissingIconLabelDestinationOpenEditCoversLabelRemovalDeletesTargetOrMissingSubstituted &&
+        v.CustomisationStillHasWidgetPickersLayoutPresetsConfigShortcutAppearanceLostDashboardNotWidgetOwnerOrClockGreetingWidget &&
+        v.BackgroundUnsupportedUploadOrPreviewPersistsMissingUnavailableNoFallbackDashboardLayoutShared &&
+        v.ContextualContentMissingPinnedSuggestedQuestionsPromptsRecentNotPermissionAwareNotDismissibleNoPersonalisationOrPromptAutoExecutes &&
+        v.ShortcutEditingMissingAddRemoveEditReorderDragKeyboardRemovalDeletesTargetOrWidgetResizeOutsideDashboard &&
+        v.RecoveryLegacyRoutesNotExplorePreferencesLostUnderlyingRecordsDeletedDashboardLostOrFabricatesUnavailableSources;
+
+    private async Task<string> HavenDashboardLayoutAttentionContinueProgressAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenDashboardView> DashboardAsync(HavenDashboardRequest request) =>
+            await rt.HavenDashboard.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await DashboardAsync(new HavenDashboardRequest("OpenDashboard")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven Dashboard layout, attention, recent work and progress" &&
+               all.Action == "OpenDashboard" &&
+               all.TabId == "tab-dashboard" &&
+               all.Heading == "Dashboard" &&
+               all.Introduction == "Your pending work and recent projects, in one place." &&
+               all.CustomiseAction == "Customise" &&
+               all.LayoutSections.SequenceEqual(
+                   ["Attention items", "Continue working", "Sourced information tiles"],
+                   StringComparer.Ordinal) &&
+               all.DefaultArrangementPendingBeforeStatistics &&
+               all.SupplementaryStatisticsVisible &&
+               all.EachTileKeepsTitleSourceActionInCompactRegion &&
+               all.AttentionTitle == "Approve guardian request for Files write" &&
+               all.AttentionExplanation == "Review the pending approval before the request can continue." &&
+               all.AttentionPrimaryAction == "Review task" &&
+               all.AttentionTarget == "approval:guardian/approval-42" &&
+               all.AttentionDismissAction == "Dismiss notification" &&
+               all.AttentionHasOnePrimaryAction &&
+               all.AttentionResolvesToActualOwner &&
+               all.DismissDoesNotAnswerGrantPermissionOrMarkComplete &&
+               all.ContinueWorkingEntries.SequenceEqual(
+                   ["Water cycle notes | Write · app://Write/water-cycle?rev=4 | Last opened 09:20 | Saved",
+                    "Project board | Boards · 9to1 project Water cycle | Last opened yesterday | Sync pending",
+                    "Missing deck | Present · app://Present/missing | Last opened 2 days ago | Missing — Repair or Remove",
+                    "Restricted document | Write · app://Write/restricted | Last opened 3 days ago | Denied — Request access"],
+                   StringComparer.Ordinal) &&
+               all.ContinueEntriesShowTitleOwnerLocationLastOpenedSaveAvailability &&
+               all.ContinueOpeningResolvesCanonicalIdentity &&
+               all.MissingOrDeniedOutcome == "Missing source: Repair or Remove; Denied source: Request access" &&
+               all.MissingDeniedHaveRepairOrAccessOutcome &&
+               all.NoEmptyReplacementArtifactForMissingOrDenied &&
+               all.PlannerTimezone == "Europe/London" &&
+               all.PlannerRecords.SequenceEqual(
+                   ["09:30 — Review project brief (Planner)", "14:00 — Team check-in (Planner)"],
+                   StringComparer.Ordinal) &&
+               all.PlannerSource == "Planner owner records, same timezone Europe/London" &&
+               all.PlannerUsesSameRecordsAndTimezone &&
+               all.ProgressTiles.SequenceEqual(
+                   ["Study progress | Source: Study Space | Period: This week | Measured completion: 4 of 6 activities completed",
+                    "Task progress | Source: Spaces Tasks | Period: Today | Plan/goal: 3 tasks planned (not measured completion)"],
+                   StringComparer.Ordinal) &&
+               all.ProgressTilesIdentifySourceAndPeriod &&
+               all.DistinguishesMeasuredCompletionFromPlanOrGoal &&
+               all.StatisticOpenDestinations.SequenceEqual(
+                   ["Planner schedule -> Planner owner view", "Study progress -> Study Space source view",
+                    "Task progress -> Spaces Tasks source view"],
+                   StringComparer.Ordinal) &&
+               all.OpeningStatisticLeadsToSourceViewExplainingIt &&
+               all.HavenDashboardSectionDeclared && dashboardAll(all) && dashboardClean(all),
+            "Haven Dashboard did not satisfy heading/introduction/Customise action followed by attention items, Continue working and sourced information tiles with pending work before supplementary statistics and each tile keeping title/source/action in a compact region; attention item naming task/event, explaining what is needed, one primary action resolving to actual owning task/approval and dismissal not answering grants/completing; Continue working entries title/owning app/location/last-opened/save-availability, canonical identity open, missing/denied repair or access outcome and no empty replacement artifact; or Planner today's schedule using same records/timezone and progress tiles identifying source/period, measured completion versus plan/goal, opening statistic leading to explaining source view");
+
+        var wrong = await DashboardAsync(new HavenDashboardRequest("",
+            TabId: "",
+            Heading: "",
+            Introduction: "",
+            CustomiseAction: "",
+            LayoutSections: [],
+            DefaultArrangementPendingBeforeStatistics: false,
+            EachTileKeepsTitleSourceActionInCompactRegion: false,
+            AttentionTitle: "",
+            AttentionExplanation: "",
+            AttentionPrimaryAction: "",
+            AttentionTarget: "",
+            AttentionDismissAction: "",
+            AttentionHasOnePrimaryAction: false,
+            AttentionResolvesToActualOwner: false,
+            DismissDoesNotAnswerGrantPermissionOrMarkComplete: false,
+            ContinueWorkingEntries: [],
+            ContinueEntriesShowTitleOwnerLocationLastOpenedSaveAvailability: false,
+            ContinueOpeningResolvesCanonicalIdentity: false,
+            MissingOrDeniedOutcome: "",
+            MissingDeniedHaveRepairOrAccessOutcome: false,
+            NoEmptyReplacementArtifactForMissingOrDenied: false,
+            PlannerTimezone: "",
+            PlannerRecords: [],
+            PlannerSource: "",
+            PlannerUsesSameRecordsAndTimezone: false,
+            ProgressTiles: [],
+            ProgressTilesIdentifySourceAndPeriod: false,
+            DistinguishesMeasuredCompletionFromPlanOrGoal: false,
+            StatisticOpenDestinations: [],
+            OpeningStatisticLeadsToSourceViewExplainingIt: false))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.Heading.Length == 0 &&
+               !dashboardAll(wrong) && dashboardRejected(wrong),
+            "Blank/partial Dashboard fields or prohibited missing heading/introduction/Customise/sections/attention-continue-info order/statistics-first/non-compact tile, attention missing name-explanation-primary/resolving wrong owner or dismiss answering/granting/completing, Continue working missing title-owner-location-last-opened-save-availability/canonical open/missing-denied repair-access outcome/creating empty replacement, or Planner timezone/records differ, progress missing source/period/conflates measured completion with plan-goal or statistic not leading to explaining source view were treated as valid");
+
+        return "Haven Dashboard: heading with short contextual introduction and Customise action is followed by attention items, Continue working and sourced information tiles; the default arrangement places pending work before supplementary statistics and each tile keeps its own title, source and action in a compact coherent region. Attention items name the task or event requiring action, explain what is needed and offer one primary action such as Review task resolving to the actual owning task or approval; dismissing a notification neither answers the task's question, grants permission nor marks work complete. Continue working entries show artifact title, owning app/location, last-opened information and save or availability state; opening resolves canonical identity, missing or denied sources expose repair or access outcomes, and the Dashboard never creates an empty replacement artifact with the same title. Today's schedule uses the same Planner records and timezone as Planner; study/task progress identifies its source and period and distinguishes measured completion from a plan or goal; opening a statistic leads to the source view capable of explaining it. Validation certified";
+    }
+
+    private static bool dashboardAll(HavenDashboardView v) =>
+        v.HavenDashboardSectionDeclared &&
+        v.LayoutHeadingIntroductionCustomiseAttentionContinueSourcedTilesPendingBeforeStatsCompactCoherentSatisfied &&
+        v.AttentionNameExplanationOnePrimaryResolvesOwnerDismissDoesNotAnswerGrantOrCompleteSatisfied &&
+        v.ContinueWorkingTitleOwnerLocationLastOpenedSaveAvailabilityCanonicalOpenMissingDeniedRepairAccessNoEmptyReplacementSatisfied &&
+        v.PlannerTodaySameRecordsTimezoneProgressSourcePeriodMeasuredVsPlanGoalOpenStatisticLeadsSourceViewSatisfied;
+
+    private static bool dashboardClean(HavenDashboardView v) =>
+        !v.LayoutMissingHeadingIntroductionCustomiseSectionsAttentionContinueInfoTilesStatsFirstOrRegionNotCompact &&
+        !v.AttentionMissingNameExplanationPrimaryActionWrongOwnerOrDismissAnswersGrantsCompletes &&
+        !v.ContinueWorkingMissingTitleOwnerLocationLastOpenedSaveAvailabilityCanonicalOpenMissingDeniedOutcomeOrCreatesEmptyReplacement &&
+        !v.PlannerRecordsTimezoneDifferProgressMissingSourcePeriodConflatesMeasuredPlanGoalOrStatisticNotExplainable;
+
+    private static bool dashboardRejected(HavenDashboardView v) =>
+        v.LayoutMissingHeadingIntroductionCustomiseSectionsAttentionContinueInfoTilesStatsFirstOrRegionNotCompact &&
+        v.AttentionMissingNameExplanationPrimaryActionWrongOwnerOrDismissAnswersGrantsCompletes &&
+        v.ContinueWorkingMissingTitleOwnerLocationLastOpenedSaveAvailabilityCanonicalOpenMissingDeniedOutcomeOrCreatesEmptyReplacement &&
+        v.PlannerRecordsTimezoneDifferProgressMissingSourcePeriodConflatesMeasuredPlanGoalOrStatisticNotExplainable;
+
+    private async Task<string> HavenDashboardCustomisationFreshnessGenerativeAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenDashboardCustomisationView> CustomAsync(HavenDashboardCustomisationRequest request) =>
+            await rt.HavenDashboardCustomisation.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await CustomAsync(new HavenDashboardCustomisationRequest("OpenDashboardCustomisation")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven Dashboard customisation, freshness and generative layout" &&
+               all.Action == "OpenDashboardCustomisation" &&
+               all.TabId == "tab-dashboard" &&
+               all.DashboardSoleHomeWidgetSurface &&
+               all.CustomiseControls.SequenceEqual(
+                   ["Widget picker", "Visibility", "Order", "Size", "Pin", "Lock"], StringComparer.Ordinal) &&
+               all.AvailableWidgets.SequenceEqual(
+                   ["Planner today", "Pinned note", "Recent files", "Continue working", "Progress", "Briefing summary",
+                    "Up next (former New Tab widget)", "Calendar (former New Tab widget)"],
+                   StringComparer.Ordinal) &&
+               all.WidgetPickerIncludesSupportedFormerNewTabTypes &&
+               all.LockedWidget == "Pinned note" &&
+               all.LockedWidgetRemainsSelectableWhileResistingMovement &&
+               all.DashboardLayoutSave == "Saved dashboard layout revision 3 independently; Explore background and shortcut preferences unchanged" &&
+               all.DashboardLayoutIndependentOfExploreBackgroundAndShortcuts &&
+               all.LiveTiles.SequenceEqual(
+                   ["Planner today | Fresh | Updated 09:20 | Source Planner | Open Planner",
+                    "Continue working | Stale | Last known 09:15 | Source owner apps | Retry",
+                    "Briefing unread | Error | Source messages unavailable | Retry; last known value kept visibly stale",
+                    "Progress | Fresh | Updated 09:20 | Source Study Space and Spaces Tasks | Open source"],
+                   StringComparer.Ordinal) &&
+               all.EachLiveTileRetainsSourceFreshnessAndScopedErrorOrRetry &&
+               all.LastKnownValueRemainsVisiblyStale &&
+               all.RefreshDoesNotRepeatConsequentialActions &&
+               all.RefreshDoesNotClaimAbsentSourceCompletedNewUpdate &&
+               all.RefreshResult == "Read-only refresh requested; no consequential actions repeated; absent source not marked updated" &&
+               all.GeneratedContentEnabled && !all.GeneratedLayoutEnabled &&
+               all.GeneratedContentAndGeneratedLayoutIndependent &&
+               all.EnablingBriefingDoesNotAuthoriseRearrange &&
+               all.EnablingLayoutSuggestionsDoesNotGrantNewSourceAccess &&
+               all.GeneratedTile == "AI briefing tile | Sources: Planner today; Continue working | Updated 09:20" &&
+               all.GeneratedTileIdentifiesSourcesAndUpdateTime &&
+               all.LayoutProposalPreview == "Preview: proposed arrangement moved Up next before Planner today; no layout applied yet" &&
+               all.LayoutProposalRevert == "Revert proposal restores previous arrangement" &&
+               all.ProposedArrangementPreviewableAndReversible &&
+               all.HavenDashboardCustomisationSectionDeclared &&
+               dashboardCustomAll(all) && dashboardCustomClean(all),
+            "Haven Dashboard customisation did not satisfy Dashboard as sole Home widget surface with Customise widget picker/visibility/order/size/pin/lock and supported former New Tab widget types, locked widget selectable while resisting movement, dashboard layout saving independently of Explore background/shortcut preferences; live tile source freshness/scoped error or retry, visibly stale last-known value, refresh not repeating consequential actions or claiming absent source updated; or independent generated content/generated layout choices where briefing does not authorise rearrangement, layout suggestions grant no source access, generated tile names sources+update time and proposed arrangement previewable/reversible");
+
+        var wrong = await CustomAsync(new HavenDashboardCustomisationRequest("",
+            TabId: "",
+            DashboardSoleHomeWidgetSurface: false,
+            CustomiseControls: [],
+            AvailableWidgets: [],
+            WidgetPickerIncludesSupportedFormerNewTabTypes: false,
+            LockedWidget: "",
+            LockedWidgetRemainsSelectableWhileResistingMovement: false,
+            DashboardLayoutSave: "",
+            DashboardLayoutIndependentOfExploreBackgroundAndShortcuts: false,
+            LiveTiles: [],
+            EachLiveTileRetainsSourceFreshnessAndScopedErrorOrRetry: false,
+            LastKnownValueRemainsVisiblyStale: false,
+            RefreshDoesNotRepeatConsequentialActions: false,
+            RefreshDoesNotClaimAbsentSourceCompletedNewUpdate: false,
+            RefreshResult: "",
+            GeneratedContentAndGeneratedLayoutIndependent: false,
+            EnablingBriefingDoesNotAuthoriseRearrange: false,
+            EnablingLayoutSuggestionsDoesNotGrantNewSourceAccess: false,
+            GeneratedTile: "",
+            GeneratedTileIdentifiesSourcesAndUpdateTime: false,
+            LayoutProposalPreview: "",
+            LayoutProposalRevert: "",
+            ProposedArrangementPreviewableAndReversible: false))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.LockedWidget.Length == 0 &&
+               !dashboardCustomAll(wrong) && dashboardCustomRejected(wrong),
+            "Blank/partial Dashboard customisation fields or prohibited non-sole surface/missing controls-picker-former New Tab/locked widget not selectable or moves/layout tied to Explore, live tiles missing freshness-error-retry/stale last-known/refresh repeating actions or claiming absent updated, or generative choices not independent/briefing rearranging/layout granting source access/generated tile missing sources+time/proposal not previewable or reversible were treated as valid");
+
+        return "Haven Dashboard customisation, freshness and generative layout: Dashboard is the sole Home widget surface; Customise exposes widget picker, visibility, order, size, pin and lock controls including supported former New Tab widget types. Locked widgets remain selectable while resisting movement, and Dashboard layout saves independently of Explore background and shortcut preferences. Each live tile retains source freshness and a scoped error or retry when data cannot update; last known values may remain visibly stale, and Dashboard refresh repeats no consequential actions nor claims an absent source completed a new update. Customisation provides independent choices for generated content and generated layout: enabling an AI briefing does not authorise rearrangement of the dashboard, enabling layout suggestions grants no new source access, a generated tile identifies its sources and update time, and a proposed arrangement remains previewable and reversible. Validation certified";
+    }
+
+    private static bool dashboardCustomAll(HavenDashboardCustomisationView v) =>
+        v.HavenDashboardCustomisationSectionDeclared &&
+        v.DashboardSoleWidgetSurfaceCustomisePickerVisibilityOrderSizePinLockFormerNewTabLockedSelectableResistsIndependentSaveSatisfied &&
+        v.FreshnessScopedErrorRetryStaleLastKnownRefreshNoConsequentialRepeatNoFalseAbsentUpdateSatisfied &&
+        v.GenerativeContentLayoutIndependentBriefingNotRearrangeLayoutNotGrantAccessGeneratedSourcesTimePreviewReversibleSatisfied;
+
+    private static bool dashboardCustomClean(HavenDashboardCustomisationView v) =>
+        !v.DashboardNotSoleSurfaceMissingControlsPickerFormerNewTabLockedNotSelectableOrMovesOrLayoutDependsExplore &&
+        !v.LiveTilesMissingFreshnessErrorRetryStaleLastKnownRefreshRepeatsActionsOrClaimsAbsentUpdated &&
+        !v.GenerativeChoicesNotIndependentBriefingRearrangesLayoutGrantsAccessGeneratedMissingSourcesTimeProposalNotPreviewableReversible;
+
+    private static bool dashboardCustomRejected(HavenDashboardCustomisationView v) =>
+        v.DashboardNotSoleSurfaceMissingControlsPickerFormerNewTabLockedNotSelectableOrMovesOrLayoutDependsExplore &&
+        v.LiveTilesMissingFreshnessErrorRetryStaleLastKnownRefreshRepeatsActionsOrClaimsAbsentUpdated &&
+        v.GenerativeChoicesNotIndependentBriefingRearrangesLayoutGrantsAccessGeneratedMissingSourcesTimeProposalNotPreviewableReversible;
+
+    private async Task<string> HavenBriefingDestinationSourceUnreadAvailabilityAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenBriefingView> BriefingAsync(HavenBriefingRequest request) =>
+            await rt.HavenBriefing.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await BriefingAsync(new HavenBriefingRequest("OpenBriefing")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven Briefing dedicated destination, ownership, unread, availability and scope" &&
+               all.Action == "OpenBriefing" &&
+               all.TabId == "tab-briefing" &&
+               all.DestinationName == "Briefing" &&
+               all.DedicatedNewTabPlacement == "Dedicated New Tab destination in the shared New Tab sidebar" &&
+               all.DedicatedDestinationSeparateFromDashboardWidgetsAndExploreSuggestions &&
+               all.SourceSections.SequenceEqual(
+                   ["Unread emails", "AI messages", "Connect updates", "Calendar events"], StringComparer.Ordinal) &&
+               all.OwnerSourceReferences.SequenceEqual(
+                   ["Unread emails | Connect Mail | mail:inbox/msg-1042 | Unread: yes | Open canonical message",
+                    "AI messages | Spaces/Assistants | conversation:space-7/msg-88 | Unread: yes | Open canonical conversation",
+                    "Connect updates | Connect | connect:update/upd-31 | Unread: yes | Open canonical update",
+                    "Calendar events | Planner | planner:event/evt-2026-12-29-0930 | Unread: not supported | Open canonical event"],
+                   StringComparer.Ordinal) &&
+               all.ReferencesActualPermittedOwnerRecords &&
+               all.SelectingItemOpensCanonicalItem &&
+               all.CreatesNoDuplicateInboxesOrCalendarRecords &&
+               all.DuplicateStoreStatus == "No duplicate inbox or calendar records created; Briefing owns projections only" &&
+               all.UnreadStates.SequenceEqual(
+                   ["Unread emails: 2 unread", "AI messages: 1 unread", "Connect updates: 1 unread",
+                    "Calendar events: unread status not supported"], StringComparer.Ordinal) &&
+               all.ShowsActualUnreadWhereSourceSupports &&
+               all.UnsupportedUnreadShownAsNotSupported &&
+               all.VisitingBriefingDoesNotMarkAllRead &&
+               all.VisitUnreadResult == "Visiting Briefing left unread state unchanged; calendar records have no read state" &&
+               all.SourceAvailability.SequenceEqual(
+                   ["Unread emails | Available | Connect Mail connected",
+                    "AI messages | Available | Spaces/Assistants connected",
+                    "Connect updates | Disconnected | Reconnect Connect to load updates; not represented as no updates",
+                    "Calendar events | Missing | Connect Planner calendar source; not represented as no updates"],
+                   StringComparer.Ordinal) &&
+               all.MissingDisconnectedUnavailableClearlyIdentified &&
+               all.UnavailableNeverShownAsNoUpdates &&
+               all.AvailabilityRoutes.SequenceEqual(
+                   ["Connect updates -> Reconnect Connect", "Calendar events -> Connect Planner"],
+                   StringComparer.Ordinal) &&
+               all.ScopeStatement == "Detailed Briefing layout, ordering and read/dismiss interactions remain to be specified" &&
+               all.DetailedLayoutOrderingReadDismissUnspecified &&
+               all.HavenBriefingSectionDeclared && briefingAll(all) && briefingClean(all),
+            "Haven Briefing did not satisfy dedicated New Tab destination for unread emails/AI messages/Connect updates/calendar events separate from Dashboard widgets and Explore search suggestions; source ownership referencing actual permitted owner records with canonical item open and no duplicate inboxes/calendar records; actual unread status where supported, unsupported explicitly marked, visiting not marking all read; missing/disconnected/unavailable clearly identified rather than represented as no updates with repair routes; or scope leaving detailed layout/ordering/read-dismiss interactions unspecified");
+
+        var wrong = await BriefingAsync(new HavenBriefingRequest("",
+            TabId: "",
+            DestinationName: "",
+            DedicatedNewTabPlacement: "",
+            DedicatedDestinationSeparateFromDashboardWidgetsAndExploreSuggestions: false,
+            SourceSections: [],
+            OwnerSourceReferences: [],
+            ReferencesActualPermittedOwnerRecords: false,
+            SelectingItemOpensCanonicalItem: false,
+            CreatesNoDuplicateInboxesOrCalendarRecords: false,
+            DuplicateStoreStatus: "",
+            UnreadStates: [],
+            ShowsActualUnreadWhereSourceSupports: false,
+            UnsupportedUnreadShownAsNotSupported: false,
+            VisitingBriefingDoesNotMarkAllRead: false,
+            VisitUnreadResult: "",
+            SourceAvailability: [],
+            MissingDisconnectedUnavailableClearlyIdentified: false,
+            UnavailableNeverShownAsNoUpdates: false,
+            AvailabilityRoutes: [],
+            ScopeStatement: "",
+            DetailedLayoutOrderingReadDismissUnspecified: false))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.DestinationName.Length == 0 &&
+               !briefingAll(wrong) && briefingRejected(wrong),
+            "Blank/partial Briefing fields or prohibited missing dedicated destination/conflated with Dashboard-Explore, duplicate/wrong-owner references or canonical open lost, invented unread/visit marking all read, missing/disconnected hidden or represented as no updates/repair route absent, or unspecified layout/ordering/read-dismiss behaviour invented were treated as valid");
+
+        return "Haven Briefing: a dedicated New Tab destination surfaces unread emails, AI messages, Connect updates and calendar events separately from Dashboard's configurable widgets and Explore's search suggestions. Briefing references actual permitted records from their owning apps and opens the canonical item when selected, creating no duplicate inboxes or calendar records. Actual unread status is shown where the source supports it, unsupported unread state is explicit, and merely visiting Briefing never marks all items read. Missing, disconnected or unavailable sources are clearly identified with reconnect/connect repair routes rather than represented as having no updates. Detailed Briefing layout, ordering and read/dismiss interactions remain explicitly unspecified. Validation certified";
+    }
+
+    private static bool briefingAll(HavenBriefingView v) =>
+        v.HavenBriefingSectionDeclared &&
+        v.DedicatedBriefingDestinationSeparateFromDashboardAndExploreSatisfied &&
+        v.SourceOwnershipActualPermittedOwnerRecordsCanonicalOpenNoDuplicateInboxCalendarSatisfied &&
+        v.UnreadActualStatusWhereSupportedNotSupportedExplicitVisitDoesNotMarkAllReadSatisfied &&
+        v.AvailabilityMissingDisconnectedClearlyIdentifiedNeverNoUpdatesRepairRoutesSatisfied &&
+        v.ScopeDetailedLayoutOrderingReadDismissRemainUnspecifiedSatisfied;
+
+    private static bool briefingClean(HavenBriefingView v) =>
+        !v.BriefingNotDedicatedDestinationOrConflatedWithDashboardExplore &&
+        !v.SourceOwnershipDuplicatesOwnerRecordsWrongOwnerOrLosesCanonicalOpen &&
+        !v.UnreadInventedMissingActualStatusOrVisitMarksAllRead &&
+        !v.AvailabilityMissingDisconnectedHiddenOrRepresentedAsNoUpdatesNoRepairRoute &&
+        !v.ScopeUnspecifiedLayoutOrderingReadDismissInvented;
+
+    private static bool briefingRejected(HavenBriefingView v) =>
+        v.BriefingNotDedicatedDestinationOrConflatedWithDashboardExplore &&
+        v.SourceOwnershipDuplicatesOwnerRecordsWrongOwnerOrLosesCanonicalOpen &&
+        v.UnreadInventedMissingActualStatusOrVisitMarksAllRead &&
+        v.AvailabilityMissingDisconnectedHiddenOrRepresentedAsNoUpdatesNoRepairRoute &&
+        v.ScopeUnspecifiedLayoutOrderingReadDismissInvented;
+
+    private async Task<string> HavenAppsHubsCataloguePinnedLauncherPackagesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenAppsHubsView> AppsAsync(HavenAppsHubsRequest request) =>
+            await rt.HavenAppsHubs.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await AppsAsync(new HavenAppsHubsRequest("OpenApps")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven Apps and hubs catalogue, pinned, launcher, custom hubs and package management" &&
+               all.Action == "OpenApps" && all.TabId == "tab-apps" &&
+               all.Heading == "Apps" && all.SearchAction == "Search apps" &&
+               all.FiltersAction == "Filters" && all.ManageAction == "Manage apps" &&
+               all.HeaderControlsCompactNoShortcutStrip &&
+               all.NoLegacyYourHubsExploreHubsBandOrBuildProjectsChild &&
+               all.ContentStartsPinnedThenAllApps &&
+               all.CatalogueRows.SequenceEqual(
+                   ["Frame | icon:frame | Create visual apps | Open | route app://Frame",
+                    "Collection | icon:collection | Organise collections | Open | route app://Collection",
+                    "Flow | icon:flow | Build flows and automations | Open | route app://Flow",
+                    "Decks | icon:decks | Present formerly Cards | Open | route app://Decks; old://cards alias",
+                    "Virtual Device | icon:device | Test virtual devices | Install | route app://VirtualDevice",
+                    "Story Sequences | icon:story | Branching sequences formerly Paths | Open | route app://StorySequences; old://paths alias",
+                    "Legacy Missing App | icon:missing | Unavailable implementation | Unavailable | route app://Missing"],
+                   StringComparer.Ordinal) &&
+               all.CatalogueShowsIconCurrentNamePurposeState && all.PinnedTilesNoLowerArrowStrip &&
+               all.NoIncidentalCategoryTotalPills && all.MissingImplementationUnavailableNamedUnavailable &&
+               all.CurrentNamesAndOlderRoutesPreserveIdentity &&
+               all.FilterModes.SequenceEqual(["Installed", "All apps", "Pinned"], StringComparer.Ordinal) &&
+               all.CurrentFilter == "All apps" && all.SearchQuery == "flow" &&
+               all.SearchResults.SequenceEqual(
+                   ["Flow | icon:flow | Build flows and automations | Open | route app://Flow"],
+                   StringComparer.Ordinal) &&
+               !all.SearchHasNoMatches && all.NoMatchMessage == "No matches: Clear search or Reset filters" &&
+               all.SearchFiltersActualCatalogueByNameAndDescription &&
+               all.FilterModesInstalledAllPinnedExplicitSelection &&
+               all.FilteringDoesNotChangeInstallPinOrHubMembership &&
+               all.PinnedApps.SequenceEqual(["Frame", "Flow", "Decks"], StringComparer.Ordinal) &&
+               all.PinnedAppsSeparateOrderedRowOrWrappingGroup && all.PinActionUpdatesSameCollection &&
+               all.DraggingReordersTiles &&
+               all.AccessibleMoveCommands.SequenceEqual(["Move earlier", "Move later"], StringComparer.Ordinal) &&
+               all.UnavailableBoundaryMovesDisabled &&
+               all.UnpinRemovesPlacementWithoutUninstallOrDocumentDeletion &&
+               all.RemovedVisibleArrowButtonGroupsDoNotReturn &&
+               all.Launcher == "Compact floating Google-style app grid from canonical app catalogue" &&
+               all.LauncherEntryPoints.SequenceEqual(
+                   ["Profile menu 9to1 Apps", "Ctrl+Click New Tab plus anchored beneath plus"], StringComparer.Ordinal) &&
+               all.SelectingAppOpensNewHavenTabDirectlyAtCanonicalStart &&
+               all.DoesNotReplaceExistingTabOrCreateExploreTabFirst && all.OrdinaryPlusOpensExplore &&
+               all.DismissalCreatesNoTabRestoresAppropriateFocus &&
+               all.AnchoredViewportKeyboardAccessibilityContracts &&
+               all.UnavailableAppsNotRepresentedLaunchable &&
+               all.LauncherDragLayoutEditingModeWithKeyboardMoveAndInsertionFeedback &&
+               all.BothLauncherEntryPointsUseSameSavedArrangement &&
+               all.ReorderingDoesNotAlterInstallOwnershipOrHubMembership &&
+               all.LauncherRefinementNote == "Exact pinning, search and touch/keyboard launch equivalents remain to be refined" &&
+               all.StandardHubs.SequenceEqual(
+                   ["Coordinate", "Create", "Develop", "Organise", "Work", "Experiment", "Admin"],
+                   StringComparer.Ordinal) &&
+               all.HubChapterMappings.SequenceEqual(
+                   ["Coordinate -> Agent chapter", "Create -> Create chapter", "Develop -> Build chapter",
+                    "Organise -> Organise chapter", "Work -> Work chapter", "Experiment -> Experiment chapter",
+                    "Admin -> Manage chapter"], StringComparer.Ordinal) &&
+               all.HubViewShowsAppCountAndMemberApps &&
+               all.ChangingHubPreservesSearchAndSelectedArrangement &&
+               all.CustomiseHubsControls.SequenceEqual(
+                   ["Enable custom arrangement", "Ordered hub names", "Add hub", "Remove", "Apps membership editor"],
+                   StringComparer.Ordinal) &&
+               all.CustomArrangementEnabled &&
+               all.CustomHubNames.SequenceEqual(["Work", "Create", "My Custom Hub"], StringComparer.Ordinal) &&
+               all.CustomiseExposesEnableSwitchOrderedNamesAddRemoveMembershipEditor &&
+               all.AppMayAppearInMultipleHubs && all.RemovingMembershipOrHubDoesNotUninstallApps &&
+               all.TurningOffShowsStandardPreservesSavedCustomArrangement &&
+               all.ManageAppsOpensCanonicalInstalledAppManagementSurface &&
+               all.PackageStates.SequenceEqual(["Open", "Install", "Update", "Repair", "Uninstall"], StringComparer.Ordinal) &&
+               all.PackageActionsReflectDistinctRealStates &&
+               all.InstallFailureRecovery == "Install failed: package signature invalid — Retry install or Choose verified package" &&
+               all.InstallFailureShowsActualReasonAndRecovery &&
+               all.UninstallScope == "Uninstall removes package files for this profile only; saved user documents are retained" &&
+               all.UninstallIdentifiesScopeDoesNotImplyDeletingSavedDocuments &&
+               all.HavenAppsHubsSectionDeclared && appsAll(all) && appsClean(all),
+            "Haven Apps and hubs did not satisfy upright Apps heading with Search apps/Filters/Manage apps compact header/no shortcut strip/no legacy Your hubs-Build projects band/Pinned then All apps; catalogue icon/current name/purpose/Open-or-Install-or-Unavailable state, no lower arrow strip/no category pills, unavailable named, current names Frame/Collection/Flow/Decks/Virtual Device/Story Sequences with older route identity; search over actual catalogue by name/description, Installed/All apps/Pinned explicit selection, no-match Clear search or Reset filters and filtering not changing install/pin/hub membership; separate ordered pinned group with pin updating same collection, drag reorder, Move earlier/later with disabled boundaries, unpin placement-only and no arrow-button groups; shared launcher from canonical catalogue at profile menu 9to1 Apps and Ctrl+Click New Tab plus anchored beneath plus, direct new Haven tab without replacement/Explore-first, ordinary plus Explore, dismiss no tab/focus restore, anchored/viewport/keyboard/accessibility, unavailable not launchable, drag layout editing+keyboard insertion feedback, same saved arrangement both entry points and reorder not changing ownership/hub, refinement note; seven hubs and chapter mapping with count/members and search/arrangement preservation; custom hubs switch/ordered names/add/remove/membership editor, multi-hub, removal non-uninstall, off shows standard preserving custom; or canonical Manage apps package surface with distinct Open/Install/Update/Repair/Uninstall states, actual install failure reason/recovery and profile-only uninstall scope retaining saved user documents");
+
+        var noMatch = await AppsAsync(new HavenAppsHubsRequest("SearchApps",
+            SearchQuery: "zzz", SearchResults: [], SearchHasNoMatches: true)).ConfigureAwait(false);
+        Expect(noMatch.SearchHasNoMatches && noMatch.SearchResults.Count == 0 &&
+               noMatch.NoMatchMessage == "No matches: Clear search or Reset filters" &&
+               appsAll(noMatch) && appsClean(noMatch),
+            "No-match Apps search did not require Clear search / Reset filters while keeping filtering non-mutating");
+
+        var wrong = await AppsAsync(new HavenAppsHubsRequest("",
+            TabId: "",
+            Heading: "",
+            SearchAction: "",
+            FiltersAction: "",
+            ManageAction: "",
+            HeaderControlsCompactNoShortcutStrip: false,
+            NoLegacyYourHubsExploreHubsBandOrBuildProjectsChild: false,
+            ContentStartsPinnedThenAllApps: false,
+            CatalogueRows: [],
+            CatalogueShowsIconCurrentNamePurposeState: false,
+            PinnedTilesNoLowerArrowStrip: false,
+            NoIncidentalCategoryTotalPills: false,
+            MissingImplementationUnavailableNamedUnavailable: false,
+            CurrentNamesAndOlderRoutesPreserveIdentity: false,
+            FilterModes: [],
+            CurrentFilter: "",
+            SearchQuery: "",
+            SearchResults: [],
+            SearchHasNoMatches: false,
+            NoMatchMessage: "",
+            SearchFiltersActualCatalogueByNameAndDescription: false,
+            FilterModesInstalledAllPinnedExplicitSelection: false,
+            FilteringDoesNotChangeInstallPinOrHubMembership: false,
+            PinnedApps: [],
+            PinnedAppsSeparateOrderedRowOrWrappingGroup: false,
+            PinActionUpdatesSameCollection: false,
+            DraggingReordersTiles: false,
+            AccessibleMoveCommands: [],
+            UnavailableBoundaryMovesDisabled: false,
+            UnpinRemovesPlacementWithoutUninstallOrDocumentDeletion: false,
+            RemovedVisibleArrowButtonGroupsDoNotReturn: false,
+            Launcher: "",
+            LauncherEntryPoints: [],
+            SelectingAppOpensNewHavenTabDirectlyAtCanonicalStart: false,
+            DoesNotReplaceExistingTabOrCreateExploreTabFirst: false,
+            OrdinaryPlusOpensExplore: false,
+            DismissalCreatesNoTabRestoresAppropriateFocus: false,
+            AnchoredViewportKeyboardAccessibilityContracts: false,
+            UnavailableAppsNotRepresentedLaunchable: false,
+            LauncherDragLayoutEditingModeWithKeyboardMoveAndInsertionFeedback: false,
+            BothLauncherEntryPointsUseSameSavedArrangement: false,
+            ReorderingDoesNotAlterInstallOwnershipOrHubMembership: false,
+            LauncherRefinementNote: "",
+            StandardHubs: [],
+            HubChapterMappings: [],
+            HubViewShowsAppCountAndMemberApps: false,
+            ChangingHubPreservesSearchAndSelectedArrangement: false,
+            CustomiseHubsControls: [],
+            CustomArrangementEnabled: false,
+            CustomHubNames: [],
+            CustomiseExposesEnableSwitchOrderedNamesAddRemoveMembershipEditor: false,
+            AppMayAppearInMultipleHubs: false,
+            RemovingMembershipOrHubDoesNotUninstallApps: false,
+            TurningOffShowsStandardPreservesSavedCustomArrangement: false,
+            ManageAppsOpensCanonicalInstalledAppManagementSurface: false,
+            PackageStates: [],
+            PackageActionsReflectDistinctRealStates: false,
+            InstallFailureRecovery: "",
+            InstallFailureShowsActualReasonAndRecovery: false,
+            UninstallScope: "",
+            UninstallIdentifiesScopeDoesNotImplyDeletingSavedDocuments: false))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.Heading.Length == 0 &&
+               !appsAll(wrong) && appsRejected(wrong),
+            "Blank/partial Apps/hubs fields or prohibited header/shortcut/legacy band, catalogue identity/arrow strip/pills/current names/aliases lost, search/filter selection/no-match/mutating, pinned collection/drag/move/boundary/unpin/arrow issues, launcher duplicate/explore-first/tab replace/dismiss/focus/unavailable launchable/drag/same-arrangement/mutation, standard hub/mapping/count/preserve issues, custom hub switch/names/add/remove/multi-hub/uninstall/off-preservation issues, or package surface/state/failure reason/recovery/uninstall scope/document deletion were treated as valid");
+
+        return "Haven Apps and hubs: Apps shows its upright heading at the leading side with compact Search apps, Filters and Manage apps controls in the remaining row and no shortcut strip; content starts with Pinned then All apps and the removed Your hubs / Explore hubs band and Build projects child are absent. Compact rounded app cards/rows show distinctive icons, current product names, short purposes and appropriate Open/Install/Unavailable states; pinned tiles reserve no lower arrow strip, category-total pills do not compete, unavailable implementations/packages are named unavailable, current names Frame, Collection, Flow, Decks, Virtual Device and Story Sequences are used while compatible older routes retain identity. Search apps filters actual catalogue entries by name/supported descriptions; Filters exposes Installed, All apps and Pinned with explicit selection; no matches show Clear search or Reset filters and filtering never changes installation, pinning or hub membership. Pinned apps form a separate ordered row/wrapping group; pin actions update that same collection; dragging or accessible Move earlier/Move later (with unavailable boundary moves disabled) reorders tiles; removed visible arrow-button groups do not return; unpinning removes placement without uninstalling or deleting documents. The shared 9to1 Apps launcher is a compact floating Google-style app grid from the canonical catalogue, opened from 9to1 Apps in the profile menu and Ctrl+Click on New Tab plus (anchored beneath plus); selecting an app opens a new Haven tab directly at its canonical start without replacing the tab or creating Explore first, ordinary plus opens Explore, dismissal creates no tab and restores focus, unavailable apps are not launchable, and the same saved arrangement supports both entry points with drag/keyboard editing feedback without changing install/ownership/hub membership; remaining pin/search/touch launch refinements are explicit. Seven standard hubs Coordinate, Create, Develop, Organise, Work, Experiment and Admin map to Agent/Create/Build/Organise/Work/Experiment/Manage chapters, show app count/members and preserve search/selected arrangement on hub change. Customise hubs exposes enable switch, ordered names, Add hub, Remove and membership editor; apps may appear in multiple hubs, removing membership or a hub uninstalls nothing, and turning custom off shows standard hubs while preserving saved custom arrangement. Manage apps opens the canonical installed-app surface with distinct real Open/Install/Update/Repair/Uninstall states, actual install failure reason/recovery and profile-only uninstall scope that retains saved user documents. Validation certified";
+    }
+
+    private static bool appsAll(HavenAppsHubsView v) =>
+        v.HavenAppsHubsSectionDeclared && v.AppsHeadingSearchFiltersManagePinnedThenAllNoLegacyBandCompactNoShortcutStripSatisfied &&
+        v.CatalogueIdentityIconNamePurposeStateNoArrowStripNoPillsUnavailableCurrentNamesAliasesSatisfied &&
+        v.SearchFiltersActualCatalogueInstalledAllPinnedSelectionNoMatchesClearResetNoMutationSatisfied &&
+        v.PinnedSeparateOrderedGroupPinUpdatesCollectionDragReorderMoveEarlierLaterBoundariesUnpinNonDestructiveNoArrowsSatisfied &&
+        v.SharedLauncherCanonicalFloatingGridBothEntriesDirectNewTabNoExploreFirstDismissNoTabFocusUnavailableNotLaunchableDragSameArrangementNonMutatingRefinementSatisfied &&
+        v.SevenStandardHubsChapterMappingCountMembersPreserveSearchArrangementSatisfied &&
+        v.CustomHubsEnableSwitchOrderedNamesAddRemoveMembershipMultiHubRemovalNoUninstallOffStandardPreservesCustomSatisfied &&
+        v.PackageManagementCanonicalSurfaceOpenInstallUpdateRepairUninstallStatesFailureReasonRecoveryUninstallScopeNoDocumentDeletionSatisfied;
+
+    private static bool appsClean(HavenAppsHubsView v) =>
+        !v.AppsHeaderMissingLeadingHeadingCompactMissingSearchFiltersManageShortcutStripLegacyBandOrPinnedAfterAll &&
+        !v.CatalogueMissingIconNamePurposeStateArrowStripPillsUnavailableHiddenNamesStaleAliasLost &&
+        !v.SearchFilterMissingModesSelectionResultsNoMatchClearResetOrChangesInstallPinHub &&
+        !v.PinnedNotSeparatePinWrongCollectionDragMissingMoveBoundariesEnabledUnpinDeletesArrowsReturn &&
+        !v.LauncherDuplicateRegistryWrongEntriesExploreFirstReplacesTabDismissCreatesTabFocusLostUnavailableLaunchableDragMissingDifferentArrangementMutatesOwnership &&
+        !v.StandardHubsMissingWrongNamesChapterMappingMissingCountMembersHubChangeLosesSearchArrangement &&
+        !v.CustomHubsMissingSwitchNamesAddRemoveMembershipSingleHubRemovalUninstallsOffLosesCustom &&
+        !v.PackageSurfaceWrongActionsConflatedFailureNoReasonRecoveryUninstallScopeMissingOrImpliesDocumentDeletion;
+
+    private static bool appsRejected(HavenAppsHubsView v) =>
+        v.AppsHeaderMissingLeadingHeadingCompactMissingSearchFiltersManageShortcutStripLegacyBandOrPinnedAfterAll &&
+        v.CatalogueMissingIconNamePurposeStateArrowStripPillsUnavailableHiddenNamesStaleAliasLost &&
+        v.SearchFilterMissingModesSelectionResultsNoMatchClearResetOrChangesInstallPinHub &&
+        v.PinnedNotSeparatePinWrongCollectionDragMissingMoveBoundariesEnabledUnpinDeletesArrowsReturn &&
+        v.LauncherDuplicateRegistryWrongEntriesExploreFirstReplacesTabDismissCreatesTabFocusLostUnavailableLaunchableDragMissingDifferentArrangementMutatesOwnership &&
+        v.StandardHubsMissingWrongNamesChapterMappingMissingCountMembersHubChangeLosesSearchArrangement &&
+        v.CustomHubsMissingSwitchNamesAddRemoveMembershipSingleHubRemovalUninstallsOffLosesCustom &&
+        v.PackageSurfaceWrongActionsConflatedFailureNoReasonRecoveryUninstallScopeMissingOrImpliesDocumentDeletion;
+
+    private async Task<string> HavenConnectedProjectsLibraryCompositionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenLibraryView> LibraryAsync(HavenLibraryRequest request) =>
+            await rt.HavenLibrary.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await LibraryAsync(new HavenLibraryRequest("OpenLibrary")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven connected projects and Library composition, opening, favourites, availability and search" &&
+               all.Action == "OpenLibrary" && all.TabId == "tab-library" &&
+               all.HubName == "Develop" && all.ConnectedProjectTitle == "Water Cycle Project" &&
+               all.ConnectedProjectLinks.SequenceEqual(
+                   ["Code -> src/water-cycle (owner Code)", "Write -> notes/water-cycle.md (owner Write)",
+                    "Frame -> assets/water.png (owner Frame)", "Present -> decks/water-cycle.deck (owner Present)"],
+                   StringComparer.Ordinal) &&
+               all.SelectingResourceOpensOwnerCanonicalItem &&
+               all.HubProjectPresentationNoDuplicateRepositoryOrAssets &&
+               all.LibraryTitle == "Library" &&
+               all.LibraryDescription == "Your saved work across 9to1 apps." &&
+               all.LibraryViews.SequenceEqual(["Recent", "Favourites", "Shared"], StringComparer.Ordinal) &&
+               all.CurrentView == "Recent" && all.SearchLabel == "Search" && all.AppFilterLabel == "All apps" &&
+               all.LibraryColumns.SequenceEqual(
+                   ["Name", "App", "Location", "Availability", "Last opened"], StringComparer.Ordinal) &&
+               all.ColumnAlignmentConsistent && all.NarrowLayoutStacksSecondaryUnderName &&
+               all.LibraryRows.SequenceEqual(
+                   ["Water cycle notes | Write | app://Write/water-cycle?rev=4 | Saved locally | Last opened 09:20 | artifact-1",
+                    "Project board | Boards | app://Boards/water-cycle | Sync pending | Last opened yesterday | artifact-2",
+                    "Cloud deck | Present | cloud://Present/deck-9 | Cloud only | Last opened 3 days ago | artifact-3",
+                    "Missing source | Frame | app://Frame/missing | Source missing | Last opened 4 days ago | artifact-4",
+                    "Restricted document | Write | app://Write/restricted | Access denied | Last opened 5 days ago | artifact-5"],
+                   StringComparer.Ordinal) &&
+               all.MainRowOpensThroughOwningApp && all.AppIconAndLocationVisibleBeforeOpening &&
+               all.LibraryOwnsNoEditableCopy &&
+               all.RenameMoveIdentityResolution == "Rename or move resolves artifact identity, not only a stale filename" &&
+               all.RenameMoveResolvesByIdentityNotFilenameOnly &&
+               all.FavouriteControl == "Add or remove favourite without moving the artifact" &&
+               all.FavouriteDoesNotMoveArtifact &&
+               all.SharedItems.SequenceEqual(
+                   ["Shared project board | Boards | owner user:local-owner | shared with user:second@example.com | accessible",
+                    "Revoked document | Write | previously shared | now access denied | previews and metadata removed"],
+                   StringComparer.Ordinal) &&
+               all.SharedOnlyDiscoverableAccessible &&
+               all.RevocationRemovesProtectedPreviewsMetadata &&
+               all.RevocationAvoidsFalseEmptyDocumentReplacement &&
+               all.RevocationOutcome == "Revoked item removed from Shared previews and metadata; no false empty-document replacement created" &&
+               all.AvailabilityStates.SequenceEqual(
+                   ["Saved locally", "Synced", "Sync pending", "Cloud only", "Source missing", "Access denied"],
+                   StringComparer.Ordinal) &&
+               all.AvailabilityRecoveryRoutes.SequenceEqual(
+                   ["Cloud only -> Download and open", "Source missing -> Locate source or remove reference",
+                    "Access denied -> Request access"], StringComparer.Ordinal) &&
+               all.DistinctAvailabilityStates && all.OfflineShowsCachedOrLocalTruthful &&
+               all.OpenDisabledWhenUnavailableWithoutDownloadOrRecovery &&
+               all.SearchQuery == "water" &&
+               all.SearchResults.SequenceEqual(
+                   ["Water cycle notes | Write | app://Write/water-cycle?rev=4 | Saved locally | Last opened 09:20 | artifact-1"],
+                   StringComparer.Ordinal) &&
+               !all.SearchHasNoResults && !all.IndexFailed &&
+               all.NoResultsMessage == "No results; query retained and Reset filters offered" &&
+               all.IndexFailureMessage == "Search index failure: search failed; this is not proof you have no files" &&
+               all.SearchAppFilterVisibleAuthorisedIndex && all.ContextualAgentUsesSamePermittedSources &&
+               all.NoResultsRetainsQueryOffersReset && all.IndexFailureDistinctNotProofNoFiles &&
+               all.HavenLibrarySectionDeclared && libraryAll(all) && libraryClean(all),
+            "Connected projects/Library did not satisfy hub connected-project title/real owner links/canonical open/no duplicate repository-or-assets; Library title/description/Recent-Favourites-Shared/Search+App filter/columns aligned/narrow secondary stacked; owning-app row open/icon/location visible/no editable copy/rename-move identity not filename; favourite add-remove without move/shared discoverable accessible/revocation removes protected previews+metadata no false empty-document replacement; distinct Saved locally/Synced/Sync pending/Cloud only/Source missing/Access denied with truthful offline/open gating+download or recovery; or authorised search/App filter/contextual Agent same permitted sources/no-results query retained+Reset filters/index failure says failed not proof no files");
+
+        var noResults = await LibraryAsync(new HavenLibraryRequest("SearchLibrary",
+            SearchQuery: "zzz", SearchResults: [], SearchHasNoResults: true)).ConfigureAwait(false);
+        Expect(noResults.SearchHasNoResults && noResults.SearchResults.Count == 0 &&
+               noResults.NoResultsMessage.Contains("query retained", StringComparison.OrdinalIgnoreCase) &&
+               noResults.NoResultsMessage.Contains("Reset filters", StringComparison.OrdinalIgnoreCase) &&
+               libraryAll(noResults) && libraryClean(noResults),
+            "Library no-results state did not retain the query and offer Reset filters");
+
+        var indexFailed = await LibraryAsync(new HavenLibraryRequest("SearchLibrary",
+            SearchQuery: "water", SearchResults: [], IndexFailed: true)).ConfigureAwait(false);
+        Expect(indexFailed.IndexFailed && indexFailed.SearchResults.Count == 0 &&
+               indexFailed.IndexFailureMessage.Contains("failed", StringComparison.OrdinalIgnoreCase) &&
+               indexFailed.IndexFailureMessage.Contains("not proof", StringComparison.OrdinalIgnoreCase) &&
+               libraryAll(indexFailed) && libraryClean(indexFailed),
+            "Library index failure was not distinct from proof of no files");
+
+        var wrong = await LibraryAsync(new HavenLibraryRequest("",
+            TabId: "",
+            HubName: "",
+            ConnectedProjectTitle: "",
+            ConnectedProjectLinks: [],
+            SelectingResourceOpensOwnerCanonicalItem: false,
+            HubProjectPresentationNoDuplicateRepositoryOrAssets: false,
+            LibraryTitle: "",
+            LibraryDescription: "",
+            LibraryViews: [],
+            CurrentView: "",
+            SearchLabel: "",
+            AppFilterLabel: "",
+            LibraryColumns: [],
+            ColumnAlignmentConsistent: false,
+            NarrowLayoutStacksSecondaryUnderName: false,
+            LibraryRows: [],
+            MainRowOpensThroughOwningApp: false,
+            AppIconAndLocationVisibleBeforeOpening: false,
+            LibraryOwnsNoEditableCopy: false,
+            RenameMoveIdentityResolution: "",
+            RenameMoveResolvesByIdentityNotFilenameOnly: false,
+            FavouriteControl: "",
+            FavouriteDoesNotMoveArtifact: false,
+            SharedItems: [],
+            SharedOnlyDiscoverableAccessible: false,
+            RevocationRemovesProtectedPreviewsMetadata: false,
+            RevocationAvoidsFalseEmptyDocumentReplacement: false,
+            RevocationOutcome: "",
+            AvailabilityStates: [],
+            AvailabilityRecoveryRoutes: [],
+            DistinctAvailabilityStates: false,
+            OfflineShowsCachedOrLocalTruthful: false,
+            OpenDisabledWhenUnavailableWithoutDownloadOrRecovery: false,
+            SearchQuery: "",
+            SearchResults: [],
+            SearchHasNoResults: false,
+            IndexFailed: false,
+            NoResultsMessage: "",
+            IndexFailureMessage: "",
+            SearchAppFilterVisibleAuthorisedIndex: false,
+            ContextualAgentUsesSamePermittedSources: false,
+            NoResultsRetainsQueryOffersReset: false,
+            IndexFailureDistinctNotProofNoFiles: false))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.LibraryTitle.Length == 0 &&
+               !libraryAll(wrong) && libraryRejected(wrong),
+            "Blank/partial connected-project/Library fields or prohibited missing title/links/owner canonical open/duplicate repo-assets, missing Library title/description/views/search/filter/columns/alignment/narrow stack, wrong owner/icon/location/editable copy/rename-move filename, favourite moving/unshared unauthorised/revocation leak or false replacement, conflated availability/offline untruthful/open without recovery, or unauthorised search/lost query/index failure as no files/agent unpermitted sources were treated as valid");
+
+        return "Connected hub projects and Library: a hub's connected-project area shows the project title and real app/resource links; selecting Code, Write, Frame or another resource opens that canonical item in its owner, and hub presentation creates no second source repository or duplicated assets. Library shows its title and identity-oriented description above Recent, Favourites and Shared views, with Search and an App filter above columns Name, App, Location, Availability and Last opened; column alignment stays consistent and narrow layouts stack secondary details under the item name. The main row opens the artifact through its actual owning app with icon/location visible before opening; Library indexes saved work without owning another editable copy, and rename/move resolves artifact identity rather than a stale filename. Favourite adds or removes without moving the artifact; Shared includes only discoverable authorised items; revocation removes protected previews and metadata without a false empty-document replacement. Saved locally, Synced, Sync pending, Cloud only, Source missing and Access denied remain distinct; offline shows truthful cached/local entries and Open is gated when bytes/owner are unavailable until download or recovery. Conventional search and App filter operate on the visible authorised index, contextual Agent uses the same permitted sources, no results retain the query and offer Reset filters, and index failure says search failed rather than proving the user has no files. Validation certified";
+    }
+
+    private static bool libraryAll(HavenLibraryView v) =>
+        v.HavenLibrarySectionDeclared &&
+        v.HubConnectedProjectTitleLinksOwnerCanonicalOpenNoDuplicateRepositoryOrAssetsSatisfied &&
+        v.LibraryTitleDescriptionRecentFavouritesSharedSearchAppFilterColumnsAlignmentNarrowStackSatisfied &&
+        v.MainRowOwningAppIconLocationVisibleNoEditableCopyRenameMoveIdentityNotFilenameSatisfied &&
+        v.FavouriteAddRemoveWithoutMoveSharedDiscoverableAccessibleRevocationRemovesPreviewsNoFalseEmptySatisfied &&
+        v.DistinctAvailabilitySavedSyncedPendingCloudMissingDeniedOfflineTruthfulOpenGateDownloadRecoverySatisfied &&
+        v.SearchAppFilterVisibleAuthorisedIndexContextualAgentPermittedNoResultsQueryResetIndexFailureNotProofNoFilesSatisfied;
+
+    private static bool libraryClean(HavenLibraryView v) =>
+        !v.HubConnectedProjectsMissingTitleLinksWrongOwnerDuplicatesRepositoryOrAssets &&
+        !v.LibraryCompositionMissingTitleDescriptionViewsSearchFilterColumnsAlignmentOrNarrowStack &&
+        !v.OpeningWrongOwnerMissingIconLocationOwnsCopyRenameMoveFilenameOnly &&
+        !v.FavouriteMovesArtifactSharedUnauthorisedRevocationKeepsPreviewOrFalseEmptyReplacement &&
+        !v.AvailabilityStatesConflatedOfflineUntruthfulOrOpenEnabledUnavailableWithoutRecovery &&
+        !v.SearchUnauthorisedNoResultsLosesQueryIndexFailureClaimsNoFilesOrAgentUsesUnpermittedSources;
+
+    private static bool libraryRejected(HavenLibraryView v) =>
+        v.HubConnectedProjectsMissingTitleLinksWrongOwnerDuplicatesRepositoryOrAssets &&
+        v.LibraryCompositionMissingTitleDescriptionViewsSearchFilterColumnsAlignmentOrNarrowStack &&
+        v.OpeningWrongOwnerMissingIconLocationOwnsCopyRenameMoveFilenameOnly &&
+        v.FavouriteMovesArtifactSharedUnauthorisedRevocationKeepsPreviewOrFalseEmptyReplacement &&
+        v.AvailabilityStatesConflatedOfflineUntruthfulOrOpenEnabledUnavailableWithoutRecovery &&
+        v.SearchUnauthorisedNoResultsLosesQueryIndexFailureClaimsNoFilesOrAgentUsesUnpermittedSources;
+
+
+    private static bool hostMenusAll(HavenHostMenusView v) =>
+        v.HavenHostMenusSectionDeclared &&
+        v.AnchoredPanelsFloatAnchoredViewportAvoidFloatingNoSidebarScrollSatisfied &&
+        v.ProfileResourcesAccountMenuAppsSharedLauncherInlineMonitorUnknownNoDashboardSatisfied &&
+        v.SharedModelControlActualRouteStatusSharedPickerNoFixtureClaimSatisfied &&
+        v.NotificationsUnreadSourceAttentionOnlyMissingRevokedExplainedSatisfied &&
+        v.HavenSettingsGroupsGeneralRowsScopeOwnersAppearanceLayoutLinkSatisfied &&
+        v.KeyboardFocusInputsShortcutNoDoubleDispatchRestoreFocusRebindConflictsReservedSatisfied &&
+        v.NarrowMobileOverflowFloatingLayersDistinctNavigationSameDestinationSatisfied &&
+        v.CustomisationRecoveryReachableScopedUndoAuthoredSharedEditorDefaultsSatisfied &&
+        v.SharedHomeWidgetPinBriefingLibraryPermissionFailurePersistenceSatisfied;
+
+    private static bool hostMenusClean(HavenHostMenusView v) =>
+        !v.AnchoredPanelsDetachedWrongPositionOutOfViewportClobberFloatingSidebarNarrowOrLongUnscrollable &&
+        !v.ProfileMenuMissingAppsMonitorFixtureTelemetryUnmarkedOrFullDashboard &&
+        !v.ModelControlSeparateHavenConfigFixtureLoadedClaimOrMissingSharedPicker &&
+        !v.NotificationsMissingUnreadAttentionMutatesSourceOrRevokedRecreated &&
+        !v.SettingsGroupsMissingDuplicatedLocalOwnerOrAppearanceLayoutDuplicated &&
+        !v.KeyboardDoubleDispatchFocusNotRestoredConflictsUndetectedReservedLostOrNoRebind &&
+        !v.NarrowAddressUnusableUnlabelledOverflowMobileLayersMergedOrDestinationLost &&
+        !v.CustomisationUnreachableUnscopedNoUndoRewritesContentPrivateEditsOrForbidsAlternatives &&
+        !v.SharedHomeWorkflowPersistencePinBriefingLibraryPermissionFailureOrNegativeCasesBroken;
+
+    private static bool hostMenusRejected(HavenHostMenusView v) =>
+        v.AnchoredPanelsDetachedWrongPositionOutOfViewportClobberFloatingSidebarNarrowOrLongUnscrollable &&
+        v.ProfileMenuMissingAppsMonitorFixtureTelemetryUnmarkedOrFullDashboard &&
+        v.ModelControlSeparateHavenConfigFixtureLoadedClaimOrMissingSharedPicker &&
+        v.NotificationsMissingUnreadAttentionMutatesSourceOrRevokedRecreated &&
+        v.SettingsGroupsMissingDuplicatedLocalOwnerOrAppearanceLayoutDuplicated &&
+        v.KeyboardDoubleDispatchFocusNotRestoredConflictsUndetectedReservedLostOrNoRebind &&
+        v.NarrowAddressUnusableUnlabelledOverflowMobileLayersMergedOrDestinationLost &&
+        v.CustomisationUnreachableUnscopedNoUndoRewritesContentPrivateEditsOrForbidsAlternatives &&
+        v.SharedHomeWorkflowPersistencePinBriefingLibraryPermissionFailureOrNegativeCasesBroken;
+
+    private async Task<string> HavenHostMenusPreferencesResponsiveAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenHostMenusView> MenusAsync(HavenHostMenusRequest request) =>
+            await rt.HavenHostMenus.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await MenusAsync(new HavenHostMenusRequest("OpenHostMenus")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven host menus, preferences and responsive behaviour" &&
+               all.Action == "OpenHostMenus" && all.SurfaceId == "tab-1" &&
+               all.HostMenuAnchor == "profile-trigger" &&
+               all.MenusFloatAboveContentAnchoredToTrigger && all.ChooseAvailablePositionWithinViewport &&
+               all.AvoidExistingFloatingControls && all.OpeningPanelNoPermanentSidebarOrNarrowing &&
+               all.LongPanelsScrollInternally &&
+               all.ProfileAvatarOpensSharedAccountMenu &&
+               all.AccountMenuItems.SequenceEqual(
+                   ["Account and user settings", "9to1 Apps", "Resource monitor", "Browser tools access"],
+                   StringComparer.Ordinal) &&
+               all.SharedAppsLauncherEntry == "9to1 Apps button in shared account menu" &&
+               all.AppsLauncherOpensSharedLauncherAllowsDirectNewHavenTab &&
+               all.ResourceMonitorFields.SequenceEqual(
+                   ["Model state", "Observed generation speed", "Memory/resource availability", "Freshness"],
+                   StringComparer.Ordinal) &&
+               all.ResourceMonitorValues.SequenceEqual(
+                   ["Model state: Ready (Agent runtime)", "Observed generation speed: 42 tok/s observed",
+                    "Memory/resource availability: 6.2 GB available", "Freshness: updated 12s ago"],
+                   StringComparer.Ordinal) &&
+               all.CompactResourceMonitorShowsModelStateGenerationSpeedMemoryFreshness &&
+               all.UnavailableTelemetryMarkedUnknown &&
+               all.RetainsOrdinaryAccountSettingsBrowserToolsNoFullDashboard &&
+               all.CompactModelControlShowsSelectedRouteAndStatus &&
+               all.CurrentModelRoute == "Agent runtime selected route: local/llama-3.2-3b · Ready" &&
+               all.OpensSharedModelPickerNotDuplicateHavenConfig &&
+               all.UsesActualAgentRuntimeStatusNotFixture &&
+               all.DoesNotClaimLoadedModelOrContextFromFixture &&
+               all.BellOpensSharedNotificationList &&
+               all.Notifications.SequenceEqual(
+                   ["Approval needed | source Planner task task-12 | unread",
+                    "Access revoked | source Write document artifact-5 | access revoked | destination explains outcome"],
+                   StringComparer.Ordinal) &&
+               all.ActualUnreadStateShown && all.SelectingNotificationOpensNamedSourceOrAction &&
+               all.MarkReadAndDismissAffectAttentionOnly &&
+               all.MissingOrRevokedSourceExplainedNotRecreated &&
+               all.MissingSourceOutcome == "Destination explains the source no longer exists or access is revoked; attention state changes without recreating the item" &&
+               all.SettingsGroups.SequenceEqual(
+                   ["General", "Bookmarks", "History", "Keyboard Shortcuts", "Performance"], StringComparer.Ordinal) &&
+               all.GeneralSettingsRows.SequenceEqual(
+                   ["New Tab | scope: Haven host | opens real New Tab control",
+                    "Tabs & address | scope: Haven host | opens real Tabs & address manager",
+                    "Bookmarks | scope: shared Bookmarks owner | opens canonical manager",
+                    "History | scope: shared History owner | opens canonical manager",
+                    "Keyboard Shortcuts | scope: canonical shared commands | opens Keyboard Shortcuts settings",
+                    "Performance | scope: Local owner | opens actual Local owner",
+                    "Local services | scope: Local owner | opens actual Local owner",
+                    "Model residency | scope: Local owner | opens actual Local owner",
+                    "Storage/cache | scope: Local owner | opens actual Local owner",
+                    "Layout | scope: Appearance → Layout | opens canonical shared visual layout editor"],
+                   StringComparer.Ordinal) &&
+               all.RowsIdentifyScopeOpenRealControlOrManager &&
+               all.LocalServicesModelResidencyStorageCacheLeadToLocalOwner &&
+               all.AppearanceLayoutLinkCanonicalEditorNoDuplicateConfig &&
+               all.KeyboardInputs.SequenceEqual(
+                   ["Tab", "Shift+Tab", "Arrow keys", "Enter", "Space", "Escape"], StringComparer.Ordinal) &&
+               all.FollowsFocusedControlEstablishedBehaviour &&
+               all.HostShortcutNotAlsoDispatchEquivalentIntoEmbeddedApp &&
+               all.ClosingMenuRestoresFocusToTrigger &&
+               all.ClosingTabFocusesSelectedUsableContentOrAddressInput &&
+               all.GlobalShortcutsCustomisableCanonicalSettingsRegisteredCommandIds &&
+               all.ShowsActiveBindingsAndScope && all.DetectConflictsBeforeSaving &&
+               all.ShortcutContexts.SequenceEqual(
+                   ["global", "app", "editor", "modal"], StringComparer.Ordinal) &&
+               all.RoutesToApplicableContextNoDoubleDispatch &&
+               all.PreservesPlatformAndAccessibilityReservedBindings &&
+               all.ExplainsConflicts && all.ExplicitRebindOrResetAction &&
+               all.DefaultBindingCatalogueRefinementNote == "Exact default binding catalogue remains to be refined" &&
+               all.TrailingActionBehaviour == "Trailing host actions enter labelled overflow before the address becomes unusable" &&
+               all.TrailingActionsEnterLabelledOverflowBeforeAddressUnusable &&
+               all.MobileFloatingBottomNavigationWithSeparateAppAndHavenLayers &&
+               all.SeparateLayersReachableByExplicitSwitchAndSupportedSwipe &&
+               all.AppNavigationAndHostTabAddressDistinctPreserveDestination &&
+               all.NormalRearrangementPreservesReachableAccountSettingsNavigationRecovery &&
+               all.LayoutPreferencesHaveScopedUndoReset &&
+               all.LayoutPreferencesDoNotRewriteAuthoredContent &&
+               all.UsesSharedSafeUnrestrictedCustomisationRecoveryControls &&
+               all.AppearanceLayoutProvidesCanonicalVisualLayoutEditor &&
+               all.StandardCompositionsDescribeDefaultNotForbidAlternatives &&
+               all.SharedHomeWorkflow.SequenceEqual(
+                   ["Add/resize/remove Dashboard widget", "Pin/unpin shortcut", "Open Briefing source and disconnect",
+                    "Library opens owning app"], StringComparer.Ordinal) &&
+               all.DashboardLayoutPersistsAndReopens &&
+               all.PinnedShortcutResolvesCurrentCanonicalResource &&
+               all.BriefingShowsSourceOrExplicitUnavailableState && all.LibraryOpensOwningApp &&
+               all.PermissionScopeCheckedOwnerGuardianDisplayGrantsNoAccess &&
+               all.FailurePreservesDraftPreviousValidStateExposesOwnerRemedyReconciliation &&
+               all.NegativeCases.SequenceEqual(
+                   ["Open pinned resource after deletion -> explicit unavailable outcome",
+                    "Reorder widgets while offline -> previous valid layout preserved with owner remedy and reconciliation",
+                    "Widget attempts display with ungranted permission -> denied, no display-only access"],
+                   StringComparer.Ordinal) &&
+               hostMenusAll(all) && hostMenusClean(all),
+            "Haven host menus did not satisfy anchored overlay panels/available viewport positioning/avoid floating/no permanent sidebar/internal scroll; profile account menu with 9to1 Apps shared launcher direct new Haven tab and compact actual inline resource monitor with unknown telemetry and ordinary account/settings/browser tools; shared model control actual Agent runtime route/status shared picker no illustrative fixture claim; notifications actual unread state opening named source/action attention-only read/dismiss and revoked/missing source explanation without recreation; grouped Haven settings General New Tab/Tabs & address rows scope real controls Local owner delegation and canonical Appearance Layout link; keyboard/focus conventional keys no double dispatch menu focus restore closing tab focus canonical customisable shortcuts registered command IDs active bindings scope conflicts before save contexts reserved bindings explanations rebind/reset; narrow labelled overflow mobile floating separate App/Haven layers switch/swipe distinct navigation same destination; or customisation/recovery reachable controls scoped undo authored preservation shared controls canonical layout editor default not prohibition");
+
+        var unknownTelemetry = await MenusAsync(new HavenHostMenusRequest(
+            ResourceMonitorValues:
+            [
+                "Model state: Unknown",
+                "Observed generation speed: Unknown",
+                "Memory/resource availability: Unknown",
+                "Freshness: Unknown"
+            ])).ConfigureAwait(false);
+        Expect(unknownTelemetry.UnavailableTelemetryMarkedUnknown &&
+               unknownTelemetry.ResourceMonitorValues.All(value => value.Contains("Unknown", StringComparison.Ordinal)) &&
+               hostMenusAll(unknownTelemetry) && hostMenusClean(unknownTelemetry),
+            "Host resource monitor did not mark unavailable telemetry as unknown without inventing values");
+
+        var wrong = await MenusAsync(new HavenHostMenusRequest("",
+            SurfaceId: "", HostMenuAnchor: "",
+            MenusFloatAboveContentAnchoredToTrigger: false,
+            ChooseAvailablePositionWithinViewport: false,
+            AvoidExistingFloatingControls: false,
+            OpeningPanelNoPermanentSidebarOrNarrowing: false,
+            LongPanelsScrollInternally: false,
+            ProfileAvatarOpensSharedAccountMenu: false,
+            AccountMenuItems: [],
+            SharedAppsLauncherEntry: "",
+            AppsLauncherOpensSharedLauncherAllowsDirectNewHavenTab: false,
+            ResourceMonitorFields: [],
+            ResourceMonitorValues: [],
+            CompactResourceMonitorShowsModelStateGenerationSpeedMemoryFreshness: false,
+            UnavailableTelemetryMarkedUnknown: false,
+            RetainsOrdinaryAccountSettingsBrowserToolsNoFullDashboard: false,
+            CompactModelControlShowsSelectedRouteAndStatus: false,
+            CurrentModelRoute: "fixture loaded model 128k context",
+            OpensSharedModelPickerNotDuplicateHavenConfig: false,
+            UsesActualAgentRuntimeStatusNotFixture: false,
+            DoesNotClaimLoadedModelOrContextFromFixture: false,
+            BellOpensSharedNotificationList: false,
+            Notifications: [],
+            ActualUnreadStateShown: false,
+            SelectingNotificationOpensNamedSourceOrAction: false,
+            MarkReadAndDismissAffectAttentionOnly: false,
+            MissingOrRevokedSourceExplainedNotRecreated: false,
+            MissingSourceOutcome: "",
+            SettingsGroups: [],
+            GeneralSettingsRows: [],
+            RowsIdentifyScopeOpenRealControlOrManager: false,
+            LocalServicesModelResidencyStorageCacheLeadToLocalOwner: false,
+            AppearanceLayoutLinkCanonicalEditorNoDuplicateConfig: false,
+            KeyboardInputs: [],
+            FollowsFocusedControlEstablishedBehaviour: false,
+            HostShortcutNotAlsoDispatchEquivalentIntoEmbeddedApp: false,
+            ClosingMenuRestoresFocusToTrigger: false,
+            ClosingTabFocusesSelectedUsableContentOrAddressInput: false,
+            GlobalShortcutsCustomisableCanonicalSettingsRegisteredCommandIds: false,
+            ShowsActiveBindingsAndScope: false,
+            DetectConflictsBeforeSaving: false,
+            ShortcutContexts: [],
+            RoutesToApplicableContextNoDoubleDispatch: false,
+            PreservesPlatformAndAccessibilityReservedBindings: false,
+            ExplainsConflicts: false,
+            ExplicitRebindOrResetAction: false,
+            DefaultBindingCatalogueRefinementNote: "",
+            TrailingActionBehaviour: "",
+            TrailingActionsEnterLabelledOverflowBeforeAddressUnusable: false,
+            MobileFloatingBottomNavigationWithSeparateAppAndHavenLayers: false,
+            SeparateLayersReachableByExplicitSwitchAndSupportedSwipe: false,
+            AppNavigationAndHostTabAddressDistinctPreserveDestination: false,
+            NormalRearrangementPreservesReachableAccountSettingsNavigationRecovery: false,
+            LayoutPreferencesHaveScopedUndoReset: false,
+            LayoutPreferencesDoNotRewriteAuthoredContent: false,
+            UsesSharedSafeUnrestrictedCustomisationRecoveryControls: false,
+            AppearanceLayoutProvidesCanonicalVisualLayoutEditor: false,
+            StandardCompositionsDescribeDefaultNotForbidAlternatives: false,
+            SharedHomeWorkflow: [],
+            DashboardLayoutPersistsAndReopens: false,
+            PinnedShortcutResolvesCurrentCanonicalResource: false,
+            BriefingShowsSourceOrExplicitUnavailableState: false,
+            LibraryOpensOwningApp: false,
+            PermissionScopeCheckedOwnerGuardianDisplayGrantsNoAccess: false,
+            FailurePreservesDraftPreviousValidStateExposesOwnerRemedyReconciliation: false,
+            NegativeCases: [])).ConfigureAwait(false);
+        Expect(wrong.Action == "OpenHostMenus" && wrong.SurfaceId.Length == 0 &&
+               !hostMenusAll(wrong) && hostMenusRejected(wrong),
+            "Blank/partial host menu fields or wrong anchored placement, missing profile menu items/monitor/unknown telemetry, fixture loaded-model claim/separate Haven config, notifications missing unread/attention or recreating revoked source, missing/duplicated settings or Local owner/Appearance Layout, keyboard double dispatch/focus loss/unchecked conflicts/reserved lost/no rebind, address unusable/unlabelled overflow/merged mobile layers/destination lost, unreachable customisation/unscoped undo/rewrites authored/private edits/forbids alternatives, or shared Home persistence/pin/Briefing/Library/permission/failure/negative case failures were treated as valid");
+
+        return "Haven host menus, preferences and responsive behaviour: host menus/popovers float above content anchored to trigger, choose available position inside viewport bounds, avoid floating controls, neither create permanent sidebar nor narrow content, and scroll internally when long. Profile avatar opens shared account menu with 9to1 Apps (shared launcher, direct new Haven tab), compact inline resource monitor showing actual model state/observed generation speed/memory availability/freshness with unavailable telemetry marked unknown, ordinary account/settings/browser-tool access without full dashboard. Compact model control shows current selected route/status from Agent/runtime owner and opens shared picker without duplicate Haven configuration or illustrative loaded-model/context claims. Bell opens shared list with actual unread state; notification selection opens named source/action; read/dismiss affect attention only; missing/revoked source destination explains outcome without recreating item. Settings → 9to1 Haven groups General/Bookmarks/History/Keyboard Shortcuts/Performance with General New Tab/Tabs & address rows identifying scope and opening real controls/managers, local services/model residency/storage cache delegating to Local owner and Layout canonical Appearance → Layout link. Keyboard/focus follows focused control, no double dispatch into embedded apps, menu restores trigger focus, closing tab focuses selected content/address, canonical Keyboard Shortcuts settings customise registered command IDs showing active bindings/scope, conflict detection before save, global/app/editor/modal routing without double dispatch, reserved bindings preserved, conflicts explained, explicit rebind/reset; default binding catalogue refinement remains explicit. Narrow host moves trailing actions into labelled overflow before address unusable; mobile uses floating bottom navigation with separate App and Haven layers reachable by explicit switch/supported swipe preserving destination while app navigation and host tab/address controls stay distinct. Host rearrangement preserves reachable account/Settings/navigation/recovery; layout preferences have scoped undo/reset without rewriting authored content through shared controls and canonical Layout editor; standard compositions remain defaults not prohibitions. Shared Home workflow covers Dashboard widget add/resize/remove persistence, pin/unpin resolution, Briefing source/disconnect, Library owning-app open, owner/Guardian permission checks with display granting no access, failure preserving draft/previous valid state with owner remedy/reconciliation and stated negative cases. Validation certified";
+    }
+
+
+    private static bool spacesAll(SpacesExperienceView v) =>
+        v.SpacesExperienceSectionDeclared &&
+        v.PurposeEmbeddedDedicatedOpenInSpacesOutcomeSatisfied &&
+        v.OutcomeWorkspaceRequestInstructionsDecisionsResultsCompletionSatisfied &&
+        v.SeparateChoicesRetainedUnlessIncompatibilityResolvedSatisfied &&
+        v.ContinuityInterventionSupervisorRestartFailureLocalWorkSatisfied &&
+        v.MemoryLearningDistinctRecordsCorrectionFeedbackTrainSatisfied &&
+        v.CloseReopenPermissionDisplayFailureNegativeCasesSatisfied;
+
+    private static bool spacesClean(SpacesExperienceView v) =>
+        !v.PurposeEmbeddedDedicatedOrOpenInSpacesOutcomeBroken &&
+        !v.OutcomeWorkspaceCompletionPrematureOrLosesRequestContext &&
+        !v.SeparateChoicesConflatedOrChangeSilentlyRewritesOthers &&
+        !v.ContinuityLosesObjectiveCorrectionsPermissionsEffectsRestartsStoppedOrAbandonsLocalWork &&
+        !v.MemoryLearningConflatesRecordsRewritesConversationOrTreatsFeedbackAsTraining &&
+        !v.CloseReopenPermissionDisplayFailureOrNegativeCasesBroken;
+
+    private static bool spacesRejected(SpacesExperienceView v) =>
+        v.PurposeEmbeddedDedicatedOrOpenInSpacesOutcomeBroken &&
+        v.OutcomeWorkspaceCompletionPrematureOrLosesRequestContext &&
+        v.SeparateChoicesConflatedOrChangeSilentlyRewritesOthers &&
+        v.ContinuityLosesObjectiveCorrectionsPermissionsEffectsRestartsStoppedOrAbandonsLocalWork &&
+        v.MemoryLearningConflatesRecordsRewritesConversationOrTreatsFeedbackAsTraining &&
+        v.CloseReopenPermissionDisplayFailureOrNegativeCasesBroken;
+
+    private async Task<string> SpacesPurposeWorkspaceChoicesContinuityLearningAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SpacesExperienceView> SpacesAsync(SpacesExperienceRequest request) =>
+            await rt.SpacesExperience.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await SpacesAsync(new SpacesExperienceRequest("OpenSpaces")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Spaces purpose, agent outcomes, separate choices, continuity and memory/learning" &&
+               all.Action == "OpenSpaces" && all.ThreadId == "thread-analysis-1" &&
+               all.ThreadMode == "Agent" && all.PreviousMode == "Pal" &&
+               all.SpaceName == "Spaces" &&
+               all.SpacePurpose == "Shared conversation and task workspace wherever agents are embedded" &&
+               all.EmbeddedAndDedicatedApps == "Agents embedded in apps and dedicated Spaces/Voice & Vision/Train apps" &&
+               all.OpenInSpacesOutcome == "Opens the existing embedded conversation and task, preserving draft, selection, questions and outputs" &&
+               all.OpenInSpacesPreservesExistingConversationDraftSelectionQuestionsOutputs &&
+               all.OutcomeTypes.SequenceEqual(
+                   ["answer", "completed task", "saved artifact", "confirmed change in another service"],
+                   StringComparer.Ordinal) &&
+               all.TaskId == "task-water-cycle" &&
+               all.RequestedOutcome == "Deliver a verified sourced water-cycle brief" &&
+               all.WorkspaceKeepsRequestInstructionsDecisionsResultsTogether &&
+               all.CompletionRefersToRequestedOutcomeAndStaysOpenWhenOutstanding &&
+               all.SelectedSpace == "Research" && all.SelectedAssistant == "Aster" &&
+               all.SelectedSpecialist == "Citation specialist" && all.SelectedModel == "local/llama-3.2-3b" &&
+               all.SeparateChoiceKinds.SequenceEqual(
+                   ["Space environment", "Assistant persistent identity", "Specialist focused configuration",
+                    "Model inference model", "External App Connectors", "Actions registered operations",
+                    "Skills instructions", "Controls outcome direction"], StringComparer.Ordinal) &&
+               all.ChangingOneChoiceRetainsOthersUnlessExplainedAndResolved &&
+               all.CurrentObjective == "Draft a sourced water-cycle brief using local notes only" &&
+               all.UserCorrections.SequenceEqual(
+                   ["Use only the local water-cycle notes, not the old deck"], StringComparer.Ordinal) &&
+               all.AcceptedDecisions.SequenceEqual(
+                   ["Keep the outline to three sections", "Verify each factual claim against the supplied notes"],
+                   StringComparer.Ordinal) &&
+               all.GrantedPermissions.SequenceEqual(
+                   ["Files read: water-cycle notes", "Write draft: water-cycle brief"], StringComparer.Ordinal) &&
+               all.ConfirmedEffects.SequenceEqual(
+                   ["Draft artifact water-cycle-brief created", "No external send or publication performed"],
+                   StringComparer.Ordinal) &&
+               all.TaskStateRetainedAcrossViewCloseModelUnloadAndCompaction &&
+               all.TaskHeaderActivity == "Waiting for your answer" &&
+               all.TaskActions.SequenceEqual(["Pause", "Resume", "Stop"], StringComparer.Ordinal) &&
+               all.StoppedTaskRetainsHistoryOutputsAndDoesNotAutoRestart &&
+               all.DurableLocalExecutionSupervisorIndependentOfChatUiAndInference &&
+               all.RestartRestoresObjectiveAndConfirmedStateWithoutRepeatingEffectsOrRevivingStoppedTask &&
+               all.OrdinaryFailuresRequireDiagnosisAlternativeAndPreservedWork &&
+               all.PermissionAndSafetyBoundariesRemainEnforced &&
+               all.UnavailableExternalAiDoesNotAbandonLocalWork &&
+               all.ThreadIdHistoryDraftPersistAcrossModeChange &&
+               all.NewEffectsRequirePermissionReview && all.TaskStateExposesWaitingOrInput &&
+               all.SharedMemberSeesOnlyPermittedResources &&
+               all.MemoryLearningRecords.SequenceEqual(
+                   ["Saved memory | source: conversation thread-analysis-1 | scope: personal | saved",
+                    "Self-Reflection lesson | source: reflection review-2 | scope: assistant Aster | saved",
+                    "Trained model checkpoint | source: train run run-4 | scope: local profile | candidate produced by actual training run"],
+                   StringComparer.Ordinal) &&
+               all.MemoryCorrectionAffectsFutureUseWithoutRewritingSourceConversation &&
+               all.TrainIdentifiesActualRunCandidateAndEvaluation &&
+               all.SavedPreferenceOrReviewerCommentRemainsFeedbackUntilUsed &&
+               all.CloseReopenReconnectsWithoutDuplicateEffects &&
+               all.PermissionCheckedByOwnerGuardianAndDisplayGrantsNoAccess &&
+               all.FailurePreservesDraftPreviousValidStateWithOwnerRemedyReconciliation &&
+               all.NegativeCases.SequenceEqual(
+                   ["Switch Pal to Agent; a tool Pal lacked requires permission review before new effects",
+                    "Second member denied a shared resource sees only permitted resources",
+                    "Host or service closes mid-run -> checkpoint reconnects without repeating confirmed effects and a stopped task is not revived"],
+                   StringComparer.Ordinal) &&
+               spacesAll(all) && spacesClean(all),
+            "Spaces did not satisfy shared conversation/task workspace purpose with embedded/dedicated apps and Open in Spaces preserving existing conversation draft/selection/questions/outputs; agent outcome types/workspace request-instructions-decisions-results/completion by requested outcome/stays open while outstanding; separate Space/Assistant/Specialist/Model/Connectors/Actions/Skills/Controls choices retained unless explained incompatibility; continuity of objective/corrections/decisions/permissions/effects across view close/model unload/compaction, task header activity and Pause/Resume/Stop, stopped task no auto restart, independent durable local supervisor/restart without repeated effects, failure diagnosis/alternative/preserved work, permission safety boundaries and local work despite unavailable external AI; distinct saved memory/Self-Reflection lesson/trained checkpoint records with source/scope/saving state, memory correction without rewriting supplied conversation, Train actual run candidate/evaluation and feedback remaining feedback; or close/reopen no duplicate effects, permission/Guardian checks, failure draft preservation and negative cases");
+
+        var wrong = await SpacesAsync(new SpacesExperienceRequest("",
+            ThreadId: "", ThreadMode: "Chat", PreviousMode: "",
+            SpaceName: "", SpacePurpose: "",
+            EmbeddedAndDedicatedApps: "",
+            OpenInSpacesOutcome: "",
+            OpenInSpacesPreservesExistingConversationDraftSelectionQuestionsOutputs: false,
+            OutcomeTypes: [],
+            TaskId: "", RequestedOutcome: "",
+            WorkspaceKeepsRequestInstructionsDecisionsResultsTogether: false,
+            CompletionRefersToRequestedOutcomeAndStaysOpenWhenOutstanding: false,
+            SelectedSpace: "", SelectedAssistant: "", SelectedSpecialist: "", SelectedModel: "",
+            SeparateChoiceKinds: [],
+            ChangingOneChoiceRetainsOthersUnlessExplainedAndResolved: false,
+            CurrentObjective: "",
+            UserCorrections: [], AcceptedDecisions: [], GrantedPermissions: [], ConfirmedEffects: [],
+            TaskStateRetainedAcrossViewCloseModelUnloadAndCompaction: false,
+            TaskHeaderActivity: "",
+            TaskActions: [],
+            StoppedTaskRetainsHistoryOutputsAndDoesNotAutoRestart: false,
+            DurableLocalExecutionSupervisorIndependentOfChatUiAndInference: false,
+            RestartRestoresObjectiveAndConfirmedStateWithoutRepeatingEffectsOrRevivingStoppedTask: false,
+            OrdinaryFailuresRequireDiagnosisAlternativeAndPreservedWork: false,
+            PermissionAndSafetyBoundariesRemainEnforced: false,
+            UnavailableExternalAiDoesNotAbandonLocalWork: false,
+            ThreadIdHistoryDraftPersistAcrossModeChange: false,
+            NewEffectsRequirePermissionReview: false,
+            TaskStateExposesWaitingOrInput: false,
+            SharedMemberSeesOnlyPermittedResources: false,
+            MemoryLearningRecords: [],
+            MemoryCorrectionAffectsFutureUseWithoutRewritingSourceConversation: false,
+            TrainIdentifiesActualRunCandidateAndEvaluation: false,
+            SavedPreferenceOrReviewerCommentRemainsFeedbackUntilUsed: false,
+            CloseReopenReconnectsWithoutDuplicateEffects: false,
+            PermissionCheckedByOwnerGuardianAndDisplayGrantsNoAccess: false,
+            FailurePreservesDraftPreviousValidStateWithOwnerRemedyReconciliation: false,
+            NegativeCases: [])).ConfigureAwait(false);
+        Expect(wrong.Action == "OpenSpaces" && wrong.ThreadId.Length == 0 &&
+               !spacesAll(wrong) && spacesRejected(wrong),
+            "Blank/partial Spaces fields or broken embedded/dedicated/Open-in-Spaces outcome, missing outcome types/premature completion/lost request context, conflated choices or silent rewrite of other choices, lost objective/corrections/decisions/permissions/effects/auto-restarting stopped task/repeated effects/abandoned local work, conflated memory records/rewriting conversation/feedback treated as training, close-reopen duplicates/permission display access/failure draft loss/negative case failures were treated as valid");
+
+        return "Spaces purpose and workspace foundations: Spaces is the shared conversation and task workspace with embedded agents in apps plus dedicated Spaces, Voice & Vision and Train apps; Open in Spaces opens the existing embedded conversation and task preserving draft, selection, questions and outputs rather than cloning. Agent work keeps requested outcome types (answer, completed task, saved artifact, confirmed change in another service), request, current instructions, outstanding decisions and results together; completion refers to requested outcome and task stays open when required work/verification is outstanding. Space selector chooses environment, Assistant a persistent named identity, Specialist a focused configuration, Model Picker the inference model separately, External App Connectors connect services, Actions expose registered operations, Skills supply instructions and Controls direct outcome; changing one retains others unless incompatibility is explained and user resolves it. Current objective, user corrections, accepted decisions, granted permissions and confirmed effects remain attached across view close, model unload and context compaction; task header shows activity/wait and Pause/Resume/Stop; stopped task retains history/outputs and does not auto-restart; durable local execution supervisor independent of chat/UI/inference owns queues/schedules/checkpoints/supervision/bounded retries/cancellation/logs; restart restores objective/last confirmed state without repeating confirmed effects or reviving stopped tasks; ordinary failures diagnose/alternative/preserve useful work while permission/safety boundaries stay enforced; unavailable external AI does not abandon local work. Saved memory, Self-Reflection lesson and trained model checkpoint appear as distinct records with source, scope and saving state; memory correction affects future use without rewriting the supplying conversation; Train identifies candidate from actual run and evaluation used; saved preference/reviewer comment remains feedback until used by workflow. Mode changes Pal→Agent persist ThreadID/history/draft, new effects require permission review, task state exposes waiting/input, shared second member sees only permitted resources, display grants no access, close/reopen reconnects without duplicate effects, failures preserve draft/previous valid state with owner remedy/reconciliation and stated negative cases. Validation certified";
+    }
+
+
+    private static bool spacesCoreAll(SpacesCoreChatView v) =>
+        v.SpacesCoreChatSectionDeclared &&
+        v.KeyAppsCoreSpacesEightRegisteredOwnersNoCompetingAuthoritySatisfied &&
+        v.ChatLayoutTemporaryVisibilityBubblesOverlayResponsiveSidebarMessagesRestoreSharedNoSeparateRuntimeSatisfied;
+
+    private static bool spacesCoreClean(SpacesCoreChatView v) =>
+        !v.CoreSpacesMissingDuplicateUnregisteredOrCompetingAuthority &&
+        !v.ChatLayoutComposerMovedTemporaryAlwaysShownBubblesMissingOverlayNarrowsCardBreaksSidebarIconRouteDividerMessageTreatmentConflatedRestoreLosesDraftOrSeparateRuntime;
+
+    private static bool spacesCoreRejected(SpacesCoreChatView v) =>
+        v.CoreSpacesMissingDuplicateUnregisteredOrCompetingAuthority &&
+        v.ChatLayoutComposerMovedTemporaryAlwaysShownBubblesMissingOverlayNarrowsCardBreaksSidebarIconRouteDividerMessageTreatmentConflatedRestoreLosesDraftOrSeparateRuntime;
+
+    private async Task<string> SpacesKeyAppsCoreChatCompositionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SpacesCoreChatView> CoreAsync(SpacesCoreChatRequest request) =>
+            await rt.SpacesCoreChat.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await CoreAsync(new SpacesCoreChatRequest("OpenSpacesChat")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Spaces key apps, eight core Spaces and Chat conversation composition" &&
+               all.Action == "OpenSpacesChat" && all.SpaceId == "space-chat" &&
+               all.CoreSpaces.SequenceEqual(
+                   ["Chat", "Agent", "Assistant", "Study", "Research", "Shopping", "Translate", "Roleplay"],
+                   StringComparer.Ordinal) &&
+               all.CoreSpaceOwners.SequenceEqual(
+                   ["Chat -> owner Spaces ChatSpaceId (THR-01/02 thread presentation)",
+                    "Agent -> owner Spaces AgentSpaceId (Agent workspace over Dulche tasks/attempts)",
+                    "Assistant -> owner SharedAgents persistent identity catalogue",
+                    "Study -> owner Spaces StudySpaceId",
+                    "Research -> owner Spaces ResearchSpaceId",
+                    "Shopping -> owner Spaces ShoppingSpaceId",
+                    "Translate -> owner Spaces TranslateSpaceId",
+                    "Roleplay -> owner Spaces ExperiencesSpaceId preserving Roleplay route and identity"],
+                   StringComparer.Ordinal) &&
+               all.EveryCoreSpacePresentByDefaultWithRegisteredOwnerAndNoCompetingAuthority &&
+               all.SelectedConversationTitle == "Water cycle plan" &&
+               all.Layout == "Main conversation right of Space rail and contextual sidebar with shared composer docked below messages" &&
+               all.SelectedConversationInMainColumnWithDockedSharedComposer &&
+               all.TopBarTitlePlacement == "Conversation title at left of top bar" &&
+               all.HeaderRightGroup == "Labelled Temporary Chat switch only for new chat or existing Temporary-enabled conversation; ordinary existing conversation via Conversation Options" &&
+               all.TemporarySwitchOnlyNewOrEnabledExisting &&
+               all.FloatingBubbles.SequenceEqual(
+                   ["Pinned Summary | list icon", "Conversation Options | settings icon", "Advanced Options | horizontal ellipsis"],
+                   StringComparer.Ordinal) &&
+               all.FloatingBubblesUseListSettingsEllipsisIconsAndTooltips &&
+               all.OpenBubbleAccentTinted &&
+               all.OpeningCardOverlaysMessageContentWithoutNarrowingOrMovingColumnOrComposer &&
+               all.WideCardLayout == "Vertical stack with card to left of messages" &&
+               all.NarrowCardLayout == "Floating horizontal bubble row with bounded card beneath" &&
+               all.AllThreeBubblesRemainAvailable &&
+               all.SidebarRoutes.SequenceEqual(
+                   ["New Chat | square-and-pencil icon", "Chat Groups | overlapping speech bubbles",
+                    "Specialists | person-and-tick icon"], StringComparer.Ordinal) &&
+               all.SidebarIconsNewChatPencilChatGroupsSpeechSpecialistsPersonTick &&
+               all.DividerSeparatesRoutesFromRecentChatsList &&
+               all.MessageTreatments.SequenceEqual(
+                   ["User messages", "Assistant identity and byline", "Response headings", "Inline artifact references"],
+                   StringComparer.Ordinal) &&
+               all.MessageTreatmentsDistinct &&
+               all.SelectingRecentRestoresMessagesArtifactsDraftAndHistory &&
+               all.UsesSharedComposerModelControlsConversationOptionsAndMessageActions &&
+               all.ChatIsPalThreadPresentationNotSeparateRuntime &&
+               all.ThreadId == "thread-chat-7" &&
+               all.MovingToAgentPreservesSameThreadIdSubjectToNewEffectReview &&
+               spacesCoreAll(all) && spacesCoreClean(all),
+            "Spaces core apps/Chat did not satisfy eight core Spaces with existing registered owners and no unregistered competing capability/authority (Chat, Agent, Assistant, Study, Research, Shopping, Translate, Roleplay); Chat main column right of Space rail/contextual sidebar with shared composer docked below messages; conversation title left of top bar and header Temporary Chat switch only for new chat or existing Temporary-enabled conversation with ordinary existing via Conversation Options; Pinned Summary/Conversation Options/Advanced Options bubbles with list/settings/ellipsis icons, tooltips, accent-tinted open state, overlay card without narrowing/moving column/composer, wide vertical stack card-left and narrow floating horizontal row with bounded card beneath, all bubbles always available; sidebar New Chat pencil, Chat Groups speech bubbles, Specialists person-tick icons with divider before Recent chats; distinct user/assistant-byline/response-heading/inline-artifact treatments; selecting recent restoring messages/artifacts/draft/history; shared composer/model controls/Conversation Options/message actions; Chat as Pal thread presentation under THR-01/02 not separate runtime with Agent mode preserving ThreadID subject to exact new-effect review");
+
+        var wrong = await CoreAsync(new SpacesCoreChatRequest("",
+            SpaceId: "", CoreSpaces: [], CoreSpaceOwners: [],
+            EveryCoreSpacePresentByDefaultWithRegisteredOwnerAndNoCompetingAuthority: false,
+            SelectedConversationTitle: "", Layout: "",
+            SelectedConversationInMainColumnWithDockedSharedComposer: false,
+            TopBarTitlePlacement: "", HeaderRightGroup: "",
+            TemporarySwitchOnlyNewOrEnabledExisting: false,
+            FloatingBubbles: [],
+            FloatingBubblesUseListSettingsEllipsisIconsAndTooltips: false,
+            OpenBubbleAccentTinted: false,
+            OpeningCardOverlaysMessageContentWithoutNarrowingOrMovingColumnOrComposer: false,
+            WideCardLayout: "", NarrowCardLayout: "",
+            AllThreeBubblesRemainAvailable: false,
+            SidebarRoutes: [],
+            SidebarIconsNewChatPencilChatGroupsSpeechSpecialistsPersonTick: false,
+            DividerSeparatesRoutesFromRecentChatsList: false,
+            MessageTreatments: [], MessageTreatmentsDistinct: false,
+            SelectingRecentRestoresMessagesArtifactsDraftAndHistory: false,
+            UsesSharedComposerModelControlsConversationOptionsAndMessageActions: false,
+            ChatIsPalThreadPresentationNotSeparateRuntime: false,
+            ThreadId: "",
+            MovingToAgentPreservesSameThreadIdSubjectToNewEffectReview: false)).ConfigureAwait(false);
+        Expect(wrong.Action == "OpenSpacesChat" && wrong.SpaceId.Length == 0 &&
+               !spacesCoreAll(wrong) && spacesCoreRejected(wrong),
+            "Blank/partial Spaces core/Chat fields or missing/duplicate/unregistered core Spaces, composer moved/not docked, Temporary always shown, bubbles missing/wrong icons/accent/overlay narrows or moves/card breaks/narrow bubble hidden, sidebar icons or divider broken, message treatments conflated, recent restore losing draft/artifacts/history, private composer/runtime or Agent mode losing ThreadID/new-effect review were treated as valid");
+
+        return "Spaces key apps, eight core Spaces and Chat composition: every copy of 9to1 includes the eight core Spaces Chat, Agent, Assistant, Study, Research, Shopping, Translate and Roleplay, each with an existing registered owner and no unregistered competing capability or authority; Roleplay preserves its ExperiencesSpaceId route and identity and Assistant uses SharedAgents persistent identities. Chat places the selected conversation in the main column right of the Space rail and contextual sidebar with the shared composer docked below the messages; conversation title sits at left of the top bar; header shows labelled Temporary Chat switch only for a new chat or existing Temporary-enabled conversation while ordinary existing chat reaches it through Conversation Options. Three rounded icon bubbles (Pinned Summary/list, Conversation Options/settings, Advanced Options/horizontal ellipsis) float over the message area below the header with tooltips, accent-tinted open state, all remain available, and cards overlay messages without narrowing or moving the column or composer; wider layouts use vertical stack with card to left and narrow layouts use floating horizontal row with bounded card beneath. Sidebar routes use New Chat square-and-pencil, Chat Groups overlapping speech bubbles and Specialists person-and-tick icons with a divider before Recent chats; user messages, Assistant identity/byline, response headings and inline artifact references retain distinct treatments. Selecting a recent conversation restores its messages, existing artifact references, unsent draft and selected history; Chat uses shared composer, model controls, Conversation Options and message actions and is the conversational presentation of a Pal thread under THR-01/02 not a separate runtime; moving to Agent preserves the same ThreadID subject to exact review of new effects. Validation certified";
+    }
+
+
+    private static bool spacesTempAll(SpacesChatTemporaryView v) =>
+        v.SpacesTemporarySectionDeclared &&
+        v.TemporaryHeaderControlVisibilitySwitchVisualFocusSectionOrderPersonalisationLockPolicySatisfied &&
+        v.LeavingTemporaryDraftKeepConfirmationCancelSaveFailureRecoveryDisclosureTransferExclusionSatisfied;
+
+    private static bool spacesTempClean(SpacesChatTemporaryView v) =>
+        !v.TemporaryHeaderAlwaysShownWrongSwitchVisualFocusSectionOrderPersonalisationConflatedOrPermitsWritesOrTraining &&
+        !v.LeavingTemporaryLosesDraftOpensWrongPlaceCancelDropsFlagSavesOnFailureClearsBeforeDurableOmitsDisclosureTransferConfirmationOrReincludesTempInMemoryOrTraining;
+
+    private static bool spacesTempRejected(SpacesChatTemporaryView v) =>
+        v.TemporaryHeaderAlwaysShownWrongSwitchVisualFocusSectionOrderPersonalisationConflatedOrPermitsWritesOrTraining &&
+        v.LeavingTemporaryLosesDraftOpensWrongPlaceCancelDropsFlagSavesOnFailureClearsBeforeDurableOmitsDisclosureTransferConfirmationOrReincludesTempInMemoryOrTraining;
+
+    private async Task<string> SpacesChatTemporaryControlLeavingAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SpacesChatTemporaryView> TempAsync(SpacesChatTemporaryRequest request) =>
+            await rt.SpacesChatTemporary.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await TempAsync(new SpacesChatTemporaryRequest("OpenChatTemporary")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Chat Temporary control, personalisation and leaving/saving" &&
+               all.Action == "OpenChatTemporary" && all.ConversationId == "conversation-new" &&
+               all.ConversationKind == "New" && all.HeaderTemporaryControlVisible &&
+               all.ControlLabel == "Temporary Chat" &&
+               all.ControlComposition == "Text label followed by small pill track and circular thumb" &&
+               all.EnabledTrackAccentColoured && all.EnabledThumbMovesRight &&
+               all.KeyboardFocusOutlinesLabelledSwitch && all.OrdinaryExistingHasNoHeaderTemporaryControl &&
+               all.EnableOrdinaryExistingViaConversationOptionsMemoryContext &&
+               all.TemporarySectionOrder.SequenceEqual(
+                   ["Temporary Chat heading and switch on one row",
+                    "Temporary personalisation dropdown above explanatory help", "Explanatory help"],
+                   StringComparer.Ordinal) &&
+               all.PersonalisationOptions.SequenceEqual(["Personalised", "Unpersonalised"], StringComparer.Ordinal) &&
+               all.PersonalisationOptionsDistinct &&
+               all.ExistingEnableKeepsConversationMessagesSavedHistoryDraftAttachments &&
+               all.ChangedPolicyAppliesToFutureMessagesOnly && all.HeaderSwitchVisibleAfterEnable &&
+               all.PersonalisationSelectableBeforeFirstTemporaryMessage &&
+               all.PersonalisationLocksAfterFirstTemporaryMessageSubmitted &&
+               all.LockedDropdownDisabledWithReasonVisible &&
+               all.PersonalisedUsesExistingMemoryInstructionsEligibleActionsWithinPermissions &&
+               all.UnpersonalisedUsesNone &&
+               all.NeitherChoicePermitsDurableMemoryWritesOrTrainingCollection &&
+               all.LeavingBeforeFirstTemporaryMessageKeepsUnsentDraftAttachments &&
+               all.AfterSubmissionTemporaryOffOpensConversationOptionsAtMemoryContext &&
+               all.RoundedLocalSaveConfirmationInsideTemporaryChatSection &&
+               all.ConfirmationTitleExplanationAboveRightAlignedCancelAndFilledSaveLocallyWithSaveIcon &&
+               all.CancelKeepsTemporaryEnabled && all.TemporaryRemainsEnabledUntilLocalSaveSucceeds &&
+               all.UnavailableOrFailedSaveLeavesConversationRecoverableAndReportsReasonInSectionStatus &&
+               all.OnlyConfirmedDurableSavingClearsFlag &&
+               all.ExistingAfterClearHeaderSwitchDisappearsWhileSavedHistoryFutureSettingsViaConversationOptions &&
+               all.PolicyStorageDisclosureListsAccountRestrictionsPermittedContextStorageStateSaveReceipt &&
+               all.MovingLocallySavedToMeshOrCloudRequiresOwnDestinationConfirmation &&
+               all.EarlierTemporaryOriginMessagesRemainExcludedFromMemoryWritesAndTrainingAfterSaveOrTransfer &&
+               spacesTempAll(all) && spacesTempClean(all),
+            "Chat Temporary control/leaving did not satisfy header Temporary Chat only for new or existing Temporary-enabled conversation, label + pill track/circular thumb, accent track/thumb right/focus outline, ordinary existing absent with Conversation Options Memory & context enable, section heading+switch row/personalisation dropdown/help order, distinct Personalised/Unpersonalised, existing enable keeping messages/history/draft/attachments and future-only policy, personalisation lock after first submitted temporary message with disabled reason, personalised existing memory/instructions/eligible actions within permissions vs unpersonalised none, neither permitting durable memory writes/training; leaving before first temp message keeping draft/attachments, after submission opening Conversation Options Memory & context with rounded local-save confirmation title/explanation above right-aligned Cancel/filled Save locally save icon, Cancel keeps Temporary, stays on until local save succeeds, failed/unavailable save recoverable with status reason, only confirmed durable save clears flag, existing header switch disappears while saved history/future settings remain via Conversation Options, Policy & storage disclosure account/context/storage/save receipt, Mesh/Cloud move destination confirmation, or Temporary-origin messages remaining excluded from memory/training after save/transfer");
+
+        var existing = await TempAsync(new SpacesChatTemporaryRequest("EnableTemporary",
+            ConversationId: "conversation-existing", ConversationKind: "OrdinaryExisting",
+            HeaderTemporaryControlVisible: false)).ConfigureAwait(false);
+        Expect(!existing.HeaderTemporaryControlVisible && existing.OrdinaryExistingHasNoHeaderTemporaryControl &&
+               spacesTempAll(existing) && spacesTempClean(existing),
+            "Ordinary existing conversation Temporary enable state did not retain truthful header visibility and contract safeguards");
+
+        var wrong = await TempAsync(new SpacesChatTemporaryRequest("",
+            ConversationId: "", ConversationKind: "Other",
+            HeaderTemporaryControlVisible: false, ControlLabel: "", ControlComposition: "",
+            EnabledTrackAccentColoured: false, EnabledThumbMovesRight: false,
+            KeyboardFocusOutlinesLabelledSwitch: false,
+            OrdinaryExistingHasNoHeaderTemporaryControl: false,
+            EnableOrdinaryExistingViaConversationOptionsMemoryContext: false,
+            TemporarySectionOrder: [], PersonalisationOptions: [],
+            PersonalisationOptionsDistinct: false,
+            ExistingEnableKeepsConversationMessagesSavedHistoryDraftAttachments: false,
+            ChangedPolicyAppliesToFutureMessagesOnly: false, HeaderSwitchVisibleAfterEnable: false,
+            PersonalisationSelectableBeforeFirstTemporaryMessage: false,
+            PersonalisationLocksAfterFirstTemporaryMessageSubmitted: false,
+            LockedDropdownDisabledWithReasonVisible: false,
+            PersonalisedUsesExistingMemoryInstructionsEligibleActionsWithinPermissions: false,
+            UnpersonalisedUsesNone: false,
+            NeitherChoicePermitsDurableMemoryWritesOrTrainingCollection: false,
+            LeavingBeforeFirstTemporaryMessageKeepsUnsentDraftAttachments: false,
+            AfterSubmissionTemporaryOffOpensConversationOptionsAtMemoryContext: false,
+            RoundedLocalSaveConfirmationInsideTemporaryChatSection: false,
+            ConfirmationTitleExplanationAboveRightAlignedCancelAndFilledSaveLocallyWithSaveIcon: false,
+            CancelKeepsTemporaryEnabled: false,
+            TemporaryRemainsEnabledUntilLocalSaveSucceeds: false,
+            UnavailableOrFailedSaveLeavesConversationRecoverableAndReportsReasonInSectionStatus: false,
+            OnlyConfirmedDurableSavingClearsFlag: false,
+            ExistingAfterClearHeaderSwitchDisappearsWhileSavedHistoryFutureSettingsViaConversationOptions: false,
+            PolicyStorageDisclosureListsAccountRestrictionsPermittedContextStorageStateSaveReceipt: false,
+            MovingLocallySavedToMeshOrCloudRequiresOwnDestinationConfirmation: false,
+            EarlierTemporaryOriginMessagesRemainExcludedFromMemoryWritesAndTrainingAfterSaveOrTransfer: false)).ConfigureAwait(false);
+        Expect(wrong.Action == "OpenChatTemporary" && wrong.ConversationId.Length == 0 &&
+               !spacesTempAll(wrong) && spacesTempRejected(wrong),
+            "Blank/partial Temporary Chat fields or header always shown/wrong switch visual/focus/section order/conflated personalisation or durable memory/training writes, losing draft on leave/wrong Conversation Options location/Cancel dropping flag/failed save clearing/clearing before confirmed durable save/missing disclosure/transfer confirmation/reincluding Temporary-origin messages in memory or training were treated as valid");
+
+        return "Chat Temporary control and leaving: Chat header shows labelled Temporary Chat (text label followed by small pill track and circular thumb; enabled accent track and thumb right; keyboard focus outlines switch) only for a new conversation or existing conversation with Temporary enabled; ordinary existing chat has no header control and enables it via Conversation Options → Memory & context Temporary Chat section (heading and switch on one row, then Temporary personalisation dropdown above explanatory help; Personalised and Unpersonalised distinct). Enabling in existing conversation keeps that conversation, earlier messages, saved history, current draft and attachments; changed policy applies to future messages only and header switch then appears. Personalisation selectable before first Temporary message and locks after submission with disabled dropdown and reason still visible; Personalised may use existing memory, custom instructions and eligible attached Actions within current permissions; Unpersonalised uses none; neither permits durable memory writes or training collection from Temporary-origin messages. Leaving before any Temporary message keeps unsent draft and attachments; after submission switching off opens Conversation Options at Memory & context with rounded local-save confirmation inside Temporary Chat section, title and explanation above right-aligned Cancel and filled Save locally with save icon. Cancel keeps Temporary on; Temporary remains on until local save succeeds; unavailable/failed save leaves conversation recoverable and reports reason in section status; only confirmed durable save clears flag. Existing conversation header switch then disappears while saved history/future settings remain via Conversation Options; Policy & storage disclosure lists account restrictions, permitted context, storage state and save receipt; moving locally saved conversation to Mesh/Cloud requires own destination confirmation; earlier Temporary-origin messages remain excluded from durable memory writes/training after save/transfer. Validation certified";
+    }
+
+
+    private static bool spacesAgentAll(SpacesAgentWorkspaceView v) =>
+        v.SpacesAgentWorkspaceSectionDeclared &&
+        v.AgentWorkTableYourWorkSidebarNewTaskColumnsRowsStatePriorityCheckpointOpenOwningWorkspaceThreadSatisfied &&
+        v.FiltersWrapShownWorkSameRecordsPriorityStableTitleSortNoMatchesNewTaskRemainSatisfied &&
+        v.NewTaskPanelFieldsRequirementValidationInlineErrorCreateSelectsNoAutoExecutionCancelSatisfied &&
+        v.PendingQuestionPopoutChoicesAnswerFillExactTargetEmptyStaleDraftCloseRetainSatisfied &&
+        v.ReceivedAppliedAnswerBadgeDetailsApplicationReviewTargetStateInspectNoAccidentalConsumptionExactQuestionSatisfied;
+
+    private static bool spacesAgentClean(SpacesAgentWorkspaceView v) =>
+        !v.AgentWorkTableSidebarNewTaskColumnsRowsStatePriorityCheckpointOpenWorkspaceThreadBroken &&
+        !v.FiltersLabelsSearchWidthWrapShownWorkStatePriorityStableTitleNoMatchesBroken &&
+        !v.NewTaskPanelFieldsMultilineValidationTitleOutcomeCreateExecutionCancelBroken &&
+        !v.PendingQuestionPopoutChoicesFieldVisibilityFooterTargetEmptyStaleDraftCloseBroken &&
+        !v.ReceivedAppliedAnswerDetailsApplicationReviewTargetInspectConsumptionExactQuestionBroken;
+
+    private static bool spacesAgentRejected(SpacesAgentWorkspaceView v) =>
+        v.AgentWorkTableSidebarNewTaskColumnsRowsStatePriorityCheckpointOpenWorkspaceThreadBroken &&
+        v.FiltersLabelsSearchWidthWrapShownWorkStatePriorityStableTitleNoMatchesBroken &&
+        v.NewTaskPanelFieldsMultilineValidationTitleOutcomeCreateExecutionCancelBroken &&
+        v.PendingQuestionPopoutChoicesFieldVisibilityFooterTargetEmptyStaleDraftCloseBroken &&
+        v.ReceivedAppliedAnswerDetailsApplicationReviewTargetInspectConsumptionExactQuestionBroken;
+
+    private async Task<string> SpacesAgentWorkspaceWorkTableQuestionsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SpacesAgentWorkspaceView> AgentAsync(SpacesAgentWorkspaceRequest request) =>
+            await rt.SpacesAgentWorkspace.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await AgentAsync(new SpacesAgentWorkspaceRequest("OpenAgentWorkspace")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Agent workspace, filtering, task creation, pending questions and answer application" &&
+               all.Action == "OpenAgentWorkspace" && all.SpaceId == "space-agent" &&
+               all.WorkspaceTitle == "Your work" &&
+               all.SidebarEntries.SequenceEqual(["All tasks", "New task"], StringComparer.Ordinal) &&
+               all.NewTaskButton == "Filled New task button with plus icon at upper right" &&
+               all.WorkColumns.SequenceEqual(
+                   ["Task", "State & waiting", "Priority", "Checkpoint", "Open work"], StringComparer.Ordinal) &&
+               all.TaskRows.SequenceEqual(
+                   ["Draft sourced brief | objective: Deliver verified water-cycle brief | Waiting for your answer | Answer question | Normal | Checkpoints: 2 | Open work",
+                    "Review notes | objective: Check local notes for gaps | Ready | Normal | No checkpoints | Open work"],
+                   StringComparer.Ordinal) &&
+               all.TaskTitleBoldWithObjectiveMutedUnderneath &&
+               all.StateBadgeAboveWaitingWithAnswerQuestionButtonAndIcon &&
+               all.PriorityDropdownVisible && all.CheckpointPillOrExplicitEmptyLabel &&
+               all.OpenWorkLabelUnfilledWithUpRightArrowAtFarRight &&
+               all.SelectingTaskOrTitleOpensExistingGoalPlanActionLogAssumptionsCheckpointsWorkspace &&
+               all.QuestionIndicatorAlongsidePrimaryStateNotReplacing &&
+               all.ProjectsDulcheTasksAndAttemptsLinkedToStableThreadIdNoParallelRuntimeOrAuthority &&
+               all.FilterRow.SequenceEqual(["Search work", "Shown work", "State", "Sort"], StringComparer.Ordinal) &&
+               all.FilterLabelsAboveFieldsSearchWidestOthersRoundedDropdowns &&
+               all.FilterRowWrapsWithoutHidingControls &&
+               all.ShownWorkOptions.SequenceEqual(["This Space", "All work"], StringComparer.Ordinal) &&
+               all.StateFilterOptions.SequenceEqual(
+                   ["All states", "Open", "Waiting for input", "Completed", "Stopped"], StringComparer.Ordinal) &&
+               all.ShownWorkThisSpaceIncludesEligibleElsewhereWithoutMoving &&
+               all.StateFiltersSameTaskRecords && all.RowPriorityDropdownVisible &&
+               all.PriorityOrderStableWithinEqualPriorityAndTitleAlphabeticalSort &&
+               all.NoMatchesCentredListCheckIconHeadingNewTaskButtonFiltersRemain &&
+               all.NewTaskPanel == "Describe the outcome" &&
+               all.NewTaskFields.SequenceEqual(
+                   ["Task title", "Outcome", "Completion criteria", "Constraints & boundaries"],
+                   StringComparer.Ordinal) &&
+               all.TaskTitleSingleLineOtherFieldsMultiline &&
+               all.CreateTaskFilledWithRightArrowBeforeUnfilledCancel &&
+               all.FieldsSoftInsetFillAndKeyboardFocusAccentOutline &&
+               all.TaskTitleOptionalDerivedFromFirstOutcomeLine &&
+               all.CreateRequiresNonEmptyOutcomeInlineErrorRetainsForm &&
+               all.ValidCreationSavesOneTaskIdentitySelectsWorkspace &&
+               all.CreationRecordsIntendedWorkExecutionSeparateWorkspaceAction &&
+               all.CancelReturnsListWithoutAdmittingWork &&
+               all.AnswerQuestionPopout == "Centred rounded pop-out over dimmed work list with task name header and X close" &&
+               all.PendingQuestionParts.SequenceEqual(
+                   ["Task name header with X close", "Question", "Wrapping supplied choice buttons",
+                    "Labelled multiline Your answer field", "Acknowledgment badge and request-specific help",
+                    "Footer Cancel before filled Send answer with upward arrow"], StringComparer.Ordinal) &&
+               all.SuppliedChoiceButtonsWrapAndFillAnswerFieldForReview &&
+               all.ChoicesFieldAndSendVisibleWithoutHover &&
+               all.FooterCancelBeforeFilledSendAnswerWithUpArrow &&
+               all.SendingTargetsExactTaskAndPendingQuestion &&
+               all.EmptyOrStaleResolvedAnswerKeepsDraftVisibleWithExplanationInsidePopout &&
+               all.ClosingXOrCancelEscapeBackdropRetainsUnsentReplyDraftReturnsSameWorkList &&
+               all.ReceivedShowsReceivedBadgeBelowAnswerAndWaitingForPlanningBoundaryHelp &&
+               all.OpenAnswerDetailsWithUpRightArrowReplacesSendActionInFooter &&
+               all.DetailShowsRecordedAcknowledgementAboveQuestion &&
+               all.PendingDetailKeepsSuppliedChoicesAndYourAnswerField &&
+               all.ReceivedDetailExplainsFutureWorkNotYetChangedThenTwoColumnTaskQuestionSavedAnswerReference &&
+               all.ReviewAnswerApplicationWithUpRightArrowOpensQuestionsAndAnswersAndOpenTaskSeparateAdjacent &&
+               all.ApplicationReview == "Affected work dropdown above multiline Resulting instruction or decision field and Apply answer button" &&
+               all.ApplyingRecordsInstructionOnChosenEligibleFutureStepOrDecisionBeforeStateApplied &&
+               all.DetailAfterApplyShowsRecordedTargetAndInstructionAndInspectApplication &&
+               all.ViewingQuestionOrApplicationRouteOrReopeningTaskDoesNotImplyConsumption &&
+               all.LaterAnswerCannotSilentlyTargetDifferentQuestion &&
+               spacesAgentAll(all) && spacesAgentClean(all),
+            "Agent workspace did not satisfy Your work sidebar All tasks/New task, filled plus New task button, Task/State & waiting/Priority/Checkpoint/Open columns, bold title with muted objective, state badge above waiting with Answer question button/icon, priority dropdown, checkpoint pill/empty label, unfilled Open work with up-right arrow at far right, selecting title/open opens existing Goal/Plan/Action Log/Assumptions/Checkpoints workspace, question indicator alongside state, Dulche tasks/attempts linked to stable ThreadID with no parallel runtime; filters Search work/Shown work/State/Sort labelled above fields with widest search/rounded dropdowns/wrapping no hidden controls, This Space/All work including eligible elsewhere without moving, State same records, row priority visible, stable equal priority + Title alphabetical sort, no-match centred list/check icon/heading/New task with filters retained; New task Describe the outcome panel with vertical fields Task title single-line and Outcome/Completion criteria/Constraints multiline, filled Create task right-arrow before unfilled Cancel, soft inset fill/accent focus, optional title derived from outcome first line, non-empty outcome inline error retaining form, one task identity selected, creation separate from starting execution, Cancel no admission; Answer question centred rounded pop-out over dimmed list with task name header/X, question/wrapping choices/Your answer/ack/help/visible without hover, Cancel before filled Send answer up-arrow, exact task/pending question targeting, empty/stale keeps draft with explanation, close X/Cancel/Escape/backdrop retains unsent draft and same list; received badge below answer/waiting planning boundary help, Open answer details up-right replacing send, acknowledgement above question, pending detail choices/answer, received detail future-work-not-changed and two-column task/question/saved-answer reference, Review answer application up-right opens Questions and answers with Open task adjacent, Application review affected-work dropdown/instruction field/Apply answer records before Applied, detail target/instruction/Inspect application, viewing/reopening not consumption, later answer exact question");
+
+        var wrong = await AgentAsync(new SpacesAgentWorkspaceRequest("",
+            SpaceId: "", WorkspaceTitle: "", SidebarEntries: [], NewTaskButton: "",
+            WorkColumns: [], TaskRows: [],
+            TaskTitleBoldWithObjectiveMutedUnderneath: false,
+            StateBadgeAboveWaitingWithAnswerQuestionButtonAndIcon: false,
+            PriorityDropdownVisible: false, CheckpointPillOrExplicitEmptyLabel: false,
+            OpenWorkLabelUnfilledWithUpRightArrowAtFarRight: false,
+            SelectingTaskOrTitleOpensExistingGoalPlanActionLogAssumptionsCheckpointsWorkspace: false,
+            QuestionIndicatorAlongsidePrimaryStateNotReplacing: false,
+            ProjectsDulcheTasksAndAttemptsLinkedToStableThreadIdNoParallelRuntimeOrAuthority: false,
+            FilterRow: [], FilterLabelsAboveFieldsSearchWidestOthersRoundedDropdowns: false,
+            FilterRowWrapsWithoutHidingControls: false, ShownWorkOptions: [], StateFilterOptions: [],
+            ShownWorkThisSpaceIncludesEligibleElsewhereWithoutMoving: false,
+            StateFiltersSameTaskRecords: false, RowPriorityDropdownVisible: false,
+            PriorityOrderStableWithinEqualPriorityAndTitleAlphabeticalSort: false,
+            NoMatchesCentredListCheckIconHeadingNewTaskButtonFiltersRemain: false,
+            NewTaskPanel: "", NewTaskFields: [],
+            TaskTitleSingleLineOtherFieldsMultiline: false,
+            CreateTaskFilledWithRightArrowBeforeUnfilledCancel: false,
+            FieldsSoftInsetFillAndKeyboardFocusAccentOutline: false,
+            TaskTitleOptionalDerivedFromFirstOutcomeLine: false,
+            CreateRequiresNonEmptyOutcomeInlineErrorRetainsForm: false,
+            ValidCreationSavesOneTaskIdentitySelectsWorkspace: false,
+            CreationRecordsIntendedWorkExecutionSeparateWorkspaceAction: false,
+            CancelReturnsListWithoutAdmittingWork: false,
+            AnswerQuestionPopout: "", PendingQuestionParts: [],
+            SuppliedChoiceButtonsWrapAndFillAnswerFieldForReview: false,
+            ChoicesFieldAndSendVisibleWithoutHover: false,
+            FooterCancelBeforeFilledSendAnswerWithUpArrow: false,
+            SendingTargetsExactTaskAndPendingQuestion: false,
+            EmptyOrStaleResolvedAnswerKeepsDraftVisibleWithExplanationInsidePopout: false,
+            ClosingXOrCancelEscapeBackdropRetainsUnsentReplyDraftReturnsSameWorkList: false,
+            ReceivedShowsReceivedBadgeBelowAnswerAndWaitingForPlanningBoundaryHelp: false,
+            OpenAnswerDetailsWithUpRightArrowReplacesSendActionInFooter: false,
+            DetailShowsRecordedAcknowledgementAboveQuestion: false,
+            PendingDetailKeepsSuppliedChoicesAndYourAnswerField: false,
+            ReceivedDetailExplainsFutureWorkNotYetChangedThenTwoColumnTaskQuestionSavedAnswerReference: false,
+            ReviewAnswerApplicationWithUpRightArrowOpensQuestionsAndAnswersAndOpenTaskSeparateAdjacent: false,
+            ApplicationReview: "",
+            ApplyingRecordsInstructionOnChosenEligibleFutureStepOrDecisionBeforeStateApplied: false,
+            DetailAfterApplyShowsRecordedTargetAndInstructionAndInspectApplication: false,
+            ViewingQuestionOrApplicationRouteOrReopeningTaskDoesNotImplyConsumption: false,
+            LaterAnswerCannotSilentlyTargetDifferentQuestion: false)).ConfigureAwait(false);
+        Expect(wrong.Action == "OpenAgentWorkspace" && wrong.SpaceId.Length == 0 &&
+               !spacesAgentAll(wrong) && spacesAgentRejected(wrong),
+            "Blank/partial Agent workspace fields or broken work table/sidebar/columns/rows/state/priority/checkpoint/open workspace/ThreadID, filter labels/search width/wrap/Shown work/State/priority stability/no-match, New task panel/fields/multiline/validation/title/outcome/create vs execution/cancel, Answer question popout/choices/field/visibility/footer/exact target/empty-stale-draft-close, or received/application review/acknowledgement/target/Inspect consumption/exact question were treated as valid");
+
+        return "Agent workspace and questions: Agent Space opens Your work with All tasks and New task in left sidebar and filled New task button with plus at upper right; work table has Task, State & waiting, Priority, Checkpoint columns and trailing action column; bold task titles with muted objective underneath; state badge above waiting condition with visible Answer question button and question-in-speech-bubble icon; priority dropdown and checkpoint count pill or explicit empty label; unfilled Open work with up-right arrow at far right; selecting title/Open opens existing Goal, Plan, Action Log, Assumptions and Checkpoints workspace; question indicator remains alongside primary state; projects Dulche tasks and attempts linked to stable ThreadID without parallel runtime or new authority. Filter row runs Search work (widest), Shown work, State, Sort with labels above rounded dropdowns/fields, wraps without hiding controls; This Space/All work includes eligible work initiated elsewhere without moving it; State filters same records; row priority dropdown visible; stable order within equal priority and Title explicit alphabetical sort; no matches shows centred list/check icon, explanatory heading and New task button with filters retained. New task page has one rounded Describe the outcome panel with vertical Task title (single-line), Outcome, Completion criteria and Constraints & boundaries (multiline); inset fields with accent focus outline; filled Create task right-arrow before unfilled Cancel; title optional derived from first outcome line; non-empty outcome required with inline error retaining form; valid creation saves one task identity/selects workspace; creation records intended work and starting execution is separate workspace action; Cancel returns to list without admitting work. Answer question opens centred rounded pop-out over dimmed work list with task name header/X close, question above wrapping supplied choice buttons, labelled multiline Your answer, acknowledgment badge/request help, visible choices/field/send without hover, footer Cancel before filled Send answer with up-arrow, exact task/pending-question target, empty/stale-resolved answer keeps draft/explanation inside pop-out, closing X/Cancel/Escape/backdrop retains unsent reply draft and same list. Received answer shows Received badge below answer field and waiting-for-planning-boundary help; Open answer details up-right replaces send action; detail shows recorded acknowledgement above question, pending detail keeps choices/answer field, received detail explains future work not yet changed and two-column Task/Question/Saved answer reference list; Review answer application up-right opens Questions and answers with separate adjacent Open task; Application review affected-work dropdown above multiline Resulting instruction or decision field and Apply answer button records instruction on chosen eligible future step/decision before state Applied; detail then shows recorded target/instruction and Inspect application; viewing question/application route/reopening task does not imply consumption and later answer cannot silently target a different question. Validation certified";
+    }
+
+
+    private static bool spacesAssistantAll(SpacesAssistantView v) =>
+        v.SpacesAssistantSectionDeclared &&
+        v.AssistantIdentityCatalogueCardsManageCreateDistinctFromTaskSatisfied &&
+        v.AssistantConversationCompactRowWorkspacePaneOptionsMenuResponsiveFocusSatisfied &&
+        v.AssistantConfigurationHeaderTabsPanelsValidationRevisionDiscardSharedBoundariesSatisfied &&
+        v.AssistantProactivityLayoutSchedulerInactiveNoAccessGrantNoReplayPendingContinuationSatisfied &&
+        v.AssistantLifecycleStatesReviewConfirmSemanticsPreserveSharedNoReplaySatisfied &&
+        v.AssistantSecondaryConversationsMainBadgeCreateArchiveRestorePerThreadDraftSatisfied;
+
+    private static bool spacesAssistantClean(SpacesAssistantView v) =>
+        !v.AssistantIdentityOrCatalogueCardsManageCreateBroken &&
+        !v.AssistantConversationRowWorkspacePaneOptionsMenuResponsiveFocusBroken &&
+        !v.AssistantConfigurationHeaderTabsPanelsValidationRevisionDiscardSharedBoundariesBroken &&
+        !v.AssistantProactivityLayoutSchedulerInactiveNoAccessGrantNoReplayPendingContinuationBroken &&
+        !v.AssistantLifecycleStatesReviewConfirmSemanticsPreserveSharedNoReplayBroken &&
+        !v.AssistantSecondaryConversationsMainBadgeCreateArchiveRestorePerThreadDraftBroken;
+
+    private static bool spacesAssistantRejected(SpacesAssistantView v) =>
+        v.AssistantIdentityOrCatalogueCardsManageCreateBroken &&
+        v.AssistantConversationRowWorkspacePaneOptionsMenuResponsiveFocusBroken &&
+        v.AssistantConfigurationHeaderTabsPanelsValidationRevisionDiscardSharedBoundariesBroken &&
+        v.AssistantProactivityLayoutSchedulerInactiveNoAccessGrantNoReplayPendingContinuationBroken &&
+        v.AssistantLifecycleStatesReviewConfirmSemanticsPreserveSharedNoReplayBroken &&
+        v.AssistantSecondaryConversationsMainBadgeCreateArchiveRestorePerThreadDraftBroken;
+
+    private async Task<string> SpacesAssistantCatalogueConfigProactivityLifecycleAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SpacesAssistantView> AssistantAsync(SpacesAssistantRequest request) =>
+            await rt.SpacesAssistant.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await AssistantAsync(new SpacesAssistantRequest("OpenAssistants")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Assistant catalogue, conversation, configuration boundaries, proactivity, lifecycle and secondary conversations" &&
+               all.Action == "OpenAssistants" && all.AssistantId == "assistant-aster" &&
+               all.AssistantName == "Aster" && all.AssistantRole == "Research assistant" &&
+               all.DefinitionRevision == "def-rev-3" && all.LogicalState == "Ready" &&
+               all.LogicalReadinessDoesNotImplyPhysicalModelResidency &&
+               all.PersistentIdentitiesAndOngoingGoalsUnderThr04 &&
+               all.CatalogueRoundedCardsThreeAcrossWide &&
+               all.CardPortraitOrMarkerBesideBoldNameSmallerRoleStateAndContext &&
+               all.VisuallySeparatedMainRowMarkerAndMainLabelLeftOpenUpRightArrowRight &&
+               all.ConfigureSlidersAndConversationsSpeechBubblesLowerActionRow &&
+               all.CreateAssistantLabelledPlusUpperRightHeader &&
+               all.ManageIdentitySelectedAssistantDropdownBesideLifecycleProactivity &&
+               all.ArchivedIdentitiesOwnManagementGroup &&
+               all.ConfigureOpensSelectedConfigurationAndConversationsOpensThreadManager &&
+               all.AssistantDistinctFromTaskOrDelegatedRun &&
+               all.ConversationIdentityRow.SequenceEqual(
+                   ["Portrait", "Bold name Aster", "Muted label Main / secondary thread"],
+                   StringComparer.Ordinal) &&
+               all.CompactPortraitBoldNameMutedMainThreadLabelLeft &&
+               all.VisibleWorkspaceTextButtonRightPaneIconThenIconOnlyEllipsisConversationOptions &&
+               all.EllipsisMenuVerticalBelowRightAlignedConfigureAndConversationPermissionsRows &&
+               all.EllipsisSoftBackgroundOnHoverOrOpen &&
+               all.WorkspacePaneContents.SequenceEqual(
+                   ["Identity context", "Authorized sources", "Memory scope", "Secondary conversations"],
+                   StringComparer.Ordinal) &&
+               all.WorkspacePaneHasXBesideHeadingStartsClosedRemembersPerAssistantHighlightsWhileOpen &&
+               all.NarrowWorkspacePaneDismissibleOverlay &&
+               all.ClosingPanePreservesDraftActiveConversationOngoingWork &&
+               all.EscapeClosesRelevantMenuOrOverlayReturnsFocusToControl &&
+               all.ConfigurationHeader.SequenceEqual(
+                   ["Identity name and definition revision upper left", "Unfilled Discard",
+                    "Filled Save definition with tick upper right"], StringComparer.Ordinal) &&
+               all.ConfigurationTabs.SequenceEqual(
+                   ["Identity", "Resources", "Memory & model", "Proactivity"], StringComparer.Ordinal) &&
+               all.IdentityPanelFields.SequenceEqual(
+                   ["Name", "Role", "Multiline Instructions"], StringComparer.Ordinal) &&
+               all.ResourcesPanelFields.SequenceEqual(
+                   ["Source scope", "Delegation", "Active-time limit", "Scope help below"], StringComparer.Ordinal) &&
+               all.MemoryModelPanelFields.SequenceEqual(
+                   ["Preferred model policy", "Memory scope"], StringComparer.Ordinal) &&
+               all.ConfigurationHeaderIdentityRevisionDiscardThenFilledSaveTick &&
+               all.ActiveTabRoundedAccentTintedFill &&
+               all.LabelsAboveSoftFilledInputsDropdownsFocusAccentOutline &&
+               all.SaveValidatesAndSavesNewDefinitionRevisionSameIdentityPreviousAttributable &&
+               all.DiscardAbandonsOnlyUnsavedPatch &&
+               all.SharedConfigurationOwners.SequenceEqual(
+                   ["Assistants -> persistent identity and behaviour",
+                    "Specialists -> focused expertise and source/task scope",
+                    "Model Profiles -> inference and role/model policies",
+                    "Spaces -> working environment and available capabilities"], StringComparer.Ordinal) &&
+               all.SharedConfigReusesCommonComponentsRetainsDistinctOwnerRevisionActivationScope &&
+               all.DisplaysInheritedVersusOverriddenValuesAndEffectiveRestrictions &&
+               all.PreservesSpaceBuilderBasicAdvancedExpertAssistantSpecialistCapabilitiesAndModelRoleSemantics &&
+               all.ProactivityPanel == "Automatic starts" &&
+               all.ProactivityFields.SequenceEqual(
+                   ["Enable this rule with scheduler help left and checkbox right",
+                    "Trigger full-width dropdown", "Scheduled time and Timezone shared row",
+                    "Scope and Destination shared row", "Quiet hours full width",
+                    "Persistent warning/status panel beneath fields"], StringComparer.Ordinal) &&
+               all.ProactivityFirstRowEnableRuleSchedulerHelpLeftCheckboxRight &&
+               all.ProactivityTriggerFullWidthThenScheduledTimeTimezoneThenScopeDestinationThenQuietHours &&
+               all.ProactivityControlsStackOnNarrowScreens &&
+               all.PersistentWarningStatusPanelIdentifiesMissingSchedulerLeavesAutomaticExecutionInactive &&
+               all.SaveDefinitionRemainsHeaderAndSavingSavesRuleConfiguration &&
+               all.EnablingRuleDoesNotGrantUnrelatedAccessOrReplayEveryMissedEvent &&
+               all.EligiblePendingWorkRemainsAvailableForDeliberateContinuation &&
+               all.LifecycleActionOptions.SequenceEqual(
+                   ["Pause", "Disable", "Archive", "Delete"], StringComparer.Ordinal) &&
+               all.LifecycleNamesIdentityInPageHeaderCurrentStatePanelBelow &&
+               all.RoundedStateBadgeFirstThenActionDropdown &&
+               all.ExplanationBoxImmediatelyUnderDropdownChangesWithSelection &&
+               all.FilledReviewActionButtonFollowsExplanationAndPausedOrDisabledShowsMakeAvailableBeside &&
+               all.ReviewOpensCentredConfirmationNamingIdentityAndAffectedConversationScope &&
+               all.ConfirmationHasXUpperRightAndCancelBeforeConfirmBottomRightFooter &&
+               all.PauseRetainsWorkRecordsDisablePreventsNewAutomaticInitiationsArchiveChangesDiscoveryDeleteAppliesIdentityPrivateDataScopePreservingSharedArtifacts &&
+               all.MakingAvailableAgainDoesNotReplayPastEffects &&
+               all.ConversationManagerPanel == "One identity, separate conversations" &&
+               all.ConversationManagerRows.SequenceEqual(
+                   ["Main | permanent Main badge | context: primary conversation | no ordinary Archive",
+                    "Draft notes | active secondary | context: separate thread | Rename and Archive visible after Open",
+                    "Archived review | archived conversation | Restore at right edge"], StringComparer.Ordinal) &&
+               all.MainAndActiveSecondaryRowsBoldTitleSmallerContextLeftOpenUpRightArrowRight &&
+               all.MainPermanentWithDistinctBadgeNoOrdinaryArchive &&
+               all.SecondaryRowsKeepRenameAndArchiveVisibleAfterOpen &&
+               all.NewConversationTitleFieldBesideFilledCreateConversationPlusButtonCreatesSecondaryUnderSameAssistant &&
+               all.SeparateArchivedConversationsPanelBelowWithRestoreAtRightEdge &&
+               all.OpeningConversationRestoresThatThreadsMessagesAndOwnUnsentDraftNotTransferringAnotherDraft &&
+               spacesAssistantAll(all) && spacesAssistantClean(all),
+            "Assistant did not satisfy THR-04 persistent identities/ongoing goals with logical readiness distinct from physical residency; rounded three-across catalogue cards with portrait/marker/name/role/state/context, separated Main row/marker/Open up-right arrow, Configure sliders/Conversations speech-bubbles lower actions, labelled Create Assistant plus header, Manage selected dropdown/Lifecycle & proactivity/archived group, Configure/Conversations routes and distinctness from task/run; compact conversation identity row with portrait/name/muted Main/thread left, visible Workspace right-pane button then icon ellipsis options, vertical right-aligned menu with Configure and permissions rows, hover/open soft background, Workspace right pane with identity/sources/memory/secondary conversations + X, closed default/per-assistant memory/highlight, narrow dismissible overlay, closing preserving draft/active work and Escape focus; configuration header identity/revision/unfilled Discard/filled Save tick, rounded accent tabs, Identity Name/Role/Instructions stack, Resources Source scope/Delegation/Active-time/scope help, Memory & model Preferred model policy/Memory scope, labels above soft inputs/dropdowns/accent focus, validation/new revision/same identity/previous attributable, Discard only patch, shared owners Assistants/Specialists/Model Profiles/Spaces with reuse/distinct owner/revision/activation/scope, inherited vs overridden/effective restrictions and Basic/Advanced/Expert/assistant/specialist/model-role semantics; Proactivity Automatic starts panel first-row left label+scheduler help/right checkbox, Trigger full-width, Scheduled time+Timezone row, Scope+Destination row, Quiet hours full-width, narrow stack, persistent missing-scheduler/inactive warning, header Save definition saving rule, enable no unrelated access/no replay, eligible pending work deliberate continuation; Lifecycle header identity + Current state panel, rounded badge then Pause/Disable/Archive/Delete dropdown, changing explanation box, filled Review action + Make available when paused/disabled, centred confirmation naming identity/scope with X and Cancel-before-Confirm footer, Pause retains work/Disable prevents automatic initiation/Archive discovery/Delete identity-private while preserving shared artifacts, availability no replay; Secondary conversations One identity separate conversations panel with Main permanent badge/no Archive, secondary Rename/Archive after Open, New conversation title + filled Create conversation plus under same Assistant, separate Archived conversations Restore right edge, opening restores thread messages/own unsent draft without transferring draft");
+
+        var wrong = await AssistantAsync(new SpacesAssistantRequest("",
+            AssistantId: "", AssistantName: "", AssistantRole: "", DefinitionRevision: "", LogicalState: "",
+            LogicalReadinessDoesNotImplyPhysicalModelResidency: false,
+            PersistentIdentitiesAndOngoingGoalsUnderThr04: false,
+            CatalogueRoundedCardsThreeAcrossWide: false,
+            CardPortraitOrMarkerBesideBoldNameSmallerRoleStateAndContext: false,
+            VisuallySeparatedMainRowMarkerAndMainLabelLeftOpenUpRightArrowRight: false,
+            ConfigureSlidersAndConversationsSpeechBubblesLowerActionRow: false,
+            CreateAssistantLabelledPlusUpperRightHeader: false,
+            ManageIdentitySelectedAssistantDropdownBesideLifecycleProactivity: false,
+            ArchivedIdentitiesOwnManagementGroup: false,
+            ConfigureOpensSelectedConfigurationAndConversationsOpensThreadManager: false,
+            AssistantDistinctFromTaskOrDelegatedRun: false,
+            ConversationIdentityRow: [], CompactPortraitBoldNameMutedMainThreadLabelLeft: false,
+            VisibleWorkspaceTextButtonRightPaneIconThenIconOnlyEllipsisConversationOptions: false,
+            EllipsisMenuVerticalBelowRightAlignedConfigureAndConversationPermissionsRows: false,
+            EllipsisSoftBackgroundOnHoverOrOpen: false,
+            WorkspacePaneContents: [],
+            WorkspacePaneHasXBesideHeadingStartsClosedRemembersPerAssistantHighlightsWhileOpen: false,
+            NarrowWorkspacePaneDismissibleOverlay: false,
+            ClosingPanePreservesDraftActiveConversationOngoingWork: false,
+            EscapeClosesRelevantMenuOrOverlayReturnsFocusToControl: false,
+            ConfigurationHeader: [], ConfigurationTabs: [], IdentityPanelFields: [],
+            ResourcesPanelFields: [], MemoryModelPanelFields: [],
+            ConfigurationHeaderIdentityRevisionDiscardThenFilledSaveTick: false,
+            ActiveTabRoundedAccentTintedFill: false,
+            LabelsAboveSoftFilledInputsDropdownsFocusAccentOutline: false,
+            SaveValidatesAndSavesNewDefinitionRevisionSameIdentityPreviousAttributable: false,
+            DiscardAbandonsOnlyUnsavedPatch: false,
+            SharedConfigurationOwners: [],
+            SharedConfigReusesCommonComponentsRetainsDistinctOwnerRevisionActivationScope: false,
+            DisplaysInheritedVersusOverriddenValuesAndEffectiveRestrictions: false,
+            PreservesSpaceBuilderBasicAdvancedExpertAssistantSpecialistCapabilitiesAndModelRoleSemantics: false,
+            ProactivityPanel: "", ProactivityFields: [],
+            ProactivityFirstRowEnableRuleSchedulerHelpLeftCheckboxRight: false,
+            ProactivityTriggerFullWidthThenScheduledTimeTimezoneThenScopeDestinationThenQuietHours: false,
+            ProactivityControlsStackOnNarrowScreens: false,
+            PersistentWarningStatusPanelIdentifiesMissingSchedulerLeavesAutomaticExecutionInactive: false,
+            SaveDefinitionRemainsHeaderAndSavingSavesRuleConfiguration: false,
+            EnablingRuleDoesNotGrantUnrelatedAccessOrReplayEveryMissedEvent: false,
+            EligiblePendingWorkRemainsAvailableForDeliberateContinuation: false,
+            LifecycleActionOptions: [],
+            LifecycleNamesIdentityInPageHeaderCurrentStatePanelBelow: false,
+            RoundedStateBadgeFirstThenActionDropdown: false,
+            ExplanationBoxImmediatelyUnderDropdownChangesWithSelection: false,
+            FilledReviewActionButtonFollowsExplanationAndPausedOrDisabledShowsMakeAvailableBeside: false,
+            ReviewOpensCentredConfirmationNamingIdentityAndAffectedConversationScope: false,
+            ConfirmationHasXUpperRightAndCancelBeforeConfirmBottomRightFooter: false,
+            PauseRetainsWorkRecordsDisablePreventsNewAutomaticInitiationsArchiveChangesDiscoveryDeleteAppliesIdentityPrivateDataScopePreservingSharedArtifacts: false,
+            MakingAvailableAgainDoesNotReplayPastEffects: false,
+            ConversationManagerPanel: "", ConversationManagerRows: [],
+            MainAndActiveSecondaryRowsBoldTitleSmallerContextLeftOpenUpRightArrowRight: false,
+            MainPermanentWithDistinctBadgeNoOrdinaryArchive: false,
+            SecondaryRowsKeepRenameAndArchiveVisibleAfterOpen: false,
+            NewConversationTitleFieldBesideFilledCreateConversationPlusButtonCreatesSecondaryUnderSameAssistant: false,
+            SeparateArchivedConversationsPanelBelowWithRestoreAtRightEdge: false,
+            OpeningConversationRestoresThatThreadsMessagesAndOwnUnsentDraftNotTransferringAnotherDraft: false)).ConfigureAwait(false);
+        Expect(wrong.Action == "OpenAssistants" && wrong.AssistantId.Length == 0 &&
+               !spacesAssistantAll(wrong) && spacesAssistantRejected(wrong),
+            "Blank/partial Assistant fields or missing THR-04/identity/catalogue cards/manage/create distinctions, broken conversation row/workspace pane/options menu/focus, configuration header/tabs/panels/revision/discard/shared boundaries, proactivity layout/missing-scheduler/inactive/no-grant/no-replay/pending, lifecycle states/confirm/shared preservation/no-replay, or secondary conversations Main badge/create/archive/restore/per-thread draft were treated as valid");
+
+        return "Assistant foundations: Assistant experience presents persistent identities and ongoing goals under THR-04 with logical readiness distinct from physical model residency. Catalogue shows persistent identities in rounded cards three across on wide screens, each starting with portrait/identity marker beside bold name/smaller role then state/context; visually separated Main row has marker/Main label left and Open up-right arrow right; Configure sliders/settings and Conversations overlapping speech bubbles remain in lower action row; labelled Create Assistant plus sits upper right of catalogue header; Manage an identity provides Selected Assistant dropdown beside Lifecycle & proactivity; archived identities appear in own management group; Configure opens selected configuration and Conversations opens thread manager; Assistant remains distinct from task or delegated run. Conversation has compact identity row above messages (small portrait, bold name, muted Main/thread label left); right shows visible Workspace text button with right-pane icon then icon-only horizontal ellipsis Conversation options button immediately after; ellipsis opens vertical menu directly below aligned right edge with separate Configure and conversation-permissions rows and soft background on hover/open; Workspace opens right-hand pane with identity context, authorized sources, memory scope and secondary conversations with X beside heading; starts closed, remembers visibility per Assistant, highlights button while open, narrow shows dismissible overlay; closing preserves draft/active conversation/ongoing work; Escape closes relevant menu/overlay and returns focus to control. Configuration places identity name/definition revision upper left with unfilled Discard then filled Save definition tick upper right; horizontal tabs Identity/Resources/Memory & model/Proactivity with accent-tinted active fill; Identity stacks Name/Role/multiline Instructions; Resources stacks Source scope/Delegation/Active-time limit with scope help below; Memory & model stacks Preferred model policy above Memory scope; labels above soft-filled inputs/dropdowns with accent focus; Save validates/saves new definition revision under existing identity and previous remains attributable; Discard abandons only unsaved patch. Shared AI boundaries keep Assistants persistent identity/behaviour, Specialists focused expertise/source-task scope, Model Profiles inference/role-model policies and Spaces working environment/capabilities, reuse common configuration components while retaining distinct owner/revision/activation/scope, display inherited vs overridden/effective restrictions without duplicate settings/conflated identities, preserve Space Builder Basic/Advanced/Expert, assistant/specialist capabilities and model-role semantics. Proactivity Automatic starts panel first row Enable this rule/scheduler help left and checkbox right, Trigger full-width beneath, Scheduled time/Timezone row, Scope/Destination row, Quiet hours full-width; controls stack narrow; persistent warning/status panel identifies missing scheduler and leaves automatic execution inactive; Save definition remains header and saves rule configuration; enabling grants no unrelated access/replays no missed events; eligible pending work remains available for deliberate continuation. Lifecycle names identity in header and Current state panel below with rounded state badge first then Action dropdown Pause/Disable/Archive/Delete; explanation box immediately under dropdown changes selection; filled Review action follows; paused/disabled also show Make available beside review; Review opens centred confirmation naming identity/affected conversation scope with X upper right and Cancel before Confirm bottom-right footer; Pause retains work/records, Disable prevents new automatic initiations, Archive changes discovery, Delete applies identity/private-data scope preserving separately owned shared artifacts; making available again does not replay past effects. Conversation manager places Main and active secondary conversations in One identity, separate conversations panel; rows bold title/smaller context left Open up-right arrow right; Main permanent distinct badge no ordinary Archive; secondary rows keep Rename and Archive visible after Open; New conversation title field beside filled Create conversation plus creates secondary under same Assistant; separate Archived conversations panel below provides Restore at right edge; opening restores thread messages and its own unsent draft rather than transferring another draft. Validation certified";
+    }
+
+
+    private async Task<string> SpacesTeamVisibilityPresentationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SpacesTeamVisibilityView> TeamAsync(SpacesTeamVisibilityRequest request) =>
+            await rt.SpacesTeamVisibility.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await TeamAsync(new SpacesTeamVisibilityRequest("SetTeamVisibility")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Assistant catalogue Team message visibility" &&
+               all.Action == "SetTeamVisibility" && all.SelectedVisibility == "Relevant" &&
+               all.VisibilityOptions.SequenceEqual(["All", "Relevant", "None"], StringComparer.Ordinal) &&
+               all.Label == "Team message visibility" &&
+               all.SelectedChoiceFilledPrimaryOthersSofterSecondary &&
+               all.SentenceBelowNamesCurrentSelection && all.ButtonsRemainVisibleNotHoverOnly &&
+               all.FiltersTeamMessagePresentation && all.DoesNotRemoveConsequentialActivityRecords &&
+               all.DoesNotChangeTeamMembership && all.DoesNotShareAnotherAssistantPrivateMemory &&
+               all.IdentityConfigurationAndConversationPermissionsAvailableIndependently &&
+               all.PersistsAcrossCloseReopen && all.SpacesTeamVisibilitySectionDeclared &&
+               all.TeamVisibilityHorizontalLabelledAllRelevantNoneSelectedPrimarySentenceVisibleNotHoverSatisfied &&
+               all.FiltersPresentationPreservesActivityMembershipPrivateMemoryIdentityAndPermissionsIndependentSatisfied &&
+               !all.TeamVisibilityMissingOptionsWrongSelectionHoverOnlyOrMutatesActivityMembershipPrivateMemoryOrBlocksIdentityPermissions,
+            "Assistant catalogue Team visibility did not satisfy labelled horizontal All/Relevant/None group with selected primary and softer secondary buttons, visible-not-hover controls, sentence naming selection, presentation-only filtering preserving activity records/membership/private memory and independent identity configuration/conversation permissions, or persistence");
+
+        var each = new[] { "All", "Relevant", "None" };
+        foreach (var option in each)
+        {
+            var selected = await TeamAsync(new SpacesTeamVisibilityRequest("Select" + option, option)).ConfigureAwait(false);
+            Expect(selected.SelectedVisibility == option && selected.SpacesTeamVisibilitySectionDeclared &&
+                   selected.TeamVisibilityHorizontalLabelledAllRelevantNoneSelectedPrimarySentenceVisibleNotHoverSatisfied &&
+                   selected.FiltersPresentationPreservesActivityMembershipPrivateMemoryIdentityAndPermissionsIndependentSatisfied,
+                "Team visibility option " + option + " did not retain horizontal labelled All/Relevant/None selection and presentation-only semantics");
+        }
+
+        var wrong = await TeamAsync(new SpacesTeamVisibilityRequest("",
+            SelectedVisibility: "Sometimes", VisibilityOptions: [], Label: "",
+            SelectedChoiceFilledPrimaryOthersSofterSecondary: false,
+            SentenceBelowNamesCurrentSelection: false,
+            ButtonsRemainVisibleNotHoverOnly: false,
+            FiltersTeamMessagePresentation: false,
+            DoesNotRemoveConsequentialActivityRecords: false,
+            DoesNotChangeTeamMembership: false,
+            DoesNotShareAnotherAssistantPrivateMemory: false,
+            IdentityConfigurationAndConversationPermissionsAvailableIndependently: false,
+            PersistsAcrossCloseReopen: false)).ConfigureAwait(false);
+        Expect(!wrong.SpacesTeamVisibilitySectionDeclared &&
+               !wrong.TeamVisibilityHorizontalLabelledAllRelevantNoneSelectedPrimarySentenceVisibleNotHoverSatisfied &&
+               !wrong.FiltersPresentationPreservesActivityMembershipPrivateMemoryIdentityAndPermissionsIndependentSatisfied &&
+               wrong.TeamVisibilityMissingOptionsWrongSelectionHoverOnlyOrMutatesActivityMembershipPrivateMemoryOrBlocksIdentityPermissions,
+            "Blank/partial Team visibility fields or wrong selection/hover-only/mutating activity membership private memory or blocking identity/permissions were treated as valid");
+
+        return "Assistant catalogue Team message visibility: below identity management the catalogue shows a labelled horizontal group of All, Relevant and None buttons; selected choice is filled primary action while other two retain softer secondary treatment; a sentence below names the current selection; buttons remain visible (not hover-only). Choices filter team message presentation only: they do not remove consequential activity records, change team membership or share another Assistant's private memory; identity configuration and conversation permissions remain available independently of the selected visibility; selection persists across close/reopen. Validation certified";
+    }
+
+    private async Task<string> SpacesStudyOverviewCatalogueTopicsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SpacesStudyView> StudyAsync(SpacesStudyRequest request) =>
+            await rt.SpacesStudy.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await StudyAsync(new SpacesStudyRequest("OpenStudy")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Study overview, subject catalogue, topic import and topic management" &&
+               all.Action == "OpenStudy" && all.SubjectId == "subject-mathematics" &&
+               all.SubjectName == "Mathematics" && all.View == "Overview" &&
+               all.RetainedViews.SequenceEqual(
+                   ["Overview", "Subject workspace", "Topic/Revision Bank", "Study Session"],
+                   StringComparer.Ordinal) &&
+               all.SharedComposerBelowMainContent &&
+               all.ContextSidebar.SequenceEqual(
+                   ["Subjects", "My Progress", "Planner", "Revision Bank", "Recent conversations",
+                    "Revise These (up to 3 evidence-based)"], StringComparer.Ordinal) &&
+               all.ActionRow.SequenceEqual(
+                   ["Manage subjects | library icon", "Import topic structure | file-upload icon",
+                    "Prepare a test | clipboard/list icon"], StringComparer.Ordinal) &&
+               all.OverviewPanels.SequenceEqual(
+                   ["Weekly study time", "Recorded progress"], StringComparer.Ordinal) &&
+               all.OverviewBelow.SequenceEqual(
+                   ["Review next", "Upcoming assignments"], StringComparer.Ordinal) &&
+               all.ResponseSection.SequenceEqual(
+                   ["Presentation dropdown", "Study mode group"], StringComparer.Ordinal) &&
+               all.StudyModes.SequenceEqual(
+                   ["Learn | book icon", "Practise | pencil icon", "Test | clipboard/tick icon",
+                    "Review | circular-arrow icon"], StringComparer.Ordinal) &&
+               all.SelectedModeAccentTinted &&
+               all.WideModesCarryIconsNarrowOmitsIconsRetainingLabels &&
+               all.AnswerSourceGroupBelowModeGroup &&
+               all.ChangingModePreservesConversationTopicSourcesAndAnswerDraft &&
+               all.CatalogueHeading == "Your subjects" &&
+               all.CreateSubjectFilledPlusUpperRight && all.FindSubjectFullWidthBelowHeader &&
+               all.SubjectCardsRoundedTwoColumnsThenOneNarrow &&
+               all.SubjectCardNameAboveCourseReferenceTopicCountPillSourceVersion &&
+               all.OpenSubjectUpRightArrowAndUnfilledEditDetailsUnderneath &&
+               all.CreateSubjectPanel == "Course identity" &&
+               all.SubjectIdentityFields.SequenceEqual(
+                   ["Name", "Optional course/specification reference", "Optional source version",
+                    "Label/coverage explanation"], StringComparer.Ordinal) &&
+               all.SaveSubjectTickBeforeCancelBelowFields &&
+               all.UserEnteredLabelShownAsLabelNotOfficialCoverage &&
+               all.ImportPanel == "Review before adding topics" &&
+               all.HierarchyTextFieldLargeLabelledAtTopAndPreviewBelowWithEyeIcon &&
+               all.PreviewKeepsSuppliedTextVisibleAndAddsSectionTopicMappingTable &&
+               all.ImportMappings.SequenceEqual(
+                   ["Existing topic retained", "New user-defined topic"], StringComparer.Ordinal) &&
+               all.MappingUsesExplicitPills &&
+               all.ExplanatoryNoteFollowsTableThenFilledAddReviewedTopicsWithTick &&
+               all.CommitOnlyReviewedHierarchyPreservesExistingIdentitiesAttemptsResources &&
+               all.InvalidOrEmptyTextInlineIssueKeepsHierarchyNoCommit &&
+               all.TopicsHeading == "Topics" &&
+               all.SubjectNameAndTopicsHeadingAboveTableImportStructureRightFileUpload &&
+               all.TopicColumns.SequenceEqual(
+                   ["Section", "Topic", "Evidence", "Row actions"], StringComparer.Ordinal) &&
+               all.TopicRowActions.SequenceEqual(
+                   ["Rename", "Move", "Up arrow", "Down arrow", "Unlink"], StringComparer.Ordinal) &&
+               all.RowActionsAlwaysVisible && all.RenameAndMoveOpenFocusedDialogs &&
+               all.ArrowButtonsChangeDisplayedOrdering &&
+               all.UnlinkRemovesDisplayedSyllabusAppearanceRetainsIdentityEvidenceResources &&
+               all.AddTopicPanel == "Add a topic" &&
+               all.AddTopicFields.SequenceEqual(
+                   ["Topic name", "Optional Section"], StringComparer.Ordinal) &&
+               all.TopicNameRequired && all.AddTopicFilledPlusWrapsNarrow &&
+               all.NewOrImportedTopicsRemainNotAssessedUntilEvidence &&
+               all.SpacesStudySectionDeclared &&
+               all.StudyOverviewViewsSidebarActionRowResponsePanelModesChangePreservesSatisfied &&
+               all.SubjectCatalogueCreateIdentityLabelCoverageSearchCardsOpenEditSatisfied &&
+               all.ImportReviewHierarchyPreviewMappingPillsCommitInvalidIssueSatisfied &&
+               all.TopicManagementColumnsActionsRenameMoveArrowsUnlinkAddTopicNotAssessedSatisfied &&
+               !all.StudyOverviewViewsSidebarActionRowResponsePanelModesChangePreservesBroken &&
+               !all.SubjectCatalogueCreateIdentitySearchCardsOpenEditLabelCoverageBroken &&
+               !all.ImportReviewHierarchyPreviewMappingCommitInvalidIssueBroken &&
+               !all.TopicManagementColumnsActionsRenameMoveArrowsUnlinkAddTopicNotAssessedBroken,
+            "Study did not satisfy retained Overview/subject workspace/topic Revision Bank/Study Session with shared composer below; contextual sidebar Subjects/My Progress/Planner/Revision Bank/recent conversations/up to three evidence-based Revise These; Manage subjects library, Import topic structure file-upload, Prepare a test clipboard/list action row; Overview paired Weekly study time/Recorded progress with Review next/Upcoming assignments; Conversation Options Response Presentation dropdown then Learn/Practise/Test/Review rounded segmented group with book/pencil/clipboard-tick/circular-arrow icons on wide/omitted narrow retaining labels, accent selected mode, answer sources below, mode change preserving conversation/topic/sources/answer draft; Your subjects Create subject plus upper-right, full-width Find a subject below header, rounded two-column→one-narrow cards with bold name above course/reference/topic-count pill/source-version, Open subject up-right arrow + unfilled Edit details, Course identity Name/optional course-spec reference/optional source version stacked + label/coverage explanation, tick Save subject before Cancel, label not official coverage; Review before adding topics large hierarchy text top+eye Preview below keeping text visible and adding Section/Topic/Mapping table, explicit Existing/New pills, note then filled tick Add reviewed topics committing only reviewed hierarchy preserving identities/attempts/resources, invalid/empty inline issue keeping hierarchy before commit; Topics subject name/heading above table with Import structure file-upload right, Section/Topic/Evidence + always-visible Rename/Move/up/down/Unlink row actions, Rename/Move focused dialogs, arrows reorder, Unlink removes displayed appearance retaining identity/evidence/resources, Add a topic Topic name+optional Section beside filled plus wrapping narrow, name required, new/imported topics Not assessed until evidence");
+
+        var wrong = await StudyAsync(new SpacesStudyRequest("",
+            SubjectId: "", SubjectName: "", View: "", RetainedViews: [],
+            SharedComposerBelowMainContent: false, ContextSidebar: [], OverviewPanels: [],
+            OverviewBelow: [], ActionRow: [], ResponseSection: [], StudyModes: [],
+            SelectedModeAccentTinted: false,
+            WideModesCarryIconsNarrowOmitsIconsRetainingLabels: false,
+            AnswerSourceGroupBelowModeGroup: false,
+            ChangingModePreservesConversationTopicSourcesAndAnswerDraft: false,
+            CatalogueHeading: "", CreateSubjectFilledPlusUpperRight: false,
+            FindSubjectFullWidthBelowHeader: false,
+            SubjectCardsRoundedTwoColumnsThenOneNarrow: false,
+            SubjectCardNameAboveCourseReferenceTopicCountPillSourceVersion: false,
+            OpenSubjectUpRightArrowAndUnfilledEditDetailsUnderneath: false,
+            CreateSubjectPanel: "", SubjectIdentityFields: [],
+            SaveSubjectTickBeforeCancelBelowFields: false,
+            UserEnteredLabelShownAsLabelNotOfficialCoverage: false,
+            ImportPanel: "",
+            HierarchyTextFieldLargeLabelledAtTopAndPreviewBelowWithEyeIcon: false,
+            PreviewKeepsSuppliedTextVisibleAndAddsSectionTopicMappingTable: false,
+            ImportMappings: [], MappingUsesExplicitPills: false,
+            ExplanatoryNoteFollowsTableThenFilledAddReviewedTopicsWithTick: false,
+            CommitOnlyReviewedHierarchyPreservesExistingIdentitiesAttemptsResources: false,
+            InvalidOrEmptyTextInlineIssueKeepsHierarchyNoCommit: false,
+            TopicsHeading: "",
+            SubjectNameAndTopicsHeadingAboveTableImportStructureRightFileUpload: false,
+            TopicColumns: [], TopicRowActions: [], RowActionsAlwaysVisible: false,
+            RenameAndMoveOpenFocusedDialogs: false, ArrowButtonsChangeDisplayedOrdering: false,
+            UnlinkRemovesDisplayedSyllabusAppearanceRetainsIdentityEvidenceResources: false,
+            AddTopicPanel: "", AddTopicFields: [], TopicNameRequired: false,
+            AddTopicFilledPlusWrapsNarrow: false,
+            NewOrImportedTopicsRemainNotAssessedUntilEvidence: false)).ConfigureAwait(false);
+        Expect(!wrong.SpacesStudySectionDeclared &&
+               !wrong.StudyOverviewViewsSidebarActionRowResponsePanelModesChangePreservesSatisfied &&
+               !wrong.SubjectCatalogueCreateIdentityLabelCoverageSearchCardsOpenEditSatisfied &&
+               !wrong.ImportReviewHierarchyPreviewMappingPillsCommitInvalidIssueSatisfied &&
+               !wrong.TopicManagementColumnsActionsRenameMoveArrowsUnlinkAddTopicNotAssessedSatisfied &&
+               wrong.StudyOverviewViewsSidebarActionRowResponsePanelModesChangePreservesBroken &&
+               wrong.SubjectCatalogueCreateIdentitySearchCardsOpenEditLabelCoverageBroken &&
+               wrong.ImportReviewHierarchyPreviewMappingCommitInvalidIssueBroken &&
+               wrong.TopicManagementColumnsActionsRenameMoveArrowsUnlinkAddTopicNotAssessedBroken,
+            "Blank/partial Study fields or broken overview/views/sidebar/action row/response modes/preserve draft, catalogue/create identity/search/cards/open-edit/label coverage, import review/preview/mapping/commit/invalid issue, or topic columns/actions/rename-move-dialogs/arrows/unlink/add-topic/Not-assessed were treated as valid");
+
+        return "Study overview, subject catalogue, topic import and topic management: Study retains Overview, subject workspace, topic/Revision Bank and Study Session views with shared composer below main content; contextual sidebar includes Subjects, My Progress, Planner, Revision Bank, recent conversations and up to three evidence-based Revise These entries; compact action row places Manage subjects (library icon), Import topic structure (file-upload icon), Prepare a test (clipboard/list icon). Overview uses paired Weekly study time and Recorded progress panels with Review next and Upcoming assignments underneath. Conversation Options Response starts with Presentation dropdown then Learn/Practise/Test/Review rounded segmented group carrying book/pencil/clipboard-tick/circular-arrow icons on wider layouts, omitted on narrow while labels remain; selected mode accent-tinted; answer-source group below modes; changing mode preserves conversation, topic, sources and answer draft. Subjects opens Your subjects with filled plus Create subject upper-right and full-width Find a subject search below header; rounded subject cards two columns→one narrow with bold name above course/reference, topic-count pill and smaller source-version, Open subject up-right arrow and unfilled Edit details underneath; Create subject opens Course identity panel with Name, optional course/specification reference and optional source version stacked vertically then label/coverage explanation; tick Save subject before Cancel below fields; user-entered label shown as label not official syllabus coverage. Import structure opens Review before adding topics with large labelled hierarchy text field top and eye Preview below; preview keeps text visible and adds Section/Topic/Mapping table with explicit Existing topic retained or New user-defined topic pills; explanatory note then filled tick Add reviewed topics committing only reviewed hierarchy and preserving existing identities/attempts/resources; invalid/empty text shows inline issue beneath Preview keeping hierarchy for correction with no commit offered. Topic management places subject name and Topics heading above table with Import structure file-upload at right; columns Section/Topic/Evidence plus always-visible Rename/Move/up/down/Unlink row actions; Rename and Move open focused dialogs; arrows change displayed ordering; Unlink removes displayed syllabus appearance retaining identity/evidence/resource refs; Add a topic panel places Topic name and optional Section beside filled plus wrapping narrow; name required; new/imported topics remain Not assessed until attributed evidence. Validation certified";
+    }
+
+
+    private async Task<string> SpacesStudyAssessmentPracticeProgressRevisionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SpacesStudyAssessmentView> AssessAsync(SpacesStudyAssessmentRequest request) =>
+            await rt.SpacesStudyAssessment.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await AssessAsync(new SpacesStudyAssessmentRequest("OpenStudyAssessment")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Study assessment, attempt, evaluation recovery, practice, progress, source policy and Revision Bank" &&
+               all.Action == "OpenStudyAssessment" && all.SubjectId == "subject-mathematics" &&
+               all.SubjectName == "Mathematics" && all.AssessmentTitle == "Algebra check" &&
+               all.QuestionScope == "Linear equations and expressions" &&
+               all.PermittedAidSummary == "Calculator permitted; notes closed" &&
+               all.TimedAttemptLabelledRowCheckboxRight &&
+               all.EnablingTimedRevealsTimeLimitDirectlyBelow &&
+               all.AllowPauseSeparateCheckboxRow &&
+               all.SummaryIdentifiesFormsOwnerRubricSubmissionEvaluation &&
+               all.FilledStartWithPlayTriangleBeforeOpenFormsUpRightArrow &&
+               all.SelectingTestModeAloneStartsNoAttemptOrTimer &&
+               all.UnavailableCapabilitiesExplainedWhileQuestionsScopeRulesRubricReviewable &&
+               all.TimingStatusStripAboveQuestions &&
+               all.RoundedQuestionPanelsNumberAndTextBeforeAnswerWorkingTextarea &&
+               all.QuestionPanelsSideBySideWideStackNarrow &&
+               all.AttemptActions.SequenceEqual(
+                   ["Pause or Resume attempt (pause only when allowed; paused fields disabled; Resume with play triangle continues same attempt)",
+                    "Review submission | filled tick", "Return to Study"], StringComparer.Ordinal) &&
+               all.PauseOnlyWhenAllowedAndPausedFieldsDisabled &&
+               all.PausedActionBecomesResumeAttemptWithPlayTriangleAndContinuesSameAttempt &&
+               all.ReviewOpensCentredConfirmationUnansweredQuestionsCancelBeforeFilledSubmitAnswers &&
+               all.SubmissionRecordsAttemptOnceRetainsActualAnswersAndSameAttemptResolvesThroughStudyOrForms &&
+               all.ResultPanel == "Submission retained" &&
+               all.RoundedAwaitingEvaluationOrCompletedBadgeAboveQuestionAnswerSections &&
+               all.MarkingUnavailableWarningStatesNoScoreGradeProficiencyUpdate &&
+               all.EvaluationActions.SequenceEqual(
+                   ["Retry evaluation | circular-arrow icon", "Open in Forms | up-right arrow", "Back to Study"],
+                   StringComparer.Ordinal) &&
+               all.RetryRetainsExistingSubmissionNoNewAttemptNoInventedMarks &&
+               all.SelfConfidenceSeparateFromDemonstratedProficiency &&
+               all.UndefinedScoringPolicyRetainsRawEvidenceLeavesDerivedProficiencyAndDueDatesUnassigned &&
+               all.LearnExplanationSourceBackedExamplesProgressiveScaffoldingInConversation &&
+               all.PractiseRoundedQuestionPanelNumberUnansweredQuestionExpressionAnswerWorkingTextarea &&
+               all.PractiseActionRowUnfilledShowHintLightbulbLeftHintUseTextFilledCheckAnswerRight &&
+               all.PractiseActionsVisibleBeneathAnswerFieldAndKeyboardFocusOutline &&
+               all.QuestionSourcesRowLinkIconCompactFileReferencesImmediatelyBelowPanel &&
+               all.TopicEvidencePanelRecordedResultInspectAttemptsSlotAndSelfConfidenceLower &&
+               all.MobileTopicEvidenceLabelledDrawerXCloseWhileActivityBehind &&
+               all.SavingDraftSeparateFromSubmittingAttempt &&
+               all.SubmissionRetainsQuestionRubricRevisionWorkingSourcesHintsUsed &&
+               all.FeedbackIdentifiesObservedMistakeAndEvaluationBasis &&
+               all.LessonSolutionOrHintNotRecordedAsUnaidedAssessedSuccess &&
+               all.FailedEvaluatorRetainsSubmittedAttemptRecoveryOrMarkingReview &&
+               all.TrackerSubjectChipsBeneathHeaderWithPaperBuilderRightThenThreeSummaryCards &&
+               all.TrackerFindTopicSearchLeftCategoryStatusFiltersSlidersRight &&
+               all.TrackerColumns.SequenceEqual(
+                   ["Topic", "Current evidence", "Latest practice", "Review", "Open up-right icon always visible"],
+                   StringComparer.Ordinal) &&
+               all.TrackerRowsShowTopicCurrentEvidenceLatestPracticeReviewOpenUpRightAlwaysVisibleWithSubjectDate &&
+               all.ProficiencyLabels.SequenceEqual(
+                   ["Not assessed", "Needs work", "Developing", "Confident"], StringComparer.Ordinal) &&
+               all.ProficiencyPairsColourWithWrittenLabel &&
+               all.TopicDetailsExposeContributingAttemptsOrReviewEvents &&
+               all.SelfConfidenceChoices.SequenceEqual(
+                   ["Not sure", "Fairly sure", "Very sure"], StringComparer.Ordinal) &&
+               all.SelfConfidenceSelectedAccentTintedAndKeyboardFocusOutline &&
+               all.SelfConfidenceDoesNotDirectlySetProficiency &&
+               all.ProgressDistinguishesAssessedCoverageRecordedResultsReviewActivityFromTimeEngagement &&
+               all.ReviseThese.SequenceEqual(
+                   ["At most 3 eligible topics across all subjects with reason and subject context",
+                    "No untouched topics classified weak to fill places"], StringComparer.Ordinal) &&
+               all.ReviseTheseAtMostThreeEligibleAcrossAllSubjectsWithReasonContextNoUntouchedAsWeak &&
+               all.UnavailableDerivedPolicyRetainsRawEvidenceNoInventedLabelReviewDate &&
+               all.ResponseSectionOrder.SequenceEqual(
+                   ["Presentation dropdown", "Study mode group (Learn/Practise/Test/Review)",
+                    "Answer sources · permissions apply group"], StringComparer.Ordinal) &&
+               all.SourcePolicySegments.SequenceEqual(
+                   ["My sources only", "Wider knowledge allowed"], StringComparer.Ordinal) &&
+               all.SourcePolicyInsideFloatingPanelWhileQuestionSourceReferencesVisible &&
+               all.SourceSegmentsRoundedSoftFilledSelectedAccentTintedStrongerText &&
+               all.MySourcesOnlyRestrictsNextAnswerToAuthorisedCorpusAndIdentifiesInsufficientSupport &&
+               all.WiderKnowledgeDistinguishesSuppliedMaterialPermittedOutsideResearchGeneralExplanationNoNewAccess &&
+               all.SourceInspectionIdentifiesArtifactFileRevisionAndReadiness &&
+               all.UnreadableUnreadyOrRevokedSourceLeavesAnswerDraftAndEarlierProvenanceIntactExplainsMissingHoldsRetrievalOrEvaluation &&
+               all.RevisionCategories.SequenceEqual(
+                   ["Recommended", "All", "Flashcards", "Notes", "Papers", "Quizzes"], StringComparer.Ordinal) &&
+               all.CreateNewOptions.SequenceEqual(
+                   ["Describe a Resource", "Flashcard", "Quiz", "Document", "Presentation", "Canvas", "Board", "Other"],
+                   StringComparer.Ordinal) &&
+               all.RevisionBankCategoryRowSelectedAccentTintedCreateNewPlusRight &&
+               all.ResourceCardsOwnerAppIconUpperLeftEllipsisOptionsUpperRight &&
+               all.ResourceCardTitleTypeTopicMetadataReasonAboveOpeningActionUpRight &&
+               all.SuccessfulCreationAddsCanonicalArtifactReferenceCancellationFailureRetainsDraftNoPhantom &&
+               all.OpeningDefaultsOwnerViewerInteractorEditAndOpenInAppExplicit &&
+               all.RemoveFromBankDetachesCatalogueLinkWithoutDeletingSource &&
+               all.CardReviewExposesRevealFlipRecallRatingNextItemThroughDecksFlipAloneNotSuccessfulRecall &&
+               all.PlannerUsesSameStudyScheduleSchedulingReschedulingNotLearningCompletion &&
+               all.SpacesStudyAssessmentSectionDeclared &&
+               all.TestPreparationAssessmentRulesPanelTimedPauseSummaryStartOpenFormsNoAutoStartUnavailableSatisfied &&
+               all.AttemptTimingQuestionPanelsAnswerWorkingPauseResumeReviewSubmitOnceSameAttemptSatisfied &&
+               all.ResultRetainedBadgeQuestionAnswersMarkingWarningRetryFormsStudyNoInventMarksConfidenceRawPolicySatisfied &&
+               all.LearnPractiseActionsHintSourcesEvidenceDrawerDraftSeparateSubmissionFeedbackHintsNotUnaidedSuccessFailedEvaluatorSatisfied &&
+               all.TrackerChipsPaperBuilderCardsSearchFiltersRowsProficiencyEvidenceConfidenceProgressReviseTheseRawPolicySatisfied &&
+               all.SourcePolicyPanelSegmentsMySourcesWiderKnowledgeInspectionUnreadyDraftProvenanceHoldSatisfied &&
+               all.RevisionBankCategoriesCreateCardsOpenEditRemoveDecksReviewPlannerNoLearningCompletionSatisfied &&
+               !all.TestPreparationAssessmentRulesPanelBroken &&
+               !all.AttemptQuestionPanelsPauseResumeReviewSubmitSameAttemptBroken &&
+               !all.ResultRetainedBadgeWarningRetryConfidenceRawPolicyBroken &&
+               !all.LearnPractiseHintSourcesEvidenceDraftSubmissionFeedbackHintsUnaidedFailedEvaluatorBroken &&
+               !all.TrackerChipsSummarySearchFiltersRowsProficiencyEvidenceConfidenceProgressReviseThesePolicyBroken &&
+               !all.SourcePolicyOrderSegmentsInspectionUnreadyDraftProvenanceHoldBroken &&
+               !all.RevisionBankCategoriesCreateCardsOpenEditRemoveDecksReviewPlannerBroken,
+            "Study assessment did not satisfy Test preparation assessment rules panel title/scope/aid, timed attempt row with time-limit below, separate pause row, Forms owner/rubric/submission/evaluation summary, filled play start before Open Forms, Test mode no auto-start/timer, unavailable capabilities explained while scope/rules/rubric reviewable; attempt timing strip, rounded numbered question panels with Answer and working textarea side-by-side wide/stack narrow, Pause/Resume/Review/Return actions, Pause only when allowed and disabled fields with Resume continuing same attempt, centred review confirmation unanswered/Cancel-before-filled-Submit, submit once retaining answers same attempt; result Submission retained panel badge above question/answer sections, marking unavailable warning no score/grade/proficiency, Retry/Open Forms/Back to Study actions, retry no new attempt/invented marks, confidence separate, undefined policy raw/unassigned; Learn explanation/examples/scaffolding, Practise panel number/unanswered/question/expression/answer-working, unfilled Show a hint lightbulb + hint-use text + filled Check answer right, visible beneath field/focus outline, Question sources link/file refs below, Topic evidence result/Inspect attempts/confidence/mobile drawer X, draft separate from submission, submission retains question/rubric revision/working/sources/hints, feedback observed mistake/basis, hints not unaided success, failed evaluator retains/recovery; tracker subject chips/Paper Builder/three summary cards, Find a topic/search left and category/status sliders right, rows Topic/Current evidence/Latest practice/Review/always Open up-right plus context, proficiency Not assessed/Needs work/Developing/Confident paired colour+label, topic details attempts/events, confidence Not sure/Fairly sure/Very sure accent/focus not setting proficiency, progress distinguishes coverage/results/review from time/engagement, Revise These max 3 eligible across subjects with reason/context no untouched weak, unavailable policy raw; source policy Response Presentation > modes > Answer sources segments My sources only/Wider knowledge allowed rounded soft-filled selected accent/strong, controls in floating panel while question sources visible, My sources only restricts/identifies insufficient support, Wider distinguishes supplied/permitted outside/general without new access, inspection revision/readiness, unreadable/unready/revoked keeps draft/provenance explains/holds; Revision Bank categories Recommended/All/Flashcards/Notes/Papers/Quizzes accent selected + Create New plus right, cards owner icon upper-left ellipsis upper-right, title/type/topic/reason above opening up-right, Create New options Describe a Resource/Flashcard/Quiz/Document/Presentation/Canvas/Board/Other via owner services, success canonical ref/cancel-failure draft no phantom, opening owner viewer/interactor + explicit Edit/Open in App, Remove from Bank detaches link not source, Decks reveal/flip/recall rating/next item flip not recall, Planner same schedule scheduling not completion");
+
+        var wrong = await AssessAsync(new SpacesStudyAssessmentRequest("",
+            SubjectId: "", SubjectName: "", AssessmentTitle: "", QuestionScope: "", PermittedAidSummary: "",
+            TimedAttemptLabelledRowCheckboxRight: false,
+            EnablingTimedRevealsTimeLimitDirectlyBelow: false,
+            AllowPauseSeparateCheckboxRow: false,
+            SummaryIdentifiesFormsOwnerRubricSubmissionEvaluation: false,
+            FilledStartWithPlayTriangleBeforeOpenFormsUpRightArrow: false,
+            SelectingTestModeAloneStartsNoAttemptOrTimer: false,
+            UnavailableCapabilitiesExplainedWhileQuestionsScopeRulesRubricReviewable: false,
+            TimingStatusStripAboveQuestions: false,
+            RoundedQuestionPanelsNumberAndTextBeforeAnswerWorkingTextarea: false,
+            QuestionPanelsSideBySideWideStackNarrow: false,
+            AttemptActions: [], PauseOnlyWhenAllowedAndPausedFieldsDisabled: false,
+            PausedActionBecomesResumeAttemptWithPlayTriangleAndContinuesSameAttempt: false,
+            ReviewOpensCentredConfirmationUnansweredQuestionsCancelBeforeFilledSubmitAnswers: false,
+            SubmissionRecordsAttemptOnceRetainsActualAnswersAndSameAttemptResolvesThroughStudyOrForms: false,
+            ResultPanel: "", RoundedAwaitingEvaluationOrCompletedBadgeAboveQuestionAnswerSections: false,
+            MarkingUnavailableWarningStatesNoScoreGradeProficiencyUpdate: false,
+            EvaluationActions: [], RetryRetainsExistingSubmissionNoNewAttemptNoInventedMarks: false,
+            SelfConfidenceSeparateFromDemonstratedProficiency: false,
+            UndefinedScoringPolicyRetainsRawEvidenceLeavesDerivedProficiencyAndDueDatesUnassigned: false,
+            LearnExplanationSourceBackedExamplesProgressiveScaffoldingInConversation: false,
+            PractiseRoundedQuestionPanelNumberUnansweredQuestionExpressionAnswerWorkingTextarea: false,
+            PractiseActionRowUnfilledShowHintLightbulbLeftHintUseTextFilledCheckAnswerRight: false,
+            PractiseActionsVisibleBeneathAnswerFieldAndKeyboardFocusOutline: false,
+            QuestionSourcesRowLinkIconCompactFileReferencesImmediatelyBelowPanel: false,
+            TopicEvidencePanelRecordedResultInspectAttemptsSlotAndSelfConfidenceLower: false,
+            MobileTopicEvidenceLabelledDrawerXCloseWhileActivityBehind: false,
+            SavingDraftSeparateFromSubmittingAttempt: false,
+            SubmissionRetainsQuestionRubricRevisionWorkingSourcesHintsUsed: false,
+            FeedbackIdentifiesObservedMistakeAndEvaluationBasis: false,
+            LessonSolutionOrHintNotRecordedAsUnaidedAssessedSuccess: false,
+            FailedEvaluatorRetainsSubmittedAttemptRecoveryOrMarkingReview: false,
+            TrackerSubjectChipsBeneathHeaderWithPaperBuilderRightThenThreeSummaryCards: false,
+            TrackerFindTopicSearchLeftCategoryStatusFiltersSlidersRight: false,
+            TrackerColumns: [],
+            TrackerRowsShowTopicCurrentEvidenceLatestPracticeReviewOpenUpRightAlwaysVisibleWithSubjectDate: false,
+            ProficiencyLabels: [], ProficiencyPairsColourWithWrittenLabel: false,
+            TopicDetailsExposeContributingAttemptsOrReviewEvents: false,
+            SelfConfidenceChoices: [], SelfConfidenceSelectedAccentTintedAndKeyboardFocusOutline: false,
+            SelfConfidenceDoesNotDirectlySetProficiency: false,
+            ProgressDistinguishesAssessedCoverageRecordedResultsReviewActivityFromTimeEngagement: false,
+            ReviseThese: [], ReviseTheseAtMostThreeEligibleAcrossAllSubjectsWithReasonContextNoUntouchedAsWeak: false,
+            UnavailableDerivedPolicyRetainsRawEvidenceNoInventedLabelReviewDate: false,
+            ResponseSectionOrder: [], SourcePolicySegments: [],
+            SourcePolicyInsideFloatingPanelWhileQuestionSourceReferencesVisible: false,
+            SourceSegmentsRoundedSoftFilledSelectedAccentTintedStrongerText: false,
+            MySourcesOnlyRestrictsNextAnswerToAuthorisedCorpusAndIdentifiesInsufficientSupport: false,
+            WiderKnowledgeDistinguishesSuppliedMaterialPermittedOutsideResearchGeneralExplanationNoNewAccess: false,
+            SourceInspectionIdentifiesArtifactFileRevisionAndReadiness: false,
+            UnreadableUnreadyOrRevokedSourceLeavesAnswerDraftAndEarlierProvenanceIntactExplainsMissingHoldsRetrievalOrEvaluation: false,
+            RevisionCategories: [], CreateNewOptions: [],
+            RevisionBankCategoryRowSelectedAccentTintedCreateNewPlusRight: false,
+            ResourceCardsOwnerAppIconUpperLeftEllipsisOptionsUpperRight: false,
+            ResourceCardTitleTypeTopicMetadataReasonAboveOpeningActionUpRight: false,
+            SuccessfulCreationAddsCanonicalArtifactReferenceCancellationFailureRetainsDraftNoPhantom: false,
+            OpeningDefaultsOwnerViewerInteractorEditAndOpenInAppExplicit: false,
+            RemoveFromBankDetachesCatalogueLinkWithoutDeletingSource: false,
+            CardReviewExposesRevealFlipRecallRatingNextItemThroughDecksFlipAloneNotSuccessfulRecall: false,
+            PlannerUsesSameStudyScheduleSchedulingReschedulingNotLearningCompletion: false)).ConfigureAwait(false);
+        Expect(!wrong.SpacesStudyAssessmentSectionDeclared &&
+               wrong.TestPreparationAssessmentRulesPanelBroken &&
+               wrong.AttemptQuestionPanelsPauseResumeReviewSubmitSameAttemptBroken &&
+               wrong.ResultRetainedBadgeWarningRetryConfidenceRawPolicyBroken &&
+               wrong.LearnPractiseHintSourcesEvidenceDraftSubmissionFeedbackHintsUnaidedFailedEvaluatorBroken &&
+               wrong.TrackerChipsSummarySearchFiltersRowsProficiencyEvidenceConfidenceProgressReviseThesePolicyBroken &&
+               wrong.SourcePolicyOrderSegmentsInspectionUnreadyDraftProvenanceHoldBroken &&
+               wrong.RevisionBankCategoriesCreateCardsOpenEditRemoveDecksReviewPlannerBroken,
+            "Blank/partial Study assessment fields or broken test preparation, attempt/submission, result/evaluation recovery, lessons/practice/feedback, tracker/progress, source policy or Revision Bank safeguards were treated as valid");
+
+        return "Study assessment/practice/progress/Revision Bank: Prepare a test opens Assessment rules panel before attempt with assessment title, question scope and permitted-aid summary first; Timed attempt labelled row with checkbox right reveals Time limit below; Allow a pause separate checkbox row; summary identifies Forms owner, rubric and submission/evaluation; footer filled play start before Open Forms up-right arrow; selecting Test alone starts no attempt/timer; user explicitly starts; unavailable required capabilities explained while questions/scope/rules/rubric remain reviewable. Attempt has timing/status strip above rounded numbered question panels with question text then labelled Answer and working textarea, side-by-side wide/stack narrow; action row Pause/Resume attempt first, filled tick Review submission next, Return to Study last; Pause only when allowed, paused fields disabled and action becomes Resume attempt play triangle continuing same attempt; Review opens centred confirmation identifying unanswered questions with Cancel before filled Submit answers bottom-right; submission records attempt once retaining actual answers and same attempt resolves through Study or Forms. Result places submitted work in Submission retained panel with rounded Awaiting evaluation or completed badge above labelled question/answer sections; marking unavailable warning below answers says no score/grade/proficiency update recorded; action row Retry evaluation circular-arrow, Open in Forms up-right, Back to Study; Retry retains existing submission without new attempt/invented marks; self-reported confidence separate from demonstrated proficiency; undefined scoring policy retains raw evidence leaving derived proficiency/due dates unassigned. Learn presents explanation/source-backed examples/progressive scaffolding in conversation; Practise places rounded question panel wider left with number/unanswered state, question/expression, labelled answer-and-working textarea; action row unfilled Show a hint lightbulb left with hint-use text and filled Check answer right arrow right, visible beneath answer field with focus outline; Question sources row link icon/compact file references immediately below; adjacent Topic evidence panel recorded result/Inspect attempts with lower self-confidence; mobile opens labelled Topic evidence drawer from panel controls with X close while activity behind; saving draft separate from submitting attempt; submission retains question/rubric revision, working, sources, hints used; feedback identifies observed mistake/evaluation basis; reading lesson/viewing solution/using hint not recorded as unaided assessed success; failed evaluator retains submitted attempt and exposes recovery/marking review. Tracker places subject chips with Paper Builder right and Confident/Developing/Needs work summary cards; Find a topic/search icon left and category/status filters sliders right; rows Topic/Current evidence/Latest practice/Review with always-visible Open up-right icon and subject/date context; proficiency Not assessed/Needs work/Developing/Confident pairs colour with written label; topic details expose contributing attempts/review events; Study Session evidence pane Not sure/Fairly sure/Very sure separate self-confidence row accent-tinted/focus outline not directly setting proficiency; Progress distinguishes assessed coverage/recorded results/review activity from time/engagement; Revise These at most three eligible topics across all subjects with reason/subject context and no untouched weak filling; unavailable derived policy retains raw evidence without invented label/review date. Source policy Response section presents Presentation dropdown then Learn/Practise/Test/Review group then separate Answer sources · permissions apply group with My sources only/Wider knowledge allowed segments in rounded soft-filled container, selected accent-tinted/stronger text; controls in floating panel while question-source references remain in conversation; My sources only restricts next applicable answer to selected authorised corpus and identifies insufficient support; Wider knowledge allowed distinguishes supplied material, permitted outside research and general explanation without granting web/account access; inspection identifies artifact/file revision/readiness; unreadable/unready/revoked source keeps answer draft and earlier provenance, explains missing material, holds affected retrieval/evaluation until eligible basis. Revision Bank shows Recommended/All/Flashcards/Notes/Papers/Quizzes horizontal row with selected accent-tinted and Create New plus right; resource cards owner-app icon upper-left, always-visible ellipsis options upper-right, title/type/topic/recommendation reason above labelled opening action up-right arrow; Create New offers Describe a Resource, Flashcard, Quiz, Document, Presentation, Canvas, Board, Other via supported owner services; success adds canonical artifact reference, cancellation/failure retains draft with no phantom resource; opening defaults owner viewer/interactor with explicit Edit/Open in App; Remove from Bank detaches catalogue link without deleting source; card review exposes reveal/flip, recall rating, next-item through Decks with flip alone not successful recall; Planner uses same Study schedule and scheduling/rescheduling not learning completion. Validation certified";
+    }
 
     private async Task<string> McpConnectorsAsync()
     {

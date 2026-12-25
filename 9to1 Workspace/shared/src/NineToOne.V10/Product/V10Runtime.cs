@@ -343,6 +343,37 @@ public sealed class V10Runtime
         StorySteps = new StoryStepsService();
         StoryRoutes = new StoryRoutesService();
         StoryReader = new StoryReaderService();
+        Train = new TrainService();
+        TrainRun = new TrainRunService();
+        TrainReviewFeedback = new TrainReviewFeedbackService();
+        VoiceVision = new VoiceVisionService();
+        VoiceVisionModes = new VoiceVisionModesService();
+        VoiceVisionSources = new VoiceVisionSourcesService();
+        VoiceVisionContinuity = new VoiceVisionContinuityService();
+        StandardCatalogue = new StandardCatalogueService();
+        StandardCatalogueNavigation = new StandardCatalogueNavigationService();
+        HavenHost = new HavenHostService();
+        HavenTabs = new HavenTabsService();
+        HavenAddressRow = new HavenAddressRowService();
+        HavenBrowserContent = new HavenBrowserContentService();
+        HavenBrowserTools = new HavenBrowserToolsService();
+        HavenInspector = new HavenInspectorService();
+        HavenNewTabSidebar = new HavenNewTabSidebarService();
+        HavenExploreNewTab = new HavenExploreNewTabService();
+        HavenDashboard = new HavenDashboardService();
+        HavenDashboardCustomisation = new HavenDashboardCustomisationService();
+        HavenBriefing = new HavenBriefingService();
+        HavenAppsHubs = new HavenAppsHubsService();
+        HavenLibrary = new HavenLibraryService();
+        HavenHostMenus = new HavenHostMenusService();
+        SpacesExperience = new SpacesExperienceService();
+        SpacesCoreChat = new SpacesCoreChatService();
+        SpacesChatTemporary = new SpacesChatTemporaryService();
+        SpacesAgentWorkspace = new SpacesAgentWorkspaceService();
+        SpacesAssistant = new SpacesAssistantService();
+        SpacesTeamVisibility = new SpacesTeamVisibilityService();
+        SpacesStudy = new SpacesStudyService();
+        SpacesStudyAssessment = new SpacesStudyAssessmentService();
     }
 
     public string DataDirectory => _dataDirectory;
@@ -650,6 +681,37 @@ public sealed class V10Runtime
     public IStoryStepsService StorySteps { get; }
     public IStoryRoutesService StoryRoutes { get; }
     public IStoryReaderService StoryReader { get; }
+    public ITrainService Train { get; }
+    public ITrainRunService TrainRun { get; }
+    public ITrainReviewFeedbackService TrainReviewFeedback { get; }
+    public IVoiceVisionService VoiceVision { get; }
+    public IVoiceVisionModesService VoiceVisionModes { get; }
+    public IVoiceVisionSourcesService VoiceVisionSources { get; }
+    public IVoiceVisionContinuityService VoiceVisionContinuity { get; }
+    public IStandardCatalogueService StandardCatalogue { get; }
+    public IStandardCatalogueNavigationService StandardCatalogueNavigation { get; }
+    public IHavenHostService HavenHost { get; }
+    public IHavenTabsService HavenTabs { get; }
+    public IHavenAddressRowService HavenAddressRow { get; }
+    public IHavenBrowserContentService HavenBrowserContent { get; }
+    public IHavenBrowserToolsService HavenBrowserTools { get; }
+    public IHavenInspectorService HavenInspector { get; }
+    public IHavenNewTabSidebarService HavenNewTabSidebar { get; }
+    public IHavenExploreNewTabService HavenExploreNewTab { get; }
+    public IHavenDashboardService HavenDashboard { get; }
+    public IHavenDashboardCustomisationService HavenDashboardCustomisation { get; }
+    public IHavenBriefingService HavenBriefing { get; }
+    public IHavenAppsHubsService HavenAppsHubs { get; }
+    public IHavenLibraryService HavenLibrary { get; }
+    public IHavenHostMenusService HavenHostMenus { get; }
+    public ISpacesExperienceService SpacesExperience { get; }
+    public ISpacesCoreChatService SpacesCoreChat { get; }
+    public ISpacesChatTemporaryService SpacesChatTemporary { get; }
+    public ISpacesAgentWorkspaceService SpacesAgentWorkspace { get; }
+    public ISpacesAssistantService SpacesAssistant { get; }
+    public ISpacesTeamVisibilityService SpacesTeamVisibility { get; }
+    public ISpacesStudyService SpacesStudy { get; }
+    public ISpacesStudyAssessmentService SpacesStudyAssessment { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
     public Scope OwnerScope { get; private set; } = new("local", "main", "user:jacob");

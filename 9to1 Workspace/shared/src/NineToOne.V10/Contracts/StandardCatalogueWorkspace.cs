@@ -1,0 +1,73 @@
+namespace NineToOne.V10.Contracts;
+
+/// <summary>Standard catalogue hub and application ownership contracts.</summary>
+public sealed record StandardCatalogueRequest(
+    string Action = "OpenCatalogue",
+    string SelectedHub = "Agent",
+    IReadOnlyList<string>? Hubs = null,
+    IReadOnlyList<string>? AgentApplications = null,
+    IReadOnlyList<string>? CoreSpaces = null,
+    IReadOnlyList<string>? SpacesScopes = null,
+    bool AgentContainsSpacesVoiceTrain = true,
+    bool EightCoreSpacesIncludeChatAgentAssistantStudyResearchShoppingTranslateRoleplay = true,
+    bool AgentReplacesFormerTasksAndRoleplayReplacesExperiences = true,
+    bool SpaceIsConfigurationNotAdditionalAppInstallation = true,
+    IReadOnlyList<string>? BuildApplications = null,
+    string PrototypePlacement = "Embedded Build capability",
+    IReadOnlyList<string>? ConnectedProjectViews = null,
+    IReadOnlyList<string>? IndependentDocumentExecutionApps = null,
+    bool BuildContainsCodeSitesDataStacksGamesVirtualDeviceTerminal = true,
+    bool PrototypeEmbeddedNotSeparateApp = true,
+    bool ConnectedViewsForCodeSitesStacks = true,
+    bool RemainingAppsRetainOwnDocumentExecutionModels = true,
+    IReadOnlyList<string>? OrganiseApplications = null,
+    IReadOnlyList<string>? ConnectOwnedRoutes = null,
+    IReadOnlyList<string>? LegacyRouteResolutions = null,
+    bool OrganiseContainsConnectPlannerFilesAutomationsMapsProjectorLauncherCollection = true,
+    bool ConnectOwnsMailAndMessages = true,
+    bool MailOrShelfRoutesResolveToConnectOrCollectionWithoutSecondOwner = true,
+    bool ProjectorAndLauncherRetainPlatformAvailabilityRequirements = true,
+    string Message = "Standard catalogue hubs and applications");
+
+public interface IStandardCatalogueService
+{
+    Task<StandardCatalogueView> ApplyAsync(StandardCatalogueRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+}
+
+public sealed record StandardCatalogueView(
+    string SectionHeading,
+    string Action,
+    string SelectedHub,
+    IReadOnlyList<string> Hubs,
+    IReadOnlyList<string> AgentApplications,
+    IReadOnlyList<string> CoreSpaces,
+    IReadOnlyList<string> SpacesScopes,
+    bool AgentContainsSpacesVoiceTrain,
+    bool EightCoreSpacesIncludeChatAgentAssistantStudyResearchShoppingTranslateRoleplay,
+    bool AgentReplacesFormerTasksAndRoleplayReplacesExperiences,
+    bool SpaceIsConfigurationNotAdditionalAppInstallation,
+    IReadOnlyList<string> BuildApplications,
+    string PrototypePlacement,
+    IReadOnlyList<string> ConnectedProjectViews,
+    IReadOnlyList<string> IndependentDocumentExecutionApps,
+    bool BuildContainsCodeSitesDataStacksGamesVirtualDeviceTerminal,
+    bool PrototypeEmbeddedNotSeparateApp,
+    bool ConnectedViewsForCodeSitesStacks,
+    bool RemainingAppsRetainOwnDocumentExecutionModels,
+    IReadOnlyList<string> OrganiseApplications,
+    IReadOnlyList<string> ConnectOwnedRoutes,
+    IReadOnlyList<string> LegacyRouteResolutions,
+    bool OrganiseContainsConnectPlannerFilesAutomationsMapsProjectorLauncherCollection,
+    bool ConnectOwnsMailAndMessages,
+    bool MailOrShelfRoutesResolveToConnectOrCollectionWithoutSecondOwner,
+    bool ProjectorAndLauncherRetainPlatformAvailabilityRequirements,
+    bool StandardCatalogueSectionDeclared,
+    bool AgentHubAppsCoreSpacesScopeAndNoExtraInstallationSatisfied,
+    bool BuildHubAppsPrototypeEmbeddedConnectedViewsAndOwnModelsSatisfied,
+    bool OrganiseHubAppsConnectRoutesLegacyResolutionPlatformAvailabilitySatisfied,
+    bool AgentMissingAppsOrCoreSpacesFormerNamesOrSpaceIsExtraApp,
+    bool BuildMissingAppsPrototypeSeparateConnectedViewsOrOwnModelsDropped,
+    bool OrganiseMissingAppsConnectRoutesLegacySecondOwnerOrPlatformAvailabilityIgnored,
+    string Message,
+    DateTimeOffset At);

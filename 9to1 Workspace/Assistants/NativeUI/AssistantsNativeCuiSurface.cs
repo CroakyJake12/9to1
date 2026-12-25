@@ -71,7 +71,8 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
         IAssistantsNativeOriginalDevelopmentRoute? developmentRoute = null,
         IAssistantMemoryManagementController? memoryManagement = null, string? memoryUnavailableReason = null,
         IAssistantMiniComputerController? miniComputerManagement = null, string? miniComputerUnavailableReason = null,
-        IAssistantUcmlFilePicker? ucmlFilePicker = null)
+        IAssistantUcmlFilePicker? ucmlFilePicker = null,
+        IAssistantsV10ContractSource? v10Contract = null)
     {
         _controller = controller ?? throw new ArgumentNullException(nameof(controller));
         _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
@@ -92,7 +93,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             if (_miniComputerManagement is not null && !_miniComputerManagement.IsOriginalCanonicalBridge(_controller.OriginalCanonicalBridge))
                 throw new InvalidOperationException("Mini Computer must borrow this SAME canonical Assistant bridge.");
             DemandCurrent();
-            _bindings = new(DispatchAsync, PublishSynchronous, () => !IsRetiring, _developmentRoute is not null);
+            _bindings = new(DispatchAsync, PublishSynchronous, () => !IsRetiring, _developmentRoute is not null, v10Contract);
             _bindings.HasSecondaryConversationArchiveOwner = _controller.HasSecondaryConversationArchiveOwner;
             _bindings.ConfigureOriginalCapabilityInitializationSource(_controller.HasOriginalConfiguredCapabilityInitializationSource);
             _migrationBindings = new(_migration is not null, _migrationUnavailableReason, DispatchMigrationAsync, PublishSynchronous, () => !IsRetiring);

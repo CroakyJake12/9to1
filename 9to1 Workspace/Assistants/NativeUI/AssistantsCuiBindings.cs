@@ -48,14 +48,17 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     private long _projectSearchRevision;
     private long _publishedProjectSearchRevision = -1;
     private volatile bool _revoked;
+    private readonly IAssistantsV10ContractSource? _v10Contract;
 
     public AssistantsCuiBindings(Func<string, object?, CancellationToken, ValueTask> dispatch,
-        Action<Action> publish, Func<bool> isCurrent, bool hasOriginalDevelopmentRoute = false)
+        Action<Action> publish, Func<bool> isCurrent, bool hasOriginalDevelopmentRoute = false,
+        IAssistantsV10ContractSource? v10Contract = null)
     {
         _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
         _publish = publish ?? throw new ArgumentNullException(nameof(publish));
         _isCurrent = isCurrent ?? throw new ArgumentNullException(nameof(isCurrent));
         _hasDevelopmentRoute = hasOriginalDevelopmentRoute;
+        _v10Contract = v10Contract;
         _values.PropertyChanged += (_, args) => { if (Current) PropertyChanged?.Invoke(this, args); };
         Refresh();
     }
@@ -350,6 +353,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         "assistants.open" or "assistants.conversation.open" or "assistants.refresh" or "assistants.work.refresh" => !Busy,
         "assistants.home" or "assistants.legacy.open" => !Busy && !_streaming,
         "assistants.configuration.back" => _draft?.IsDirty != true && !Busy,
+        "assistants.v10.refresh" => _v10Contract is not null && !Busy,
         "assistants.model.refresh" => CanRefreshConversationModels,
         "assistants.model.choose" => !_streaming && !Busy && _snapshot.Models.Count != 0,
         "assistants.computer.open" => _snapshot.ConversationBinding is not null && !Busy && !_streaming,
@@ -363,6 +367,8 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         if (!IsCurrentOriginalRepeatAction(command, parameter)) return ValueTask.CompletedTask;
         if (IsActionAvailable(command) != true)
             return ValueTask.FromException(new InvalidOperationException("This Assistant action is unavailable."));
+        if (command == "assistants.v10.refresh")
+            return RefreshV10ContractAsync(cancellationToken);
         if (command == "assistants.spaces.browse" && !ReferenceEquals(parameter, _spaceNavigationTarget))
             return ValueTask.CompletedTask;
         if (command is "assistants.workspace.toggle" or "assistants.workspace.close"
@@ -406,6 +412,64 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
             return ValueTask.CompletedTask;
         }
         return _dispatch(command, parameter, cancellationToken);
+    }
+
+    private async ValueTask RefreshV10ContractAsync(CancellationToken cancellationToken)
+    {
+        if (_v10Contract is null) return;
+        try
+        {
+            var projection = await _v10Contract.RefreshAsync("RefreshAssistantHome", cancellationToken);
+            PublishV10Projection(projection);
+        }
+        catch (OperationCanceledException)
+        {
+            _publish(() => Refresh());
+        }
+        catch (Exception failure)
+        {
+            _publish(() =>
+            {
+                Set("V10AssistantAvailable", true);
+                Set("V10AssistantStatus", "V10 Assistant contract refresh failed: " + failure.Message);
+                Set("V10AssistantOutcome", "Previous Assistant UI remains available; retry refresh after resolving the failure.");
+                Set("CanRefreshV10Assistant", true);
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+            });
+        }
+    }
+
+    private void PublishV10Projection(AssistantsV10ContractProjection? projection)
+    {
+        _publish(() =>
+        {
+            if (projection is { Available: true })
+            {
+                Set("V10AssistantAvailable", true);
+                Set("V10AssistantStatus", projection.Status);
+                Set("V10AssistantCatalogue", projection.Catalogue);
+                Set("V10AssistantConversation", projection.Conversation);
+                Set("V10AssistantConfiguration", projection.Configuration);
+                Set("V10AssistantProactivity", projection.Proactivity);
+                Set("V10AssistantLifecycle", projection.Lifecycle);
+                Set("V10AssistantSecondaryConversations", projection.SecondaryConversations);
+                Set("V10AssistantOutcome", projection.Outcome);
+            }
+            else
+            {
+                Set("V10AssistantAvailable", _v10Contract is not null);
+                Set("V10AssistantStatus", "V10 Assistant contract owner is unavailable in this session.");
+                Set("V10AssistantCatalogue", string.Empty);
+                Set("V10AssistantConversation", string.Empty);
+                Set("V10AssistantConfiguration", string.Empty);
+                Set("V10AssistantProactivity", string.Empty);
+                Set("V10AssistantLifecycle", string.Empty);
+                Set("V10AssistantSecondaryConversations", string.Empty);
+                Set("V10AssistantOutcome", string.Empty);
+            }
+            Set("CanRefreshV10Assistant", _v10Contract is not null && !Busy);
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+        });
     }
 
     private bool Busy => _conversationSearchBusy || _branchBusy || _attachmentBusy || _snapshot.IsLoading || _snapshot.IsSaving || _configurationInitializationBusy || _configurationModelsBusy;
@@ -566,6 +630,17 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         var selected = _snapshot.SelectedAssistant;
         var configuration = _draft?.Configuration;
         var usable = !_unavailable && Current && !_snapshot.IsRetiring;
+        var v10 = _v10Contract?.Projection;
+        Set("V10AssistantAvailable", _v10Contract is not null && (v10 is null || v10.Available));
+        Set("V10AssistantStatus", v10?.Status ?? (_v10Contract is null ? string.Empty : "Canonical V10 Assistant contract has not loaded yet. Open or refresh this page."));
+        Set("V10AssistantCatalogue", v10?.Catalogue ?? string.Empty);
+        Set("V10AssistantConversation", v10?.Conversation ?? string.Empty);
+        Set("V10AssistantConfiguration", v10?.Configuration ?? string.Empty);
+        Set("V10AssistantProactivity", v10?.Proactivity ?? string.Empty);
+        Set("V10AssistantLifecycle", v10?.Lifecycle ?? string.Empty);
+        Set("V10AssistantSecondaryConversations", v10?.SecondaryConversations ?? string.Empty);
+        Set("V10AssistantOutcome", v10?.Outcome ?? string.Empty);
+        Set("CanRefreshV10Assistant", _v10Contract is not null && usable && !Busy);
         Set("CanReviewLegacy", IsActionAvailable("assistants.legacy.open") == true);
         Set("CanInspectMemory", IsActionAvailable("assistants.memory.open") == true); Set("ShowMemory", _route == "memory"); Set("ShowMiniComputer", _route == "mini-computer");
         Set("ShowLegacyMigration", _route == "migration");
