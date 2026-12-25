@@ -340,6 +340,7 @@ public sealed class VerificationRunner
         await Add(checks, "haven.tab-row-composition-behaviour", HavenTabRowCompositionBehaviourAsync).ConfigureAwait(false);
         await Add(checks, "haven.address-row-composition-behaviour", HavenAddressRowCompositionBehaviourAsync).ConfigureAwait(false);
         await Add(checks, "haven.browser-content-page-controls", HavenBrowserContentPageControlsAsync).ConfigureAwait(false);
+        await Add(checks, "haven.browser-tools-history-bookmarks", HavenBrowserToolsHistoryBookmarksAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -56315,6 +56316,162 @@ public sealed class VerificationRunner
         v.EngineSelectionMissingRealBackendsKindsConsequenceWrongOrFailureLosesUrlRecovery &&
         v.SplitViewMissingPairDividerActiveScrollKeyboardResizeOrLeaveDuplicates &&
         v.UnavailableBrowserMissingAddressReasonRoutesNativeBrokenCrashAsLoadOrUnboundedReload;
+
+    private async Task<string> HavenBrowserToolsHistoryBookmarksAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenBrowserToolsView> ToolsAsync(HavenBrowserToolsRequest request) =>
+            await rt.HavenBrowserTools.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ToolsAsync(new HavenBrowserToolsRequest("OpenBrowserTools")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven browser tools, history and bookmarks" &&
+               all.Action == "OpenBrowserTools" &&
+               all.TabId == "tab-3" &&
+               all.ActiveContext == "tab-3 https://example.org/article (Work profile)" &&
+               all.MenuPresentation == "Compact floating menu anchored to profile/menu area" &&
+               all.MenuItems.SequenceEqual(
+                   ["Engine", "Developer tools", "New tab", "History", "Bookmarks", "Reload page", "Browser settings"],
+                   StringComparer.Ordinal) &&
+               all.MenuGroups.SequenceEqual(
+                   ["Page controls: Engine, Reload page", "Tabs and tools: New tab, Developer tools",
+                    "History and bookmarks: History, Bookmarks", "Settings: Browser settings"],
+                   StringComparer.Ordinal) &&
+               all.SubmenuRows.SequenceEqual(
+                   ["Engine", "Developer tools", "History", "Bookmarks"], StringComparer.Ordinal) &&
+               all.RowsHaveLeadingLineIconsAndReadableLabels &&
+               all.TrailingChevronsOnlyWhenSubmenu &&
+               all.SubmenuOriginalTabContext == "Retains original active tab context tab-3 https://example.org/article" &&
+               all.SubmenuBackArrowHeading && all.ArrowKeysMoveEnabledRows &&
+               all.EnterOrSpaceActivates &&
+               all.EscapeClosesCurrentLevelThenReturnsFocusToTrigger &&
+               all.MenuFitsViewportAndScrollsInternally &&
+               all.HistoryPreviewEntries.SequenceEqual(["Example Article", "YouTube"], StringComparer.Ordinal) &&
+               all.ViewHistoryAction == "View history" &&
+               all.HistoryEntries.SequenceEqual(
+                   ["https://example.org/article | Example Article | Today 10:42 | tab-3",
+                    "https://youtube.com | YouTube | Today 10:30 | tab-1"],
+                   StringComparer.Ordinal) &&
+               all.HistoryRowsIdentifyDestinationAndVisitTime &&
+               all.HistorySearchRetainedHistory &&
+               all.OpenHistoryEntryUsesDeclaredTabContext &&
+               all.EmptyHistoryMessage == "No browsing history for this profile" &&
+               all.EmptyHistoryShowsClearMessageNoDemoEntries &&
+               all.ClearHistoryTimeRange == "Last hour" &&
+               all.ClearHistoryReview == "Clear browsing history for Last hour in Work profile: 2 history records" &&
+               all.CancelClearRetainsRecords &&
+               all.ClearPreservesBookmarksDownloadsDocumentsAndOtherProfiles &&
+               all.FailedClearRemainingRecords == "1 history record remains: https://example.org/article" &&
+               all.FailedClearStatesWhichRecordsRemain &&
+               all.BookmarkPreviewLayout == "Current-page action above saved entries; Manage bookmarks below" &&
+               all.CurrentPageBookmarkAction == "Remove this bookmark" &&
+               all.BookmarkedEntries.SequenceEqual(
+                   ["Example Article — https://example.org/article",
+                    "Missing target — app://Write/missing (Repair or Remove)"],
+                   StringComparer.Ordinal) &&
+               all.ManageBookmarksAction == "Manage bookmarks" &&
+               all.CurrentPageActionSyncedWithAddressStar &&
+               all.MissingTargetBookmarkRemainsIdentifiableWithRepairOrRemove &&
+               all.BookmarkRows.SequenceEqual(
+                   ["Example Article | https://example.org/article | Remove",
+                    "Missing target | app://Write/missing | Remove"],
+                   StringComparer.Ordinal) &&
+               all.RenameBookmarkLabel == "Rename label keeps target https://example.org/article" &&
+               all.BookmarkRowsShowTitleDestinationIndependentRemoveControl &&
+               all.RenamingPreservesSavedTarget &&
+               all.ReorderingHasVisibleDragAndMoveActions &&
+               all.RemovingBookmarkDoesNotDeleteTargetDocumentOrWebsiteData &&
+               all.ManagerAuthenticationIsolation == "History and Bookmarks never transplant source-tab authentication into another browser profile" &&
+               all.InaccessibleNativeArtifact == "app://Write/missing uses owner's normal denied state" &&
+               all.NoAuthenticationTransplantAcrossProfiles &&
+               all.InaccessibleNativeArtifactUsesOwnerDeniedState &&
+               all.ClosingManagerRestoresPreviousTabFocusOrLeavesOwnHostTab &&
+               all.ClosingManagerResult == "Panel restores previous tab focus; host-tab manager remains its own tab" &&
+               all.HavenBrowserToolsSectionDeclared && toolsAll(all) && toolsClean(all),
+            "Haven browser tools did not satisfy compact floating profile/menu-anchored menu with Engine/Developer tools/New tab/History/Bookmarks/Reload page/Browser settings separated into Atlas groups/leading line icons/readable labels/trailing chevrons only for submenus, submenu navigation retaining original tab context/back-arrow heading/arrow keys among enabled rows/Enter-Space/Escape closes level then returns trigger focus/viewport fit internal scroll, History preview recent titles+View history/history screen destination+visit time/search retained history/declared tab context/clear empty message no demo entries as real visits, Clear history scope review time range+profile/history records/cancel retains/preserves bookmarks downloads documents other profiles/failed clear states remaining records, Bookmarks preview current-page Bookmark/Remove action above saved entries+Manage bookmarks below/current-page action synchronized with address star/missing-target bookmark identifiable with repair-remove, bookmark management title+destination+independently focusable remove/rename preserves target/visible drag and move actions/remove target document/website data non-destructive, or manager context retention no auth transplant across profiles/owner normal denied state for inaccessible native artifact/closing restores previous tab focus or leaves own host tab");
+
+        var wrong = await ToolsAsync(new HavenBrowserToolsRequest("",
+            TabId: "",
+            ActiveContext: "",
+            MenuPresentation: "",
+            MenuItems: [],
+            MenuGroups: [],
+            SubmenuRows: [],
+            RowsHaveLeadingLineIconsAndReadableLabels: false,
+            TrailingChevronsOnlyWhenSubmenu: false,
+            SubmenuOriginalTabContext: "",
+            SubmenuBackArrowHeading: false,
+            ArrowKeysMoveEnabledRows: false,
+            EnterOrSpaceActivates: false,
+            EscapeClosesCurrentLevelThenReturnsFocusToTrigger: false,
+            MenuFitsViewportAndScrollsInternally: false,
+            HistoryPreviewEntries: [],
+            ViewHistoryAction: "",
+            HistoryEntries: [],
+            HistoryRowsIdentifyDestinationAndVisitTime: false,
+            HistorySearchRetainedHistory: false,
+            OpenHistoryEntryUsesDeclaredTabContext: false,
+            EmptyHistoryMessage: "",
+            EmptyHistoryShowsClearMessageNoDemoEntries: false,
+            ClearHistoryTimeRange: "",
+            ClearHistoryReview: "",
+            CancelClearRetainsRecords: false,
+            ClearPreservesBookmarksDownloadsDocumentsAndOtherProfiles: false,
+            FailedClearRemainingRecords: "",
+            FailedClearStatesWhichRecordsRemain: false,
+            BookmarkPreviewLayout: "",
+            CurrentPageBookmarkAction: "",
+            BookmarkedEntries: [],
+            ManageBookmarksAction: "",
+            CurrentPageActionSyncedWithAddressStar: false,
+            MissingTargetBookmarkRemainsIdentifiableWithRepairOrRemove: false,
+            BookmarkRows: [],
+            RenameBookmarkLabel: "",
+            BookmarkRowsShowTitleDestinationIndependentRemoveControl: false,
+            RenamingPreservesSavedTarget: false,
+            ReorderingHasVisibleDragAndMoveActions: false,
+            RemovingBookmarkDoesNotDeleteTargetDocumentOrWebsiteData: false,
+            ManagerAuthenticationIsolation: "",
+            InaccessibleNativeArtifact: "",
+            NoAuthenticationTransplantAcrossProfiles: false,
+            InaccessibleNativeArtifactUsesOwnerDeniedState: false,
+            ClosingManagerRestoresPreviousTabFocusOrLeavesOwnHostTab: false,
+            ClosingManagerResult: ""))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.ActiveContext.Length == 0 &&
+               !toolsAll(wrong) && toolsRejected(wrong),
+            "Blank/partial browser tools fields or prohibited missing anchored menu/items/groups/icons/wrong chevrons, lost submenu tab context/back arrow/keyboard/Escape focus/viewport scroll, missing history preview/view history/rows/time/search/context/empty or demo entries as real visits, missing clear scope review/cancel preservation/failed remaining records, wrong bookmark preview order/missing action or star sync/saved entries/manage/unidentified missing target, missing bookmark title-destination-remove focus/rename retarget/reorder drag-move/remove deleting target, or transplanted authentication/wrong denied state/close losing focus or host tab were treated as valid");
+
+        return "Haven browser tools, history and bookmarks: Browser tools opens as a compact floating menu anchored to the profile/menu area containing Engine, Developer tools, New tab, History, Bookmarks, Reload page and Browser settings separated into Atlas groups, with leading line icons, readable labels and trailing chevrons only on rows opening submenus. Submenus retain the original active-tab context and use a back-arrow heading; arrow keys move among enabled rows, Enter or Space activates, Escape closes the current level before returning focus to the original trigger, and the menu fits the viewport with internal scrolling. History submenu lists recent entries with page titles and View history; the complete History screen identifies destination and visit time, searches retained history, opens a selected entry in its declared tab context, and shows a clear empty message without presenting demonstration entries as real visits. Clear history opens a scope review naming the selected time range and affected profile/history records; cancelling retains records, clearing navigation history preserves bookmarks, downloads, user documents and other profiles, and a failed clear states which records remain. Bookmarks submenu places Bookmark this page or Remove this bookmark above saved entries and Manage bookmarks below, keeps current-page action synchronized with the address star, and retains missing-target bookmarks as identifiable entries with repair or remove options. Bookmark management shows title, destination and independently focusable remove control per entry; renaming preserves saved target, reordering uses visible drag and move actions where supported, and removing an entry deletes neither target document nor website data. Opening History or Bookmarks never transplants source-tab authentication into another profile, inaccessible native artifacts use their owner's normal denied state, and closing the manager restores previous tab focus or leaves its own host tab according to how it was opened. Validation certified";
+    }
+
+    private static bool toolsAll(HavenBrowserToolsView v) =>
+        v.HavenBrowserToolsSectionDeclared &&
+        v.BrowserToolsMenuAnchoredFloatingItemsGroupsIconsChevronsOnlySubmenuSatisfied &&
+        v.SubmenuNavigationContextBackArrowKeyboardFocusEscapeViewportScrollSatisfied &&
+        v.HistoryPreviewRecentTitlesViewHistoryRowsSearchDeclaredContextEmptyNoDemoSatisfied &&
+        v.ClearHistoryScopeReviewCancelPreservesOtherRecordsFailedStatesRemainSatisfied &&
+        v.BookmarkPreviewCurrentActionStarSyncSavedEntriesManageMissingTargetRepairRemoveSatisfied &&
+        v.BookmarkManagementTitleDestinationRemoveFocusRenamePreservesTargetReorderDragMoveRemoveNonDestructiveSatisfied &&
+        v.ManagerContextRetentionNoAuthTransplantOwnerDeniedCloseRestoresOrOwnTabSatisfied;
+
+    private static bool toolsClean(HavenBrowserToolsView v) =>
+        !v.BrowserToolsMenuMissingAnchoredFloatingItemsGroupsIconsOrWrongChevrons &&
+        !v.SubmenuNavigationLosesTabContextBackArrowKeyboardEscapeFocusViewportOrScroll &&
+        !v.HistoryPreviewMissingTitlesViewActionRowsTimeSearchContextEmptyOrShowsDemoAsReal &&
+        !v.ClearHistoryMissingScopeReviewCancelLosesOtherRecordsOrFailedRemainingUnclear &&
+        !v.BookmarkPreviewWrongOrderMissingActionStarSyncSavedEntriesManageOrMissingTargetUnidentified &&
+        !v.BookmarkManagementMissingTitleDestinationRemoveFocusRenameRetargetsReorderMissingOrRemoveDeletesTarget &&
+        !v.ManagerTransplantsAuthUsesWrongDeniedStateOrCloseLosesFocusHostTab;
+
+    private static bool toolsRejected(HavenBrowserToolsView v) =>
+        v.BrowserToolsMenuMissingAnchoredFloatingItemsGroupsIconsOrWrongChevrons &&
+        v.SubmenuNavigationLosesTabContextBackArrowKeyboardEscapeFocusViewportOrScroll &&
+        v.HistoryPreviewMissingTitlesViewActionRowsTimeSearchContextEmptyOrShowsDemoAsReal &&
+        v.ClearHistoryMissingScopeReviewCancelLosesOtherRecordsOrFailedRemainingUnclear &&
+        v.BookmarkPreviewWrongOrderMissingActionStarSyncSavedEntriesManageOrMissingTargetUnidentified &&
+        v.BookmarkManagementMissingTitleDestinationRemoveFocusRenameRetargetsReorderMissingOrRemoveDeletesTarget &&
+        v.ManagerTransplantsAuthUsesWrongDeniedStateOrCloseLosesFocusHostTab;
 
     private async Task<string> McpConnectorsAsync()
     {

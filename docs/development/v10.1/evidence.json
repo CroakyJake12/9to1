@@ -2498,6 +2498,15 @@
       "V10-REQ-02275",
       "V10-REQ-02276",
       "V10-REQ-02277"
+    ],
+    "haven.browser-tools-history-bookmarks": [
+      "V10-REQ-02279",
+      "V10-REQ-02280",
+      "V10-REQ-02281",
+      "V10-REQ-02282",
+      "V10-REQ-02283",
+      "V10-REQ-02284",
+      "V10-REQ-02285"
     ]
   },
   "product_checks": [
