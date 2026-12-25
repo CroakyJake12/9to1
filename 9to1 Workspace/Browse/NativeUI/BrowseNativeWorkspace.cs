@@ -293,8 +293,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "Browse.ReloadVisible" => _wideHostChrome && !selected.IsLoading,
             "Browse.StopVisible" => _wideHostChrome && selected.IsLoading,
             "Browse.HeaderExtrasVisible" => _headerExtrasVisible,
-            "Browse.ModelPadding" => _wideHostChrome ? "12 0" : "8 0",
-            "Browse.ModelMaximumWidth" => _wideHostChrome ? 265d : 35d,
+            "Browse.ModelPadding" => _searchViewportWidth >= 940 ? "12 0" : "8 0",
+            "Browse.ModelMaximumWidth" => _searchViewportWidth >= 940 ? 265d : 35d,
             "TabGroups" => _tabGroupRows,
             "GroupName" => _groupName,
             "CanManageTabGroups" => _chrome.CanManageTabGroups,
@@ -347,7 +347,11 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "EmptyHistory" => _snapshot.History.Count == 0,
             "EmptyHistoryResults" => _snapshot.History.Count > 0 && _historyRows.Length == 0,
             "EmptyDownloads" => _downloadRows.Length == 0,
-            "Address" => _address, "AddressDisplay" => ResolveAddressDisplay(selected), "FindQuery" => _find, "Status" => _status,
+            "Address" => _address, "AddressDisplay" => _addressDraft ? _address : ResolveAddressDisplay(selected), "FindQuery" => _find, "Status" => _status,
+            "OfferWeb" => OffersWeb,
+            "WebHint" => _searchViewportWidth >= 890 ? "Tab to switch to Web" : "Tab → Web",
+            "ShowAddressError" => _addressError is not null,
+            "AddressError" => _addressError ?? string.Empty,
             "SearchModeLabel" => "Search " + OmniboxModeLabel + " · choose Explore, Web, Files or Ask",
             "SearchModeShortLabel" => OmniboxModeLabel,
             "SearchModeIcon" => OmniboxModeIcon,
@@ -366,10 +370,19 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 BrowseEngineState.Unsupported => selected.Status,
                 _ => selected.IsLoading ? "Loading…" : selected.Status
             },
-            "ShowChromiumFallback" => selected.Address.IsWeb && selected.Engine == BrowseEngineKind.Gecko &&
-                selected.EngineState == BrowseEngineState.Unsupported &&
-                _chrome.QueryEngineCapability(BrowseEngineKind.Chromium),
-            "ChromiumFallbackStatus" => selected.Status,
+            "ShowEngineChoice" => NeedsEngineCard(selected),
+            "EngineCardTitle" => EngineCardTitle(selected),
+            "EngineCardMessage" => EngineCardMessage(selected),
+            "EngineCardFirefox" => EngineCardButton(selected, BrowseEngineKind.Gecko),
+            "EngineCardChromium" => EngineCardButton(selected, BrowseEngineKind.Chromium),
+            "DefaultEngineLabel" => _chrome.ChosenDefault switch
+            {
+                BrowseEngineKind.Gecko => "Firefox is the default",
+                BrowseEngineKind.Chromium => "Chromium is the default",
+                _ => "Choose a default for web tabs"
+            },
+            "DefaultIsFirefox" => _chrome.ChosenDefault == BrowseEngineKind.Gecko,
+            "DefaultIsChromium" => _chrome.ChosenDefault == BrowseEngineKind.Chromium,
             "Bookmarks" => _bookmarkRows,
             "IsBookmarked" => SelectedPageIsBookmarked(_snapshot),
             "BookmarkGlyph" => SelectedPageIsBookmarked(_snapshot) ? "★" : "☆",
@@ -380,7 +393,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "HistoryResultSummary" => $"Showing {_historyRows.Length.ToString("N0", CultureInfo.CurrentCulture)} of {_snapshot.History.Count.ToString("N0", CultureInfo.CurrentCulture)} visits",
             "Downloads" => _downloadRows,
             "Haven.Embedded" => IsEmbeddedHost,
-            "Haven.ModelDetailsVisible" => _wideHostChrome,
+            "Haven.ModelDetailsVisible" => _searchViewportWidth >= 940,
             "Haven.HostMarkVisible" => IsEmbeddedHost,
             "Haven.ModelAvailable" => _hostContext?.ModelSupported == true,
             "Haven.NotificationsAvailable" => _hostContext?.NotificationsSupported == true,
@@ -516,8 +529,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         {
             case "Address":
                 if (value is not string addressText || addressText.Length > 8192) return false;
-                _address = addressText;
-                _addressDraft = !string.Equals(addressText, _snapshot.SelectedTab.Address.ToString(), StringComparison.Ordinal);
+                EditAddress(addressText);
                 break;
             case "FindQuery":
                 if (value is not string findText || findText.Length > 8192) return false;
@@ -614,10 +626,18 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.OpenFind" or "9to1.Browse.FindNext" or "9to1.Browse.FindPrevious" or
                 "9to1.Browse.ZoomIn" or "9to1.Browse.ZoomOut" or "9to1.Browse.ZoomReset" or "9to1.Browse.DevTools" => interactive,
             "9to1.Browse.Stop" => interactive && tab.IsLoading,
-            "9to1.Browse.Bookmark" or "9to1.Browse.AllowPopups" or "9to1.Browse.DenyPopups" or
-                "9to1.Browse.FirefoxSite" or "9to1.Browse.ChromiumSite" or "9to1.Browse.ResetSiteEngine" => tab.Address.IsWeb,
+            "9to1.Browse.Bookmark" or "9to1.Browse.AllowPopups" or "9to1.Browse.DenyPopups" => tab.Address.IsWeb,
+            "9to1.Browse.FirefoxSite" => tab.Address.IsWeb && tab.Privacy == BrowserTabPrivacy.Standard && _chrome.QueryEngineCapability(BrowseEngineKind.Gecko),
+            "9to1.Browse.ChromiumSite" => tab.Address.IsWeb && tab.Privacy == BrowserTabPrivacy.Standard && _chrome.QueryEngineCapability(BrowseEngineKind.Chromium),
+            "9to1.Browse.ResetSiteEngine" => tab.Address.IsWeb && tab.Privacy == BrowserTabPrivacy.Standard,
             "9to1.Browse.Recover" => tab.EngineState == BrowseEngineState.Crashed,
-            "9to1.Browse.FirefoxTab" or "9to1.Browse.ChromiumTab" or "9to1.Browse.ResetTabEngine" => tab.Address.IsWeb,
+            "9to1.Browse.FirefoxTab" => tab.Address.IsWeb && _chrome.QueryEngineCapability(BrowseEngineKind.Gecko),
+            "9to1.Browse.ChromiumTab" => tab.Address.IsWeb && _chrome.QueryEngineCapability(BrowseEngineKind.Chromium),
+            "9to1.Browse.ResetTabEngine" => tab.Address.IsWeb && tab.EngineState != BrowseEngineState.AwaitingChoice,
+            "9to1.Browse.ChooseFirefox" => NeedsEngineCard(tab) && _chrome.QueryEngineCapability(BrowseEngineKind.Gecko),
+            "9to1.Browse.ChooseChromium" => NeedsEngineCard(tab) && _chrome.QueryEngineCapability(BrowseEngineKind.Chromium),
+            "9to1.Browse.DefaultFirefox" => tab.NativePage == BrowserNativePage.Settings && _chrome.QueryEngineCapability(BrowseEngineKind.Gecko),
+            "9to1.Browse.DefaultChromium" => tab.NativePage == BrowserNativePage.Settings && _chrome.QueryEngineCapability(BrowseEngineKind.Chromium),
             "9to1.Browse.ReopenClosedTab" => _chrome.CanReopenClosedTab,
             "9to1.Browse.NextTab" or "9to1.Browse.PreviousTab" => _snapshot.Tabs.Count > 1,
             "9to1.Browse.RemoveBookmark" => _snapshot.Bookmarks.Count > 0,
@@ -651,7 +671,6 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.NewTab" or "9to1.Browse.NewPrivateTab" or "9to1.Browse.SelectTab" or
                 "9to1.Browse.ClearHistory" or "9to1.Browse.OpenHistoryPage" or "9to1.Browse.OpenBookmarksPage" or
                 "9to1.Browse.OpenDownloadsPage" or "9to1.Browse.OpenSettingsPage" or
-                "9to1.Browse.DefaultFirefox" or "9to1.Browse.DefaultChromium" or
                 "9to1.Browse.EnableHistory" or "9to1.Browse.DisableHistory" or
                 "9to1.Browse.EnableTabRestore" or "9to1.Browse.DisableTabRestore" => true,
             "9to1.Browse.DiscardAddress" => _addressDraft,
@@ -678,6 +697,13 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     {
         Dispatcher.UIThread.VerifyAccess(); token.ThrowIfCancellationRequested();
         if (IsActionAvailable(command) != true) return ValueTask.CompletedTask;
+        if (command == "9to1.Browse.Navigate" && ValidateAddress(_address.Trim()) is { } error)
+        {
+            _addressError = error;
+            Changed();
+            AddressEditRequested?.Invoke();
+            return ValueTask.CompletedTask;
+        }
         if (command == "9to1.Browse.CancelTabName") { _tabNameEdit = null; _tabGroupMoveTabId = null; Changed(); return ValueTask.CompletedTask; }
         if (command == "9to1.Browse.JoinContextGroup" && !CanJoinContextGroup(parameter)) return ValueTask.CompletedTask;
         if (IsTabContextCommand(command))
@@ -709,9 +735,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (command == "9to1.Browse.CloseTabSearch") { CloseTabSearch(restoreFocus: true); return ValueTask.CompletedTask; }
         if (command is "9to1.Browse.SearchHome" or "9to1.Browse.SearchFiles" or "9to1.Browse.SearchWeb")
         {
-            _omniboxMode = command == "9to1.Browse.SearchHome" ? OmniboxMode.Home :
-                command == "9to1.Browse.SearchFiles" ? OmniboxMode.Files : OmniboxMode.Web;
-            Changed(); return ValueTask.CompletedTask;
+            SetAddressMode(command == "9to1.Browse.SearchHome" ? OmniboxMode.Home :
+                command == "9to1.Browse.SearchFiles" ? OmniboxMode.Files : OmniboxMode.Web);
+            return ValueTask.CompletedTask;
         }
         if (command == "9to1.Browse.ToggleOrganiseConversation")
         {
@@ -1045,6 +1071,10 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.DisableHistory": await Operation(() => _chrome.SetHistoryRecordingAsync(false, token)); break;
                 case "9to1.Browse.EnableTabRestore": await Operation(() => _chrome.SetTabRestoreAsync(true, token)); break;
                 case "9to1.Browse.DisableTabRestore": await Operation(() => _chrome.SetTabRestoreAsync(false, token)); break;
+                case "9to1.Browse.ChooseFirefox":
+                case "9to1.Browse.ChooseChromium":
+                    await ChooseEngineAsync(command == "9to1.Browse.ChooseFirefox" ? BrowseEngineKind.Gecko : BrowseEngineKind.Chromium, token);
+                    break;
                 case "9to1.Browse.DefaultFirefox": await Operation(() => _chrome.SetDefaultEngineAsync(BrowseEngineKind.Gecko, token)); break;
                 case "9to1.Browse.DefaultChromium": await Operation(() => _chrome.SetDefaultEngineAsync(BrowseEngineKind.Chromium, token)); break;
                 case "9to1.Browse.DevTools":

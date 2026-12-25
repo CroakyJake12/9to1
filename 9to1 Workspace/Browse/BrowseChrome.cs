@@ -5,7 +5,7 @@ using Haven.Core;
 
 namespace HavenOS.Apps.Browse;
 
-public enum BrowseEngineState { Ready, Unsupported, Crashed, NativePage, NativeApp }
+public enum BrowseEngineState { Ready, Unsupported, Crashed, NativePage, NativeApp, AwaitingChoice }
 public enum BrowseTransportSecurity { NoPage, SecureTransport, InsecureTransport }
 
 public sealed record BrowseEngineTabRequest(
@@ -268,6 +268,20 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         }
     }
 
+    public BrowseEngineKind? ChosenDefault => _enginePolicy.DefaultChosen ? _enginePolicy.DefaultEngine : null;
+
+    // A retained URL is an intent, not consent to launch a particular engine.
+    // Existing site and tab rules take precedence, including after restoration.
+    private bool NeedsEngineChoice(Uri address, Guid id) =>
+        _enginePolicy.NeedsDefault(address, id);
+
+    private static void AwaitEngineChoice(TabRuntime tab)
+    {
+        tab.EngineState = BrowseEngineState.AwaitingChoice;
+        tab.Status = tab.Privacy == BrowserTabPrivacy.Private
+            ? "Choose an engine for this private tab." : "Choose your default browser engine.";
+    }
+
     public bool EngineAvailable => _engineFactory?.IsSupported == true;
     public string EngineUnsupportedReason => _engineFactory is null
         ? "Interactive browsing is unavailable because no native browser engine is registered."
@@ -278,8 +292,14 @@ public sealed partial class BrowseChrome : IAsyncDisposable
     {
         ThrowIfCannotAccept();
         cancellationToken.ThrowIfCancellationRequested();
+        var before = _enginePolicy.Capture();
         _enginePolicy.SetDefault(engine);
-        await SaveEnginePreferencesAsync(cancellationToken).ConfigureAwait(false);
+        try { await SaveEnginePreferencesAsync(cancellationToken).ConfigureAwait(false); }
+        catch
+        {
+            _enginePolicy = BrowseEngineSelectionPolicy.Restore(before);
+            throw;
+        }
         _status = $"Default browser engine set to {engine}. New tabs use this choice unless a site has its own preference.";
         return Publish();
     }
@@ -327,7 +347,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         if (!tab.Address.IsWeb)
             throw new InvalidOperationException("Native Browse pages do not use a web engine.");
         var hadOverride = _enginePolicy.TabOverrides.TryGetValue(tab.Id, out var previousOverride);
-        if (tab.Engine == engine)
+        if (tab.Engine == engine && tab.EngineState != BrowseEngineState.AwaitingChoice)
         {
             if (persistTabOverride)
             {
@@ -337,6 +357,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             return Publish();
         }
         var previous = tab.Engine;
+        var awaitingChoice = tab.EngineState == BrowseEngineState.AwaitingChoice;
         var previousAddress = tab.Address;
         await ReleaseHostAsync(tab).ConfigureAwait(false);
         tab.Engine = engine;
@@ -368,7 +389,8 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 await ReleaseHostAsync(tab).ConfigureAwait(false);
                 tab.Engine = previous;
                 tab.Address = previousAddress;
-                if (IsEngineAvailable(previous)) await AttachHostAsync(tab, CancellationToken.None).ConfigureAwait(false);
+                if (awaitingChoice) AwaitEngineChoice(tab);
+                else if (IsEngineAvailable(previous)) await AttachHostAsync(tab, CancellationToken.None).ConfigureAwait(false);
                 else
                 {
                     tab.EngineState = BrowseEngineState.Unsupported;
@@ -443,6 +465,13 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         // Loading a previously dormant editor must not select it after a later user click.
         // Its actual initialization remains retained and completes normally.
         if (request != Volatile.Read(ref _selectionRequestVersion)) return State;
+        if (tab.EngineState == BrowseEngineState.AwaitingChoice && tab.Address.WebUri is { } web &&
+            !NeedsEngineChoice(web, tab.Id))
+        {
+            await RunNavigationAsync(tab, (current, token) => InitializeRuntimeContentAsync(current, false, token),
+                cancellationToken).ConfigureAwait(false);
+            if (request != Volatile.Read(ref _selectionRequestVersion)) return State;
+        }
         var selectionChanged = _selectedTabId != tab.Id;
         // Clicking the active tab is a no-op, including its durable split object.
         // Do not write the whole workspace or invalidate every editor for it.
@@ -669,6 +698,24 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             var assessment = BrowserNativeRequestPolicy.AssessTopLevel(web);
             if (!assessment.IsAllowed) throw new InvalidOperationException(assessment.Reason);
             var engine = _enginePolicy.Resolve(web, tab.Id);
+            if (NeedsEngineChoice(web, tab.Id))
+            {
+                if (tab.Host is not null) await ReleaseHostAsync(tab).ConfigureAwait(false);
+                tab.Address = address;
+                tab.Title = FormatAuthorityTitle(address.Authority);
+                AwaitEngineChoice(tab);
+                await SaveTabsAsync(token).ConfigureAwait(false);
+                return;
+            }
+            if (tab.EngineState == BrowseEngineState.AwaitingChoice)
+            {
+                tab.Address = address;
+                tab.Title = FormatAuthorityTitle(address.Authority);
+                tab.Engine = engine;
+                await InitializeRuntimeContentAsync(tab, false, token).ConfigureAwait(false);
+                await SaveTabsAsync(token).ConfigureAwait(false);
+                return;
+            }
             if (engine != tab.Engine)
             {
                 await SetTabEngineAsync(tab, engine, token, persistTabOverride: false, initialAddress: web).ConfigureAwait(false);
@@ -1015,8 +1062,20 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 RetainAppSource(SaveTabsAsync(CancellationToken.None));
             }
         }
-        else if (IsEngineAvailable(tab.Engine))
+        else
         {
+            tab.Engine = _enginePolicy.Resolve(address.WebUri!, tab.Id);
+            if (NeedsEngineChoice(address.WebUri!, tab.Id))
+            {
+                AwaitEngineChoice(tab);
+                return;
+            }
+            if (!IsEngineAvailable(tab.Engine))
+            {
+                tab.EngineState = BrowseEngineState.Unsupported;
+                tab.Status = EngineUnavailableReason(tab.Engine);
+                return;
+            }
             var startup = tab.Engine == BrowseEngineKind.Chromium ? new EngineStartupAttempt() : null;
             try { await AttachHostAsync(tab, cancellationToken, startup).ConfigureAwait(false); }
             catch (ChromiumPreHandshakeUnavailable drained)
@@ -1028,11 +1087,6 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 tab.EngineState = BrowseEngineState.Unsupported;
                 tab.Status = EngineUnavailableReason(tab.Engine);
             }
-        }
-        else
-        {
-            tab.EngineState = BrowseEngineState.Unsupported;
-            tab.Status = EngineUnavailableReason(tab.Engine);
         }
     }
 

@@ -32,6 +32,16 @@ public interface IBrowseNativeEngineTab : IBrowseEngineTab
 
 public static class BrowseNativeSurface
 {
+    /// <summary>Input reserved for the host while a web renderer has focus.</summary>
+    public static bool IsBrowserShortcut(Key key, KeyModifiers modifiers) => modifiers switch
+    {
+        KeyModifiers.Control => key is Key.L or Key.T or Key.W or Key.R or Key.F or Key.Tab,
+        KeyModifiers.Control | KeyModifiers.Shift => key is Key.T or Key.P or Key.Tab,
+        KeyModifiers.Alt => key is Key.Left or Key.Right or Key.D1 or Key.D2 or Key.D3 or Key.D4,
+        KeyModifiers.None or KeyModifiers.Shift => key == Key.F3,
+        _ => false
+    };
+
     private static readonly Lazy<Bitmap> HostMark = new(() =>
     {
         using var source = AssetLoader.Open(new Uri("avares://HavenOS.Apps.Browse.NativeUI/Assets/9to1-logo.png"));
@@ -333,7 +343,8 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             }
             _workspace.CaptureTabTransitionFocus = CaptureTabTransitionFocus;
             _findKeyScope.AddHandler(KeyDownEvent, OnTabStripKeyDown, RoutingStrategies.Tunnel);
-            _findKeyScope.AddHandler(KeyDownEvent, OnAddressShortcut, RoutingStrategies.Bubble);
+            _findKeyScope.AddHandler(KeyDownEvent, OnAddressHintKey, RoutingStrategies.Tunnel);
+            _workspace.AddressEditRequested += OnAddressEditRequested;
             _findKeyScope.AddHandler(KeyDownEvent, OnTabSearchKeyDown, RoutingStrategies.Bubble);
             _findKeyScope.AddHandler(InputElement.PointerPressedEvent, OnCaptionPointerPressed, RoutingStrategies.Bubble);
             _findKeyScope.AddHandler(GotFocusEvent, OnTabStripGotFocus, RoutingStrategies.Bubble, handledEventsToo: true);
@@ -343,7 +354,12 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         _findKeyScope?.AddHandler(InputElement.PointerPressedEvent, OnTransientMenuPointerPressed,
             RoutingStrategies.Tunnel, handledEventsToo: true);
         _menuWindow = TopLevel.GetTopLevel(this) as Window;
-        if (_menuWindow is not null) _menuWindow.PropertyChanged += OnMenuWindowChanged;
+        if (_menuWindow is not null)
+        {
+            _menuWindow.PropertyChanged += OnMenuWindowChanged;
+            _menuWindow.AddHandler(KeyDownEvent, OnAddressShortcut, RoutingStrategies.Bubble);
+        }
+        else _findKeyScope?.AddHandler(KeyDownEvent, OnAddressShortcut, RoutingStrategies.Bubble);
         _findKeyScope?.AddHandler(InputElement.PointerPressedEvent, OnTabPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         _findKeyScope?.AddHandler(InputElement.PointerMovedEvent, OnTabPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         _findKeyScope?.AddHandler(InputElement.PointerReleasedEvent, OnTabPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -356,7 +372,12 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         if (_workspace.CaptureTabTransitionFocus == CaptureTabTransitionFocus)
             _workspace.CaptureTabTransitionFocus = null;
         _workspace.DismissTransientMenus();
-        if (_menuWindow is not null) _menuWindow.PropertyChanged -= OnMenuWindowChanged;
+        if (_menuWindow is not null)
+        {
+            _menuWindow.PropertyChanged -= OnMenuWindowChanged;
+            _menuWindow.RemoveHandler(KeyDownEvent, OnAddressShortcut);
+        }
+        _workspace.AddressEditRequested -= OnAddressEditRequested;
         _menuWindow = null;
         if (_findKeyScope is not null)
         {
@@ -366,6 +387,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         _findKeyScope?.RemoveHandler(InputElement.PointerPressedEvent, OnTransientMenuPointerPressed);
         _findKeyScope?.RemoveHandler(KeyDownEvent, OnFindKeyDown);
         _findKeyScope?.RemoveHandler(KeyDownEvent, OnTabStripKeyDown);
+        _findKeyScope?.RemoveHandler(KeyDownEvent, OnAddressHintKey);
         _findKeyScope?.RemoveHandler(KeyDownEvent, OnAddressShortcut);
         _findKeyScope?.RemoveHandler(KeyDownEvent, OnTabSearchKeyDown);
         _findKeyScope?.RemoveHandler(InputElement.PointerPressedEvent, OnCaptionPointerPressed);
@@ -394,24 +416,93 @@ internal sealed partial class BrowseEngineViewport : ContentControl
                 CuiInterfaceScale.LogicalWidth(actualScope.Bounds.Height, scale));
     }
 
+    private TextBox? AddressControl()
+    {
+        var toolbar = _findKeyScope?.GetVisualDescendants().OfType<CuiContainerControl>()
+            .FirstOrDefault(control => control.Name == "BrowseNavigationBar");
+        return toolbar?.GetVisualDescendants().OfType<TextBox>()
+            .FirstOrDefault(control => control.Name == "BrowseAddressBox" && control.IsEffectivelyVisible &&
+                control.IsEffectivelyEnabled && !control.IsReadOnly);
+    }
+
+    private void OnAddressEditRequested()
+    {
+        var tab = _workspace.State.SelectedTabId;
+        // Allow the menu to release its focus scope before returning to the draft.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_workspace.IsReady || _workspace.HasOpenTransientMenu || _workspace.State.SelectedTabId != tab ||
+                AddressControl() is not { } address || address.IsFocused || !address.Focus()) return;
+            if (_workspace.TryGetValue("HasAddressDraft", out var draft) && draft is true)
+                address.SelectionStart = address.SelectionEnd = address.CaretIndex = address.Text?.Length ?? 0;
+            else address.SelectAll();
+        }, DispatcherPriority.Input);
+    }
+
+    private static bool IsBrowserTabGesture(KeyModifiers modifiers) =>
+        modifiers == KeyModifiers.Control || modifiers == (KeyModifiers.Control | KeyModifiers.Shift);
+
+    private async void OnAddressHintKey(object? sender, KeyEventArgs args)
+    {
+        if (!args.Handled && _workspace.IsEmbeddedHost && args.Key == Key.Tab &&
+            IsBrowserTabGesture(args.KeyModifiers) && !_workspace.HasOpenTransientMenu && _workspace.IsReady)
+        {
+            var switchTab = args.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "9to1.Browse.PreviousTab" : "9to1.Browse.NextTab";
+            if (_workspace.IsActionAvailable(switchTab) != true) return;
+            args.Handled = true;
+            try { await _workspace.DispatchAsync(switchTab, null); }
+            catch (Exception failure) { System.Diagnostics.Trace.TraceError("Could not switch tabs: {0}", failure); }
+            return;
+        }
+        if (args.Handled || args.KeyModifiers != KeyModifiers.None || args.Key is not (Key.Tab or Key.Escape) ||
+            !_workspace.OffersWeb || _workspace.HasOpenTransientMenu ||
+            args.Source is not TextBox { Name: "BrowseAddressBox", IsFocused: true } input ||
+            !ReferenceEquals(input, AddressControl())) return;
+        if (args.Key == Key.Escape)
+        {
+            args.Handled = _workspace.DismissAddressSuggestion();
+            return;
+        }
+        const string command = "9to1.Browse.SearchWeb";
+        if (_workspace.IsActionAvailable(command) != true) return;
+        args.Handled = true;
+        try { await _workspace.DispatchAsync(command, null); }
+        catch (Exception failure) { System.Diagnostics.Trace.TraceError("Could not switch to Web: {0}", failure); }
+    }
+
     private async void OnAddressShortcut(object? sender, KeyEventArgs args)
     {
         var focusAddress = args.Key == Key.L && args.KeyModifiers == KeyModifiers.Control;
         var discardDraft = args.Key == Key.Escape && args.KeyModifiers == KeyModifiers.None &&
             args.Source is TextBox { Name: "BrowseAddressBox", IsFocused: true };
-        if (args.Handled || !(focusAddress || discardDraft) || !_workspace.IsReady ||
+        var mode = args.KeyModifiers == KeyModifiers.Alt ? args.Key switch
+        {
+            Key.D1 => "9to1.Browse.SearchHome",
+            Key.D2 => "9to1.Browse.SearchWeb",
+            Key.D3 => "9to1.Browse.SearchFiles",
+            _ => null
+        } : null;
+        if (args.Handled || !(focusAddress || discardDraft || mode is not null) || !_workspace.IsReady ||
             _workspace.HasOpenTransientMenu || _findKeyScope is not { } scope ||
-            args.Source is not Control source || !scope.IsVisualAncestorOf(source) ||
-            TopLevel.GetTopLevel(scope)?.FocusManager?.GetFocusedElement() != source) return;
-        // Bubble after child handlers. A popup can route events through its logical owner while
-        // keeping the real focus outside this scene or in an independent focus scope.
-        if (source.GetSelfAndVisualAncestors().TakeWhile(ancestor => !ReferenceEquals(ancestor, scope))
-            .Any(ancestor => ancestor is IFocusScope or OverlayPopupHost)) return;
-        var toolbar = scope.GetVisualDescendants().OfType<CuiContainerControl>()
-            .FirstOrDefault(control => control.Name == "BrowseNavigationBar");
-        var address = toolbar?.GetVisualDescendants().OfType<TextBox>()
-            .FirstOrDefault(control => control.Name == "BrowseAddressBox");
-        if (address is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, IsReadOnly: false }) return;
+            args.Source is not Control source) return;
+        // Respect focussed child controls, popups and independent scopes. A new
+        // tab can also receive a shortcut on the active window before first focus.
+        if (source is Window window)
+        {
+            if (!ReferenceEquals(window, _menuWindow) || !window.IsActive || CurrentSceneFocus() is not (null or Window)) return;
+        }
+        else if (!scope.IsVisualAncestorOf(source) || !ReferenceEquals(source, CurrentSceneFocus()) ||
+            source.GetSelfAndVisualAncestors().TakeWhile(ancestor => !ReferenceEquals(ancestor, scope))
+                .Any(ancestor => ancestor is IFocusScope or OverlayPopupHost)) return;
+        if (AddressControl() is not { } address) return;
+        if (mode is not null)
+        {
+            if (_workspace.IsActionAvailable(mode) != true) return;
+            args.Handled = true;
+            try { await _workspace.DispatchAsync(mode, null); }
+            catch (Exception failure) { System.Diagnostics.Trace.TraceError("Could not change address mode: {0}", failure); }
+            return;
+        }
         if (discardDraft)
         {
             const string discard = "9to1.Browse.DiscardAddress";
@@ -902,7 +993,8 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         // Inactive views remain mounted: selecting a tab does not destroy its
         // native adapter, authentication state or navigation history.
         var selected = state.SelectedTab;
-        _unavailableCard.IsVisible = !selectedHasView && selected.NativePage == Haven.Browser.BrowserNativePage.None;
+        _unavailableCard.IsVisible = !selectedHasView && selected.NativePage == Haven.Browser.BrowserNativePage.None
+            && !BrowseNativeWorkspace.NeedsEngineCard(selected);
         _unavailableHeading.Text = selected.EngineState == BrowseEngineState.Crashed
             ? "This tab stopped responding"
             : !selected.Address.IsWeb

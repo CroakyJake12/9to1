@@ -39,7 +39,9 @@ public sealed class BrowseEnginePreferencesStore
             var tabs = (saved.TabOverrides ?? new Dictionary<Guid, BrowseEngineKind>())
                 .Where(entry => entry.Key != Guid.Empty && Enum.IsDefined(entry.Value))
                 .ToDictionary(entry => entry.Key, entry => entry.Value);
-            return new BrowseEnginePreferences(saved.DefaultEngine, sites, tabs);
+            // Existing v1 files predate the prompt. Their saved choices are authoritative.
+            return new BrowseEnginePreferences(saved.DefaultEngine, sites, tabs)
+                { DefaultChosen = saved.DefaultChosen ?? true };
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -64,7 +66,7 @@ public sealed class BrowseEnginePreferencesStore
                             .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.OrdinalIgnoreCase),
                         (preferences.TabOverrides ?? new Dictionary<Guid, BrowseEngineKind>())
                             .Where(entry => entry.Key != Guid.Empty && Enum.IsDefined(entry.Value))
-                            .ToDictionary(entry => entry.Key, entry => entry.Value)),
+                            .ToDictionary(entry => entry.Key, entry => entry.Value), preferences.DefaultChosen),
                     JsonOptions, cancellationToken).ConfigureAwait(false);
                 await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
@@ -81,7 +83,8 @@ public sealed class BrowseEnginePreferencesStore
     }
 
     private sealed record StoredPreferences(int Version, BrowseEngineKind DefaultEngine,
-        Dictionary<string, BrowseEngineKind>? SiteOverrides, Dictionary<Guid, BrowseEngineKind>? TabOverrides);
+        Dictionary<string, BrowseEngineKind>? SiteOverrides, Dictionary<Guid, BrowseEngineKind>? TabOverrides,
+        bool? DefaultChosen = null);
 }
 
 public sealed record BrowseEnginePreferences(
@@ -89,6 +92,8 @@ public sealed record BrowseEnginePreferences(
     IReadOnlyDictionary<string, BrowseEngineKind> SiteOverrides,
     IReadOnlyDictionary<Guid, BrowseEngineKind>? TabOverrides = null)
 {
+    public bool DefaultChosen { get; init; } = true;
+
     public static BrowseEnginePreferences Default { get; } = new(BrowseEngineKind.Gecko,
-        new Dictionary<string, BrowseEngineKind>(StringComparer.OrdinalIgnoreCase));
+        new Dictionary<string, BrowseEngineKind>(StringComparer.OrdinalIgnoreCase)) { DefaultChosen = false };
 }

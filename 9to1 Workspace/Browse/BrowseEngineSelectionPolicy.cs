@@ -17,6 +17,7 @@ public sealed class BrowseEngineSelectionPolicy
     private readonly Dictionary<Guid, BrowseEngineKind> _tabOverrides = [];
 
     public BrowseEngineKind DefaultEngine { get; private set; } = BrowseEngineKind.Gecko;
+    public bool DefaultChosen { get; private set; }
 
     public IReadOnlyDictionary<string, BrowseEngineKind> SiteOverrides =>
         new Dictionary<string, BrowseEngineKind>(_siteOverrides, StringComparer.OrdinalIgnoreCase);
@@ -26,7 +27,8 @@ public sealed class BrowseEngineSelectionPolicy
     {
         ArgumentNullException.ThrowIfNull(preferences);
         var policy = new BrowseEngineSelectionPolicy();
-        policy.SetDefault(preferences.DefaultEngine);
+        policy.DefaultEngine = Validate(preferences.DefaultEngine);
+        policy.DefaultChosen = preferences.DefaultChosen;
         foreach (var (host, engine) in preferences.SiteOverrides)
         {
             if (Uri.TryCreate("https://" + host, UriKind.Absolute, out var address) &&
@@ -42,7 +44,11 @@ public sealed class BrowseEngineSelectionPolicy
         return policy;
     }
 
-    public BrowseEnginePreferences Capture() => new(DefaultEngine, SiteOverrides, TabOverrides);
+    public BrowseEnginePreferences Capture() => new(DefaultEngine, SiteOverrides, TabOverrides)
+        { DefaultChosen = this.DefaultChosen };
+
+    public bool NeedsDefault(Uri address, Guid tabId) => !DefaultChosen && !_tabOverrides.ContainsKey(tabId)
+        && HasWebHost(address) && !_siteOverrides.ContainsKey(NormalizeHost(address));
 
     public BrowseEngineKind Resolve(Uri address, Guid tabId)
     {
@@ -57,7 +63,11 @@ public sealed class BrowseEngineSelectionPolicy
         return DefaultEngine;
     }
 
-    public void SetDefault(BrowseEngineKind engine) => DefaultEngine = Validate(engine);
+    public void SetDefault(BrowseEngineKind engine)
+    {
+        DefaultEngine = Validate(engine);
+        DefaultChosen = true;
+    }
 
     public void SetSiteOverride(Uri address, BrowseEngineKind? engine)
     {

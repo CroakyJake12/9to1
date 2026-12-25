@@ -124,7 +124,7 @@
             <Button id="BrowseReloadButton" action="9to1.Browse.Reload" IsVisible="{Binding Browse.ReloadVisible}" AccessibleName="Reload page" Tooltip="Reload page · pending edits are checked first" Interactive="{Binding Can.Reload}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="17"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-reload.svg" Width="18" Height="18" /></Button>
             <Button id="BrowseStopButton" action="9to1.Browse.Stop" IsVisible="{Binding Browse.StopVisible}" AccessibleName="Stop loading" Tooltip="Stop loading" Interactive="{Binding Can.Stop}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="17"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-stop.svg" Width="18" Height="18" /></Button>
           </Container>
-          <Container id="BrowseOmnibox" Type="Grid" Column="3" ColumnSizes="Auto 1fr Auto" Height="36" MinHeight="36" Background="{Resource CuiInputSurfaceBrush}" BorderColor="{Resource CuiControlBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" CornerRadius="18">
+          <Container id="BrowseOmnibox" Type="Grid" Column="3" ColumnSizes="Auto 1fr Auto Auto" Height="36" MinHeight="36" Background="{Resource CuiInputSurfaceBrush}" BorderColor="{Resource CuiControlBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" CornerRadius="18">
             <Container Type="Menu" id="BrowseSearchModeMenu" Background="Transparent" VerticalAlignment="Center">
               <Button Type="Menu Item" id="BrowseSearchModeButton" Content="{Binding SearchModeShortLabel}" IconSource="{Binding SearchModeIcon}" IconOnly="False" IconSize="15" Height="28" MinHeight="28" MinWidth="84" Margin="4 0 4 0" Padding="10 0" FontSize="12" FontWeight="650" Background="{Resource CuiPanel2Brush}" BorderWidth="0" CornerRadius="14" AccessibleName="{Binding SearchModeLabel}" Tooltip="{Binding SearchModeLabel}">
                 <Button Type="Menu Item" id="BrowseSearchHomeMode" Content="Explore" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/mode-explore.svg" IconSize="16" ToggleType="Radio" Checked="{Binding IsSearchHomeMode}" Tooltip="Search saved items across 9to1" action="9to1.Browse.SearchHome" Interactive="{Binding Can.SearchHome}" />
@@ -134,7 +134,8 @@
               </Button>
             </Container>
             <Input Type="Text" id="BrowseAddressBox" Column="1" Interactive="{Binding CanEdit}" AccessibleName="{Binding AddressHint}" PlaceholderText="{Binding AddressHint}" Value="{Binding Address, mode=TwoWay}" DisplayValue="{Binding AddressDisplay}" Height="34" MinHeight="34" MinWidth="64" Padding="8 4" FontSize="13" FontWeight="600" VerticalContentAlignment="Center" Background="Transparent" BorderWidth="0" CornerRadius="17" />
-            <Button id="BrowseNavigateButton" action="9to1.Browse.Navigate" Column="2" AccessibleName="Go to address or search" Tooltip="Go to address or search" Interactive="{Binding Can.Navigate}" Height="30" MinHeight="30" Width="30" MinWidth="30" Padding="6" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="15"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-forward.svg" Width="16" Height="16" /></Button>
+            <Button id="BrowseSwitchToWeb" action="9to1.Browse.SearchWeb" Column="2" IsVisible="{Binding OfferWeb}" Content="{Binding WebHint}" AccessibleName="Switch to Web without submitting, Tab" Tooltip="Switch to Web (Tab)" VerticalAlignment="Center" Height="26" MinHeight="26" Padding="9 0" FontSize="12" FontWeight="SemiBold" Background="{Resource CuiAccentSoftBrush}" Color="{Resource CuiTextBrush}" CornerRadius="13" BorderWidth="0" />
+            <Button id="BrowseNavigateButton" action="9to1.Browse.Navigate" Column="3" AccessibleName="Go to address or search" Tooltip="Go to address or search" Interactive="{Binding Can.Navigate}" Height="30" MinHeight="30" Width="30" MinWidth="30" Padding="6" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="15"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-forward.svg" Width="16" Height="16" /></Button>
           </Container>
           <Button id="BrowsePrimaryPageCommand" Column="4" Action="RunPageCommand" AccessibleName="{Binding PageCommandLabel}" IsVisible="{Binding PageCommandInBar}" Interactive="{Binding Can.RunPageCommand}" AccentRole="Primary" Padding="14 4" CornerRadius="18" Height="36">
             <Container Type="Horizontal Stack" CellGap="7" VerticalAlignment="Center" IsHitTestVisible="False">
@@ -284,10 +285,10 @@
             </Container>
             <Container id="BrowseSettingsPage" Type="Vertical Stack" CellGap="14" IsVisible="{Binding IsSettings}">
               <Container Type="Vertical Stack" CellGap="10" Padding="18" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
-                <Text FontSize="15" FontWeight="SemiBold">Default engine for new web tabs</Text>
+                <Text FontSize="15" FontWeight="SemiBold" Text="{Binding DefaultEngineLabel}" />
                 <Container Type="Wrap" CellGap="8">
-                  <Button id="BrowseDefaultFirefoxButton" action="9to1.Browse.DefaultFirefox" Interactive="{Binding Can.DefaultFirefox}" MinHeight="36" Padding="14 8" CornerRadius="10">Default Firefox</Button>
-                  <Button id="BrowseDefaultChromiumButton" action="9to1.Browse.DefaultChromium" Interactive="{Binding Can.DefaultChromium}" MinHeight="36" Padding="14 8" CornerRadius="10">Default Chromium</Button>
+                  <Button id="BrowseDefaultFirefoxButton" Selected="{Binding DefaultIsFirefox}" action="9to1.Browse.DefaultFirefox" Interactive="{Binding Can.DefaultFirefox}" MinHeight="36" Padding="14 8" CornerRadius="10">Firefox</Button>
+                  <Button id="BrowseDefaultChromiumButton" Selected="{Binding DefaultIsChromium}" action="9to1.Browse.DefaultChromium" Interactive="{Binding Can.DefaultChromium}" MinHeight="36" Padding="14 8" CornerRadius="10">Chromium</Button>
                 </Container>
                 <Text FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap">Site and explicit tab engine choices take precedence. Native Browse pages do not use a web renderer.</Text>
               </Container>
@@ -315,17 +316,22 @@
             </Container>
           </Container>
         </Container>
-        <Container id="BrowseInlineChromiumFallbackPanel" Type="Overlay" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="12 24 12 8" IsVisible="{Binding ShowChromiumFallback}">
-          <Container id="BrowseInlineChromiumFallbackCard" Type="Vertical Stack" CellGap="6" Padding="12" Width="420" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="10" AccessibleName="Gecko unavailable, Chromium available">
-            <Text Text="{Binding ChromiumFallbackStatus}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-            <Text FontSize="13" Color="{Resource CuiTextBrush}">The Firefox/Gecko engine is not available for this tab on this device. You can open this same tab with the Chromium engine.</Text>
-            <Button id="BrowseInlineChromiumTabButton" action="9to1.Browse.ChromiumTab" HorizontalContentAlignment="Center" Interactive="{Binding Can.ChromiumTab}">Use Chromium for this tab</Button>
+        <Container id="BrowseEngineChoice" Type="Vertical Stack" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16" MaxWidth="460" CellGap="12" Padding="24" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="16" AccessibleName="{Binding EngineCardTitle}" IsVisible="{Binding ShowEngineChoice}">
+          <Text Text="{Binding EngineCardTitle}" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
+          <Text Text="{Binding EngineCardMessage}" FontSize="14" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          <Container Type="Wrap" CellGap="8">
+            <Button id="BrowseInlineFirefoxTabButton" action="9to1.Browse.ChooseFirefox" Content="{Binding EngineCardFirefox}" Interactive="{Binding Can.ChooseFirefox}" Padding="14 8" />
+            <Button id="BrowseInlineChromiumTabButton" action="9to1.Browse.ChooseChromium" Content="{Binding EngineCardChromium}" Interactive="{Binding Can.ChooseChromium}" Padding="14 8" />
           </Container>
+          <Button action="9to1.Browse.OpenSettingsPage" Interactive="{Binding Can.OpenSettingsPage}" HorizontalAlignment="Left" Padding="0 4" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Browser settings</Button>
         </Container>
       </Container>
       </Container>
     </Container>
 
+    <Container id="BrowseAddressMessage" Type="Vertical Stack" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="16 104 16 0" MaxWidth="520" Padding="16 12" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="12" IsVisible="{Binding ShowAddressError}" AccessibleName="Address problem">
+      <Text Text="{Binding AddressError}" TextWrapping="Wrap" FontSize="13" />
+    </Container>
     <Container id="BrowseTabSearchOverlay" Type="Grid" RowSizes="Auto Auto 1fr" Width="{Binding TabSearchWidth}" MaxHeight="{Binding TabSearchMaxHeight}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12 43 18 12" Padding="0 0 0 12" CellGap="12" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiControlBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" CornerRadius="20" IsVisible="{Binding TabSearchOpen}" AccessibleName="Search open tabs">
       <Container Type="Grid" ColumnSizes="1fr Auto" Margin="20 16 20 0">
         <Container Type="Vertical Stack" CellGap="2">

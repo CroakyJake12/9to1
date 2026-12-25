@@ -302,6 +302,9 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        // Give the parent scene its keyboard commands even when the page has
+        // focus. Do not inject those keystrokes into the untrusted document.
+        if (e.Handled || BrowseNativeSurface.IsBrowserShortcut(e.Key, e.KeyModifiers)) return;
         if (!_frameViewport.CanAcceptInput) { e.Handled = true; return; }
         // The approved fork has no IsRepeat property; derive auto-repeat from the
         // set of still-pressed keys so key repeats are still reported genuinely.

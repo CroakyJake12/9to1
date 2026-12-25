@@ -643,7 +643,8 @@ public sealed partial class BrowseChrome
                 var assessment = BrowserNativeRequestPolicy.AssessTopLevel(address.WebUri!);
                 if (!assessment.IsAllowed) throw new InvalidOperationException(assessment.Reason);
                 var choice = _enginePolicy.Resolve(address.WebUri!, tab.Id);
-                if (IsEngineAvailable(choice))
+                var awaitingChoice = NeedsEngineChoice(address.WebUri!, tab.Id);
+                if (!awaitingChoice && IsEngineAvailable(choice))
                 {
                     var startup = choice == BrowseEngineKind.Chromium ? new EngineStartupAttempt() : null;
                     var actual = CreateEngineHostAsync(tab, address.WebUri!, choice, token, startup);
@@ -673,6 +674,7 @@ public sealed partial class BrowseChrome
                 tab.NativePage = BrowserNativePage.None; tab.Address = address;
                 tab.Title = FormatAuthorityTitle(address.Authority); tab.IconKey = "web"; tab.Engine = choice;
                 if (engine is not null) { AttachAcquiredHost(tab, engine); tab.PendingHosts.Remove(engine); }
+                else if (awaitingChoice) AwaitEngineChoice(tab);
                 else { tab.EngineState = BrowseEngineState.Unsupported; tab.Status = EngineUnavailableReason(choice); }
             }
             else
