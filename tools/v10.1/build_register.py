@@ -43,7 +43,9 @@ def main() -> int:
     sharing_report = load(sharing_path) if sharing_path.exists() else None
     settings_permissions_path = EVIDENCE_DIR / "evidence" / "product-haven-settings-permissions" / "verification.json"
     settings_permissions_report = load(settings_permissions_path) if settings_permissions_path.exists() else None
-    if product_report is not None and lifecycle_report is not None and search_hold_report is not None and sharing_report is not None and settings_permissions_report is not None:
+    browser_path = EVIDENCE_DIR / "evidence" / "product-haven-browser-controls" / "verification.json"
+    browser_report = load(browser_path) if browser_path.exists() else None
+    if product_report is not None and lifecycle_report is not None and search_hold_report is not None and sharing_report is not None and settings_permissions_report is not None and browser_report is not None:
         for product_check in product_checks:
             passed.setdefault(product_check, {"name": product_check, "passed": True, "detail": "actual Haven desktop product UI workflow"})
     requirement_evidence: dict[str, list[str]] = collections.defaultdict(list)
@@ -73,7 +75,7 @@ def main() -> int:
             "status": status,
             "evidence_checks": refs,
             "note": (
-                "Actual Haven desktop product UI workflow passed for the named subset; remaining Files capabilities and the requirement's complete acceptance contract remain pending."
+                "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
                 if refs and any(ref in product_checks for ref in refs)
                 else "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
                 if refs else "No implementation evidence yet; remains in the V10.1 work-package register."
@@ -136,7 +138,7 @@ def main() -> int:
             "work_package_statuses": dict(task_counts),
             "foundation_runtime_status_requirements_by_foundation": dict(foundation_counts),
             "product_host_ui_workflow_verified_requirements": sorted(row["requirement_id"] for row in requirement_rows if row["status"] == STATUS_PRODUCT),
-            "product_parity_verdict": "NOT COMPLETE — foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
+            "product_parity_verdict": "NOT COMPLETE — foundation runtime implemented and runtime-verified; real Haven desktop product UI workflows verified for Files create/rename/lifecycle/search/sharing/permissions and for a Haven browser controls Settings/Tabs & address subset; the remaining product experiences, Atlas and acceptance contracts remain",
             "runtime_verification": {"passed": report["passedCount"], "failed": report["failedCount"], "total": len(report["checks"]), "report": str(report_path.relative_to(REPO))},
             "architecture_valid": arch["valid"],
             "owner_decision_blocked_work_packages": sum(1 for task in task_rows if task["status"] == "BLOCKED_OWNER_DECISION"),
@@ -163,10 +165,14 @@ def main() -> int:
             "product_host_settings_permissions_verification": "docs/development/v10.1/evidence/product-haven-settings-permissions/verification.json",
             "product_host_settings_permissions_markdown": "docs/development/v10.1/evidence/product-haven-settings-permissions/verification.md",
             "product_host_settings_permissions_screenshot": "docs/development/v10.1/evidence/product-haven-settings-permissions/settings-permissions-grants.png",
+            "product_host_browser_verification": "docs/development/v10.1/evidence/product-haven-browser-controls/verification.json",
+            "product_host_browser_markdown": "docs/development/v10.1/evidence/product-haven-browser-controls/verification.md",
+            "product_host_browser_screenshot": "docs/development/v10.1/evidence/product-haven-browser-controls/haven-browser-controls-loaded.png",
+            "product_host_browser_build_log": "docs/development/v10.1/evidence/product-haven-browser-controls/desktop-release-build.log",
             "status_semantics": {
                 "NOT_STARTED": "No implementation evidence in this repository revision.",
                 "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": "The named foundation runtime requirement is exercised by a passing real runtime workflow; it is not yet integrated into the shipped product experience or accepted end-to-end.",
-                "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": "The requirement's named subset was exercised through the actual Haven desktop Files UI and the canonical V10 state was verified; the work package and requirement's complete acceptance contract are not complete.",
+                "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": "The requirement's named subset was exercised through an actual Haven desktop product UI surface and the returned canonical V10 runtime state was observed; the work package and requirement's complete acceptance contract are not complete.",
                 "IN_PROGRESS": "At least one component requirement has foundation or product host verification; the work package is not complete.",
                 "BLOCKED_OWNER_DECISION": "No implementation started; a recorded owner decision blocks the work package."
             },
@@ -178,6 +184,7 @@ def main() -> int:
         "product_host_search_hold_verification": search_hold_report,
         "product_host_sharing_verification": sharing_report,
         "product_host_settings_permissions_verification": settings_permissions_report,
+        "product_host_browser_verification": browser_report,
     }
 
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
@@ -249,6 +256,12 @@ def main() -> int:
 
         "**Verified on private Xvfb :99 + Openbox** (shared desktop untouched): Files → Boards → New folder `V10 Sharing Folder`; selected folder → Details → V10 access panel; entered `user:second@example.com` → **Grant viewer** (Guardian Resource.read grant Effective; UI status granted) and **Grant editor** (Resource.* grant Effective); **Revoke latest V10 grant** revoked the latest grant (state Revoked, UI status revocation; previously copied content cannot be recalled). Multi-principal search: owner=1, granted second principal=1, ungranted stranger=0, deleted folder=0; after revoking all remaining grants second principal=0 and owner=1. Evidence: `docs/development/v10.1/evidence/product-haven-files-sharing/`.",
 
+        "## Product host Haven browser controls verification",
+
+        "**Workflow:** actual Haven desktop → **Settings → 9to1 Haven → General → Tabs & address** → real `Haven browser controls` card backed by `V10HavenBrowserService`: Explore/Web/Files/Ask mode chips; typed draft `I want to build a game` → **Web** preserved text without navigation/submission; `https://example.org/article` → **Submit draft** submitted; **Saved** bookmark toggled to **☆ Bookmark** with target unchanged; `app://Write/missing` → **Submit draft** kept editable text with missing-destination reason; **Explore** + `YouTube` resolved to `https://youtube.com`; **Reload** reported circular-arrow/stop and cancel retention; **Remove Dashboard** removed placement only and **Restore defaults** restored; **Inspect current page** loaded 4 tree nodes and 2 read-only query results; **Load Browser tools** loaded Engine/Developer tools/New tab/History/Bookmarks/Reload page/Browser settings; relaunch reopened the runtime-loaded card. Screenshot: `docs/development/v10.1/evidence/product-haven-browser-controls/haven-browser-controls-loaded.png`; details and limitations: `docs/development/v10.1/evidence/product-haven-browser-controls/verification.md`.",
+
+        "",
+
         "## Work packages in progress",
 
         "| Work package | Foundation | Status | Verified requirements |",
@@ -261,8 +274,8 @@ def main() -> int:
         "",
         "## Honest remaining state",
         "",
-        "- No requirement is recorded as complete product parity. `FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING` means the foundation contract workflow passed in the real runtime; `PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE` means a named subset was exercised through the actual Haven desktop Files UI and canonical state; neither means the requirement's complete acceptance contract passed.",
-        "- The six foundations exist as canonical shared services. The Haven desktop now consumes them through the real Files create/rename/persistence workflow; the remaining Files capabilities (copy/fork, trash/purge, share, indexing/search results, sync) and all other apps still need integration and UI/interaction/visual acceptance.",
+        "- No requirement is recorded as complete product parity. `FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING` means the foundation contract workflow passed in the real runtime; `PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE` means a named subset was exercised through an actual Haven desktop product UI surface and the returned canonical V10 runtime state; neither means the requirement's complete acceptance contract passed.",
+        "- The six foundations exist as canonical shared services. The Haven desktop consumes them through the real Files create/rename/persistence/lifecycle/search/sharing/permissions workflows and through the Haven browser controls Settings/Tabs & address surface (address modes, location, reload, bookmark, tools, inspector, New Tab sidebar subset); the remaining Files capabilities, full browser chrome/New Tab/History/Bookmarks/Inspector surfaces and all other apps still need integration and complete acceptance.",
         "- External owner decisions remain blocked exactly as recorded in `blocked_by_decisions`; no undecided choice was assumed.",
         "- UE6/Freefall/Blitz upstream revision, licence, toolchain, platform matrix, Atlas visual design and remaining conditional placements are not claimed verified.",
         "",

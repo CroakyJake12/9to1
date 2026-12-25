@@ -11,6 +11,10 @@
     <Action name="SettingsV10CompactionSelect" command="SettingsV10CompactionSelect" parameter="{Binding strategy.Key}" />
     <Action name="SettingsV10ActiveWorkSelect" command="SettingsV10ActiveWorkSelect" parameter="{Binding work.Key}" />
     <Action name="SettingsV10AgentSelect" command="SettingsV10AgentSelect" parameter="{Binding agent.Key}" />
+    <Action name="SettingsV10HavenModeExplore" command="SettingsV10HavenMode" parameter="Explore" />
+    <Action name="SettingsV10HavenModeWeb" command="SettingsV10HavenMode" parameter="Web" />
+    <Action name="SettingsV10HavenModeFiles" command="SettingsV10HavenMode" parameter="Files" />
+    <Action name="SettingsV10HavenModeAsk" command="SettingsV10HavenMode" parameter="Ask" />
   </Actions>
   <Theme Name="user_preference">
     <Page AccessibleName="Home Settings">
@@ -75,6 +79,61 @@
             <Button id="home-settings-review-permissions" Action="SettingsReviewPermissions"
                     Content="Review pending requests" HorizontalAlignment="Left"
                     IsVisible="{Binding SettingsPermissionReviewAvailable, fallback=false}" />
+            <Container id="home-settings-v10-haven-browser" Type="Vertical Stack" CellGap="14"
+                       IsVisible="{Binding SettingsV10HavenBrowserVisible, fallback=false}">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                <Container Type="Vertical Stack" CellGap="4">
+                  <Text Text="Haven browser controls" FontSize="22" FontRole="SectionTitle" TextWrapping="Wrap" />
+                  <Text Text="Real shared-runtime controls for the universal address bar, per-tab history, browser tools, inspection and the shared New Tab sidebar." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="home-settings-v10-haven-status" Text="{Binding SettingsV10HavenStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+                <Button id="home-settings-v10-haven-refresh" Column="1" Action="SettingsV10HavenRefresh" Content="Refresh" VerticalAlignment="Center" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="10" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
+                <Text Text="Universal address modes" FontSize="16" FontRole="SectionTitle" />
+                <Text Text="Mode changes preserve typed text and do not navigate or submit. Explore is the first-time default." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container id="home-settings-v10-haven-modes" Type="Wrap" CellGap="8">
+                  <Button id="home-settings-v10-haven-mode-explore" Action="SettingsV10HavenModeExplore" Content="🧭 Explore"
+                          Selected="{Binding SettingsV10HavenModeExploreSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
+                  <Button id="home-settings-v10-haven-mode-web" Action="SettingsV10HavenModeWeb" Content="🌐 Web"
+                          Selected="{Binding SettingsV10HavenModeWebSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
+                  <Button id="home-settings-v10-haven-mode-files" Action="SettingsV10HavenModeFiles" Content="📁 Files"
+                          Selected="{Binding SettingsV10HavenModeFilesSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
+                  <Button id="home-settings-v10-haven-mode-ask" Action="SettingsV10HavenModeAsk" Content="✨ Ask"
+                          Selected="{Binding SettingsV10HavenModeAskSelected, fallback=false}" CornerRadius="17" Padding="14 7" />
+                </Container>
+                <Input id="home-settings-v10-haven-address" Type="Text" AccessibleName="Haven address draft" PlaceholderText="Search or enter address" MinHeight="38" />
+                <Container id="home-settings-v10-haven-actions" Type="Wrap" CellGap="8">
+                  <Button id="home-settings-v10-haven-submit" Action="SettingsV10HavenSubmit" Content="Submit draft" />
+                  <Button id="home-settings-v10-haven-back" Action="SettingsV10HavenBack" Content="Back" />
+                  <Button id="home-settings-v10-haven-forward" Action="SettingsV10HavenForward" Content="Forward" />
+                  <Button id="home-settings-v10-haven-reload" Action="SettingsV10HavenReload" Content="Reload" />
+                  <Button id="home-settings-v10-haven-bookmark" Action="SettingsV10HavenBookmark" Content="{Binding SettingsV10HavenBookmarkLabel}" />
+                </Container>
+                <Text id="home-settings-v10-haven-draft-status" Text="{Binding SettingsV10HavenDraftStatus}" FontSize="13" TextWrapping="Wrap" />
+                <Text id="home-settings-v10-haven-location" Text="{Binding SettingsV10HavenLocation}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-haven-document" Text="{Binding SettingsV10HavenDocument}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+              <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="16">
+                <Container Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
+                  <Text Text="Browser content and page controls" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
+                  <Text id="home-settings-v10-haven-browser-summary" Text="{Binding SettingsV10HavenBrowserSummary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Button id="home-settings-v10-haven-tools" Action="SettingsV10HavenTools" Content="Load Browser tools" HorizontalAlignment="Left" />
+                  <Text id="home-settings-v10-haven-tools-summary" Text="{Binding SettingsV10HavenToolsSummary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+                <Container Column="1" Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
+                  <Text Text="Inspection and shared New Tab sidebar" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
+                  <Button id="home-settings-v10-haven-inspect" Action="SettingsV10HavenInspect" Content="Inspect current page" HorizontalAlignment="Left" />
+                  <Text id="home-settings-v10-haven-inspector-summary" Text="{Binding SettingsV10HavenInspectorSummary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Container Type="Wrap" CellGap="8">
+                    <Button id="home-settings-v10-haven-sidebar" Action="SettingsV10HavenSidebar" Content="Load New Tab sidebar" />
+                    <Button id="home-settings-v10-haven-sidebar-remove" Action="SettingsV10HavenSidebarRemove" Content="Remove Dashboard" />
+                    <Button id="home-settings-v10-haven-sidebar-restore" Action="SettingsV10HavenSidebarRestore" Content="Restore defaults" />
+                  </Container>
+                  <Text id="home-settings-v10-haven-sidebar-summary" Text="{Binding SettingsV10HavenSidebarSummary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+              </Container>
+            </Container>
             <Container id="home-settings-v10-guardian" Type="Vertical Stack" CellGap="14"
                        IsVisible="{Binding SettingsV10GuardianVisible, fallback=false}">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">

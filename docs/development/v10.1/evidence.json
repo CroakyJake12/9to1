@@ -2521,6 +2521,20 @@
       "V10-REQ-02296",
       "V10-REQ-02297",
       "V10-REQ-02298"
+    ],
+    "product.haven-browser-ui.address-row-tools-inspector-sidebar": [
+      "V10-REQ-02262",
+      "V10-REQ-02263",
+      "V10-REQ-02265",
+      "V10-REQ-02266",
+      "V10-REQ-02268",
+      "V10-REQ-02270",
+      "V10-REQ-02271",
+      "V10-REQ-02279",
+      "V10-REQ-02281",
+      "V10-REQ-02283",
+      "V10-REQ-02287",
+      "V10-REQ-02295"
     ]
   },
   "product_checks": [
@@ -2529,6 +2543,7 @@
     "product.haven-files-ui.legal-hold-purge-gate",
     "product.haven-files-ui.lifecycle-trash-restore-purge",
     "product.haven-files-ui.v10-sharing-grants-multi-principal-search",
-    "product.haven-settings-ui.v10-permissions-grants-narrow-revoke-block"
+    "product.haven-settings-ui.v10-permissions-grants-narrow-revoke-block",
+    "product.haven-browser-ui.address-row-tools-inspector-sidebar"
   ]
 }
