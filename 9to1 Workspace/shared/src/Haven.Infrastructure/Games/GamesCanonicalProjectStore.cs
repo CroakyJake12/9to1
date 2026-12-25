@@ -1947,6 +1947,41 @@ public sealed class GamesCanonicalProjectStore : IGamesCanonicalProjectStore
         return binding;
     }
 
+    public async Task<GamesCanonicalScriptRef> CreateVisualGraphAsync(string projectRoot, string scenePath, string entityId,
+        string name, string? folder, CancellationToken token)
+    {
+        name = name?.Trim() ?? "";
+        ValidateIdentifier(name, "visual graph name");
+        var root = RequireDirectory(projectRoot, "The game project folder does not exist.");
+        var relativeScene = ValidateScenePath(scenePath);
+        var project = await OpenProjectAsync(root, token).ConfigureAwait(false);
+        if (project.Scenes.All(scene => scene.Path != relativeScene))
+            throw new GamesCanonicalException("The scene " + relativeScene + " is not part of this project.");
+        var scene = await OpenSceneAsync(root, relativeScene, token).ConfigureAwait(false);
+        var graph = GamesSceneGraphAutomationGraph.Build(scene, entityId, SharedRegistry);
+        if (graph.Nodes.Count == 0)
+            throw new GamesCanonicalException("Entity " + entityId + " has no typed event bindings to project into a visual graph. Add a binding in the Inspector first.");
+        var content = AutomationGraphCodec.Serialize(graph);
+        if (!AutomationGraphCodec.TryDeserialize(content, out _))
+            throw new GamesCanonicalException("The generated Automations Graph document did not validate.");
+        var folderRelative = (folder ?? "").Trim().Trim('/');
+        if (folderRelative.Length == 0) folderRelative = ScriptsFolder;
+        folderRelative = ValidateRelativePath(folderRelative, "script folder");
+        if (!folderRelative.StartsWith(ScriptsFolder, StringComparison.Ordinal)
+            || (folderRelative.Length > ScriptsFolder.Length && folderRelative[ScriptsFolder.Length] != '/'))
+            throw new GamesCanonicalException("A script folder must be scripts or a folder under scripts/.");
+        var absoluteFolder = Path.Combine(root, folderRelative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(absoluteFolder);
+        var relative = UniquePath(root, folderRelative, Slug(name), ".9to1graph.json");
+        var bytes = Utf8.GetBytes(content);
+        var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        await WriteNewAsync(Path.Combine(root, relative), content, token).ConfigureAwait(false);
+        return new GamesCanonicalScriptRef(name, "visual", relative, hash,
+            "Shared Automations Graph visual script generated from " + (graph.Edges.Count) +
+            " typed Scene Graph event binding" + (graph.Edges.Count == 1 ? "" : "s") + " on entity " + entityId +
+            " (shared graph codec v" + graph.Version + "; nodes=" + graph.Nodes.Count + ", edges=" + graph.Edges.Count + ").");
+    }
+
     public async Task<GamesCanonicalScriptRef> CreateScriptAsync(string projectRoot, string name, string language,
         string? folder, CancellationToken token)
     {

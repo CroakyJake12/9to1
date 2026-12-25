@@ -147,6 +147,14 @@ internal static class Program
                     var removedBinding = await store.RemoveEventBindingAsync(args[1], args[2], args[3], args[4], args[5], token);
                     Console.WriteLine("removed binding " + removedBinding.Id + " " + removedBinding.SourceEvent + " -> " + removedBinding.TargetMethod);
                     return 0;
+                case "create-visual-graph":
+                    Require(args, 5, "create-visual-graph <projectRoot> <scenePath> <entityId> <name> [folder]");
+                    var visualGraph = await store.CreateVisualGraphAsync(args[1], args[2], args[3], args[4],
+                        args.Length > 5 ? args[5] : null, token);
+                    Console.WriteLine("script " + visualGraph.Name + " language=" + visualGraph.Language +
+                        " path=" + visualGraph.Path + " sha256=" + visualGraph.Sha256);
+                    Console.WriteLine("runtime=" + visualGraph.RuntimeStatus);
+                    return 0;
                 case "create-script":
                     Require(args, 4, "create-script <projectRoot> <name> <language> [folder]");
                     var script = await store.CreateScriptAsync(args[1], args[2], args[3], args.Length > 4 ? args[4] : null, token);

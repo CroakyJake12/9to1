@@ -1391,3 +1391,20 @@ document.
   atomic save (`scripts/newscript.verse`); and the Glow theme across canonical panel, creation
   gallery and Component Directory. Evidence: `evidence/scene-graph-authoring-interaction-20261225.txt`
   and `evidence/sg-*-20261225.png`.
+
+### 29.2 Shared Automations Graph projection and UE6 asset factory audit
+
+- **Typed bindings → shared Automations Graph**: `GamesSceneGraphAutomationGraph` (in
+  `Haven.Application/Games`) projects the declarative event bindings of a canonical Scene Graph
+  entity into an `AutomationGraphDefinition` (same codec/nodes/ports/edges used by Visual script
+  resources). Nodes carry shared Scene Graph metadata (`scene-graph.event` and
+  `scene-graph.method` categories, definition id/version, component id, payload/argument metadata).
+  Store method `CreateVisualGraphAsync` + CLI `create-visual-graph` + Inspector **Create visual
+  graph** button. Verified: Rifle's 17 bindings → `scripts/visualrifle.9to1graph.json` with 29
+  nodes and 17 edges (`sg-inspector-create-visual-graph-20261225.png`,
+  `sg-automations-graph-visual-script-created-20261225.png`); acceptance check added to
+  `scene_graph_acceptance.py`.
+- **Upstream asset factory audit**: `docs/development/v10.1/games/UE6-ASSET-FACTORY-AUDIT.md`
+  records the live `asset.factories` probe, gallery tile → engine factory table, additional
+  upstream types and the missing functionality implemented for Games.
+- Requirements coverage register updated (B4, D4, E1).

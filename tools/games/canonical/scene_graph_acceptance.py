@@ -94,6 +94,14 @@ run('set-property', ROOT, scene_path, root_id, health_id, 'MaxHealth', '175')
 run('set-property', ROOT, scene_path, root_id, health_id, 'CurrentHealth', '1', expect=1)
 binding = run('bind-event', ROOT, scene_path, root_id, input_id, 'OnPressed', health_id, 'Restore')
 check('OnPressed -> Restore' in binding, 'typed binding added')
+visual_graph_out = run('create-visual-graph', ROOT, scene_path, root_id, 'RootFlow')
+visual_graph_path = ROOT / next(line.split('path=')[1].split()[0] for line in visual_graph_out.splitlines() if line.startswith('script '))
+visual_graph = json.loads(visual_graph_path.read_text())
+check(visual_graph.get('version') == 1 and len(visual_graph.get('nodes', [])) == 2 and len(visual_graph.get('edges', [])) == 1,
+      'typed binding projected into a shared Automations Graph visual script')
+check(any(node.get('category') == 'scene-graph.event' and node.get('actionKey') == 'event:9to1.input.action.OnPressed' for node in visual_graph['nodes']) and
+      any(node.get('category') == 'scene-graph.method' and node.get('actionKey') == 'method:9to1.combat.health.Restore' for node in visual_graph['nodes']),
+      'visual graph nodes carry shared Scene Graph definition metadata')
 run('enable-capability', ROOT, '9to1.feature.metasound')
 run('disable-capability', ROOT, '9to1.feature.metasound')
 run('disable-capability', ROOT, '9to1.feature.core', expect=1)

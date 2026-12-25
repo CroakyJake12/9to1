@@ -283,6 +283,9 @@ public interface IGamesCanonicalProjectStore
     Task<GamesCanonicalScriptRef> CreateScriptAsync(string projectRoot, string name, string language, string? folder,
         CancellationToken token);
 
+    Task<GamesCanonicalScriptRef> CreateVisualGraphAsync(string projectRoot, string scenePath, string entityId,
+        string name, string? folder, CancellationToken token);
+
     Task<GamesCanonicalAssetRef> CreateAssetResourceAsync(string projectRoot, string tileId, string name,
         string? sourcePath, CancellationToken token);
 

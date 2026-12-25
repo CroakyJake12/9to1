@@ -137,6 +137,7 @@
                 </Container>
                 <Container Type="Wrap" CellGap="8" id="games-canonical-bindings-actions">
                   <Button id="games-canonical-remove-binding" Content="Remove selected binding" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Remove the selected typed event binding from the selected shared component" />
+                  <Button id="games-canonical-create-visual-graph" Content="Create visual graph" MinHeight="32" Padding="12 6" FontWeight="600" AccessibleName="Project the selected entity's typed event bindings into a shared Automations Graph visual script resource" />
                 </Container>
                 <Text id="games-canonical-bindings-note" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Text Text="Add component to selected entity" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-canonical-add-component-title" />

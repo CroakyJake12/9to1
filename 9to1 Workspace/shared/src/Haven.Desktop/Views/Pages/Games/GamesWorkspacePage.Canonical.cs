@@ -302,6 +302,7 @@ internal sealed partial class GamesWorkspacePage
             ("canonical-add-component", "add-component"),
             ("canonical-add-binding", "add-binding"),
             ("canonical-remove-binding", "remove-binding"),
+            ("canonical-create-visual-graph", "create-visual-graph"),
             ("canonical-choose-asset", "choose-asset"),
             ("canonical-import-asset", "import-asset"),
             ("canonical-add-hud", "add-hud-button"),
@@ -819,6 +820,18 @@ internal sealed partial class GamesWorkspacePage
                 message = "Set parent of " + reparented.Name + " (id " + reparented.Id + ") in " + selected.ScenePath +
                     " to " + (parentChoice.ParentId is null ? "no parent (scene root)" :
                         parentChoice.Name + " (id " + parentChoice.ParentId + ")") + ".";
+            }
+            else if (action == "create-visual-graph")
+            {
+                var graphEntity = _canonicalSelectedEntity
+                    ?? throw new GamesCanonicalException("Choose the entity whose typed event bindings should become a visual graph.");
+                var graphStem = "Visual" + new string(graphEntity.Name.Where(char.IsAsciiLetterOrDigit).ToArray());
+                if (graphStem.Length > 56) graphStem = graphStem[..56];
+                if (graphStem.Length <= "Visual".Length) graphStem += "Entity";
+                var graphRef = await _canonicalStore.CreateVisualGraphAsync(root, graphEntity.ScenePath, graphEntity.EntityId,
+                    graphStem, "scripts", token);
+                message = "Created shared Automations Graph visual script " + graphRef.Name + " at " + graphRef.Path + " from " +
+                    graphEntity.Name + "'s typed event bindings. " + graphRef.RuntimeStatus;
             }
             else if (action == "remove-binding")
             {
@@ -1773,6 +1786,7 @@ internal sealed partial class GamesWorkspacePage
             if (!ReferenceEquals(bindingList.SelectedItem, _canonicalSelectedBindingRow)) bindingList.SelectedItem = _canonicalSelectedBindingRow;
             Enabled("canonical-bindings", _canonicalBindingRows.Count > 0);
             Enabled("canonical-remove-binding", ready && _canonicalSelectedBindingRow is not null);
+            Enabled("canonical-create-visual-graph", ready && _canonicalSelectedEntity is not null);
             var componentTypeSelect = Select("canonical-component-type");
             if (!ReferenceEquals(componentTypeSelect.ItemsSource, _canonicalComponentTypes))
                 componentTypeSelect.ItemsSource = _canonicalComponentTypes;
