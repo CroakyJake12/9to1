@@ -2,6 +2,14 @@
 
 These are scoped owner amendments for local development, agreed on 25 December 2026. They take precedence over the earlier wording for the items below. They do not promote unrelated review-candidate clauses or establish implementation or release acceptance. Keep unresolved decisions and test results in the development record.
 
+## Design authority and shared controls
+
+The owner withdrew the supplied Atlas on 25 December because it is corrupted. Discard it as a design, implementation and acceptance reference. Retain historical files for provenance. Use current product decisions, the functional specification, the shared component architecture, the specified design references and the results of real interactions. The Files donor exception remains in place.
+
+**Present · V10-REQ-02439 and V10-REQ-01798 to 01804.** Consolidate the document header, menu and editing rows into one split omnibar immediately below the Haven address bar. Give each section its own pill. Group the document menu, title, undo and redo on the left. Use the middle for insertion and tools that apply to the current selection. Group save status, Properties and Present on the right. Keep less-used commands accessible through grouped menus. Avoid overlays that obscure text or displace the slide as the selection changes. Notes start collapsed and can be opened without losing selection. Restore a user's saved preference.
+
+**Floating AI.** Centre the floating AI bar horizontally in the available workspace, accounting for visible side panels and keeping notes, zoom and editing controls accessible. Its position follows the available workspace as panels open and close.
+
 ## Finding information and asking a question
 
 **V10-REQ-02261 to 02264 · Haven address row.** Offer Explore, Web, Files and Ask in that order. The user can change mode without sending, navigating, attaching content or losing what they typed. Ctrl+L focuses the editable address. Alt+1 through Alt+4 select the corresponding mode. Escape dismisses an offered suggestion before cancelling an edit.
@@ -25,7 +33,7 @@ All applications consume the shared 9UI implementation, including the existing C
 
 Resolve one background field for each window. Use cached accent and wallpaper colours for Expressive and Professional, with limited in-app filtering for raised surfaces. Do not capture the screen. Keep foreground text and controls crisp. Provide opaque, readable high-contrast surfaces.
 
-**Fonts.** Settings has one Fonts destination, also reachable from Personalisation beside accent colour. People can set the heading, body and code families independently and add fonts to one shared catalogue available in Write, Present, Games, CUI and other applications. Changing the interface font does not rewrite authored content.
+**Fonts.** Settings has one Fonts destination, also reachable from Personalisation beside accent colour. People can set the heading, body and code families independently and add fonts to one shared catalogue available in Write, Present, Games, CUI and other applications. The catalogue lists installed fonts and files the user has added locally to 9to1. Adding a file does not install a system font or upload it. All themes default to Montserrat for headings and body, with a shared monospace code family. Explicit choices persist across theme changes and restarts. Changing interface fonts does not rewrite authored content.
 
 ## Shared workflow behaviour
 
