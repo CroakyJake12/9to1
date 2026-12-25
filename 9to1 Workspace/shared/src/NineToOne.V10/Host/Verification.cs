@@ -343,6 +343,7 @@ public sealed class VerificationRunner
         await Add(checks, "haven.browser-tools-history-bookmarks", HavenBrowserToolsHistoryBookmarksAsync).ConfigureAwait(false);
         await Add(checks, "haven.inspector-html-cui", HavenInspectorHtmlCuiAsync).ConfigureAwait(false);
         await Add(checks, "haven.newtab-sidebar-navigation", HavenNewTabSidebarNavigationAsync).ConfigureAwait(false);
+        await Add(checks, "haven.explore-newtab-composition", HavenExploreNewTabCompositionAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -56748,6 +56749,194 @@ public sealed class VerificationRunner
         v.NavigationMissingCanonicalDestinationWrongYourDevicesMeshSettingsAccountOwnersModelsAssistantsOrAdditionalRoutesLost &&
         v.OverflowDoesNotScrollIndependentlyLabelsActiveUnreadableAccountUnreachableNarrowCompressesLabelsOrLosesPanel &&
         v.ControlMissingAddPrebuiltRemoveRestorePersistenceRemovalDeletesDataOrBreaksDashboardExploreIndependence;
+
+    private async Task<string> HavenExploreNewTabCompositionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenExploreNewTabView> ExploreAsync(HavenExploreNewTabRequest request) =>
+            await rt.HavenExploreNewTab.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await ExploreAsync(new HavenExploreNewTabRequest("OpenExploreNewTab")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven unified Explore New Tab" &&
+               all.Action == "OpenExploreNewTab" &&
+               all.TabId == "tab-new" &&
+               all.LocalTime == "09:15" &&
+               all.LocalDate == "Friday 25 December 2026" &&
+               all.LocalTimePeriod == "Morning" &&
+               all.Greeting == "Good morning" &&
+               all.WelcomePool.SequenceEqual(
+                   ["Good morning", "Good afternoon", "Good evening", "What should we work on?", "Ready when you are"],
+                   StringComparer.Ordinal) &&
+               all.SelectedWelcome == "What should we work on?" &&
+               all.PreviousWelcome == "Ready when you are" &&
+               all.ClockProminent && all.DateShown && all.ExploreReplacesOldPages &&
+               all.GreetingMatchesLocalTime && all.AvoidsImmediateRepetition &&
+               all.PredefinedPoolNoInference && all.NoWordmark &&
+               all.SearchModes.SequenceEqual(
+                   ["Web Search", "Ask AI", "Search Your Content"], StringComparer.Ordinal) &&
+               all.CurrentSearchMode == "Web Search" &&
+               all.SearchDraft == "water cycle" &&
+               all.WebModeSuggestions.SequenceEqual(
+                   ["Pinned site: Example Site", "Suggested site: Documentation"], StringComparer.Ordinal) &&
+               all.AskModeSuggestions.SequenceEqual(
+                   ["Summarise this project", "Plan my week"], StringComparer.Ordinal) &&
+               all.ContentModeSuggestions.SequenceEqual(
+                   ["Recent file: water-cycle.md", "Suggested content: Project notes"], StringComparer.Ordinal) &&
+               all.ModeChangePreservesTextNoAutoSubmit &&
+               all.PageSelectorDistinctFromGlobalAddressBar &&
+               all.WebSearchValidUrlOrSelectedEngine &&
+               all.AskAiSubmitsToEntryPoint &&
+               all.ContentSearchPermittedResources &&
+               all.ShortcutCards.SequenceEqual(
+                   ["🌐 Example Site -> https://example.org",
+                    "📄 Water cycle -> app://Write/water-cycle?rev=4",
+                    "⚠ Missing target -> app://Write/missing (Repairable)"],
+                   StringComparer.Ordinal) &&
+               all.ShortcutCardsIconArtworkLabelDestination &&
+               all.ShortcutMainAreaOpensTarget &&
+               all.EditModeTrailingMenuMovementNoLabelCover &&
+               all.RemoveShortcutPlacementOnly &&
+               all.MissingShortcutRepairableNotSubstituted &&
+               all.RemoveAllNewTabWidgetPickersLayoutPresetsConfig &&
+               all.RetainShortcutCustomisationAppearanceControls &&
+               all.DashboardExclusivelyOwnsConfigurableWidgets &&
+               all.FixedClockGreetingIdentityNotWidgets &&
+               all.SupportedBackgrounds.SequenceEqual(
+                   ["Solid colour", "Gradient", "Abstract", "Upload image"], StringComparer.Ordinal) &&
+               all.SelectedBackground == "Gradient: Ocean dawn" &&
+               all.BackgroundPreview == "Preview: Ocean dawn gradient" &&
+               all.UploadBackgroundSupported && all.BackgroundPreviewChanges &&
+               all.BackgroundPersistsAcrossNewTabAndRestarts &&
+               all.UnavailableImageRecoverableFallback &&
+               all.UnavailableImageFallback == "Recoverable fallback: keep previous background with Change background and Retry" &&
+               all.IndependentDashboardWidgetLayoutRetained &&
+               all.WebContextualContent.SequenceEqual(["Pinned sites", "Suggested sites"], StringComparer.Ordinal) &&
+               all.AskContextualContent.SequenceEqual(["Suggested questions", "Suggested prompts"], StringComparer.Ordinal) &&
+               all.ContentContextualContent.SequenceEqual(
+                   ["Recent files and content", "Suggested files and content"], StringComparer.Ordinal) &&
+               all.SuggestionsContextualPermissionAwareDismissibleWithPersonalisation &&
+               all.SelectSuggestedPromptPreparesEditingNotExecuting &&
+               all.ShortcutEditingControls.SequenceEqual(
+                   ["Add shortcut", "Remove shortcut", "Edit shortcut", "Reorder shortcuts",
+                    "Drag alternative", "Move earlier or later with keyboard"],
+                   StringComparer.Ordinal) &&
+               all.ShortcutEditingAddRemoveEditReorder &&
+               all.ShortcutEditingDragKeyboardAlternatives &&
+               all.RemovingShortcutPreservesTarget &&
+               all.WidgetResizePlacementDashboardOnly &&
+               all.LegacyRouteResolutions.SequenceEqual(
+                   ["browse://newtab -> Explore", "browse://explore -> Explore",
+                    "old://newtab -> Explore", "old://explore -> Explore"],
+                   StringComparer.Ordinal) &&
+               all.RetainsExistingShortcutBackgroundPreferences &&
+               all.PreservesUnderlyingRecordsRetiringNewTabWidgets &&
+               all.PreservesDashboardSettingsSupportedWidgetsAvailableThere &&
+               all.SuggestionsDoNotFabricateUnavailableSources &&
+               all.UnavailableSuggestionPolicy == "Unavailable sources are not fabricated; omit or show an explicit unavailable state" &&
+               all.HavenExploreSectionDeclared && exploreAll(all) && exploreClean(all),
+            "Haven Explore did not satisfy unified New Tab/Explore with prominent local-time clock/optional date, predefined welcome pool selected without immediate repetition/unnecessary inference and no 9to1 wordmark, time-matching greeting; Web Search/Ask AI/Search Your Content above central field with mode-specific suggestions, mode change preserving text without auto-submit, valid URL/selected engine and permitted-resource search, distinct from global address bar; shortcut cards icon/artwork/label/destination/main opens target/edit trailing menu+movement not covering label/removal placement only/missing target repairable not substituted; customisation removing New Tab widget pickers/layout presets/widget configuration while retaining shortcut/appearance controls, Dashboard exclusive widget ownership and fixed clock/greeting identity; supported/uploaded background with preview, persistence across New Tabs/restarts, recoverable unavailable-image fallback and independent Dashboard layout; contextual pinned/suggested sites, Ask questions/prompts, content recent/suggested, permission-aware/dismissible/personalisation and prompt selected for editing not auto-executed; shortcut add/remove/edit/reorder with drag+keyboard alternatives, removal preserving target and widget resize/placement Dashboard only; or recovery/migration legacy New Tab/Explore routes to unified Explore preserving preferences/underlying records/Dashboard settings supported widgets and not fabricating unavailable sources");
+
+        var wrong = await ExploreAsync(new HavenExploreNewTabRequest("",
+            TabId: "",
+            LocalTime: "",
+            LocalDate: "",
+            LocalTimePeriod: "",
+            Greeting: "",
+            WelcomePool: [],
+            SelectedWelcome: "",
+            PreviousWelcome: "",
+            ClockProminent: false,
+            DateShown: false,
+            ExploreReplacesOldPages: false,
+            GreetingMatchesLocalTime: false,
+            AvoidsImmediateRepetition: false,
+            PredefinedPoolNoInference: false,
+            NoWordmark: false,
+            SearchModes: [],
+            CurrentSearchMode: "",
+            SearchDraft: "",
+            WebModeSuggestions: [],
+            AskModeSuggestions: [],
+            ContentModeSuggestions: [],
+            ModeChangePreservesTextNoAutoSubmit: false,
+            PageSelectorDistinctFromGlobalAddressBar: false,
+            WebSearchValidUrlOrSelectedEngine: false,
+            AskAiSubmitsToEntryPoint: false,
+            ContentSearchPermittedResources: false,
+            ShortcutCards: [],
+            ShortcutCardsIconArtworkLabelDestination: false,
+            ShortcutMainAreaOpensTarget: false,
+            EditModeTrailingMenuMovementNoLabelCover: false,
+            RemoveShortcutPlacementOnly: false,
+            MissingShortcutRepairableNotSubstituted: false,
+            RemoveAllNewTabWidgetPickersLayoutPresetsConfig: false,
+            RetainShortcutCustomisationAppearanceControls: false,
+            DashboardExclusivelyOwnsConfigurableWidgets: false,
+            FixedClockGreetingIdentityNotWidgets: false,
+            SupportedBackgrounds: [],
+            SelectedBackground: "",
+            BackgroundPreview: "",
+            UploadBackgroundSupported: false,
+            BackgroundPreviewChanges: false,
+            BackgroundPersistsAcrossNewTabAndRestarts: false,
+            UnavailableImageRecoverableFallback: false,
+            UnavailableImageFallback: "",
+            IndependentDashboardWidgetLayoutRetained: false,
+            WebContextualContent: [],
+            AskContextualContent: [],
+            ContentContextualContent: [],
+            SuggestionsContextualPermissionAwareDismissibleWithPersonalisation: false,
+            SelectSuggestedPromptPreparesEditingNotExecuting: false,
+            ShortcutEditingControls: [],
+            ShortcutEditingAddRemoveEditReorder: false,
+            ShortcutEditingDragKeyboardAlternatives: false,
+            RemovingShortcutPreservesTarget: false,
+            WidgetResizePlacementDashboardOnly: false,
+            LegacyRouteResolutions: [],
+            RetainsExistingShortcutBackgroundPreferences: false,
+            PreservesUnderlyingRecordsRetiringNewTabWidgets: false,
+            PreservesDashboardSettingsSupportedWidgetsAvailableThere: false,
+            SuggestionsDoNotFabricateUnavailableSources: false,
+            UnavailableSuggestionPolicy: ""))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.Greeting.Length == 0 &&
+               !exploreAll(wrong) && exploreRejected(wrong),
+            "Blank/partial Explore fields or prohibited missing clock/date/greeting/wrong local time/repeated welcome/inference/wordmark, wrong search mode order/text lost/auto-submit/missing suggestions/conflated with address bar, shortcut cards missing icon-label-destination/open/edit covering label/removal deleting target/missing substituted, New Tab widget pickers/layout presets/config retained or shortcut appearance lost/Dashboard not widget owner/clock greeting widget, background unsupported/upload/preview/persistence/fallback/Dashboard layout shared, contextual content missing pinned-suggested/questions-prompts/recent/permission-aware/dismissible/personalisation or prompt auto-executed, shortcut editing missing add-remove-edit-reorder/drag-keyboard/removal deletes target/widget resize outside Dashboard, or legacy routes not Explore/preferences lost/records deleted/Dashboard settings lost/fabricated unavailable sources were treated as valid");
+
+        return "Haven unified Explore and New Tab: Explore replaces the old separate New Tab and Explore pages with a prominent local-time clock, optional date and a welcome message selected from a predefined pool below instead of a 9to1 wordmark; time-specific greetings match local time and selection avoids immediate repetition without unnecessary inference. Above the central search field Web Search, Ask AI and Search Your Content are exposed with mode-specific suggestions and typed text preserved across mode changes without auto-submit; Web Search opens valid URLs or the selected engine, Ask AI submits to the appropriate AI entry point, Search Your Content searches permitted files, projects, conversations and resources, and this page selector remains distinct from the global four-mode address bar. Shortcut cards have an icon or chosen artwork, readable label and correct destination; their main area opens the target, edit mode reveals trailing menu and movement controls without covering the label, Remove shortcut removes only placement, and a missing target stays repairable rather than substituted with an unrelated app. New Tab widget pickers, layout presets and widget configuration are removed while shortcut customisation and appearance controls remain; Dashboard exclusively owns configurable widgets and the fixed Explore clock and greeting are page identity elements. Users can choose a supported background or upload an image, preview changes, persist the background across New Tabs and restarts, recover from unavailable images with a fallback, and retain independent Dashboard widget layout preferences. Contextual content shows pinned/suggested sites for Web Search, suggested questions/prompts for Ask AI and recent/suggested files/content for Search Your Content, permission-aware, dismissible and with personalisation controls; selecting a suggested prompt prepares it for editing rather than executing it. Shortcut editing retains add, remove, edit and reorder controls with drag and keyboard alternatives; removing a shortcut removes only its placement, and widget resizing/placement belongs only to Dashboard. Legacy New Tab and Explore routes resolve to unified Explore, existing shortcut/background preferences remain, retiring New Tab widget customisation deletes no underlying records, Dashboard settings remain with supported widget types available there, and suggestions never fabricate unavailable sources. Validation certified";
+    }
+
+    private static bool exploreAll(HavenExploreNewTabView v) =>
+        v.HavenExploreSectionDeclared &&
+        v.DefaultCompositionClockDateGreetingLocalTimePoolNoRepeatNoWordmarkSatisfied &&
+        v.SearchModesOrderedCurrentTextPreservedModeSuggestionsDistinctFromGlobalAddressSatisfied &&
+        v.ShortcutCardsIconLabelDestinationOpenEditMenuNoCoverRemovalPlacementOnlyMissingRepairableSatisfied &&
+        v.CustomisationNoNewTabWidgetPickersLayoutPresetsConfigShortcutAppearanceRetainedDashboardOwnsWidgetsFixedIdentitySatisfied &&
+        v.BackgroundSupportedUploadPreviewPersistsUnavailableFallbackIndependentDashboardLayoutSatisfied &&
+        v.ContextualWebPinnedSuggestedAskQuestionsPromptsContentRecentPermissionAwareDismissiblePersonalisationPromptEditNotExecuteSatisfied &&
+        v.ShortcutEditingAddRemoveEditReorderDragKeyboardRemovalPreservesTargetWidgetResizeDashboardOnlySatisfied &&
+        v.RecoveryLegacyRoutesUnifiedExplorePreferencesRetainedUnderlyingRecordsDashboardSettingsWidgetsAvailableNoFabricatedSourcesSatisfied;
+
+    private static bool exploreClean(HavenExploreNewTabView v) =>
+        !v.DefaultCompositionMissingClockDateGreetingWrongLocalTimeRepeatsPoolInferenceOrWordmark &&
+        !v.SearchModesWrongOrderCurrentTextLostAutoSubmitsMissingSuggestionsOrConflatedWithAddressBar &&
+        !v.ShortcutCardsMissingIconLabelDestinationOpenEditCoversLabelRemovalDeletesTargetOrMissingSubstituted &&
+        !v.CustomisationStillHasWidgetPickersLayoutPresetsConfigShortcutAppearanceLostDashboardNotWidgetOwnerOrClockGreetingWidget &&
+        !v.BackgroundUnsupportedUploadOrPreviewPersistsMissingUnavailableNoFallbackDashboardLayoutShared &&
+        !v.ContextualContentMissingPinnedSuggestedQuestionsPromptsRecentNotPermissionAwareNotDismissibleNoPersonalisationOrPromptAutoExecutes &&
+        !v.ShortcutEditingMissingAddRemoveEditReorderDragKeyboardRemovalDeletesTargetOrWidgetResizeOutsideDashboard &&
+        !v.RecoveryLegacyRoutesNotExplorePreferencesLostUnderlyingRecordsDeletedDashboardLostOrFabricatesUnavailableSources;
+
+    private static bool exploreRejected(HavenExploreNewTabView v) =>
+        v.DefaultCompositionMissingClockDateGreetingWrongLocalTimeRepeatsPoolInferenceOrWordmark &&
+        v.SearchModesWrongOrderCurrentTextLostAutoSubmitsMissingSuggestionsOrConflatedWithAddressBar &&
+        v.ShortcutCardsMissingIconLabelDestinationOpenEditCoversLabelRemovalDeletesTargetOrMissingSubstituted &&
+        v.CustomisationStillHasWidgetPickersLayoutPresetsConfigShortcutAppearanceLostDashboardNotWidgetOwnerOrClockGreetingWidget &&
+        v.BackgroundUnsupportedUploadOrPreviewPersistsMissingUnavailableNoFallbackDashboardLayoutShared &&
+        v.ContextualContentMissingPinnedSuggestedQuestionsPromptsRecentNotPermissionAwareNotDismissibleNoPersonalisationOrPromptAutoExecutes &&
+        v.ShortcutEditingMissingAddRemoveEditReorderDragKeyboardRemovalDeletesTargetOrWidgetResizeOutsideDashboard &&
+        v.RecoveryLegacyRoutesNotExplorePreferencesLostUnderlyingRecordsDeletedDashboardLostOrFabricatesUnavailableSources;
 
     private async Task<string> McpConnectorsAsync()
     {

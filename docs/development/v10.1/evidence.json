@@ -2535,6 +2535,16 @@
       "V10-REQ-02283",
       "V10-REQ-02287",
       "V10-REQ-02295"
+    ],
+    "haven.explore-newtab-composition": [
+      "V10-REQ-02300",
+      "V10-REQ-02301",
+      "V10-REQ-02302",
+      "V10-REQ-02303",
+      "V10-REQ-02304",
+      "V10-REQ-02305",
+      "V10-REQ-02306",
+      "V10-REQ-02307"
     ]
   },
   "product_checks": [
