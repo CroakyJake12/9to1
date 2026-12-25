@@ -2552,6 +2552,12 @@
       "V10-REQ-02302",
       "V10-REQ-02304",
       "V10-REQ-02305"
+    ],
+    "haven.dashboard-layout-attention-continue-progress": [
+      "V10-REQ-02309",
+      "V10-REQ-02310",
+      "V10-REQ-02311",
+      "V10-REQ-02312"
     ]
   },
   "product_checks": [

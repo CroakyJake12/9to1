@@ -344,6 +344,7 @@ public sealed class VerificationRunner
         await Add(checks, "haven.inspector-html-cui", HavenInspectorHtmlCuiAsync).ConfigureAwait(false);
         await Add(checks, "haven.newtab-sidebar-navigation", HavenNewTabSidebarNavigationAsync).ConfigureAwait(false);
         await Add(checks, "haven.explore-newtab-composition", HavenExploreNewTabCompositionAsync).ConfigureAwait(false);
+        await Add(checks, "haven.dashboard-layout-attention-continue-progress", HavenDashboardLayoutAttentionContinueProgressAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -56937,6 +56938,123 @@ public sealed class VerificationRunner
         v.ContextualContentMissingPinnedSuggestedQuestionsPromptsRecentNotPermissionAwareNotDismissibleNoPersonalisationOrPromptAutoExecutes &&
         v.ShortcutEditingMissingAddRemoveEditReorderDragKeyboardRemovalDeletesTargetOrWidgetResizeOutsideDashboard &&
         v.RecoveryLegacyRoutesNotExplorePreferencesLostUnderlyingRecordsDeletedDashboardLostOrFabricatesUnavailableSources;
+
+    private async Task<string> HavenDashboardLayoutAttentionContinueProgressAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<HavenDashboardView> DashboardAsync(HavenDashboardRequest request) =>
+            await rt.HavenDashboard.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await DashboardAsync(new HavenDashboardRequest("OpenDashboard")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Haven Dashboard layout, attention, recent work and progress" &&
+               all.Action == "OpenDashboard" &&
+               all.TabId == "tab-dashboard" &&
+               all.Heading == "Dashboard" &&
+               all.Introduction == "Your pending work and recent projects, in one place." &&
+               all.CustomiseAction == "Customise" &&
+               all.LayoutSections.SequenceEqual(
+                   ["Attention items", "Continue working", "Sourced information tiles"],
+                   StringComparer.Ordinal) &&
+               all.DefaultArrangementPendingBeforeStatistics &&
+               all.SupplementaryStatisticsVisible &&
+               all.EachTileKeepsTitleSourceActionInCompactRegion &&
+               all.AttentionTitle == "Approve guardian request for Files write" &&
+               all.AttentionExplanation == "Review the pending approval before the request can continue." &&
+               all.AttentionPrimaryAction == "Review task" &&
+               all.AttentionTarget == "approval:guardian/approval-42" &&
+               all.AttentionDismissAction == "Dismiss notification" &&
+               all.AttentionHasOnePrimaryAction &&
+               all.AttentionResolvesToActualOwner &&
+               all.DismissDoesNotAnswerGrantPermissionOrMarkComplete &&
+               all.ContinueWorkingEntries.SequenceEqual(
+                   ["Water cycle notes | Write · app://Write/water-cycle?rev=4 | Last opened 09:20 | Saved",
+                    "Project board | Boards · 9to1 project Water cycle | Last opened yesterday | Sync pending",
+                    "Missing deck | Present · app://Present/missing | Last opened 2 days ago | Missing — Repair or Remove",
+                    "Restricted document | Write · app://Write/restricted | Last opened 3 days ago | Denied — Request access"],
+                   StringComparer.Ordinal) &&
+               all.ContinueEntriesShowTitleOwnerLocationLastOpenedSaveAvailability &&
+               all.ContinueOpeningResolvesCanonicalIdentity &&
+               all.MissingOrDeniedOutcome == "Missing source: Repair or Remove; Denied source: Request access" &&
+               all.MissingDeniedHaveRepairOrAccessOutcome &&
+               all.NoEmptyReplacementArtifactForMissingOrDenied &&
+               all.PlannerTimezone == "Europe/London" &&
+               all.PlannerRecords.SequenceEqual(
+                   ["09:30 — Review project brief (Planner)", "14:00 — Team check-in (Planner)"],
+                   StringComparer.Ordinal) &&
+               all.PlannerSource == "Planner owner records, same timezone Europe/London" &&
+               all.PlannerUsesSameRecordsAndTimezone &&
+               all.ProgressTiles.SequenceEqual(
+                   ["Study progress | Source: Study Space | Period: This week | Measured completion: 4 of 6 activities completed",
+                    "Task progress | Source: Spaces Tasks | Period: Today | Plan/goal: 3 tasks planned (not measured completion)"],
+                   StringComparer.Ordinal) &&
+               all.ProgressTilesIdentifySourceAndPeriod &&
+               all.DistinguishesMeasuredCompletionFromPlanOrGoal &&
+               all.StatisticOpenDestinations.SequenceEqual(
+                   ["Planner schedule -> Planner owner view", "Study progress -> Study Space source view",
+                    "Task progress -> Spaces Tasks source view"],
+                   StringComparer.Ordinal) &&
+               all.OpeningStatisticLeadsToSourceViewExplainingIt &&
+               all.HavenDashboardSectionDeclared && dashboardAll(all) && dashboardClean(all),
+            "Haven Dashboard did not satisfy heading/introduction/Customise action followed by attention items, Continue working and sourced information tiles with pending work before supplementary statistics and each tile keeping title/source/action in a compact region; attention item naming task/event, explaining what is needed, one primary action resolving to actual owning task/approval and dismissal not answering grants/completing; Continue working entries title/owning app/location/last-opened/save-availability, canonical identity open, missing/denied repair or access outcome and no empty replacement artifact; or Planner today's schedule using same records/timezone and progress tiles identifying source/period, measured completion versus plan/goal, opening statistic leading to explaining source view");
+
+        var wrong = await DashboardAsync(new HavenDashboardRequest("",
+            TabId: "",
+            Heading: "",
+            Introduction: "",
+            CustomiseAction: "",
+            LayoutSections: [],
+            DefaultArrangementPendingBeforeStatistics: false,
+            EachTileKeepsTitleSourceActionInCompactRegion: false,
+            AttentionTitle: "",
+            AttentionExplanation: "",
+            AttentionPrimaryAction: "",
+            AttentionTarget: "",
+            AttentionDismissAction: "",
+            AttentionHasOnePrimaryAction: false,
+            AttentionResolvesToActualOwner: false,
+            DismissDoesNotAnswerGrantPermissionOrMarkComplete: false,
+            ContinueWorkingEntries: [],
+            ContinueEntriesShowTitleOwnerLocationLastOpenedSaveAvailability: false,
+            ContinueOpeningResolvesCanonicalIdentity: false,
+            MissingOrDeniedOutcome: "",
+            MissingDeniedHaveRepairOrAccessOutcome: false,
+            NoEmptyReplacementArtifactForMissingOrDenied: false,
+            PlannerTimezone: "",
+            PlannerRecords: [],
+            PlannerSource: "",
+            PlannerUsesSameRecordsAndTimezone: false,
+            ProgressTiles: [],
+            ProgressTilesIdentifySourceAndPeriod: false,
+            DistinguishesMeasuredCompletionFromPlanOrGoal: false,
+            StatisticOpenDestinations: [],
+            OpeningStatisticLeadsToSourceViewExplainingIt: false))
+            .ConfigureAwait(false);
+        Expect(wrong.TabId.Length == 0 && wrong.Heading.Length == 0 &&
+               !dashboardAll(wrong) && dashboardRejected(wrong),
+            "Blank/partial Dashboard fields or prohibited missing heading/introduction/Customise/sections/attention-continue-info order/statistics-first/non-compact tile, attention missing name-explanation-primary/resolving wrong owner or dismiss answering/granting/completing, Continue working missing title-owner-location-last-opened-save-availability/canonical open/missing-denied repair-access outcome/creating empty replacement, or Planner timezone/records differ, progress missing source/period/conflates measured completion with plan-goal or statistic not leading to explaining source view were treated as valid");
+
+        return "Haven Dashboard: heading with short contextual introduction and Customise action is followed by attention items, Continue working and sourced information tiles; the default arrangement places pending work before supplementary statistics and each tile keeps its own title, source and action in a compact coherent region. Attention items name the task or event requiring action, explain what is needed and offer one primary action such as Review task resolving to the actual owning task or approval; dismissing a notification neither answers the task's question, grants permission nor marks work complete. Continue working entries show artifact title, owning app/location, last-opened information and save or availability state; opening resolves canonical identity, missing or denied sources expose repair or access outcomes, and the Dashboard never creates an empty replacement artifact with the same title. Today's schedule uses the same Planner records and timezone as Planner; study/task progress identifies its source and period and distinguishes measured completion from a plan or goal; opening a statistic leads to the source view capable of explaining it. Validation certified";
+    }
+
+    private static bool dashboardAll(HavenDashboardView v) =>
+        v.HavenDashboardSectionDeclared &&
+        v.LayoutHeadingIntroductionCustomiseAttentionContinueSourcedTilesPendingBeforeStatsCompactCoherentSatisfied &&
+        v.AttentionNameExplanationOnePrimaryResolvesOwnerDismissDoesNotAnswerGrantOrCompleteSatisfied &&
+        v.ContinueWorkingTitleOwnerLocationLastOpenedSaveAvailabilityCanonicalOpenMissingDeniedRepairAccessNoEmptyReplacementSatisfied &&
+        v.PlannerTodaySameRecordsTimezoneProgressSourcePeriodMeasuredVsPlanGoalOpenStatisticLeadsSourceViewSatisfied;
+
+    private static bool dashboardClean(HavenDashboardView v) =>
+        !v.LayoutMissingHeadingIntroductionCustomiseSectionsAttentionContinueInfoTilesStatsFirstOrRegionNotCompact &&
+        !v.AttentionMissingNameExplanationPrimaryActionWrongOwnerOrDismissAnswersGrantsCompletes &&
+        !v.ContinueWorkingMissingTitleOwnerLocationLastOpenedSaveAvailabilityCanonicalOpenMissingDeniedOutcomeOrCreatesEmptyReplacement &&
+        !v.PlannerRecordsTimezoneDifferProgressMissingSourcePeriodConflatesMeasuredPlanGoalOrStatisticNotExplainable;
+
+    private static bool dashboardRejected(HavenDashboardView v) =>
+        v.LayoutMissingHeadingIntroductionCustomiseSectionsAttentionContinueInfoTilesStatsFirstOrRegionNotCompact &&
+        v.AttentionMissingNameExplanationPrimaryActionWrongOwnerOrDismissAnswersGrantsCompletes &&
+        v.ContinueWorkingMissingTitleOwnerLocationLastOpenedSaveAvailabilityCanonicalOpenMissingDeniedOutcomeOrCreatesEmptyReplacement &&
+        v.PlannerRecordsTimezoneDifferProgressMissingSourcePeriodConflatesMeasuredPlanGoalOrStatisticNotExplainable;
 
     private async Task<string> McpConnectorsAsync()
     {
