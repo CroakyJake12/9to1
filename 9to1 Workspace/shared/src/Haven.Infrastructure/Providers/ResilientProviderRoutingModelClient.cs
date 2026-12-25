@@ -210,6 +210,13 @@ public sealed partial class ResilientProviderRoutingModelClient(
                 if (cleanupFailure is not null) ExceptionDispatchInfo.Capture(cleanupFailure).Throw();
                 if (bodyFailure is not null)
                 {
+                    // Canonical Task frames close cooperatively when the caller withdraws the
+                    // active run (Stop/Pause). The finite provider frame and its original
+                    // cleanup both settled, so record a normal frame end rather than a
+                    // provider body failure; ordinary streams keep their OCE semantics.
+                    if (state.Admission is not null && bodyFailure is OperationCanceledException &&
+                        token.IsCancellationRequested)
+                        return false;
                     ExceptionDispatchInfo.Capture(bodyFailure).Throw();
                 }
                 return true;

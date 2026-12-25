@@ -778,6 +778,13 @@ public sealed partial class ChatSessionService(
         bool HasRequestedOriginalRunWithdrawal() =>
             originalCustody?.OriginalProcessProducer?.HasRequestedOriginalRunWithdrawal == true;
 
+        bool IsOriginalWithdrawalCancellation(Exception failure) =>
+            HasRequestedOriginalRunWithdrawal() && cancellationToken.IsCancellationRequested &&
+            (failure is OperationCanceledException ||
+             failure is AggregateException aggregate &&
+             aggregate.Flatten().InnerExceptions.Count > 0 &&
+             aggregate.Flatten().InnerExceptions.All(item => item is OperationCanceledException));
+
         async Task<bool> HasReceivedSteeringAsync()
         {
             if (!canonicalIntent || canonicalTask is null || HasRequestedOriginalRunWithdrawal()) return false;
@@ -1936,6 +1943,12 @@ public sealed partial class ChatSessionService(
                     if (canonicalIntent) await ObserveOriginalChatResponseTerminalAsync(originalResponse, originalToolTurn, ex).ConfigureAwait(false);
                     unsupportedToolSchema = true;
                 }
+                catch (Exception originalFailure) when (IsOriginalWithdrawalCancellation(originalFailure))
+                {
+                    originalCheckpoint?.RecordActualFailure(originalFailure, originalToolTurn);
+                    await ObserveOriginalChatResponseTerminalAsync(originalResponse, originalToolTurn, originalFailure).ConfigureAwait(false);
+                    yield break;
+                }
                 catch (Exception originalFailure) when (canonicalIntent)
                 {
                     originalCheckpoint?.RecordActualFailure(originalFailure, originalToolTurn);
@@ -2116,6 +2129,7 @@ public sealed partial class ChatSessionService(
                 {
                     IAsyncEnumerator<string>? actualStream = null;
                     TaskRunCloudPermissionRequiredException? originalPermissionRequired = null;
+                    var originalWithdrawnDuringSetup = false;
                     try
                     {
                         await CaptureOriginalChatAsync(originalRequest, actualInventory, cancellationToken).ConfigureAwait(false);
@@ -2133,6 +2147,11 @@ public sealed partial class ChatSessionService(
                         originalCustody!.Retain(actualAsk, pendingOriginalContextCapture); originalPermissionRequired = actualAsk;
                         await ObserveOriginalChatResponseTerminalAsync(originalResponse, failure: actualAsk).ConfigureAwait(false);
                     }
+                    catch (Exception actualFailure) when (IsOriginalWithdrawalCancellation(actualFailure))
+                    {
+                        originalWithdrawnDuringSetup = true;
+                        await ObserveOriginalChatResponseTerminalAsync(originalResponse, failure: actualFailure).ConfigureAwait(false);
+                    }
                     catch (Exception actualFailure)
                     {
                         originalCustody!.Retain(actualFailure, pendingOriginalContextCapture);
@@ -2145,6 +2164,7 @@ public sealed partial class ChatSessionService(
                         yield return ChatStreamEvent.PermissionRequired(assistantId, metadata);
                         yield break;
                     }
+                    if (originalWithdrawnDuringSetup) yield break;
                     if (actualStream is null) throw new InvalidOperationException("The actual canonical stream iterator is unavailable.");
                     try
                     {
@@ -2167,6 +2187,11 @@ public sealed partial class ChatSessionService(
                                 originalCustody!.Retain(actualAsk, actualMove);
                                 originalPermissionRequired = actualAsk;
                                 await ObserveOriginalChatResponseTerminalAsync(originalResponse, failure: actualAsk).ConfigureAwait(false);
+                                break;
+                            }
+                            catch (Exception originalFailure) when (IsOriginalWithdrawalCancellation(originalFailure))
+                            {
+                                await ObserveOriginalChatResponseTerminalAsync(originalResponse, failure: originalFailure).ConfigureAwait(false);
                                 break;
                             }
                             catch (Exception originalFailure)
@@ -2295,7 +2320,13 @@ public sealed partial class ChatSessionService(
                 }
                 catch (Exception bodyFailure)
                 {
-                    originalCustody.Retain(bodyFailure, originalMove);
+                    if (!(originalCustody.OriginalProcessProducer?.HasRequestedOriginalRunWithdrawal == true &&
+                          cancellationToken.IsCancellationRequested &&
+                          (bodyFailure is OperationCanceledException ||
+                           bodyFailure is AggregateException aggregate &&
+                           aggregate.Flatten().InnerExceptions.Count > 0 &&
+                           aggregate.Flatten().InnerExceptions.All(item => item is OperationCanceledException))))
+                        originalCustody.Retain(bodyFailure, originalMove);
                     break;
                 }
                 if (item.Kind == ChatStreamEventKind.PermissionRequired)
