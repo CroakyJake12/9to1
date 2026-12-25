@@ -55,7 +55,9 @@ def main() -> int:
     briefing_report = load(briefing_path) if briefing_path.exists() else None
     appshubs_path = EVIDENCE_DIR / "evidence" / "product-haven-apps-hubs" / "verification.json"
     appshubs_report = load(appshubs_path) if appshubs_path.exists() else None
-    if product_report is not None and lifecycle_report is not None and search_hold_report is not None and sharing_report is not None and settings_permissions_report is not None and browser_report is not None and explore_report is not None and dashboard_report is not None and dashcustom_report is not None and briefing_report is not None and appshubs_report is not None:
+    library_path = EVIDENCE_DIR / "evidence" / "product-haven-library" / "verification.json"
+    library_report = load(library_path) if library_path.exists() else None
+    if product_report is not None and lifecycle_report is not None and search_hold_report is not None and sharing_report is not None and settings_permissions_report is not None and browser_report is not None and explore_report is not None and dashboard_report is not None and dashcustom_report is not None and briefing_report is not None and appshubs_report is not None and library_report is not None:
         for product_check in product_checks:
             passed.setdefault(product_check, {"name": product_check, "passed": True, "detail": "actual Haven desktop product UI workflow"})
     requirement_evidence: dict[str, list[str]] = collections.defaultdict(list)
@@ -148,7 +150,7 @@ def main() -> int:
             "work_package_statuses": dict(task_counts),
             "foundation_runtime_status_requirements_by_foundation": dict(foundation_counts),
             "product_host_ui_workflow_verified_requirements": sorted(row["requirement_id"] for row in requirement_rows if row["status"] == STATUS_PRODUCT),
-            "product_parity_verdict": "NOT COMPLETE — foundation runtime implemented and runtime-verified; real Haven desktop product UI workflows verified for Files create/rename/lifecycle/search/sharing/permissions and for a Haven browser controls Settings/Tabs & address subset for an Explore/New Tab search-mode/background persistence subset and for Dashboard layout/attention/continue/progress customisation/freshness/generative subsets Briefing destination/ownership/unread/availability/scope and Apps/hubs catalogue/pinned/launcher/custom-hubs/package subsets; the remaining product experiences, Atlas and acceptance contracts remain",
+            "product_parity_verdict": "NOT COMPLETE — foundation runtime implemented and runtime-verified; real Haven desktop product UI workflows verified for Files create/rename/lifecycle/search/sharing/permissions and for a Haven browser controls Settings/Tabs & address subset for an Explore/New Tab search-mode/background persistence subset and for Dashboard layout/attention/continue/progress customisation/freshness/generative subsets Briefing destination/ownership/unread/availability/scope and Apps/hubs catalogue/pinned/launcher/custom-hubs/package subsets and the real production Home Library page (V10 Library integrity/availability/search subset); the remaining product experiences, Atlas and acceptance contracts remain",
             "runtime_verification": {"passed": report["passedCount"], "failed": report["failedCount"], "total": len(report["checks"]), "report": str(report_path.relative_to(REPO))},
             "architecture_valid": arch["valid"],
             "owner_decision_blocked_work_packages": sum(1 for task in task_rows if task["status"] == "BLOCKED_OWNER_DECISION"),
@@ -199,6 +201,10 @@ def main() -> int:
             "product_host_appshubs_markdown": "docs/development/v10.1/evidence/product-haven-apps-hubs/verification.md",
             "product_host_appshubs_screenshot": "docs/development/v10.1/evidence/product-haven-apps-hubs/apps-hubs-default.png",
             "product_host_appshubs_build_log": "docs/development/v10.1/evidence/product-haven-apps-hubs/desktop-release-build.txt",
+            "product_host_library_verification": "docs/development/v10.1/evidence/product-haven-library/verification.json",
+            "product_host_library_markdown": "docs/development/v10.1/evidence/product-haven-library/verification.md",
+            "product_host_library_screenshot": "docs/development/v10.1/evidence/product-haven-library/library-v10-rendered.png",
+            "product_host_library_build_log": "docs/development/v10.1/evidence/product-haven-library/desktop-release-build.txt",
             "status_semantics": {
                 "NOT_STARTED": "No implementation evidence in this repository revision.",
                 "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": "The named foundation runtime requirement is exercised by a passing real runtime workflow; it is not yet integrated into the shipped product experience or accepted end-to-end.",
@@ -220,6 +226,7 @@ def main() -> int:
         "product_host_dashcustom_verification": dashcustom_report,
         "product_host_briefing_verification": briefing_report,
         "product_host_appshubs_verification": appshubs_report,
+        "product_host_library_verification": library_report,
     }
 
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
@@ -327,6 +334,12 @@ def main() -> int:
 
         "",
 
+        "## Product host Home Library production page verification",
+
+        "**Workflow:** actual Haven desktop → entered `browse://home/library` in the top address bar → opened the real production `HomeLibraryDestinationPage` (`Home.cui` `library-page` fragment, not a Settings card): rendered Library title/description, Recent/Favourites/Shared views, Search Library, All apps filter, Name/App/Location/Availability/Modified columns, source notice and the new **V10 Library integrity** panel backed by `V10LibraryService` → canonical `V10Runtime.HavenLibrary`. Observed index failure distinct from no files (`Search index failure: search failed; this is not proof you have no files`), real source notice (`Boards: The original local library is not accessible to this operating-system user... Files: Set up Files in Home...`), Recent→Favourites→Shared switches updating canonical view state, and relaunch reloading the production page/panel. Screenshots: `docs/development/v10.1/evidence/product-haven-library/library-v10-rendered.png`, `library-v10-favourites.png`, `library-v10-shared.png`; details and limits: `docs/development/v10.1/evidence/product-haven-library/verification.md`.",
+
+        "",
+
         "## Work packages in progress",
 
         "| Work package | Foundation | Status | Verified requirements |",
@@ -340,7 +353,7 @@ def main() -> int:
         "## Honest remaining state",
         "",
         "- No requirement is recorded as complete product parity. `FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING` means the foundation contract workflow passed in the real runtime; `PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE` means a named subset was exercised through an actual Haven desktop product UI surface and the returned canonical V10 runtime state; neither means the requirement's complete acceptance contract passed.",
-        "- The six foundations exist as canonical shared services. The Haven desktop consumes them through the real Files create/rename/persistence/lifecycle/search/sharing/permissions workflows and through the Haven browser controls Settings/Tabs & address surface (address modes, location, reload, bookmark, tools, inspector, New Tab sidebar subset) the Explore/New Tab card (search modes, suggested prompt edit-only, background persistence/fallback, shortcut edit-mode and narrow reflow) the Dashboard card (layout/attention/dismiss safety/continue-work repair-access outcomes/Planner records and persisted statistics customisation) the Dashboard customisation section (former New Tab widget picker/lock, tile freshness/retry, independent generated content/layout persistence and preview/revert proposal) the Briefing card (dedicated destination, canonical owner references, unread unchanged on visit, disconnected/missing source repair routes and unspecified scope) and the Apps and hubs card (catalogue identity/aliases, search/no-match/filter persistence, pinned moves, launcher outcomes, seven hubs, custom-hubs persistence, package failure reason/recovery and uninstall scope); the remaining Files capabilities, full browser chrome/New Tab/History/Bookmarks/Inspector surfaces and all other apps still need integration and complete acceptance.",
+        "- The six foundations exist as canonical shared services. The Haven desktop consumes them through the real Files create/rename/persistence/lifecycle/search/sharing/permissions workflows and through the Haven browser controls Settings/Tabs & address surface (address modes, location, reload, bookmark, tools, inspector, New Tab sidebar subset) the Explore/New Tab card (search modes, suggested prompt edit-only, background persistence/fallback, shortcut edit-mode and narrow reflow) the Dashboard card (layout/attention/dismiss safety/continue-work repair-access outcomes/Planner records and persisted statistics customisation) the Dashboard customisation section (former New Tab widget picker/lock, tile freshness/retry, independent generated content/layout persistence and preview/revert proposal) the Briefing card (dedicated destination, canonical owner references, unread unchanged on visit, disconnected/missing source repair routes and unspecified scope) and the Apps and hubs card (catalogue identity/aliases, search/no-match/filter persistence, pinned moves, launcher outcomes, seven hubs, custom-hubs persistence, package failure reason/recovery and uninstall scope) and the real production Home Library page (`browse://home/library` Library integrity/view-switch/index-failure subset); the remaining Files capabilities, full browser chrome/New Tab/History/Bookmarks/Inspector surfaces, connected-project hub presentation, actual Library row opening/favourite mutation/revocation/narrow layout and all other apps still need integration and complete acceptance.",
         "- External owner decisions remain blocked exactly as recorded in `blocked_by_decisions`; no undecided choice was assumed.",
         "- UE6/Freefall/Blitz upstream revision, licence, toolchain, platform matrix, Atlas visual design and remaining conditional placements are not claimed verified.",
         "",

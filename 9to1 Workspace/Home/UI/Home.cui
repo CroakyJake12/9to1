@@ -130,6 +130,13 @@
                       </Container>
                     </If>
                     <If Condition="{Binding IsLibraryBrowseMode}">
+                      <Container id="library-v10-integrity" Type="Vertical Stack" CellGap="4" Background="{Resource CuiPanelBrush}" CornerRadius="10" Padding="10" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
+                        <Text Text="V10 Library integrity" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+                        <Text id="library-v10-status" Text="{Binding V10LibraryStatus}" FontSize="12" TextWrapping="Wrap" />
+                        <Text id="library-v10-summary" Text="{Binding V10LibrarySummary}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                      </Container>
+                    </If>
+                    <If Condition="{Binding IsLibraryBrowseMode}">
                       <Container id="library-browse-controls" Type="Vertical Stack" CellGap="12">
                         <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
                           <Container Type="Wrap" CellGap="6">

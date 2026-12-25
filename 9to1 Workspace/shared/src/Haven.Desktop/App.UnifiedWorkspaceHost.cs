@@ -1412,7 +1412,8 @@ public sealed partial class App
                     ? (_boardWriteSource?.DiscardPreparedAsync(queuedBoard.Token) ?? Task.CompletedTask)
                     : boardRead.DiscardPreparedAsync(queuedBoard.Token));
                 return accepted;
-            }, source, theme, PrepareFilesNavigation);
+            }, source, theme, PrepareFilesNavigation,
+                v10Library: _services.GetRequiredService<V10LibraryService>());
             if (request.Address.ResourceSegments.SequenceEqual(new[] { "library", "boards" }, StringComparer.Ordinal))
             {
                 page.SetInitialQuery("files", "9to1 board document");

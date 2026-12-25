@@ -16,7 +16,7 @@ namespace Haven.Desktop.Views.Pages.Home;
 
 /// <summary>Host adapter for the SAME canonical Home Library and shared domain/index owner.
 /// The host keeps page work/navigation custody; Notes and Home remain the canonical owners.</summary>
-internal sealed class HomeLibraryDestinationPage : UserControl, ICuiWritableBindingContext, ICuiActionDispatcher,
+internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWritableBindingContext, ICuiActionDispatcher,
     ICuiActionAvailability, ICuiRepeatItemBindingContext, INotifyPropertyChanged
 {
     private sealed record LibraryRow(string Key, string DisplayName, string OwnerApp, string ArtifactType,
@@ -80,10 +80,12 @@ internal sealed class HomeLibraryDestinationPage : UserControl, ICuiWritableBind
         Func<CancellationToken, Task> admit, Func<HomeDeepLink, Task, bool> queue,
         IHomeOriginalLibrarySource? ownedSource = null, CuiThemePreferenceContext? theme = null,
         Func<HomeDeepLink, CancellationToken, Task>? prepareNavigation = null,
-        Func<HomeArtifactReference, CancellationToken, Task<BoardEmbeddedArtifactReference?>>? selectArtifact = null)
+        Func<HomeArtifactReference, CancellationToken, Task<BoardEmbeddedArtifactReference?>>? selectArtifact = null,
+        V10LibraryService? v10Library = null)
     {
         Dispatcher.UIThread.VerifyAccess(); _admit = admit; _queue = queue; _source = ownedSource;
         _prepareNavigation = prepareNavigation; _selectArtifact = selectArtifact;
+        _v10Library = v10Library;
         _initialInterfaceScale = theme?.Current.Accessibility.DisplayScale ?? 1;
         _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
         _ownerFilter.ItemsSource = new[] { _allApps }; _ownerFilter.SelectedItem = _allApps;
@@ -500,12 +502,14 @@ internal sealed class HomeLibraryDestinationPage : UserControl, ICuiWritableBind
             if (!original.IsAcceptedPublicationCurrent) return;
             var query = CurrentQuery(offset);
             var page = await original.AwaitAsync(_library.SearchAsync(query, original.Token));
+            var v10LibraryView = await ProjectV10LibraryAsync(original, query, page, original.Token);
             await original.AwaitAsync(_admit(original.Token));
             caller.ThrowIfCancellationRequested();
             if (!original.IsAcceptedPublicationCurrent) return;
             original.RunAcceptedPublicationCallback(() =>
             {
                 _query = query; _page = page.Succeeded ? page : null; _status = page.Message;
+                _v10LibraryView = v10LibraryView;
                 if (page.Succeeded) RefreshOwnerChoices(page.Items.Select(item => item.OwnerApp));
             });
         }
@@ -581,6 +585,7 @@ internal sealed class HomeLibraryDestinationPage : UserControl, ICuiWritableBind
         _bindings.Set("CanRetryOpenHomeLibraryBoard", available && CanShowBoardCreationActions && _boardCreationHost?.CanRetryOpenCreatedBoard == true);
         _bindings.Set("LibraryPageSummary", _page is { Items.Count: > 0 } page
             ? $"{_query.Offset + 1}–{_query.Offset + page.Items.Count}" : "No matching authorised artifacts.");
+        RefreshV10LibraryBindings();
         _loader.RefreshBindings();
     }
     private bool IsBoardsLibraryQuery() => StringComparer.Ordinal.Equals((_ownerFilter.SelectedItem as AppChoice)?.Id, "files") &&

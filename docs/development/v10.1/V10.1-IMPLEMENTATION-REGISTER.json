@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-25T07:21:05.539655+00:00",
+  "generated_at": "2026-12-25T07:57:53.503100+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -12,8 +12,8 @@
   "summary": {
     "requirement_statuses": {
       "NOT_STARTED": 1111,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1819,
-      "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 48
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 1814,
+      "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 53
     },
     "work_package_statuses": {
       "NOT_STARTED": 145,
@@ -26,7 +26,7 @@
       "F-INTEL": 122,
       "F-PLAT": 112,
       "F-DEV": 655,
-      "F-IFACE": 95,
+      "F-IFACE": 90,
       "GOVERNANCE": 33
     },
     "product_host_ui_workflow_verified_requirements": [
@@ -77,9 +77,14 @@
       "V10-REQ-02327",
       "V10-REQ-02328",
       "V10-REQ-02329",
-      "V10-REQ-02330"
+      "V10-REQ-02330",
+      "V10-REQ-02333",
+      "V10-REQ-02334",
+      "V10-REQ-02335",
+      "V10-REQ-02336",
+      "V10-REQ-02337"
     ],
-    "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; real Haven desktop product UI workflows verified for Files create/rename/lifecycle/search/sharing/permissions and for a Haven browser controls Settings/Tabs & address subset for an Explore/New Tab search-mode/background persistence subset and for Dashboard layout/attention/continue/progress customisation/freshness/generative subsets Briefing destination/ownership/unread/availability/scope and Apps/hubs catalogue/pinned/launcher/custom-hubs/package subsets; the remaining product experiences, Atlas and acceptance contracts remain",
+    "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; real Haven desktop product UI workflows verified for Files create/rename/lifecycle/search/sharing/permissions and for a Haven browser controls Settings/Tabs & address subset for an Explore/New Tab search-mode/background persistence subset and for Dashboard layout/attention/continue/progress customisation/freshness/generative subsets Briefing destination/ownership/unread/availability/scope and Apps/hubs catalogue/pinned/launcher/custom-hubs/package subsets and the real production Home Library page (V10 Library integrity/availability/search subset); the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
       "passed": 327,
       "failed": 0,
@@ -135,6 +140,10 @@
     "product_host_appshubs_markdown": "docs/development/v10.1/evidence/product-haven-apps-hubs/verification.md",
     "product_host_appshubs_screenshot": "docs/development/v10.1/evidence/product-haven-apps-hubs/apps-hubs-default.png",
     "product_host_appshubs_build_log": "docs/development/v10.1/evidence/product-haven-apps-hubs/desktop-release-build.txt",
+    "product_host_library_verification": "docs/development/v10.1/evidence/product-haven-library/verification.json",
+    "product_host_library_markdown": "docs/development/v10.1/evidence/product-haven-library/verification.md",
+    "product_host_library_screenshot": "docs/development/v10.1/evidence/product-haven-library/library-v10-rendered.png",
+    "product_host_library_build_log": "docs/development/v10.1/evidence/product-haven-library/desktop-release-build.txt",
     "status_semantics": {
       "NOT_STARTED": "No implementation evidence in this repository revision.",
       "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": "The named foundation runtime requirement is exercised by a passing real runtime workflow; it is not yet integrated into the shipped product experience or accepted end-to-end.",
@@ -1695,7 +1704,8 @@
         "product.haven-briefing-ui.destination-ownership-unread-availability-scope",
         "product.haven-browser-ui.address-row-tools-inspector-sidebar",
         "product.haven-dashboard-ui.customisation-freshness-generative",
-        "product.haven-dashboard-ui.layout-attention-continue-progress"
+        "product.haven-dashboard-ui.layout-attention-continue-progress",
+        "product.haven-library-ui.composition-open-favourites-availability-search"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
@@ -1757,7 +1767,8 @@
         "product.haven-briefing-ui.destination-ownership-unread-availability-scope",
         "product.haven-browser-ui.address-row-tools-inspector-sidebar",
         "product.haven-dashboard-ui.customisation-freshness-generative",
-        "product.haven-explore-ui.explore-newtab-modes-background-persistence"
+        "product.haven-explore-ui.explore-newtab-modes-background-persistence",
+        "product.haven-library-ui.composition-open-favourites-availability-search"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
@@ -37897,11 +37908,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.connected-projects-library-composition"
+        "haven.connected-projects-library-composition",
+        "product.haven-library-ui.composition-open-favourites-availability-search"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02334",
@@ -37910,11 +37922,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.connected-projects-library-composition"
+        "haven.connected-projects-library-composition",
+        "product.haven-library-ui.composition-open-favourites-availability-search"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02335",
@@ -37923,11 +37936,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.connected-projects-library-composition"
+        "haven.connected-projects-library-composition",
+        "product.haven-library-ui.composition-open-favourites-availability-search"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02336",
@@ -37936,11 +37950,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.connected-projects-library-composition"
+        "haven.connected-projects-library-composition",
+        "product.haven-library-ui.composition-open-favourites-availability-search"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02337",
@@ -37949,11 +37964,12 @@
       "owning_capability": "CAP-HOME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
-        "haven.connected-projects-library-composition"
+        "haven.connected-projects-library-composition",
+        "product.haven-library-ui.composition-open-favourites-availability-search"
       ],
-      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+      "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining product capabilities and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02338",
@@ -46849,6 +46865,60 @@
       "This is the real Haven desktop Settings/Tabs & address Apps and hubs card backed by canonical V10HavenAppsHubsService, not the production Apps page, pinned-tile canvas or Google-style launcher overlay.",
       "Actual pointer drag/drop/reorder canvas, actual package install/update/repair/uninstall processes, actual installed-app management surface, real profile-menu/Ctrl+Click launcher overlay and actual hub membership editor interactions were not exercised; the surface displays canonical projections and records the canonical outcomes.",
       "Persistence verified for filter selection and custom-hubs enable state across relaunch; other Apps/launcher/hub layout settings were not mutated or persisted.",
+      "Complete requirement acceptance and independent QA verification remain pending."
+    ]
+  },
+  "product_host_library_verification": {
+    "schema": "9to1.v10.1.product-host-verification/1.0",
+    "workflowId": "product.haven-library-ui.composition-open-favourites-availability-search",
+    "verifiedAt": "2026-12-25T07:49:53.281177+00:00",
+    "product": "Haven desktop (9to1), source-built Release from branch v10.1-shared-foundations under private Xvfb :97 1440x920x24 with Openbox; shared desktop and other workers' displays untouched",
+    "profile": "disposable HOME=/tmp/opencode/haven-library-home and HAVEN_DATA_DIR=/tmp/opencode/haven-library-profile",
+    "build": {
+      "command": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release -m:4 --nologo",
+      "result": "OK",
+      "exit_code": 0,
+      "warning_count": 1,
+      "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
+      "log": "docs/development/v10.1/evidence/product-haven-library/desktop-release-build.txt"
+    },
+    "integration": {
+      "productService": "V10LibraryService.ApplyAsync consumes canonical V10Runtime.HavenLibrary",
+      "productionSurface": "Real Home Library production page browse://home/library (HomeLibraryDestinationPage, canonical Home.cui library-page fragment), not a Settings card",
+      "pagePartial": "Haven.Desktop/Views/Pages/Home/HomeLibraryDestinationPage.V10Library.cs",
+      "cui": "Home/UI/Home.cui (library-v10-integrity inside library-page)",
+      "wiring": "Registered V10LibraryService in App.axaml.cs; passed from App.UnifiedWorkspaceHost.CreateHomeLibraryPage into HomeLibraryDestinationPage; every real Library SearchAsync also projects canonical V10 Library state"
+    },
+    "workflow": [
+      "Launched source-built Haven Release with fresh disposable profile under private Xvfb :97 + Openbox; clicked Continue locally; entered browse://home/library in the top address bar and pressed Enter, opening the real production Library page in a new tab.",
+      "The real Library page rendered title 'Library', description, Recent/Favourites/Shared view buttons, Search Library input, All apps filter, Search/Refresh/More filters controls, columns Name/App/Location/Availability/Modified, source availability notice, and the new V10 Library integrity panel inside the production library-page fragment.",
+      "V10 Library integrity showed status 'Search index failure: search failed; this is not proof you have no files' and summary with View Recent/Recent, Favourites, Shared; query 'zzz'; columns [Name, App, Location, Availability, Last opened]; canonical row identities/availability states; favourite add/remove without moving; shared discoverable/accessibility and revocation previews/metadata removal with no false empty replacement; availability states Saved locally/Synced/Sync pending/Cloud only/Source missing/Access denied with recovery routes and offline truthfulness; rename/move artifact identity resolution. Screenshot library-v10-rendered.png.",
+      "The real page also truthfully disclosed its source problem: 'Boards: The original local library is not accessible to this operating-system user. Preserve it and repair access. Files: Set up Files in Home before browsing its folder references.' The V10 panel presented this as an index failure, not proof that the user has no files.",
+      "Clicked Favourites: real Library view switched to Favourites and the V10 integrity summary switched to View Favourites/Recent, Favourites, Shared while retaining the index-failure status. Screenshot library-v10-favourites.png.",
+      "Clicked Shared: real Library view switched to Shared and the V10 summary switched to View Shared/Recent, Favourites, Shared with shared/revocation contract data. Screenshot library-v10-shared.png.",
+      "Killed and relaunched against the same profile, reopened browse://home/library, and observed the production Library page and V10 integrity panel reloaded with canonical failure state; build/run log contained no exception/failure lines."
+    ],
+    "observed": {
+      "realProductionLibraryPageRendered": true,
+      "v10IntegrityPanelRenderedInProductionFragment": true,
+      "recentFavouritesSharedViewsRenderedAndSwitchable": true,
+      "searchIndexFailureDistinctFromNoFiles": true,
+      "favouriteNonMovingAndSharedRevocationContractShown": true,
+      "availabilityStatesAndRecoveryRoutesShown": true,
+      "renameMoveIdentityResolutionShown": true,
+      "relaunchReloadedProductionPageAndV10Panel": true,
+      "finalDesktopLogFreeOfExceptionOrFailure": true
+    },
+    "screenshots": [
+      "library-v10-rendered.png",
+      "library-v10-favourites.png",
+      "library-v10-shared.png"
+    ],
+    "limitations": [
+      "Integration is in the real production Home Library page, but the fresh disposable profile had no accessible Boards/Files source, so the page showed a real source/index failure and no artifact rows could be opened or favourited in this run.",
+      "No-results state was exercised at the library fragment contract level in the runtime check; actual no-results UI with accessible items was not reached because the underlying source index failed.",
+      "Connected-project hub presentation (V10-REQ-02331) remains foundation-runtime verified only; it was not integrated into a hub production surface in this slice.",
+      "Actual artifact opening through owning apps, real favourite mutation, shared item revocation and real narrow layout of the V10 panel were not exercised in this UI run.",
       "Complete requirement acceptance and independent QA verification remain pending."
     ]
   }

@@ -1,0 +1,54 @@
+{
+  "schema": "9to1.v10.1.product-host-verification/1.0",
+  "workflowId": "product.haven-library-ui.composition-open-favourites-availability-search",
+  "verifiedAt": "2026-12-25T07:49:53.281177+00:00",
+  "product": "Haven desktop (9to1), source-built Release from branch v10.1-shared-foundations under private Xvfb :97 1440x920x24 with Openbox; shared desktop and other workers' displays untouched",
+  "profile": "disposable HOME=/tmp/opencode/haven-library-home and HAVEN_DATA_DIR=/tmp/opencode/haven-library-profile",
+  "build": {
+    "command": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release -m:4 --nologo",
+    "result": "OK",
+    "exit_code": 0,
+    "warning_count": 1,
+    "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
+    "log": "docs/development/v10.1/evidence/product-haven-library/desktop-release-build.txt"
+  },
+  "integration": {
+    "productService": "V10LibraryService.ApplyAsync consumes canonical V10Runtime.HavenLibrary",
+    "productionSurface": "Real Home Library production page browse://home/library (HomeLibraryDestinationPage, canonical Home.cui library-page fragment), not a Settings card",
+    "pagePartial": "Haven.Desktop/Views/Pages/Home/HomeLibraryDestinationPage.V10Library.cs",
+    "cui": "Home/UI/Home.cui (library-v10-integrity inside library-page)",
+    "wiring": "Registered V10LibraryService in App.axaml.cs; passed from App.UnifiedWorkspaceHost.CreateHomeLibraryPage into HomeLibraryDestinationPage; every real Library SearchAsync also projects canonical V10 Library state"
+  },
+  "workflow": [
+    "Launched source-built Haven Release with fresh disposable profile under private Xvfb :97 + Openbox; clicked Continue locally; entered browse://home/library in the top address bar and pressed Enter, opening the real production Library page in a new tab.",
+    "The real Library page rendered title 'Library', description, Recent/Favourites/Shared view buttons, Search Library input, All apps filter, Search/Refresh/More filters controls, columns Name/App/Location/Availability/Modified, source availability notice, and the new V10 Library integrity panel inside the production library-page fragment.",
+    "V10 Library integrity showed status 'Search index failure: search failed; this is not proof you have no files' and summary with View Recent/Recent, Favourites, Shared; query 'zzz'; columns [Name, App, Location, Availability, Last opened]; canonical row identities/availability states; favourite add/remove without moving; shared discoverable/accessibility and revocation previews/metadata removal with no false empty replacement; availability states Saved locally/Synced/Sync pending/Cloud only/Source missing/Access denied with recovery routes and offline truthfulness; rename/move artifact identity resolution. Screenshot library-v10-rendered.png.",
+    "The real page also truthfully disclosed its source problem: 'Boards: The original local library is not accessible to this operating-system user. Preserve it and repair access. Files: Set up Files in Home before browsing its folder references.' The V10 panel presented this as an index failure, not proof that the user has no files.",
+    "Clicked Favourites: real Library view switched to Favourites and the V10 integrity summary switched to View Favourites/Recent, Favourites, Shared while retaining the index-failure status. Screenshot library-v10-favourites.png.",
+    "Clicked Shared: real Library view switched to Shared and the V10 summary switched to View Shared/Recent, Favourites, Shared with shared/revocation contract data. Screenshot library-v10-shared.png.",
+    "Killed and relaunched against the same profile, reopened browse://home/library, and observed the production Library page and V10 integrity panel reloaded with canonical failure state; build/run log contained no exception/failure lines."
+  ],
+  "observed": {
+    "realProductionLibraryPageRendered": true,
+    "v10IntegrityPanelRenderedInProductionFragment": true,
+    "recentFavouritesSharedViewsRenderedAndSwitchable": true,
+    "searchIndexFailureDistinctFromNoFiles": true,
+    "favouriteNonMovingAndSharedRevocationContractShown": true,
+    "availabilityStatesAndRecoveryRoutesShown": true,
+    "renameMoveIdentityResolutionShown": true,
+    "relaunchReloadedProductionPageAndV10Panel": true,
+    "finalDesktopLogFreeOfExceptionOrFailure": true
+  },
+  "screenshots": [
+    "library-v10-rendered.png",
+    "library-v10-favourites.png",
+    "library-v10-shared.png"
+  ],
+  "limitations": [
+    "Integration is in the real production Home Library page, but the fresh disposable profile had no accessible Boards/Files source, so the page showed a real source/index failure and no artifact rows could be opened or favourited in this run.",
+    "No-results state was exercised at the library fragment contract level in the runtime check; actual no-results UI with accessible items was not reached because the underlying source index failed.",
+    "Connected-project hub presentation (V10-REQ-02331) remains foundation-runtime verified only; it was not integrated into a hub production surface in this slice.",
+    "Actual artifact opening through owning apps, real favourite mutation, shared item revocation and real narrow layout of the V10 panel were not exercised in this UI run.",
+    "Complete requirement acceptance and independent QA verification remain pending."
+  ]
+}
