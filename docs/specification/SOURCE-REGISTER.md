@@ -1,4 +1,7 @@
 # 9to1 active source register
+
+**25 December 2026.** Apply the [V10.1 product decisions](owner-references/2026-12-25-product/README.md) for the address bar, browser engine choice, themes, Fonts, direct editing and shared workflows. These scoped owner amendments supersede conflicting earlier descriptions on those subjects.
+
 Updated 10 December 2026 (Specification V8 consolidation). The 8 December V7/V7.7.2 selection below is superseded for scopes V8 covers; see the V8 source register. Start here when opening a worktree, receiving a handoff or following a worker checkpoint. This is an index of authority and evidence, not a new product specification or a claim of implementation.
 
 ## Apply the references in this order
