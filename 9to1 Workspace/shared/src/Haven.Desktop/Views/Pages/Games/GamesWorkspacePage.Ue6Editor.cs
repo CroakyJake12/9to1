@@ -1107,19 +1107,26 @@ internal sealed partial class GamesWorkspacePage
             }, token);
             _ue6NativeHost.HideSecondaryWindows();
             int Number(string name) => result.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetInt32() : 0;
-            var issues = 0;
+            var propertyIssues = 0;
+            var componentIssues = 0;
             if (result.TryGetProperty("entities", out var report) && report.ValueKind == JsonValueKind.Array)
             {
                 foreach (var item in report.EnumerateArray())
-                    if (item.TryGetProperty("propertyIssues", out var list) && list.ValueKind == JsonValueKind.Array)
-                        issues += list.GetArrayLength();
+                {
+                    if (item.TryGetProperty("propertyIssues", out var propertyList) && propertyList.ValueKind == JsonValueKind.Array)
+                        propertyIssues += propertyList.GetArrayLength();
+                    if (item.TryGetProperty("componentIssues", out var componentList) && componentList.ValueKind == JsonValueKind.Array)
+                        componentIssues += componentList.GetArrayLength();
+                }
             }
             await RefreshUe6Async(token);
             SetUe6Notice("Materialised scene " + sceneRef.Name + " into the UE6 level: " + Number("created") + " entities created, " +
                 Number("reused") + " reused, " + Number("nativeComponentsAdded") + " native components added, " +
                 Number("nativeComponentsExisting") + " already present; " + Number("canonicalOnly") +
                 " built-in component instances remain in the shared canonical runtime (no native UE6 class yet)" +
-                (issues > 0 ? "; " + issues + " property mappings need review." : ".") + " Use Save to persist the level.");
+                (propertyIssues > 0 ? "; " + propertyIssues + " authored property value(s) have no matching native UE6 property and stay canonical" : "") +
+                (componentIssues > 0 ? "; " + componentIssues + " native component(s) could not be added alongside another component of the same key type" : "") +
+                ". Use Save to persist the level.");
         }
         catch (Exception error) when (error is IOException or InvalidDataException or GamesCanonicalException or Ue6EditorBridgeException
             or OperationCanceledException or InvalidOperationException or UnauthorizedAccessException)

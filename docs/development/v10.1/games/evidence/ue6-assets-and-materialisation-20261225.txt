@@ -118,3 +118,22 @@ connection…"), showed **Start editor again**, and did not pretend Play/Save su
   scenes=1 entities=20 assets=19`.
 - `python3 tools/games/canonical/acceptance.py`: `ACCEPTANCE=PASS project=Orbit Foundry scenes=2
   entities=2 components=1 assets=1 digest=3069fa2aa128fc297d6545e38b5f94da56445a1f8ecf4dfe516ceb040d910342`.
+
+5. Additional native mapping probe (unsaved disposable entities)
+----------------------------------------------------------------
+A direct authenticated `scene.materialize` call with three disposable entities exercised the
+other declared native mappings without saving the level:
+- `ProbeLight` with `9to1.rendering.light` → `directional_light_component` added. Authored
+  `Intensity` has no native property of that name (the UE6 component exposes `illuminance`);
+  reported as a property mapping that stays canonical.
+- `ProbePhysics` with `9to1.physics.body` + `9to1.networking.replication` →
+  `physics_component` + `replication_component` added. `physics_component` exposes only
+  `enabled`/`hitEvent` in this UE6 build (no `Mass`), reported truthfully.
+- `ProbeVehicle` with `9to1.vehicle.body` + `9to1.vehicle.suspension` +
+  `9to1.vehicle.drive` → `Vehicles_vehicle_component` and
+  `Vehicles_vehicle_suspension_component` added; `Vehicles_driving_vehicle_component` was refused
+  by the engine because it shares the component key type of `Vehicles_vehicle_component` (UE6
+  allows one component per key type per entity). The adapter now reports component-add refusals
+  separately from property mappings (`componentIssues`) and the C# notice distinguishes them.
+The three probe entities were discarded by closing the editor without saving; the saved level
+still contains the five persisted entities.

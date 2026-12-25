@@ -930,7 +930,8 @@ class EditorAdapter:
                 current_components.append((comp_obj, _object_path(comp_class) or "", comp_obj.get_class() if hasattr(comp_obj, "get_class") else None))
             entry = {
                 "key": item["key"], "name": item["name"], "id": entity_id, "created": created,
-                "componentsAdded": [], "componentsExisting": [], "canonicalOnly": [], "propertyIssues": [],
+                "componentsAdded": [], "componentsExisting": [], "canonicalOnly": [],
+                "componentIssues": [], "propertyIssues": [],
             }
             for component in item["components"]:
                 if not isinstance(component, dict):
@@ -958,7 +959,7 @@ class EditorAdapter:
                             entry["componentsAdded"].append(native_path)
                             totals["nativeComponentsAdded"] += 1
                     except Exception as error:
-                        entry["propertyIssues"].append({"component": native_path, "property": "(add)", "error": str(error)})
+                        entry["componentIssues"].append({"component": native_path, "error": str(error)[:400]})
                         continue
                 else:
                     entry["componentsExisting"].append(native_path)
