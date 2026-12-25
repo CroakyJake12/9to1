@@ -546,6 +546,8 @@ public sealed partial class App
                     token => AdmitHomeSettingsAsync(request, token), _services.GetRequiredService<DulcheLocalClient>(),
                     () => ActivatorUtilities.CreateInstance<Haven.Desktop.Views.Pages.Settings.SettingsHavenPage>(_services))
                 {
+                    AppPaths = _services.GetRequiredService<IAppPaths>(),
+                    V10Sandbox = _services.GetRequiredService<V10SandboxSettingsService>(),
                     NativeAppAvailable = apps.HasImplementation,
                     SpacesStoreSetup = _services.GetRequiredService<SpacesOriginalStoreSetupBackend>(),
                     V10Guardian = _services.GetRequiredService<V10GuardianService>(),

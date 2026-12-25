@@ -25,6 +25,7 @@
     <Action name="SettingsV10AppsFilterAll" command="SettingsV10AppsFilter" parameter="All apps" />
     <Action name="SettingsV10AppsFilterPinned" command="SettingsV10AppsFilter" parameter="Pinned" />
     <Action name="SettingsV10AppsHubDevelop" command="SettingsV10AppsHubSwitch" parameter="Develop" />
+    <Action name="SettingsV10SandboxOpen" command="SettingsV10SandboxOpen" parameter="{Binding sandboxLink.Key}" />
   </Actions>
   <Variable Type="bool" ID="ScheduledWorkFormOpen">False</Variable>
   <Theme Name="user_preference">
@@ -38,10 +39,15 @@
               <Image Source="icon:settings" Width="20" Height="20" VerticalAlignment="Center" />
               <Text id="home-settings-nav-title" Column="1" Text="Settings" FontSize="21" FontRole="SectionTitle" VerticalAlignment="Center"
                     IsVisible="{Binding SettingsNavShowTitle, fallback=true}" />
-              <Button id="home-settings-back" Column="2" Action="SettingsBack" AccessibleName="Back to Home" Tooltip="Back to Home"
-                      Width="36" Height="36" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="8">
-                <Image Source="icon:chevron-left" Width="18" Height="18" />
-              </Button>
+              <Container id="home-settings-narrow-actions" Column="2" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center">
+                <Button id="home-settings-narrow-navigation" Action="SettingsNarrowNavigation" Content="Navigation"
+                        IsVisible="{Binding SettingsNarrowLayout, fallback=false}" AccessibleName="Open settings navigation"
+                        MinHeight="36" Padding="12 6" />
+                <Button id="home-settings-back" Action="SettingsBack" AccessibleName="Back to Home" Tooltip="Back to Home"
+                        Width="36" Height="36" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="8">
+                  <Image Source="icon:chevron-left" Width="18" Height="18" />
+                </Button>
+              </Container>
             </Container>
             <Container id="home-settings-nav-search-row" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="8" Padding="11 0" CornerRadius="10"
                        Background="{Resource CuiInputSurfaceBrush}" Row="{Binding SettingsNavSearchRow, fallback=1}"
@@ -56,7 +62,8 @@
               </Button>
             </Container>
           </Container>
-          <Container id="home-settings-categories" Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="2" Padding="0 5 0 18">
+          <Container id="home-settings-categories" Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="2" Padding="0 5 0 18"
+                     IsVisible="{Binding SettingsCategoriesVisible, fallback=true}">
             <Repeat id="home-settings-directory" Source="{Binding SettingsDirectoryRows}" As="entry" Key="{Binding entry.Key}">
               <Container Type="Overlay" Margin="{Binding entry.Indent}" BorderColor="{Resource CuiLineBrush}" BorderThickness="{Binding entry.Connector}">
                 <Button id="home-settings-directory-item" Action="SelectSettingsDirectoryItem"
@@ -297,6 +304,28 @@
                   <Text id="home-settings-v10-haven-sidebar-summary" Text="{Binding SettingsV10HavenSidebarSummary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
               </Container>
+            </Container>
+            <Container id="home-settings-v10-sandbox" Type="Vertical Stack" CellGap="8" Padding="16"
+                       Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" BorderColor="{Resource CuiLineBrush}" BorderWidth="1"
+                       IsVisible="{Binding SettingsV10SandboxVisible, fallback=false}">
+              <Text Text="Sandbox destinations" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
+              <Text id="home-settings-v10-sandbox-message" Text="{Binding SettingsV10SandboxMessage}" FontSize="13"
+                    TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="home-settings-v10-sandbox-boundaries" Text="{Binding SettingsV10SandboxBoundarySummary}" FontSize="12"
+                    TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Repeat id="home-settings-v10-sandbox-links" Source="{Binding SettingsV10SandboxRows}" As="sandboxLink" Key="{Binding sandboxLink.Key}">
+                <Container id="home-settings-v10-sandbox-row" Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Padding="0 8"
+                           BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                  <Container id="home-settings-v10-sandbox-copy" Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
+                    <Text id="home-settings-v10-sandbox-label" Text="{Binding sandboxLink.Label}" FontSize="14" FontWeight="650" TextWrapping="Wrap" />
+                    <Text id="home-settings-v10-sandbox-description" Text="{Binding sandboxLink.Description}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  </Container>
+                  <Button id="home-settings-v10-sandbox-open" Column="1" Action="SettingsV10SandboxOpen" Content="Open"
+                          AccessibleName="{Binding sandboxLink.Label}" VerticalAlignment="Center" />
+                </Container>
+              </Repeat>
+              <Text id="home-settings-v10-sandbox-status" Text="{Binding SettingsV10SandboxStatus}" FontSize="12"
+                    TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Container id="home-settings-v10-guardian" Type="Vertical Stack" CellGap="14"
                        IsVisible="{Binding SettingsV10GuardianVisible, fallback=false}">
@@ -796,6 +825,19 @@
                           <Text Text="{Binding DulchePolicyStatus}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                         </Container>
                       </If>
+            <Container id="home-settings-local-general" Type="Vertical Stack" CellGap="8" Padding="18"
+                       Background="{Resource CuiSurfaceMaterial}" CornerRadius="14"
+                       IsVisible="{Binding SettingsLocalGeneralVisible, fallback=false}">
+              <Text id="home-settings-local-general-title" Text="Device storage &amp; runtime" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
+              <Text id="home-settings-local-general-storage" Text="{Binding SettingsLocalGeneralStorage}" FontSize="13" TextWrapping="Wrap" />
+              <Text id="home-settings-local-general-runtime" Text="{Binding SettingsLocalGeneralRuntime}" FontSize="13" TextWrapping="Wrap" />
+              <Text id="home-settings-local-general-diagnostics" Text="{Binding SettingsLocalGeneralDiagnostics}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Container id="home-settings-local-general-actions" Type="Wrap" CellGap="8">
+                <Button id="home-settings-local-general-refresh" Action="SettingsLocalGeneralRefresh" Content="Refresh device status"
+                        IsEnabled="{Binding SettingsLocalGeneralCanRefresh, fallback=false}" />
+              </Container>
+              <Text id="home-settings-local-general-status" Text="{Binding SettingsLocalGeneralStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
             <Container id="home-settings-catalog-section" Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="17 0">
               <Text id="home-settings-global-general-section" Text="Across 9to1" IsVisible="{Binding SettingsGlobalGeneralSelected}"
                     FontSize="18" FontRole="SectionTitle" Margin="0 12 0 12" />
@@ -1071,6 +1113,37 @@
                         HorizontalAlignment="Right" VerticalAlignment="Center" Chromeless="True" Padding="12 8" />
               </Container>
               <Text id="home-settings-layout-appearance-status" Text="{Binding HomeAppearanceStatus}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+          </Container>
+          <Container id="home-settings-narrow-drawer" Type="Overlay" IsVisible="{Binding SettingsNarrowDrawerOpen, fallback=false}" Background="#66000000" AccessibleName="Settings navigation">
+            <Container id="home-settings-narrow-drawer-panel" Type="Vertical Stack" Width="320" MaxHeight="460" HorizontalAlignment="Left" VerticalAlignment="Top"
+                       Margin="8" Padding="14" CellGap="8" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1"
+                       CornerRadius="14" VerticalScrolling="True" HorizontalScrolling="False" AccessibleName="Settings destinations">
+              <Container id="home-settings-narrow-drawer-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                <Text id="home-settings-narrow-drawer-title" Text="Settings" FontSize="21" FontRole="SectionTitle" VerticalAlignment="Center" />
+                <Button id="home-settings-narrow-close" Column="1" Action="SettingsNarrowClose" Content="Close" AccessibleName="Close navigation" HorizontalAlignment="Right" />
+              </Container>
+              <Container id="home-settings-narrow-categories" Type="Vertical Stack" CellGap="2">
+                <Repeat id="home-settings-narrow-directory" Source="{Binding SettingsDirectoryRows}" As="entry" Key="{Binding entry.Key}">
+                  <Container id="home-settings-narrow-entry-frame" Type="Overlay" Margin="{Binding entry.Indent}" BorderColor="{Resource CuiLineBrush}" BorderThickness="{Binding entry.Connector}">
+                    <Button id="home-settings-narrow-directory-item" Action="SelectSettingsDirectoryItem"
+                            AccessibleName="{Binding entry.AccessibleName}" Selected="{Binding entry.Selected}"
+                            Background="Transparent" BorderWidth="0" MinHeight="{Binding entry.Height}" Padding="{Binding entry.Padding}"
+                            HorizontalContentAlignment="Stretch" CornerRadius="{Binding entry.Radius}">
+                      <Container id="home-settings-narrow-entry-grid" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="8">
+                        <Image id="home-settings-narrow-entry-icon" Source="{Binding entry.Icon}" IsVisible="{Binding entry.HasIcon}" Width="18" Height="18" VerticalAlignment="Center" />
+                        <Container id="home-settings-narrow-entry-labels" Column="1" Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+                          <Text id="home-settings-narrow-entry-label" Text="{Binding entry.Label}" FontSize="{Binding entry.FontSize}" FontWeight="{Binding entry.Weight}" TextWrapping="Wrap" />
+                          <Text id="home-settings-narrow-entry-subtitle" Text="{Binding entry.Subtitle}" IsVisible="{Binding entry.IsGroup}" FontSize="12" FontWeight="650"
+                                Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                        </Container>
+                        <Image id="home-settings-narrow-entry-chevron" Column="2" Source="{Binding entry.Chevron}" IsVisible="{Binding entry.IsGroup}" Width="14" Height="14" VerticalAlignment="Center" />
+                      </Container>
+                    </Button>
+                  </Container>
+                </Repeat>
+                <Text id="home-settings-narrow-no-matches" Text="No matching settings" IsVisible="{Binding SettingsNoMatches}" Margin="10 6" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              </Container>
             </Container>
           </Container>
         </Container>

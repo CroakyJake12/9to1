@@ -60,6 +60,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     private bool _openInitialCreator;
     private bool _initialDirectoryReveal;
     private bool? _narrowLayout;
+    private bool _narrowNavOpen;
     private long _directoryRevealVersion;
     private string _query = string.Empty;
     private Avalonia.Vector _offsetBeforeSearch;
@@ -345,6 +346,10 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         "SettingsAccessibilityShortcuts" => _category == "accessibility",
         "SettingsInterfaceScaleApply" => CanApplyInterfaceScale,
         "SettingsInterfaceScaleRevert" => CanRevertInterfaceScale,
+        "SettingsNarrowNavigation" => _active && IsAlive && _narrowLayout == true,
+        "SettingsNarrowClose" => _active && IsAlive && _narrowNavOpen,
+        _ when IsLocalGeneralCommand(command) => LocalGeneralActionAvailable(command),
+        _ when IsV10SandboxCommand(command) => V10SandboxActionAvailable(command),
         "SettingsOpenBrowseGeneral" => NavigateContentAsync is not null && _category == "haven-general",
         "SettingsOpenBrowseBookmarks" => NavigateContentAsync is not null && _category == "haven-bookmarks",
         "SettingsOpenBrowseHistory" => NavigateContentAsync is not null && _category == "haven-history",
@@ -373,6 +378,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         if (IsV10ScheduledWorkCommand(command)) return new(RunV10ScheduledWorkActionAsync(command, parameter, cancellationToken));
         if (IsV10AgentCommand(command)) return new(RunV10AgentActionAsync(command, parameter, cancellationToken));
         if (IsV10HavenBrowserCommand(command)) return new(RunV10HavenBrowserActionAsync(command, parameter, cancellationToken));
+        if (IsLocalGeneralCommand(command)) return new(RunLocalGeneralActionAsync(command, cancellationToken));
+        if (IsV10SandboxCommand(command)) return new(RunV10SandboxActionAsync(command, parameter, cancellationToken));
         if (command == "SettingsReviewPermissions")
             return new(RunAuthorizedAsync(OpenPermissionReviewAsync!, cancellationToken));
         if (_dulche is not null && PolicyFor(command) is { } selected)
@@ -410,6 +417,16 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
                 return new(NavigateHomeAsync!(command == "SettingsOpenDashboard", cancellationToken));
             case "SettingsClearSearch":
                 ClearSearch();
+                return ValueTask.CompletedTask;
+            case "SettingsNarrowNavigation":
+                _narrowNavOpen = true;
+                RefreshBindings();
+                _loader.RefreshBindings();
+                return ValueTask.CompletedTask;
+            case "SettingsNarrowClose":
+                _narrowNavOpen = false;
+                RefreshBindings();
+                _loader.RefreshBindings();
                 return ValueTask.CompletedTask;
             case "SettingsDirectory":
                 if (parameter is string selectedCategory && _categoryRows.FirstOrDefault(row => row.Key == selectedCategory) is { } row)
@@ -641,11 +658,15 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         var shallow = narrow && scale > 1 && logicalHeight is > 0 and < 300;
         var orientationChanged = _narrowLayout.HasValue && _narrowLayout.Value != narrow;
         _narrowLayout = narrow;
+        if (!narrow) _narrowNavOpen = false;
+        _bindings.Set("SettingsNarrowLayout", narrow);
+        _bindings.Set("SettingsNarrowDrawerOpen", narrow && _narrowNavOpen);
+        _bindings.Set("SettingsCategoriesVisible", !narrow);
         _bindings.Set("SettingsColumns", narrow ? "1fr" : width >= 1120 ? "276 1fr" : "232 1fr");
         _bindings.Set("SettingsRows", narrow ? "Auto 1fr" : "1fr");
         _bindings.Set("SettingsContentRow", narrow ? 1 : 0);
         _bindings.Set("SettingsContentColumn", narrow ? 0 : 1);
-        _bindings.Set("SettingsNavHeight", shallow ? Math.Min(116d, logicalHeight * .46) : narrow ? 176d : double.PositiveInfinity);
+        _bindings.Set("SettingsNavHeight", shallow ? Math.Min(116d, logicalHeight * .46) : narrow ? double.PositiveInfinity : double.PositiveInfinity);
         _bindings.Set("SettingsNavPadding", shallow ? "8 5" : narrow ? "13 6" : "13 0 13 12");
         _bindings.Set("SettingsNavGap", shallow ? 5d : 8d);
         _bindings.Set("SettingsNavTitleHeight", shallow ? 30d : narrow ? 36d : 64d);
@@ -683,6 +704,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         if (_query.Length == 0) _offsetBeforeSearch = CategoryScroll()?.Offset ?? default;
         _query = query;
         _searchExpanded.Clear();
+        if (_narrowLayout == true && query.Length > 0) _narrowNavOpen = true;
         PublishCategory();
         Dispatcher.UIThread.Post(() =>
         {
@@ -741,6 +763,9 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         }).ToArray());
         _bindings.Set("SettingsHasQuery", _query.Length != 0);
         _bindings.Set("SettingsNoMatches", rows.Count == 0);
+        _bindings.Set("SettingsNarrowLayout", _narrowLayout == true);
+        _bindings.Set("SettingsNarrowDrawerOpen", _narrowLayout == true && _narrowNavOpen);
+        _bindings.Set("SettingsCategoriesVisible", _narrowLayout != true);
         _bindings.Set("SettingsShowsAppearance", _category == "theme");
         _bindings.Set("SettingsAccessibilitySelected", _category == "accessibility");
         _bindings.Set("SettingsLayoutSelected", _category == "layout");
@@ -771,6 +796,13 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             !(_category == "haven-tabs-address" && V10HavenBrowser is not null));
         _bindings.Set("SettingsPermissionReviewAvailable", _category == "security-permissions" && OpenPermissionReviewAsync is not null);
         RefreshSpacesStoreBindings();
+        _bindings.Set("SettingsNarrowLayout", _narrowLayout == true);
+        _bindings.Set("SettingsNarrowDrawerOpen", _narrowLayout == true && _narrowNavOpen);
+        _bindings.Set("SettingsCategoriesVisible", _narrowLayout != true);
+        RefreshLocalGeneralBindings();
+        MaybeScheduleLocalGeneralLoad();
+        RefreshV10SandboxBindings();
+        MaybeScheduleV10SandboxLoad();
         RefreshV10GuardianBindings();
         MaybeScheduleV10GuardianLoad();
         RefreshV10CompactionBindings();
@@ -895,12 +927,17 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         var changed = _category != category || _themePage != page;
         _category = category;
         _themePage = page;
+        _narrowNavOpen = false;
         _creator.SetCategoryPresentation(category == "theme" && page == ThemePage.Current, page == ThemePage.Palette);
         UpdatePageCommand();
         var item = HomeSettingsCatalog.Get(category);
         _expanded[HomeSettingsCatalog.GroupFor(item).Key] = true;
         if (changed) SetBrowseStatus(string.Empty);
         PublishCategory();
+        RefreshLocalGeneralBindings();
+        MaybeScheduleLocalGeneralLoad();
+        RefreshV10SandboxBindings();
+        MaybeScheduleV10SandboxLoad();
         UpdateAdditionalOwners();
         RefreshInterfaceScale();
         if (changed && notify) CategoryChanged?.Invoke(this, EventArgs.Empty);
@@ -1135,6 +1172,13 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         RefreshInterfaceScale();
         RefreshAccessibilitySwitches();
         RefreshSpacesStoreBindings();
+        _bindings.Set("SettingsNarrowLayout", _narrowLayout == true);
+        _bindings.Set("SettingsNarrowDrawerOpen", _narrowLayout == true && _narrowNavOpen);
+        _bindings.Set("SettingsCategoriesVisible", _narrowLayout != true);
+        RefreshLocalGeneralBindings();
+        MaybeScheduleLocalGeneralLoad();
+        RefreshV10SandboxBindings();
+        MaybeScheduleV10SandboxLoad();
         RefreshV10GuardianBindings();
         MaybeScheduleV10GuardianLoad();
         RefreshV10CompactionBindings();

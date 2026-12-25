@@ -51,6 +51,7 @@ public sealed partial class App : Avalonia.Application
         collection.AddHavenInfrastructure();
         collection.AddSingleton<Haven.Desktop.Services.V10FoundationService>();
         collection.AddSingleton<Haven.Desktop.Services.V10GuardianService>();
+        collection.AddSingleton<Haven.Desktop.Services.V10SandboxSettingsService>();
         collection.AddSingleton<Haven.Desktop.Services.V10ContextCompactionService>();
         collection.AddSingleton<Haven.Desktop.Services.V10HavenActiveWorkService>();
         collection.AddSingleton<Haven.Desktop.Services.V10ScheduledWorkService>();
