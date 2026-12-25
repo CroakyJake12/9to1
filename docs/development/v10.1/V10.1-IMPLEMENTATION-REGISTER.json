@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-25T03:38:02.389259+00:00",
+  "generated_at": "2026-12-25T03:46:13.453353+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -94,11 +94,11 @@
     "product_host_browser_verification": "docs/development/v10.1/evidence/product-haven-browser-controls/verification.json",
     "product_host_browser_markdown": "docs/development/v10.1/evidence/product-haven-browser-controls/verification.md",
     "product_host_browser_screenshot": "docs/development/v10.1/evidence/product-haven-browser-controls/haven-browser-controls-loaded.png",
-    "product_host_browser_build_log": "docs/development/v10.1/evidence/product-haven-browser-controls/desktop-release-build.log",
+    "product_host_browser_build_log": "docs/development/v10.1/evidence/product-haven-browser-controls/desktop-release-build.txt",
     "product_host_explore_verification": "docs/development/v10.1/evidence/product-haven-explore-newtab/verification.json",
     "product_host_explore_markdown": "docs/development/v10.1/evidence/product-haven-explore-newtab/verification.md",
     "product_host_explore_screenshot": "docs/development/v10.1/evidence/product-haven-explore-newtab/explore-newtab-loaded-persisted.png",
-    "product_host_explore_build_log": "docs/development/v10.1/evidence/product-haven-explore-newtab/desktop-release-build.log",
+    "product_host_explore_build_log": "docs/development/v10.1/evidence/product-haven-explore-newtab/desktop-release-build.txt",
     "status_semantics": {
       "NOT_STARTED": "No implementation evidence in this repository revision.",
       "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": "The named foundation runtime requirement is exercised by a passing real runtime workflow; it is not yet integrated into the shipped product experience or accepted end-to-end.",
@@ -46234,7 +46234,7 @@
       "exit_code": 0,
       "warning_count": 1,
       "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
-      "log": "docs/development/v10.1/evidence/product-haven-browser-controls/desktop-release-build.log"
+      "log": "docs/development/v10.1/evidence/product-haven-browser-controls/desktop-release-build.txt"
     },
     "integration": {
       "productService": "Haven.Desktop/Services/V10HavenBrowserService.cs consumes canonical V10Runtime services HavenAddressRow, HavenBrowserContent, HavenBrowserTools, HavenInspector and HavenNewTabSidebar through V10FoundationService.GetRuntimeAsync and runtime.OwnerContext",
@@ -46310,7 +46310,7 @@
       "exit_code": 0,
       "warning_count": 1,
       "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
-      "log": "docs/development/v10.1/evidence/product-haven-explore-newtab/desktop-release-build.log"
+      "log": "docs/development/v10.1/evidence/product-haven-explore-newtab/desktop-release-build.txt"
     },
     "integration": {
       "productService": "V10HavenBrowserService.ApplyExploreNewTabAsync consumes canonical V10Runtime.HavenExploreNewTab; ReadExplorePreferencesAsync/SaveExplorePreferencesAsync persist guarded background and search-mode preferences under HAVEN_DATA_DIR/V10HavenBrowserPreferences.json",

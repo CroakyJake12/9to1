@@ -10,7 +10,7 @@
     "exit_code": 0,
     "warning_count": 1,
     "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
-    "log": "docs/development/v10.1/evidence/product-haven-explore-newtab/desktop-release-build.log"
+    "log": "docs/development/v10.1/evidence/product-haven-explore-newtab/desktop-release-build.txt"
   },
   "integration": {
     "productService": "V10HavenBrowserService.ApplyExploreNewTabAsync consumes canonical V10Runtime.HavenExploreNewTab; ReadExplorePreferencesAsync/SaveExplorePreferencesAsync persist guarded background and search-mode preferences under HAVEN_DATA_DIR/V10HavenBrowserPreferences.json",

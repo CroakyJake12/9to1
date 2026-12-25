@@ -35,7 +35,7 @@ Environment: private Xvfb `:97` (1440×920) + Openbox; disposable `HOME=/tmp/ope
 
 ## Verification commands
 
-- `dotnet build "9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj" -c Release -m:4 --nologo` → **0 errors**, 1 pre-existing WebRtcVadSharp warning. Log: `desktop-release-build.log`.
+- `dotnet build "9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj" -c Release -m:4 --nologo` → **0 errors**, 1 pre-existing WebRtcVadSharp warning. Log: `desktop-release-build.txt`.
 - V10 Host runtime verification remains **321/321 passed** (`docs/development/v10.1/evidence/runtime-verification.json`).
 
 ## Limitations (not claimed)

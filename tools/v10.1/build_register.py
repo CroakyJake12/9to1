@@ -170,11 +170,11 @@ def main() -> int:
             "product_host_browser_verification": "docs/development/v10.1/evidence/product-haven-browser-controls/verification.json",
             "product_host_browser_markdown": "docs/development/v10.1/evidence/product-haven-browser-controls/verification.md",
             "product_host_browser_screenshot": "docs/development/v10.1/evidence/product-haven-browser-controls/haven-browser-controls-loaded.png",
-            "product_host_browser_build_log": "docs/development/v10.1/evidence/product-haven-browser-controls/desktop-release-build.log",
+            "product_host_browser_build_log": "docs/development/v10.1/evidence/product-haven-browser-controls/desktop-release-build.txt",
             "product_host_explore_verification": "docs/development/v10.1/evidence/product-haven-explore-newtab/verification.json",
             "product_host_explore_markdown": "docs/development/v10.1/evidence/product-haven-explore-newtab/verification.md",
             "product_host_explore_screenshot": "docs/development/v10.1/evidence/product-haven-explore-newtab/explore-newtab-loaded-persisted.png",
-            "product_host_explore_build_log": "docs/development/v10.1/evidence/product-haven-explore-newtab/desktop-release-build.log",
+            "product_host_explore_build_log": "docs/development/v10.1/evidence/product-haven-explore-newtab/desktop-release-build.txt",
             "status_semantics": {
                 "NOT_STARTED": "No implementation evidence in this repository revision.",
                 "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": "The named foundation runtime requirement is exercised by a passing real runtime workflow; it is not yet integrated into the shipped product experience or accepted end-to-end.",

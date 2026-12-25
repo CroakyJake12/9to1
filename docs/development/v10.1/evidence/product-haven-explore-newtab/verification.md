@@ -26,7 +26,7 @@ An earlier run exposed Avalonia thread-affinity errors (`The calling thread cann
 
 ## Verification commands
 
-- `dotnet build "9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj" -c Release -m:4 --nologo` → **0 errors**, 1 pre-existing WebRtcVadSharp warning (`desktop-release-build.log`).
+- `dotnet build "9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj" -c Release -m:4 --nologo` → **0 errors**, 1 pre-existing WebRtcVadSharp warning (`desktop-release-build.txt`).
 - V10 Host runtime verification: **322/322 passed** (`docs/development/v10.1/evidence/runtime-verification.json`).
 
 ## Limits (not claimed)
