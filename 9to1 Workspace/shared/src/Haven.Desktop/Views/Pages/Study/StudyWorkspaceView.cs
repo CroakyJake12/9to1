@@ -110,6 +110,10 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
     private readonly Func<StudyTopicEditRequest, CancellationToken, Task>? _editTopic;
     private readonly Func<bool> _current;
     private readonly Func<bool> _lifetime;
+    private readonly Haven.Desktop.Services.V10StudyService? _v10Study;
+    private NineToOne.V10.Contracts.SpacesStudyView? _v10StudyView;
+    private string _v10StudyMessage = "Canonical V10 Study contract has not loaded yet.";
+    private bool _v10StudyBusy;
     private StudyWorkspaceSnapshot _snapshot;
     private string _subjectName = "";
     private string _topicName = "", _topicSection = "", _topicStatus = "", _renameName = "", _renameError = "";
@@ -128,9 +132,10 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
     private Task<CuiSceneAvailability>? _show;
     internal StudyWorkspaceView(StudyWorkspaceSnapshot snapshot, Func<StudyWorkspaceIntent, string, CancellationToken, Task> execute,
         Func<bool> current, Func<bool> lifetime, Func<StudyTopicEditRequest, CancellationToken, Task>? editTopic = null,
-        Func<StudyTopicImportRequest, CancellationToken, Task>? importTopics = null)
+        Func<StudyTopicImportRequest, CancellationToken, Task>? importTopics = null,
+        Haven.Desktop.Services.V10StudyService? v10Study = null)
     {
-        _snapshot = snapshot; _execute = execute; _current = current; _lifetime = lifetime; _editTopic = editTopic; _importTopics = importTopics; Content = _host;
+        _snapshot = snapshot; _execute = execute; _current = current; _lifetime = lifetime; _editTopic = editTopic; _importTopics = importTopics; _v10Study = v10Study; Content = _host;
         AddHandler(InputElement.KeyDownEvent, OnEditorKeyDown, RoutingStrategies.Tunnel);
         LayoutUpdated += OnEditorLayout;
     }
@@ -173,6 +178,7 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
             : throw new InvalidOperationException("The current Study action owner is unavailable.");
     public bool TryGetValue(string path, out object? value)
     {
+        if (TryGetV10StudyValue(path, out value)) return true;
         if (TryGetImportValue(path, out value)) return true;
         value = path switch
         {
@@ -229,10 +235,12 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
         "study.topic.add" or "study.topic.rename" or "study.topic.clear" => CanInteract && !_importOpen && _editTopic is not null,
         "study.topic.save" => !_retiring && _rename is not null && _pendingEdit is null && _current() && _editTopic is not null,
         "study.topic.cancel" => !_retiring && _rename is not null && _pendingEdit is null,
+        "study.v10.refresh" => _v10Study is not null && !_retiring && _current() && !_v10StudyBusy,
         _ => null
     };
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken token = default)
     {
+        if (command == "study.v10.refresh") return RefreshV10StudyAsync(token);
         if (command.StartsWith("study.import.", StringComparison.Ordinal)) return DispatchImportAsync(command, parameter, token);
         if (command.StartsWith("study.topic.", StringComparison.Ordinal))
         {
@@ -293,6 +301,48 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
             "renameLabel" => "Rename " + row.TopicName, "topicName" => row.TopicName,
             "section" => string.IsNullOrWhiteSpace(row.Section) ? "Unsectioned" : row.Section, "evidence" => row.Evidence, _ => null };
         return value is not null;
+    }
+
+    private bool TryGetV10StudyValue(string path, out object? value)
+    {
+        var view = _v10StudyView;
+        value = path switch
+        {
+            "study.v10.available" => _v10Study is not null,
+            "study.v10.status" => _v10Study is null ? string.Empty : _v10StudyBusy ? "Refreshing canonical V10 Study contract…" : _v10StudyMessage,
+            "study.v10.catalogue" => view is null ? "Study contract has not loaded yet." : $"Overview views [{string.Join(", ", view.RetainedViews)}] · shared composer below={view.SharedComposerBelowMainContent} · sidebar [{string.Join(", ", view.ContextSidebar)}] · action row [{string.Join(" | ", view.ActionRow)}] · overview panels [{string.Join(", ", view.OverviewPanels)}] / below [{string.Join(", ", view.OverviewBelow)}] · Response [{string.Join(", ", view.ResponseSection)}] · modes [{string.Join(", ", view.StudyModes)}] accent={view.SelectedModeAccentTinted} wide-icons/narrow-labels={view.WideModesCarryIconsNarrowOmitsIconsRetainingLabels} sources-below={view.AnswerSourceGroupBelowModeGroup} mode-change-preserves={view.ChangingModePreservesConversationTopicSourcesAndAnswerDraft}.",
+            "study.v10.cataloguePanel" => view is null ? string.Empty : $"Subject catalogue '{view.CatalogueHeading}': create-plus-upper-right={view.CreateSubjectFilledPlusUpperRight} · find-full-width-below-header={view.FindSubjectFullWidthBelowHeader} · cards rounded 2->1 narrow={view.SubjectCardsRoundedTwoColumnsThenOneNarrow} · card name/course/ref/count-pill/source-version={view.SubjectCardNameAboveCourseReferenceTopicCountPillSourceVersion} · open up-right/edit details={view.OpenSubjectUpRightArrowAndUnfilledEditDetailsUnderneath} · create panel '{view.CreateSubjectPanel}' fields [{string.Join(", ", view.SubjectIdentityFields)}] · save tick before cancel={view.SaveSubjectTickBeforeCancelBelowFields} · label not official coverage={view.UserEnteredLabelShownAsLabelNotOfficialCoverage}.",
+            "study.v10.import" => view is null ? string.Empty : $"Import '{view.ImportPanel}': hierarchy top/preview eye below={view.HierarchyTextFieldLargeLabelledAtTopAndPreviewBelowWithEyeIcon} · preview keeps text/table={view.PreviewKeepsSuppliedTextVisibleAndAddsSectionTopicMappingTable} · mappings [{string.Join(", ", view.ImportMappings)}] pills={view.MappingUsesExplicitPills} · note then filled add tick={view.ExplanatoryNoteFollowsTableThenFilledAddReviewedTopicsWithTick} · commit only reviewed preserves identities/attempts/resources={view.CommitOnlyReviewedHierarchyPreservesExistingIdentitiesAttemptsResources} · invalid/empty inline issue keeps hierarchy no commit={view.InvalidOrEmptyTextInlineIssueKeepsHierarchyNoCommit}.",
+            "study.v10.topics" => view is null ? string.Empty : $"Topics '{view.TopicsHeading}': subject/heading above table/import right file-upload={view.SubjectNameAndTopicsHeadingAboveTableImportStructureRightFileUpload} · columns [{string.Join(", ", view.TopicColumns)}] · actions [{string.Join(", ", view.TopicRowActions)}] always-visible={view.RowActionsAlwaysVisible} · rename/move dialogs={view.RenameAndMoveOpenFocusedDialogs} · arrows reorder={view.ArrowButtonsChangeDisplayedOrdering} · unlink retains identity/evidence/resources={view.UnlinkRemovesDisplayedSyllabusAppearanceRetainsIdentityEvidenceResources} · add panel '{view.AddTopicPanel}' fields [{string.Join(", ", view.AddTopicFields)}] name required={view.TopicNameRequired} filled plus wraps narrow={view.AddTopicFilledPlusWrapsNarrow} · new/imported Not assessed={view.NewOrImportedTopicsRemainNotAssessedUntilEvidence}.",
+            "study.v10.outcome" => view is null ? string.Empty : $"Study contract {view.SubjectId} ({view.SubjectName}) · all sections satisfied={view.StudyOverviewViewsSidebarActionRowResponsePanelModesChangePreservesSatisfied && view.SubjectCatalogueCreateIdentityLabelCoverageSearchCardsOpenEditSatisfied && view.ImportReviewHierarchyPreviewMappingPillsCommitInvalidIssueSatisfied && view.TopicManagementColumnsActionsRenameMoveArrowsUnlinkAddTopicNotAssessedSatisfied}.",
+            "study.v10.canRefresh" => IsActionAvailable("study.v10.refresh") == true,
+            _ => null
+        };
+        return value is not null;
+    }
+
+    private async ValueTask RefreshV10StudyAsync(CancellationToken token)
+    {
+        if (_v10Study is null || _v10StudyBusy) return;
+        _v10StudyBusy = true; Notify();
+        try
+        {
+            var view = await _v10Study.ApplyAsync(new NineToOne.V10.Contracts.SpacesStudyRequest(Action: "RefreshStudyContract"), token);
+            _v10StudyView = view;
+            _v10StudyMessage = $"Study contract refreshed for {view.SubjectName} ({view.SubjectId}) from the canonical V10 runtime.";
+        }
+        catch (OperationCanceledException)
+        {
+            _v10StudyMessage = "Study contract refresh was cancelled; the previous Study workspace remains available.";
+        }
+        catch (Exception failure)
+        {
+            _v10StudyMessage = "Study contract refresh failed: " + failure.Message;
+        }
+        finally
+        {
+            _v10StudyBusy = false; Notify();
+        }
     }
 
     private async ValueTask SaveTopicAsync(StudyWorkspaceIntent target, bool rename, CancellationToken token)

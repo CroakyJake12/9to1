@@ -2691,6 +2691,24 @@
       "V10-REQ-02373",
       "V10-REQ-02374",
       "V10-REQ-02375"
+    ],
+    "spaces.team-visibility-presentation": [
+      "V10-REQ-02376"
+    ],
+    "spaces.study-overview-catalogue-topics": [
+      "V10-REQ-02377",
+      "V10-REQ-02378",
+      "V10-REQ-02379",
+      "V10-REQ-02380",
+      "V10-REQ-02381"
+    ],
+    "product.haven-study-ui.study-contract-catalogue-topics-team-visibility": [
+      "V10-REQ-02376",
+      "V10-REQ-02377",
+      "V10-REQ-02378",
+      "V10-REQ-02379",
+      "V10-REQ-02380",
+      "V10-REQ-02381"
     ]
   },
   "product_checks": [
@@ -2708,6 +2726,7 @@
     "product.haven-apps-hubs-ui.catalogue-pinned-launcher-hubs-packages",
     "product.haven-library-ui.composition-open-favourites-availability-search",
     "product.haven-host-menus-ui.profile-menu-program-policy-notifications-settings",
-    "product.haven-assistants-ui.catalogue-config-proactivity-lifecycle"
+    "product.haven-assistants-ui.catalogue-config-proactivity-lifecycle",
+    "product.haven-study-ui.study-contract-catalogue-topics-team-visibility"
   ]
 }

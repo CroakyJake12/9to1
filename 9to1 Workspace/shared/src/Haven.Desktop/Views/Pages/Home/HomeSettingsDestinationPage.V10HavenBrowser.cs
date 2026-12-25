@@ -15,6 +15,7 @@ internal sealed partial class HomeSettingsDestinationPage
 {
     internal V10HavenBrowserService? V10HavenBrowser { get; init; }
     internal V10AssistantService? V10Assistant { get; init; }
+    internal V10TeamVisibilityService? V10TeamVisibility { get; init; }
     private readonly TextBox _v10HavenAddress = new() { Name = "home-settings-v10-haven-address" };
     private string _v10HavenMode = "Explore";
     private string _v10HavenText = "I want to build a game";
@@ -55,6 +56,9 @@ internal sealed partial class HomeSettingsDestinationPage
     private HavenAppsHubsView? _v10AppsHubs;
     private SpacesAssistantView? _v10Assistant;
     private string? _v10AssistantMessage;
+    private SpacesTeamVisibilityView? _v10TeamVisibility;
+    private string? _v10TeamVisibilityMessage;
+    private string _v10TeamVisibilitySelected = "Relevant";
 
     private static bool IsV10HavenBrowserCommand(string command) => command is
         "SettingsV10HavenRefresh" or "SettingsV10HavenMode" or "SettingsV10HavenSubmit" or
@@ -79,7 +83,8 @@ internal sealed partial class HomeSettingsDestinationPage
         "SettingsV10AppsLauncherDismiss" or "SettingsV10AppsHubSwitch" or
         "SettingsV10AppsCustomHubsToggle" or "SettingsV10AppsCustomiseHubs" or
         "SettingsV10AppsManage" or "SettingsV10AppsInstall" or "SettingsV10AppsInstallRetry" or
-        "SettingsV10AppsUninstall" or "SettingsV10AssistantRefresh";
+        "SettingsV10AppsUninstall" or "SettingsV10AssistantRefresh" or
+        "SettingsV10TeamVisibilityAll" or "SettingsV10TeamVisibilityRelevant" or "SettingsV10TeamVisibilityNone";
 
     private void RegisterV10HavenBrowserControls()
     {
@@ -124,7 +129,8 @@ internal sealed partial class HomeSettingsDestinationPage
             "SettingsV10AppsLauncherDismiss" or "SettingsV10AppsHubSwitch" or
             "SettingsV10AppsCustomHubsToggle" or "SettingsV10AppsCustomiseHubs" or
             "SettingsV10AppsManage" or "SettingsV10AppsInstall" or "SettingsV10AppsInstallRetry" or
-            "SettingsV10AppsUninstall" or "SettingsV10AssistantRefresh";
+            "SettingsV10AppsUninstall" or "SettingsV10AssistantRefresh" or
+            "SettingsV10TeamVisibilityAll" or "SettingsV10TeamVisibilityRelevant" or "SettingsV10TeamVisibilityNone";
     }
 
     private HavenAddressRequest BuildV10AddressRequest(string action, bool? bookmarked = null)
@@ -287,6 +293,17 @@ internal sealed partial class HomeSettingsDestinationPage
                         {
                             _v10Assistant = assistantView;
                             _v10AssistantMessage = "Assistant contract loaded from the shared V10 runtime.";
+                        });
+                    }
+                    if (V10TeamVisibility is not null)
+                    {
+                        var teamView = await original.AwaitAsync(V10TeamVisibility.ApplyAsync(
+                            new SpacesTeamVisibilityRequest("OpenTeamVisibility", _v10TeamVisibilitySelected), token));
+                        if (!original.IsAcceptedPublicationCurrent) return;
+                        original.RunAcceptedPublicationCallback(() =>
+                        {
+                            _v10TeamVisibility = teamView;
+                            _v10TeamVisibilityMessage = $"Team message visibility loaded: {teamView.SelectedVisibility}.";
                         });
                     }
                     var row = await original.AwaitAsync(service.ApplyAddressRowAsync(
@@ -720,6 +737,28 @@ internal sealed partial class HomeSettingsDestinationPage
                     return;
                 }
 
+                if (command is "SettingsV10TeamVisibilityAll" or "SettingsV10TeamVisibilityRelevant" or "SettingsV10TeamVisibilityNone")
+                {
+                    _v10TeamVisibilitySelected = command switch
+                    {
+                        "SettingsV10TeamVisibilityAll" => "All",
+                        "SettingsV10TeamVisibilityNone" => "None",
+                        _ => "Relevant"
+                    };
+                    var teamService = V10TeamVisibility ?? throw new InvalidOperationException("The V10 Team visibility owner is unavailable.");
+                    var teamView = await original.AwaitAsync(teamService.ApplyAsync(
+                        new SpacesTeamVisibilityRequest("SelectTeamVisibility" + _v10TeamVisibilitySelected,
+                            _v10TeamVisibilitySelected), token));
+                    if (!original.IsAcceptedPublicationCurrent) return;
+                    original.RunAcceptedPublicationCallback(() =>
+                    {
+                        _v10TeamVisibility = teamView;
+                        _v10TeamVisibilityMessage = $"Team message visibility set to {teamView.SelectedVisibility}: filters team message presentation only; consequential activity records, team membership and other Assistant private memory are unchanged, and identity configuration/conversation permissions remain independently available.";
+                        RefreshV10HavenBrowserPresentation();
+                    });
+                    return;
+                }
+
                 if (command == "SettingsV10AssistantRefresh")
                 {
                     var assistantService = V10Assistant ?? throw new InvalidOperationException("The V10 Assistant owner is unavailable.");
@@ -775,6 +814,7 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         RefreshV10HavenBrowserBindings();
         RefreshV10AssistantBindings();
+        RefreshV10TeamVisibilityBindings();
         _loader.RefreshBindings();
     }
 
@@ -852,6 +892,13 @@ internal sealed partial class HomeSettingsDestinationPage
             _bindings.Set("SettingsV10AssistantLifecycle", string.Empty);
             _bindings.Set("SettingsV10AssistantSecondary", string.Empty);
             _bindings.Set("SettingsV10AssistantOutcome", string.Empty);
+            _bindings.Set("SettingsV10TeamVisibilityStatus", string.Empty);
+            _bindings.Set("SettingsV10TeamVisibilityOptions", string.Empty);
+            _bindings.Set("SettingsV10TeamVisibilitySentence", string.Empty);
+            _bindings.Set("SettingsV10TeamVisibilitySemantics", string.Empty);
+            _bindings.Set("SettingsV10TeamVisibilityAllSelected", false);
+            _bindings.Set("SettingsV10TeamVisibilityRelevantSelected", false);
+            _bindings.Set("SettingsV10TeamVisibilityNoneSelected", false);
             return;
         }
 
@@ -1031,6 +1078,25 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("SettingsV10AssistantOutcome", assistant is null
             ? string.Empty
             : $"Assistant identity {assistant.AssistantId} · logical state {assistant.LogicalState} (logical readiness does not imply physical model residency={assistant.LogicalReadinessDoesNotImplyPhysicalModelResidency}) · persistent identities/ongoing goals under THR-04={assistant.PersistentIdentitiesAndOngoingGoalsUnderThr04} · all contract sections satisfied={assistant.AssistantIdentityCatalogueCardsManageCreateDistinctFromTaskSatisfied && assistant.AssistantConversationCompactRowWorkspacePaneOptionsMenuResponsiveFocusSatisfied && assistant.AssistantConfigurationHeaderTabsPanelsValidationRevisionDiscardSharedBoundariesSatisfied && assistant.AssistantProactivityLayoutSchedulerInactiveNoAccessGrantNoReplayPendingContinuationSatisfied && assistant.AssistantLifecycleStatesReviewConfirmSemanticsPreserveSharedNoReplaySatisfied && assistant.AssistantSecondaryConversationsMainBadgeCreateArchiveRestorePerThreadDraftSatisfied}.");
+    }
+
+    private void RefreshV10TeamVisibilityBindings()
+    {
+        var team = _v10TeamVisibility;
+        _bindings.Set("SettingsV10TeamVisibilityStatus", _v10TeamVisibilityMessage ??
+            "Team message visibility choices come from the canonical V10 Assistant catalogue contract.");
+        _bindings.Set("SettingsV10TeamVisibilityOptions", team is null
+            ? "Team message visibility has not loaded yet."
+            : $"Team message visibility group [{string.Join(", ", team.VisibilityOptions)}] · selected '{team.SelectedVisibility}' filled primary others softer secondary={team.SelectedChoiceFilledPrimaryOthersSofterSecondary} · buttons visible not hover-only={team.ButtonsRemainVisibleNotHoverOnly} · persists across close/reopen={team.PersistsAcrossCloseReopen}");
+        _bindings.Set("SettingsV10TeamVisibilitySentence", team is null
+            ? string.Empty
+            : $"Current selection sentence: Team message visibility is {team.SelectedVisibility}. This filters team message presentation only; consequential activity records unchanged={team.DoesNotRemoveConsequentialActivityRecords}; team membership unchanged={team.DoesNotChangeTeamMembership}; another Assistant private memory not shared={team.DoesNotShareAnotherAssistantPrivateMemory}; identity configuration and conversation permissions available independently={team.IdentityConfigurationAndConversationPermissionsAvailableIndependently}.");
+        _bindings.Set("SettingsV10TeamVisibilitySemantics", team is null
+            ? string.Empty
+            : $"Team visibility contract satisfied={team.TeamVisibilityHorizontalLabelledAllRelevantNoneSelectedPrimarySentenceVisibleNotHoverSatisfied && team.FiltersPresentationPreservesActivityMembershipPrivateMemoryIdentityAndPermissionsIndependentSatisfied}.");
+        _bindings.Set("SettingsV10TeamVisibilityAllSelected", _v10TeamVisibilitySelected == "All");
+        _bindings.Set("SettingsV10TeamVisibilityRelevantSelected", _v10TeamVisibilitySelected == "Relevant");
+        _bindings.Set("SettingsV10TeamVisibilityNoneSelected", _v10TeamVisibilitySelected == "None");
     }
 
     private void MaybeScheduleV10HavenBrowserLoad()

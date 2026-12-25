@@ -263,6 +263,16 @@
                 <Text id="home-settings-v10-assistant-secondary" Text="{Binding SettingsV10AssistantSecondary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Text id="home-settings-v10-assistant-outcome" Text="{Binding SettingsV10AssistantOutcome}" FontSize="12" TextWrapping="Wrap" />
                 <Button id="home-settings-v10-assistant-refresh" Action="SettingsV10AssistantRefresh" Content="Refresh assistant contract" HorizontalAlignment="Left" />
+                <Text Text="Team message visibility" FontSize="14" FontWeight="SemiBold" />
+                <Text id="home-settings-v10-team-status" Text="{Binding SettingsV10TeamVisibilityStatus}" FontSize="12" TextWrapping="Wrap" />
+                <Container Type="Wrap" CellGap="8">
+                  <Button id="home-settings-v10-team-all" Action="SettingsV10TeamVisibilityAll" Content="All" Selected="{Binding SettingsV10TeamVisibilityAllSelected, fallback=false}" />
+                  <Button id="home-settings-v10-team-relevant" Action="SettingsV10TeamVisibilityRelevant" Content="Relevant" Selected="{Binding SettingsV10TeamVisibilityRelevantSelected, fallback=false}" />
+                  <Button id="home-settings-v10-team-none" Action="SettingsV10TeamVisibilityNone" Content="None" Selected="{Binding SettingsV10TeamVisibilityNoneSelected, fallback=false}" />
+                </Container>
+                <Text id="home-settings-v10-team-options" Text="{Binding SettingsV10TeamVisibilityOptions}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-v10-team-sentence" Text="{Binding SettingsV10TeamVisibilitySentence}" FontSize="12" TextWrapping="Wrap" />
+                <Text id="home-settings-v10-team-semantics" Text="{Binding SettingsV10TeamVisibilitySemantics}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
               <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="16">
                 <Container Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">

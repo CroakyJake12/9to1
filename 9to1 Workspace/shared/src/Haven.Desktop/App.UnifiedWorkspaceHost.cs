@@ -537,6 +537,7 @@ public sealed partial class App
                     V10ContextualAgents = _services.GetRequiredService<V10ContextualAgentService>(),
                     V10HavenBrowser = _services.GetRequiredService<V10HavenBrowserService>(),
                     V10Assistant = _services.GetRequiredService<V10AssistantService>(),
+                    V10TeamVisibility = _services.GetRequiredService<V10TeamVisibilityService>(),
                     OpenPermissionReviewAsync = async token =>
                     {
                         await AdmitHomeSettingsAsync(request, token);

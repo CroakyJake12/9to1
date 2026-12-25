@@ -27,6 +27,16 @@
             </Container>
             <Button id="study-new-session" Column="1" action="NewStudySession" IsVisible="{Binding study.importClosed}" HorizontalAlignment="Right" VerticalAlignment="Top" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary"><Text Text="New Study session" FontSize="14" FontWeight="750" /></Button>
           </Container>
+          <Container id="study-v10-contract" Type="Vertical Stack" CellGap="6" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="14" IsVisible="{Binding study.v10.available}">
+            <Text Text="Study contract integrity (V10)" FontSize="14" FontWeight="Bold" Foreground="{Resource CuiTextBrush}" />
+            <Text id="study-v10-status" Text="{Binding study.v10.status}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="study-v10-catalogue" Text="{Binding study.v10.catalogue}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="study-v10-catalogue-panel" Text="{Binding study.v10.cataloguePanel}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="study-v10-import" Text="{Binding study.v10.import}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="study-v10-topics" Text="{Binding study.v10.topics}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="study-v10-outcome" Text="{Binding study.v10.outcome}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
+            <Button id="study-v10-refresh" action="study.v10.refresh" Interactive="{Binding study.v10.canRefresh}" MinHeight="34" CornerRadius="14" Padding="12,6" HorizontalAlignment="Left">Refresh Study contract</Button>
+          </Container>
           <If Condition="{Binding study.canCreateSubject}">
             <Container Type="Wrap" CellGap="13" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
               <Input Type="Text" Value="{Binding study.subjectName, mode=TwoWay}" MinHeight="36" placeholdertext="Subject name" accessible-name="New subject name" Width="{Binding study.topicNameWidth}" />

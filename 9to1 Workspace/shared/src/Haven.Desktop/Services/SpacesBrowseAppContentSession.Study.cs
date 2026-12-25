@@ -156,7 +156,8 @@ internal sealed partial class SpacesBrowseAppContentSession
         {
             var page = new StudyWorkspaceView(snapshot, ExecuteStudyCommandAsync, IsStudyMountedCurrent,
                 () => !_closing && !_token.IsCancellationRequested && _spacesPage?.Controller.State.Selection?.Id == SpaceRegistry.StudySpaceId,
-                ExecuteStudyTopicCommandAsync, ExecuteStudyImportCommandAsync);
+                ExecuteStudyTopicCommandAsync, ExecuteStudyImportCommandAsync,
+                _services.GetService<Haven.Desktop.Services.V10StudyService>());
             _studyPage = page;
             var available = await page.ShowAsync(Haven.Desktop.Views.Pages.Spaces.SpacesHomePage.ImmediateReadinessInstance, token);
             if (available.State != CuiSceneAvailabilityState.Ready) throw new InvalidOperationException(available.Message);

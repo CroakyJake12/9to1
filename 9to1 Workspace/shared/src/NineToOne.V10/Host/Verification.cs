@@ -355,6 +355,8 @@ public sealed class VerificationRunner
         await Add(checks, "spaces.chat-temporary-control-leaving", SpacesChatTemporaryControlLeavingAsync).ConfigureAwait(false);
         await Add(checks, "spaces.agent-workspace-work-table-questions", SpacesAgentWorkspaceWorkTableQuestionsAsync).ConfigureAwait(false);
         await Add(checks, "spaces.assistant-catalogue-config-proactivity-lifecycle", SpacesAssistantCatalogueConfigProactivityLifecycleAsync).ConfigureAwait(false);
+        await Add(checks, "spaces.team-visibility-presentation", SpacesTeamVisibilityPresentationAsync).ConfigureAwait(false);
+        await Add(checks, "spaces.study-overview-catalogue-topics", SpacesStudyOverviewCatalogueTopicsAsync).ConfigureAwait(false);
         await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
@@ -58505,6 +58507,184 @@ public sealed class VerificationRunner
             "Blank/partial Assistant fields or missing THR-04/identity/catalogue cards/manage/create distinctions, broken conversation row/workspace pane/options menu/focus, configuration header/tabs/panels/revision/discard/shared boundaries, proactivity layout/missing-scheduler/inactive/no-grant/no-replay/pending, lifecycle states/confirm/shared preservation/no-replay, or secondary conversations Main badge/create/archive/restore/per-thread draft were treated as valid");
 
         return "Assistant foundations: Assistant experience presents persistent identities and ongoing goals under THR-04 with logical readiness distinct from physical model residency. Catalogue shows persistent identities in rounded cards three across on wide screens, each starting with portrait/identity marker beside bold name/smaller role then state/context; visually separated Main row has marker/Main label left and Open up-right arrow right; Configure sliders/settings and Conversations overlapping speech bubbles remain in lower action row; labelled Create Assistant plus sits upper right of catalogue header; Manage an identity provides Selected Assistant dropdown beside Lifecycle & proactivity; archived identities appear in own management group; Configure opens selected configuration and Conversations opens thread manager; Assistant remains distinct from task or delegated run. Conversation has compact identity row above messages (small portrait, bold name, muted Main/thread label left); right shows visible Workspace text button with right-pane icon then icon-only horizontal ellipsis Conversation options button immediately after; ellipsis opens vertical menu directly below aligned right edge with separate Configure and conversation-permissions rows and soft background on hover/open; Workspace opens right-hand pane with identity context, authorized sources, memory scope and secondary conversations with X beside heading; starts closed, remembers visibility per Assistant, highlights button while open, narrow shows dismissible overlay; closing preserves draft/active conversation/ongoing work; Escape closes relevant menu/overlay and returns focus to control. Configuration places identity name/definition revision upper left with unfilled Discard then filled Save definition tick upper right; horizontal tabs Identity/Resources/Memory & model/Proactivity with accent-tinted active fill; Identity stacks Name/Role/multiline Instructions; Resources stacks Source scope/Delegation/Active-time limit with scope help below; Memory & model stacks Preferred model policy above Memory scope; labels above soft-filled inputs/dropdowns with accent focus; Save validates/saves new definition revision under existing identity and previous remains attributable; Discard abandons only unsaved patch. Shared AI boundaries keep Assistants persistent identity/behaviour, Specialists focused expertise/source-task scope, Model Profiles inference/role-model policies and Spaces working environment/capabilities, reuse common configuration components while retaining distinct owner/revision/activation/scope, display inherited vs overridden/effective restrictions without duplicate settings/conflated identities, preserve Space Builder Basic/Advanced/Expert, assistant/specialist capabilities and model-role semantics. Proactivity Automatic starts panel first row Enable this rule/scheduler help left and checkbox right, Trigger full-width beneath, Scheduled time/Timezone row, Scope/Destination row, Quiet hours full-width; controls stack narrow; persistent warning/status panel identifies missing scheduler and leaves automatic execution inactive; Save definition remains header and saves rule configuration; enabling grants no unrelated access/replays no missed events; eligible pending work remains available for deliberate continuation. Lifecycle names identity in header and Current state panel below with rounded state badge first then Action dropdown Pause/Disable/Archive/Delete; explanation box immediately under dropdown changes selection; filled Review action follows; paused/disabled also show Make available beside review; Review opens centred confirmation naming identity/affected conversation scope with X upper right and Cancel before Confirm bottom-right footer; Pause retains work/records, Disable prevents new automatic initiations, Archive changes discovery, Delete applies identity/private-data scope preserving separately owned shared artifacts; making available again does not replay past effects. Conversation manager places Main and active secondary conversations in One identity, separate conversations panel; rows bold title/smaller context left Open up-right arrow right; Main permanent distinct badge no ordinary Archive; secondary rows keep Rename and Archive visible after Open; New conversation title field beside filled Create conversation plus creates secondary under same Assistant; separate Archived conversations panel below provides Restore at right edge; opening restores thread messages and its own unsent draft rather than transferring another draft. Validation certified";
+    }
+
+
+    private async Task<string> SpacesTeamVisibilityPresentationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SpacesTeamVisibilityView> TeamAsync(SpacesTeamVisibilityRequest request) =>
+            await rt.SpacesTeamVisibility.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await TeamAsync(new SpacesTeamVisibilityRequest("SetTeamVisibility")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Assistant catalogue Team message visibility" &&
+               all.Action == "SetTeamVisibility" && all.SelectedVisibility == "Relevant" &&
+               all.VisibilityOptions.SequenceEqual(["All", "Relevant", "None"], StringComparer.Ordinal) &&
+               all.Label == "Team message visibility" &&
+               all.SelectedChoiceFilledPrimaryOthersSofterSecondary &&
+               all.SentenceBelowNamesCurrentSelection && all.ButtonsRemainVisibleNotHoverOnly &&
+               all.FiltersTeamMessagePresentation && all.DoesNotRemoveConsequentialActivityRecords &&
+               all.DoesNotChangeTeamMembership && all.DoesNotShareAnotherAssistantPrivateMemory &&
+               all.IdentityConfigurationAndConversationPermissionsAvailableIndependently &&
+               all.PersistsAcrossCloseReopen && all.SpacesTeamVisibilitySectionDeclared &&
+               all.TeamVisibilityHorizontalLabelledAllRelevantNoneSelectedPrimarySentenceVisibleNotHoverSatisfied &&
+               all.FiltersPresentationPreservesActivityMembershipPrivateMemoryIdentityAndPermissionsIndependentSatisfied &&
+               !all.TeamVisibilityMissingOptionsWrongSelectionHoverOnlyOrMutatesActivityMembershipPrivateMemoryOrBlocksIdentityPermissions,
+            "Assistant catalogue Team visibility did not satisfy labelled horizontal All/Relevant/None group with selected primary and softer secondary buttons, visible-not-hover controls, sentence naming selection, presentation-only filtering preserving activity records/membership/private memory and independent identity configuration/conversation permissions, or persistence");
+
+        var each = new[] { "All", "Relevant", "None" };
+        foreach (var option in each)
+        {
+            var selected = await TeamAsync(new SpacesTeamVisibilityRequest("Select" + option, option)).ConfigureAwait(false);
+            Expect(selected.SelectedVisibility == option && selected.SpacesTeamVisibilitySectionDeclared &&
+                   selected.TeamVisibilityHorizontalLabelledAllRelevantNoneSelectedPrimarySentenceVisibleNotHoverSatisfied &&
+                   selected.FiltersPresentationPreservesActivityMembershipPrivateMemoryIdentityAndPermissionsIndependentSatisfied,
+                "Team visibility option " + option + " did not retain horizontal labelled All/Relevant/None selection and presentation-only semantics");
+        }
+
+        var wrong = await TeamAsync(new SpacesTeamVisibilityRequest("",
+            SelectedVisibility: "Sometimes", VisibilityOptions: [], Label: "",
+            SelectedChoiceFilledPrimaryOthersSofterSecondary: false,
+            SentenceBelowNamesCurrentSelection: false,
+            ButtonsRemainVisibleNotHoverOnly: false,
+            FiltersTeamMessagePresentation: false,
+            DoesNotRemoveConsequentialActivityRecords: false,
+            DoesNotChangeTeamMembership: false,
+            DoesNotShareAnotherAssistantPrivateMemory: false,
+            IdentityConfigurationAndConversationPermissionsAvailableIndependently: false,
+            PersistsAcrossCloseReopen: false)).ConfigureAwait(false);
+        Expect(!wrong.SpacesTeamVisibilitySectionDeclared &&
+               !wrong.TeamVisibilityHorizontalLabelledAllRelevantNoneSelectedPrimarySentenceVisibleNotHoverSatisfied &&
+               !wrong.FiltersPresentationPreservesActivityMembershipPrivateMemoryIdentityAndPermissionsIndependentSatisfied &&
+               wrong.TeamVisibilityMissingOptionsWrongSelectionHoverOnlyOrMutatesActivityMembershipPrivateMemoryOrBlocksIdentityPermissions,
+            "Blank/partial Team visibility fields or wrong selection/hover-only/mutating activity membership private memory or blocking identity/permissions were treated as valid");
+
+        return "Assistant catalogue Team message visibility: below identity management the catalogue shows a labelled horizontal group of All, Relevant and None buttons; selected choice is filled primary action while other two retain softer secondary treatment; a sentence below names the current selection; buttons remain visible (not hover-only). Choices filter team message presentation only: they do not remove consequential activity records, change team membership or share another Assistant's private memory; identity configuration and conversation permissions remain available independently of the selected visibility; selection persists across close/reopen. Validation certified";
+    }
+
+    private async Task<string> SpacesStudyOverviewCatalogueTopicsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        async Task<SpacesStudyView> StudyAsync(SpacesStudyRequest request) =>
+            await rt.SpacesStudy.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var all = await StudyAsync(new SpacesStudyRequest("OpenStudy")).ConfigureAwait(false);
+        Expect(all.SectionHeading == "Study overview, subject catalogue, topic import and topic management" &&
+               all.Action == "OpenStudy" && all.SubjectId == "subject-mathematics" &&
+               all.SubjectName == "Mathematics" && all.View == "Overview" &&
+               all.RetainedViews.SequenceEqual(
+                   ["Overview", "Subject workspace", "Topic/Revision Bank", "Study Session"],
+                   StringComparer.Ordinal) &&
+               all.SharedComposerBelowMainContent &&
+               all.ContextSidebar.SequenceEqual(
+                   ["Subjects", "My Progress", "Planner", "Revision Bank", "Recent conversations",
+                    "Revise These (up to 3 evidence-based)"], StringComparer.Ordinal) &&
+               all.ActionRow.SequenceEqual(
+                   ["Manage subjects | library icon", "Import topic structure | file-upload icon",
+                    "Prepare a test | clipboard/list icon"], StringComparer.Ordinal) &&
+               all.OverviewPanels.SequenceEqual(
+                   ["Weekly study time", "Recorded progress"], StringComparer.Ordinal) &&
+               all.OverviewBelow.SequenceEqual(
+                   ["Review next", "Upcoming assignments"], StringComparer.Ordinal) &&
+               all.ResponseSection.SequenceEqual(
+                   ["Presentation dropdown", "Study mode group"], StringComparer.Ordinal) &&
+               all.StudyModes.SequenceEqual(
+                   ["Learn | book icon", "Practise | pencil icon", "Test | clipboard/tick icon",
+                    "Review | circular-arrow icon"], StringComparer.Ordinal) &&
+               all.SelectedModeAccentTinted &&
+               all.WideModesCarryIconsNarrowOmitsIconsRetainingLabels &&
+               all.AnswerSourceGroupBelowModeGroup &&
+               all.ChangingModePreservesConversationTopicSourcesAndAnswerDraft &&
+               all.CatalogueHeading == "Your subjects" &&
+               all.CreateSubjectFilledPlusUpperRight && all.FindSubjectFullWidthBelowHeader &&
+               all.SubjectCardsRoundedTwoColumnsThenOneNarrow &&
+               all.SubjectCardNameAboveCourseReferenceTopicCountPillSourceVersion &&
+               all.OpenSubjectUpRightArrowAndUnfilledEditDetailsUnderneath &&
+               all.CreateSubjectPanel == "Course identity" &&
+               all.SubjectIdentityFields.SequenceEqual(
+                   ["Name", "Optional course/specification reference", "Optional source version",
+                    "Label/coverage explanation"], StringComparer.Ordinal) &&
+               all.SaveSubjectTickBeforeCancelBelowFields &&
+               all.UserEnteredLabelShownAsLabelNotOfficialCoverage &&
+               all.ImportPanel == "Review before adding topics" &&
+               all.HierarchyTextFieldLargeLabelledAtTopAndPreviewBelowWithEyeIcon &&
+               all.PreviewKeepsSuppliedTextVisibleAndAddsSectionTopicMappingTable &&
+               all.ImportMappings.SequenceEqual(
+                   ["Existing topic retained", "New user-defined topic"], StringComparer.Ordinal) &&
+               all.MappingUsesExplicitPills &&
+               all.ExplanatoryNoteFollowsTableThenFilledAddReviewedTopicsWithTick &&
+               all.CommitOnlyReviewedHierarchyPreservesExistingIdentitiesAttemptsResources &&
+               all.InvalidOrEmptyTextInlineIssueKeepsHierarchyNoCommit &&
+               all.TopicsHeading == "Topics" &&
+               all.SubjectNameAndTopicsHeadingAboveTableImportStructureRightFileUpload &&
+               all.TopicColumns.SequenceEqual(
+                   ["Section", "Topic", "Evidence", "Row actions"], StringComparer.Ordinal) &&
+               all.TopicRowActions.SequenceEqual(
+                   ["Rename", "Move", "Up arrow", "Down arrow", "Unlink"], StringComparer.Ordinal) &&
+               all.RowActionsAlwaysVisible && all.RenameAndMoveOpenFocusedDialogs &&
+               all.ArrowButtonsChangeDisplayedOrdering &&
+               all.UnlinkRemovesDisplayedSyllabusAppearanceRetainsIdentityEvidenceResources &&
+               all.AddTopicPanel == "Add a topic" &&
+               all.AddTopicFields.SequenceEqual(
+                   ["Topic name", "Optional Section"], StringComparer.Ordinal) &&
+               all.TopicNameRequired && all.AddTopicFilledPlusWrapsNarrow &&
+               all.NewOrImportedTopicsRemainNotAssessedUntilEvidence &&
+               all.SpacesStudySectionDeclared &&
+               all.StudyOverviewViewsSidebarActionRowResponsePanelModesChangePreservesSatisfied &&
+               all.SubjectCatalogueCreateIdentityLabelCoverageSearchCardsOpenEditSatisfied &&
+               all.ImportReviewHierarchyPreviewMappingPillsCommitInvalidIssueSatisfied &&
+               all.TopicManagementColumnsActionsRenameMoveArrowsUnlinkAddTopicNotAssessedSatisfied &&
+               !all.StudyOverviewViewsSidebarActionRowResponsePanelModesChangePreservesBroken &&
+               !all.SubjectCatalogueCreateIdentitySearchCardsOpenEditLabelCoverageBroken &&
+               !all.ImportReviewHierarchyPreviewMappingCommitInvalidIssueBroken &&
+               !all.TopicManagementColumnsActionsRenameMoveArrowsUnlinkAddTopicNotAssessedBroken,
+            "Study did not satisfy retained Overview/subject workspace/topic Revision Bank/Study Session with shared composer below; contextual sidebar Subjects/My Progress/Planner/Revision Bank/recent conversations/up to three evidence-based Revise These; Manage subjects library, Import topic structure file-upload, Prepare a test clipboard/list action row; Overview paired Weekly study time/Recorded progress with Review next/Upcoming assignments; Conversation Options Response Presentation dropdown then Learn/Practise/Test/Review rounded segmented group with book/pencil/clipboard-tick/circular-arrow icons on wide/omitted narrow retaining labels, accent selected mode, answer sources below, mode change preserving conversation/topic/sources/answer draft; Your subjects Create subject plus upper-right, full-width Find a subject below header, rounded two-column→one-narrow cards with bold name above course/reference/topic-count pill/source-version, Open subject up-right arrow + unfilled Edit details, Course identity Name/optional course-spec reference/optional source version stacked + label/coverage explanation, tick Save subject before Cancel, label not official coverage; Review before adding topics large hierarchy text top+eye Preview below keeping text visible and adding Section/Topic/Mapping table, explicit Existing/New pills, note then filled tick Add reviewed topics committing only reviewed hierarchy preserving identities/attempts/resources, invalid/empty inline issue keeping hierarchy before commit; Topics subject name/heading above table with Import structure file-upload right, Section/Topic/Evidence + always-visible Rename/Move/up/down/Unlink row actions, Rename/Move focused dialogs, arrows reorder, Unlink removes displayed appearance retaining identity/evidence/resources, Add a topic Topic name+optional Section beside filled plus wrapping narrow, name required, new/imported topics Not assessed until evidence");
+
+        var wrong = await StudyAsync(new SpacesStudyRequest("",
+            SubjectId: "", SubjectName: "", View: "", RetainedViews: [],
+            SharedComposerBelowMainContent: false, ContextSidebar: [], OverviewPanels: [],
+            OverviewBelow: [], ActionRow: [], ResponseSection: [], StudyModes: [],
+            SelectedModeAccentTinted: false,
+            WideModesCarryIconsNarrowOmitsIconsRetainingLabels: false,
+            AnswerSourceGroupBelowModeGroup: false,
+            ChangingModePreservesConversationTopicSourcesAndAnswerDraft: false,
+            CatalogueHeading: "", CreateSubjectFilledPlusUpperRight: false,
+            FindSubjectFullWidthBelowHeader: false,
+            SubjectCardsRoundedTwoColumnsThenOneNarrow: false,
+            SubjectCardNameAboveCourseReferenceTopicCountPillSourceVersion: false,
+            OpenSubjectUpRightArrowAndUnfilledEditDetailsUnderneath: false,
+            CreateSubjectPanel: "", SubjectIdentityFields: [],
+            SaveSubjectTickBeforeCancelBelowFields: false,
+            UserEnteredLabelShownAsLabelNotOfficialCoverage: false,
+            ImportPanel: "",
+            HierarchyTextFieldLargeLabelledAtTopAndPreviewBelowWithEyeIcon: false,
+            PreviewKeepsSuppliedTextVisibleAndAddsSectionTopicMappingTable: false,
+            ImportMappings: [], MappingUsesExplicitPills: false,
+            ExplanatoryNoteFollowsTableThenFilledAddReviewedTopicsWithTick: false,
+            CommitOnlyReviewedHierarchyPreservesExistingIdentitiesAttemptsResources: false,
+            InvalidOrEmptyTextInlineIssueKeepsHierarchyNoCommit: false,
+            TopicsHeading: "",
+            SubjectNameAndTopicsHeadingAboveTableImportStructureRightFileUpload: false,
+            TopicColumns: [], TopicRowActions: [], RowActionsAlwaysVisible: false,
+            RenameAndMoveOpenFocusedDialogs: false, ArrowButtonsChangeDisplayedOrdering: false,
+            UnlinkRemovesDisplayedSyllabusAppearanceRetainsIdentityEvidenceResources: false,
+            AddTopicPanel: "", AddTopicFields: [], TopicNameRequired: false,
+            AddTopicFilledPlusWrapsNarrow: false,
+            NewOrImportedTopicsRemainNotAssessedUntilEvidence: false)).ConfigureAwait(false);
+        Expect(!wrong.SpacesStudySectionDeclared &&
+               !wrong.StudyOverviewViewsSidebarActionRowResponsePanelModesChangePreservesSatisfied &&
+               !wrong.SubjectCatalogueCreateIdentityLabelCoverageSearchCardsOpenEditSatisfied &&
+               !wrong.ImportReviewHierarchyPreviewMappingPillsCommitInvalidIssueSatisfied &&
+               !wrong.TopicManagementColumnsActionsRenameMoveArrowsUnlinkAddTopicNotAssessedSatisfied &&
+               wrong.StudyOverviewViewsSidebarActionRowResponsePanelModesChangePreservesBroken &&
+               wrong.SubjectCatalogueCreateIdentitySearchCardsOpenEditLabelCoverageBroken &&
+               wrong.ImportReviewHierarchyPreviewMappingCommitInvalidIssueBroken &&
+               wrong.TopicManagementColumnsActionsRenameMoveArrowsUnlinkAddTopicNotAssessedBroken,
+            "Blank/partial Study fields or broken overview/views/sidebar/action row/response modes/preserve draft, catalogue/create identity/search/cards/open-edit/label coverage, import review/preview/mapping/commit/invalid issue, or topic columns/actions/rename-move-dialogs/arrows/unlink/add-topic/Not-assessed were treated as valid");
+
+        return "Study overview, subject catalogue, topic import and topic management: Study retains Overview, subject workspace, topic/Revision Bank and Study Session views with shared composer below main content; contextual sidebar includes Subjects, My Progress, Planner, Revision Bank, recent conversations and up to three evidence-based Revise These entries; compact action row places Manage subjects (library icon), Import topic structure (file-upload icon), Prepare a test (clipboard/list icon). Overview uses paired Weekly study time and Recorded progress panels with Review next and Upcoming assignments underneath. Conversation Options Response starts with Presentation dropdown then Learn/Practise/Test/Review rounded segmented group carrying book/pencil/clipboard-tick/circular-arrow icons on wider layouts, omitted on narrow while labels remain; selected mode accent-tinted; answer-source group below modes; changing mode preserves conversation, topic, sources and answer draft. Subjects opens Your subjects with filled plus Create subject upper-right and full-width Find a subject search below header; rounded subject cards two columns→one narrow with bold name above course/reference, topic-count pill and smaller source-version, Open subject up-right arrow and unfilled Edit details underneath; Create subject opens Course identity panel with Name, optional course/specification reference and optional source version stacked vertically then label/coverage explanation; tick Save subject before Cancel below fields; user-entered label shown as label not official syllabus coverage. Import structure opens Review before adding topics with large labelled hierarchy text field top and eye Preview below; preview keeps text visible and adds Section/Topic/Mapping table with explicit Existing topic retained or New user-defined topic pills; explanatory note then filled tick Add reviewed topics committing only reviewed hierarchy and preserving existing identities/attempts/resources; invalid/empty text shows inline issue beneath Preview keeping hierarchy for correction with no commit offered. Topic management places subject name and Topics heading above table with Import structure file-upload at right; columns Section/Topic/Evidence plus always-visible Rename/Move/up/down/Unlink row actions; Rename and Move open focused dialogs; arrows change displayed ordering; Unlink removes displayed syllabus appearance retaining identity/evidence/resource refs; Add a topic panel places Topic name and optional Section beside filled plus wrapping narrow; name required; new/imported topics remain Not assessed until attributed evidence. Validation certified";
     }
 
     private async Task<string> McpConnectorsAsync()

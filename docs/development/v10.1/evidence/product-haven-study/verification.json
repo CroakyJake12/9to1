@@ -1,0 +1,73 @@
+{
+  "schema": "9to1.v10.1.product-host-verification/1.0",
+  "workflowId": "product.haven-study-ui.study-contract-catalogue-topics-team-visibility",
+  "verifiedAt": "2026-12-25T12:00:43.863351+00:00",
+  "product": "Haven desktop (9to1), source-built Release from branch v10.1-shared-foundations under private Xvfb :97 1440x920x24 with Openbox; shared desktop and other workers' displays untouched",
+  "profile": "disposable HOME=/tmp/opencode/haven-study-ui-home and HAVEN_DATA_DIR=/tmp/opencode/haven-study-ui-profile",
+  "build": {
+    "command": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release -m:4 --nologo",
+    "result": "OK",
+    "exit_code": 0,
+    "warning_count": 1,
+    "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
+    "log": "docs/development/v10.1/evidence/product-haven-study/desktop-release-build.txt"
+  },
+  "integration": {
+    "productService": "V10StudyService consumes canonical V10Runtime.SpacesStudy; V10TeamVisibilityService consumes canonical V10Runtime.SpacesTeamVisibility",
+    "productionSurface": "Real production Study Space workspace (9to1://spaces/selected/{StudySpaceId}, StudyWorkspace.cui/StudyWorkspaceView) with V10 Study contract panel; real Settings \u2192 Tabs & address Assistant contract card includes Team message visibility All/Relevant/None controls",
+    "studyIntegration": "V10StudyService registered in App.axaml.cs and passed from SpacesBrowseAppContentSession.Study.cs into StudyWorkspaceView; StudyWorkspaceView.TryGetValue/IsActionAvailable/DispatchAsync expose study.v10.* and study.v10.refresh; StudyWorkspace.cui renders study-v10-contract panel",
+    "teamVisibilityIntegration": "HomeSettingsDestinationPage.V10HavenBrowser.cs consumes V10TeamVisibilityService; HomeSettings.cui renders Team message visibility All/Relevant/None buttons with canonical selection/sentence/semantics"
+  },
+  "workflow": [
+    "Launched source-built Haven Release with fresh disposable profile under private Xvfb :97 + Openbox; clicked Continue locally and entered 9to1://spaces/selected/b1000000-0000-0000-0000-000000000001 in the production address bar; the real production Study Space workspace rendered with sidebar Study Home/Subjects/My Progress/Revision Bank/Planner and Study V10 contract panel.",
+    "Clicked Refresh Study contract: the real Study workspace displayed canonical V10 Study contract state \u2014 retained Overview/Subject workspace/Topic Revision Bank/Study Session with shared composer below, sidebar entries and action row, Overview panels/below, Response Presentation dropdown + Learn/Practise/Test/Review modes with icons/accent/wide-narrow behaviour and source group below, mode-change preservation; subject catalogue Create subject plus/find/cards 2\u21921/name/course/reference/topic-count/source-version/Open subject/Edit details/Course identity fields/Save tick before Cancel/label not official coverage; Review before adding topics hierarchy/preview eye/mapping pills/note/filled tick commit/invalid issue; Topics heading/import file-upload/columns/actions Rename Move up/down Unlink/rename-move dialogs/arrows/unlink retention/Add a topic fields/name required/filled plus wraps/Not assessed. Screenshot study-v10-contract.png.",
+    "Created a real Study subject Mathematics using Subject name + Create subject: production workspace opened the subject with Topics table (General default topic), Import structure action and Add a topic panel; recorded topic shows Not assessed and 0 recorded study minutes. Screenshot study-subject-created.png.",
+    "Added a real topic Algebra in optional Section A using Add a topic: row appeared Section A / Algebra / Not assessed / Not rated \u00b7 Never reviewed \u00b7 0 recorded sessions \u00b7 0 minutes with Rename and Study actions always visible. Screenshot study-topic-added.png.",
+    "Opened Import structure: real Review before adding topics panel rendered large Topic hierarchy field, Preview import, Dismiss review. Clicked Preview import with empty text: inline issue 'Enter at least one topic, one per line.' appeared beneath Preview import while hierarchy remained editable and no Add reviewed topics commit was offered. Screenshot study-import-empty-error.png.",
+    "Entered valid hierarchy 'Section B > Geometry' and clicked Preview import: supplied text stayed visible, table showed Section B / Geometry / New user-defined topic plus explanatory note and filled Add reviewed topics action. Screenshot study-import-preview.png.",
+    "Clicked Add reviewed topics: import closed and Topics table showed existing General and Algebra retained plus new Section B / Geometry, all Not assessed with 0 recorded sessions/minutes. Screenshot study-import-committed.png.",
+    "Clicked Rename on Algebra: focused Rename topic dialog opened naming Mathematics and topic, input selected with identity/records/resource retention note and Cancel/Save name actions. Typed Algebra II and clicked Save name: row updated to Section A / Algebra II with Not assessed unchanged, focus returned to Add a topic. Screenshots study-rename-dialog.png and study-rename-saved.png.",
+    "Killed and relaunched against the same profile, reopened Study Space route: subject Mathematics persisted with 3 topics; opened subject and observed General/General, Section A/Algebra II and Section B/Geometry all persisted with Not assessed evidence and V10 contract panel present. Final run log had no exception/failure lines. Screenshots study-relaunch-persisted.png and study-relaunch-topics.png.",
+    "Opened browse://home/settings/settings-haven-tabs-address, scrolled to Assistant contract integrity card Team message visibility group: labelled horizontal All/Relevant/None buttons with Relevant selected primary; sentence named current selection and stated filtering-only/no activity/membership/memory effects and independent identity/permissions. Clicked All: selection updated to All with sentence naming All and canonical contract outcome. Screenshots team-visibility-default.png and team-visibility-all.png."
+  ],
+  "observed": {
+    "realProductionStudyWorkspaceRenderedV10ContractPanel": true,
+    "realStudySubjectCreatedInProductionSurface": true,
+    "realStudyTopicAddedAndMarkedNotAssessed": true,
+    "realStudyImportEmptyErrorRecoveryInlineIssueNoCommit": true,
+    "realStudyImportPreviewTableAndMappingPills": true,
+    "realStudyImportCommittedPreservingExistingTopics": true,
+    "realStudyRenameFocusedDialogAndSavedRetainingRecords": true,
+    "relaunchPersistedSubjectAndAllThreeTopics": true,
+    "teamVisibilityGroupRenderedWithPrimarySelectionSentence": true,
+    "teamVisibilityAllSelectionUpdatedPresentationOnly": true,
+    "finalDesktopLogFreeOfExceptionOrFailure": true
+  },
+  "screenshots": [
+    "study-v10-contract.png",
+    "study-subject-created.png",
+    "study-topic-added.png",
+    "study-import-empty-error.png",
+    "study-import-preview.png",
+    "study-import-committed.png",
+    "study-rename-dialog.png",
+    "study-rename-saved.png",
+    "study-relaunch-persisted.png",
+    "study-relaunch-topics.png",
+    "team-visibility-default.png",
+    "team-visibility-all.png"
+  ],
+  "mappedRequirements": [
+    "V10-REQ-02376",
+    "V10-REQ-02377",
+    "V10-REQ-02378",
+    "V10-REQ-02379",
+    "V10-REQ-02380",
+    "V10-REQ-02381"
+  ],
+  "limitations": [
+    "Study production evidence exercised subject creation, topic addition, import empty-error recovery/preview/commit and rename persistence; Overview panels/Progress/Revision Bank/Planner study session flows, full subject identity edit details/source-version, move/unlink/arrows, and import mixed Existing-topic mapping were not all separately clicked in this run and remain canonical contract verified.",
+    "Team visibility evidence is the real production Settings Assistant contract card; the full Assistants Home catalogue surface remains blocked by the installed Spaces package dependency recorded in product-haven-assistants/verification.md.",
+    "Complete requirement acceptance and independent QA verification remain pending."
+  ]
+}
