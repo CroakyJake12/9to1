@@ -1408,3 +1408,27 @@ document.
   records the live `asset.factories` probe, gallery tile → engine factory table, additional
   upstream types and the missing functionality implemented for Games.
 - Requirements coverage register updated (B4, D4, E1).
+
+### 29.3 Authoritative specification read and traceability audit
+
+- Read the revised platform specification notified in `N-00237`
+  (`/home/jacob/.local/state/9to1-operations/2026-12-24-scene-graph-spec/9to1-V10.1-Platform-Specification(3).md`,
+  SHA256 `21f5c3639bb5d9e9b3665c0a6eb389901d7139e13251e9257c997fe79d870c93`) and added **section I** to
+  `REQUIREMENTS-COVERAGE.md`: clause-level traceability for F-IFACE.SG, G-ENG-01..05,
+  G-ED-01..04, G-SG-01..16, G-ASSET-05, G-VIS-01 and GAMES-AT-04/09/16/17/18/19/20/21 with verified
+  vs partial vs blocked/unverified status. Key honest gaps recorded there:
+  - Build CUI has not been wired to the shared `Haven.SceneGraph` candidate by its owner; the
+    F-IFACE.SG two-way Build↔Games acceptance is therefore unverified (R-0035 / C-0025 open).
+  - The central editor region still hosts the stock UE6 editor window; the Games editor is only
+    partly rebuilt in 9UI (G-ED-01/02).
+  - 9UI transform tools/gizmos/snapping, viewport picking into the 9UI tree, full Inspector
+    local/bound/read-only distinctions, and canonical edit undo are not implemented (G-SG-04..07).
+  - Built-in 9to1 component APIs execute in the shared canonical runtime, not yet inside UE6 PIE
+    (G-SG-13/14, G-VIS-01, GAMES-AT-09/19); no full no-code graph editor/lowering to Verse yet.
+  - Third-party component providers and Guardian enforcement remain uninstalled/unintegrated; Freefall
+    and source autocomplete metadata consumption is outside this worktree.
+- Final checks: Release `Haven.Desktop` build 0 errors; `scene_graph_acceptance.py`
+  `SCENE_GRAPH_ACCEPTANCE=PASS scenes=1 entities=20 assets=19`; `acceptance.py`
+  `ACCEPTANCE=PASS`. Worktree clean apart from the pre-existing Avalonia vendor symlink type
+  changes (`framework/CUI/vendor/Avalonia/external/Avalonia.DBus`, `XamlX`), which are preserved
+  and untouched.
