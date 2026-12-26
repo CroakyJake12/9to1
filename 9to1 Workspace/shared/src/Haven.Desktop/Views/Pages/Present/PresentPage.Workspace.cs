@@ -131,7 +131,7 @@ public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAss
         await RefreshDocumentsAsync(CancellationToken.None);
         Document = document; _deckIndex = IndexOfDocument(document.Id); _slideIndex = 0; _dirty = false;
         AttachEditor(document); RenderCurrent();
-        PublishOriginalPresentSource(() => _route.SetStatus("Template created · autosave is on"));
+        PublishOriginalPresentSource(() => _route.SetStatus("Template created."));
         PublishOriginalPresentSource(() => _bus.Fire("Present.Document.TemplateCreated"));
     }
 

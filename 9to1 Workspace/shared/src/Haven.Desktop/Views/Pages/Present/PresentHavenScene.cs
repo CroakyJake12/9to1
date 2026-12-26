@@ -64,37 +64,29 @@ internal sealed partial class PresentHavenScene : IDisposable
 
         // Truthful document save state. The page drives this from the actual repository
         // save result; it never carries reference text of its own.
-        SaveStatePill = new Container { Name = "Present.Header.SaveState", Layout = HavenLayout.Horizontal };
-        SaveStatePill.SetValue(HavenProperties.Column, 3);
-        SaveStatePill.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        SaveStatePill.SetValue(HavenProperties.Gap, HavenLength.Px(6));
-        SaveStatePill.SetValue(HavenProperties.MinHeight, HavenLength.Px(28));
-        SaveStatePill.SetValue(HavenProperties.Padding, HavenThickness.Parse("4px 10px"));
-        SaveStatePill.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(14)));
-        SaveStatePill.SetValue(HavenProperties.Background, "SurfaceSecondary");
-        SaveStatePill.SetValue(HavenProperties.BorderColor, "Border");
-        SaveStatePill.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
-        SaveStatePill.SetValue(HavenProperties.PointerEvents, HavenPointerEvents.None);
-        SaveStateDot = new Container { Name = "Present.Header.SaveState.Dot", Layout = HavenLayout.Grid };
-        SaveStateDot.SetValue(HavenProperties.Width, HavenLength.Px(10));
-        SaveStateDot.SetValue(HavenProperties.Height, HavenLength.Px(10));
-        SaveStateDot.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(5)));
-        SaveStateDot.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        SaveStateDot.SetValue(HavenProperties.Background, "TextMuted");
-        SaveStatePill.Add(SaveStateDot);
-        SaveStateText = new HavenText { Name = "Present.Header.SaveState.Text", Level = TextLevel.Caption };
-        SaveStateText.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        SaveStateText.SetValue(HavenProperties.Foreground, "TextSecondary");
-        SaveStateText.Accessibility.AccessibleName = "Presentation save state";
-        SaveStatePill.Add(SaveStateText);
-        SetSaveState("unknown", "Opening…");
-        Header.Add(SaveStatePill); Root.Add(Header);
+        Root.Add(Header);
 
         DeckToolbar = NewToolbar("Present.Deck.Toolbar", 1);
         PreviousDeckButton = NewButton("Present.Deck.Previous", "Previous deck");
         NextDeckButton = NewButton("Present.Deck.Next", "Next deck");
         NewDeckButton = NewButton("Present.Deck.New", "New deck");
         SaveButton = NewButton("Present.Deck.Save", "Save");
+        SaveStatePill = new Container
+        {
+            Name = "Present.Header.SaveState", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "1fr"
+        };
+        SaveStatePill.SetValue(HavenProperties.Width, HavenLength.Px(34));
+        SaveStatePill.SetValue(HavenProperties.Height, HavenLength.Px(34));
+        SaveStatePill.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        SaveStatePill.SetValue(HavenProperties.Background, "Transparent");
+        SaveStateDot = new Container { Name = "Present.Header.SaveState.Dot", Layout = HavenLayout.Grid };
+        SaveStateDot.SetValue(HavenProperties.Width, HavenLength.Px(5));
+        SaveStateDot.SetValue(HavenProperties.Height, HavenLength.Px(5));
+        SaveStateDot.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(2.5)));
+        SaveStateDot.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Center);
+        SaveStateDot.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.End);
+        SaveStateDot.SetValue(HavenProperties.PointerEvents, HavenPointerEvents.None);
+        SetSaveState("unknown");
         ExportButton = NewButton("Present.Deck.Export", "Export .pptx");
         DeckToolbar.Add(PreviousDeckButton); DeckToolbar.Add(NextDeckButton); DeckToolbar.Add(NewDeckButton); DeckToolbar.Add(SaveButton); DeckToolbar.Add(ExportButton);
         Root.Add(DeckToolbar);
@@ -228,7 +220,7 @@ internal sealed partial class PresentHavenScene : IDisposable
     public event Action<string>? DeckTitleChanged; public event Action<string>? SlideTitleChanged; public event Action<string>? BodyChanged; public event Action<string>? NotesChanged;
 
     public Page Root { get; } public Container Header { get; } public Container DeckBadge { get; private set; } = null!; public Input DeckTitleInput { get; } public HavenText PositionText { get; }
-    public Container SaveStatePill { get; private set; } = null!; public Container SaveStateDot { get; private set; } = null!; public HavenText SaveStateText { get; private set; } = null!;
+    public Container SaveStatePill { get; private set; } = null!; public Container SaveStateDot { get; private set; } = null!;
     public Container DeckToolbar { get; } public Container SlideToolbar { get; } public Container Workspace { get; } public Container SlidePane { get; } public Container EditorHost { get; } public Container NotesHost { get; } public Container InspectorPane { get; }
     internal PresentSlideCanvas SlideCanvas { get; }
     internal global::Haven.UI.Components.NativeHost SharedInkPreviewHost { get; }
@@ -271,33 +263,26 @@ internal sealed partial class PresentHavenScene : IDisposable
 
     public void SetStatus(string text) => StatusText.Content = text ?? string.Empty;
 
-    /// <summary>
-    /// Reflects the actual document save state observed by the page. The pill never
-    /// invents a saved result: only a completed repository save produces "Saved".
-    /// </summary>
+    /// <summary>The dot and Save command describe the same document state.
+    /// A pending edit or failed save never inherits a previous success.</summary>
     public void SetSaveState(string kind, string detail = "")
     {
         SaveStateKind = kind ?? "unknown";
-        var (label, dot, foreground) = SaveStateKind switch
+        var (label, colour) = SaveStateKind switch
         {
-            "saved" => ("Saved", "Accent", "TextSecondary"),
-            "saving" => ("Saving…", "Warning", "TextSecondary"),
-            "unsaved" => ("Unsaved changes", "Warning", "TextSecondary"),
-            "failed" => ("Save failed", "Danger", "Danger"),
-            "recovered" => ("Recovered, unsaved", "Danger", "Danger"),
-            "none" => ("No deck open", "TextMuted", "TextMuted"),
-            _ => ("Save state unknown", "TextMuted", "TextMuted")
+            "saved" => ("Saved locally", "CuiSuccessBrush"),
+            "saving" => ("Saving…", "CuiAccentTextForegroundBrush"),
+            "unsaved" => ("Unsaved changes", "Warning"),
+            "failed" => ("Save failed", "Danger"),
+            "recovered" => ("Recovered copy · save to keep changes", "Warning"),
+            "none" => ("No presentation open", "TextMuted"),
+            _ => ("Opening presentation…", "TextMuted")
         };
-        var description = string.IsNullOrWhiteSpace(detail) ? label : $"{label} · {detail}";
-        SaveStateText.Content = SaveStateKind switch
-        {
-            "unsaved" => "Unsaved", "failed" => "Failed", "recovered" => "Recovered", "unknown" => "Opening…",
-            _ => label
-        };
-        SaveStatePill.Accessibility.AccessibleName = "Presentation save state: " + description;
-        SaveStateText.Accessibility.Description = description;
-        SaveStateDot.SetValue(HavenProperties.Background, dot);
-        SaveStateText.SetValue(HavenProperties.Foreground, foreground);
+        var state = string.IsNullOrWhiteSpace(detail) ? label : $"{label} · {detail}";
+        SaveButton.Accessibility.AccessibleName = "Save presentation";
+        SaveButton.Accessibility.Description = $"Save (Ctrl+S)\n{state}";
+        SaveStateDot.SetValue(HavenProperties.Background, colour);
+        SaveStateDot.SetValue(HavenProperties.Visibility, SaveStateKind == "none" ? HavenVisibility.Collapsed : HavenVisibility.Visible);
     }
 
     public string SaveStateKind { get; private set; } = "unknown";

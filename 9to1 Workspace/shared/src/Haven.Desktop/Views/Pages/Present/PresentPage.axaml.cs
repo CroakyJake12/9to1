@@ -137,10 +137,12 @@ public sealed partial class PresentPage : UserControl, IDisposable
         if (_disposed || _route is null) return;
         if (Document is not { } document) { _route.SetSaveState("none"); return; }
         if (Volatile.Read(ref _saveRunning) != 0) { _route.SetSaveState("saving"); return; }
-        if (_lastSaveFailure is { } failure) { _route.SetSaveState("failed", failure); return; }
-        if (_dirty) { _route.SetSaveState(document.Recovery.RecoveredFromBackup ? "recovered" : "unsaved"); return; }
-        if (_lastSavedAt is { } saved) { _route.SetSaveState("saved", $"{saved.LocalDateTime:t} · v{document.Version}"); return; }
-        _route.SetSaveState("saved", $"v{document.Version}");
+        if (_lastSaveFailure is not null) { _route.SetSaveState("failed", "Try Save again or save a copy"); return; }
+        if (document.Recovery.RecoveredFromBackup) { _route.SetSaveState("recovered"); return; }
+        if (_dirty) { _route.SetSaveState("unsaved", "Autosave is on"); return; }
+        if (document.Version < 1) { _route.SetSaveState("unsaved"); return; }
+        var saved = _lastSavedAt ?? document.UpdatedAt;
+        _route.SetSaveState("saved", $"{saved.LocalDateTime:HH:mm} · Version {document.Version}");
     }
     public PresentCompatibilityReport? LastCompatibilityReport { get; private set; }
     internal PresentHavenScene Route => _route;
@@ -209,8 +211,11 @@ public sealed partial class PresentPage : UserControl, IDisposable
                 // typing or when newer changes arrived during the save.
                 if (_editor?.IsLiveTextEditActive != true && generation == _editGeneration)
                     RenderCurrent();
-                PublishOriginalPresentSource(() => _route.SetStatus(_dirty ? "Newer changes remain unsaved. Save them before closing."
-                    : $"Saved locally at {result.SavedAt.LocalDateTime:t} · v{result.Version}"));
+                PublishOriginalPresentSource(() =>
+                {
+                    if (_route.StatusText.Content?.StartsWith("Couldn’t save this presentation", StringComparison.Ordinal) == true)
+                        _route.SetStatus(string.Empty);
+                });
             }
             PublishOriginalPresentSource(() => { RefreshSaveIndicator(); _bus.Fire("Present.Saved"); }); return Document?.Id == document.Id && !_dirty;
         }
@@ -324,7 +329,7 @@ public sealed partial class PresentPage : UserControl, IDisposable
 
     private void MarkDirty()
     {
-        if (Document is null) return; Document.UpdatedAt = DateTimeOffset.UtcNow; ++_editGeneration; _dirty = true; PublishOriginalPresentSource(() => _route.SetStatus("Unsaved changes · autosave is on"));
+        if (Document is null) return; Document.UpdatedAt = DateTimeOffset.UtcNow; ++_editGeneration; _dirty = true;
     }
 
     private void MoveSlide(int offset)
@@ -410,7 +415,7 @@ public sealed partial class PresentPage : UserControl, IDisposable
         var loaded = await AwaitOriginalPresentSource(() => _repository.LoadAsync(_documents[index].Id, cancellationToken));
         if (loaded is null) { await RefreshDocumentsAsync(cancellationToken); PublishOriginalPresentSource(() => _route.SetStatus("That local presentation no longer exists.")); return; }
         loaded.Normalize(); Document = loaded; _deckIndex = index; _slideIndex = 0; _dirty = false; RenderCurrent();
-        PublishOriginalPresentSource(() => _route.SetStatus(loaded.Recovery.RecoveredFromBackup ? loaded.Recovery.Message : "Saved locally · autosave is on")); PublishOriginalPresentSource(() => _bus.Fire("Present.Document.Opened"));
+        PublishOriginalPresentSource(() => _route.SetStatus(loaded.Recovery.RecoveredFromBackup ? loaded.Recovery.Message : string.Empty)); PublishOriginalPresentSource(() => _bus.Fire("Present.Document.Opened"));
     }
 
     // viii.1 scope/notes apply to a detached snapshot only; the native

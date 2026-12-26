@@ -42,7 +42,7 @@ internal sealed class PresentThumbnailNavigator : HavenElement, IHavenDrawComman
         SetValue(HavenProperties.Height, HavenLength.Percent(100));
         SetValue(HavenProperties.MinHeight, HavenLength.Px(300));
         SetValue(HavenProperties.Clip, true);
-        SetValue(HavenProperties.Background, "SurfaceRaised");
+        SetValue(HavenProperties.Background, "Transparent");
     }
 
     public event Action<int>? SlideSelected;
@@ -334,12 +334,12 @@ internal sealed class PresentThumbnailNavigator : HavenElement, IHavenDrawComman
         var thumbRect = new HavenRect(itemRect.X, itemRect.Y, itemRect.Width, itemRect.Height - LabelHeight);
         var selected = index == _selectedIndex;
         var multi = _multiSelected.Contains(index) && !selected;
-        if (selected || multi)
-            context.Add(new HavenFillRoundedRectCommand(new HavenRect(itemRect.X - 5, itemRect.Y - 5, itemRect.Width + 10, itemRect.Height + 7), new HavenTokenBrush("AccentSubtle"), 12, opacity));
         context.Add(new HavenShadowCommand(thumbRect, new HavenShadow(new HavenSolidBrush(55, 0, 0, 0), 8, 0, 2, 0, .22), 5));
         var renderer = _previewRenderer ?? throw new InvalidOperationException("Present thumbnails require the owning slide renderer.");
         renderer(context, _document!, slide, thumbRect, opacity);
-        context.Add(new HavenStrokeRoundedRectCommand(thumbRect, new HavenPen(new HavenTokenBrush(selected ? "Accent" : multi ? "Accent" : "Border"), selected ? 3 : multi ? 2 : 1), 7, opacity));
+        if (selected || multi)
+            context.Add(new HavenStrokeRoundedRectCommand(thumbRect,
+                new HavenPen(new HavenTokenBrush("Accent"), selected ? 3 : 2), 7, opacity));
         var title = string.IsNullOrWhiteSpace(slide.Title) ? "Untitled slide" : slide.Title.Trim();
 
         var numberRect = new HavenRect(itemRect.X + 2, thumbRect.Bottom + 7, 24, LabelHeight - 7);

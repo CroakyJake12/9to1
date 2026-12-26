@@ -131,7 +131,6 @@ public sealed partial class PresentPage
         Document = _editor.Document;
         _slideIndex = IndexOfSlide(_editor.Selection.SlideId);
         ++_editGeneration; _dirty = true;
-        PublishOriginalPresentSource(() => _route.SetStatus("Unsaved changes · autosave is on"));
         if (_editingField)
         {
             PublishOriginalPresentSource(() => _route.UpdateTextEdit(_editor.CanUndo, _editor.CanRedo));

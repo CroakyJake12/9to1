@@ -175,7 +175,6 @@ internal sealed partial class PresentHavenScene
         Root.Remove(Header);
         Header.Remove(PositionText);
         Header.Remove(DeckBadge);
-        Header.Remove(SaveStatePill);
         DeckToolbar.Remove(PresentButton);
         DeckToolbar.Remove(SaveButton);
         SlideToolbar.Remove(UndoButton);

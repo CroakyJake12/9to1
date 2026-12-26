@@ -138,7 +138,7 @@ public sealed partial class PresentPage
     {
         _playback = null;
         PublishOriginalPresentSource(() => _route.SetPresenterVisible(false));
-        PublishOriginalPresentSource(() => _route.SetStatus(_dirty ? "Unsaved changes · autosave is on" : "Presentation editor ready."));
+        PublishOriginalPresentSource(() => _route.SetStatus(string.Empty));
         RenderCurrent();
         RefreshFreehandMount();
     });

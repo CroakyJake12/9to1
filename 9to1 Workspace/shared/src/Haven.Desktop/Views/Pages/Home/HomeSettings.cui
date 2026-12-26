@@ -622,11 +622,11 @@
               </Container>
               <Text id="home-settings-local-general-status" Text="{Binding SettingsLocalGeneralStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
-            <Container id="home-settings-catalog-section" Type="Vertical Stack" CellGap="2">
+            <Container id="home-settings-catalog-section" Type="Vertical Stack" CellGap="10">
               <Repeat id="home-settings-catalog-links" Source="{Binding SettingsCatalogLinks}" As="link" Key="{Binding link.Key}">
                 <Button id="home-settings-catalog-link" Action="OpenSettingsDirectoryLink" AccessibleName="{Binding link.AccessibleName}"
-                        Interactive="{Binding link.Available}" HorizontalContentAlignment="Stretch" Background="Transparent"
-                        MinHeight="{Binding SettingsCatalogRowHeight}" Padding="12 14" BorderWidth="0" CornerRadius="10">
+                        Interactive="{Binding link.Available}" HorizontalContentAlignment="Stretch" Background="{Resource CuiPanelBrush}"
+                        MinHeight="{Binding SettingsCatalogRowHeight}" Padding="22 14" BorderWidth="0" CornerRadius="36">
                   <Container Type="Grid" ColumnSizes="20 1fr Auto" CellGap="14" VerticalAlignment="Center" IsHitTestVisible="False">
                     <Image Source="{Binding link.Icon}" Width="19" Height="19" VerticalAlignment="Center" />
                     <Container Column="1" Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
@@ -651,8 +651,8 @@
             <Container Type="Vertical Stack" CellGap="4">
               <Text id="home-settings-overview-title" Text="Appearance" FontSize="24" FontRole="PageTitle" />
             </Container>
-            <Container id="home-settings-overview-links" Type="Vertical Stack" CellGap="2">
-              <Button id="home-settings-overview-theme" Action="SettingsTheme" AccessibleName="Theme" HorizontalContentAlignment="Stretch" Background="Transparent" CornerRadius="10" BorderWidth="0" MinHeight="72" Padding="12 14">
+            <Container id="home-settings-overview-links" Type="Vertical Stack" CellGap="10">
+              <Button id="home-settings-overview-theme" Action="SettingsTheme" AccessibleName="Theme" HorizontalContentAlignment="Stretch" Background="{Resource CuiPanelBrush}" CornerRadius="36" BorderWidth="0" MinHeight="72" Padding="22 14">
                 <Container id="home-settings-overview-theme-row" Type="Grid" ColumnSizes="20 1fr 18" CellGap="14" VerticalAlignment="Center" IsHitTestVisible="False">
                   <Image id="home-settings-overview-theme-icon" Source="icon:palette" Width="19" Height="19" VerticalAlignment="Center" />
                   <Container id="home-settings-overview-theme-copy" Column="1" Type="Vertical Stack" CellGap="6">
@@ -662,7 +662,7 @@
                   <Image id="home-settings-overview-theme-chevron" Column="2" Source="icon:chevron-right" Width="16" Height="16" VerticalAlignment="Center" />
                 </Container>
               </Button>
-              <Button id="home-settings-overview-theme-options" Action="SettingsThemeOptions" AccessibleName="Theme options" HorizontalContentAlignment="Stretch" Background="Transparent" CornerRadius="10" BorderWidth="0" MinHeight="72" Padding="12 14">
+              <Button id="home-settings-overview-theme-options" Action="SettingsThemeOptions" AccessibleName="Theme options" HorizontalContentAlignment="Stretch" Background="{Resource CuiPanelBrush}" CornerRadius="36" BorderWidth="0" MinHeight="72" Padding="22 14">
                 <Container id="home-settings-overview-theme-options-row" Type="Grid" ColumnSizes="20 1fr 18" CellGap="14" VerticalAlignment="Center" IsHitTestVisible="False">
                   <Image id="home-settings-overview-theme-options-icon" Source="icon:sliders" Width="19" Height="19" VerticalAlignment="Center" />
                   <Container id="home-settings-overview-theme-options-copy" Column="1" Type="Vertical Stack" CellGap="6">
@@ -672,7 +672,7 @@
                   <Image id="home-settings-overview-theme-options-chevron" Column="2" Source="icon:chevron-right" Width="16" Height="16" VerticalAlignment="Center" />
                 </Container>
               </Button>
-              <Button id="home-settings-overview-layout" Action="SettingsLayout" AccessibleName="Layout" HorizontalContentAlignment="Stretch" Background="Transparent" CornerRadius="10" BorderWidth="0" MinHeight="72" Padding="12 14">
+              <Button id="home-settings-overview-layout" Action="SettingsLayout" AccessibleName="Layout" HorizontalContentAlignment="Stretch" Background="{Resource CuiPanelBrush}" CornerRadius="36" BorderWidth="0" MinHeight="72" Padding="22 14">
                 <Container id="home-settings-overview-layout-row" Type="Grid" ColumnSizes="20 1fr 18" CellGap="14" VerticalAlignment="Center" IsHitTestVisible="False">
                   <Image id="home-settings-overview-layout-icon" Source="icon:layout" Width="19" Height="19" VerticalAlignment="Center" />
                   <Container id="home-settings-overview-layout-copy" Column="1" Type="Vertical Stack" CellGap="6">
@@ -682,7 +682,7 @@
                   <Image id="home-settings-overview-layout-chevron" Column="2" Source="icon:chevron-right" Width="16" Height="16" VerticalAlignment="Center" />
                 </Container>
               </Button>
-              <Button id="home-settings-overview-accessibility" Action="SettingsAccessibility" AccessibleName="Accessibility" HorizontalContentAlignment="Stretch" Background="Transparent" CornerRadius="10" BorderWidth="0" MinHeight="72" Padding="12 14">
+              <Button id="home-settings-overview-accessibility" Action="SettingsAccessibility" AccessibleName="Accessibility" HorizontalContentAlignment="Stretch" Background="{Resource CuiPanelBrush}" CornerRadius="36" BorderWidth="0" MinHeight="72" Padding="22 14">
                 <Container id="home-settings-overview-accessibility-row" Type="Grid" ColumnSizes="20 1fr 18" CellGap="14" VerticalAlignment="Center" IsHitTestVisible="False">
                   <Image id="home-settings-overview-accessibility-icon" Source="icon:user" Width="19" Height="19" VerticalAlignment="Center" />
                   <Container id="home-settings-overview-accessibility-copy" Column="1" Type="Vertical Stack" CellGap="6">

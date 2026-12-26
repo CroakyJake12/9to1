@@ -105,18 +105,14 @@ internal sealed partial class PresentHavenScene
             _shapeFillButton, _shapeOutlineButton, _shapeEditPointsButton, _contextArrangeButton, _contextCopyButton, _contextDeleteButton })
             ContextPill.Add(command);
 
-        SaveStatePill.SetValue(HavenProperties.Width, HavenLength.Px(88));
-        SaveStatePill.SetValue(HavenProperties.Background, "Transparent");
-        SaveStatePill.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
-        SaveStatePill.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 6px"));
-        SaveStateDot.SetValue(HavenProperties.Width, HavenLength.Px(7));
-        SaveStateDot.SetValue(HavenProperties.Height, HavenLength.Px(7));
-        SaveStateText.SetValue(HavenProperties.FontSize, 12d);
-        ConfigureCommand(SaveButton, "save", "Save");
+        ConfigureCommand(SaveButton, "save", "Save presentation");
+        SaveStatePill.Add(SaveButton);
+        SaveStatePill.Add(SaveStateDot);
+        SetSaveState(SaveStateKind);
         ConfigureCommand(PropertiesButton, "sliders", "Properties");
         ConfigureCommand(PresentButton, "play", "Present from this slide", "Present", ButtonVariant.Primary);
         ConfigureCommand(_presentOptions, "chevron-down", "Presentation options");
-        foreach (var command in new HavenElement[] { SaveStatePill, SaveButton, PropertiesButton, PresentButton, _presentOptions })
+        foreach (var command in new HavenElement[] { SaveStatePill, PropertiesButton, PresentButton, _presentOptions })
             WorkspacePill.Add(command);
 
         var index = 0;
@@ -182,10 +178,10 @@ internal sealed partial class PresentHavenScene
         {
             < 440 => (100, 84),
             < 580 => (148, 122),
-            < 760 => (204, 154),
-            < 1020 => (238, 214),
-            < 1200 => (286, 304),
-            _ => (344, 316)
+            < 760 => (204, 158),
+            < 1020 => (238, 158),
+            < 1200 => (286, 228),
+            _ => (344, 228)
         };
         var middle = Math.Max(0, width - left - right - (narrow ? 20 : 48));
         _commandSpace = Math.Max(0, middle - 52);
@@ -205,8 +201,7 @@ internal sealed partial class PresentHavenScene
         ConfigureCommand(AdvancedButton, "transition", "Slide actions", width < 1320 ? "" : "Actions");
         SetContextVisibility(UndoButton, !small);
         SetContextVisibility(RedoButton, !small);
-        SetContextVisibility(SaveStatePill, !narrow);
-        SetContextVisibility(SaveButton, !compact || (narrow && width >= 440));
+        SetContextVisibility(SaveStatePill, width >= 440);
         SetContextVisibility(_presentOptions, !small);
         SetContextVisibility(SlideRailToggleButton, !small);
         SetContextVisibility(_slideMenu, !narrow && _commandSpace >= 290);

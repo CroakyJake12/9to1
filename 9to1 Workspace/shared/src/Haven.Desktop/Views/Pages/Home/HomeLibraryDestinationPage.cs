@@ -468,7 +468,9 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
                     if (result.Succeeded)
                     {
                         await SearchAsync(original, cancellationToken, _query.Offset);
-                        if (original.IsAcceptedPublicationCurrent) original.RunAcceptedPublicationCallback(() => _status = result.Message);
+                        if (original.IsAcceptedPublicationCurrent)
+                            original.RunAcceptedPublicationCallback(() => _status = selected.IsPinned
+                                ? "Removed from favourites." : "Added to favourites.");
                     }
                     else if (original.IsAcceptedPublicationCurrent)
                         original.RunAcceptedPublicationCallback(() => _status = result.Message);
@@ -576,8 +578,11 @@ internal sealed partial class HomeLibraryDestinationPage : UserControl, ICuiWrit
         _bindings.Set("IsRecentLibrary", _pinnedFilter.SelectedIndex == 0 && _sharedFilter.SelectedIndex == 0 && _sort.SelectedIndex == 0);
         _bindings.Set("IsFavouriteLibrary", _pinnedFilter.SelectedIndex == 1 && _sharedFilter.SelectedIndex == 0);
         _bindings.Set("IsSharedLibrary", _sharedFilter.SelectedIndex == 1 && _pinnedFilter.SelectedIndex == 0);
-        _bindings.Set("LibraryCount", _page is null ? string.Empty : _rows.Length == 0 ? "0 items" :
-            $"{_query.Offset + 1}–{_query.Offset + _rows.Length}" + (_page.HasMore ? " · more available" : $" of {_query.Offset + _rows.Length}"));
+        _bindings.Set("LibraryCount", _page is null ? string.Empty : _query.Offset == 0 && !_page.HasMore
+            ? _rows.Length == 1 ? "1 item" : $"{_rows.Length} items"
+            : $"{_query.Offset + 1}–{_query.Offset + _rows.Length}");
+        _bindings.Set("LibraryViewDescription", _pinnedFilter.SelectedIndex == 1 ? "Items you’ve added to favourites." :
+            _sharedFilter.SelectedIndex == 1 ? "Items shared with you." : "Recent shows the latest changes.");
         _bindings.Set("HasLibraryResults", _rows.Length > 0);
         _bindings.Set("HasLibraryEmpty", _page is { Succeeded: true, Items.Count: 0 });
         _bindings.Set("IsBoardFolderSelection", _selectBoardFolder is not null);

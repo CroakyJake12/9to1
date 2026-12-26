@@ -90,7 +90,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         ToolTip.SetPlacement(this, PlacementMode.Custom);
         _tipTimer.Tick += ShowCommandTip;
         GotFocus += (_, _) => InvalidateScene();
-        LostFocus += (_, _) => InvalidateScene();
+        LostFocus += (_, _) => { TrackCommandTip(null); InvalidateScene(); };
         _animationTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, (_, _) => AdvanceAnimationFrame());
         _animationTimer.Stop();
         AttachedToVisualTree += (_, _) => AttachTopLevelPointerObserver();
@@ -355,13 +355,16 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
 
     // The whole scene is one native control. Track the semantic command so a
     // move to the next tool closes the previous tip and restarts the delay.
-    private void TrackCommandTip(HavenElement? hit)
+    private bool _keyboardTip;
+
+    private void TrackCommandTip(HavenElement? hit, bool keyboard = false)
     {
         var target = hit as Haven.UI.Components.Button;
         if (target is not null && (string.IsNullOrWhiteSpace(target.IconKey) ||
             !string.IsNullOrWhiteSpace(target.Content) || string.IsNullOrWhiteSpace(target.Accessibility.AccessibleName)))
             target = null;
-        if (ReferenceEquals(target, _tipTarget)) return;
+        if (ReferenceEquals(target, _tipTarget) && _keyboardTip == keyboard) return;
+        _keyboardTip = keyboard;
         _tipTimer.Stop();
         ToolTip.SetIsOpen(this, false);
         ToolTip.SetTip(this, null);
@@ -372,9 +375,12 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     private void ShowCommandTip(object? sender, EventArgs args)
     {
         _tipTimer.Stop();
-        if (_tipTarget is not { } target || !IsEffectivelyVisible ||
-            !ReferenceEquals(_input?.Hovered, target) || !_subscriptions.Contains(target) ||
-            !target.State.HasFlag(HavenElementState.Hover) || !IsPointerOver) return;
+        if (_tipTarget is not { } target || !IsEffectivelyVisible || !_subscriptions.Contains(target)) return;
+        if (_keyboardTip)
+        {
+            if (!IsFocused || !ReferenceEquals(_input?.Focused, target)) return;
+        }
+        else if (!ReferenceEquals(_input?.Hovered, target) || !target.State.HasFlag(HavenElementState.Hover) || !IsPointerOver) return;
         ToolTip.SetTip(this, target.Accessibility.Description ?? target.Accessibility.AccessibleName);
         ToolTip.SetIsOpen(this, true);
     }
@@ -492,6 +498,8 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         if (IsNativeControlSource(e.Source)) return;
         ConfigureInputRouter();
         if (_input?.KeyDown(MapInputKey(e.Key), ToHavenModifiers(e.KeyModifiers)) != true) return;
+        if (e.Key is Key.Tab or Key.Left or Key.Right or Key.Up or Key.Down)
+            TrackCommandTip(_input.Focused, keyboard: true);
         e.Handled = true;
         InvalidateMeasure();
         InvalidateScene();
