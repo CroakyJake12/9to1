@@ -64,11 +64,15 @@ public sealed partial class HavenLauncherActivity
                 WindowInsetsCompat.Type.StatusBars()
                 | WindowInsetsCompat.Type.NavigationBars()
                 | WindowInsetsCompat.Type.DisplayCutout());
+            var left = bars?.Left ?? 0;
+            var top = bars?.Top ?? 0;
+            var right = bars?.Right ?? 0;
+            var bottom = bars?.Bottom ?? 0;
             _view.SetPadding(
-                _left + bars.Left,
-                _top + bars.Top,
-                _right + bars.Right,
-                _bottom + bars.Bottom);
+                _left + left,
+                _top + top,
+                _right + right,
+                _bottom + bottom);
             return ViewCompat.OnApplyWindowInsets(_view, insets);
         }
     }
